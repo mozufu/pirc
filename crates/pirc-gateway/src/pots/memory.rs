@@ -1,8 +1,8 @@
 //! A pot's own memory (plans/pots.md, Runtime: Memory; P8): notes keyed by the
 //! pot, never shared with another pot and deleted with it. The pot writes them
-//! with `memory_note` and finds them with `memory_search`; its prompt starts
-//! with them. The user can read them and forget any. Pots read the user's
-//! approved USER entries but never write the user's memory.
+//! with `memory_note` and reads them explicitly with `memory_search`. Pot
+//! notes are not prompt material. The user can read them and forget any.
+//! Pots read the user's approved USER entries but never write those entries.
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,7 @@ use crate::util::{new_id, now_ms};
 
 /// The longest note, in characters.
 pub const MAX_NOTE: usize = 2000;
-/// All of a pot's notes together, in characters: what its prompt can carry.
+/// The storage budget for all of a pot's notes, in characters.
 pub const BUDGET: usize = 20_000;
 pub const MAX_NOTES: i64 = 200;
 const MAX_HITS: usize = 20;

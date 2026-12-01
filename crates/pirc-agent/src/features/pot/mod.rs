@@ -38,7 +38,8 @@ fn text(value: &Value, key: &str) -> String {
     value[key].as_str().unwrap_or_default().trim().to_owned()
 }
 
-/// The prompt section built from a `pot.context` answer.
+/// The prompt section built from a `pot.context` answer. Do not use the
+/// optional `memory` field older Gateways sent: it contains model-written notes.
 pub fn identity_section(context: &Value) -> Result<PromptSection, String> {
     let pot = &context["pot"];
     let name = text(pot, "name");
@@ -85,27 +86,6 @@ pub fn identity_section(context: &Value) -> Result<PromptSection, String> {
     let user = text(&context["user"], "name");
     if !user.is_empty() {
         out.push_str(&format!("\n\nThe user is {user}."));
-    }
-    let notes: Vec<String> = context["memory"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|note| {
-            let content = text(note, "content");
-            (!content.is_empty()).then(|| {
-                format!(
-                    "- [{} r{}] {content}",
-                    text(note, "id"),
-                    note["revision"].as_i64().unwrap_or(1)
-                )
-            })
-        })
-        .collect();
-    if !notes.is_empty() {
-        out.push_str(&format!(
-            "\n\n## Your memory\n\nYour own notes, as they were when this run started:\n{}",
-            notes.join("\n")
-        ));
     }
     let budget: Vec<String> = context["budget"]
         .as_array()
@@ -246,6 +226,17 @@ impl Feature for PotFeature {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn notes_from_an_older_gateway_do_not_change_the_system_prompt() {
+        let mut context = json!({ "pot": { "name": "Tester" } });
+        let before = identity_section(&context).unwrap();
+        context["memory"] = json!([{
+            "id": "mem_1", "revision": 2, "content": "The nightly run starts at 02:00."
+        }]);
+        let after = identity_section(&context).unwrap();
+        assert_eq!(after.text, before.text);
+    }
 
     #[test]
     fn the_identity_section_names_the_pot_its_work_and_permissions() {

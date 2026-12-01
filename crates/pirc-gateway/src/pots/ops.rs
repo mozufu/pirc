@@ -314,8 +314,6 @@ pub fn context(conn: &Connection, owner: &str, session_id: &str) -> ApiResult<Va
         // Where the pot reaches the user when a wake has no reply thread
         // (reviews, reminders, observations).
         "directThreadId": super::threads::direct(conn, owner, &pot.id)?.id,
-        // The pot's own notes, frozen for this run.
-        "memory": super::memory::list(conn, owner, &pot.id)?,
     }))
 }
 

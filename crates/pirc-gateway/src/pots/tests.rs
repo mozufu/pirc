@@ -6827,6 +6827,37 @@ mod memory {
     }
 
     #[test]
+    fn saved_notes_stay_out_of_run_context_but_remain_searchable() {
+        let db = db();
+        let mut conn = db.lock();
+        let pot = create(&mut conn, "alice", input("Tester")).unwrap().id;
+        conn.execute(
+            "UPDATE pot_runtime SET session_id='pot-session' WHERE pot_id=?1",
+            [&pot],
+        )
+        .unwrap();
+        let context = || super::super::ops::context(&conn, "alice", "pot-session").unwrap();
+        let before = context();
+        let saved = memory::write(
+            &conn,
+            "alice",
+            &pot,
+            note(Action::Add, None, Some("CI runs at 2am"), None),
+        )
+        .unwrap()
+        .note
+        .unwrap();
+        let after = context();
+        assert!(after.get("memory").is_none());
+        assert_eq!(after, before);
+        assert_eq!(
+            memory::search(&conn, "alice", &pot, "CI", None).unwrap(),
+            std::slice::from_ref(&saved)
+        );
+        assert_eq!(memory::list(&conn, "alice", &pot).unwrap(), [saved]);
+    }
+
+    #[test]
     fn a_pots_memory_is_its_own_and_revisions_guard_updates() {
         let db = db();
         let mut conn = db.lock();
