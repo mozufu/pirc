@@ -1563,7 +1563,8 @@ M8, whose Web is the old `apps/web`, not kept working with the rewritten Gateway
 Nix packaging and nginx headers; delete `apps/web`. Add the production Flutter Web
 service to M10's Compose setup and verify fresh install, v2 phone pairing, and an
 M10B update between two local test builds on Compose with the Web service, without
-regressing either. The first update between real releases follows 0.11.0. macOS desktop target, building on the scaffold from M5: Keychain
+regressing either, including the real browser approval of a bound `updates:apply`
+grant (P48). The first update between real releases follows 0.11.0. macOS desktop target, building on the scaffold from M5: Keychain
 credentials, pairing, tiers 1–2 rendering with script-bearing HTML shown statically (P34),
 notifications while running.
 
@@ -1601,7 +1602,8 @@ Also: enable immutable releases, publish the release, then add 0.11.0 as support
 to the release index; `SECURITY.md` (M9 step 8)
 names it as supported; the M9 findings list has no open item the owner has not
 accepted. Re-review the new security boundaries in M10–M13: release information and
-its checks, updates and Docker, Web/macOS and pairing, Tailscale, and export.
+its checks, updates and Docker (the updater's Docker socket, system and same-user
+modes, the update-only node link mode, bound management grants), Web/macOS and pairing, Tailscale, and export.
 Record the reviewed revision, regression evidence and any owner-accepted
 exceptions locally. The release notes distinguish the fresh start from
 0.10.x or earlier from data-preserving updates starting at 0.11.0 (P5, P24).

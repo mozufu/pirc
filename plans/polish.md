@@ -105,7 +105,9 @@ does not promise to detect or remove those secrets.
 - Only the owner starts an export from an authenticated client; no pot tool can
   start or read one. A conversation or memory export needs a fresh management
   approval for the exact accounts, items, selections and date range, bound to
-  the owner and requesting device or browser session. An ordinary paired token
+  the owner and requesting device or browser session. It uses the bound management
+  grant of M10 ([updates.md](updates.md) step 6b, P48) with the `export_selection`
+  binding. An ordinary paired token
   alone is not authority, and the approval must not be reusable for another job
   or a wider selection.
 - The Gateway builds the bundle as an owner-scoped background job and shows

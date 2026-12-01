@@ -171,7 +171,7 @@ Intended behavior (P29):
   | Source                                  | Input trust                                                                                                                                 |
   | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
   | Authenticated `user` message or mention | Clean for the user's own text; forwarded or attached content keeps its own provenance.                                                      |
-  | `pot` message, handover or dispatch     | External for the sender's text; backend routing metadata grants no authority by itself.                                                     |
+  | `pot` message, handover or dispatch     | The sender's context trust when it sent the text, recorded by the backend (P42); backend routing metadata grants no authority by itself.    |
   | Observed `event`                        | Clean for backend-generated typed facts; external for source free text.                                                                     |
   | `self` reminder or review               | A typed timer alone is clean; reminder text and other saved input inherit the trust recorded when written.                                  |
   | Typed `system` result                   | Clean for backend-generated facts; included material keeps its own trust. Only the separately recorded decision grants its specific effect. |
@@ -204,6 +204,34 @@ Intended behavior (P29):
   execution call is not considered read-only or reversible unless its boundary
   enforces that restriction.
 
+- **External is the normal state of an active pot (P42).** A pot that reads the web,
+  observes events with free text or talks to pots that do will be _external_ almost
+  all the time; _clean_ lasts only while it hears from the user and from clean pots.
+  This is expected, not a fault: the UI shows the level as a neutral label ("has
+  read outside content"), never as a warning, and the presets below are designed
+  for a pot that is usually _external_.
+- **Existing confirmations count (P42).** Where an effect already has its own user
+  confirmation card that binds the exact action (handing over, starting an `ask`
+  model, asking for money), that card is the approval the gate needs; no second
+  card is shown before it. The card shows that the request came from an _external_
+  context. A card that does not bind the exact parameters does not count.
+- **Destinations a pot chooses are exits (P41).** Data reaches an attacker only at
+  a destination the attacker can read. For pots at _external_ trust:
+  - `web_read`'s URL is an exit unless it is, character for character, a URL from
+    the user's clean messages, a result URL of the pot's own `web_search` or a link
+    of an earlier digest, as recorded by the backend, or matches the pot's outbound
+    allowlist (step 6, now required). Any other URL is classed _irreversible or
+    outbound_ and follows the preset. An exact match leaves no room to add data.
+  - `web_read`'s question goes only to the configured reader provider and a
+    `web_search` query only to the configured search provider; neither is a
+    destination an attacker can read, so both stay _read_. A search provider that
+    fetches URLs from the query is treated like `web_read`.
+  - `bash` network from a pot follows the work rule below (sandbox domain allowlist
+    only); `unsandboxed_bash` is _irreversible or outbound_.
+  - The pot mode lists its tools explicitly instead of `tools: null`
+    (`crates/pirc-config/src/modes/pot.md`). `crates/pirc-protocol/src/mode.rs`
+    gains tools that are available only when a mode lists them, so `web_read` is
+    added for pots without reaching modes that use the default set.
 - **Per-pot trust preset**, chosen when the pot is created and in its settings:
 
   | Preset             | At _external_ trust                                                                                                                                              |
@@ -294,8 +322,9 @@ Design:
 Implementation (`web_read` does not exist yet; today pots and work sessions have
 `web_fetch`, which loads the page in the workspace's browser tab):
 
-- **The tool.** Add `web_read` to the pot mode's tool list in
-  `crates/pirc-protocol/src/mode.rs`, with its prompt in
+- **The tool.** Add `web_read` as a listed-only tool in
+  `crates/pirc-protocol/src/mode.rs` and to the pot mode's explicit tool list
+  (P41), with its prompt in
   `crates/pirc-agent/prompts/tools/`, its PTC signature and untrusted-content note
   in `crates/pirc-agent/src/ptc/signatures.rs`, and its registry entry in
   `crates/pirc-agent/src/ptc/registry.rs` (an untrusted `read`). The step 3 gate
@@ -379,7 +408,8 @@ containers-only decisions and verifies them against the same invariants.
   [Sandbox and browser](../docs/deploy/sandbox-and-browser.md).
 - Browser profiles per session or per pot, holding no credentials unless the user
   signs in on purpose; downloads confined; private-host filtering kept.
-- An optional outbound allowlist per pot for browser and fetch.
+- An outbound allowlist per pot for `web_read`, browser and fetch, edited in the pot's
+  settings; empty by default. Required by P41.
 
 **Done when:** the per-platform decision is documented with what it protects and what
 it does not; Linux checks run in Linux CI; the owner accepts the remaining trade-offs.

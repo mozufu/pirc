@@ -161,9 +161,11 @@ Release file (example):
   file's `version`, `tag` and `url` match the index entry, and the index
   `publishedAt` equals the release's `published_at` from the GitHub API. A mismatch
   refuses that version. A version lower than the installed one is never offered.
-- **Images.** `images` may be empty in a release file made before Docker images
-  exist (M10A dry runs). From 0.11.0 (M14), a release file without a digest for
-  each published image is refused.
+- **Images (P47).** The parser accepts any `images` list, empty included; it cannot
+  know which images a release should have. A Compose updater refuses a release whose
+  file lacks a digest for any service it actually runs in its registered project.
+  Native installs ignore `images`. Whether a release must publish images is checked
+  by release CI (step 7), not by clients.
 - **Index rollback.** The Gateway keeps the highest `updatedAt` it has accepted and
   every advisory it has seen. An index with a lower `updatedAt` is ignored, and an
   advisory missing from a newer index stays shown until the index marks it
@@ -179,22 +181,34 @@ Release file (example):
 ## Step 0 — Formats, parser and the attestation spike
 
 - **0a Formats.** Rust types and parsing (in `crates/pirc-protocol` or a small
-  `pirc-release-info` crate) with `deny_unknown_fields` on known formats, SemVer
-  range matching, the URL rule and the consistency rule. Dart parsing in
+  `pirc-release-info` crate), SemVer range matching, the URL rule and the consistency
+  rule. **Forward compatibility (P43):** every installed Gateway, old ones included,
+  reads the same `release/index.json`, and old versions are the ones that most need
+  an advisory. So the index parser ignores unknown fields and unknown values: an
+  unknown `kind` is shown as a general notice, an unknown `action` counts as
+  `update`, an unknown `components` value is not matched, and the page notes that
+  some information needs a newer version. An advisory is never dropped because of
+  an unknown field. `format` changes only for an incompatible change; then
+  `index.json` stays at format 1 and keeps being maintained, and the new format is
+  published beside it as `index.v2.json`. The immutable `pirc-release.json` is parsed
+  strictly (`deny_unknown_fields`); it is read only for versions newer than the
+  reader, which can carry a new `format` the reader refuses. Dart parsing in
   `packages/pirc_client` for the copy the Gateway relays. Shared fixtures in
   `fixtures/release-info/`: valid, foreign URL, index and release file that
   disagree, `publishedAt` different from the API value, withdrawn, retracted
-  advisory, older index, lower version, empty `images` before and after 0.11.0,
-  unknown fields, stale data.
-- **0b Validation script.** `scripts/release-info.ts check` validates
-  `release/index.json` (and a given release file). It runs in `bun run check`, so
-  it runs before every push, and again in CI. CI runs after a push and cannot stop
-  a malformed index from reaching `main`; that is acceptable because every Gateway
-  validates the index itself and keeps its last good copy, so a malformed index
-  only shows "could not check". This does not catch a valid but wrong advisory or
-  status; the owner reviews each index edit. Commands that edit the index for a
-  commit: `add-release <tag>` (P39), `add-advisory`, `retract-advisory`,
-  `withdraw`.
+  advisory, older index, lower version, empty `images` (accepted by the parser,
+  refused by a Compose updater running images), unknown index fields and values
+  (accepted and shown), unknown release-file fields (refused), stale data.
+- **0b Validation script (P45).** `scripts/release-info.ts` edits the index only
+  through its commands, `add-release <tag>` (P39), `add-advisory`,
+  `retract-advisory` and `withdraw`, and each command validates the whole index
+  before writing it and writes nothing when it is invalid. `release-info.ts check`
+  validates `release/index.json` (and a given release file); the Working rules
+  require it before pushing any index change, and CI runs it after the push as a
+  warning. Nothing stops a malformed index pushed by hand from reaching `main`; the
+  real guard is that every Gateway validates the index itself and keeps its last
+  good copy, so a malformed index only shows "could not check". Neither check
+  catches a valid but wrong advisory or status; the owner reviews each index edit.
 - **0c Spike: verifying the release attestation.** GitHub signs immutable releases
   with an attestation in the Sigstore bundle format. Measure whether the updater
   can verify it in Rust (the `sigstore` crate or a small verifier for this one
@@ -328,6 +342,8 @@ record, per host (Linux x86_64 and arm64, Docker and rootless Docker, Podman):
 - the pass mark: the agent sandbox tests that run on a native Linux host pass
   unchanged inside the container. A result that passes only with a weaker sandbox
   means the chat node stays native.
+- the updater path (P46): the Compose CLI inside the updater image recreating one
+  service from `pirc-images.env`, with rootful and rootless Docker.
 
 Outcome: either the chat node joins the Compose file with the measured settings, or
 the Compose file holds only the Gateway and the docs say to run the chat node
@@ -349,7 +365,19 @@ user's choice; the example binds to loopback. A new guide `docs/deploy/docker.md
 (Linux hosts only).
 
 **5d Updater.** `pirc-updater`, a small separate image, is the only service that
-mounts the Docker socket. Its control socket is shared only with the Gateway.
+mounts the Docker socket. **On rootful Docker, holding the socket is equivalent to
+root on the host (P46)**: the updater is kept minimal, has no network listener,
+accepts only the plan API on its Unix socket and checks every release against
+GitHub itself. Rootless Docker is recommended wherever 5a shows the sandbox works
+there. A socket proxy that filters the Docker API is not used in the first version:
+the available ones filter by API section and cannot refuse, for example, a
+privileged container. **Swapping digests (P46):** `compose.yaml` uses
+`image: ${PIRC_GATEWAY_IMAGE}` (and one variable per service); the digests live in
+`pirc-images.env`, writable only by the updater, with the previous file kept for
+rollback. The updater image carries the Compose CLI and runs
+`docker compose -p <project> --env-file pirc-images.env up -d --no-deps <service>`, so
+it behaves as a manual update would; it does not reimplement Compose on the Docker
+API. Its control socket is shared only with the Gateway.
 The updater fetches the release from GitHub itself and runs the step 0 checks
 (immutable release, attestation if adopted, release file); it takes nothing from
 the Gateway beyond the version of the approved plan. It pulls exact digests and can
@@ -378,41 +406,48 @@ Install kinds (P31):
 **6a The updater and the coordinator.**
 
 - **Deliverable.** A crate `crates/pirc-updater` with one binary, shipped in every
-  native archive and as the `pirc-updater` image (5d). It runs as the pirc service
-  user (or a dedicated user that owns the same state and install paths), never as
-  root, and holds no provider keys.
-- **Native install.** `pirc-updater install --service gateway|node|chat` detects
-  whether the pirc service is a system or user unit. For a system service it writes
-  a system unit for the updater, running as a dedicated unprivileged user, plus a
-  narrowly scoped polkit rule (or sudoers drop-in) that allows only
-  `systemctl start|stop|restart|is-active` on the registered pirc units. For a user
-  service it writes a user unit. On macOS it uses a LaunchDaemon for system
-  services or a LaunchAgent for user services. The updater never runs as root. It
-  records the service name and the install paths it may replace in its own
-  owner-only state directory and checks that it can restart that service. Native
-  binaries live in a versioned directory owned by that user, with a stable symlink
-  for the service unit; the updater refuses an install path it cannot write rather
-  than writing a root-owned path.
-  Installing a system unit and its polkit rule is a one-time administrator step
-  (root or sudo); the running updater is unprivileged. `pirc-updater uninstall`
-  removes the unit and the rule. `pirc-updater status` prints the registration.
+  native archive and as the `pirc-updater` image (5d). It holds no provider keys.
+- **Two native modes (P46)**, chosen by `pirc-updater install`:
+  - **System mode (recommended for an always-on Linux server).** A dedicated
+    `pirc-updater` system account owns the install directory
+    (`releases/<version>/` plus a `current` symlink the units start from). The pirc
+    services run as a separate `pirc` account with read-only access to the
+    binaries, so a Gateway or Node process cannot rewrite them. A polkit rule allows
+    the `pirc-updater` account only `systemctl start|stop|restart|is-active` on the
+    registered pirc units. Installing the units, the accounts and the rule is a
+    one-time administrator step (root or sudo); the running updater is unprivileged.
+  - **Same-user mode** (Linux user units and macOS LaunchAgents). The updater runs as
+    the user who runs pirc. It gives the drain, backup and rollback of this step but
+    **no privilege separation**: the pirc processes can rewrite their own binaries,
+    as they can without an updater. The guide says so. macOS supports only this
+    mode; a root helper for system services is not planned.
+- **Native install.** `pirc-updater install --service gateway|node|chat --mode
+system|user` writes the unit (or LaunchAgent) for itself, records the service name
+  and the install paths it may replace in its own owner-only state directory, and
+  checks that it can restart that service; it refuses an install path it cannot
+  write rather than writing a root-owned path. `pirc-updater uninstall` removes the
+  unit and the rule; `pirc-updater status` prints the registration and the mode.
   The guide is [Upgrades](../docs/deploy/upgrades.md), extended with these steps.
 - **The coordinator** is the updater on the Gateway host (native or Compose), not
   the Gateway, because the Gateway is itself replaced. It owns the plan and the
   journal and drives every state: it asks the Gateway to drain, takes the backups,
   swaps, checks health, commits, resumes or rolls back. The Gateway only shows the
   plan, relays consent and obeys the drain fence.
-- **Participants** are the updaters on node hosts. Each participant connects
-  outbound to the Gateway over HTTPS with its existing node token and polls a
-  stable `/api/updates/agents` route (or an equivalent separate socket) for plans
-  and posts receipts. This update channel is versioned separately from
-  `NODE_PROTOCOL_VERSION`; it ships in 0.11.0 and a later release must keep its
-  older side compatible, so an update never depends on the node protocol of the
-  version being replaced. A node without the updater or channel is manual-only and
-  blocks a protocol/schema-changing update (P38). Each participant checks the plan
-  against GitHub itself. While the Gateway restarts, participants keep their state
-  durably and continue when the channel returns. Order within a plan: drain, back
-  up every host, swap remote nodes, swap the Gateway host, health of all, commit.
+- **Participants** are the updaters on node hosts (P48). A participant talks to its
+  local node process over a local owner-only socket, and the node relays its
+  messages over the existing authenticated node link to the Gateway, which hands
+  them to the coordinator; no new HTTP route or node-token use is added. The relay
+  uses an updater envelope that is versioned separately from
+  `NODE_PROTOCOL_VERSION` and accepted by every node link: when the two sides'
+  node protocols differ during an update, the link opens in an update-only mode
+  that carries nothing but that envelope, so an update never depends on the node
+  protocol of the version being replaced. The envelope ships in 0.11.0 and later
+  releases keep its older side compatible. A node without the updater is
+  manual-only and blocks a protocol/schema-changing update (P38). Each participant
+  checks the plan against GitHub itself. While the Gateway restarts, participants
+  keep their state durably and continue when the link returns. Order within a plan:
+  drain, back up every host, swap remote nodes, swap the Gateway host, health of
+  all, commit.
 - **Updating the updater** is never part of a plan. After a plan reaches `done`, a
   newer updater is installed as its own small step: natively, the service manager
   starts the new binary and a shipped fallback unit (systemd `OnFailure=`, a
@@ -421,8 +456,20 @@ Install kinds (P31):
   the `updater` service and restores the previous digest on the same failure. Each
   updater can read the journal format of the previous release.
 
-An installation without a registered updater uses M10A guidance. Normal
-Gateway and Node processes do not get install permissions. A separately managed
+**6b Bound management grants (P48).** Updates and exports (M13) both need an
+approval for one exact thing, so the management grant
+([native management authorization](../docs/architecture/native-management.md)) gains
+an optional `binding`: a kind (`update_plan`, `export_selection`), the digest of the
+bound object and a display summary written by the Gateway from the stored object
+(never from client text). The approval screen shows that summary; the grant can be
+claimed once and is valid only for a request whose object has the same digest. A
+grant without a binding works as today. **Acceptance:** M10B tests the binding at
+the API level and the approval screen with widget tests (it was built in M6); the
+real browser approval is accepted in M11, where the Web build ships.
+
+An installation without a registered updater uses M10A guidance. In system mode,
+Gateway and Node processes have no write access to their binaries; in same-user
+mode they do (see above). A separately managed
 updater restricted to the registered service and paths survives a service restart
 and resumes from durable state after its own restart. The update drain is an
 explicit protocol. A standalone `SIGTERM` or manual `docker compose up -d` does
@@ -436,8 +483,10 @@ state **outside the state that a rollback restores**. After an unknown outcome
 reload these records and reconcile the existing update; do not start a second one.
 
 States (stored and shown to clients with Activity entries):
-`available → consented → downloading → verified → draining → backing_up → swapping →
-restarting → migrating → all_healthy → committed → resuming → done`.
+`available → preparing → ready → consented → waiting_idle → draining → backing_up →
+swapping → restarting → migrating → all_healthy → committed → resuming → done`.
+`preparing` downloads, verifies and preflights before the owner is asked (P44), so
+the consent sheet describes a plan that is ready to run.
 Before `swapping`, a failed attempt aborts and removes the drain fence. Between
 `swapping` and `committed`, finish the same verified plan or roll back all changed
 hosts; show `recovery_required` if any outcome is unknown. `committed` is a durable
@@ -445,46 +494,50 @@ decision written only after all required participants report target health while
 still fenced. After it, retry resume and reporting as needed, but do not
 automatically restore a snapshot once new writes may have occurred.
 
-1. **Consent.** The owner explicitly approves the exact installation, host set and
-   target artifacts. Mechanism (P37): a management grant
-   ([native management authorization](../docs/architecture/native-management.md))
-   with a new capability `updates:apply`, approved by the owner in the browser.
-   The grant is exchanged for a consent token bound to the plan digest (update ID,
-   target version, host set, artifact digests), valid 15 minutes. The coordinator
-   checks it at consent and again immediately before apply; if it expired, the
-   owner re-approves the same plan digest without downloading again. Web-only
-   owners use the equivalent forward-auth confirmation (or pair a device); an
-   ordinary paired device session or pot cannot authorize it. Threat model (P37): this
-   stops mistakes, stale plans and arbitrary commands over the Gateway connection.
-   It does not defend against an already compromised Gateway, which controls pots
-   and nodes anyway; such a Gateway can at most start an update to a release that
-   passes the updater's own GitHub checks. The sheet shows the target version, its summary and
-   advisories, the estimated downtime, the nodes that will update, and what stops:
-   runs that are waiting, side-panel terminals, background tasks and browsers that a
-   restart ends. Choices: **Update now**, **Update when idle**, **Not now**. The
-   sheet is offered only after the waiting period (P28); before that, the About
-   page shows when the update becomes available and **View release**.
-2. **Download and verify.** Each host's updater fetches the release itself (step 0
-   checks), downloads its asset from that release and checks size and SHA-256 from
-   `pirc-release.json`; Docker pulls each image by the digest in that file, never by
-   tag. Remote nodes download their own asset when their participant receives the
-   plan; they report ready or a reason.
-3. **Preflight.** Check disk space, local updater enrollment, previous binaries and
-   migration support for every required host. Required hosts (P38): when
-   the target changes the node protocol or a node schema, the Gateway and every
-   registered, non-retired node; an offline or unsupported one blocks the update
-   before draining. Otherwise, the Gateway host and the online nodes; offline nodes
-   are named in the consent sheet with a warning and are updated by their
-   participant when they reconnect, with their own snapshot, under the same
-   checks. On reconnect the participant re-reads the index (withdrawal and
-   advisory state), revalidates the plan and its consent token, and asks for a new
-   approval if the token expired; a withdrawn release is not applied. No host is
-   silently omitted. Revalidate the plan and consent before beginning the drain.
+1. **Prepare (before consent, P44).** When the owner opens the update sheet, the
+   coordinator builds the plan: each host's updater fetches the release itself
+   (step 0 checks), downloads its asset and checks size and SHA-256 from
+   `pirc-release.json`; Docker pulls each image by the digest in that file, never
+   by tag. Remote nodes download when their participant receives the plan and
+   report ready or a reason. Preflight then checks disk space, updater enrollment,
+   previous binaries and migration support for every required host. Required hosts
+   (P38): when the target changes the node protocol or a node schema, the Gateway
+   and every registered, non-retired node; an offline or unsupported one blocks the
+   plan. Otherwise, the Gateway host and the online nodes; offline nodes are named
+   with a warning and are updated by their participant when they reconnect. No host
+   is silently omitted. Nothing is stopped or changed while preparing.
+2. **Consent.** The owner approves the ready plan (its digest: update ID, target
+   version, host set, artifact digests). Mechanism (P37, P48): a management grant
+   bound to the plan digest (6b), approved by the owner in the browser and
+   exchanged once for a consent token. The sheet shows the target version, its
+   summary and advisories, the estimated downtime, the nodes that will update, and
+   what stops: runs that are waiting, side-panel terminals, background tasks and
+   browsers that a restart ends. The owner also chooses here what happens if
+   draining takes longer than its limit: wait up to a chosen extra time, stop at
+   the next tool boundary, or cancel. Choices: **Update now**, **Update when idle**
+   (with a deadline, default 24 hours), **Not now**. An ordinary paired device
+   session or pot cannot authorize it. Threat model (P37): this stops mistakes,
+   stale plans and arbitrary commands over the Gateway connection. It does not
+   defend against an already compromised Gateway, which controls pots and nodes
+   anyway; such a Gateway can at most start an update to a release that passes the
+   updater's own GitHub checks. The sheet is offered only after the waiting period
+   (P28); before that, the About page shows when the update becomes available and
+   **View release**.
+3. **When the token is checked (P44).** The token must be valid when draining
+   starts: within 15 minutes for **Update now**, or before the chosen deadline for
+   **Update when idle**. If the deadline passes before the installation is idle,
+   the plan expires and nothing has changed. Once draining has started, the same
+   plan runs to `done` or rolls back without asking again. Just before draining,
+   the coordinator re-reads the index (a withdrawn release stops here) and checks
+   that the prepared plan is unchanged. An offline node that reconnects later is
+   updated under the same consent for 7 days after `committed`; after that it
+   needs a new approval. It re-reads the index first and never applies a
+   withdrawn release.
 4. **Drain.** The Gateway stops starting new runs, wakes and scheduled runs (they stay
    queued; nothing is dropped and nothing is re-sent through another path, N8), and
-   waits until each run in progress ends its current reply. Default limit 10 minutes;
-   then it asks the user: wait longer, stop at the next tool boundary, or cancel the
-   update.
+   waits until each run in progress ends its current reply. Default limit 10
+   minutes; then it applies the choice made at consent. The owner can cancel at any
+   time before backing up.
 5. **Back up.** After every host acknowledges the drain fence, copy Gateway and
    Node databases through the SQLite backup API, plus the
    state files of [Backup and recovery](../docs/deploy/backup-and-recovery.md), into a
@@ -512,9 +565,11 @@ names them.
 Gateway and Node between two local builds, with a reply in progress, a queued
 wake and a schedule due during the update, and show all three complete once.
 Tests also cover an offline Node with a protocol change (blocks before drain), an
-offline Node without one (updated on reconnect), an unsupported Node, a
-participant lost after swapping, a withdrawal after draining started, an expired
-or mismatched consent token, the updater updating itself and falling back, a failing migration, and a killed updater or host after drain,
+offline Node without one (updated on reconnect, and refused after 7 days without a
+new approval), an unsupported Node, a participant lost after swapping, a withdrawal
+before and after draining started, a token expiring before draining and an
+**Update when idle** deadline passing (plan expires, nothing changed), a mismatched
+plan digest, the update-only node link between different node protocols, the updater updating itself and falling back, a failing migration, and a killed updater or host after drain,
 backup, swap, migration and commit. Verify that recovery follows the same update
 ID, no mixed-version installation processes work, pre-commit rollback preserves
 data, and post-commit recovery does not discard new writes.
@@ -531,7 +586,9 @@ data, and post-commit recovery does not discard new writes.
 - **Release CI** builds from the tag. After the final assets exist (the APKs
   signed), it computes sizes and SHA-256, writes `pirc-release.json` (assets, image
   digests, API version, node protocol, migration paths; `images` may be empty in
-  M10A) and `SHA256SUMS`, and uploads them with the assets to the draft release.
+  M10A) and `SHA256SUMS`; from the first release that ships Docker images, the
+  workflow refuses to finish when an image it built has no digest in the file
+  (P47), and uploads them with the assets to the draft release.
   It then downloads the draft's assets again and checks them against both files
   before the release is offered to the owner to publish. Actions in the release
   workflow are pinned to commit SHAs.
@@ -551,7 +608,8 @@ data, and post-commit recovery does not discard new writes.
 **Done when:** a dry run in a test repository publishes an immutable pre-release
 with `images: []` whose attestation verifies (`gh release verify`, and the updater
 check if step 0c adopts it); the re-download check catches a replaced draft asset;
-`add-release` refuses a mutable release; an invalid index fails `bun run check`; a
+`add-release` refuses a mutable release; each edit command refuses to write an
+invalid index and `release-info.ts check` refuses one (P45); a
 withdrawn version stops being offered at the next check. M10A can then be accepted
 without M10B.
 
