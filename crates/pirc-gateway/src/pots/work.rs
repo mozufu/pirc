@@ -5,7 +5,8 @@
 //!   instruction as a `pot-instruction` message ("From <pot>"), a custom type
 //!   only the Gateway can issue. The model must be one of the pot's work
 //!   models; an `ask` model first needs the user's "allow once" (approvals).
-//! - `pot.work.send` delivers another instruction into work the pot opened.
+//! - `pot.work.send` delivers another instruction into work the pot coordinates,
+//!   while it still has write access to that workspace.
 //! - `pot.work.status` reads where the work stands.
 //!
 //! Instructions go out at most once: one whose delivery outcome is unknown is
@@ -159,7 +160,6 @@ fn running(app: &App, conn: &Connection, pot_id: &str) -> ApiResult<u32> {
 
 /// What an open needs, checked before anything is created.
 struct Plan {
-    pot_name: String,
     workspace: crate::db::Workspace,
     provider: String,
     model: String,
@@ -167,23 +167,22 @@ struct Plan {
     thinking: Option<String>,
 }
 
-fn plan(app: &App, conn: &Connection, owner: &str, pot_id: &str, input: &Open) -> ApiResult<Plan> {
-    let pot = store::read(conn, owner, pot_id)?;
+fn require_work_access(pot: &store::Pot, workspace_id: &str) -> ApiResult<()> {
     if pot.state != PotState::Active {
         return Err(ApiError::new(
             409,
             "pot_inactive",
-            "A paused or archived pot opens no work",
+            "A paused or archived pot cannot direct work",
         ));
     }
     let permissions = &pot.input.permissions;
     if permissions.reach != Reach::Work {
-        return Err(ApiError::new(403, "forbidden", "You may not start work"));
+        return Err(ApiError::new(403, "forbidden", "You may not direct work"));
     }
     let location = permissions
         .work_locations
         .iter()
-        .find(|l| l.workspace_id == input.workspace_id)
+        .find(|l| l.workspace_id == workspace_id)
         .ok_or_else(|| ApiError::new(403, "forbidden", "That is not one of your work locations"))?;
     if location.access != Access::Write {
         return Err(ApiError::new(
@@ -192,6 +191,12 @@ fn plan(app: &App, conn: &Connection, owner: &str, pot_id: &str, input: &Open) -
             "You may only read that location; work needs write access",
         ));
     }
+    Ok(())
+}
+
+fn plan(app: &App, conn: &Connection, owner: &str, pot_id: &str, input: &Open) -> ApiResult<Plan> {
+    let pot = store::read(conn, owner, pot_id)?;
+    require_work_access(&pot, &input.workspace_id)?;
     let title = input.title.trim();
     if title.is_empty() || title.chars().count() > 200 {
         return Err(invalid("A work title is 1 to 200 characters"));
@@ -214,7 +219,7 @@ fn plan(app: &App, conn: &Connection, owner: &str, pot_id: &str, input: &Open) -
         Some(level) if THINKING.contains(&level) => Some(level.to_owned()),
         Some(_) => return Err(invalid("Unknown thinking level")),
     };
-    let max = permissions.max_concurrent_works;
+    let max = pot.input.permissions.max_concurrent_works;
     if running(app, conn, pot_id)? >= max {
         return Err(ApiError::new(
             409,
@@ -224,7 +229,6 @@ fn plan(app: &App, conn: &Connection, owner: &str, pot_id: &str, input: &Open) -
     }
     let workspace = conn.get_workspace(&input.workspace_id)?;
     Ok(Plan {
-        pot_name: pot.input.profile.name,
         workspace,
         provider: chosen.provider.clone(),
         model: chosen.model.clone(),
@@ -258,25 +262,37 @@ fn instruction_message(
 async fn instruct(
     app: &App,
     owner: &str,
-    work: &Work,
-    pot_name: &str,
+    pot_id: &str,
+    session_id: &str,
     text: &str,
     model: Option<Value>,
 ) -> ApiResult<Value> {
     let instruction_id = new_id("instr");
-    let (root, session) = {
+    let (work, pot_name, root, session) = {
+        // Authorize against current state under the same Gateway lock that
+        // records the instruction for delivery. Earlier planning is not authority.
         let conn = app.db.lock();
-        let handling = super::roots::handling(&conn, owner, &work.pot_id)?;
+        let work = pot_work(&conn, owner, pot_id, session_id)?;
+        if work.state == "taken_over" {
+            return Err(ApiError::new(
+                409,
+                "taken_over",
+                "The user took this work over",
+            ));
+        }
+        let session = conn.get_session(&work.session_id)?;
+        let pot = store::read(&conn, owner, pot_id)?;
+        require_work_access(&pot, &session.workspace_id)?;
+        let handling = super::roots::handling(&conn, owner, pot_id)?;
         let root = handling.root.or_else(|| work.causal_root.clone());
         conn.execute(
             "INSERT INTO pot_work_instructions(id,work_id,causal_root,body,state,created_at)
              VALUES(?1,?2,?3,?4,'sending',?5)",
             params![instruction_id, work.id, root, text, now_ms()],
         )?;
-        let session = conn.get_session(&work.session_id)?;
-        (root, session)
+        (work, pot.input.profile.name, root, session)
     };
-    let mut message = instruction_message(&work.pot_id, pot_name, &work.id, &instruction_id, text);
+    let mut message = instruction_message(pot_id, &pot_name, &work.id, &instruction_id, text);
     if let Some(model) = model {
         message["model"] = model;
         if let Some(thinking) = &work.thinking {
@@ -477,8 +493,8 @@ pub async fn open(app: &App, owner: &str, pot_id: &str, input: Open) -> ApiResul
     let delivered = instruct(
         app,
         owner,
-        &work,
-        &plan.pot_name,
+        pot_id,
+        &work.session_id,
         input.instruction.trim(),
         Some(model),
     )
@@ -497,23 +513,15 @@ pub async fn send(
     session_id: &str,
     text: &str,
 ) -> ApiResult<Value> {
-    let text = check_instruction(text)?.to_owned();
-    let (work, pot_name) = {
-        let conn = app.db.lock();
-        let pot = store::read(&conn, owner, pot_id)?;
-        (
-            pot_work(&conn, owner, pot_id, session_id)?,
-            pot.input.profile.name,
-        )
-    };
-    if work.state == "taken_over" {
-        return Err(ApiError::new(
-            409,
-            "taken_over",
-            "The user took this work over",
-        ));
-    }
-    instruct(app, owner, &work, &pot_name, &text, None).await
+    instruct(
+        app,
+        owner,
+        pot_id,
+        session_id,
+        check_instruction(text)?,
+        None,
+    )
+    .await
 }
 
 pub async fn status(app: &App, owner: &str, pot_id: &str, session_id: &str) -> ApiResult<Value> {

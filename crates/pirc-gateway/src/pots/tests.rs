@@ -4317,6 +4317,124 @@ mod work {
     }
 
     #[tokio::test]
+    async fn work_instructions_require_current_write_access() {
+        use super::{Access, PotPatch, PotState, Reach, read, set_state, update};
+
+        #[derive(Clone, Copy, Debug)]
+        enum Revocation {
+            State(PotState),
+            Reach,
+            RemoveLocation,
+            ReadOnly,
+        }
+        for (revocation, expected) in [
+            (Revocation::State(PotState::Paused), "pot_inactive"),
+            (Revocation::State(PotState::Archived), "pot_inactive"),
+            (Revocation::Reach, "forbidden"),
+            (Revocation::RemoveLocation, "forbidden"),
+            (Revocation::ReadOnly, "forbidden"),
+        ] {
+            let (app, _dir, fake) = setup();
+            let pot = pot(&app, |_| {});
+            let opened = work::open(&app, "alice", &pot, open(None, None))
+                .await
+                .unwrap();
+            let session = opened["work"]["sessionId"].as_str().unwrap();
+            let work_id = opened["work"]["id"].as_str().unwrap();
+            let sent = work::send(&app, "alice", &pot, session, "Check the result.")
+                .await
+                .unwrap();
+            assert_eq!(sent["delivery"], "delivered");
+            {
+                let mut conn = app.db.lock();
+                let current = read(&conn, "alice", &pot).unwrap();
+                match revocation {
+                    Revocation::State(state) => {
+                        set_state(&mut conn, "alice", &pot, current.revision, state).unwrap();
+                    }
+                    change => {
+                        let mut permissions = current.input.permissions;
+                        let mut models = None;
+                        match change {
+                            Revocation::Reach => {
+                                permissions.reach = Reach::Observe;
+                                permissions.work_locations.clear();
+                                let mut retained = current.input.models;
+                                retained.work_models.clear();
+                                models = Some(retained);
+                            }
+                            Revocation::RemoveLocation => permissions.work_locations.clear(),
+                            Revocation::ReadOnly => {
+                                permissions.work_locations[0].access = Access::Read;
+                            }
+                            Revocation::State(_) => unreachable!(),
+                        }
+                        update(
+                            &mut conn,
+                            "alice",
+                            &pot,
+                            PotPatch {
+                                revision: current.revision,
+                                permissions: Some(permissions),
+                                models,
+                                ..Default::default()
+                            },
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+            assert_eq!(
+                work::send(&app, "alice", &pot, session, "Check again.")
+                    .await
+                    .unwrap_err()
+                    .code,
+                expected,
+                "{revocation:?}"
+            );
+            assert_eq!(fake.delivered.lock().unwrap().len(), 2);
+            let conn = app.db.lock();
+            let instructions: u32 = conn
+                .query_row(
+                    "SELECT count(*) FROM pot_work_instructions WHERE work_id=?1",
+                    [work_id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(instructions, 2);
+            assert_eq!(
+                work::take_over(&conn, "alice", work_id).unwrap().session_id,
+                session
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn opening_work_rechecks_access_before_the_first_instruction() {
+        let (app, _dir, fake) = setup();
+        let pot = pot(&app, |_| {});
+        let db = app.db.clone();
+        let pot_id = pot.clone();
+        let handler = fake.clone();
+        app.nodes.set_test_node(node(), move |request| {
+            let response = respond(&handler, &request);
+            if request.url == "/api/session-creations/internal" {
+                super::set_state(&mut db.lock(), "alice", &pot_id, 1, super::PotState::Paused)
+                    .unwrap();
+            }
+            response
+        });
+        let opened = work::open(&app, "alice", &pot, open(None, None))
+            .await
+            .unwrap();
+        assert_eq!(opened["state"], "started");
+        assert_eq!(opened["instruction"]["delivery"], "refused");
+        assert!(fake.delivered.lock().unwrap().is_empty());
+        let work_id = opened["work"]["id"].as_str().unwrap();
+        assert!(work::take_over(&app.db.lock(), "alice", work_id).is_ok());
+    }
+
+    #[tokio::test]
     async fn an_unconfirmed_instruction_is_uncertain_and_taken_over_work_refuses_more() {
         let (app, _dir, fake) = setup();
         let pot = pot(&app, |_| {});
