@@ -16,6 +16,8 @@ use pirc_llm::{
     api_name, assistant,
 };
 
+mod provenance;
+
 const CANCELLED: &str = "Model request cancelled";
 
 // Host fingerprinting belongs to the pirc adapter, not the reusable transport.
@@ -228,6 +230,9 @@ impl Inference {
         let endpoint =
             ResolvedEndpoint::from_legacy(route, &request.provider_name, provider, model);
         let runtime_model = ResolvedModel::from(model);
+        // These APIs have no unsolicited tool-result role. Keep the origin in
+        // the payload for every route without inventing a preceding tool call.
+        let messages = provenance::for_provider(&request.messages);
         let stream_request = RunRequest {
             provider_name: &request.provider_name,
             endpoint: &endpoint,
@@ -235,7 +240,7 @@ impl Inference {
             auth: resolved.api_key.as_deref().map_or(Auth::None, Auth::Key),
             context: Context {
                 system_prompt: &request.system_prompt,
-                messages: &request.messages,
+                messages: &messages,
                 tools: &request.tools,
             },
             options: RequestOptions {

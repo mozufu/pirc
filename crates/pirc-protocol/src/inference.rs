@@ -24,6 +24,22 @@ pub const INFERENCE_MAX_REQUESTS: usize = 32;
 /// How long one request may run.
 pub const INFERENCE_TIMEOUT_MS: u64 = 10 * 60_000;
 
+/// The Gateway's description of who or what originated a Pot wake or work
+/// instruction. Sent in custom message details, not inferred from its text.
+/// This is provenance for presentation, never authorization.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputOrigin {
+    User,
+    Pot,
+    Event,
+    #[serde(rename = "self")]
+    SelfInitiated,
+    System,
+    #[default]
+    Unknown,
+}
+
 /// What a model request is for. The default is an ordinary agent turn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

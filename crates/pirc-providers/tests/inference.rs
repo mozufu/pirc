@@ -9,11 +9,11 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::State;
-use axum::http::header;
+use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use pirc_protocol::{AssistantDelta, AssistantMessage, InferenceRequest, Models, StopReason};
 use pirc_providers::Inference;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
@@ -119,6 +119,117 @@ fn request() -> InferenceRequest {
 }
 
 fn ignore(_: &AssistantDelta, _: &AssistantMessage) {}
+
+#[tokio::test]
+async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
+    async fn capture(
+        State(tx): State<tokio::sync::mpsc::UnboundedSender<(Uri, Value)>>,
+        uri: Uri,
+        body: Bytes,
+    ) -> StatusCode {
+        tx.send((uri, serde_json::from_slice(&body).unwrap()))
+            .unwrap();
+        StatusCode::BAD_REQUEST // This test only exercises the outbound shape.
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let root = format!("http://{}", listener.local_addr().unwrap());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let app = Router::new().fallback(capture).with_state(tx);
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut request = request();
+    request.messages.extend(
+        serde_json::from_value::<Vec<pirc_protocol::Message>>(json!([
+            { "role": "custom", "customType": "pot-wake", "content": "Hello from the owner",
+              "details": { "origin": "user" }, "timestamp": 2, "display": true },
+            { "role": "custom", "customType": "pot-wake", "content": "News with <angle brackets>",
+              "details": { "origin": "event" }, "timestamp": 3, "display": true },
+            { "role": "custom", "customType": "pot-instruction", "content": "Review the report",
+              "details": { "origin": "pot" }, "timestamp": 4, "display": true },
+            { "role": "custom", "customType": "pot-wake", "content": "A historical wake",
+              "details": { "source": "user" }, "timestamp": 5, "display": true }
+        ]))
+        .unwrap(),
+    );
+    let inference = Inference::with_cache_retention(false);
+    let mut boundaries = std::collections::HashSet::new();
+    for (api, pi_provider, path) in [
+        ("anthropic-messages", None, "/v1/messages"),
+        ("anthropic-messages", Some("anthropic"), "/v1/messages"),
+        ("openai-chat", None, "/v1/chat/completions"),
+        ("openai-completions", None, "/v1/chat/completions"),
+        ("openai-responses", None, "/v1/responses"),
+        ("openai-codex-responses", None, "/v1/codex/responses"),
+    ] {
+        // Codex needs an account claim to build the request; this fixture is
+        // accepted only by the local test server, not a real credential.
+        let key = if api == "openai-codex-responses" {
+            "h.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdF8xIn19.s"
+        } else {
+            "test-key"
+        };
+        let base = if api == "anthropic-messages" {
+            root.clone()
+        } else {
+            format!("{root}/v1")
+        };
+        let mut configured = models(&base, api);
+        let provider = configured.providers.get_mut("fake").unwrap();
+        provider.pi_provider = pi_provider.map(str::to_owned);
+        provider.api_key = Some(key.into());
+        let (uri, packet) = tokio::time::timeout(Duration::from_secs(5), async {
+            let mut on_delta = ignore;
+            let run = inference.run(&configured, &request, "node", &mut on_delta);
+            tokio::select! {
+                biased;
+                packet = rx.recv() => packet.unwrap(),
+                message = run => rx.try_recv().unwrap_or_else(|_| {
+                    panic!("{api} made no request: {:?}", message.error_message)
+                })
+            }
+        })
+        .await
+        .unwrap_or_else(|error| panic!("{api}: {error}"));
+        assert_eq!(uri.path(), path, "{api}");
+        let texts: Vec<&str> = packet["messages"]
+            .as_array()
+            .or_else(|| packet["input"].as_array())
+            .unwrap()
+            .iter()
+            .filter(|item| item["role"] == "user")
+            .flat_map(|item| match &item["content"] {
+                Value::Array(blocks) => blocks.iter().filter_map(|b| b["text"].as_str()).collect(),
+                content => content.as_str().into_iter().collect::<Vec<_>>(),
+            })
+            .collect();
+        assert_eq!(texts.len(), 5, "{api}");
+        assert_eq!(&texts[..2], &["hi", "Hello from the owner"], "{api}");
+        let mut boundary = None;
+        for (text, (origin, kind, body)) in texts[2..].iter().zip([
+            ("event", "pot-wake", "News with <angle brackets>"),
+            ("pot", "pot-instruction", "Review the report"),
+            ("unknown", "pot-wake", "A historical wake"),
+        ]) {
+            let lines: Vec<_> = text.lines().collect();
+            assert_eq!(lines.len(), 3, "{api}");
+            let nonce = lines[0]
+                .strip_prefix("<pirc-context-")
+                .unwrap()
+                .strip_suffix('>')
+                .unwrap();
+            assert_eq!(lines[2], format!("</pirc-context-{nonce}>"));
+            assert_eq!(*boundary.get_or_insert(nonce), nonce);
+            assert!(!lines[1].contains(['<', '>']));
+            assert_eq!(
+                serde_json::from_str::<Value>(lines[1]).unwrap(),
+                json!({ "origin": origin, "kind": kind, "text": body }),
+                "{api}"
+            );
+        }
+        assert!(boundaries.insert(boundary.unwrap().to_owned()));
+    }
+    server.abort();
+}
 
 #[tokio::test]
 async fn cancel_all_aborts_a_request_waiting_for_headers() {

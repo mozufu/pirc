@@ -1817,6 +1817,7 @@ mod runtime {
         assert_eq!(delivered["content"], "How did the nightly go?");
         assert_eq!(delivered["details"]["wakeId"], first.as_str());
         assert_eq!(delivered["details"]["source"], "user");
+        assert_eq!(delivered["details"]["origin"], "user");
         assert_eq!(
             runtime::wake(&app.db.lock(), &first).unwrap().state,
             "delivered"
@@ -1854,6 +1855,55 @@ mod runtime {
                 .session_id,
             Some(session)
         );
+    }
+
+    #[tokio::test]
+    async fn the_gateway_assigns_wake_origins_from_routing_metadata() {
+        let (app, _dir, _fake, pot) = setup();
+        let conn = app.db.lock();
+        for (source, from, origin) in [
+            (Source::User, None, "user"),
+            (Source::Group, None, "user"),
+            (Source::Group, Some("other-pot"), "pot"),
+            (Source::Dm, Some("other-pot"), "pot"),
+            (Source::Handover, None, "pot"),
+            (Source::Takeover, None, "system"),
+            (Source::Event, None, "event"),
+            (Source::Approval, None, "system"),
+            (Source::Budget, None, "system"),
+            (Source::Reminder, None, "self"),
+            (Source::Review, None, "self"),
+        ] {
+            let id = runtime::enqueue(
+                &conn,
+                "alice",
+                &pot,
+                NewWake {
+                    source,
+                    thread_id: None,
+                    causal_root: None,
+                    depth: 0,
+                    from_pot: from,
+                    caused_by: None,
+                    purpose: json!({}),
+                    content: "Hello",
+                    details: json!({ "origin": "unset", "keep": "metadata" }),
+                },
+            )
+            .unwrap();
+            let now: String = conn
+                .query_row(
+                    "SELECT details_json FROM pot_wakes WHERE id=?1",
+                    [id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&now).unwrap(),
+                json!({ "origin": origin, "keep": "metadata" }),
+                "{source:?}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -4344,6 +4394,7 @@ mod work {
                 .starts_with("Instruction from Tester, a pot")
         );
         assert_eq!(delivered["details"]["potId"], pot.as_str());
+        assert_eq!(delivered["details"]["origin"], "pot");
         let session = opened["work"]["sessionId"].as_str().unwrap().to_owned();
         assert_eq!(
             app.db.lock().get_session(&session).unwrap().workspace_id,

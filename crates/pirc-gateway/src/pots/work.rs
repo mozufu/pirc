@@ -13,6 +13,7 @@
 //! `uncertain` and never re-sent. The user can take any such work over; the pot
 //! is told and can no longer send into it.
 
+use pirc_protocol::InputOrigin;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -258,6 +259,7 @@ fn instruction_message(
             "Instruction from {pot_name}, a pot coordinating this work for the user:\n\n{text}"
         ),
         "details": {
+            "origin": InputOrigin::Pot,
             "potId": pot_id,
             "potName": pot_name,
             "workId": work_id,
@@ -630,7 +632,7 @@ pub fn take_over(conn: &Connection, owner: &str, work_id: &str) -> ApiResult<Wor
         owner,
         &work.pot_id,
         NewWake {
-            source: Source::Handover,
+            source: Source::Takeover,
             thread_id: Some(&thread.id),
             causal_root: None,
             depth: 0,

@@ -9,6 +9,7 @@
 
 use std::time::Duration;
 
+use pirc_protocol::InputOrigin;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -45,6 +46,8 @@ pub enum Source {
     Dm,
     Approval,
     Handover,
+    /// A notice about the user taking over, rather than work passed by a pot.
+    Takeover,
     Reminder,
     Review,
     Budget,
@@ -58,11 +61,22 @@ impl Source {
             Self::Group => "group",
             Self::Dm => "dm",
             Self::Approval => "approval",
-            Self::Handover => "handover",
+            Self::Handover | Self::Takeover => "handover",
             Self::Reminder => "reminder",
             Self::Review => "review",
             Self::Budget => "budget",
             Self::Event => "event",
+        }
+    }
+
+    fn origin(self, from_pot: Option<&str>) -> InputOrigin {
+        match self {
+            Self::Group if from_pot.is_some() => InputOrigin::Pot,
+            Self::User | Self::Group => InputOrigin::User,
+            Self::Dm | Self::Handover => InputOrigin::Pot,
+            Self::Event => InputOrigin::Event,
+            Self::Reminder | Self::Review => InputOrigin::SelfInitiated,
+            Self::Approval | Self::Budget | Self::Takeover => InputOrigin::System,
         }
     }
 }
@@ -142,6 +156,11 @@ pub fn enqueue(conn: &Connection, owner: &str, pot_id: &str, wake: NewWake) -> A
         }
     }
     let id = new_id("wake");
+    let mut details = match wake.details {
+        Value::Object(details) => details,
+        _ => Default::default(),
+    };
+    details.insert("origin".into(), json!(wake.source.origin(wake.from_pot)));
     conn.execute(
         "INSERT INTO pot_wakes(id,pot_id,owner_user,source,thread_id,causal_root,depth,from_pot,
            caused_by,purpose_json,content,details_json,created_at)
@@ -158,7 +177,7 @@ pub fn enqueue(conn: &Connection, owner: &str, pot_id: &str, wake: NewWake) -> A
             wake.caused_by,
             wake.purpose.to_string(),
             wake.content,
-            wake.details.to_string(),
+            Value::Object(details).to_string(),
             now_ms(),
         ],
     )?;
