@@ -774,11 +774,12 @@ pub fn post_user(
     })
 }
 
-/// Whether `from` may message `to` under both pots' rules.
+/// Whether an active sender may address a non-archived recipient under both
+/// pots' current rules. A paused recipient can still queue messages.
 pub fn dm_allowed(conn: &Connection, owner: &str, from: &str, to: &str) -> ApiResult<bool> {
     let sender = store::read(conn, owner, from)?;
     let receiver = store::read(conn, owner, to)?;
-    if receiver.state == PotState::Archived {
+    if sender.state != PotState::Active || receiver.state == PotState::Archived {
         return Ok(false);
     }
     let send = match sender.input.permissions.dm.send {
@@ -800,6 +801,41 @@ pub fn dm_allowed(conn: &Connection, owner: &str, from: &str, to: &str) -> ApiRe
     Ok(send && receive)
 }
 
+fn dm_refused() -> ApiError {
+    ApiError::new(
+        403,
+        "dm_refused",
+        "Your or their message rules do not allow this",
+    )
+}
+
+fn require_dm(
+    conn: &Connection,
+    owner: &str,
+    from: &str,
+    to: &str,
+    root: Option<&str>,
+) -> ApiResult<()> {
+    if dm_allowed(conn, owner, from, to)? {
+        return Ok(());
+    }
+    activity::log(
+        conn,
+        owner,
+        from,
+        Entry::new(
+            Kind::Dm,
+            format!(
+                "Message to {} refused by the message rules",
+                pot_name(conn, to)
+            ),
+        )
+        .toward(Counterpart::Pot(to.to_owned()))
+        .root(root),
+    )?;
+    Err(dm_refused())
+}
+
 /// Where a pot sends: an existing thread it belongs to, or another pot.
 pub enum Target<'a> {
     Thread(&'a str),
@@ -809,6 +845,7 @@ pub enum Target<'a> {
 /// A pot sends a message. In a group, mentions wake only members the DM rules
 /// allow; a pot can never address everyone. The message inherits the root and
 /// depth+1 of the wake the pot is handling; every message it causes does too.
+/// Callers hold the Gateway database lock across the checks and writes.
 pub fn post_pot(
     conn: &Connection,
     owner: &str,
@@ -823,33 +860,13 @@ pub fn post_pot(
         .map(str::to_owned)
         .or_else(|| handling.root.clone());
     let depth = handling.depth + 1;
-    let thread = match target {
+    let (thread, dm_recipient) = match target {
         Target::Pot(to) => {
             if to == from {
                 return Err(invalid("A pot cannot message itself"));
             }
-            if !dm_allowed(conn, owner, from, to)? {
-                activity::log(
-                    conn,
-                    owner,
-                    from,
-                    Entry::new(
-                        Kind::Dm,
-                        format!(
-                            "Message to {} refused by the message rules",
-                            pot_name(conn, to)
-                        ),
-                    )
-                    .toward(Counterpart::Pot(to.to_owned()))
-                    .root(root.as_deref()),
-                )?;
-                return Err(ApiError::new(
-                    403,
-                    "dm_refused",
-                    "Your or their message rules do not allow this",
-                ));
-            }
-            pot_dm(conn, owner, from, to)?
+            require_dm(conn, owner, from, to, root.as_deref())?;
+            (pot_dm(conn, owner, from, to)?, Some(to.to_owned()))
         }
         Target::Thread(id) => {
             let thread = get(conn, owner, id)?;
@@ -860,7 +877,18 @@ pub fn post_pot(
                     "You are not in that thread",
                 ));
             }
-            thread
+            let recipient = if thread.kind == "pot_dm" {
+                let to = thread
+                    .pots
+                    .iter()
+                    .find(|pot| pot.as_str() != from)
+                    .ok_or_else(dm_refused)?;
+                require_dm(conn, owner, from, to, root.as_deref())?;
+                Some(to.clone())
+            } else {
+                None
+            };
+            (thread, recipient)
         }
     };
     if thread.kind != "group" && !mentions.is_empty() {
@@ -893,10 +921,10 @@ pub fn post_pot(
         .chars()
         .take(160)
         .collect();
-    let (kind, counterpart, summary) = match (&target, thread.kind.as_str()) {
-        (Target::Pot(to), _) => (
+    let (kind, counterpart, summary) = match (dm_recipient.as_deref(), thread.kind.as_str()) {
+        (Some(to), _) => (
             Kind::Dm,
-            Counterpart::Pot((*to).to_owned()),
+            Counterpart::Pot(to.to_owned()),
             format!("Message to {}: {preview}", pot_name(conn, to)),
         ),
         (_, "group") => (

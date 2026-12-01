@@ -3113,6 +3113,111 @@ mod threads {
         assert_eq!(threads::list(&conn, "alice").unwrap().len(), 1);
         assert!(threads::list(&conn, "bob").unwrap().is_empty());
     }
+
+    #[test]
+    fn existing_dm_threads_use_current_sender_and_receiver_rules() {
+        fn edit_dm(conn: &mut rusqlite::Connection, pot_id: &str, edit: impl FnOnce(&mut Dm)) {
+            let pot = read(conn, "alice", pot_id).unwrap();
+            let mut permissions = pot.input.permissions;
+            edit(&mut permissions.dm);
+            update(
+                conn,
+                "alice",
+                pot_id,
+                PotPatch {
+                    revision: pot.revision,
+                    permissions: Some(permissions),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+
+        #[derive(Clone, Copy, Debug)]
+        enum Revoke {
+            SendOff,
+            ReceiveOff,
+            SendPeer,
+            ReceivePeer,
+            SenderPaused,
+            SenderArchived,
+            ReceiverArchived,
+        }
+        for revoke in [
+            Revoke::SendOff,
+            Revoke::ReceiveOff,
+            Revoke::SendPeer,
+            Revoke::ReceivePeer,
+            Revoke::SenderPaused,
+            Revoke::SenderArchived,
+            Revoke::ReceiverArchived,
+        ] {
+            let db = db();
+            let mut conn = db.lock();
+            let sender = pot(&mut conn, "Sender", DmRule::All, DmRule::All);
+            let receiver = pot(&mut conn, "Receiver", DmRule::All, DmRule::All);
+            edit_dm(&mut conn, &sender, |dm| {
+                dm.send = DmRule::Selected;
+                dm.send_to = vec![receiver.clone()];
+            });
+            edit_dm(&mut conn, &receiver, |dm| {
+                dm.receive = DmRule::Selected;
+                dm.receive_from = vec![sender.clone()];
+            });
+
+            let send = |conn: &rusqlite::Connection, target, body| {
+                threads::post_pot(conn, "alice", &sender, target, body, vec![], None)
+            };
+            let first = send(&conn, Target::Pot(&receiver), "First note").unwrap();
+            let thread = &first.message.thread_id;
+            let next = send(&conn, Target::Thread(thread), "Follow-up").unwrap();
+            assert_eq!(next.woken, std::slice::from_ref(&receiver));
+            let kind: String = conn
+                .query_row(
+                    "SELECT kind FROM pot_activity WHERE json_extract(refs_json,'$.message')=?1",
+                    [&next.message.id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(kind, "dm");
+            let history = threads::messages(&conn, "alice", thread, None).unwrap();
+            let wakes = queued(&conn, &receiver);
+            assert_eq!((history.len(), wakes.len()), (2, 2));
+
+            let change_state = |conn: &mut rusqlite::Connection, id, state| {
+                let revision = read(conn, "alice", id).unwrap().revision;
+                set_state(conn, "alice", id, revision, state).unwrap();
+            };
+            match revoke {
+                Revoke::SendOff => edit_dm(&mut conn, &sender, |dm| {
+                    dm.send = DmRule::Off;
+                    dm.send_to.clear();
+                }),
+                Revoke::ReceiveOff => edit_dm(&mut conn, &receiver, |dm| {
+                    dm.receive = DmRule::Off;
+                    dm.receive_from.clear();
+                }),
+                Revoke::SendPeer => edit_dm(&mut conn, &sender, |dm| dm.send_to.clear()),
+                Revoke::ReceivePeer => edit_dm(&mut conn, &receiver, |dm| dm.receive_from.clear()),
+                Revoke::SenderPaused => change_state(&mut conn, &sender, PotState::Paused),
+                Revoke::SenderArchived => change_state(&mut conn, &sender, PotState::Archived),
+                Revoke::ReceiverArchived => change_state(&mut conn, &receiver, PotState::Archived),
+            }
+            for target in [Target::Pot(&receiver), Target::Thread(thread)] {
+                let error = send(&conn, target, "New note").unwrap_err();
+                assert_eq!(
+                    (error.status, error.code),
+                    (403, "dm_refused"),
+                    "{revoke:?}"
+                );
+            }
+            assert_eq!(
+                threads::messages(&conn, "alice", thread, None).unwrap(),
+                history
+            );
+            assert_eq!(queued(&conn, &receiver), wakes);
+        }
+    }
 }
 
 mod approvals {
