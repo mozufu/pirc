@@ -37,10 +37,12 @@ macro_rules! sql_text_enum {
 }
 pub(crate) use sql_text_enum;
 
-/// `PRAGMA user_version` of the pirc 2 schema. Databases from earlier
-/// releases (any other version) are refused, never migrated: pirc 2 starts
-/// from fresh state.
-pub const SCHEMA_VERSION: i64 = 1121;
+/// `PRAGMA user_version` of the Gateway schema. Databases from releases
+/// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
+pub const SCHEMA_VERSION: i64 = 1122;
+/// Unreleased M8 builds already used the new state layout.
+const M8_DEV_SCHEMA_VERSION: i64 = 1121;
+const MODEL_APPROVAL_SCOPE: &str = include_str!("pots/model_approval_scope.sql");
 const SCHEMA: &str = concat!(
     include_str!("schema.sql"),
     include_str!("calendar/schema.sql"),
@@ -135,7 +137,7 @@ pub fn refuse_earlier_database(path: &Path) -> Result<(), String> {
     let version: i64 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    if version != 0 && version < SCHEMA_VERSION {
+    if version != 0 && version < M8_DEV_SCHEMA_VERSION {
         return Err(earlier_release(path));
     }
     Ok(())
@@ -238,6 +240,13 @@ fn apply_schema(connection: &Connection, path: &Path) -> Result<(), String> {
     if version == SCHEMA_VERSION {
         return Ok(());
     }
+    if version == M8_DEV_SCHEMA_VERSION {
+        return connection
+            .execute_batch(&format!(
+                "{MODEL_APPROVAL_SCOPE}\nPRAGMA user_version = {SCHEMA_VERSION};"
+            ))
+            .map_err(describe);
+    }
     if version > SCHEMA_VERSION {
         return Err(format!(
             "{} has schema version {version}, newer than this gateway's {SCHEMA_VERSION}",
@@ -258,7 +267,7 @@ fn apply_schema(connection: &Connection, path: &Path) -> Result<(), String> {
     }
     connection
         .execute_batch(&format!(
-            "{SCHEMA}\nPRAGMA user_version = {SCHEMA_VERSION};"
+            "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\nPRAGMA user_version = {SCHEMA_VERSION};"
         ))
         .map_err(describe)
 }

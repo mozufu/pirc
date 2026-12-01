@@ -731,7 +731,11 @@ void main() {
     test('model approvals are listed, read and answered', () async {
       final (api, transport) = _answering({
         'approvals': [approvalJson],
-        'approval': approvalJson,
+        'approval': {
+          ...approvalJson,
+          'instruction': 'Inspect the API.',
+          'instructionDigest': 'digest123',
+        },
       });
       final decisions = DecisionsApi(api);
       final list = await decisions.approvals(state: 'pending');
@@ -741,7 +745,11 @@ void main() {
         answer: 'deny',
         reason: 'Too costly',
       );
-      await decisions.answerApproval('a1', answer: 'allow_once');
+      await decisions.answerApproval(
+        'a1',
+        answer: 'allow_once',
+        instructionDigest: one.instructionDigest,
+      );
       final requests = transport.requests;
       expect(requests[0].path, '/api/model-approvals');
       expect(requests[0].query, {'state': 'pending'});
@@ -749,9 +757,14 @@ void main() {
       expect(requests[2].method, 'POST');
       expect(requests[2].path, '/api/model-approvals/a1/answer');
       expect(requests[2].json, {'answer': 'deny', 'reason': 'Too costly'});
-      expect(requests[3].json, {'answer': 'allow_once'});
+      expect(requests[3].json, {
+        'answer': 'allow_once',
+        'instructionDigest': 'digest123',
+      });
       expect(list.single.thinking, 'high');
       expect(one.estimateMicros, 300000);
+      expect(one.instruction, 'Inspect the API.');
+      expect(list.single.instruction, isNull);
       expect(one.remainingMicros, isNull);
       expect(answered.denyReason, 'Too costly');
       expect(answered.answeredAt, 2);

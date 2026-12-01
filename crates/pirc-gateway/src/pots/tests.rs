@@ -1172,6 +1172,7 @@ mod http {
                 crate::pots::approvals::NewApproval {
                     work_title: "Fix".into(),
                     workspace_id: "node:repo".into(),
+                    instruction: "Fix the build.".into(),
                     provider: "oauth:anthropic".into(),
                     model: "claude-opus-5".into(),
                     thinking: None,
@@ -1191,6 +1192,7 @@ mod http {
             crate::pots::approvals::Answer {
                 answer: crate::pots::approvals::Decision::Deny,
                 reason: None,
+                instruction_digest: None,
             },
         )
         .unwrap();
@@ -3116,12 +3118,14 @@ mod threads {
 mod approvals {
     use super::super::threads;
     use super::*;
-    use crate::pots::approvals::{self, Answer, ApprovalState, Decision, NewApproval};
+    use crate::pots::approvals::{self, Answer, ApprovalState, Decision, NewApproval, WorkStart};
+    use crate::util::sha256_hex;
 
     fn ask() -> NewApproval {
         NewApproval {
             work_title: "Nightly release".into(),
             workspace_id: "node:repo".into(),
+            instruction: "Read the release notes.".into(),
             provider: "oauth:anthropic".into(),
             model: "claude-opus-5".into(),
             thinking: Some("high".into()),
@@ -3135,6 +3139,7 @@ mod approvals {
         Answer {
             answer: Decision::AllowOnce,
             reason: None,
+            instruction_digest: Some(sha256_hex(ask().instruction)),
         }
     }
 
@@ -3142,7 +3147,32 @@ mod approvals {
         Answer {
             answer: Decision::Deny,
             reason: reason.map(str::to_owned),
+            instruction_digest: None,
         }
+    }
+
+    fn start(request: &NewApproval) -> WorkStart<'_> {
+        WorkStart {
+            workspace_id: &request.workspace_id,
+            title: &request.work_title,
+            instruction: &request.instruction,
+            provider: &request.provider,
+            model: &request.model,
+            thinking: request.thinking.as_deref(),
+        }
+    }
+
+    fn consume(
+        conn: &mut rusqlite::Connection,
+        owner: &str,
+        approval: &str,
+        pot: &str,
+        work: WorkStart<'_>,
+    ) -> crate::error::ApiResult<()> {
+        let tx = conn.transaction()?;
+        approvals::consume(&tx, owner, approval, pot, work)?;
+        tx.commit()?;
+        Ok(())
     }
 
     #[test]
@@ -3190,30 +3220,15 @@ mod approvals {
         let answered = approvals::answer(&mut conn, "alice", &first.id, allow()).unwrap();
         assert_eq!(answered.state, ApprovalState::AllowedOnce);
         assert!(answered.answered_at.is_some());
-        approvals::consume(
-            &conn,
-            "alice",
-            &first.id,
-            &pot.id,
-            "oauth:anthropic",
-            "claude-opus-5",
-        )
-        .unwrap();
+        consume(&mut conn, "alice", &first.id, &pot.id, start(&ask())).unwrap();
         let used = approvals::read(&conn, "alice", &first.id).unwrap();
         assert_eq!(used.state, ApprovalState::Used);
         assert!(used.used_at.is_some());
         // The one start took the allow; a second is refused and needs a new one.
         assert_eq!(
-            approvals::consume(
-                &conn,
-                "alice",
-                &first.id,
-                &pot.id,
-                "oauth:anthropic",
-                "claude-opus-5"
-            )
-            .unwrap_err()
-            .code,
+            consume(&mut conn, "alice", &first.id, &pot.id, start(&ask()))
+                .unwrap_err()
+                .code,
             "already_answered"
         );
         let second = approvals::request(&conn, "alice", &pot.id, ask()).unwrap();
@@ -3225,45 +3240,112 @@ mod approvals {
     }
 
     #[test]
-    fn the_wrong_pot_or_model_cannot_consume_an_allow() {
+    fn an_allow_is_bound_to_its_owner_pot_and_entire_start() {
         let db = db();
         let mut conn = db.lock();
         let pot = create(&mut conn, "alice", input("Tester")).unwrap();
         let other = create(&mut conn, "alice", input("Researcher")).unwrap();
         let approval = approvals::request(&conn, "alice", &pot.id, ask()).unwrap();
         approvals::answer(&mut conn, "alice", &approval.id, allow()).unwrap();
-        let consume = |owner: &str, pot: &str, provider: &str, model: &str| {
-            approvals::consume(&conn, owner, &approval.id, pot, provider, model)
-        };
+        let request = ask();
+        let mut take = |owner, pot, work| consume(&mut conn, owner, &approval.id, pot, work);
+        for changed in [
+            WorkStart {
+                workspace_id: "node:other",
+                ..start(&request)
+            },
+            WorkStart {
+                title: "Daily release",
+                ..start(&request)
+            },
+            WorkStart {
+                instruction: "Read the changelog.",
+                ..start(&request)
+            },
+            WorkStart {
+                provider: "work-openai",
+                ..start(&request)
+            },
+            WorkStart {
+                model: "claude-fable-5",
+                ..start(&request)
+            },
+            WorkStart {
+                thinking: None,
+                ..start(&request)
+            },
+        ] {
+            assert_eq!(
+                take("alice", &pot.id, changed).unwrap_err().code,
+                "approval_mismatch"
+            );
+        }
         assert_eq!(
-            consume("alice", &other.id, "oauth:anthropic", "claude-opus-5")
-                .unwrap_err()
-                .code,
+            take("alice", &other.id, start(&request)).unwrap_err().code,
             "approval_mismatch"
         );
         assert_eq!(
-            consume("alice", &pot.id, "oauth:anthropic", "claude-fable-5")
-                .unwrap_err()
-                .code,
-            "approval_mismatch"
-        );
-        assert_eq!(
-            consume("alice", &pot.id, "work-openai", "claude-opus-5")
-                .unwrap_err()
-                .code,
-            "approval_mismatch"
-        );
-        assert_eq!(
-            consume("bob", &pot.id, "oauth:anthropic", "claude-opus-5")
-                .unwrap_err()
-                .status,
+            take("bob", &pot.id, start(&request)).unwrap_err().status,
             404
         );
         assert_eq!(
             approvals::read(&conn, "alice", &approval.id).unwrap().state,
             ApprovalState::AllowedOnce
         );
-        consume("alice", &pot.id, "oauth:anthropic", "claude-opus-5").unwrap();
+        consume(&mut conn, "alice", &approval.id, &pot.id, start(&request)).unwrap();
+    }
+
+    #[test]
+    fn expiry_retires_pending_and_allowed_approvals() {
+        for by_revision in [false, true] {
+            let db = db();
+            let mut conn = db.lock();
+            let pot = create(&mut conn, "alice", input("Tester")).unwrap();
+            let pending = approvals::request(&conn, "alice", &pot.id, ask()).unwrap();
+            let allowed = approvals::request(&conn, "alice", &pot.id, ask()).unwrap();
+            approvals::answer(&mut conn, "alice", &allowed.id, allow()).unwrap();
+            if by_revision {
+                let paused =
+                    set_state(&mut conn, "alice", &pot.id, pot.revision, PotState::Paused).unwrap();
+                set_state(
+                    &mut conn,
+                    "alice",
+                    &pot.id,
+                    paused.revision,
+                    PotState::Active,
+                )
+                .unwrap();
+            } else {
+                conn.execute(
+                    "UPDATE model_approvals SET created_at=created_at-86400000",
+                    [],
+                )
+                .unwrap();
+            }
+            assert!(
+                approvals::list(&conn, "alice", Some(ApprovalState::Pending))
+                    .unwrap()
+                    .is_empty()
+            );
+            assert_eq!(
+                approvals::list(&conn, "alice", Some(ApprovalState::Expired))
+                    .unwrap()
+                    .len(),
+                2
+            );
+            assert_eq!(
+                approvals::answer(&mut conn, "alice", &pending.id, allow())
+                    .unwrap_err()
+                    .code,
+                "approval_expired"
+            );
+            assert_eq!(
+                consume(&mut conn, "alice", &allowed.id, &pot.id, start(&ask()))
+                    .unwrap_err()
+                    .code,
+                "approval_expired"
+            );
+        }
     }
 
     #[test]
@@ -3274,16 +3356,9 @@ mod approvals {
         let approval = approvals::request(&conn, "alice", &pot.id, ask()).unwrap();
         approvals::answer(&mut conn, "alice", &approval.id, deny(None)).unwrap();
         assert_eq!(
-            approvals::consume(
-                &conn,
-                "alice",
-                &approval.id,
-                &pot.id,
-                "oauth:anthropic",
-                "claude-opus-5"
-            )
-            .unwrap_err()
-            .code,
+            consume(&mut conn, "alice", &approval.id, &pot.id, start(&ask()))
+                .unwrap_err()
+                .code,
             "already_answered"
         );
         assert_eq!(
@@ -3507,11 +3582,18 @@ mod approvals {
             assert_eq!(listed["approvals"][0]["id"], approval.id.as_str());
             assert_eq!(listed["approvals"][0]["model"], "claude-opus-5");
             assert_eq!(listed["approvals"][0]["estimateMicros"], 2_000_000);
+            assert!(listed["approvals"][0].get("instruction").is_none());
+            assert!(listed["approvals"][0].get("instructionDigest").is_none());
             let one = format!("/api/model-approvals/{}", approval.id);
             let (status, read) = call(&app, "GET", &one, Some("alice"), None, None).await;
             assert_eq!(
                 (status, read["approval"]["id"].as_str()),
                 (200, Some(approval.id.as_str()))
+            );
+            assert_eq!(read["approval"]["instruction"], ask().instruction);
+            assert_eq!(
+                read["approval"]["instructionDigest"],
+                sha256_hex(ask().instruction)
             );
             assert_eq!(
                 call(&app, "GET", &one, Some("bob"), None, None).await.0,
@@ -3540,6 +3622,17 @@ mod approvals {
             );
 
             let answer = format!("/api/model-approvals/{}/answer", approval.id);
+            for body in [
+                json!({ "answer": "allow_once" }),
+                json!({ "answer": "allow_once", "instructionDigest": "other" }),
+            ] {
+                let (status, error) =
+                    call(&app, "POST", &answer, Some("alice"), None, Some(body)).await;
+                assert_eq!(
+                    (status, error["error"]["code"].as_str()),
+                    (400, Some("approval_review_required"))
+                );
+            }
             // Unknown fields and a reason with allow_once are refused.
             assert_eq!(
                 call(
@@ -3977,6 +4070,7 @@ mod work {
     pub(super) struct Fake {
         delivered: Mutex<Vec<Value>>,
         sessions: Mutex<u32>,
+        creation_uncertain: Mutex<bool>,
         /// How the next deliveries end: "ok", "refuse" or "lose".
         delivery: Mutex<&'static str>,
         answered: Mutex<bool>,
@@ -4016,6 +4110,13 @@ mod work {
             HttpMethod::Post if url == "/api/session-creations/internal" => {
                 let mut n = fake.sessions.lock().unwrap();
                 *n += 1;
+                if *fake.creation_uncertain.lock().unwrap() {
+                    return Err(crate::error::ApiError::new(
+                        504,
+                        "node_timeout",
+                        "Session creation was not acknowledged",
+                    ));
+                }
                 ok(201, json!({ "session": { "id": format!("remote-{n}") } }))
             }
             HttpMethod::Patch => ok(200, json!({})),
@@ -4218,9 +4319,20 @@ mod work {
             Answer {
                 answer: Decision::AllowOnce,
                 reason: None,
+                instruction_digest: Some(crate::util::sha256_hex("Make the build green.")),
             },
         )
         .unwrap();
+        let mut changed = open(Some("claude-opus-5"), Some(&approval));
+        changed.instruction = "Check the changelog instead.".into();
+        assert_eq!(
+            work::open(&app, "alice", &pot, changed)
+                .await
+                .unwrap_err()
+                .code,
+            "approval_mismatch"
+        );
+        assert_eq!(*fake.sessions.lock().unwrap(), 0);
         let started = work::open(
             &app,
             "alice",
@@ -4244,6 +4356,39 @@ mod work {
         .unwrap_err();
         assert_eq!(again.status, 409, "a second start needs a new approval");
         assert_eq!(*fake.sessions.lock().unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_unconfirmed_session_creation_does_not_reuse_approval() {
+        let (app, _dir, fake) = setup();
+        let pot = pot(&app, |_| {});
+        let requested = work::open(&app, "alice", &pot, open(Some("claude-opus-5"), None))
+            .await
+            .unwrap();
+        let id = requested["approvalId"].as_str().unwrap();
+        approvals::answer(
+            &mut app.db.lock(),
+            "alice",
+            id,
+            Answer {
+                answer: Decision::AllowOnce,
+                reason: None,
+                instruction_digest: Some(crate::util::sha256_hex("Make the build green.")),
+            },
+        )
+        .unwrap();
+        *fake.creation_uncertain.lock().unwrap() = true;
+        for expected in ["node_unavailable", "already_answered"] {
+            assert_eq!(
+                work::open(&app, "alice", &pot, open(Some("claude-opus-5"), Some(id)))
+                    .await
+                    .unwrap_err()
+                    .code,
+                expected
+            );
+        }
+        assert_eq!(*fake.sessions.lock().unwrap(), 1);
+        assert!(fake.delivered.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -5831,6 +5976,7 @@ mod guard {
             "alice",
             &a,
             serde_json::from_value(json!({ "workTitle": "Fix", "workspaceId": "node:repo",
+                "instruction": "Fix the build.",
                 "provider": "oauth:anthropic", "model": "claude-opus-5" }))
             .unwrap(),
         )
@@ -5843,6 +5989,7 @@ mod guard {
             Answer {
                 answer: Decision::AllowOnce,
                 reason: None,
+                instruction_digest: Some(crate::util::sha256_hex("Fix the build.")),
             },
         )
         .unwrap();

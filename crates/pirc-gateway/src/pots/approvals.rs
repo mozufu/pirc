@@ -17,7 +17,7 @@ use super::store::{self, ModelMode, PotState, THINKING};
 use super::threads;
 use crate::app::App;
 use crate::error::{ApiError, ApiResult};
-use crate::util::{new_id, now_ms};
+use crate::util::{new_id, now_ms, sha256_hex};
 
 /// Pending approvals one pot may have at a time.
 pub const MAX_PENDING: i64 = 20;
@@ -54,6 +54,18 @@ fn already_answered() -> ApiError {
     )
 }
 
+pub(super) fn expired() -> ApiError {
+    ApiError::new(
+        409,
+        "approval_expired",
+        "This approval expired; request a new one",
+    )
+}
+
+pub(super) fn mismatch() -> ApiError {
+    ApiError::new(409, "approval_mismatch", "This approval is for other work")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalState {
@@ -61,6 +73,7 @@ pub enum ApprovalState {
     AllowedOnce,
     Denied,
     Used,
+    Expired,
 }
 
 impl ApprovalState {
@@ -70,6 +83,7 @@ impl ApprovalState {
             Self::AllowedOnce => "allowed_once",
             Self::Denied => "denied",
             Self::Used => "used",
+            Self::Expired => "expired",
         }
     }
 
@@ -79,6 +93,7 @@ impl ApprovalState {
             "allowed_once" => Some(Self::AllowedOnce),
             "denied" => Some(Self::Denied),
             "used" => Some(Self::Used),
+            "expired" => Some(Self::Expired),
             _ => None,
         }
     }
@@ -99,6 +114,8 @@ pub struct Answer {
     pub answer: Decision,
     #[serde(default)]
     pub reason: Option<String>,
+    #[serde(default)]
+    pub instruction_digest: Option<String>,
 }
 
 /// What a pot asks before starting work with an `ask` model (built by
@@ -108,6 +125,7 @@ pub struct Answer {
 pub struct NewApproval {
     pub work_title: String,
     pub workspace_id: String,
+    pub instruction: String,
     pub provider: String,
     pub model: String,
     #[serde(default)]
@@ -124,6 +142,7 @@ impl NewApproval {
     fn normalize(mut self) -> ApiResult<Self> {
         self.work_title = text(&self.work_title, "workTitle", 1, MAX_WORK_TITLE)?;
         self.workspace_id = text(&self.workspace_id, "workspaceId", 1, MAX_WORKSPACE)?;
+        self.instruction = super::work::check_instruction(&self.instruction)?.to_owned();
         self.provider = text(&self.provider, "provider", 1, MAX_PROVIDER)?;
         self.model = text(&self.model, "model", 1, MAX_MODEL)?;
         self.thinking = match self.thinking.as_deref().map(str::trim) {
@@ -158,11 +177,15 @@ pub struct Approval {
     pub created_at: i64,
     pub answered_at: Option<i64>,
     pub used_at: Option<i64>,
+    #[serde(skip)]
+    instruction_digest: Option<String>,
+    #[serde(skip)]
+    pot_revision: Option<i64>,
 }
 
 const SELECT: &str = "SELECT id,pot_id,work_title,workspace_id,provider,model,thinking,reason,
-  estimate_micros,remaining_micros,state,deny_reason,created_at,answered_at,used_at
-  FROM model_approvals";
+  estimate_micros,remaining_micros,effective_state,deny_reason,created_at,answered_at,used_at,
+  instruction_digest,pot_revision FROM model_approval_states";
 
 fn row(row: &Row) -> rusqlite::Result<Approval> {
     Ok(Approval {
@@ -181,6 +204,8 @@ fn row(row: &Row) -> rusqlite::Result<Approval> {
         created_at: row.get(12)?,
         answered_at: row.get(13)?,
         used_at: row.get(14)?,
+        instruction_digest: row.get(15)?,
+        pot_revision: row.get(16)?,
     })
 }
 
@@ -202,6 +227,21 @@ pub fn read(conn: &Connection, owner: &str, id: &str) -> ApiResult<Approval> {
     find(conn, owner, id)?.ok_or_else(not_found)
 }
 
+/// Only the approval sheet needs the full instruction. Leave it out of lists,
+/// notifications, and the wake sent to the pot.
+pub fn detail(conn: &Connection, owner: &str, id: &str) -> ApiResult<serde_json::Value> {
+    let approval = read(conn, owner, id)?;
+    let instruction: Option<String> = conn.query_row(
+        "SELECT instruction FROM model_approvals WHERE id=?1 AND owner_user=?2",
+        params![id, owner],
+        |r| r.get(0),
+    )?;
+    let mut detail = json!(approval);
+    detail["instruction"] = json!(instruction);
+    detail["instructionDigest"] = json!(approval.instruction_digest);
+    Ok(detail)
+}
+
 /// A pot asks to start work with an `ask` model.
 pub fn request(
     conn: &Connection,
@@ -218,6 +258,7 @@ pub fn request(
         ));
     }
     let input = input.normalize()?;
+    super::work::require_work_access(&pot, &input.workspace_id)?;
     let mode = pot
         .input
         .models
@@ -236,9 +277,11 @@ pub fn request(
     // The limit is part of the one insert: no count-then-insert race.
     let inserted = conn.execute(
         "INSERT INTO model_approvals(id,owner_user,pot_id,work_title,workspace_id,provider,model,
-          thinking,reason,estimate_micros,remaining_micros,causal_root,depth,state,created_at)
-         SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?14,?15,'pending',?12
-         WHERE (SELECT count(*) FROM model_approvals WHERE pot_id=?3 AND state='pending') < ?13",
+          thinking,reason,estimate_micros,remaining_micros,causal_root,depth,state,created_at,
+          instruction,instruction_digest,pot_revision)
+         SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?14,?15,'pending',?12,?16,?17,?18
+         WHERE (SELECT count(*) FROM model_approval_states
+                WHERE pot_id=?3 AND effective_state='pending') < ?13",
         params![
             id,
             owner,
@@ -258,6 +301,9 @@ pub fn request(
             MAX_PENDING,
             handling.root,
             handling.depth,
+            input.instruction,
+            sha256_hex(&input.instruction),
+            pot.revision,
         ],
     )?;
     if inserted != 1 {
@@ -315,9 +361,13 @@ pub fn list(
 ) -> ApiResult<Vec<Approval>> {
     let query = match state {
         Some(_) => {
-            format!("{SELECT} WHERE owner_user=?1 AND state=?2 ORDER BY created_at DESC,rowid DESC")
+            format!(
+                "{SELECT} WHERE owner_user=?1 AND effective_state=?2 ORDER BY created_at DESC,approval_order DESC"
+            )
         }
-        None => format!("{SELECT} WHERE owner_user=?1 ORDER BY created_at DESC,rowid DESC"),
+        None => {
+            format!("{SELECT} WHERE owner_user=?1 ORDER BY created_at DESC,approval_order DESC")
+        }
     };
     let mut statement = conn.prepare(&query)?;
     let approvals = match state {
@@ -369,10 +419,26 @@ pub fn answer(conn: &mut Connection, owner: &str, id: &str, answer: Answer) -> A
     if answer.answer == Decision::AllowOnce && answer.reason.is_some() {
         return Err(invalid("A reason is only for a deny answer"));
     }
+    if answer.answer == Decision::Deny && answer.instruction_digest.is_some() {
+        return Err(invalid("An instruction digest is only for an allow answer"));
+    }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let current = read(&tx, owner, id)?;
+    if current.state == ApprovalState::Expired {
+        return Err(expired());
+    }
     if current.state != ApprovalState::Pending {
         return Err(already_answered());
+    }
+    if answer.answer == Decision::AllowOnce
+        && (answer.instruction_digest.is_none()
+            || answer.instruction_digest != current.instruction_digest)
+    {
+        return Err(ApiError::new(
+            400,
+            "approval_review_required",
+            "Review the instruction in a current pirc client before allowing work",
+        ));
     }
     let (state, deny_reason) = match answer.answer {
         Decision::Deny => (ApprovalState::Denied, reason),
@@ -380,11 +446,14 @@ pub fn answer(conn: &mut Connection, owner: &str, id: &str, answer: Answer) -> A
     };
     let changed = tx.execute(
         "UPDATE model_approvals SET state=?1,deny_reason=?2,answered_at=?3
-         WHERE id=?4 AND owner_user=?5 AND state='pending'",
+         WHERE id=?4 AND owner_user=?5 AND EXISTS (
+           SELECT 1 FROM model_approval_states
+           WHERE id=?4 AND owner_user=?5 AND effective_state='pending'
+         )",
         params![state, deny_reason, now_ms(), id, owner],
     )?;
     if changed != 1 {
-        return Err(already_answered());
+        return Err(expired());
     }
     let approval = read(&tx, owner, id)?;
     if let Some(reason) = &approval.deny_reason {
@@ -463,36 +532,56 @@ pub fn answer(conn: &mut Connection, owner: &str, id: &str, answer: Answer) -> A
     Ok(approval)
 }
 
-/// Take an `allowed_once` approval for exactly one start. The conditional
-/// update makes a second take (or another start's) fail.
-pub fn consume(
-    conn: &Connection,
+pub(super) struct WorkStart<'a> {
+    pub workspace_id: &'a str,
+    pub title: &'a str,
+    pub instruction: &'a str,
+    pub provider: &'a str,
+    pub model: &'a str,
+    pub thinking: Option<&'a str>,
+}
+
+/// Reserve the exact start in the caller's transaction, so work planning and
+/// consumption either both succeed against the same state, or neither does.
+pub(super) fn consume(
+    tx: &rusqlite::Transaction<'_>,
     owner: &str,
     id: &str,
     pot_id: &str,
-    provider: &str,
-    model: &str,
-) -> ApiResult<()> {
-    let taken = conn.execute(
+    start: WorkStart<'_>,
+) -> ApiResult<i64> {
+    let current = read(tx, owner, id)?;
+    if current.pot_id != pot_id {
+        return Err(mismatch());
+    }
+    if current.state == ApprovalState::Expired {
+        return Err(expired());
+    }
+    if current.workspace_id != start.workspace_id
+        || current.work_title != start.title
+        || current.provider != start.provider
+        || current.model != start.model
+        || current.thinking.as_deref() != start.thinking
+        || current.instruction_digest.as_deref() != Some(sha256_hex(start.instruction).as_str())
+    {
+        return Err(mismatch());
+    }
+    if current.state != ApprovalState::AllowedOnce {
+        return Err(already_answered());
+    }
+    let revision = current.pot_revision.ok_or_else(expired)?;
+    let taken = tx.execute(
         "UPDATE model_approvals SET state='used',used_at=?1
-         WHERE id=?2 AND owner_user=?3 AND pot_id=?4 AND provider=?5 AND model=?6
-           AND state='allowed_once'",
-        params![now_ms(), id, owner, pot_id, provider, model],
+         WHERE id=?2 AND owner_user=?3 AND EXISTS (
+           SELECT 1 FROM model_approval_states
+           WHERE id=?2 AND owner_user=?3 AND effective_state='allowed_once'
+         )",
+        params![now_ms(), id, owner],
     )?;
-    if taken == 1 {
-        return Ok(());
+    if taken != 1 {
+        return Err(expired());
     }
-    let Some(current) = find(conn, owner, id)? else {
-        return Err(not_found());
-    };
-    if current.pot_id != pot_id || current.provider != provider || current.model != model {
-        return Err(ApiError::new(
-            409,
-            "approval_mismatch",
-            "This approval is for other work",
-        ));
-    }
-    Err(already_answered())
+    Ok(revision)
 }
 
 impl App {
@@ -518,8 +607,7 @@ impl App {
     }
 }
 
-/// Give back a consumed "allow once" whose start then failed, so the pot can
-/// try that one start again.
+/// Give back a reservation only if session creation was never attempted.
 pub fn release(conn: &Connection, owner: &str, id: &str) -> ApiResult<()> {
     conn.execute(
         "UPDATE model_approvals SET state='allowed_once',used_at=NULL

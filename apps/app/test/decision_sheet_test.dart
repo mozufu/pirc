@@ -14,6 +14,7 @@ Map<String, Object?> _approval({
   String state = 'pending',
   int? remaining = 15800000,
   String? denyReason,
+  String? instruction = 'Read and compare the three published API specs.',
 }) => {
   'id': 'a-api',
   'potId': 'p-butler',
@@ -22,6 +23,8 @@ Map<String, Object?> _approval({
   'provider': 'anthropic',
   'model': 'Claude Opus',
   'thinking': 'high',
+  'instruction': ?instruction,
+  if (instruction != null) 'instructionDigest': 'digest123',
   'reason': 'Sonnet gave two different answers',
   'estimateMicros': 800000,
   'remainingMicros': remaining,
@@ -122,6 +125,10 @@ void main() {
       expect(_sheetTitle(), findsOneWidget);
       expect(find.text('pirc mobile · h · Not started'), findsOneWidget);
       expect(find.text('Anthropic · Claude Opus · High'), findsOneWidget);
+      expect(
+        find.text('Read and compare the three published API specs.'),
+        findsOneWidget,
+      );
       expect(find.text('Sonnet gave two different answers'), findsOneWidget);
       expect(
         find.text('Estimated \$0.80 · Butler has \$15.80 left this month'),
@@ -143,9 +150,40 @@ void main() {
       await tester.tap(find.text('Allow once'));
       await tester.pumpAndSettle();
       expect(d.answers['/api/model-approvals/a-api/answer'], [
-        {'answer': 'allow_once'},
+        {'answer': 'allow_once', 'instructionDigest': 'digest123'},
       ]);
       expect(_sheetTitle(), findsNothing);
+    });
+
+    appTest('a long instruction can be expanded as plain text', (tester) async {
+      final instruction =
+          'Compare and report. ' * 12 + '[example](https://example.com)';
+      final d = _Decisions()..approval = _approval(instruction: instruction);
+      await _pump(tester, decisions: d);
+      await _openFromWork(tester);
+      expect(find.text(instruction), findsNothing);
+      final allow = find.widgetWithText(FilledButton, 'Allow once');
+      expect(tester.widget<FilledButton>(allow).onPressed, isNull);
+      await tester.tap(find.text('Work instruction'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(SelectableText, instruction), findsOneWidget);
+      expect(tester.widget<FilledButton>(allow).onPressed, isNotNull);
+    });
+
+    appTest('a missing or expired instruction cannot be allowed', (
+      tester,
+    ) async {
+      final d = _Decisions()..approval = _approval(instruction: null);
+      final (gateway, _, _) = await _pump(tester, decisions: d);
+      await _openFromWork(tester);
+      final allow = find.widgetWithText(FilledButton, 'Allow once');
+      expect(tester.widget<FilledButton>(allow).onPressed, isNull);
+      d.approval = _approval(state: 'expired');
+      gateway.socket('/api/hints')!.push({'type': 'approvals_changed'});
+      await tester.pumpAndSettle();
+      expect(find.text('Approval expired'), findsOneWidget);
+      expect(allow, findsNothing);
+      expect(d.answers, isEmpty);
     });
 
     appTest('Deny answers deny without a reason', (tester) async {

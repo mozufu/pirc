@@ -117,6 +117,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get approvalRowModel => 'Model';
 
   @override
+  String get approvalRowInstruction => 'Work instruction';
+
+  @override
+  String get approvalExpandInstruction =>
+      'Expand the instruction before allowing work.';
+
+  @override
+  String get approvalInstructionUnavailable =>
+      'The instruction is unavailable. Ask for a new approval before allowing work.';
+
+  @override
+  String get approvalExpired => 'Approval expired';
+
+  @override
   String get approvalRowWhy => 'Why';
 
   @override

@@ -99,6 +99,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
   final _reason = TextEditingController();
   bool _withReason = false;
   bool _busy = false;
+  String? _reviewedDigest;
   String? _error;
 
   @override
@@ -107,7 +108,11 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
     super.dispose();
   }
 
-  Future<void> _answer(String answer, {String? reason}) async {
+  Future<void> _answer(
+    String answer, {
+    String? reason,
+    String? instructionDigest,
+  }) async {
     final api = ref.read(apiProvider);
     if (api == null || _busy) return;
     setState(() {
@@ -115,16 +120,19 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
       _error = null;
     });
     try {
-      await DecisionsApi(
-        api,
-      ).answerApproval(widget.id, answer: answer, reason: reason);
+      await DecisionsApi(api).answerApproval(
+        widget.id,
+        answer: answer,
+        reason: reason,
+        instructionDigest: instructionDigest,
+      );
       ref.invalidate(pendingApprovalsProvider);
       ref.invalidate(approvalProvider(widget.id));
       if (mounted) Navigator.pop(context);
     } on ApiError catch (error) {
       if (!mounted) return;
       if (error.status == 409) {
-        // Answered elsewhere: read it again and show what was decided.
+        // Answered elsewhere or expired: read the latest state.
         ref.invalidate(approvalProvider(widget.id));
         ref.invalidate(pendingApprovalsProvider);
         setState(() => _busy = false);
@@ -163,6 +171,18 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
         approval.model;
     final workspace = _workspaceLine(ref, approval.workspaceId);
     final pending = approval.state == 'pending';
+    final expired = approval.state == 'expired';
+    final instruction = approval.instruction;
+    final digest = approval.instructionDigest;
+    final canReview =
+        instruction != null &&
+        instruction.isNotEmpty &&
+        digest != null &&
+        digest.isNotEmpty;
+    final longInstruction =
+        instruction != null &&
+        (instruction.length > 180 || instruction.split('\n').length > 3);
+    final needsExpansion = longInstruction && _reviewedDigest != digest;
     return _SheetBody(
       pot: pot,
       title: l10n.approvalSheetTitle(potName, modelName),
@@ -172,7 +192,8 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
           approval.workTitle,
           sub: [
             ?workspace,
-            if (pending || approval.state == 'denied') l10n.approvalNotStarted,
+            if (pending || expired || approval.state == 'denied')
+              l10n.approvalNotStarted,
           ].join(' · '),
         ),
         _Fact(
@@ -197,15 +218,50 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
                 ),
         ),
       ],
-      note: pending ? l10n.approvalNote(modelName, potName) : null,
+      extra: instruction == null
+          ? null
+          : longInstruction
+          ? ExpansionTile(
+              key: ValueKey(digest),
+              title: Text(l10n.approvalRowInstruction),
+              onExpansionChanged: (expanded) {
+                if (expanded) setState(() => _reviewedDigest = digest);
+              },
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [SelectableText(instruction)],
+            )
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  Text(
+                    l10n.approvalRowInstruction,
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                  Text(instruction),
+                ],
+              ),
+            ),
+      note: !pending
+          ? null
+          : !canReview
+          ? l10n.approvalInstructionUnavailable
+          : needsExpansion
+          ? l10n.approvalExpandInstruction
+          : l10n.approvalNote(modelName, potName),
       error: _error,
       actions: !pending
           ? _Answered(
+              showAnswered: !expired,
               text: switch (approval.state) {
                 'denied' when (approval.denyReason ?? '').isNotEmpty =>
                   l10n.answeredDeniedWithReason(approval.denyReason!),
                 'denied' => l10n.answeredDenied,
                 'used' => l10n.answeredUsed,
+                'expired' => l10n.approvalExpired,
                 _ => l10n.answeredAllowedOnce,
               },
             )
@@ -238,7 +294,9 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
               second: l10n.denyWithReason,
               onSecond: _busy ? null : () => setState(() => _withReason = true),
               main: l10n.allowOnce,
-              onMain: _busy ? null : () => _answer('allow_once'),
+              onMain: _busy || !canReview || needsExpansion
+                  ? null
+                  : () => _answer('allow_once', instructionDigest: digest),
             ),
     );
   }
@@ -442,6 +500,7 @@ class _SheetBody extends StatelessWidget {
     required this.actions,
     this.note,
     this.error,
+    this.extra,
   });
 
   final PotSummary? pot;
@@ -449,6 +508,7 @@ class _SheetBody extends StatelessWidget {
   final List<_Fact> rows;
   final String? note;
   final String? error;
+  final Widget? extra;
   final Widget actions;
 
   @override
@@ -527,6 +587,7 @@ class _SheetBody extends StatelessWidget {
               ],
             ),
           ),
+          ?extra,
           if (note != null) ...[
             const SizedBox(height: 12),
             Text(
@@ -649,8 +710,9 @@ class _Expanded extends StatelessWidget {
 
 /// What was decided (here, on another device or earlier) and Close.
 class _Answered extends StatelessWidget {
-  const _Answered({required this.text});
+  const _Answered({required this.text, this.showAnswered = true});
   final String text;
+  final bool showAnswered;
 
   @override
   Widget build(BuildContext context) {
@@ -661,7 +723,7 @@ class _Answered extends StatelessWidget {
       spacing: 12,
       children: [
         Text(
-          '${l10n.answered} · $text',
+          showAnswered ? '${l10n.answered} · $text' : text,
           style: Theme.of(
             context,
           ).textTheme.bodyMedium?.copyWith(color: colors['text.secondary']),

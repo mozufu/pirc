@@ -156,8 +156,9 @@ fn public(app: &AppState, conn: &rusqlite::Connection, owner: &str, pot: &Pot) -
     });
     let count = |sql: &str| -> i64 { conn.query_row(sql, [&pot.id], |r| r.get(0)).unwrap_or(0) };
     value["needsYou"] = json!(
-        count("SELECT count(*) FROM model_approvals WHERE pot_id=?1 AND state='pending'")
-            + count("SELECT count(*) FROM budget_requests WHERE pot_id=?1 AND state='pending'")
+        count(
+            "SELECT count(*) FROM model_approval_states WHERE pot_id=?1 AND effective_state='pending'"
+        ) + count("SELECT count(*) FROM budget_requests WHERE pot_id=?1 AND state='pending'")
             + count("SELECT count(*) FROM pot_handovers WHERE from_pot_id=?1 AND state='proposed'")
             + count(
                 "SELECT count(*) FROM causal_roots WHERE initiator_pot=?1 AND state='suspended'"
@@ -430,7 +431,7 @@ async fn list_approvals(
             ApiError::new(
                 400,
                 "invalid_input",
-                "state is pending, allowed_once, denied or used",
+                "state is pending, allowed_once, denied, used or expired",
             )
         })?),
     };
@@ -565,7 +566,7 @@ async fn read_approval(
     Extension(identity): Extension<Identity>,
     Path(id): Path<String>,
 ) -> ApiResult<axum::Json<Value>> {
-    let approval = approvals::read(&app.db.lock(), &identity.user, &id)?;
+    let approval = approvals::detail(&app.db.lock(), &identity.user, &id)?;
     Ok(axum::Json(json!({ "approval": approval })))
 }
 

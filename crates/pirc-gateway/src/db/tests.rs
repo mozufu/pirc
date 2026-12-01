@@ -90,8 +90,56 @@ fn concurrent_opens_create_the_schema_once() {
 }
 
 #[test]
+fn upgrades_m8_state_without_carrying_unscoped_approvals_forward() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gateway.sqlite");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(&format!(
+        "{SCHEMA}
+         PRAGMA user_version = {M8_DEV_SCHEMA_VERSION};
+         INSERT INTO pots (id,owner_user,name,created_at,updated_at)
+         VALUES ('p','alice','Pot',1,1);
+         INSERT INTO model_approvals
+           (id,owner_user,pot_id,work_title,workspace_id,provider,model,state,created_at)
+         VALUES ('pending','alice','p','Review','n:w','provider','model','pending',1),
+                ('allowed','alice','p','Review','n:w','provider','model','allowed_once',1),
+                ('used','alice','p','Review','n:w','provider','model','used',1);"
+    ))
+    .unwrap();
+    // Keep the old grants young, so their missing scope is why they expire.
+    old.execute(
+        "UPDATE model_approvals SET created_at=?1",
+        [crate::util::now_ms()],
+    )
+    .unwrap();
+    drop(old);
+    refuse_earlier_database(&path).unwrap();
+
+    let db = Db::open(&path).unwrap();
+    let conn = db.lock();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    for (id, state) in [
+        ("pending", "expired"),
+        ("allowed", "expired"),
+        ("used", "used"),
+    ] {
+        let actual: String = conn
+            .query_row(
+                "SELECT effective_state FROM model_approval_states WHERE id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(actual, state);
+    }
+}
+
+#[test]
 fn refuses_databases_from_earlier_releases() {
-    for version in [19, 1000, 1034] {
+    for version in [19, 1000, 1010, 1034] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gateway.sqlite");
         let old = Connection::open(&path).unwrap();

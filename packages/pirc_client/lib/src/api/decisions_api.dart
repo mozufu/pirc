@@ -255,7 +255,8 @@ class DecisionsApi {
 
   static String _id(String id) => Uri.encodeComponent(id);
 
-  /// Newest first; [state] is `pending`, `allowed_once`, `denied` or `used`.
+  /// Newest first; [state] is `pending`, `allowed_once`, `denied`, `used` or
+  /// `expired`.
   Future<List<ModelApproval>> approvals({String? state}) async => [
     for (final approval
         in array(
@@ -273,11 +274,13 @@ class DecisionsApi {
   );
 
   /// [answer] is `deny` or `allow_once`; [reason] goes only with `deny`.
-  /// An answered approval is answered 409.
+  /// For `allow_once`, pass the [instructionDigest] of the instruction shown
+  /// to the user. An answered or expired approval answers 409.
   Future<ModelApproval> answerApproval(
     String id, {
     required String answer,
     String? reason,
+    String? instructionDigest,
   }) async {
     assert(answer == 'deny' || answer == 'allow_once');
     assert(reason == null || answer == 'deny');
@@ -286,6 +289,7 @@ class DecisionsApi {
         await api.post('/api/model-approvals/${_id(id)}/answer', {
           'answer': answer,
           'reason': ?reason,
+          'instructionDigest': ?instructionDigest,
         }),
         'approval',
       ),

@@ -827,6 +827,8 @@ class ModelApproval {
     required this.model,
     this.provider,
     this.thinking,
+    this.instruction,
+    this.instructionDigest,
     this.reason = '',
     this.estimateMicros = 0,
     this.remainingMicros,
@@ -845,6 +847,8 @@ class ModelApproval {
     model: str(field(json, 'model')) ?? '',
     provider: str(field(json, 'provider')),
     thinking: str(field(json, 'thinking')),
+    instruction: str(field(json, 'instruction')),
+    instructionDigest: str(field(json, 'instructionDigest')),
     reason: str(field(json, 'reason')) ?? '',
     estimateMicros: number(field(json, 'estimateMicros')) ?? 0,
     remainingMicros: number(field(json, 'remainingMicros')),
@@ -862,6 +866,10 @@ class ModelApproval {
   final String model;
   final String? provider;
   final String? thinking;
+
+  /// Present only when reading one approval, not when listing approvals.
+  final String? instruction;
+  final String? instructionDigest;
   final String reason;
 
   /// The estimated cost of the work, in micro-dollars.
@@ -870,7 +878,7 @@ class ModelApproval {
   /// The pot's money left, in micro-dollars; null when it has no limit.
   final int? remainingMicros;
 
-  /// `pending`, `allowed_once`, `denied` or `used`.
+  /// `pending`, `allowed_once`, `denied`, `used` or `expired`.
   final String state;
 
   /// The user's reason when denied.

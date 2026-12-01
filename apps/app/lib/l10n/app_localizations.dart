@@ -297,6 +297,30 @@ abstract class AppLocalizations {
   /// **'Model'**
   String get approvalRowModel;
 
+  /// No description provided for @approvalRowInstruction.
+  ///
+  /// In en, this message translates to:
+  /// **'Work instruction'**
+  String get approvalRowInstruction;
+
+  /// No description provided for @approvalExpandInstruction.
+  ///
+  /// In en, this message translates to:
+  /// **'Expand the instruction before allowing work.'**
+  String get approvalExpandInstruction;
+
+  /// No description provided for @approvalInstructionUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The instruction is unavailable. Ask for a new approval before allowing work.'**
+  String get approvalInstructionUnavailable;
+
+  /// No description provided for @approvalExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Approval expired'**
+  String get approvalExpired;
+
   /// No description provided for @approvalRowWhy.
   ///
   /// In en, this message translates to:

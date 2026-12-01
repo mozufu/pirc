@@ -13,12 +13,12 @@
 //! `uncertain` and never re-sent. The user can take any such work over; the pot
 //! is told and can no longer send into it.
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
-use super::approvals::{self, NewApproval};
+use super::approvals::{self, NewApproval, WorkStart};
 use super::delivery::{self, Sent};
 use super::runtime::{self, NewWake, Source};
 use super::store::{self, Access, ModelMode, PotState, Reach, THINKING};
@@ -130,7 +130,7 @@ pub struct Open {
     pub event_id: Option<String>,
 }
 
-fn check_instruction(text: &str) -> ApiResult<&str> {
+pub(super) fn check_instruction(text: &str) -> ApiResult<&str> {
     let text = text.trim();
     if text.is_empty() || text.len() > MAX_INSTRUCTION {
         return Err(invalid("An instruction is 1 byte to 32 KiB"));
@@ -167,7 +167,7 @@ struct Plan {
     thinking: Option<String>,
 }
 
-fn require_work_access(pot: &store::Pot, workspace_id: &str) -> ApiResult<()> {
+pub(super) fn require_work_access(pot: &store::Pot, workspace_id: &str) -> ApiResult<()> {
     if pot.state != PotState::Active {
         return Err(ApiError::new(
             409,
@@ -194,6 +194,14 @@ fn require_work_access(pot: &store::Pot, workspace_id: &str) -> ApiResult<()> {
     Ok(())
 }
 
+fn thinking(input: &Open) -> Option<&str> {
+    input
+        .thinking
+        .as_deref()
+        .map(str::trim)
+        .filter(|level| !level.is_empty())
+}
+
 fn plan(app: &App, conn: &Connection, owner: &str, pot_id: &str, input: &Open) -> ApiResult<Plan> {
     let pot = store::read(conn, owner, pot_id)?;
     require_work_access(&pot, &input.workspace_id)?;
@@ -214,8 +222,8 @@ fn plan(app: &App, conn: &Connection, owner: &str, pot_id: &str, input: &Open) -
             .ok_or_else(|| invalid("Name a work model: none of yours starts without approval"))?,
         _ => return Err(invalid("Give both provider and model, or neither")),
     };
-    let thinking = match input.thinking.as_deref().map(str::trim) {
-        None | Some("") => None,
+    let thinking = match thinking(input) {
+        None => None,
         Some(level) if THINKING.contains(&level) => Some(level.to_owned()),
         Some(_) => return Err(invalid("Unknown thinking level")),
     };
@@ -258,6 +266,11 @@ fn instruction_message(
     })
 }
 
+struct InitialInstruction<'a> {
+    plan: &'a Plan,
+    approval_revision: Option<i64>,
+}
+
 /// Deliver one instruction into the work, recording its outcome.
 async fn instruct(
     app: &App,
@@ -265,7 +278,7 @@ async fn instruct(
     pot_id: &str,
     session_id: &str,
     text: &str,
-    model: Option<Value>,
+    initial: Option<InitialInstruction<'_>>,
 ) -> ApiResult<Value> {
     let instruction_id = new_id("instr");
     let (work, pot_name, root, session) = {
@@ -283,6 +296,13 @@ async fn instruct(
         let session = conn.get_session(&work.session_id)?;
         let pot = store::read(&conn, owner, pot_id)?;
         require_work_access(&pot, &session.workspace_id)?;
+        if initial
+            .as_ref()
+            .and_then(|initial| initial.approval_revision)
+            .is_some_and(|revision| revision != pot.revision)
+        {
+            return Err(approvals::expired());
+        }
         let handling = super::roots::handling(&conn, owner, pot_id)?;
         let root = handling.root.or_else(|| work.causal_root.clone());
         conn.execute(
@@ -293,8 +313,8 @@ async fn instruct(
         (work, pot.input.profile.name, root, session)
     };
     let mut message = instruction_message(pot_id, &pot_name, &work.id, &instruction_id, text);
-    if let Some(model) = model {
-        message["model"] = model;
+    if let Some(initial) = initial {
+        message["model"] = json!({ "provider": initial.plan.provider, "id": initial.plan.model });
         if let Some(thinking) = &work.thinking {
             message["thinking"] = json!(thinking);
         }
@@ -345,49 +365,61 @@ async fn instruct(
 }
 
 pub async fn open(app: &App, owner: &str, pot_id: &str, input: Open) -> ApiResult<Value> {
-    let plan = plan(app, &app.db.lock(), owner, pot_id, &input)?;
-    let mut consumed = None;
-    if plan.mode == ModelMode::Ask {
-        match &input.approval_id {
-            Some(id) => {
-                approvals::consume(
+    let (plan, approval_revision) = if let Some(id) = &input.approval_id {
+        let mut conn = app.db.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let revision = approvals::consume(
+            &tx,
+            owner,
+            id,
+            pot_id,
+            WorkStart {
+                workspace_id: &input.workspace_id,
+                title: input.title.trim(),
+                instruction: input.instruction.trim(),
+                provider: input.provider.as_deref().unwrap_or_default(),
+                model: input.model.as_deref().unwrap_or_default(),
+                thinking: thinking(&input),
+            },
+        )?;
+        let plan = plan(app, &tx, owner, pot_id, &input)?;
+        if plan.mode != ModelMode::Ask {
+            return Err(approvals::mismatch());
+        }
+        tx.commit()?;
+        (plan, Some(revision))
+    } else {
+        let plan = plan(app, &app.db.lock(), owner, pot_id, &input)?;
+        if plan.mode == ModelMode::Ask {
+            if let Some(event) = &input.event_id {
+                super::observe::check_dispatch(
                     &app.db.lock(),
                     owner,
-                    id,
                     pot_id,
-                    &plan.provider,
-                    &plan.model,
+                    event,
+                    &plan.workspace.id,
                 )?;
-                consumed = Some(id.clone());
             }
-            None => {
-                if let Some(event) = &input.event_id {
-                    super::observe::check_dispatch(
-                        &app.db.lock(),
-                        owner,
-                        pot_id,
-                        event,
-                        &plan.workspace.id,
-                    )?;
-                }
-                let approval = app.request_approval(
-                    owner,
-                    pot_id,
-                    NewApproval {
-                        work_title: input.title.clone(),
-                        workspace_id: input.workspace_id.clone(),
-                        provider: plan.provider.clone(),
-                        model: plan.model.clone(),
-                        thinking: plan.thinking.clone(),
-                        reason: input.reason.clone().unwrap_or_default(),
-                        estimate_micros: input.estimate_micros.unwrap_or(0),
-                        remaining_micros: None,
-                    },
-                )?;
-                return Ok(json!({ "state": "awaiting_approval", "approvalId": approval.id }));
-            }
+            let approval = app.request_approval(
+                owner,
+                pot_id,
+                NewApproval {
+                    work_title: input.title.clone(),
+                    workspace_id: input.workspace_id.clone(),
+                    instruction: input.instruction.clone(),
+                    provider: plan.provider.clone(),
+                    model: plan.model.clone(),
+                    thinking: plan.thinking.clone(),
+                    reason: input.reason.clone().unwrap_or_default(),
+                    estimate_micros: input.estimate_micros.unwrap_or(0),
+                    remaining_micros: None,
+                },
+            )?;
+            return Ok(json!({ "state": "awaiting_approval", "approvalId": approval.id }));
         }
-    }
+        (plan, None)
+    };
+    let consumed = input.approval_id.as_deref();
     let dispatch = match &input.event_id {
         Some(event) => {
             let claimed = super::observe::claim_dispatch(
@@ -400,7 +432,7 @@ pub async fn open(app: &App, owner: &str, pot_id: &str, input: Open) -> ApiResul
             match claimed {
                 Ok(id) => Some(id),
                 Err(error) => {
-                    if let Some(id) = &consumed {
+                    if let Some(id) = consumed {
                         approvals::release(&app.db.lock(), owner, id)?;
                     }
                     return Err(error);
@@ -413,9 +445,8 @@ pub async fn open(app: &App, owner: &str, pot_id: &str, input: Open) -> ApiResul
     let session = match start_session(app, &plan.workspace, owner, title).await {
         Ok(session) => session,
         Err(failure) => {
-            if let Some(id) = consumed {
-                approvals::release(&app.db.lock(), owner, &id)?;
-            }
+            // A failed Node call can still have created a session. Never
+            // recycle a one-time approval once creation was attempted.
             if let Some(id) = &dispatch {
                 super::observe::release_dispatch(&app.db.lock(), id)?;
             }
@@ -462,7 +493,7 @@ pub async fn open(app: &App, owner: &str, pot_id: &str, input: Open) -> ApiResul
             .toward(Counterpart::Workspace(plan.workspace.id.clone()))
             .refs(Refs {
                 session: Some(session.id.clone()),
-                approval: consumed.clone(),
+                approval: consumed.map(str::to_owned),
                 root: causal_root.clone(),
                 ..Refs::default()
             })
@@ -489,14 +520,16 @@ pub async fn open(app: &App, owner: &str, pot_id: &str, input: Open) -> ApiResul
         conn.query_row(&format!("{SELECT} WHERE id=?1"), [&id], work_row)?
     };
     app.pots_changed(owner);
-    let model = json!({ "provider": plan.provider, "id": plan.model });
     let delivered = instruct(
         app,
         owner,
         pot_id,
         &work.session_id,
         input.instruction.trim(),
-        Some(model),
+        Some(InitialInstruction {
+            plan: &plan,
+            approval_revision,
+        }),
     )
     .await;
     let delivery = match delivered {

@@ -380,12 +380,13 @@ class ApprovalCardView extends ConsumerWidget {
       final answer = switch (approval.state) {
         'denied' => l10n.answeredDenied,
         'used' => l10n.answeredUsed,
+        'expired' => l10n.approvalExpired,
         _ => l10n.answeredAllowedOnce,
       };
       return DecidedLine(
         key: ValueKey('card-approval-$id'),
         text: [answer, model, approval.workTitle].join(' · '),
-        ok: approval.state != 'denied',
+        ok: approval.state == 'allowed_once' || approval.state == 'used',
         onTap: open,
       );
     }

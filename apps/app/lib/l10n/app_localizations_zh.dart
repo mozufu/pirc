@@ -114,6 +114,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get approvalRowModel => '模型';
 
   @override
+  String get approvalRowInstruction => '工作指令';
+
+  @override
+  String get approvalExpandInstruction => '請先展開指令，再允許開始工作。';
+
+  @override
+  String get approvalInstructionUnavailable => '無法查看指令。請先取得新的核准，再允許開始工作。';
+
+  @override
+  String get approvalExpired => '核准已失效';
+
+  @override
   String get approvalRowWhy => '為什麼';
 
   @override
