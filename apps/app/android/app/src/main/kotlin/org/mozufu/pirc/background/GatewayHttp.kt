@@ -14,7 +14,7 @@ import okhttp3.OkHttpClient
  * - never retries by itself: OkHttp's silent retry could send a POST twice (N8);
  * - sends `X-Pirc-Client: pirc-app/<apiVersion>`, and `X-Pirc-Request: 1` on every
  *   request that is not a GET;
- * - asks its proxy hook for each connection, so M10's embedded tailnet node can give
+ * - asks its proxy hook for each connection, so M12's embedded tailnet node can give
  *   its loopback proxy (null means a direct connection);
  * - waits longer than the Gateway waits for a node (30 s), so a slow node gives the
  *   Gateway's own answer instead of a local timeout.

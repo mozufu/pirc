@@ -35,7 +35,7 @@ android {
     // Two builds ship for every release (plans/client.md, Embedded Tailscale).
     // Pick one with `--flavor standard|tailscale` together with
     // `--dart-define=PIRC_TAILSCALE=false|true`; the Dart side refuses a mismatch.
-    // Until M10 the flavors differ only in application ID.
+    // Until M12 the flavors differ only in application ID.
     flavorDimensions += "network"
     productFlavors {
         create("standard") {
@@ -44,7 +44,7 @@ android {
         create("tailscale") {
             dimension = "network"
             applicationIdSuffix = ".tailscale"
-            // M10: the embedded node's loopback proxy is plain HTTP; give this
+            // M12: the embedded node's loopback proxy is plain HTTP; give this
             // flavor its own network_security_config then, not before.
         }
     }

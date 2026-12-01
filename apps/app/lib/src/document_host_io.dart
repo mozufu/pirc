@@ -11,7 +11,7 @@ import 'platform/media.dart';
 /// it plays the media of messages and tool results: they load only after a
 /// tap and without credentials, through the scripts channel. It never
 /// carries the document runtime: chat content gets no top layer, no canvas
-/// and no script callbacks. macOS and Web keep the plain host until M9
+/// and no script callbacks. macOS and Web keep the plain host until M11
 /// (plans/roadmap.md M8 step 6).
 RenderHost documentRenderHost({TargetPlatform? platform}) {
   if ((platform ?? defaultTargetPlatform) != TargetPlatform.android) {

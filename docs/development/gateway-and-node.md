@@ -101,7 +101,7 @@ Rules:
 - When the account already has 10 phones, the claim is `409` and the request stays approved.
 - Every `/api/pairing/*` answer is `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 - `POST /api/pairing/requests` and `POST /api/pairing/requests/:id/claim` need no identity. They still need a trusted proxy peer, the proxy secret when it is set, an allowed `Host`, and an allowed `Origin` when one is sent. A forward-auth identity header is ignored. Their JSON body may be at most 4 KiB.
-- The app must send **no `Authorization` header** on these two routes. A request with a bearer token (a device token or any other) is refused with `401 bearer_not_allowed`. The proxy sends device-bearer requests past forward auth (the `pirc-device` router above, or nginx `deviceTokens`), so without this rule a made-up `Bearer pirc_dev_…` would reach them from anywhere. Without the header, the request goes through forward auth like every other route. Until the approval page is served (M9), keep them behind forward auth.
+- The app must send **no `Authorization` header** on these two routes. A request with a bearer token (a device token or any other) is refused with `401 bearer_not_allowed`. The proxy sends device-bearer requests past forward auth (the `pirc-device` router above, or nginx `deviceTokens`), so without this rule a made-up `Bearer pirc_dev_…` would reach them from anywhere. Without the header, the request goes through forward auth like every other route. Until the approval page is served (M11), keep them behind forward auth.
 
 #### Token rotation
 

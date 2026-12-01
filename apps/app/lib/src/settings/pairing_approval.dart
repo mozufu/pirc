@@ -14,7 +14,7 @@ final _pairingApprovalProvider = FutureProvider.autoDispose
     );
 
 /// The Web build's pairing v2 approval page (`/?pair=<id>`, plans/roadmap.md
-/// M8 step 2; served from M9): the device name, its platform, how long the
+/// M8 step 2; served from M11): the device name, its platform, how long the
 /// device stays paired, and Approve or Deny. After Approve it shows the
 /// 6-digit code to type in the app; on a reload it shows it again while the
 /// Gateway still gives it (only to the user who approved, while the app can

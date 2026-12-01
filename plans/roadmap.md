@@ -20,7 +20,7 @@ acceptance, activation.
 | [M6 Work and settings screens](#m6-work-and-settings-screens)         | complete | complete    |            | finished after review; 12 rewritten; Memory panel removed                                                               |
 | [M7 Pots screens](#m7-pots-screens)                                   | complete | complete    |            | steps 0–14 done; goldens of every E screen at four widths                                                               |
 | [M8 Android cutover](#m8-android-cutover)                             | complete | complete    | passed     | Step 9 merged in `34a49c41`; Client, signed APK and Check passed. Owner passed A–F; optional G1 not recorded as passed. |
-| [M9 Security review and hardening](#m9-security-review-and-hardening) | design   |             |            | [security.md](security.md)                                                                                              |
+| [M9 Security review and hardening](#m9-security-review-and-hardening) | design   |             |            | [security.md](security.md); step 0: milestone numbers outside `plans/` updated                                          |
 | [M10 Versions and updates](#m10-versions-and-updates)                 | design   |             |            | [updates.md](updates.md)                                                                                                |
 | [M11 Web and macOS cutover](#m11-web-and-macos-cutover)               | outline  |             |            | P34                                                                                                                     |
 | [M12 Embedded Tailscale](#m12-embedded-tailscale)                     | spike    |             |            |                                                                                                                         |
@@ -29,9 +29,8 @@ acceptance, activation.
 
 **Renumbered on 2026-11-28 (P21).** M9, M10 and M13 were inserted; the former M9
 (Web and macOS cutover) is now M11, the former M10 (Embedded Tailscale) M12 and the
-former M11 (Release) M14. This folder uses the new numbers. Source comments and
-documents outside `plans/` written before that date still use the old numbers until
-M9 step 0 updates them.
+former M11 (Release) M14. This folder uses the new numbers, and M9 step 0 updated
+source comments and documents outside `plans/` written before that date.
 
 "Outline" milestones get their detailed steps written (rule P12) before they start,
 using what the earlier milestones produced.

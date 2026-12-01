@@ -223,7 +223,7 @@ fn trusted_proxy_and_host(request: &RequestInfo<'_>, config: &BrowserAuth) -> Ap
 /// so a made-up `Bearer pirc_dev_…` would otherwise reach these routes from
 /// anywhere. An app that is pairing has no token: it sends no
 /// `Authorization` header, and its request goes through forward auth like
-/// every other route until M9 opens these two paths on purpose. A
+/// every other route until M11 opens these two paths on purpose. A
 /// forward-auth identity header, when present, is ignored.
 pub fn validate_anonymous(request: &RequestInfo<'_>, config: &BrowserAuth) -> ApiResult<()> {
     trusted_proxy_and_host(request, config)?;

@@ -3,7 +3,7 @@ import 'package:pirc_render/pirc_render.dart';
 
 import 'platform/files.dart';
 
-/// The renderer host on Web (and every platform but Android) until M9
+/// The renderer host on Web (and every platform but Android) until M11
 /// (plans/roadmap.md M8 step 6): no message media, no document runtime.
 ///
 /// Android gets `document_host_io.dart` instead, through the conditional
