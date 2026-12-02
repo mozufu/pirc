@@ -11,8 +11,8 @@
 //! `deviceHeight`) handed to the client, then `Page.screencastFrameAck
 //! {sessionId}` (the frame's number, not a CDP session); stopping sends
 //! `Page.stopScreencast`. Errors of start and stop are ignored, as there.
-//! Deviation: a frame whose image is not of its page's shape (Chromium's
-//! stale first frames) is held back for the next one, see
+//! Deviation: restart once if Chromium delays the first frame. A frame from
+//! before viewport emulation took effect is held back for the next one, see
 //! [`has_page_shape`].
 //! pirc has one client per page (the manager fans frames out), so the
 //! cached-frame replay for later clients is the manager's.
@@ -107,7 +107,14 @@ pub async fn start(
     options: ScreencastOptions,
     sink: Arc<dyn Fn(ScreencastFrame) + Send + Sync>,
 ) -> Result<()> {
-    start_on(page.session(), page.screencast_state(), options, sink).await
+    start_on_with_viewport(
+        page.session(),
+        page.screencast_state(),
+        options,
+        Some(page.viewport()),
+        sink,
+    )
+    .await
 }
 
 pub async fn stop(page: &Page) -> Result<()> {
@@ -120,6 +127,16 @@ pub async fn start_on(
     session: &Session,
     state: &ScreencastState,
     options: ScreencastOptions,
+    sink: Arc<dyn Fn(ScreencastFrame) + Send + Sync>,
+) -> Result<()> {
+    start_on_with_viewport(session, state, options, None, sink).await
+}
+
+async fn start_on_with_viewport(
+    session: &Session,
+    state: &ScreencastState,
+    options: ScreencastOptions,
+    viewport: Option<(u32, u32)>,
     sink: Arc<dyn Fn(ScreencastFrame) + Send + Sync>,
 ) -> Result<()> {
     stop_on(session, state).await?;
@@ -136,42 +153,41 @@ pub async fn start_on(
     let task = tokio::spawn(crate::browser::effects::background(
         crate::browser::effects::resource(),
         async move {
-            // Until a first frame went out, one whose image is not of its
-            // page's size is held back for the one Chromium sends next (see
-            // [`has_page_shape`]); without one soon, the screencast is
-            // restarted once, which makes Chromium send the current one.
+            // Restart once if Chromium misses the first paint or sends only
+            // a frame from before the viewport emulation took effect.
             let mut first = true;
             let mut restarted = false;
-            let mut held: Option<(ScreencastFrame, tokio::time::Instant)> = None;
+            let mut held = None;
+            let mut deadline = viewport.map(|_| tokio::time::Instant::now() + WAIT_FIRST_FRAME);
             loop {
                 if crate::browser::effects::check().is_err() {
                     break;
                 }
-                let event = match &held {
-                    Some((_, until)) => {
-                        match tokio::time::timeout_at(*until, events.recv()).await {
-                            Ok(event) => event,
-                            Err(_) if !restarted => {
-                                restarted = true;
-                                acks.send("Page.stopScreencast", json!({}));
-                                acks.send("Page.startScreencast", restart.clone());
-                                if let Some((_, until)) = &mut held {
-                                    *until = tokio::time::Instant::now() + HOLD_AFTER_RESTART;
-                                }
-                                continue;
+                let event = match deadline {
+                    Some(until) => match tokio::time::timeout_at(until, events.recv()).await {
+                        Ok(event) => event,
+                        Err(_) if !restarted => {
+                            if crate::browser::effects::check().is_err() {
+                                break;
                             }
-                            Err(_) => {
-                                if crate::browser::effects::check().is_err() {
-                                    break;
-                                }
-                                if let Some((frame, _)) = held.take() {
-                                    first = false;
-                                    sink(frame);
-                                }
-                                continue;
-                            }
+                            restarted = true;
+                            acks.send("Page.stopScreencast", json!({}));
+                            acks.send("Page.startScreencast", restart.clone());
+                            deadline = Some(tokio::time::Instant::now() + HOLD_AFTER_RESTART);
+                            continue;
                         }
-                    }
+                        Err(_) => {
+                            deadline = None;
+                            if crate::browser::effects::check().is_err() {
+                                break;
+                            }
+                            if let Some(frame) = held.take() {
+                                first = false;
+                                sink(frame);
+                            }
+                            continue;
+                        }
+                    },
                     None => events.recv().await,
                 };
                 if crate::browser::effects::check().is_err() {
@@ -184,18 +200,20 @@ pub async fn start_on(
                     continue;
                 }
                 if let Some(frame) = decode_frame(&event.params) {
-                    if !first || has_page_shape(&frame, max) {
+                    let right_viewport =
+                        viewport.is_none_or(|size| size == (frame.width, frame.height));
+                    if !first || (right_viewport && has_page_shape(&frame, max)) {
                         first = false;
                         held = None;
+                        deadline = None;
                         sink(frame);
                     } else {
-                        // A stale frame replaces the one held, not its deadline
-                        // (Chromium may send several).
-                        let until = held.as_ref().map_or_else(
-                            || tokio::time::Instant::now() + HOLD_MISSHAPEN,
-                            |(_, until)| *until,
-                        );
-                        held = Some((frame, until));
+                        if !restarted && held.is_none() {
+                            deadline = Some(tokio::time::Instant::now() + HOLD_MISSHAPEN);
+                        } else if deadline.is_none() {
+                            deadline = Some(tokio::time::Instant::now() + HOLD_AFTER_RESTART);
+                        }
+                        held = Some(frame);
                     }
                 }
                 let _ = acks
@@ -226,6 +244,9 @@ pub async fn stop_on(session: &Session, state: &ScreencastState) -> Result<()> {
     Ok(())
 }
 
+/// How long an empty stream waits before one restart.
+const WAIT_FIRST_FRAME: Duration = Duration::from_millis(500);
+
 /// How long a misshapen first frame waits for the next one before the
 /// screencast is restarted (the next one comes some 20 ms later when
 /// Chromium sends one).
@@ -251,7 +272,7 @@ const HOLD_AFTER_RESTART: Duration = Duration::from_millis(500);
 /// page repaints. Until a screencast's first frame went out, such a frame
 /// is held back for [`HOLD_MISSHAPEN`] in favour of the next one; then the
 /// screencast is restarted once (`Page.stopScreencast`,
-/// `Page.startScreencast`: Chromium sends its current frame) and the frame
+/// `Page.startScreencast`: ask Chromium for its current frame) and the frame
 /// waits [`HOLD_AFTER_RESTART`] more for it (Playwright hands such frames
 /// on; deviation). Later frames all go out as they come.
 fn has_page_shape(frame: &ScreencastFrame, max: (u32, u32)) -> bool {
@@ -459,6 +480,57 @@ mod tests {
         // What cannot be checked goes out.
         assert!(has_page_shape(&frame(vec![1, 2], 1280, 800), max));
         assert!(has_page_shape(&frame(jpeg(1280, 713), 0, 0), max));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn restarts_a_silent_stream_then_waits_for_the_emulated_viewport() {
+        use super::super::cdp::Fake;
+        let mut fake = Fake::new();
+        let session = fake.connection.session("S");
+        let state = ScreencastState::default();
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let sink = {
+            let received = received.clone();
+            Arc::new(move |frame: ScreencastFrame| {
+                received.lock().unwrap().push((frame.width, frame.height));
+            })
+        };
+        let start = start_on_with_viewport(
+            &session,
+            &state,
+            ScreencastOptions {
+                width: 1280,
+                height: 800,
+                quality: 60,
+            },
+            Some((1280, 800)),
+            sink,
+        );
+        let browser = async {
+            let command = fake.command().await;
+            assert_eq!(command["method"], "Page.startScreencast");
+            fake.send(json!({ "id": command["id"], "sessionId": "S", "result": {} }))
+                .await;
+        };
+        let (started, ()) = tokio::join!(start, browser);
+        started.unwrap();
+        assert_eq!(fake.command().await["method"], "Page.stopScreencast");
+        assert_eq!(fake.command().await["method"], "Page.startScreencast");
+        for (id, height) in [(1, 713), (2, 800)] {
+            let data = base64::engine::general_purpose::STANDARD.encode(jpeg(1280, height));
+            fake.send(json!({
+                "method": "Page.screencastFrame", "sessionId": "S",
+                "params": { "data": data, "sessionId": id,
+                    "metadata": { "deviceWidth": 1280, "deviceHeight": height } }
+            }))
+            .await;
+            let ack = fake.command().await;
+            assert_eq!(ack["method"], "Page.screencastFrameAck");
+            assert_eq!(ack["params"]["sessionId"], id);
+            fake.send(json!({ "id": ack["id"], "sessionId": "S", "result": {} }))
+                .await;
+        }
+        assert_eq!(*received.lock().unwrap(), [(1280, 800)]);
     }
 
     #[tokio::test(start_paused = true)]
