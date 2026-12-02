@@ -520,10 +520,11 @@ in
         default = true;
         description = ''
           Give the local node's agents a Chromium browser (web_fetch and the
-          browser_* tools) with one persistent profile per workspace, watched
-          and taken over from the Browser side panel (holding session
-          control). Not a sandbox: pages load with the pirc account's network
-          access and the profile's logins.
+          browser_* tools) with one persistent profile per workspace and one
+          per pot, watched and taken over from the Browser side panel (holding
+          session control). Chromium's renderer sandbox is on, but the browser
+          is not confined: pages load with the pirc account's network access
+          and the profile's logins.
         '';
       };
       package = mkOption {

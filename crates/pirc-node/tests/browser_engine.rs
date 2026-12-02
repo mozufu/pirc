@@ -141,9 +141,11 @@ async fn launch() -> Option<Browser> {
     })
 }
 
-#[cfg(target_os = "macos")]
+/// Linux and macOS both keep Chromium's renderer sandbox: a failed start is
+/// reported once, never retried with `--no-sandbox`.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[tokio::test]
-async fn a_macos_launch_failure_does_not_disable_the_renderer_sandbox() {
+async fn a_launch_failure_does_not_disable_the_renderer_sandbox() {
     use std::os::unix::fs::PermissionsExt;
 
     let scratch = tempfile::tempdir().unwrap();

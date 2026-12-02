@@ -192,9 +192,81 @@ On Linux, a host-side atomic replacement of a protected file (for example `git c
 
 ## The agents' browser
 
-A node gives its agents one Chromium per workspace through its native CDP pipe driver, with a persistent profile under `$PIRC_STATE_DIR/browser/` (a login made once serves every session in that workspace). The web and Android side panels show a live screencast, let you take over, and record videos to `<workspace>/.pirc/recordings/`.
+A node gives its agents Chromium through its native CDP pipe driver. Each Chromium has its own persistent profile under `$PIRC_STATE_DIR/browser/` (`PIRC_BROWSER_PROFILES_DIR`):
 
-Chromium runs as the node account, outside the agents' bubblewrap or Seatbelt sandbox. On macOS the node leaves Chromium's own renderer sandbox enabled and does not retry a failed launch without it. If it cannot start, use a supported Chrome or Chromium app, or disable the browser with `PIRC_BROWSER=false`. Linux still uses `--no-sandbox` pending Linux sandbox acceptance. Chromium's renderer sandbox does not isolate the browser's main process from the node account, and private-host filtering (`PIRC_BROWSER_ALLOW_PRIVATE` below) is not OS network confinement. Run the node under a dedicated account that holds nothing else.
+- **Workspaces:** one profile, and one Chromium, per workspace. A login made once serves every session in that workspace.
+- **Pots:** one profile, and one Chromium, per pot, under `pots.d/`. Each pot has one persistent session in the `pots` workspace, and that session gets its own profile. A pot cannot use another pot's cookies or logins.
+
+A new profile is empty: the node copies no cookies, passwords or keychain entries into it. It holds logins only when someone signs in inside it, for example during a `browser_handoff`. Earlier versions gave all pots one shared profile, `pots/` under the profiles directory. The node no longer uses it, and does not delete it, because it can still hold logins. If you do not need them, stop the node and delete it.
+
+The web and Android side panels show a live screencast, let you take over, and record videos to `<workspace>/.pirc/recordings/`.
+
+### Where Chromium runs, per platform
+
+| Platform | Where Chromium runs                                        | Chromium's own renderer sandbox                                          |
+| -------- | ---------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Linux    | As the node account, beside the agents' bubblewrap sandbox | On. Renderers run in a nested PID namespace, with extra seccomp filters. |
+| macOS    | As the node account, beside the agents' Seatbelt sandbox   | On. Renderers run under Chromium's own Seatbelt profile.                 |
+| WSL 2    | As on Linux                                                | On, as on Linux. Not tested in CI.                                       |
+
+Chromium is never inside the agent sandbox. Agents use it through the node's browser tools. Chromium opens no debugging port; the node drives it through a pipe.
+
+The node starts Chromium with its renderer sandbox on, and never retries a failed start without it. If Chromium cannot start its sandbox, the browser is unavailable: agents get "Could not start the browser", and on Linux the node log names the likely cause. Fix the host, or disable the browser with `PIRC_BROWSER=false`. Do not loosen a system-wide security setting for it.
+
+- **Linux:** Chromium's sandbox needs unprivileged user namespaces, or Chromium's setuid sandbox helper. Some distributions limit user namespaces per program. On Ubuntu 23.10 and later, AppArmor does this, and a Chromium without its own AppArmor profile (for example an unpacked Chrome for Testing) cannot start there. Give that Chromium an AppArmor profile ([below](#ubuntu-2310-and-later-an-apparmor-profile-for-chromium)). Do not turn the restriction off for the whole system. Chromium also refuses its sandbox when it runs as root, so run the node as an ordinary account. Two Linux checks passed with these switches on 2026-12-02: a native Ubuntu 22.04 CI job (unprivileged, `NoNewPrivileges`), and the NixOS module's `pkgs.chromium` under the real node service (`nix/browser-sandbox-test.nix`). Re-run both after each change to the switches.
+- **macOS:** if Chromium cannot start, use a supported Chrome or Chromium app.
+
+#### Ubuntu 23.10 and later: an AppArmor profile for Chromium
+
+You need this only where AppArmor restricts unprivileged user namespaces. Check with `sysctl kernel.apparmor_restrict_unprivileged_userns`: `1` means restricted. Ubuntu ships profiles of this kind for several browsers, so look in `/etc/apparmor.d/` first. Other distributions, and NixOS, do not need it.
+
+1. Find the Chromium the node starts. It is `PIRC_BROWSER_EXECUTABLE` when that is set. Otherwise it is the first of `chromium`, `chromium-browser`, `google-chrome-stable`, `google-chrome` and `microsoft-edge` on the node's `PATH`. The profile must name the real program, with symbolic links resolved: `readlink -f "$(command -v chromium)"`, for example. If that file is a shell script that starts another program (as `google-chrome` is), name the program it starts.
+2. Write `/etc/apparmor.d/pirc-chromium`, with that absolute path in place of `/opt/chrome-for-testing/chrome`:
+
+   ```text
+   abi <abi/4.0>,
+   include <tunables/global>
+
+   profile pirc-chromium /opt/chrome-for-testing/chrome flags=(unconfined) {
+     userns,
+
+     include if exists <local/pirc-chromium>
+   }
+   ```
+
+3. Load it: `sudo apparmor_parser -r /etc/apparmor.d/pirc-chromium`. It is loaded again at each boot.
+4. Check it: `sudo grep pirc-chromium /sys/kernel/security/apparmor/profiles` prints `pirc-chromium (unconfined)`. Then let an agent open a page. While it is open, `ps -eo label,args | grep -- --type=renderer` shows `pirc-chromium` for the renderers.
+
+The profile lets only that program create user namespaces. It does not confine Chromium further (`unconfined`). Update the path when Chromium moves, for example to a new Chrome for Testing directory, and load the profile again.
+
+**What the renderer sandbox protects.** Pages run in renderer processes. A page that exploits a bug in a renderer (for example in JavaScript or HTML handling) stays in that process. From there it cannot open the node account's files or start programs. To get further, it needs a second bug, in Chromium's browser process or in the operating system.
+
+**What it does not protect.**
+
+- Chromium's browser process is not in a sandbox. It runs with the node account's rights, outside the agent sandbox. A bug that takes over the browser process has those rights.
+- The network. Chromium connects with the node account's network access. The renderer sandbox does not limit where Chromium connects. Private-host filtering (below) is a request filter, not OS network confinement ([S18](../architecture/security-decisions.md#s18-browser-filtering-is-not-network-confinement)).
+- The profile. Its cookies and logins are open to the browser process, to a page that takes over the browser process, and to every program that runs as the node account.
+- Other sessions of a workspace. They share the workspace's profile, and so its logins.
+
+Run the node under a dedicated account that holds nothing else.
+
+### Downloads, profiles and private hosts
+
+- **Downloads are denied** in every profile (CDP `Browser.setDownloadBehavior` with `deny`). Chromium saves nothing that a page offers for download. Recordings are written by the node, not by Chromium.
+- **Profiles** are directories that only the node account can open (mode `0700`). The agent sandbox hides the profiles directory from agents.
+- **Private-host filtering** is set per node and applies to every profile. It is described below.
+
+### Trade-offs to accept
+
+- Chromium runs outside the agent sandbox, with the node account's rights and network access. Only its renderers are in a sandbox.
+- Private-host filtering is not network confinement (S18).
+- A workspace's profile is shared by every session in that workspace, including work sessions that a pot opens there. A login you make in a workspace's browser is usable by every agent that works in that workspace. To give such sessions their own profiles, the node would need to know which sessions a pot opened. It does not know this now.
+- Where Chromium cannot start its sandbox, the browser is unavailable until the host is fixed. There is no fallback without the sandbox.
+- Each pot that browses runs its own Chromium, so many browsing pots use more memory than one shared browser did.
+- The old shared pots profile stays on disk until you delete it. A pot's own profile also stays on disk, with its logins, after the pot or its session is deleted. Delete `pots.d/<session id>` by hand if you do not need it.
+- Linux CI covers Ubuntu 22.04 and the NixOS service. Other distributions and WSL 2 are not tested.
+
+### Settings
 
 | Variable                    | Default                                                     | Meaning                                                      |
 | --------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------ |

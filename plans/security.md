@@ -413,6 +413,11 @@ containers-only decisions and verifies them against the same invariants.
   filters, and checks that CDP and denied downloads work. Do not relax system-wide
   security policy for this probe. The NixOS check also exercises the packaged
   executable and service restrictions; CI does not stand in for it.
+  Both checks passed on 2026-12-02, so Linux now ships with the renderer sandbox
+  on, as macOS does. A host that cannot start it gets no browser (fail-closed).
+  Where AppArmor restricts unprivileged user namespaces (Ubuntu 23.10 and later),
+  the owner installs an AppArmor profile that allows them for the Chromium pirc
+  uses; no system-wide setting is changed (owner, 2026-12-03).
 - Browser profiles per session or per pot, holding no credentials unless the user
   signs in on purpose; downloads confined; private-host filtering kept.
 - An outbound allowlist per pot for `web_read`, browser and fetch, edited in the pot's

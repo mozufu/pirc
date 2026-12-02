@@ -1,5 +1,7 @@
-//! Test-only candidate for turning on the Linux renderer sandbox. The normal
-//! launcher still uses its deployed switches until the Linux rollout passes.
+//! Native Linux acceptance of the shipped switches: Chromium starts with its
+//! renderer sandbox on under `NoNewPrivileges`, its live renderers get their
+//! own PID namespace and seccomp filters, and CDP and denied downloads work.
+//! Run by the "Chromium renderer sandbox (native Linux)" CI job.
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -74,10 +76,11 @@ async fn native_linux_renderer_sandbox() {
         ("TMPDIR".into(), scratch.path().to_str().unwrap().into()),
     ]
     .into();
+    // The shipped switches as they are; the resolver rule only keeps the
+    // probe off the network.
     let switches = SWITCHES
         .iter()
         .copied()
-        .filter(|switch| *switch != "--no-sandbox")
         .chain(["--host-resolver-rules=MAP * ~NOTFOUND"]);
     let launched = launch_with_switches(&executable, &profile, &env, switches, Stdio::inherit())
         .expect("start sandboxed Chromium; no unsandboxed retry");

@@ -745,6 +745,84 @@ async fn reports_a_failed_launch_and_tries_again_later() {
     manager.shutdown().await;
 }
 
+#[test]
+fn keeps_pot_profiles_apart_from_workspace_profiles() {
+    use super::ProfileKey;
+    let root = Path::new("/profiles");
+    let pot = target("a/../b", pirc_config::POTS_WORKSPACE_ID);
+    assert_eq!(ProfileKey::of(&pot), ProfileKey::Pot("a/../b".into()));
+    assert_eq!(
+        ProfileKey::of(&pot).dir(root),
+        root.join("pots.d").join("a____b")
+    );
+    // A workspace id never yields the `.` of `pots.d`.
+    let workspace = target("s", "pots.d");
+    assert_eq!(ProfileKey::of(&workspace).dir(root), root.join("pots_d"));
+}
+
+#[tokio::test]
+async fn gives_each_pot_its_own_profile_and_browser() {
+    let contexts: Arc<Mutex<Vec<Arc<FakeContext>>>> = Arc::default();
+    let made = contexts.clone();
+    let fixture = manager_with(
+        settings,
+        Box::new(move || {
+            let context = FakeContext::new();
+            made.lock().unwrap().push(context.clone());
+            Box::pin(async move { Ok(context as ContextRef) })
+        }),
+    );
+    let manager = &fixture.manager;
+    let pots = pirc_config::POTS_WORKSPACE_ID;
+    let (pot_a, pot_b) = (target("pot-a", pots), target("pot-b", pots));
+    let (first, second) = (target("s1", "repo"), target("s2", "repo"));
+    for target in [&pot_a, &pot_b, &first, &second] {
+        let state = manager
+            .handle(target.clone(), "handoff".into(), json!({ "reason": "x" }))
+            .await
+            .unwrap();
+        assert_eq!(state["active"], true);
+    }
+    let root = fixture._profiles.path();
+    assert_eq!(
+        *fixture.launcher.profiles.lock().unwrap(),
+        [
+            root.join("pots.d/pot-a"),
+            root.join("pots.d/pot-b"),
+            root.join("repo")
+        ]
+    );
+    use std::os::unix::fs::PermissionsExt as _;
+    for dir in [root.join("pots.d"), root.join("pots.d/pot-a")] {
+        assert_eq!(
+            std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+    let contexts = contexts.lock().unwrap().clone();
+    let closes = || contexts.iter().map(|c| c.stats().1).collect::<Vec<_>>();
+
+    // Closing one pot closes its browser only; the other pot keeps its tab.
+    manager.close_session("pot-a").await.unwrap();
+    assert_eq!(closes(), [1, 0, 0]);
+    let state = manager
+        .handle(pot_b.clone(), "handoff".into(), json!({ "reason": "y" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        (state["active"].clone(), state["handoff"].clone()),
+        (json!(true), json!("y"))
+    );
+    // A workspace's sessions share one browser until the last one closes.
+    manager.close_session("s1").await.unwrap();
+    assert_eq!(closes(), [1, 0, 0]);
+    manager.close_session("s2").await.unwrap();
+    assert_eq!(closes(), [1, 0, 1]);
+    assert_eq!(fixture.launcher.calls.load(Ordering::SeqCst), 3);
+    manager.shutdown().await;
+    assert_eq!(closes(), [1, 1, 1]);
+}
+
 #[tokio::test]
 async fn adopts_the_spare_blank_page_then_opens_new_ones_up_to_eight() {
     let spare = FakePage::new("about:blank");

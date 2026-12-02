@@ -68,12 +68,20 @@ pub const SWITCHES: &[&str] = &[
     "--hide-scrollbars",
     "--mute-audio",
     "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
-    // Keep the existing Linux startup policy until its namespace sandbox
-    // passes native service and CI acceptance. On macOS Chromium uses its
-    // own renderer sandbox; launch failures are not retried with this switch.
-    #[cfg(target_os = "linux")]
-    "--no-sandbox",
+    // No `--no-sandbox`: Chromium keeps its own renderer sandbox on every
+    // platform (Linux: user namespaces and seccomp, beside bubblewrap; macOS:
+    // its Seatbelt profile, beside the agents'). A launch that fails is
+    // reported and never retried without the sandbox.
 ];
+
+/// What the node logs when Chromium does not start on Linux: the usual cause
+/// once the renderer sandbox is on, and what to do instead of turning it off.
+#[cfg(target_os = "linux")]
+pub const LINUX_SANDBOX_HINT: &str = "Chromium starts with its renderer sandbox on and is not \
+retried without it. Chromium refuses its sandbox when the node runs as root; run the node \
+as an ordinary account. If Chromium cannot create user namespaces on this host (for \
+example an AppArmor restriction on unprivileged user namespaces), give that Chromium a \
+working sandbox (an AppArmor profile or its setuid sandbox helper) or set PIRC_BROWSER=false";
 
 /// A running Chromium and its CDP connection.
 pub struct Launched {
@@ -147,4 +155,16 @@ fn launch_with_switches<'a>(
         child,
         connection: Connection::new(sender, receiver),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SWITCHES;
+
+    #[test]
+    fn keeps_the_renderer_sandbox_on_every_platform() {
+        for switch in ["--no-sandbox", "--disable-setuid-sandbox", "--no-zygote"] {
+            assert!(!SWITCHES.contains(&switch), "{switch}");
+        }
+    }
 }

@@ -181,17 +181,21 @@ impl Context {
             kill: Mutex::new(Some(kill)),
             pid,
         });
-        match tokio::time::timeout(LAUNCH_TIMEOUT, context.start()).await {
-            Ok(Ok(())) => Ok(context),
-            Ok(Err(reason)) => {
-                context.close().await;
-                Err(Error::api(LAUNCH, reason).message)
-            }
-            Err(_) => {
-                context.close().await;
-                Err(Error::timeout(LAUNCH, LAUNCH_TIMEOUT).message)
-            }
-        }
+        let failed = match tokio::time::timeout(LAUNCH_TIMEOUT, context.start()).await {
+            Ok(Ok(())) => return Ok(context),
+            Ok(Err(reason)) => Error::api(LAUNCH, reason).message,
+            Err(_) => Error::timeout(LAUNCH, LAUNCH_TIMEOUT).message,
+        };
+        context.close().await;
+        // Chromium started but did not come up. Its output is not kept, so
+        // name the likely cause now that the renderer sandbox is required.
+        #[cfg(target_os = "linux")]
+        crate::log::error(&format!(
+            "Could not start the browser: {}. {}",
+            failed.split('\n').next().unwrap_or_default(),
+            launch::LINUX_SANDBOX_HINT
+        ));
+        Err(failed)
     }
 
     /// `CRBrowser.connect` for a persistent context, then

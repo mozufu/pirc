@@ -51,11 +51,11 @@ Chromium/user tools, not because the servers embed a JIT.
 On an x86_64 Linux host with KVM, run
 `nix build --print-build-logs .#checks.x86_64-linux.browser-sandbox-nixos`,
 or dispatch **NixOS browser renderer sandbox** in GitHub Actions. The disposable
-VM uses the actual module, its packaged Chromium, and the candidate Node with
-only Linux's `--no-sandbox` switch removed. It asserts renderer PID namespace
+VM uses the actual module, its packaged Chromium, and the shipped Node, which
+starts Chromium with its renderer sandbox on. It asserts renderer PID namespace
 and seccomp isolation, a working browser stream on a local fixture, and no saved
-fixture download. It does not change the installed defaults or test outbound
-network confinement.
+fixture download. Re-run it after a change to Chromium's switches or the node
+service's restrictions. It does not test outbound network confinement.
 
 ## Cutover and dependency hashes
 

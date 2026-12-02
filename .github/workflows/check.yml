@@ -60,8 +60,29 @@ jobs:
         with:
           chrome-version: 153.0.8010.47
           install-dependencies: true
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # The node always starts Chromium with its renderer sandbox, which needs
+      # user namespaces. Ubuntu 24.04 allows them only to programs whose
+      # AppArmor profile says so. Give this one Chromium the profile that
+      # docs/deploy/sandbox-and-browser.md tells admins to install; the
+      # system-wide restriction stays on. Fails if AppArmor is missing.
+      - name: Allow Chromium's renderer sandbox under AppArmor
+        env:
+          CHROME: ${{ steps.chrome.outputs.chrome-path }}
+        run: |
+          chrome="$(readlink -f "$CHROME")"
+          sudo tee /etc/apparmor.d/pirc-chromium > /dev/null <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
 
+          profile pirc-chromium $chrome flags=(unconfined) {
+            userns,
+
+            include if exists <local/pirc-chromium>
+          }
+          EOF
+          sudo apparmor_parser -r /etc/apparmor.d/pirc-chromium
+          sudo grep -q '^pirc-chromium (unconfined)$' /sys/kernel/security/apparmor/profiles
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: bun run check
         env:
           PIRC_BROWSER_EXECUTABLE: ${{ steps.chrome.outputs.chrome-path }}
@@ -101,8 +122,10 @@ jobs:
           command: check advisories bans licenses sources
 
   browser-renderer-sandbox:
-    # Probe only; Linux's shipped startup switches stay unchanged. Use a
-    # native runner where user namespaces need no system-wide policy changes.
+    # The shipped Linux switches (renderer sandbox on) under NoNewPrivileges,
+    # unprivileged: live renderers must have a nested PID namespace and added
+    # seccomp filters, and CDP and denied downloads must work. Ubuntu 22.04
+    # needs no AppArmor profile or system-wide policy change for this.
     name: Chromium renderer sandbox (native Linux)
     runs-on: ubuntu-22.04
     timeout-minutes: 25

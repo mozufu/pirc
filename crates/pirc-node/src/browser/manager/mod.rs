@@ -1,11 +1,11 @@
 //! The node's browsers: a port of `node/browser.ts`'s `BrowserManager`. One
-//! Chromium per workspace (persistent profile under
-//! `PIRC_BROWSER_PROFILES_DIR`), a tab group per session, the agent's
-//! operations, the viewers (state, screencast, log), the user/agent mode
-//! and handoff, recordings, the idle sweep and shutdown.
+//! Chromium per profile (persistent, under `PIRC_BROWSER_PROFILES_DIR`; see
+//! [`ProfileKey`]: one per workspace, and one per pot), a tab group per
+//! session, the agent's operations, the viewers (state, screencast, log), the
+//! user/agent mode and handoff, recordings, the idle sweep and shutdown.
 //!
 //! Not a sandbox: the browser has the node account's network access and
-//! the workspace profile's logins; [`super::hosts`] limits where it goes.
+//! its profile's logins; [`super::hosts`] limits where it goes.
 //!
 //! TS ran on one thread; here the manager's state is behind one mutex
 //! ([`State`], the maps of the TS class) and one per session tab
@@ -35,8 +35,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 
-use pirc_config::Env;
 use pirc_config::node::{BrowserSettings, NodeConfig};
+use pirc_config::{Env, POTS_WORKSPACE_ID};
 use serde_json::{Value, json};
 use tokio::sync::{oneshot, watch};
 use tokio::task::AbortHandle;
@@ -176,8 +176,45 @@ impl BrowserService for BrowserManager {
 /// A workspace's browser profile directory name under the profiles
 /// directory: its id with `[^a-zA-Z0-9_-]` as `_`.
 pub fn profile_name(workspace_id: &str) -> String {
-    workspace_id
-        .chars()
+    sanitize(workspace_id)
+}
+
+/// The directory under the profiles directory that holds one profile per
+/// pot. The `.` keeps it apart from every [`profile_name`].
+pub const POT_PROFILES_DIR: &str = "pots.d";
+
+/// Which persistent profile, and so which Chromium, a session's browser
+/// uses. Sessions of a workspace share its profile (a login made once
+/// serves them all). The pots workspace holds one persistent session per
+/// pot, so there each session, that is each pot, gets its own profile:
+/// one pot never sees another pot's cookies or logins.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ProfileKey {
+    Workspace(String),
+    Pot(String),
+}
+
+impl ProfileKey {
+    pub(crate) fn of(target: &BrowserTarget) -> Self {
+        if target.workspace_id == POTS_WORKSPACE_ID {
+            Self::Pot(target.session_id.clone())
+        } else {
+            Self::Workspace(target.workspace_id.clone())
+        }
+    }
+
+    /// `<profiles>/<profile_name(workspace)>`, or
+    /// `<profiles>/pots.d/<session id with [^a-zA-Z0-9_-] as _>`.
+    pub(crate) fn dir(&self, profiles: &Path) -> std::path::PathBuf {
+        match self {
+            Self::Workspace(id) => profiles.join(profile_name(id)),
+            Self::Pot(session) => profiles.join(POT_PROFILES_DIR).join(sanitize(session)),
+        }
+    }
+}
+
+fn sanitize(id: &str) -> String {
+    id.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
                 c
@@ -286,12 +323,12 @@ pub(crate) fn closing_error() -> ApiError {
     ApiError::conflict("The browser session is closing")
 }
 
-/// A workspace's launch: `None` while Chromium starts.
+/// A profile's launch: `None` while Chromium starts.
 type Launch = watch::Receiver<Option<Result<ContextRef, String>>>;
 
-/// `WorkspaceBrowser`: one context per workspace, and the sessions that use
-/// or wait for it.
-struct Workspace {
+/// `WorkspaceBrowser`: one context per profile ([`ProfileKey`]), and the
+/// sessions that use or wait for it.
+struct Profile {
     seq: u64,
     launch: Launch,
     sessions: HashSet<String>,
@@ -301,7 +338,7 @@ struct Workspace {
 #[derive(Default)]
 struct State {
     closing: bool,
-    workspaces: HashMap<String, Workspace>,
+    profiles: HashMap<ProfileKey, Profile>,
     tabs: HashMap<String, Arc<Tab>>,
     viewers: HashMap<String, Vec<Viewer>>,
     /// Accepted requests per session (`sessionOperations`).
@@ -375,6 +412,8 @@ type Waiter = (u64, oneshot::Sender<Option<ApiError>>);
 /// `Tab` of `browser.ts`: a session's pages and everything viewers see.
 pub(crate) struct Tab {
     target: BrowserTarget,
+    /// [`ProfileKey::of`] the target.
+    profile: ProfileKey,
     resource: Option<super::effects::Guard>,
     state: Mutex<TabState>,
     /// Agent operations run one at a time: they share the active page.
@@ -415,6 +454,7 @@ pub(crate) struct TabState {
 impl Tab {
     fn new(target: BrowserTarget) -> Self {
         Self {
+            profile: ProfileKey::of(&target),
             target,
             resource: super::effects::resource(),
             state: Mutex::new(TabState {
@@ -624,41 +664,41 @@ impl Inner {
 
     // ---- lifecycle ----------------------------------------------------------
 
-    /// The synchronous part of `context()`: the workspace's launch, started
-    /// now if there is none (profile `<profiles>/<id with [^a-zA-Z0-9_-] as
-    /// _>`, created 0700). `reserve` adds a session to the workspace in the
-    /// same step (`tab()`'s reservation before it awaits the launch).
-    fn workspace_launch(
+    /// The synchronous part of `context()`: the profile's launch, started
+    /// now if there is none (directory [`ProfileKey::dir`], created 0700).
+    /// `reserve` adds a session to the profile in the same step (`tab()`'s
+    /// reservation before it awaits the launch).
+    fn profile_launch(
         self: &Arc<Self>,
-        id: &str,
+        key: &ProfileKey,
         reserve: Option<&str>,
     ) -> OpResult<(u64, Launch)> {
         let mut state = self.lock();
-        if !state.workspaces.contains_key(id) {
-            let profile = self.settings.profiles_dir.join(profile_name(id));
+        if !state.profiles.contains_key(key) {
+            let profile = key.dir(&self.settings.profiles_dir);
             create_private_dir(&profile)?;
             let seq = self.next_seq();
             let (done, launch) = watch::channel(None);
-            state.workspaces.insert(
-                id.to_owned(),
-                Workspace {
+            state.profiles.insert(
+                key.clone(),
+                Profile {
                     seq,
                     launch,
                     sessions: HashSet::new(),
                 },
             );
-            spawn(self.clone().launch(id.to_owned(), seq, profile, done));
+            spawn(self.clone().launch(key.clone(), seq, profile, done));
         }
-        let workspace = state.workspaces.get_mut(id).expect("inserted above");
+        let entry = state.profiles.get_mut(key).expect("inserted above");
         if let Some(session) = reserve {
-            workspace.sessions.insert(session.to_owned());
+            entry.sessions.insert(session.to_owned());
         }
-        Ok((workspace.seq, workspace.launch.clone()))
+        Ok((entry.seq, entry.launch.clone()))
     }
 
     async fn launch(
         self: Arc<Self>,
-        id: String,
+        id: ProfileKey,
         seq: u64,
         profile: std::path::PathBuf,
         done: watch::Sender<Option<Result<ContextRef, String>>>,
@@ -693,8 +733,8 @@ impl Inner {
             Err(reason) => {
                 {
                     let mut state = self.lock();
-                    if state.workspaces.get(&id).is_some_and(|w| w.seq == seq) {
-                        state.workspaces.remove(&id);
+                    if state.profiles.get(&id).is_some_and(|w| w.seq == seq) {
+                        state.profiles.remove(&id);
                     }
                 }
                 done.send_replace(Some(Err(reason)));
@@ -703,18 +743,18 @@ impl Inner {
     }
 
     /// The context closed (Chromium exited, or we closed it): forget it if
-    /// it is still the workspace's, and drop the workspace's tabs.
-    fn context_closed(self: &Arc<Self>, id: &str, seq: u64) {
+    /// it is still the profile's, and drop the profile's tabs.
+    fn context_closed(self: &Arc<Self>, id: &ProfileKey, seq: u64) {
         let tabs: Vec<Arc<Tab>> = {
             let mut state = self.lock();
-            if !state.workspaces.get(id).is_some_and(|w| w.seq == seq) {
+            if !state.profiles.get(id).is_some_and(|w| w.seq == seq) {
                 return;
             }
-            state.workspaces.remove(id);
+            state.profiles.remove(id);
             state
                 .tabs
                 .values()
-                .filter(|tab| tab.target.workspace_id == id)
+                .filter(|tab| tab.profile == *id)
                 .cloned()
                 .collect()
         };
@@ -723,9 +763,9 @@ impl Inner {
         }
     }
 
-    /// `context(workspaceId)`: the workspace's context, launched if needed.
-    async fn context(self: &Arc<Self>, id: &str) -> OpResult<ContextRef> {
-        let (_, launch) = self.workspace_launch(id, None)?;
+    /// `context(workspaceId)`: the profile's context, launched if needed.
+    async fn context(self: &Arc<Self>, id: &ProfileKey) -> OpResult<ContextRef> {
+        let (_, launch) = self.profile_launch(id, None)?;
         Ok(wait_launch(launch).await.map_err(could_not_start)?)
     }
 
@@ -750,10 +790,10 @@ impl Inner {
         }
         self.require()?;
         // Reserve the session before awaiting the shared launch: closing
-        // another session of the workspace must not dispose a context this
+        // another session of the profile must not dispose a context this
         // request still waits for.
-        let (seq, launch) =
-            self.workspace_launch(&target.workspace_id, Some(&target.session_id))?;
+        let key = ProfileKey::of(target);
+        let (seq, launch) = self.profile_launch(&key, Some(&target.session_id))?;
         let mut created = None;
         match self.create_tab(target, launch, &mut created).await {
             Ok(tab) => Ok(Some(tab)),
@@ -769,18 +809,18 @@ impl Inner {
                     let mut state = self.lock();
                     let mut unused = None;
                     if !state.tabs.contains_key(&target.session_id)
-                        && let Some(workspace) = state.workspaces.get_mut(&target.workspace_id)
-                        && workspace.seq == seq
+                        && let Some(profile) = state.profiles.get_mut(&key)
+                        && profile.seq == seq
                     {
-                        workspace.sessions.remove(&target.session_id);
-                        if workspace.sessions.is_empty() {
-                            unused = state.workspaces.remove(&target.workspace_id);
+                        profile.sessions.remove(&target.session_id);
+                        if profile.sessions.is_empty() {
+                            unused = state.profiles.remove(&key);
                         }
                     }
                     unused
                 };
-                if let Some(workspace) = unused
-                    && close_context(workspace.launch).await.is_err()
+                if let Some(profile) = unused
+                    && close_context(profile.launch).await.is_err()
                 {
                     self.lock()
                         .unconfirmed_sessions
@@ -855,7 +895,7 @@ impl Inner {
                 ApiError::conflict(format!("At most {TABS_PER_SESSION} tabs per session")).into(),
             );
         }
-        let context = self.context(&tab.target.workspace_id).await?;
+        let context = self.context(&tab.profile).await?;
         let page = context.new_page().await?;
         self.adopt(tab, page.clone())?;
         Ok(page)
@@ -994,8 +1034,8 @@ impl Inner {
             {
                 state.tabs.remove(tab.session());
             }
-            if let Some(workspace) = state.workspaces.get_mut(&tab.target.workspace_id) {
-                workspace.sessions.remove(tab.session());
+            if let Some(profile) = state.profiles.get_mut(&tab.profile) {
+                profile.sessions.remove(tab.session());
             }
         }
         self.emit_dropped(tab, empty_seq);
@@ -1053,15 +1093,12 @@ impl Inner {
 
     async fn closing(self: &Arc<Self>, session: &str) -> ApiResult<()> {
         self.wait_for_operations(session).await;
-        let (tab, workspace_ids) = {
+        let (tab, profile_ids) = {
             let state = self.lock();
             let tab = state.tabs.get(session).cloned();
-            let mut ids: Vec<String> = tab
-                .iter()
-                .map(|tab| tab.target.workspace_id.clone())
-                .collect();
-            for (id, workspace) in &state.workspaces {
-                if workspace.sessions.contains(session) && !ids.contains(id) {
+            let mut ids: Vec<ProfileKey> = tab.iter().map(|tab| tab.profile.clone()).collect();
+            for (id, profile) in &state.profiles {
+                if profile.sessions.contains(session) && !ids.contains(id) {
                     ids.push(id.clone());
                 }
             }
@@ -1101,22 +1138,22 @@ impl Inner {
             .await
             .is_ok();
         confirmed &= !self.lock().unconfirmed_sessions.contains(session);
-        // The session may only have reserved a workspace while its launch
+        // The session may only have reserved a profile while its launch
         // was pending: remove that too, then close an unused context.
-        for id in workspace_ids {
+        for id in profile_ids {
             let unused = {
                 let mut state = self.lock();
-                let Some(workspace) = state.workspaces.get_mut(&id) else {
+                let Some(profile) = state.profiles.get_mut(&id) else {
                     continue;
                 };
-                workspace.sessions.remove(session);
-                if !workspace.sessions.is_empty() {
+                profile.sessions.remove(session);
+                if !profile.sessions.is_empty() {
                     continue;
                 }
-                state.workspaces.remove(&id)
+                state.profiles.remove(&id)
             };
-            if let Some(workspace) = unused {
-                confirmed &= close_context(workspace.launch).await.is_ok();
+            if let Some(profile) = unused {
+                confirmed &= close_context(profile.launch).await.is_ok();
             }
         }
         if confirmed {
@@ -1182,8 +1219,8 @@ impl Inner {
             state.closing = true;
             let mut sessions: Vec<String> = state.tabs.keys().cloned().collect();
             sessions.extend(state.operations.keys().cloned());
-            for workspace in state.workspaces.values() {
-                sessions.extend(workspace.sessions.iter().cloned());
+            for profile in state.profiles.values() {
+                sessions.extend(profile.sessions.iter().cloned());
             }
             sessions.sort();
             sessions.dedup();
@@ -1196,9 +1233,9 @@ impl Inner {
             .await;
         let launches: Vec<Launch> = self
             .lock()
-            .workspaces
+            .profiles
             .drain()
-            .map(|(_, workspace)| workspace.launch)
+            .map(|(_, profile)| profile.launch)
             .collect();
         futures_util::future::join_all(launches.into_iter().map(close_context)).await;
     }

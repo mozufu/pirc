@@ -2,7 +2,7 @@
 
 [User guides](README.md) · [All documentation](../README.md)
 
-Each node gives its agents a real Chromium through [playwright-core](https://playwright.dev). The node owns one browser per workspace, with a persistent profile under `$PIRC_STATE_DIR/browser/`, so a login made once serves every session in that workspace. Each session drives its own tabs.
+Each node gives its agents a real Chromium through [playwright-core](https://playwright.dev). The node owns one browser per workspace, with a persistent profile under `$PIRC_STATE_DIR/browser/`, so a login made once serves every session in that workspace. Each pot gets its own browser and profile, so one pot never uses another pot's logins. Each session drives its own tabs. Chromium runs with its renderer sandbox on; see [Sandbox and browser](../deploy/sandbox-and-browser.md#the-agents-browser) for what that covers.
 
 - **Tools**:
   - `web_fetch` renders a URL (JavaScript runs, logins apply) and returns readable markdown, text or HTML, in pages of `maxChars`.

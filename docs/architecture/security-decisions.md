@@ -39,7 +39,7 @@ Avoid replacing protected paths from the host while agents run. If replacement i
 
 ## S18: browser filtering is not network confinement
 
-**High risk, accepted by the user on 2026-10-12; network confinement is not fixed.** Chromium runs outside the agent sandbox. macOS uses Chromium's own renderer sandbox; Linux still starts Chromium with `--no-sandbox`. Even where enabled, the renderer sandbox does not isolate the browser's main process from the node account or turn the node's URL/host guard into an OS network boundary.
+**High risk, accepted by the user on 2026-10-12; network confinement is not fixed.** Chromium runs outside the agent sandbox, as the node account. Linux and macOS start it with Chromium's own renderer sandbox on, and a failed start is never retried without it (Linux after the native Linux CI probe and the NixOS node-service check passed on 2026-12-02). The renderer sandbox does not isolate the browser's main process from the node account, and it does not turn the node's URL/host guard into an OS network boundary. Pots get one profile each; sessions of a workspace share its profile. See [Sandbox and browser](../deploy/sandbox-and-browser.md#where-chromium-runs-per-platform).
 
 The native CDP `Fetch` guard checks navigations, redirect hops and intercepted HTTP requests, including service/shared-worker requests through worker guards and a browser-session backstop. Service-worker registration is blocked by an injected script, but a page can bypass that script; workers that run still receive HTTP guarding. It is incorrect to claim that workers are disabled absolutely or that all browser connections are checked.
 

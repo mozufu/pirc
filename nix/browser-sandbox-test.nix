@@ -4,14 +4,8 @@
   pirc-node,
 }:
 let
-  # Keep the deployed Linux launcher unchanged until the VM passes. Build the
-  # same Node package for the test, removing just its Linux --no-sandbox flag.
-  candidate = pirc-node.overrideAttrs (old: {
-    postPatch = (old.postPatch or "") + ''
-      substituteInPlace crates/pirc-node/src/browser/engine/launch.rs \
-        --replace-fail $'    #[cfg(target_os = "linux")]\n    "--no-sandbox",\n' ""
-    '';
-  });
+  # The shipped Node package: its Linux launcher keeps Chromium's renderer
+  # sandbox on, and this VM checks that it works under the real service.
   proxySecret = "nixos-browser-test-only-proxy-secret";
 in
 pkgs.testers.runNixOSTest {
@@ -25,7 +19,7 @@ pkgs.testers.runNixOSTest {
     services.pirc = {
       enable = true;
       gatewayPackage = pirc-gateway;
-      nodePackage = candidate;
+      nodePackage = pirc-node;
       port = 38600;
       localNode.id = "vm";
       workspaces.fixture.path = "/srv/pirc-fixture";
