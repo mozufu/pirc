@@ -267,6 +267,9 @@ class ConversationFixture extends ChatFixture {
     'provider': 'anthropic',
     'model': 'Claude Opus',
     'thinking': 'high',
+    'instruction': 'Compare the three API specs and update the docs.',
+    'instructionDigest':
+        'b1f6dfbe083cee4dac7f9e25132d7aa50603c1c6ca761ceb0f6a558da47a7c48',
     'reason': 'Three specs disagree',
     'estimateMicros': 300000,
     'remainingMicros': 15800000,

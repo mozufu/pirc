@@ -552,7 +552,11 @@ void main() {
     appTest('allowing it in the sheet updates the card', (tester) async {
       final fixture = ConversationFixture();
       final gateway = fixture.install();
-      gateway.json['POST /api/model-approvals/a1/answer'] = (_) {
+      gateway.json['POST /api/model-approvals/a1/answer'] = (request) {
+        expect(request.json, {
+          'answer': 'allow_once',
+          'instructionDigest': fixture.approval['instructionDigest'],
+        });
         fixture.approval['state'] = 'allowed_once';
         return {'approval': fixture.approval};
       };
@@ -566,6 +570,10 @@ void main() {
         reduceMotion: true,
       );
       await _tap(tester, _inCard('card-approval-a1', find.text('Review')));
+      expect(
+        find.text(fixture.approval['instruction'] as String),
+        findsOneWidget,
+      );
       await _tap(tester, find.text('Allow once'));
       expect(
         _inCard(
