@@ -88,6 +88,31 @@ jobs:
           nix build --no-link --print-build-logs
           .#pirc-gateway.cargoDeps .#pirc-node.cargoDeps .#pirc-gateway.web.nodeModules
 
+  browser-renderer-sandbox:
+    # Probe only; Linux's shipped startup switches stay unchanged. Use a
+    # native runner where user namespaces need no system-wide policy changes.
+    name: Chromium renderer sandbox (native Linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2
+        id: chrome
+        with:
+          chrome-version: 153.0.8010.47
+          install-dependencies: true
+      - name: Require namespace and seccomp isolation in live renderers
+        run: >-
+          setpriv --no-new-privs -- cargo test --locked -p pirc-node --lib
+          browser::engine::launch::linux_sandbox_probe::native_linux_renderer_sandbox
+          -- --ignored --exact --nocapture
+        env:
+          PIRC_BROWSER_EXECUTABLE: ${{ steps.chrome.outputs.chrome-path }}
+
   size:
     name: Rust executable sizes
     runs-on: ubuntu-latest

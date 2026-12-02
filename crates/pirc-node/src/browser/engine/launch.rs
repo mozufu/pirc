@@ -19,6 +19,9 @@ use tokio::process::{Child, Command};
 
 use super::cdp::Connection;
 
+#[cfg(test)]
+mod linux_sandbox_probe;
+
 /// Playwright's `chromiumSwitches` for headless Chromium (1.63.0,
 /// `coreBundle.js`), in its order, then its `launchPersistentContext`
 /// additions. `--remote-debugging-pipe`, `--user-data-dir` and the initial
@@ -86,11 +89,27 @@ pub fn launch(
     profile_dir: &Path,
     env: &BTreeMap<String, String>,
 ) -> Result<Launched, String> {
+    launch_with_switches(
+        executable,
+        profile_dir,
+        env,
+        SWITCHES.iter().copied(),
+        Stdio::null(),
+    )
+}
+
+fn launch_with_switches<'a>(
+    executable: &Path,
+    profile_dir: &Path,
+    env: &BTreeMap<String, String>,
+    switches: impl IntoIterator<Item = &'a str>,
+    stderr: Stdio,
+) -> Result<Launched, String> {
     let (command_read, command_write) = std::io::pipe().map_err(|e| e.to_string())?;
     let (reply_read, reply_write) = std::io::pipe().map_err(|e| e.to_string())?;
     let mut command = std::process::Command::new(executable);
     command
-        .args(SWITCHES)
+        .args(switches)
         .arg(format!("--user-data-dir={}", profile_dir.display()))
         .arg("--remote-debugging-pipe")
         .arg("about:blank")
@@ -98,7 +117,7 @@ pub fn launch(
         .envs(env)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(stderr)
         // Its own process group, killed as a whole (Playwright spawns it
         // `detached` and kills `-pid`).
         .process_group(0);

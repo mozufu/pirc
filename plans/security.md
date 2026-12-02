@@ -406,6 +406,13 @@ containers-only decisions and verifies them against the same invariants.
   renderer sandbox can be on (Linux inside or beside bubblewrap; macOS beside
   Seatbelt). Measure what breaks; choose per platform; document the result in
   [Sandbox and browser](../docs/deploy/sandbox-and-browser.md).
+  The first Linux candidate runs beside bubblewrap. Keep Linux's shipped startup
+  policy unchanged until both a native Linux CI probe and a run under the actual
+  NixOS node service pass. The CI probe runs unprivileged with `NoNewPrivileges`,
+  verifies that live renderers have a nested PID namespace and extra seccomp
+  filters, and checks that CDP and denied downloads work. Do not relax system-wide
+  security policy for this probe. The NixOS check also exercises the packaged
+  executable and service restrictions; CI does not stand in for it.
 - Browser profiles per session or per pot, holding no credentials unless the user
   signs in on purpose; downloads confined; private-host filtering kept.
 - An outbound allowlist per pot for `web_read`, browser and fetch, edited in the pot's
