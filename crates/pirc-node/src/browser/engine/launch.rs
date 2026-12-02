@@ -65,6 +65,10 @@ pub const SWITCHES: &[&str] = &[
     "--hide-scrollbars",
     "--mute-audio",
     "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
+    // Keep the existing Linux startup policy until its namespace sandbox
+    // passes native service and CI acceptance. On macOS Chromium uses its
+    // own renderer sandbox; launch failures are not retried with this switch.
+    #[cfg(target_os = "linux")]
     "--no-sandbox",
 ];
 

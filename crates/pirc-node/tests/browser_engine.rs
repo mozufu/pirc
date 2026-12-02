@@ -141,6 +141,53 @@ async fn launch() -> Option<Browser> {
     })
 }
 
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_macos_launch_failure_does_not_disable_the_renderer_sandbox() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = tempfile::tempdir().unwrap();
+    let executable = scratch.path().join("chrome");
+    let arguments = scratch.path().join("arguments");
+    std::fs::write(
+        &executable,
+        "#!/bin/sh\nprintf '%s\\n' launched \"$@\" >> \"$PIRC_TEST_ARGUMENTS\"\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let error = tokio::time::timeout(
+        Duration::from_secs(10),
+        Context::launch_unguarded(
+            &executable,
+            scratch.path(),
+            LaunchOptions {
+                viewport: (1280, 800),
+                env: [(
+                    "PIRC_TEST_ARGUMENTS".to_owned(),
+                    arguments.to_str().unwrap().to_owned(),
+                )]
+                .into(),
+            },
+        ),
+    )
+    .await
+    .expect("return a startup error promptly")
+    .err()
+    .expect("the browser failed to start");
+    assert!(error.starts_with("launchPersistentContext:"), "{error}");
+    let arguments = std::fs::read_to_string(arguments).unwrap();
+    assert_eq!(
+        arguments.lines().filter(|arg| *arg == "launched").count(),
+        1
+    );
+    assert!(
+        arguments
+            .lines()
+            .any(|arg| arg == "--remote-debugging-pipe")
+    );
+    assert!(!arguments.lines().any(|arg| arg == "--no-sandbox"));
+}
+
 /// A page's HTML, by path.
 fn route(path: &str, port: u16) -> Option<(u16, String)> {
     let html = |body: &str| Some((200, body.replace("PORT", &port.to_string())));
