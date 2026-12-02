@@ -50,6 +50,11 @@
         checks = {
           gateway = pirc-gateway;
           node = pirc-node;
+        }
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          browser-sandbox-nixos = import ./nix/browser-sandbox-test.nix {
+            inherit pkgs pirc-gateway pirc-node;
+          };
         };
         devShells.default = pkgs.mkShell {
           packages =

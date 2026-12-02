@@ -46,6 +46,17 @@ The native sandbox is mandatory. Linux needs unprivileged user namespaces;
 side-panel terminals are not sandboxed. `MemoryDenyWriteExecute` remains off for
 Chromium/user tools, not because the servers embed a JIT.
 
+### Chromium acceptance
+
+On an x86_64 Linux host with KVM, run
+`nix build --print-build-logs .#checks.x86_64-linux.browser-sandbox-nixos`,
+or dispatch **NixOS browser renderer sandbox** in GitHub Actions. The disposable
+VM uses the actual module, its packaged Chromium, and the candidate Node with
+only Linux's `--no-sandbox` switch removed. It asserts renderer PID namespace
+and seccomp isolation, a working browser stream on a local fixture, and no saved
+fixture download. It does not change the installed defaults or test outbound
+network confinement.
+
 ## Cutover and dependency hashes
 
 **0.4.0 requires fresh state**, including when using Nix generations. Choose a new
