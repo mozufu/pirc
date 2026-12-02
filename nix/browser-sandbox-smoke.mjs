@@ -13,6 +13,17 @@ const operationId = 'browser-sandbox-smoke';
 const clientId = 'vm-browser';
 const downloadFile = 'pirc-vm-download-fixture.txt';
 
+export function chromeRoles(cmdline) {
+  // Chromium's zygote can set a space-separated process title in /proc.
+  const args = cmdline.split(/[\s\0]+/);
+  return {
+    browser:
+      args.includes('--remote-debugging-pipe') && !args.some((arg) => arg.startsWith('--type=')),
+    renderer: args.includes('--type=renderer'),
+    disabled: args.includes('--no-sandbox'),
+  };
+}
+
 function assertSandbox() {
   const unit = (property) =>
     execFileSync('systemctl', ['show', '-p', property, '--value', 'pirc-node'], {
@@ -22,14 +33,18 @@ function assertSandbox() {
   assert(nodePid > 1, 'Node service has no main process');
   const group = unit('ControlGroup');
   assert(group.endsWith('/pirc-node.service'), `Unexpected Node cgroup: ${group}`);
-  const pids = readFileSync(`/sys/fs/cgroup${group}/cgroup.procs`, 'utf8').trim().split(/\s+/);
   const readProc = (pid, file) => readFileSync(`/proc/${pid}/${file}`, 'utf8');
+  const pids = readdirSync('/proc').filter((entry) => /^\d+$/.test(entry));
   const processes = pids.flatMap((pid) => {
     try {
+      const cgroups = readProc(pid, 'cgroup').split('\n');
+      if (!cgroups.some((entry) => entry === `0::${group}` || entry.startsWith(`0::${group}/`))) {
+        return [];
+      }
       return [
         {
           pid,
-          args: readProc(pid, 'cmdline').split('\0'),
+          role: chromeRoles(readProc(pid, 'cmdline')),
           status: readProc(pid, 'status'),
         },
       ];
@@ -46,18 +61,20 @@ function assertSandbox() {
       .trim()
       .split(/\s+/);
   };
-  const parents = processes.filter(
-    ({ args }) =>
-      args.includes('--remote-debugging-pipe') && !args.some((arg) => arg.startsWith('--type=')),
-  );
+  const parents = processes.filter(({ role }) => role.browser);
   assert.equal(parents.length, 1, 'Expected one Chromium parent in the Node cgroup');
   const [parent] = parents;
-  assert(!parent.args.includes('--no-sandbox'));
+  assert(!parent.role.disabled);
   const node = processes.find(({ pid }) => Number(pid) === nodePid);
   const [uid] = field(node, 'Uid');
   assert.notEqual(uid, '0', 'Node service must not run as root');
-  const renderers = processes.filter(({ args }) => args.includes('--type=renderer'));
-  assert(renderers.length > 0, 'Expected live Chromium renderers in the Node cgroup');
+  const renderers = processes.filter(({ role }) => role.renderer);
+  assert(
+    renderers.length > 0,
+    `Expected live Chromium renderers in the Node cgroup; found ${processes
+      .map((process) => `${process.pid}:${field(process, 'Name')[0]}`)
+      .join(', ')}`,
+  );
   for (const process of [node, parent, ...renderers]) {
     assert.equal(field(process, 'NoNewPrivs')[0], '1', `PID ${process.pid}`);
     assert.equal(field(process, 'Uid')[0], uid, `PID ${process.pid}`);
