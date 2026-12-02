@@ -18,6 +18,13 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - Report failed or uncertain initial message admission truthfully, and allow Stop while admission hooks are pending. The complete first-send recovery flow is still in progress.
 - Include the project AGPLv3 license in native/Web release archives and Nix packages, alongside existing third-party notices.
 
+### Security
+
+- Update the bundled SQLite to 3.54 through `rusqlite` 0.43 (RUSTSEC-2026-0459), and `p256` to 0.14, which no longer uses `crypto-bigint` 0.5 (RUSTSEC-2026-0387).
+- Update the other Rust dependencies (among them `tokio` 1.54, `rustls` 0.23.47, `serde_json`, `url`, `zerocopy`) and Dart packages (among them `go_router`, `vector_graphics`, `lucide_icons_flutter`, `qr`) within their compatible versions.
+- Check RustSec advisories, licenses and crate sources with `cargo deny` in CI; allowed exceptions are listed in `deny.toml` with a reason and an expiry date.
+- Add `SECURITY.md`: report vulnerabilities privately through GitHub.
+
 ### Upgrade notes
 
 - Back up Gateway, Node and client draft state before the next upgrade. Gateway schema 1019 and Node schema 2009 add durable first-message preparation, attachments, admission, Stop/delete recovery and explicit retries. Web/Android recovery is integrated but remains gated pending full acceptance; private draft formats are version 3. The seven-day expiry applies only to unaccepted Gateway staging. Node protocol 15 requires updating Gateway and all Nodes together. These changes are not part of the 0.10.0 tracking-only release.
