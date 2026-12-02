@@ -36,6 +36,7 @@ use crate::app::{App, AppState};
 use crate::db::{Capability, Session, Store, Workspace, atomic, sql_text_enum};
 use crate::dispatch::{clip, one_line, redact_secrets, workspace_online};
 use crate::error::{ApiError, ApiResult};
+use crate::pots::trust::Trust;
 use crate::push::PushMessage;
 use crate::util::{hex, now_ms, random_bytes};
 
@@ -382,6 +383,8 @@ struct Proposal {
     status: String,
     expires_at: i64,
     created_at: i64,
+    /// The proposing pot's trust, when a pot's own session proposed it.
+    context_trust: Option<String>,
 }
 
 /// A change to a schedule, as the user, the UI or an agent writes it.
@@ -512,6 +515,18 @@ fn apply_effects(app: &AppState, fx: Fx) {
             }
         }
     }
+}
+
+fn still_going(run_id: &str) -> ApiError {
+    ApiError::new(409, "conflict", format!("Its run {run_id} is still going"))
+}
+
+fn offline(workspace: &Workspace) -> ApiError {
+    ApiError::new(
+        503,
+        "node_offline",
+        format!("{} is offline", workspace.host_id),
+    )
 }
 
 /// Run `body` with the database locked, then do what it set off (also
@@ -1031,19 +1046,28 @@ impl Ctx<'_> {
     /// Runs again from now on; fire times while paused are not made up.
     fn resume(&mut self, user: &str, id: &str) -> ApiResult<Schedule> {
         let schedule = self.get(user, id)?;
-        if schedule.status == ScheduleStatus::Active {
+        let Some(next) = self.resumable(&schedule)? else {
             return Ok(schedule);
-        }
-        self.require_capability(&schedule)?;
-        let Some(next) = fire(&schedule.spec, now_ms())? else {
-            return Err(ApiError::new(
-                409,
-                "conflict",
-                "Its one-shot time has passed: give it a new time (at) instead",
-            ));
         };
         self.set_status(&schedule, ScheduleStatus::Active, Some(next))?;
         self.must_row(id)
+    }
+
+    /// When `schedule` runs next once resumed, or `None` when it is active;
+    /// what resuming refuses is refused here.
+    fn resumable(&self, schedule: &Schedule) -> ApiResult<Option<i64>> {
+        if schedule.status == ScheduleStatus::Active {
+            return Ok(None);
+        }
+        self.require_capability(schedule)?;
+        match fire(&schedule.spec, now_ms())? {
+            Some(next) => Ok(Some(next)),
+            None => Err(ApiError::new(
+                409,
+                "conflict",
+                "Its one-shot time has passed: give it a new time (at) instead",
+            )),
+        }
     }
 
     /// Deletes the schedule and its history; sessions it started stay.
@@ -1153,6 +1177,7 @@ impl Ctx<'_> {
         input: &Input,
         resolve_workspace: Resolver<'_>,
         schedule_id: Option<&str>,
+        context_trust: Option<Trust>,
     ) -> ApiResult<(String, Spec)> {
         let base = match schedule_id {
             Some(id) => Some(self.get(user, id)?),
@@ -1165,7 +1190,7 @@ impl Ctx<'_> {
             resolve_workspace,
             true,
         )?;
-        let id = self.insert_proposal(user, session, schedule_id, &spec, "save")?;
+        let id = self.insert_proposal(user, session, schedule_id, &spec, "save", context_trust)?;
         Ok((id, spec))
     }
 
@@ -1176,8 +1201,16 @@ impl Ctx<'_> {
         user: &str,
         session: &Session,
         schedule: &Schedule,
+        context_trust: Option<Trust>,
     ) -> ApiResult<String> {
-        self.insert_proposal(user, session, Some(&schedule.id), &schedule.spec, "delete")
+        self.insert_proposal(
+            user,
+            session,
+            Some(&schedule.id),
+            &schedule.spec,
+            "delete",
+            context_trust,
+        )
     }
 
     fn insert_proposal(
@@ -1187,6 +1220,7 @@ impl Ctx<'_> {
         schedule_id: Option<&str>,
         spec: &Spec,
         operation: &str,
+        context_trust: Option<Trust>,
     ) -> ApiResult<String> {
         let waiting = self
             .proposal_rows("owner_user=? AND status='pending'", &[&user])?
@@ -1201,7 +1235,7 @@ impl Ctx<'_> {
         let id = self.new_id("schedule_proposals", "p")?;
         let at = now_ms();
         self.conn.execute(
-            "INSERT INTO schedule_proposals (id,owner_user,session_id,schedule_id,spec_json,status,expires_at,created_at,operation) VALUES (?,?,?,?,?,'pending',?,?,?)",
+            "INSERT INTO schedule_proposals (id,owner_user,session_id,schedule_id,spec_json,status,expires_at,created_at,operation,context_trust) VALUES (?,?,?,?,?,'pending',?,?,?,?)",
             params![
                 id,
                 user,
@@ -1211,6 +1245,7 @@ impl Ctx<'_> {
                 at + self.app.config.proposal_ttl_ms as i64,
                 at,
                 operation,
+                context_trust.map(Trust::as_str),
             ],
         )?;
         let proposal = self
@@ -1405,6 +1440,7 @@ impl Ctx<'_> {
                     status: row.get("status")?,
                     expires_at: row.get("expires_at")?,
                     created_at: row.get("created_at")?,
+                    context_trust: row.get("context_trust")?,
                 },
                 row.get::<_, String>("spec_json")?,
             ))
@@ -1421,7 +1457,17 @@ impl Ctx<'_> {
         Ok(proposals)
     }
 
+    /// The confirmation card of `proposal`, with the proposing pot's trust
+    /// when a pot proposed it (P42).
     fn interaction_of(&self, proposal: &Proposal) -> ApiResult<Value> {
+        let mut interaction = self.interaction_body(proposal)?;
+        if let Some(trust) = &proposal.context_trust {
+            interaction["contextTrust"] = json!(trust);
+        }
+        Ok(interaction)
+    }
+
+    fn interaction_body(&self, proposal: &Proposal) -> ApiResult<Value> {
         let spec = &proposal.spec;
         let current = match &proposal.schedule_id {
             Some(id) => self.row(id)?,
@@ -1663,6 +1709,33 @@ impl Ctx<'_> {
         Ok(())
     }
 
+    /// What starting `schedule` by hand refuses: no capability, a run still
+    /// going, or its node offline.
+    fn startable(&self, schedule: &Schedule) -> ApiResult<()> {
+        self.require_capability(schedule)?;
+        if let Some(open) = self.open_run(&schedule.id)? {
+            return Err(still_going(&open));
+        }
+        let workspace = self.conn.get_workspace(&schedule.spec.workspace_id)?;
+        if !workspace_online(self.app, &workspace) {
+            return Err(offline(&workspace));
+        }
+        Ok(())
+    }
+
+    fn open_run(&self, schedule_id: &str) -> ApiResult<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT id FROM schedule_runs WHERE schedule_id=? AND status IN {OPEN_RUNS} LIMIT 1"
+                ),
+                [schedule_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
     fn start(
         &mut self,
         schedule: &Schedule,
@@ -1686,31 +1759,14 @@ impl Ctx<'_> {
             self.fx.hint(&schedule.owner_user);
             return Ok(run);
         }
-        let open: Option<String> = self
-            .conn
-            .query_row(
-                &format!(
-                    "SELECT id FROM schedule_runs WHERE schedule_id=? AND status IN {OPEN_RUNS} LIMIT 1"
-                ),
-                [&schedule.id],
-                |row| row.get(0),
-            )
-            .optional()?;
+        let open = self.open_run(&schedule.id)?;
         let workspace = self.conn.get_workspace(&schedule.spec.workspace_id)?;
         let online = workspace_online(self.app, &workspace);
         if manual && let Some(open) = &open {
-            return Err(ApiError::new(
-                409,
-                "conflict",
-                format!("Its run {open} is still going"),
-            ));
+            return Err(still_going(open));
         }
         if manual && !online {
-            return Err(ApiError::new(
-                503,
-                "node_offline",
-                format!("{} is offline", workspace.host_id),
-            ));
+            return Err(offline(&workspace));
         }
         if let Some(open) = open {
             let run = self.insert_run(

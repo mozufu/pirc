@@ -44,6 +44,15 @@ pub enum Kind {
     BudgetRequest,
     BudgetExhausted,
     LoopGuard,
+    /// The Gateway refused an effect (plans/security.md, Step 2).
+    Refused,
+    /// The gate asked the user before an effect, or a grant or approval let
+    /// one run (Step 3).
+    EffectApproval,
+    /// The user reset the pot's trust: a fresh context.
+    TrustReset,
+    /// The pot's context admitted outside content and became external.
+    ContextExternal,
 }
 
 impl Kind {
@@ -75,6 +84,10 @@ impl Kind {
             Self::BudgetRequest => "budget_request",
             Self::BudgetExhausted => "budget_exhausted",
             Self::LoopGuard => "loop_guard",
+            Self::Refused => "refused",
+            Self::EffectApproval => "effect_approval",
+            Self::TrustReset => "trust_reset",
+            Self::ContextExternal => "context_external",
         }
     }
 }
@@ -115,6 +128,9 @@ pub struct Refs {
     pub session: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approval: Option<String>,
+    /// An effect approval (`/api/effect-approvals/{id}`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect_approval: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub handover: Option<String>,
     /// A budget request id, or the key of a logged exhaustion window.
@@ -134,6 +150,10 @@ pub struct Entry {
     pub summary: String,
     pub refs: Refs,
     pub causal_root: Option<String>,
+    /// The origin of the run it happened in, when known.
+    pub origin: Option<super::trust::InputOrigin>,
+    /// The effective trust it was decided at, when it was.
+    pub trust: Option<super::trust::Trust>,
 }
 
 impl Entry {
@@ -144,7 +164,19 @@ impl Entry {
             summary: summary.into(),
             refs: Refs::default(),
             causal_root: None,
+            origin: None,
+            trust: None,
         }
+    }
+
+    pub fn provenance(
+        mut self,
+        origin: Option<super::trust::InputOrigin>,
+        trust: Option<super::trust::Trust>,
+    ) -> Self {
+        self.origin = origin;
+        self.trust = trust;
+        self
     }
 
     pub fn toward(mut self, counterpart: Counterpart) -> Self {
@@ -193,8 +225,8 @@ pub fn log(conn: &Connection, owner: &str, pot_id: &str, entry: Entry) -> ApiRes
     let id = new_id("act");
     let inserted = conn.execute(
         "INSERT INTO pot_activity(id,owner_user,pot_id,pot_name,pot_avatar_color,at,kind,
-           counterpart_kind,counterpart_id,summary,refs_json,causal_root)
-         SELECT ?1,?2,id,name,avatar_color,?4,?5,?6,?7,?8,?9,?10 FROM pots WHERE id=?3 AND owner_user=?2",
+           counterpart_kind,counterpart_id,summary,refs_json,causal_root,origin,trust)
+         SELECT ?1,?2,id,name,avatar_color,?4,?5,?6,?7,?8,?9,?10,?11,?12 FROM pots WHERE id=?3 AND owner_user=?2",
         params![
             id,
             owner,
@@ -206,6 +238,8 @@ pub fn log(conn: &Connection, owner: &str, pot_id: &str, entry: Entry) -> ApiRes
             summary,
             serde_json::to_string(&entry.refs).expect("refs serialize"),
             entry.causal_root,
+            entry.origin.map(super::trust::origin_str),
+            entry.trust.map(super::trust::Trust::as_str),
         ],
     )?;
     if inserted != 1 {
@@ -239,6 +273,14 @@ pub struct Activity {
     pub summary: String,
     pub refs: Refs,
     pub causal_root: Option<String>,
+    /// The origin of the run it happened in: `user`, `pot`, `event`, `self`,
+    /// `system` or `unknown`; absent when not recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// `clean` or `external`: the trust it was decided at; absent when not
+    /// recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trust: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -303,6 +345,10 @@ const KINDS: &[&str] = &[
     "budget_request",
     "budget_exhausted",
     "loop_guard",
+    "refused",
+    "effect_approval",
+    "trust_reset",
+    "context_external",
 ];
 
 fn invalid(message: &str) -> ApiError {
@@ -326,6 +372,8 @@ fn activity_row(r: &rusqlite::Row) -> rusqlite::Result<Activity> {
         summary: r.get(8)?,
         refs: serde_json::from_str(&refs).unwrap_or_default(),
         causal_root: r.get(10)?,
+        origin: r.get(11)?,
+        trust: r.get(12)?,
     })
 }
 
@@ -336,7 +384,7 @@ pub fn list(conn: &Connection, owner: &str, query: &Query) -> ApiResult<Page> {
         return Err(invalid("limit is 1 to 200"));
     }
     let mut sql = String::from(
-        "SELECT id,pot_id,pot_name,pot_avatar_color,at,kind,counterpart_kind,counterpart_id,summary,refs_json,causal_root
+        "SELECT id,pot_id,pot_name,pot_avatar_color,at,kind,counterpart_kind,counterpart_id,summary,refs_json,causal_root,origin,trust
          FROM pot_activity WHERE owner_user=?",
     );
     let mut args: Vec<rusqlite::types::Value> = vec![owner.to_owned().into()];

@@ -620,10 +620,13 @@ pub struct BudgetRequest {
     pub approved_tokens: Option<u64>,
     pub created_at: i64,
     pub answered_at: Option<i64>,
+    /// The trust of the asking pot's context when it asked. The card is the
+    /// approval for this request (P42); an external context is shown on it.
+    pub context_trust: super::trust::Trust,
 }
 
 const SELECT: &str = "SELECT id,pot_id,window,amount_micros,tokens,reason,state,
-  approved_amount_micros,approved_tokens,created_at,answered_at FROM budget_requests";
+  approved_amount_micros,approved_tokens,created_at,answered_at,context_trust FROM budget_requests";
 
 fn row(row: &Row) -> rusqlite::Result<BudgetRequest> {
     Ok(BudgetRequest {
@@ -638,6 +641,7 @@ fn row(row: &Row) -> rusqlite::Result<BudgetRequest> {
         approved_tokens: row.get::<_, Option<i64>>(8)?.map(|v| v as u64),
         created_at: row.get(9)?,
         answered_at: row.get(10)?,
+        context_trust: super::trust::stored(row.get(11)?),
     })
 }
 
@@ -793,10 +797,11 @@ pub fn request(
     }
     let id = new_id("budget");
     let handling = super::roots::handling(&tx, owner, pot_id)?;
+    let (context_trust, _) = super::trust::effective(&tx, owner, pot_id)?;
     tx.execute(
         "INSERT INTO budget_requests(id,owner_user,pot_id,window,amount_micros,tokens,reason,
-           causal_root,depth,state,created_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?9,?10,'pending',?8)",
+           causal_root,depth,state,created_at,context_trust)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?9,?10,'pending',?8,?11)",
         params![
             id,
             owner,
@@ -808,6 +813,7 @@ pub fn request(
             now_ms(),
             handling.root,
             handling.depth,
+            context_trust.as_str(),
         ],
     )?;
     let ask = input.describe();
@@ -1002,6 +1008,8 @@ pub fn answer(
                 "amountMicros": approved_micros,
                 "tokens": approved_tokens,
             }),
+            // A typed answer to text written in the asking context.
+            trust: request.context_trust,
         },
     );
     // A stopped root takes nothing more; the answer itself still stands.

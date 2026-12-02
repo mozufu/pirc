@@ -2826,6 +2826,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityKindAutonomyChanged => '自主設定';
 
   @override
+  String get activityKindRefused => '已拒絕';
+
+  @override
+  String get activityKindEffectApproval => '動作核准';
+
+  @override
+  String get activityKindTrustReset => '重設信任';
+
+  @override
+  String get activityKindContextExternal => '外部內容';
+
+  @override
   String get activityKindStatus => '狀態';
 
   @override

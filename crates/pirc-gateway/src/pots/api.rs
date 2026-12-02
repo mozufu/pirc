@@ -1,5 +1,6 @@
 //! `/api/pots`: create, read, update and pause pots, the owner's pot
-//! settings, threads, and model approvals (plans/pots.md, API sketch). Device
+//! settings, threads, model approvals, effect approvals and trust resets
+//! (plans/pots.md, API sketch; plans/security.md, Step 3). Device
 //! tokens may use these like a browser; every query is scoped to the signed-in
 //! owner.
 
@@ -27,6 +28,13 @@ pub fn routes() -> Router<AppState> {
         .route("/api/pots/{id}/resume", post(resume))
         .route("/api/pots/{id}/restore", post(restore))
         .route("/api/pots/{id}/thread", get(direct_thread))
+        .route("/api/pots/{id}/reset-trust", post(reset_trust))
+        .route("/api/effect-approvals", get(list_effect_approvals))
+        .route("/api/effect-approvals/{id}", get(read_effect_approval))
+        .route(
+            "/api/effect-approvals/{id}/answer",
+            post(answer_effect_approval),
+        )
         .route("/api/threads", get(list_threads).post(create_group))
         .route(
             "/api/threads/{id}",
@@ -163,7 +171,16 @@ fn public(app: &AppState, conn: &rusqlite::Connection, owner: &str, pot: &Pot) -
             + count(
                 "SELECT count(*) FROM causal_roots WHERE initiator_pot=?1 AND state='suspended'"
             )
+            + count(
+                "SELECT count(*) FROM effect_approval_states WHERE pot_id=?1 AND effective_state='pending'"
+            )
     );
+    // The trust of the pot's session context (plans/security.md, Step 3).
+    if let Ok(context) = super::trust::context(conn, &pot.id) {
+        value["contextTrust"] = json!(context.trust);
+        value["contextExternalSince"] = json!(context.external_since);
+        value["contextStartedAt"] = json!(context.started_at);
+    }
     if let Ok(status) =
         super::budget::status_for(conn, owner, &pot.id, app.config.timezone.as_str())
     {
@@ -264,6 +281,72 @@ async fn transition(
         super::runtime::kick(app, &identity.user, id);
     }
     Ok(axum::Json(json!({ "pot": shown })))
+}
+
+/// The user resets the pot's trust: a fresh context with no summary of the
+/// old one.
+async fn reset_trust(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path(id): Path<String>,
+    body: ReqBody,
+) -> ApiResult<axum::Json<Value>> {
+    let Revision { revision } = body.0.parse()?;
+    let pot = super::trust::reset(&mut app.db.lock(), &identity.user, &id, revision)?;
+    let shown = public(&app, &app.db.lock(), &identity.user, &pot);
+    app.pots_changed(&identity.user);
+    app.activity_changed(&identity.user);
+    Ok(axum::Json(json!({ "pot": shown })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EffectApprovalFilter {
+    state: Option<String>,
+}
+
+async fn list_effect_approvals(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    axum::extract::Query(filter): axum::extract::Query<EffectApprovalFilter>,
+) -> ApiResult<axum::Json<Value>> {
+    let state = match filter.state.as_deref() {
+        None => None,
+        Some(value) => Some(super::gate::ApprovalState::parse(value).ok_or_else(|| {
+            ApiError::new(
+                400,
+                "invalid_input",
+                "state is pending, allowed_once, allowed_for, denied, used or expired",
+            )
+        })?),
+    };
+    let approvals = super::gate::list(&app.db.lock(), &identity.user, state)?;
+    Ok(axum::Json(json!({ "effectApprovals": approvals })))
+}
+
+async fn read_effect_approval(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path(id): Path<String>,
+) -> ApiResult<axum::Json<Value>> {
+    let approval = super::gate::detail(&app.db.lock(), &identity.user, &id)?;
+    Ok(axum::Json(json!({ "effectApproval": approval })))
+}
+
+async fn answer_effect_approval(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path(id): Path<String>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<axum::Json<Value>> {
+    let input: super::gate::Answer = body.parse()?;
+    let approval = super::gate::answer(&mut app.db.lock(), &identity.user, &id, input)?;
+    app.approvals_changed(&identity.user);
+    app.threads_changed(&identity.user);
+    app.activity_changed(&identity.user);
+    app.causal_roots_changed(&identity.user);
+    super::runtime::kick(&app, &identity.user, &approval.pot_id);
+    Ok(axum::Json(json!({ "effectApproval": approval })))
 }
 
 async fn pause(
@@ -711,7 +794,7 @@ async fn retire_pot(
     for pot in &retired.woken {
         super::runtime::kick(&app, &identity.user, pot);
     }
-    if let Some(session) = &retired.session_id {
+    for session in retired.session_id.iter().chain(&retired.past_sessions) {
         delete_pot_session(&app, &identity.user, session).await;
     }
     app.pots_changed(&identity.user);

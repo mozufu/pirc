@@ -9,26 +9,38 @@
 //!   while it still has write access to that workspace.
 //! - `pot.work.status` reads where the work stands.
 //!
+//! The gate (plans/security.md, Step 3) decides an open and every further
+//! instruction as the pot's attempt of a reversible effect. A work keeps the
+//! lowest trust of what went into it: the pot's effective trust when it
+//! opened it and when it instructed it, and the external content its own
+//! tools read. Each instruction tells the work session that trust and the
+//! pot's preset (`details.trust`, `details.trustPreset`), for the Node's tool
+//! gate (step 3, part 2); a result read with `pot.work.status` brings the
+//! work's trust into the pot's context.
+//!
 //! Instructions go out at most once: one whose delivery outcome is unknown is
 //! `uncertain` and never re-sent. The user can take any such work over; the pot
 //! is told and can no longer send into it.
 
 use pirc_protocol::InputOrigin;
-use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
 use super::approvals::{self, NewApproval, WorkStart};
 use super::delivery::{self, Sent};
-use super::effects::{self, Effect};
+use super::effects::{self, Decision, Effect};
+use super::gate::{self, Attempt, Call, Scope};
 use super::runtime::{self, NewWake, Source};
 use super::store::{self, ModelMode, THINKING};
+use super::trust::Trust;
 use crate::app::App;
 use crate::db::Store;
 use crate::dispatch::{Progress, read_progress, start_session};
 use crate::error::{ApiError, ApiResult};
 use crate::util::{new_id, now_ms};
+use pirc_protocol::effect::EffectClass;
 
 pub const MAX_INSTRUCTION: usize = 32 * 1024;
 /// A work opened this recently counts as running while its run is reported.
@@ -55,9 +67,11 @@ pub struct Work {
     pub causal_root: Option<String>,
     pub state: String,
     pub created_at: i64,
+    /// The lowest trust of what went into the work.
+    pub trust: Trust,
 }
 
-const SELECT: &str = "SELECT id,pot_id,session_id,workspace_id,title,provider,model,thinking,causal_root,state,created_at FROM pot_works";
+const SELECT: &str = "SELECT id,pot_id,session_id,workspace_id,title,provider,model,thinking,causal_root,state,created_at,trust FROM pot_works";
 
 fn work_row(r: &Row) -> rusqlite::Result<Work> {
     Ok(Work {
@@ -72,6 +86,7 @@ fn work_row(r: &Row) -> rusqlite::Result<Work> {
         causal_root: r.get(8)?,
         state: r.get(9)?,
         created_at: r.get(10)?,
+        trust: super::trust::stored(r.get(11)?),
     })
 }
 
@@ -107,7 +122,7 @@ fn pot_work(conn: &Connection, owner: &str, pot_id: &str, session_id: &str) -> A
     .ok_or_else(|| ApiError::not_found("You do not coordinate that work"))
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Open {
     pub workspace_id: String,
@@ -219,13 +234,27 @@ fn plan(app: &App, conn: &Connection, pot: &store::Pot, input: &Open) -> ApiResu
     })
 }
 
-fn instruction_message(
-    pot_id: &str,
-    pot_name: &str,
-    work_id: &str,
-    instruction_id: &str,
-    text: &str,
-) -> Value {
+struct Instruction<'a> {
+    pot_id: &'a str,
+    pot_name: &'a str,
+    work_id: &'a str,
+    instruction_id: &'a str,
+    text: &'a str,
+    /// The work's trust once this instruction is in it.
+    trust: Trust,
+    preset: pirc_protocol::effect::TrustPreset,
+}
+
+fn instruction_message(instruction: Instruction) -> Value {
+    let Instruction {
+        pot_id,
+        pot_name,
+        work_id,
+        instruction_id,
+        text,
+        trust,
+        preset,
+    } = instruction;
     json!({
         "customType": "pot-instruction",
         "content": format!(
@@ -237,6 +266,11 @@ fn instruction_message(
             "potName": pot_name,
             "workId": work_id,
             "instructionId": instruction_id,
+            // The work session's input trust and the coordinating pot's
+            // preset: the Node's tool gate decides the session's own tools
+            // with them (step 3, part 2). The level only ever goes down.
+            "trust": trust,
+            "trustPreset": preset,
         },
     })
 }
@@ -246,7 +280,9 @@ struct InitialInstruction<'a> {
     approval_revision: Option<i64>,
 }
 
-/// Deliver one instruction into the work, recording its outcome.
+/// Deliver one instruction into the work, recording its outcome. A further
+/// instruction is the pot's attempt `call`; the first instruction of a start
+/// is part of the open the gate already decided.
 async fn instruct(
     app: &App,
     owner: &str,
@@ -254,37 +290,88 @@ async fn instruct(
     session_id: &str,
     text: &str,
     initial: Option<InitialInstruction<'_>>,
+    call: Option<&Call>,
 ) -> ApiResult<Value> {
     let instruction_id = new_id("instr");
-    let (work, pot_name, root, session) = {
+    let (work, pot, root, session, trust) = {
         // Authorize against current state under the same Gateway lock that
         // records the instruction for delivery. Earlier planning is not authority.
         let conn = app.db.lock();
         let work = pot_work(&conn, owner, pot_id, session_id)?;
-        let pot = effects::require(
-            &conn,
-            owner,
-            pot_id,
-            &Effect::Instruct {
-                work: &work,
-                approval_revision: initial
-                    .as_ref()
-                    .and_then(|initial| initial.approval_revision),
-            },
-        )
-        // A refusal is recorded in the pot's activity.
-        .inspect_err(|_| app.activity_changed(owner))?;
+        let effect = Effect::Instruct {
+            work: &work,
+            approval_revision: initial
+                .as_ref()
+                .and_then(|initial| initial.approval_revision),
+        };
         let session = conn.get_session(&work.session_id)?;
-        let handling = super::roots::handling(&conn, owner, pot_id)?;
-        let root = handling.root.or_else(|| work.causal_root.clone());
-        conn.execute(
-            "INSERT INTO pot_work_instructions(id,work_id,causal_root,body,state,created_at)
-             VALUES(?1,?2,?3,?4,'sending',?5)",
-            params![instruction_id, work.id, root, text, now_ms()],
-        )?;
-        (work, pot.input.profile.name, root, session)
+        // The instruction is recorded for delivery in the step that admits
+        // it, so the approval or grant its decision uses is spent with it.
+        let record = |conn: &Connection, pot: store::Pot| -> ApiResult<_> {
+            let handling = super::roots::handling(conn, owner, pot_id)?;
+            let root = handling.root.or_else(|| work.causal_root.clone());
+            // The instruction carries the pot's effective trust; the work
+            // keeps the lowest of what went into it.
+            let (sent, _) = super::trust::effective(conn, owner, pot_id)?;
+            conn.execute(
+                "INSERT INTO pot_work_instructions(id,work_id,causal_root,body,state,created_at,trust)
+                 VALUES(?1,?2,?3,?4,'sending',?5,?6)",
+                params![instruction_id, work.id, root, text, now_ms(), sent.as_str()],
+            )?;
+            let trust = work.trust.and(sent);
+            if trust != work.trust {
+                conn.execute(
+                    "UPDATE pot_works SET trust=?2,updated_at=?3 WHERE id=?1",
+                    params![work.id, trust.as_str(), now_ms()],
+                )?;
+            }
+            Ok((pot, root, trust))
+        };
+        let admitted = match call {
+            Some(call) => effects::admit_attempt(
+                &conn,
+                owner,
+                pot_id,
+                &effect,
+                &Attempt {
+                    call,
+                    class: EffectClass::ReversibleEffect,
+                    target: format!("work:{}", work.session_id),
+                    scope: Scope::Pot,
+                    own_card: false,
+                },
+                record,
+            )?,
+            None => crate::db::atomic(&conn, |conn| {
+                Ok(match effects::decide(conn, owner, pot_id, &effect)? {
+                    Decision::Allowed(pot) => effects::Admitted::Done(record(conn, *pot)?),
+                    Decision::Refused(error) => effects::Admitted::Refused(error),
+                    Decision::AwaitingApproval(approval) => effects::Admitted::Awaiting(approval),
+                })
+            })?,
+        };
+        let (pot, root, trust) = match admitted {
+            effects::Admitted::Done(admitted) => admitted,
+            effects::Admitted::Refused(error) => {
+                // A refusal is recorded in the pot's activity.
+                app.activity_changed(owner);
+                return Err(error);
+            }
+            effects::Admitted::Awaiting(approval) => {
+                return Ok(gate::announce(app, &conn, owner, &approval));
+            }
+        };
+        (work, pot, root, session, trust)
     };
-    let mut message = instruction_message(pot_id, &pot_name, &work.id, &instruction_id, text);
+    let mut message = instruction_message(Instruction {
+        pot_id,
+        pot_name: &pot.input.profile.name,
+        work_id: &work.id,
+        instruction_id: &instruction_id,
+        text,
+        trust,
+        preset: pot.input.trust.preset,
+    });
     if let Some(initial) = initial {
         message["model"] = json!({ "provider": initial.plan.provider, "id": initial.plan.model });
         if let Some(thinking) = &work.thinking {
@@ -336,60 +423,110 @@ async fn instruct(
     Ok(json!({ "instructionId": instruction_id, "delivery": state, "error": error }))
 }
 
+/// [`open_call`] for the call these arguments make.
+#[cfg(test)]
 pub async fn open(app: &App, owner: &str, pot_id: &str, input: Open) -> ApiResult<Value> {
+    let call = Call::new(
+        "pot.work.open",
+        &serde_json::to_value(&input).expect("an open serializes"),
+    );
+    open_call(app, owner, pot_id, input, &call).await
+}
+
+/// The pot's attempt `call` to open work.
+pub async fn open_call(
+    app: &App,
+    owner: &str,
+    pot_id: &str,
+    input: Open,
+    call: &Call,
+) -> ApiResult<Value> {
     let admitted = {
-        let mut conn = app.db.lock();
-        // Admission: the decision, the approval it uses and the event purpose
-        // it claims are committed together under the Gateway lock, before the
-        // Node is asked. A refusal is decided outside the transaction so its
-        // record is kept.
-        let pot = effects::require(
-            &conn,
-            owner,
-            pot_id,
-            &Effect::OpenWork {
-                workspace_id: &input.workspace_id,
-                event_id: input.event_id.as_deref(),
-            },
-        )
-        // A refusal is recorded in the pot's activity.
-        .inspect_err(|_| app.activity_changed(owner))?;
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let approval_revision = match &input.approval_id {
-            Some(id) => Some(approvals::consume(
-                &tx,
-                owner,
-                id,
-                pot_id,
-                WorkStart {
-                    workspace_id: &input.workspace_id,
-                    title: input.title.trim(),
-                    instruction: input.instruction.trim(),
-                    provider: input.provider.as_deref().unwrap_or_default(),
-                    model: input.model.as_deref().unwrap_or_default(),
-                    thinking: thinking(&input),
-                },
-            )?),
-            None => None,
+        let conn = app.db.lock();
+        let effect = Effect::OpenWork {
+            workspace_id: &input.workspace_id,
+            event_id: input.event_id.as_deref(),
         };
-        let plan = plan(app, &tx, &pot, &input)?;
-        match (approval_revision, plan.mode) {
-            (Some(_), ModelMode::Direct) => return Err(approvals::mismatch()),
-            // An `ask` model without an approval asks the user first.
-            (None, ModelMode::Ask) => Err(plan),
-            _ => {
-                let dispatch = match &input.event_id {
-                    Some(event) => Some(super::observe::claim_dispatch(
-                        &tx,
+        // The call is validated first, so a start that would fail is refused
+        // and never becomes a card. A permission refusal is left to the
+        // decision below, which records it.
+        let planned = match effects::check(&conn, owner, pot_id, &effect) {
+            Ok(pot) => {
+                let plan = plan(app, &conn, &pot, &input)?;
+                if input.approval_id.is_some() && plan.mode == ModelMode::Direct {
+                    return Err(approvals::mismatch());
+                }
+                Some(plan)
+            }
+            Err(_) => None,
+        };
+        // A start with a model approval, or one that asks for it, has its own
+        // card: the model approval is the gate's approval for it (P42).
+        let own_card = input.approval_id.is_some()
+            || planned
+                .as_ref()
+                .is_some_and(|plan| plan.mode == ModelMode::Ask);
+        let attempt = Attempt {
+            call,
+            class: EffectClass::ReversibleEffect,
+            target: format!("workspace:{}", input.workspace_id),
+            scope: Scope::Pot,
+            own_card,
+        };
+        // Admission: the decision, the approvals it uses and the event
+        // purpose it claims commit together under the Gateway lock, before
+        // the Node is asked; when a later step fails, none of them is spent.
+        let admitted =
+            effects::admit_attempt(&conn, owner, pot_id, &effect, &attempt, |tx, pot| {
+                let plan = match planned {
+                    Some(plan) => plan,
+                    None => plan(app, tx, &pot, &input)?,
+                };
+                let approval_revision = match &input.approval_id {
+                    Some(id) => Some(approvals::consume(
+                        tx,
                         owner,
+                        id,
                         pot_id,
-                        event,
-                        &plan.workspace.id,
+                        WorkStart {
+                            workspace_id: &input.workspace_id,
+                            title: input.title.trim(),
+                            instruction: input.instruction.trim(),
+                            provider: input.provider.as_deref().unwrap_or_default(),
+                            model: input.model.as_deref().unwrap_or_default(),
+                            thinking: thinking(&input),
+                        },
                     )?),
                     None => None,
                 };
-                tx.commit()?;
-                Ok((plan, approval_revision, dispatch))
+                match (approval_revision, plan.mode) {
+                    (Some(_), ModelMode::Direct) => Err(approvals::mismatch()),
+                    // An `ask` model without an approval asks the user first.
+                    (None, ModelMode::Ask) => Ok(Err(plan)),
+                    _ => {
+                        let dispatch = match &input.event_id {
+                            Some(event) => Some(super::observe::claim_dispatch(
+                                tx,
+                                owner,
+                                pot_id,
+                                event,
+                                &plan.workspace.id,
+                            )?),
+                            None => None,
+                        };
+                        Ok(Ok((plan, approval_revision, dispatch)))
+                    }
+                }
+            })?;
+        match admitted {
+            effects::Admitted::Done(admitted) => admitted,
+            effects::Admitted::Refused(error) => {
+                // A refusal is recorded in the pot's activity.
+                app.activity_changed(owner);
+                return Err(error);
+            }
+            effects::Admitted::Awaiting(approval) => {
+                return Ok(gate::announce(app, &conn, owner, &approval));
             }
         }
     };
@@ -448,9 +585,11 @@ pub async fn open(app: &App, owner: &str, pot_id: &str, input: Open) -> ApiResul
         // its session's requests charge that root from now on.
         let handling = super::roots::handling(&conn, owner, pot_id)?;
         let causal_root = handling.root;
+        // The work starts with the pot's effective trust when it opens it.
+        let (trust, _) = super::trust::effective(&conn, owner, pot_id)?;
         conn.execute(
-            "INSERT INTO pot_works(id,owner_user,pot_id,session_id,workspace_id,title,provider,model,thinking,causal_root,created_at,updated_at)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11)",
+            "INSERT INTO pot_works(id,owner_user,pot_id,session_id,workspace_id,title,provider,model,thinking,causal_root,created_at,updated_at,trust)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11,?12)",
             params![
                 id,
                 owner,
@@ -462,7 +601,8 @@ pub async fn open(app: &App, owner: &str, pot_id: &str, input: Open) -> ApiResul
                 plan.model,
                 plan.thinking,
                 causal_root,
-                stamp
+                stamp,
+                trust.as_str()
             ],
         )?;
         activity::log(
@@ -513,6 +653,7 @@ pub async fn open(app: &App, owner: &str, pot_id: &str, input: Open) -> ApiResul
             plan: &plan,
             approval_revision,
         }),
+        None,
     )
     .await;
     let delivery = match delivered {
@@ -522,12 +663,30 @@ pub async fn open(app: &App, owner: &str, pot_id: &str, input: Open) -> ApiResul
     Ok(json!({ "state": "started", "work": work, "instruction": delivery }))
 }
 
+/// [`send_call`] for the call these arguments make.
+#[cfg(test)]
 pub async fn send(
     app: &App,
     owner: &str,
     pot_id: &str,
     session_id: &str,
     text: &str,
+) -> ApiResult<Value> {
+    let call = Call::new(
+        "pot.work.send",
+        &json!({ "sessionId": session_id, "instruction": text }),
+    );
+    send_call(app, owner, pot_id, session_id, text, &call).await
+}
+
+/// The pot's attempt `call` to instruct work it coordinates.
+pub async fn send_call(
+    app: &App,
+    owner: &str,
+    pot_id: &str,
+    session_id: &str,
+    text: &str,
+    call: &Call,
 ) -> ApiResult<Value> {
     instruct(
         app,
@@ -536,6 +695,7 @@ pub async fn send(
         session_id,
         check_instruction(text)?,
         None,
+        Some(call),
     )
     .await
 }
@@ -543,6 +703,8 @@ pub async fn send(
 pub async fn status(app: &App, owner: &str, pot_id: &str, session_id: &str) -> ApiResult<Value> {
     let (work, last) = {
         let conn = app.db.lock();
+        // Record what the work's own tools read before its trust is used.
+        super::trust::drain_observed(app, &conn, session_id)?;
         let work = pot_work(&conn, owner, pot_id, session_id)?;
         let last: Option<(String, String, i64)> = conn
             .query_row(
@@ -580,6 +742,17 @@ pub async fn status(app: &App, owner: &str, pot_id: &str, session_id: &str) -> A
             out["status"] = json!(status);
             out["failureReason"] = json!(failure_reason);
             out["answer"] = json!(answer.chars().take(MAX_ANSWER).collect::<String>());
+            // The result inherits the work's trust and enters the pot's context.
+            let conn = app.db.lock();
+            super::trust::drain_observed(app, &conn, session_id)?;
+            let trust = pot_work(&conn, owner, pot_id, session_id)?.trust;
+            out["work"]["trust"] = json!(trust);
+            let why = format!("the result of the work \"{}\"", work.title);
+            if super::trust::admit(&conn, owner, pot_id, trust, &why)? {
+                drop(conn);
+                app.pots_changed(owner);
+                app.activity_changed(owner);
+            }
         }
     }
     Ok(out)
@@ -630,6 +803,8 @@ pub fn take_over(conn: &Connection, owner: &str, work_id: &str) -> ApiResult<Wor
                 work.title
             ),
             details: json!({ "workId": work.id, "sessionId": work.session_id }),
+            // Gateway text quoting the title the pot gave the work.
+            trust: work.trust,
         },
     )?;
     conn.query_row(&format!("{SELECT} WHERE id=?1"), [&work.id], work_row)

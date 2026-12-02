@@ -2,7 +2,10 @@ use super::store::*;
 use crate::db::{Db, Store};
 use serde_json::json;
 
+mod admission;
 mod effects;
+mod gate;
+mod trust;
 
 pub(super) fn input(name: &str) -> PotInput {
     serde_json::from_value(json!({
@@ -340,6 +343,7 @@ mod budget {
             all: false,
             created_at: 0,
             card: None,
+            sender_trust: None,
         };
         let card = message(&direct.id, "system");
         let handover = super::super::notify::handover(&conn, &pot.id, &card);
@@ -573,6 +577,7 @@ mod exhaustion {
                 purpose: json!({}),
                 content: "Please look at this",
                 details: json!({}),
+                trust: crate::pots::trust::Trust::Clean,
             },
         )
         .unwrap()
@@ -1793,6 +1798,7 @@ mod runtime {
                 purpose: json!({}),
                 content: text,
                 details: json!({ "from": "user" }),
+                trust: crate::pots::trust::Trust::Clean,
             },
         )
         .unwrap()
@@ -1869,6 +1875,7 @@ mod runtime {
             (Source::Group, Some("other-pot"), "pot"),
             (Source::Dm, Some("other-pot"), "pot"),
             (Source::Handover, None, "pot"),
+            (Source::UserHandover, None, "user"),
             (Source::Takeover, None, "system"),
             (Source::Event, None, "event"),
             (Source::Approval, None, "system"),
@@ -1890,6 +1897,7 @@ mod runtime {
                     purpose: json!({}),
                     content: "Hello",
                     details: json!({ "origin": "unset", "keep": "metadata" }),
+                    trust: crate::pots::trust::Trust::Clean,
                 },
             )
             .unwrap();
@@ -1902,7 +1910,7 @@ mod runtime {
                 .unwrap();
             assert_eq!(
                 serde_json::from_str::<serde_json::Value>(&now).unwrap(),
-                json!({ "origin": origin, "keep": "metadata" }),
+                json!({ "origin": origin, "keep": "metadata", "trust": "clean" }),
                 "{source:?}"
             );
         }
@@ -2310,6 +2318,7 @@ mod autonomy {
                 purpose: json!({}),
                 content: "Hello",
                 details: json!({}),
+                trust: crate::pots::trust::Trust::Clean,
             },
         )
         .unwrap();
@@ -2337,6 +2346,7 @@ mod autonomy {
                 purpose: json!({}),
                 content: "Review",
                 details: json!({}),
+                trust: crate::pots::trust::Trust::Clean,
             },
         )
         .unwrap();
@@ -2658,18 +2668,27 @@ mod autonomy {
                 "pot.autonomy.set",
                 &json!({ "intervalS": null, "reason": "x" })
             ),
-            Some(Ok(Op::AutonomySet(_)))
+            Some(Ok(ops::PotOp {
+                op: Op::AutonomySet(_),
+                ..
+            }))
         ));
         assert!(matches!(
             ops::parse_op("pot.reminder.create", &json!({ "at": 1, "note": "x" })),
-            Some(Ok(Op::ReminderCreate(_)))
+            Some(Ok(ops::PotOp {
+                op: Op::ReminderCreate(_),
+                ..
+            }))
         ));
         assert!(matches!(
             ops::parse_op(
                 "pot.thinking.set",
                 &json!({ "level": "high", "reason": "x" })
             ),
-            Some(Ok(Op::ThinkingSet(_)))
+            Some(Ok(ops::PotOp {
+                op: Op::ThinkingSet(_),
+                ..
+            }))
         ));
         assert!(matches!(
             ops::parse_op(
@@ -2679,7 +2698,10 @@ mod autonomy {
                     "to": { "provider": "p", "model": "b" }
                 })
             ),
-            Some(Ok(Op::Fallback(_)))
+            Some(Ok(ops::PotOp {
+                op: Op::Fallback(_),
+                ..
+            }))
         ));
         assert!(matches!(
             ops::parse_op("pot.autonomy.set", &json!({ "intervalS": 60 })),
@@ -4172,7 +4194,7 @@ mod activity {
             "alice",
             &activity::Query {
                 pot_id: Some(a.id.clone()),
-                kind: Some("loop_guard".into()),
+                kind: Some("refused".into()),
                 ..Default::default()
             },
         )
@@ -4363,6 +4385,16 @@ mod work {
     impl Fake {
         pub(super) fn sessions_started(&self) -> std::sync::MutexGuard<'_, u32> {
             self.sessions.lock().unwrap()
+        }
+
+        /// The messages delivered into work sessions, oldest first.
+        pub(super) fn delivered(&self) -> Vec<Value> {
+            self.delivered.lock().unwrap().clone()
+        }
+
+        /// The work's run ends with an answer.
+        pub(super) fn answer(&self) {
+            *self.answered.lock().unwrap() = true;
         }
     }
 
@@ -5392,6 +5424,7 @@ mod roots {
                     purpose: json!({}),
                     content: "go",
                     details: json!({}),
+                    trust: crate::pots::trust::Trust::Clean,
                 },
             )
             .unwrap();
@@ -6465,6 +6498,15 @@ mod handover {
         let (applied, kick) = handover::confirm(&mut conn, "alice", &h.id, h.revision).unwrap();
         assert_eq!(applied.state, "applied");
         assert_eq!(kick.as_deref(), Some(w.b.as_str()));
+        // The user proposed it: the receiver's run is the user's.
+        let origin: String = conn
+            .query_row(
+                "SELECT origin FROM pot_wakes WHERE pot_id=?1 AND source='handover' ORDER BY rowid DESC LIMIT 1",
+                [&w.b],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(origin, "user");
         let b = read(&conn, "alice", &w.b).unwrap();
         assert_eq!(b.input.work.responsibilities.len(), 4);
         assert_eq!(b.revision, before_b + 1);

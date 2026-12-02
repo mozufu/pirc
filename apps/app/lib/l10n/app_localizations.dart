@@ -5229,6 +5229,30 @@ abstract class AppLocalizations {
   /// **'Autonomy'**
   String get activityKindAutonomyChanged;
 
+  /// No description provided for @activityKindRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Refused'**
+  String get activityKindRefused;
+
+  /// No description provided for @activityKindEffectApproval.
+  ///
+  /// In en, this message translates to:
+  /// **'Action approval'**
+  String get activityKindEffectApproval;
+
+  /// No description provided for @activityKindTrustReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Trust reset'**
+  String get activityKindTrustReset;
+
+  /// No description provided for @activityKindContextExternal.
+  ///
+  /// In en, this message translates to:
+  /// **'Outside content'**
+  String get activityKindContextExternal;
+
   /// No description provided for @activityKindStatus.
   ///
   /// In en, this message translates to:

@@ -187,6 +187,8 @@ pub struct Retired {
     pub woken: Vec<String>,
     /// The deleted pot's session, to delete on its node.
     pub session_id: Option<String>,
+    /// The sessions it left behind at trust resets, to delete too.
+    pub past_sessions: Vec<String>,
 }
 
 /// Apply a retire plan in one transaction.
@@ -212,6 +214,10 @@ pub fn retire(
             "The pot is already archived",
         ));
     }
+    let past_sessions = match input.mode {
+        Mode::Delete => super::trust::past_sessions(&tx, pot_id)?,
+        Mode::Archive => Vec::new(),
+    };
     let held = handover::held(&tx, owner, pot_id)?;
     check_targets(&held, &input.targets)?;
     // 1. Hand over, one handover per receiver.
@@ -343,6 +349,7 @@ pub fn retire(
             Mode::Delete => pot.session_id,
             Mode::Archive => None,
         },
+        past_sessions,
     })
 }
 

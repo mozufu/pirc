@@ -213,7 +213,8 @@ CREATE TABLE model_approvals (
 );
 CREATE INDEX model_approvals_owner ON model_approvals(owner_user, state, created_at DESC);
 CREATE INDEX model_approvals_pot_pending ON model_approvals(pot_id, state) WHERE state='pending';
--- What pots did (plans/pots.md, Activity and point of view). A row keeps the
+-- What pots did (plans/pots.md, Activity and point of view); trust.sql
+-- rebuilds it with the gate's kinds and each row's origin and trust. A row keeps the
 -- pot's name and color, so it still reads after the pot is deleted, until the
 -- owner's retention removes it.
 CREATE TABLE pot_activity (

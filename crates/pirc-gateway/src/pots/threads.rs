@@ -86,6 +86,10 @@ pub struct Message {
     /// A Gateway card on a system message; the client reads the item by id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub card: Option<Card>,
+    /// A pot's message: its sender's trust when it was sent (P42), `clean`
+    /// or `external`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sender_trust: Option<String>,
 }
 
 /// What a card points at. The item's own route has its current state.
@@ -106,6 +110,8 @@ pub enum Card {
     Handover { handover_id: String },
     /// `GET /api/causal-roots/{rootId}`: the loop guard suspended the root.
     LoopGuard { root_id: String },
+    /// `GET /api/effect-approvals/{approvalId}`: the gate asks before a call.
+    EffectApproval { approval_id: String },
 }
 
 fn thread_row(row: &Row) -> rusqlite::Result<Thread> {
@@ -256,7 +262,17 @@ pub fn direct(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<Thread>
 /// as the reason a model approval was denied. It wakes no one.
 pub fn post_system(conn: &Connection, owner: &str, pot_id: &str, body: &str) -> ApiResult<Message> {
     let thread = direct(conn, owner, pot_id)?;
-    append(conn, &thread, &Author::System, body, &[], false, None, None)
+    append(
+        conn,
+        &thread,
+        &Author::System,
+        body,
+        &[],
+        false,
+        None,
+        None,
+        None,
+    )
 }
 
 /// A card from the Gateway about something the pot did, in the thread of the
@@ -307,6 +323,7 @@ pub fn post_card_in(
         false,
         None,
         Some(&card),
+        None,
     )
 }
 
@@ -397,6 +414,7 @@ fn message_row(row: &Row) -> rusqlite::Result<Message> {
             .get::<_, Option<String>>(9)?
             .and_then(|card| serde_json::from_str(&card).ok()),
         author_name: row.get(10)?,
+        sender_trust: row.get(11)?,
     })
 }
 
@@ -538,7 +556,7 @@ pub fn messages(
     get(conn, owner, thread_id)?;
     let mut page: Vec<Message> = conn
         .prepare(
-            "SELECT id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,created_at,card_json,author_name
+            "SELECT id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,created_at,card_json,author_name,sender_trust
              FROM messages WHERE thread_id=?1 AND seq<?2 ORDER BY seq DESC LIMIT ?3",
         )?
         .query_map(params![thread_id, before.unwrap_or(i64::MAX), PAGE], message_row)?
@@ -565,6 +583,7 @@ fn append(
     all: bool,
     causal_root: Option<&str>,
     card: Option<&Card>,
+    sender_trust: Option<super::trust::Trust>,
 ) -> ApiResult<Message> {
     let body = body.trim();
     if body.is_empty() || body.len() > MAX_BODY {
@@ -582,8 +601,8 @@ fn append(
     )?;
     let message_id = new_id("msg");
     conn.execute(
-        "INSERT INTO messages(id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,causal_root,created_at,card_json)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+        "INSERT INTO messages(id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,causal_root,created_at,card_json,sender_trust)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
         params![
             message_id,
             thread.id,
@@ -596,6 +615,7 @@ fn append(
             causal_root,
             now_ms(),
             card.map(|card| serde_json::to_string(card).expect("cards serialize")),
+            sender_trust.map(super::trust::Trust::as_str),
         ],
     )?;
     if matches!(author, Author::User) {
@@ -611,7 +631,7 @@ fn append(
 /// One message by id (callers have checked the owner).
 pub fn message(conn: &Connection, id: &str) -> ApiResult<Message> {
     Ok(conn.query_row(
-        "SELECT id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,created_at,card_json,author_name FROM messages WHERE id=?1",
+        "SELECT id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,created_at,card_json,author_name,sender_trust FROM messages WHERE id=?1",
         [id],
         message_row,
     )?)
@@ -716,6 +736,7 @@ pub fn post_user(
         all,
         None,
         None,
+        None,
     )?;
     let woken = addressees(&thread, &Author::User, &mentions, all);
     // The host leads a group; otherwise the first addressee is the root's
@@ -765,6 +786,8 @@ pub fn post_user(
                 purpose: purpose.clone(),
                 content: &text,
                 details: json!({ "threadId": thread.id, "messageId": message.id }),
+                // The user's own text.
+                trust: super::trust::Trust::Clean,
             },
         )?;
     }
@@ -779,6 +802,109 @@ pub fn post_user(
 pub enum Target<'a> {
     Thread(&'a str),
     Pot(&'a str),
+}
+
+/// What a pot's attempt to post answers: posted, or waiting for the user's
+/// approval card.
+pub enum Attempted {
+    Posted(Box<Posted>),
+    Awaiting(Box<super::gate::EffectApproval>),
+}
+
+/// The pot's attempt `call` to post ([`post_pot`]), decided by the gate
+/// first (plans/security.md, Step 3). Messaging another pot, or a group
+/// where other pots read and may be woken, is a reversible effect; writing
+/// to the user in the pot's direct thread is internal.
+pub fn attempt_post(
+    conn: &Connection,
+    owner: &str,
+    from: &str,
+    target: Target,
+    body: &str,
+    mentions: Vec<String>,
+    call: &super::gate::Call,
+) -> ApiResult<Attempted> {
+    use pirc_protocol::effect::EffectClass;
+    let root = super::roots::handling(conn, owner, from)?.root;
+    let thread = match target {
+        Target::Thread(id) => Some(get(conn, owner, id)?),
+        Target::Pot(_) => None,
+    };
+    let other = thread.as_ref().and_then(|thread| {
+        (thread.kind == "pot_dm")
+            .then(|| thread.pots.iter().find(|pot| pot.as_str() != from).cloned())
+            .flatten()
+    });
+    let decided = match (&target, &thread, &other) {
+        // A message to itself, or into a thread it is not in, is refused
+        // by the post itself.
+        (Target::Pot(to), _, _) if *to == from => None,
+        (Target::Thread(_), Some(thread), _) if !thread.pots.iter().any(|p| p == from) => None,
+        (Target::Pot(to), _, _) => Some((
+            Effect::Dm {
+                to,
+                root: root.as_deref(),
+            },
+            EffectClass::ReversibleEffect,
+            format!("pot:{to}"),
+        )),
+        (Target::Thread(_), _, Some(to)) => {
+            let to: &str = to;
+            Some((
+                Effect::Dm {
+                    to,
+                    root: root.as_deref(),
+                },
+                EffectClass::ReversibleEffect,
+                format!("pot:{to}"),
+            ))
+        }
+        (Target::Thread(_), Some(thread), None) => Some((
+            Effect::Post {
+                thread_id: &thread.id,
+                group: thread.kind == "group",
+            },
+            if thread.kind == "direct" {
+                EffectClass::Internal
+            } else {
+                EffectClass::ReversibleEffect
+            },
+            format!("thread:{}", thread.id),
+        )),
+        (Target::Thread(_), None, _) => None,
+    };
+    let Some((effect, class, target_name)) = decided else {
+        return post_pot(conn, owner, from, target, body, mentions, None)
+            .map(|posted| Attempted::Posted(Box::new(posted)));
+    };
+    // What the post itself would refuse is refused first, so a message
+    // that cannot be sent never becomes a card. The thread a DM to a pot
+    // will use is checked as a pot DM.
+    let kind = thread
+        .as_ref()
+        .map_or("pot_dm", |thread| thread.kind.as_str());
+    if kind != "group" && !mentions.is_empty() {
+        return Err(invalid("Mentions are for groups"));
+    }
+    let trimmed = body.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_BODY {
+        return Err(invalid("A message is 1 byte to 32 KiB"));
+    }
+    let attempt = super::gate::Attempt {
+        call,
+        class,
+        target: target_name,
+        scope: super::gate::Scope::Pot,
+        own_card: false,
+    };
+    // The approval or grant the decision uses is spent only with the post.
+    match effects::admit_attempt(conn, owner, from, &effect, &attempt, |conn, _| {
+        post_pot(conn, owner, from, target, body, mentions, None)
+    })? {
+        effects::Admitted::Done(posted) => Ok(Attempted::Posted(Box::new(posted))),
+        effects::Admitted::Refused(error) => Err(error),
+        effects::Admitted::Awaiting(approval) => Ok(Attempted::Awaiting(approval)),
+    }
 }
 
 /// A pot sends a message. In a group, mentions wake only members the DM rules
@@ -859,6 +985,9 @@ pub fn post_pot(
         return Err(invalid("Mentions are for groups"));
     }
     let author = Author::Pot(from);
+    // The sender's trust when it sends (P42): the wakes this message causes
+    // carry it.
+    let (sender_trust, _) = super::trust::effective(conn, owner, from)?;
     let message = append(
         conn,
         &thread,
@@ -868,6 +997,7 @@ pub fn post_pot(
         false,
         root.as_deref(),
         None,
+        Some(sender_trust),
     )?;
     // A message the user reads is progress; a pot DM is part of a possible
     // no-progress exchange and counts as a message.
@@ -928,8 +1058,9 @@ pub fn post_pot(
                 thread_id: &thread.id,
                 root: root.as_deref(),
             };
-            if let Decision::Refused(_) = effects::decide(conn, owner, from, &mention)? {
-                continue;
+            match effects::decide(conn, owner, from, &mention)? {
+                Decision::Allowed(_) => {}
+                Decision::Refused(_) | Decision::AwaitingApproval(_) => continue,
             }
         }
         if thread.kind == "direct" {
@@ -972,6 +1103,7 @@ pub fn post_pot(
                 purpose,
                 content: &text,
                 details: json!({ "threadId": thread.id, "messageId": message.id, "fromPot": from }),
+                trust: sender_trust,
             },
         );
         match wake {
@@ -1028,6 +1160,7 @@ pub fn post_pot(
             false,
             root.as_deref(),
             None,
+            None,
         )?;
     }
     Ok(Posted {
@@ -1047,10 +1180,11 @@ pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>
         Option<String>,
         Option<String>,
         String,
+        Option<String>,
     );
     let found: Option<Settled> = conn
         .query_row(
-            "SELECT owner_user,pot_id,thread_id,reply,causal_root,purpose_json
+            "SELECT owner_user,pot_id,thread_id,reply,causal_root,purpose_json,run_trust
              FROM pot_wakes WHERE id=?1 AND state='settled'",
             [wake_id],
             |r| {
@@ -1061,11 +1195,12 @@ pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>
                     r.get(3)?,
                     r.get(4)?,
                     r.get(5)?,
+                    r.get(6)?,
                 ))
             },
         )
         .optional()?;
-    let Some((owner, pot, Some(thread_id), Some(reply), root, purpose)) = found else {
+    let Some((owner, pot, Some(thread_id), Some(reply), root, purpose, run_trust)) = found else {
         return Ok(None);
     };
     if reply.trim().is_empty() {
@@ -1078,6 +1213,9 @@ pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>
         Err(error) => return Err(error),
     };
     let reply: String = reply.chars().take(MAX_BODY / 4).collect();
+    // The run's trust, lowered by anything its context admitted since.
+    let sender_trust =
+        super::trust::stored(run_trust).and(super::trust::context(conn, &pot)?.trust);
     let message = append(
         conn,
         &thread,
@@ -1087,6 +1225,7 @@ pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>
         false,
         root.as_deref(),
         None,
+        Some(sender_trust),
     )?;
     if let Some(root_id) = &root {
         // A reply the user reads is progress; a reply into a pot DM is another

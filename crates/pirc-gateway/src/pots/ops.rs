@@ -1,11 +1,23 @@
 //! `pot.*` agent operations. The pot is the one whose session is asking (the
 //! Gateway maps the session; the agent never names a pot), and only sessions
 //! in the `pot` mode may ask.
+//!
+//! Every operation that changes something is the pot's attempt and goes
+//! through the gate ([`super::effects::decide_attempt`]) with its class from
+//! the shared table ([`pirc_protocol::effect::POT_OPS`]): it runs, is
+//! refused, or answers `awaiting_approval` with the card the user is asked.
+//! Reads run; one that returns outside content (an observed event, a work's
+//! result, a note written in an external context) brings that trust into the
+//! pot's context.
 
+use pirc_protocol::effect::EffectClass;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
+use super::effects::{Decision, Effect};
+use super::gate::{self, Attempt, Call, Scope};
 use super::store::{self, Pot, Reach};
+use super::trust::{self, Trust};
 use crate::agent_ops::OpContext;
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult};
@@ -129,8 +141,25 @@ impl ModelName {
     }
 }
 
-/// `None`: not a pot operation; `Some(Err)`: invalid arguments.
-pub fn parse_op(op: &str, args: &Value) -> Option<Result<Op, ()>> {
+/// A parsed pot operation and the call the gate binds.
+pub struct PotOp {
+    pub op: Op,
+    pub call: Call,
+}
+
+/// `None`: not a pot operation; `Some(Err)`: invalid arguments. The effect
+/// approval a call presents ([`gate::APPROVAL_ARG`]) is taken out before the
+/// operation's own arguments are read.
+pub fn parse_op(op: &str, args: &Value) -> Option<Result<PotOp, ()>> {
+    if !op.starts_with("pot.") {
+        return None;
+    }
+    let call = Call::new(op, args);
+    let parsed = parse_args(op, &call.args)?;
+    Some(parsed.map(|op| PotOp { op, call }))
+}
+
+fn parse_args(op: &str, args: &Value) -> Option<Result<Op, ()>> {
     match op {
         "pot.context" => Some(
             args.as_object()
@@ -317,7 +346,137 @@ pub fn context(conn: &Connection, owner: &str, session_id: &str) -> ApiResult<Va
     }))
 }
 
-pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Value> {
+/// The pot's attempt `call` of an operation toward `target`, its class from
+/// the shared table. An operation that is not in the table is refused.
+pub(super) fn of<'a>(call: &'a Call, target: String, own_card: bool) -> ApiResult<Attempt<'a>> {
+    let class = pirc_protocol::effect::op_class(&call.op).ok_or_else(|| {
+        ApiError::new(
+            403,
+            "unclassified_operation",
+            format!("{} has no effect class, so it is refused", call.op),
+        )
+    })?;
+    Ok(Attempt {
+        call,
+        class,
+        target,
+        scope: Scope::Pot,
+        own_card,
+    })
+}
+
+/// Decide the pot's attempt. `Ok(Err)` is the answer when it waits for the
+/// user's card.
+///
+/// Only for an operation that never waits for a card and never uses an
+/// approval: an internal one (the preset table always lets it run) or one
+/// whose own confirmation card is the approval. Its write may then follow
+/// the decision and validate as it goes: a failing call is refused, with no
+/// card and nothing spent. Every other attempt is admitted with
+/// [`super::effects::admit_attempt`].
+fn attempt(
+    app: &AppState,
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    effect: &Effect,
+    attempt: &Attempt,
+) -> ApiResult<Result<(), Value>> {
+    if attempt.class != EffectClass::Internal && !attempt.own_card {
+        return Err(ApiError::new(
+            500,
+            "internal_error",
+            format!("{} is not admitted with its write", attempt.call.op),
+        ));
+    }
+    match super::effects::decide_attempt(conn, owner, pot_id, effect, attempt)? {
+        Decision::Allowed(_) => Ok(Ok(())),
+        Decision::Refused(error) => {
+            // A refusal is recorded in the pot's activity.
+            app.activity_changed(owner);
+            Err(error)
+        }
+        Decision::AwaitingApproval(approval) => {
+            Ok(Err(gate::announce(app, conn, owner, &approval)))
+        }
+    }
+}
+
+/// Bring a read's trust into the pot's context.
+fn admit(
+    app: &AppState,
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    trust: Trust,
+    why: &str,
+) -> ApiResult<()> {
+    if trust::admit(conn, owner, pot_id, trust, why)? {
+        app.pots_changed(owner);
+        app.activity_changed(owner);
+    }
+    Ok(())
+}
+
+/// A session's call of an operation of the user's schedules or calendar.
+/// From a pot's own session it is the pot's attempt: decided on the pot's
+/// state and the gate, with its class from the shared table, and `admit`
+/// makes the change in the step that admits it, given the pot's effective
+/// trust to record on a card it makes (P42). The caller validates the call
+/// first, so a call that would fail never becomes a card. A pot session
+/// whose pot is gone is refused. Any other session's call runs `admit` with
+/// no trust. `Ok(Err)` is the answer when it waits for the user's card.
+#[allow(clippy::too_many_arguments)]
+pub fn admit_feature_op<T>(
+    app: &crate::app::App,
+    conn: &Connection,
+    context: &OpContext,
+    call: &Call,
+    what: &str,
+    target: String,
+    own_card: bool,
+    admit: impl FnOnce(&Connection, Option<Trust>) -> ApiResult<T>,
+) -> ApiResult<Result<T, Value>> {
+    if !context.mode.pot {
+        if call.approval_id.is_some() {
+            return Err(ApiError::new(
+                400,
+                "invalid_input",
+                format!("Invalid arguments for {}", call.op),
+            ));
+        }
+        return crate::db::atomic(conn, |conn| admit(conn, None)).map(Ok);
+    }
+    let owner = context.user.as_str();
+    let pot = pot_of_session(conn, owner, &context.session.id)?;
+    // What the session's tools read before this call is recorded first.
+    trust::drain_observed(app, conn, &context.session.id)?;
+    let attempt = of(call, target, own_card)?;
+    let admitted = super::effects::admit_attempt(
+        conn,
+        owner,
+        &pot.id,
+        &Effect::Feature { what },
+        &attempt,
+        |conn, pot| {
+            let (trust, _) = trust::effective(conn, owner, &pot.id)?;
+            admit(conn, Some(trust))
+        },
+    )?;
+    match admitted {
+        super::effects::Admitted::Done(value) => Ok(Ok(value)),
+        super::effects::Admitted::Refused(error) => {
+            // A refusal is recorded in the pot's activity.
+            app.activity_changed(owner);
+            Err(error)
+        }
+        super::effects::Admitted::Awaiting(approval) => {
+            Ok(Err(gate::announce(app, conn, owner, &approval)))
+        }
+    }
+}
+
+pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult<Value> {
     if !context.mode.pot {
         return Err(ApiError::new(
             403,
@@ -325,160 +484,232 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
             "Only a pot's own session may ask",
         ));
     }
+    let PotOp { op, call } = op;
+    let owner = context.user.as_str();
+    // The tools this session ran before asking are recorded first, so this
+    // call is decided on the level they left.
+    trust::drain_observed(app, &app.db.lock(), &context.session.id)?;
     match op {
-        Op::Context => self::context(&app.db.lock(), &context.user, &context.session.id),
+        Op::Context => self::context(&app.db.lock(), owner, &context.session.id),
         Op::AutonomySet(set) => {
             let result = {
                 let conn = app.db.lock();
-                let pot = pot_of_session(&conn, &context.user, &context.session.id)?;
-                super::autonomy::set_autonomy(
+                let pot = pot_of_session(&conn, owner, &context.session.id)?;
+                let what = Effect::Internal {
+                    what: "set its review interval",
+                };
+                if let Err(waiting) = attempt(
+                    app,
                     &conn,
-                    &context.user,
+                    owner,
                     &pot.id,
-                    set.interval_s,
-                    &set.reason,
-                )?
+                    &what,
+                    &of(&call, format!("pot:{}", pot.id), false)?,
+                )? {
+                    return Ok(waiting);
+                }
+                super::autonomy::set_autonomy(&conn, owner, &pot.id, set.interval_s, &set.reason)?
             };
-            app.pots_changed(&context.user);
-            app.activity_changed(&context.user);
+            app.pots_changed(owner);
+            app.activity_changed(owner);
             Ok(result)
         }
         Op::ReminderCreate(reminder) => {
             let result = {
                 let conn = app.db.lock();
-                let pot = pot_of_session(&conn, &context.user, &context.session.id)?;
+                let pot = pot_of_session(&conn, owner, &context.session.id)?;
+                let what = Effect::Internal {
+                    what: "set a reminder",
+                };
+                if let Err(waiting) = attempt(
+                    app,
+                    &conn,
+                    owner,
+                    &pot.id,
+                    &what,
+                    &of(&call, format!("pot:{}", pot.id), false)?,
+                )? {
+                    return Ok(waiting);
+                }
                 super::autonomy::create_reminder(
                     &conn,
-                    &context.user,
+                    owner,
                     &pot.id,
                     reminder.at,
                     &reminder.note,
                 )?
             };
-            app.activity_changed(&context.user);
+            app.activity_changed(owner);
             Ok(result)
         }
         Op::ThinkingSet(set) => {
             let result = {
                 let conn = app.db.lock();
-                let pot = pot_of_session(&conn, &context.user, &context.session.id)?;
-                super::autonomy::set_thinking(
+                let pot = pot_of_session(&conn, owner, &context.session.id)?;
+                let what = Effect::Internal {
+                    what: "set its thinking level",
+                };
+                if let Err(waiting) = attempt(
+                    app,
                     &conn,
-                    &context.user,
+                    owner,
                     &pot.id,
-                    &set.level,
-                    &set.reason,
-                )?
+                    &what,
+                    &of(&call, format!("pot:{}", pot.id), false)?,
+                )? {
+                    return Ok(waiting);
+                }
+                super::autonomy::set_thinking(&conn, owner, &pot.id, &set.level, &set.reason)?
             };
-            app.pots_changed(&context.user);
-            app.activity_changed(&context.user);
+            app.pots_changed(owner);
+            app.activity_changed(owner);
             Ok(result)
         }
         Op::Fallback(fallback) => {
             let result = {
                 let conn = app.db.lock();
-                let pot = pot_of_session(&conn, &context.user, &context.session.id)?;
+                let pot = pot_of_session(&conn, owner, &context.session.id)?;
+                if let Err(waiting) = attempt(
+                    app,
+                    &conn,
+                    owner,
+                    &pot.id,
+                    &Effect::Fallback,
+                    &of(&call, format!("pot:{}", pot.id), false)?,
+                )? {
+                    return Ok(waiting);
+                }
                 super::autonomy::record_fallback(
                     &conn,
-                    &context.user,
+                    owner,
                     &pot.id,
                     &fallback.from.choice(),
                     &fallback.to.choice(),
                     &fallback.reason,
                 )?
             };
-            app.activity_changed(&context.user);
+            app.activity_changed(owner);
             Ok(result)
         }
         Op::Send(send) => {
-            let posted = {
+            let attempted = {
                 let conn = app.db.lock();
-                let pot = pot_of_session(&conn, &context.user, &context.session.id)?;
+                let pot = pot_of_session(&conn, owner, &context.session.id)?;
                 let target = match (&send.to_pot, &send.thread_id) {
                     (Some(to), _) => super::threads::Target::Pot(to),
                     (_, Some(thread)) => super::threads::Target::Thread(thread),
                     _ => unreachable!("parse requires exactly one target"),
                 };
-                super::threads::post_pot(
+                match super::threads::attempt_post(
                     &conn,
-                    &context.user,
+                    owner,
                     &pot.id,
                     target,
                     &send.body,
                     send.mentions,
-                    None,
+                    &call,
                 )
                 // A refusal is recorded in the pot's activity.
-                .inspect_err(|_| app.activity_changed(&context.user))?
+                .inspect_err(|_| app.activity_changed(owner))?
+                {
+                    super::threads::Attempted::Posted(posted) => *posted,
+                    super::threads::Attempted::Awaiting(approval) => {
+                        return Ok(gate::announce(app, &conn, owner, &approval));
+                    }
+                }
             };
-            for pot in &posted.woken {
-                super::runtime::kick(app, &context.user, pot);
+            for pot in &attempted.woken {
+                super::runtime::kick(app, owner, pot);
             }
-            app.threads_changed(&context.user);
-            app.activity_changed(&context.user);
-            app.causal_roots_changed(&context.user);
+            app.threads_changed(owner);
+            app.activity_changed(owner);
+            app.causal_roots_changed(owner);
             Ok(json!({
-                "message": posted.message,
-                "woken": posted.woken,
-                "refused": posted.refused,
+                "message": attempted.message,
+                "woken": attempted.woken,
+                "refused": attempted.refused,
             }))
         }
         Op::WorkOpen(input) => {
-            let pot = pot_of_session(&app.db.lock(), &context.user, &context.session.id)?;
-            super::work::open(app, &context.user, &pot.id, input).await
+            let pot = pot_of_session(&app.db.lock(), owner, &context.session.id)?;
+            super::work::open_call(app, owner, &pot.id, input, &call).await
         }
         Op::WorkSend(send) => {
-            let pot = pot_of_session(&app.db.lock(), &context.user, &context.session.id)?;
-            super::work::send(
+            let pot = pot_of_session(&app.db.lock(), owner, &context.session.id)?;
+            super::work::send_call(
                 app,
-                &context.user,
+                owner,
                 &pot.id,
                 &send.session_id,
                 &send.instruction,
+                &call,
             )
             .await
         }
         Op::ObserveNote(note) => {
             let conn = app.db.lock();
-            let pot = pot_of_session(&conn, &context.user, &context.session.id)?;
-            let noted = super::observe::note(&conn, &context.user, &pot.id, note)?;
+            let pot = pot_of_session(&conn, owner, &context.session.id)?;
+            let what = Effect::Internal {
+                what: "note an observation",
+            };
+            if let Err(waiting) = attempt(
+                app,
+                &conn,
+                owner,
+                &pot.id,
+                &what,
+                &of(&call, format!("event:{}", note.event_id), false)?,
+            )? {
+                return Ok(waiting);
+            }
+            let noted = super::observe::note(&conn, owner, &pot.id, note)?;
             // New evidence is progress for the root the pot is handling.
-            super::roots::progress(&conn, &context.user, &pot.id, "observation")?;
+            super::roots::progress(&conn, owner, &pot.id, "observation")?;
             let push = match (&noted.notification_id, noted.notified) {
                 (Some(id), true) => Some(super::observe::push_message(&conn, id)?),
                 _ => None,
             };
             drop(conn);
             if noted.notification_id.is_some() {
-                app.notifications_changed(&context.user);
+                app.notifications_changed(owner);
             }
-            app.causal_roots_changed(&context.user);
+            app.causal_roots_changed(owner);
             if let Some(message) = push {
-                app.activity_changed(&context.user);
-                crate::push::notify(app, &context.user, message);
+                app.activity_changed(owner);
+                crate::push::notify(app, owner, message);
             }
             Ok(serde_json::to_value(noted).expect("notes serialize"))
         }
         Op::HandoverPropose(input) => {
             let handover = {
                 let conn = app.db.lock();
-                let pot = pot_of_session(&conn, &context.user, &context.session.id)?;
-                super::effects::require(
+                let pot = pot_of_session(&conn, owner, &context.session.id)?;
+                let effect = super::effects::Effect::ProposeHandover {
+                    to: input.to_pot_id.as_deref(),
+                };
+                let target = match &input.to_pot_id {
+                    Some(to) => format!("pot:{to}"),
+                    None => "user".to_owned(),
+                };
+                // The handover's own confirmation card is the approval (P42);
+                // it records the proposer's trust and shows it.
+                if let Err(waiting) = attempt(
+                    app,
                     &conn,
-                    &context.user,
+                    owner,
                     &pot.id,
-                    &super::effects::Effect::ProposeHandover {
-                        to: input.to_pot_id.as_deref(),
-                    },
-                )
-                .inspect_err(|_| app.activity_changed(&context.user))?;
+                    &effect,
+                    &of(&call, target, true)?,
+                )? {
+                    return Ok(waiting);
+                }
                 let to = match input.to_pot_id {
                     Some(pot_id) => super::handover::To::Pot { pot_id },
                     None => super::handover::To::User,
                 };
                 let handover = super::handover::propose(
                     &conn,
-                    &context.user,
+                    owner,
                     super::handover::NewHandover {
                         from_pot_id: pot.id.clone(),
                         to,
@@ -489,7 +720,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
                 )?;
                 let card = super::threads::post_card(
                     &conn,
-                    &context.user,
+                    owner,
                     &pot.id,
                     &format!("Proposes handing over {} items.", handover.items.len()),
                     super::threads::Card::Handover {
@@ -500,46 +731,94 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
                 (handover, message)
             };
             let (handover, message) = handover;
-            app.pots_changed(&context.user);
-            app.threads_changed(&context.user);
-            app.activity_changed(&context.user);
-            crate::push::notify(app, &context.user, message);
+            app.pots_changed(owner);
+            app.threads_changed(owner);
+            app.activity_changed(owner);
+            crate::push::notify(app, owner, message);
             Ok(json!({ "handover": handover }))
         }
         Op::MemoryNote(input) => {
             let conn = app.db.lock();
-            let pot = pot_of_session(&conn, &context.user, &context.session.id)?;
-            let written = super::memory::write(&conn, &context.user, &pot.id, input)?;
+            let pot = pot_of_session(&conn, owner, &context.session.id)?;
+            let what = Effect::Internal {
+                what: "write a note",
+            };
+            if let Err(waiting) = attempt(
+                app,
+                &conn,
+                owner,
+                &pot.id,
+                &what,
+                &of(&call, format!("pot:{}", pot.id), false)?,
+            )? {
+                return Ok(waiting);
+            }
+            let written = super::memory::write(&conn, owner, &pot.id, input)?;
             drop(conn);
-            app.pots_changed(&context.user);
+            app.pots_changed(owner);
             Ok(serde_json::to_value(written).expect("notes serialize"))
         }
         Op::MemorySearch(search) => {
             let conn = app.db.lock();
-            let pot = pot_of_session(&conn, &context.user, &context.session.id)?;
-            let hits =
-                super::memory::search(&conn, &context.user, &pot.id, &search.query, search.limit)?;
+            let pot = pot_of_session(&conn, owner, &context.session.id)?;
+            let hits = super::memory::search(&conn, owner, &pot.id, &search.query, search.limit)?;
+            // A note keeps the trust of the runs that wrote it.
+            let read = hits
+                .iter()
+                .fold(Trust::Clean, |trust, note| trust.and(note.trust));
+            admit(
+                app,
+                &conn,
+                owner,
+                &pot.id,
+                read,
+                "a note written in an external context",
+            )?;
             Ok(json!({ "hits": hits }))
         }
         Op::ObserveRead(read) => {
-            let pot = pot_of_session(&app.db.lock(), &context.user, &context.session.id)?;
-            super::observe::read(app, &context.user, &pot.id, &read.event_id).await
+            let pot = pot_of_session(&app.db.lock(), owner, &context.session.id)?;
+            let result = super::observe::read(app, owner, &pot.id, &read.event_id).await?;
+            // An observed source's own text is outside content.
+            admit(
+                app,
+                &app.db.lock(),
+                owner,
+                &pot.id,
+                Trust::External,
+                "an observed event",
+            )?;
+            Ok(result)
         }
         Op::WorkStatus(status) => {
-            let pot = pot_of_session(&app.db.lock(), &context.user, &context.session.id)?;
-            super::work::status(app, &context.user, &pot.id, &status.session_id).await
+            let pot = pot_of_session(&app.db.lock(), owner, &context.session.id)?;
+            super::work::status(app, owner, &pot.id, &status.session_id).await
         }
         Op::BudgetStatus => {
             let conn = app.db.lock();
-            let pot = pot_of_session(&conn, &context.user, &context.session.id)?;
-            super::budget::status_for(&conn, &context.user, &pot.id, &app.config.timezone)
+            let pot = pot_of_session(&conn, owner, &context.session.id)?;
+            super::budget::status_for(&conn, owner, &pot.id, &app.config.timezone)
         }
         Op::BudgetRequest(input) => {
             let pot_id = {
                 let conn = app.db.lock();
-                pot_of_session(&conn, &context.user, &context.session.id)?.id
+                let pot = pot_of_session(&conn, owner, &context.session.id)?;
+                // The request's own card is the approval (P42); it records the
+                // asking pot's trust and shows it.
+                let target = format!("budget:{}", input.window.as_str());
+                if let Err(waiting) = attempt(
+                    app,
+                    &conn,
+                    owner,
+                    &pot.id,
+                    &Effect::BudgetRequest,
+                    &of(&call, target, true)?,
+                )? {
+                    return Ok(waiting);
+                }
+                pot.id
             };
-            let request = super::budget::request_with_hints(app, &context.user, &pot_id, input)?;
+            let request = super::budget::request_with_hints(app, owner, &pot_id, input)?;
             Ok(json!({ "request": request }))
         }
     }

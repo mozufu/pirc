@@ -35,6 +35,10 @@ String activityKindLabel(AppLocalizations l10n, String kind) => switch (kind) {
   'review' => l10n.activityKindReview,
   'reminder_set' => l10n.activityKindReminderSet,
   'autonomy_changed' => l10n.activityKindAutonomyChanged,
+  'refused' => l10n.activityKindRefused,
+  'effect_approval' => l10n.activityKindEffectApproval,
+  'trust_reset' => l10n.activityKindTrustReset,
+  'context_external' => l10n.activityKindContextExternal,
   _ when lifecycleActivityKinds.contains(kind) => l10n.activityKindStatus,
   _ => kind,
 };
@@ -62,6 +66,10 @@ const activityKindFilters = <List<String>>[
   ['review'],
   ['reminder_set'],
   ['autonomy_changed'],
+  ['refused'],
+  ['effect_approval'],
+  ['trust_reset'],
+  ['context_external'],
   [
     'created',
     'updated',
@@ -80,7 +88,8 @@ LogTagTone activityKindTone(String kind) => switch (kind) {
   'awaiting_approval' ||
   'forwarded_to_user' ||
   'budget_request' ||
-  'handover_proposed' => LogTagTone.attention,
+  'handover_proposed' ||
+  'effect_approval' => LogTagTone.attention,
   'dm' => LogTagTone.direct,
   _ => LogTagTone.plain,
 };

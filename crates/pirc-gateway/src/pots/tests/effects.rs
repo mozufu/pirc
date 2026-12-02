@@ -505,7 +505,7 @@ async fn attempt(w: &mut World, point: Point, round: usize) -> Outcome {
 
 fn refusals(conn: &Connection, pot: &str) -> i64 {
     conn.query_row(
-        "SELECT count(*) FROM pot_activity WHERE pot_id=?1 AND kind='loop_guard'",
+        "SELECT count(*) FROM pot_activity WHERE pot_id=?1 AND kind='refused'",
         [pot],
         |r| r.get(0),
     )
@@ -572,6 +572,7 @@ fn after_refusal(w: &World, point: Point, outcome: Outcome) {
                     purpose: Value::Null,
                     content: "Still there?",
                     details: json!({}),
+                    trust: crate::pots::trust::Trust::Clean,
                 },
             )
             .unwrap();

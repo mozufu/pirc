@@ -37,6 +37,22 @@ pub fn approval(conn: &Connection, approval: &super::approvals::Approval) -> Pus
     }
 }
 
+/// A pot's effect waits for the user's approval card (plans/security.md,
+/// Step 3). Like every push it names no content: the card shows the exact
+/// action. Localized text is added with the card's client (step 3, part 3).
+pub fn effect_approval(conn: &Connection, approval: &super::gate::EffectApproval) -> PushMessage {
+    let pot = pot_name(conn, &approval.pot_id);
+    PushMessage {
+        title: format!("{pot} needs your approval"),
+        body: "Review the exact action it wants to take.".to_owned(),
+        tag: format!("effect-approval:{}", approval.id),
+        target: json!({ "effectApprovalId": approval.id, "potId": approval.pot_id }),
+        category: Some(Category::NeedsYou),
+        interaction: None,
+        text: None,
+    }
+}
+
 /// One of a pot's own caps is used up: its model work waits for the user.
 /// The tag and the activity key make this once per cap and window.
 pub fn budget_exhausted(

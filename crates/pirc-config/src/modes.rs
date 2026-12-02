@@ -255,6 +255,47 @@ mod tests {
     }
 
     #[test]
+    fn the_pot_mode_lists_the_tools_pots_have() {
+        let pot = parse_mode("pot", POT_FILE).unwrap();
+        let tools = pot.tools.as_ref().expect("pots list their tools");
+        // Every tool a pot session has with the default node configuration:
+        // all but the user-memory proposal (full assistants only) and the
+        // tools of the features the pot mode turns off.
+        let off = [
+            "memory_propose_user",
+            "create_goal",
+            "get_goal",
+            "update_goal",
+            "todo",
+            "background_task",
+            "agent_ask",
+            "agent_inbox",
+            "agent_list",
+            "agent_reply",
+            "agent_send",
+            "agent_spawn",
+            "agent_stop",
+            "agent_wait",
+            "board_post",
+            "board_read",
+            "subagent",
+            "task_create",
+            "task_get",
+            "task_list",
+            "task_update",
+        ];
+        let mut expected: Vec<&str> = pirc_protocol::mode::TOOL_NAMES
+            .iter()
+            .copied()
+            .filter(|name| !off.contains(name))
+            .collect();
+        let mut listed: Vec<&str> = tools.iter().map(String::as_str).collect();
+        expected.sort_unstable();
+        listed.sort_unstable();
+        assert_eq!(listed, expected);
+    }
+
+    #[test]
     fn filename_is_authoritative_and_body_is_markdown() {
         let mode = parse_mode("research", &format!("{WORK_FILE}\n  Study carefully.\n")).unwrap();
         assert_eq!(mode.id.as_str(), "research");

@@ -30,6 +30,9 @@ pub struct Note {
     pub revision: i64,
     pub created_at: i64,
     pub updated_at: i64,
+    /// The lowest effective trust of the runs that wrote it. A search
+    /// that returns it brings that trust into the pot's context.
+    pub trust: super::trust::Trust,
 }
 
 fn note_row(r: &Row) -> rusqlite::Result<Note> {
@@ -39,6 +42,7 @@ fn note_row(r: &Row) -> rusqlite::Result<Note> {
         revision: r.get(2)?,
         created_at: r.get(3)?,
         updated_at: r.get(4)?,
+        trust: super::trust::stored(r.get(5)?),
     })
 }
 
@@ -47,7 +51,7 @@ pub fn list(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<Vec<Note>
     store::read(conn, owner, pot_id)?;
     Ok(conn
         .prepare(
-            "SELECT id,content,revision,created_at,updated_at FROM pot_memory
+            "SELECT id,content,revision,created_at,updated_at,trust FROM pot_memory
              WHERE pot_id=?1 ORDER BY created_at, rowid",
         )?
         .query_map([pot_id], note_row)?
@@ -108,7 +112,7 @@ fn current(conn: &Connection, pot_id: &str, input: &NoteInput) -> ApiResult<Note
         .ok_or_else(|| invalid("id is required"))?;
     let note = conn
         .query_row(
-            "SELECT id,content,revision,created_at,updated_at FROM pot_memory WHERE id=?1 AND pot_id=?2",
+            "SELECT id,content,revision,created_at,updated_at,trust FROM pot_memory WHERE id=?1 AND pot_id=?2",
             params![id, pot_id],
             note_row,
         )
@@ -131,6 +135,8 @@ fn current(conn: &Connection, pot_id: &str, input: &NoteInput) -> ApiResult<Note
 pub fn write(conn: &Connection, owner: &str, pot_id: &str, input: NoteInput) -> ApiResult<Written> {
     store::read(conn, owner, pot_id)?;
     let stamp = now_ms();
+    // A note keeps the lowest trust of the runs that wrote it.
+    let (trust, _) = super::trust::effective(conn, owner, pot_id)?;
     let (note, removed) = match input.action {
         Action::Add => {
             let text = content(&input)?;
@@ -155,8 +161,8 @@ pub fn write(conn: &Connection, owner: &str, pot_id: &str, input: NoteInput) -> 
             }
             let id = new_id("mem");
             conn.execute(
-                "INSERT INTO pot_memory(id,pot_id,content,revision,created_at,updated_at) VALUES(?1,?2,?3,1,?4,?4)",
-                params![id, pot_id, text, stamp],
+                "INSERT INTO pot_memory(id,pot_id,content,revision,created_at,updated_at,trust) VALUES(?1,?2,?3,1,?4,?4,?5)",
+                params![id, pot_id, text, stamp, trust.as_str()],
             )?;
             (Some(id), false)
         }
@@ -171,8 +177,8 @@ pub fn write(conn: &Connection, owner: &str, pot_id: &str, input: NoteInput) -> 
                 ));
             }
             conn.execute(
-                "UPDATE pot_memory SET content=?2, revision=revision+1, updated_at=?3 WHERE id=?1",
-                params![note.id, text, stamp],
+                "UPDATE pot_memory SET content=?2, revision=revision+1, updated_at=?3, trust=?4 WHERE id=?1",
+                params![note.id, text, stamp, note.trust.and(trust).as_str()],
             )?;
             (Some(note.id), false)
         }
@@ -184,7 +190,7 @@ pub fn write(conn: &Connection, owner: &str, pot_id: &str, input: NoteInput) -> 
     };
     let note = match note {
         Some(id) => Some(conn.query_row(
-            "SELECT id,content,revision,created_at,updated_at FROM pot_memory WHERE id=?1",
+            "SELECT id,content,revision,created_at,updated_at,trust FROM pot_memory WHERE id=?1",
             [&id],
             note_row,
         )?),

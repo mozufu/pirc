@@ -301,10 +301,13 @@ pub fn create_reminder(
         ));
     }
     let id = new_id("rem");
+    // The note is written by the run being handled: it keeps that run's
+    // effective trust, and wakes the pot with it when due.
+    let (trust, _) = super::trust::effective(&tx, owner, pot_id)?;
     tx.execute(
-        "INSERT INTO pot_reminders(id,pot_id,owner_user,note,due_at,created_at)
-         VALUES(?1,?2,?3,?4,?5,?6)",
-        params![id, pot_id, owner, note, at, now],
+        "INSERT INTO pot_reminders(id,pot_id,owner_user,note,due_at,created_at,trust)
+         VALUES(?1,?2,?3,?4,?5,?6,?7)",
+        params![id, pot_id, owner, note, at, now, trust.as_str()],
     )?;
     super::activity::log(
         &tx,
@@ -321,7 +324,7 @@ pub fn create_reminder(
         .toward(Counterpart::System),
     )?;
     tx.commit()?;
-    Ok(json!({ "id": id, "at": at, "note": note }))
+    Ok(json!({ "id": id, "at": at, "note": note, "trust": trust }))
 }
 
 /// `pot.fallback`: a retryable model failure before any output made the agent
@@ -387,19 +390,28 @@ pub fn sweep(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
 
 fn due_reminders(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
     let now = now_ms();
-    let due: Vec<(String, String, String, String, i64)> = conn
+    let due: Vec<(String, String, String, String, i64, Option<String>)> = conn
         .prepare(
-            "SELECT r.id,r.pot_id,r.owner_user,r.note,r.due_at FROM pot_reminders r
+            "SELECT r.id,r.pot_id,r.owner_user,r.note,r.due_at,r.trust FROM pot_reminders r
              JOIN pots p ON p.id=r.pot_id
              WHERE r.state='pending' AND r.due_at<=?1 AND p.state!='archived'
              ORDER BY r.due_at, r.rowid LIMIT 200",
         )?
         .query_map([now], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
         })?
         .collect::<Result<_, _>>()?;
     let mut woken = Vec::new();
-    for (id, pot_id, owner, note, at) in due {
+    for (id, pot_id, owner, note, at, trust) in due {
+        // The reminder's text keeps the trust recorded when it was written.
+        let trust = super::trust::stored(trust);
         let tx = conn.unchecked_transaction()?;
         let claimed = tx.execute(
             "UPDATE pot_reminders SET state='delivered' WHERE id=?1 AND state='pending'",
@@ -433,6 +445,7 @@ fn due_reminders(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
                     ),
                     content: &note,
                     details: json!({ "reminderId": id, "dueAt": at }),
+                    trust,
                 },
             )?;
             tx.execute(
@@ -532,6 +545,8 @@ fn due_reviews(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
                     duration(interval_s)
                 ),
                 details: json!({ "intervalS": interval_s, "lastEngagedAt": last_engaged_at }),
+                // A typed timer with Gateway text.
+                trust: super::trust::Trust::Clean,
             },
         )?;
         tx.execute(

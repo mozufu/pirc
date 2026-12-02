@@ -16,6 +16,8 @@ const MAX_SCOPES: usize = 100;
 const MAX_LOCATIONS: usize = 50;
 const MAX_FALLBACKS: usize = 19;
 const MAX_WORK_MODELS: usize = 50;
+const MAX_OUTBOUND: usize = 50;
+const MAX_OUTBOUND_ENTRY: usize = 512;
 
 fn invalid(message: &str) -> ApiError {
     ApiError::new(400, "invalid_input", message)
@@ -220,6 +222,48 @@ pub struct Autonomy {
     pub interval_s: Option<u64>,
 }
 
+/// How trust limits the pot (plans/security.md, Step 3): its preset, and the
+/// destinations it may reach at external trust (P41). Changing either is a
+/// permission change: it moves the pot's revision like every update, so
+/// approvals and grants bound to the old revision end.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TrustSettings {
+    #[serde(default)]
+    pub preset: super::trust::TrustPreset,
+    /// `https://` URL prefixes a pot may read at external trust without the
+    /// read counting as an exit; empty by default. A URL matches an entry
+    /// when it starts with it and the entry ends at a `/`, `?` or the end of
+    /// the URL's host (step 3b applies it to `web_read`).
+    #[serde(default)]
+    pub outbound_allowlist: Vec<String>,
+}
+
+/// One outbound allowlist entry, normalized: `https://`, a host without user
+/// information, no fragment, no whitespace.
+fn outbound_entry(entry: &str) -> ApiResult<String> {
+    let entry = entry.trim();
+    let rest = entry
+        .strip_prefix("https://")
+        .ok_or_else(|| invalid("Outbound allowlist entries start with https://"))?;
+    let host = rest.split(['/', '?']).next().unwrap_or_default();
+    if host.is_empty()
+        || host.contains('@')
+        || entry.chars().count() > MAX_OUTBOUND_ENTRY
+        || entry.contains('#')
+        || entry.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(invalid(
+            "An outbound allowlist entry is an https:// URL prefix with a host",
+        ));
+    }
+    Ok(format!(
+        "https://{}{}",
+        host.to_ascii_lowercase(),
+        &rest[host.len()..]
+    ))
+}
+
 /// Everything a pot is created with (the four steps of the design).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -230,6 +274,8 @@ pub struct PotInput {
     pub models: Models,
     #[serde(default = "default_autonomy")]
     pub autonomy: Autonomy,
+    #[serde(default)]
+    pub trust: TrustSettings,
 }
 
 fn default_autonomy() -> Autonomy {
@@ -248,6 +294,7 @@ pub struct PotPatch {
     pub permissions: Option<Permissions>,
     pub models: Option<Models>,
     pub autonomy: Option<Autonomy>,
+    pub trust: Option<TrustSettings>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -326,6 +373,17 @@ impl PotInput {
         {
             return Err(invalid("The autonomy interval is 1 hour to 1 year, or off"));
         }
+        let allowlist = &mut self.trust.outbound_allowlist;
+        if allowlist.len() > MAX_OUTBOUND {
+            return Err(invalid("Too many outbound allowlist entries"));
+        }
+        let mut entries = allowlist
+            .iter()
+            .map(|entry| outbound_entry(entry))
+            .collect::<ApiResult<Vec<_>>>()?;
+        entries.sort();
+        entries.dedup();
+        *allowlist = entries;
         Ok(self)
     }
 }
@@ -371,6 +429,7 @@ fn write_sections(conn: &Connection, id: &str, input: &PotInput, replace: bool) 
             "pot_work_locations",
             "pot_models",
             "pot_work_models",
+            "pot_outbound_allowlist",
         ] {
             conn.execute(&format!("DELETE FROM {table} WHERE pot_id=?1"), [id])?;
         }
@@ -384,11 +443,11 @@ fn write_sections(conn: &Connection, id: &str, input: &PotInput, replace: bool) 
     let perm = &input.permissions;
     conn.execute(
         "INSERT INTO pot_permissions(pot_id,reach,dm_send,dm_receive,max_concurrent_works,
-          budget_money_month_micros,budget_tokens_day) VALUES(?1,?2,?3,?4,?5,?6,?7)
+          budget_money_month_micros,budget_tokens_day,trust_preset) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
          ON CONFLICT(pot_id) DO UPDATE SET reach=excluded.reach,dm_send=excluded.dm_send,
           dm_receive=excluded.dm_receive,max_concurrent_works=excluded.max_concurrent_works,
           budget_money_month_micros=excluded.budget_money_month_micros,
-          budget_tokens_day=excluded.budget_tokens_day",
+          budget_tokens_day=excluded.budget_tokens_day,trust_preset=excluded.trust_preset",
         params![
             id,
             perm.reach,
@@ -397,8 +456,15 @@ fn write_sections(conn: &Connection, id: &str, input: &PotInput, replace: bool) 
             perm.max_concurrent_works,
             perm.budget_money_month_micros.map(|v| v as i64),
             perm.budget_tokens_day.map(|v| v as i64),
+            input.trust.preset.as_str(),
         ],
     )?;
+    for entry in &input.trust.outbound_allowlist {
+        conn.execute(
+            "INSERT OR IGNORE INTO pot_outbound_allowlist(pot_id,entry) VALUES(?1,?2)",
+            params![id, entry],
+        )?;
+    }
     for scope in &perm.observe {
         conn.execute(
             "INSERT OR REPLACE INTO pot_observe_scopes(pot_id,kind,ref,lead) VALUES(?1,?2,?3,?4)",
@@ -477,6 +543,11 @@ pub fn create(conn: &mut Connection, owner: &str, input: PotInput) -> ApiResult<
         params![id, owner, p.name, p.avatar_color, p.personality, input.work.intro, input.work.description, stamp, p.avatar_image],
     )?;
     write_sections(&tx, &id, &input, false)?;
+    // A new pot's context has admitted nothing yet.
+    tx.execute(
+        "UPDATE pot_runtime SET context_trust='clean',context_started_at=?2 WHERE pot_id=?1",
+        params![id, stamp],
+    )?;
     let pot = read(&tx, owner, &id)?;
     super::activity::log(
         &tx,
@@ -540,6 +611,12 @@ fn base(row: &Row) -> rusqlite::Result<(Pot, String)> {
                 autonomy: Autonomy {
                     interval_s: row.get::<_, Option<i64>>(19)?.map(|s| s as u64),
                 },
+                trust: TrustSettings {
+                    // The column's CHECK keeps it one of the presets.
+                    preset: super::trust::TrustPreset::parse(&row.get::<_, String>(22)?)
+                        .unwrap_or(super::trust::TrustPreset::Strict),
+                    outbound_allowlist: Vec::new(),
+                },
             },
         },
         row.get(20)?,
@@ -549,7 +626,7 @@ fn base(row: &Row) -> rusqlite::Result<(Pot, String)> {
 const SELECT: &str = "SELECT p.id,p.state,p.revision,p.created_at,p.updated_at,r.session_id,
   p.name,p.avatar_color,p.personality,p.intro,p.work_description,
   m.reach,m.dm_send,m.dm_receive,m.max_concurrent_works,m.budget_money_month_micros,m.budget_tokens_day,
-  r.thinking,r.thinking_auto,r.autonomy_interval_s,p.owner_user,p.avatar_upload
+  r.thinking,r.thinking_auto,r.autonomy_interval_s,p.owner_user,p.avatar_upload,m.trust_preset
   FROM pots p JOIN pot_permissions m ON m.pot_id=p.id JOIN pot_runtime r ON r.pot_id=p.id";
 
 fn fill(conn: &Connection, pot: &mut Pot) -> rusqlite::Result<()> {
@@ -614,6 +691,10 @@ fn fill(conn: &Connection, pot: &mut Pot) -> rusqlite::Result<()> {
                 mode: r.get(2)?,
             })
         })?
+        .collect::<Result<_, _>>()?;
+    input.trust.outbound_allowlist = conn
+        .prepare("SELECT entry FROM pot_outbound_allowlist WHERE pot_id=?1 ORDER BY entry")?
+        .query_map([&id], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     Ok(())
 }
@@ -687,6 +768,9 @@ pub fn update(conn: &mut Connection, owner: &str, id: &str, patch: PotPatch) -> 
     if let Some(autonomy) = patch.autonomy {
         input.autonomy = autonomy;
     }
+    if let Some(trust) = patch.trust {
+        input.trust = trust;
+    }
     let input = input.normalize()?;
     validate_references(&tx, owner, Some(id), &input)?;
     let p = &input.profile;
@@ -719,6 +803,7 @@ pub fn update(conn: &mut Connection, owner: &str, id: &str, patch: PotPatch) -> 
         ),
         (current.input.models != pot.input.models, "models"),
         (current.input.autonomy != pot.input.autonomy, "autonomy"),
+        (current.input.trust != pot.input.trust, "trust"),
     ]
     .into_iter()
     .filter_map(|(changed, name)| changed.then_some(name))

@@ -303,9 +303,13 @@ pub struct Handover {
     pub items: Vec<Item>,
     pub created_at: i64,
     pub applied_at: Option<i64>,
+    /// The trust of the proposer's context: a pot's effective trust when it
+    /// proposed, clean for the user. Confirming the card is the approval for
+    /// this handover (P42); an external context is shown on the card.
+    pub context_trust: super::trust::Trust,
 }
 
-const SELECT: &str = "SELECT id,from_pot_id,to_kind,to_pot_id,proposed_by,reason,state,revision,created_at,applied_at FROM pot_handovers";
+const SELECT: &str = "SELECT id,from_pot_id,to_kind,to_pot_id,proposed_by,reason,state,revision,created_at,applied_at,context_trust FROM pot_handovers";
 
 fn handover_row(r: &Row) -> rusqlite::Result<Handover> {
     let to_kind: String = r.get(2)?;
@@ -324,6 +328,7 @@ fn handover_row(r: &Row) -> rusqlite::Result<Handover> {
         items: Vec::new(),
         created_at: r.get(8)?,
         applied_at: r.get(9)?,
+        context_trust: super::trust::stored(r.get(10)?),
     })
 }
 
@@ -454,14 +459,14 @@ pub fn propose(
         To::Pot { pot_id } => ("pot", Some(pot_id.as_str())),
         To::User => ("user", None),
     };
-    let by_text = match by {
-        ProposedBy::User => "user",
-        ProposedBy::Pot => "pot",
+    let (by_text, context_trust) = match by {
+        ProposedBy::User => ("user", super::trust::Trust::Clean),
+        ProposedBy::Pot => ("pot", super::trust::effective(conn, owner, &from.id)?.0),
     };
     conn.execute(
-        "INSERT INTO pot_handovers(id,owner_user,from_pot_id,to_kind,to_pot_id,proposed_by,reason,created_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-        params![id, owner, from.id, to_kind, to_pot, by_text, reason, now_ms()],
+        "INSERT INTO pot_handovers(id,owner_user,from_pot_id,to_kind,to_pot_id,proposed_by,reason,created_at,context_trust)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        params![id, owner, from.id, to_kind, to_pot, by_text, reason, now_ms(), context_trust.as_str()],
     )?;
     for item in &chosen {
         let (mut fit, mut why) = fit(
@@ -678,12 +683,22 @@ pub fn apply(
             .map(|item| format!("- {} ({})", item.label, item.kind.as_str()))
             .collect();
         let thread = super::threads::direct(conn, owner, pot_id)?;
+        // The receiver reads the proposer's text and the moved items' labels:
+        // the lowest of their trust.
+        let mut trust = handover.context_trust;
+        for item in &moved {
+            trust = trust.and(item_trust(conn, item)?);
+        }
         runtime::enqueue(
             conn,
             owner,
             pot_id,
             NewWake {
-                source: Source::Handover,
+                source: if handover.proposed_by == "user" {
+                    Source::UserHandover
+                } else {
+                    Source::Handover
+                },
                 thread_id: Some(&thread.id),
                 causal_root: None,
                 depth: 0,
@@ -700,11 +715,26 @@ pub fn apply(
                     list.join("\n")
                 ),
                 details: json!({ "handoverId": id, "fromPotId": from.id }),
+                trust,
             },
         )?;
         kick = Some(pot_id.clone());
     }
     Ok((get(conn, owner, id)?, kick))
+}
+
+/// The trust a moved item keeps: reminders and works carry their own;
+/// responsibilities and group threads are the user's settings.
+fn item_trust(conn: &Connection, item: &Item) -> ApiResult<super::trust::Trust> {
+    let sql = match item.kind {
+        ItemKind::Reminder => "SELECT trust FROM pot_reminders WHERE id=?1",
+        ItemKind::Work => "SELECT trust FROM pot_works WHERE id=?1",
+        ItemKind::Responsibility | ItemKind::GroupHost => return Ok(super::trust::Trust::Clean),
+    };
+    let trust: Option<String> = conn
+        .query_row(sql, [&item.r#ref], |r| r.get(0))
+        .optional()?;
+    Ok(super::trust::stored(trust))
 }
 
 pub fn reject(conn: &Connection, owner: &str, id: &str) -> ApiResult<Handover> {

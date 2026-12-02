@@ -137,6 +137,110 @@ fn upgrades_m8_state_without_carrying_unscoped_approvals_forward() {
     }
 }
 
+/// Every table, index, view and trigger, with its SQL.
+fn schema_objects(conn: &Connection) -> Vec<(String, String, Option<String>)> {
+    conn.prepare(
+        "SELECT type, name, sql FROM sqlite_master
+         WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
+    )
+    .unwrap()
+    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+    .unwrap()
+    .collect::<Result<_, _>>()
+    .unwrap()
+}
+
+#[test]
+fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
+    let fresh = Db::memory();
+    let expected = schema_objects(&fresh.lock());
+    for (version, steps) in [
+        (M8_DEV_SCHEMA_VERSION, SCHEMA.to_owned()),
+        (
+            M9_STEP2_SCHEMA_VERSION,
+            format!("{SCHEMA}\n{MODEL_APPROVAL_SCOPE}"),
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gateway.sqlite");
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(&format!("{steps}\nPRAGMA user_version = {version};"))
+            .unwrap();
+        drop(old);
+        refuse_earlier_database(&path).unwrap();
+        let db = Db::open(&path).unwrap();
+        let conn = db.lock();
+        assert_eq!(schema_objects(&conn), expected, "from {version}");
+        let check: String = conn
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(check, "ok");
+    }
+}
+
+#[test]
+fn upgrades_step_2_state_keeping_activity_and_marking_old_provenance_external() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gateway.sqlite");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(&format!(
+        "{SCHEMA}
+         {MODEL_APPROVAL_SCOPE}
+         PRAGMA user_version = {M9_STEP2_SCHEMA_VERSION};
+         INSERT INTO pots (id,owner_user,name,created_at,updated_at)
+         VALUES ('p','alice','Pot',1,1);
+         INSERT INTO pot_permissions (pot_id) VALUES ('p');
+         INSERT INTO pot_runtime (pot_id) VALUES ('p');
+         INSERT INTO pot_reminders (id,pot_id,owner_user,note,due_at,created_at)
+         VALUES ('r','p','alice','Check the build',9,1);
+         INSERT INTO pot_activity (id,owner_user,pot_id,pot_name,pot_avatar_color,at,kind,summary)
+         VALUES ('a1','alice','p','Pot',1,5,'created','Pot was created'),
+                ('a2','alice','p','Pot',1,5,'loop_guard','Message refused');"
+    ))
+    .unwrap();
+    drop(old);
+    let db = Db::open(&path).unwrap();
+    let conn = db.lock();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    let rows: Vec<(String, String, Option<String>)> = conn
+        .prepare("SELECT id, kind, trust FROM pot_activity ORDER BY at, rowid")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        rows,
+        [
+            ("a1".to_owned(), "created".to_owned(), None),
+            ("a2".to_owned(), "loop_guard".to_owned(), None),
+        ]
+    );
+    // Unknown provenance is not clean; the preset is the default.
+    let (context, preset, reminder): (String, String, String) = conn
+        .query_row(
+            "SELECT r.context_trust, m.trust_preset, x.trust FROM pot_runtime r
+             JOIN pot_permissions m ON m.pot_id=r.pot_id
+             JOIN pot_reminders x ON x.pot_id=r.pot_id",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (context.as_str(), preset.as_str(), reminder.as_str()),
+        ("external", "standard", "external")
+    );
+    conn.execute(
+        "INSERT INTO pot_activity (id,owner_user,pot_id,pot_name,pot_avatar_color,at,kind,summary,trust)
+         VALUES ('a3','alice','p','Pot',1,6,'refused','Refused','external')",
+        [],
+    )
+    .unwrap();
+}
+
 #[test]
 fn refuses_databases_from_earlier_releases() {
     for version in [19, 1000, 1010, 1034] {

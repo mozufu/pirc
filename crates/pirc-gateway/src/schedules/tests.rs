@@ -471,7 +471,8 @@ async fn op(app: &AppState, context: &OpContext, name: &str, args: Value) -> Api
     let Some(Ok(parsed)) = super::parse_op(name, &args) else {
         panic!("{name} {args}: not a valid operation");
     };
-    super::run_op(app, context, parsed).await
+    let call = crate::pots::gate::Call::new(name, &args);
+    super::run_op(app, context, parsed, &call).await
 }
 
 #[tokio::test]

@@ -10,14 +10,27 @@
 //! An effect already admitted finishes, and work a pot opened stays open for
 //! the user (P25).
 //!
-//! [`decide`] records a refusal in the pot's activity as a `loop_guard` row.
+//! [`decide`] records a refusal in the pot's activity as a `refused` row.
 //! An allowed effect is recorded by the row its own writer adds
 //! (`work_opened`, `dm`, …). [`check`] is the same decision without the
 //! record, for early feedback when a request is made.
+//!
+//! The gate (plans/security.md, Step 3) is part of the same decision: a pot's
+//! own attempt ([`decide_attempt`]: a call of one of its operations) is first
+//! decided on permissions like any effect, then on its effect class, its
+//! effective trust and the pot's trust preset. The preset table may let it
+//! run, or turn it into an approval card ([`super::gate`]); it never widens a
+//! permission, and a missing permission, an unsupported operation or a stale
+//! revision is a refusal, never a card. Deliveries (a queued wake, a
+//! confirmed handover) are decided on permissions only: the pot did not
+//! attempt them in the run that admits them.
 
 use rusqlite::Connection;
 
+use pirc_protocol::effect::{Caller, EffectClass, Gate};
+
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
+use super::gate::{self, Attempt, EffectApproval};
 use super::store::{self, Access, DmRule, Pot, PotState, Reach};
 use super::threads::pot_name;
 use super::work::Work;
@@ -63,15 +76,30 @@ pub enum Effect<'a> {
         workspace_id: &'a str,
         handover_id: Option<&'a str>,
     },
+    /// The pot changes its own state (`what` it does: "write a note", "set a
+    /// reminder", …).
+    Internal { what: &'a str },
+    /// The pot's own session uses one of the user's features: a schedule or
+    /// a calendar proposal (`what` it does: "pause a schedule", …).
+    Feature { what: &'a str },
+    /// The agent runtime reports that the pot moved to a fallback model.
+    Fallback,
+    /// The pot asks the user for more budget.
+    BudgetRequest,
 }
 
 /// What [`decide`] found. A refusal is not an error: callers that go on with
 /// other effects (the other mentions of a message, the next queued wake) skip
 /// it; the others turn it into their error with [`Decision::into_result`].
+/// Only [`decide_attempt`] answers [`Decision::AwaitingApproval`]; every other
+/// caller treats it as not allowed.
 #[derive(Debug)]
+#[must_use]
 pub enum Decision {
     Allowed(Box<Pot>),
     Refused(ApiError),
+    /// The gate asked the user first; the call waits for the answer.
+    AwaitingApproval(Box<EffectApproval>),
 }
 
 impl Decision {
@@ -79,6 +107,11 @@ impl Decision {
         match self {
             Self::Allowed(pot) => Ok(*pot),
             Self::Refused(error) => Err(error),
+            Self::AwaitingApproval(_) => Err(ApiError::new(
+                409,
+                "awaiting_approval",
+                "This waits for the user's approval",
+            )),
         }
     }
 }
@@ -245,16 +278,30 @@ fn evaluate(
             .then(|| ApiError::new(409, "pot_archived", "That pot is archived")),
         // Work handed over waits for a paused pot; it acts once resumed.
         Effect::TakeWork { workspace_id, .. } => work_access(pot, workspace_id),
+        Effect::Internal { what } | Effect::Feature { what } => {
+            (pot.state != PotState::Active).then(|| inactive(what))
+        }
+        // The run in progress finishes its reply (P25); its model fallback
+        // is a record of what its runtime did.
+        Effect::Fallback => (pot.state == PotState::Archived)
+            .then(|| ApiError::new(409, "pot_archived", "That pot is archived")),
+        Effect::BudgetRequest => (pot.state == PotState::Archived).then(|| {
+            ApiError::new(
+                409,
+                "pot_archived",
+                "Restore the pot before asking for budget",
+            )
+        }),
     };
     Ok(refusal.map(Refusal::from))
 }
 
 /// How a refusal reads in the pot's activity, if it is kept there. Every
-/// refusal is a `loop_guard` row, the kind for effects the Gateway stopped, so
-/// no refusal is listed as the effect itself (an opened work, a message). A
-/// refused event wake keeps its refusal on the wake itself.
+/// refusal is a `refused` row, so no refusal is listed as the effect itself
+/// (an opened work, a message). A refused event wake keeps its refusal on the
+/// wake itself.
 fn record(conn: &Connection, effect: &Effect, why: &str) -> Option<Entry> {
-    let entry = |summary: String| Entry::new(Kind::LoopGuard, summary);
+    let entry = |summary: String| Entry::new(Kind::Refused, summary);
     Some(match *effect {
         Effect::OpenWork { workspace_id, .. } => {
             entry(format!("Opening work in {workspace_id} refused: {why}"))
@@ -319,6 +366,13 @@ fn record(conn: &Connection, effect: &Effect, why: &str) -> Option<Entry> {
                 handover: handover_id.map(str::to_owned),
                 ..Refs::default()
             }),
+        Effect::Internal { what } | Effect::Feature { what } => {
+            entry(format!("Could not {what}: {why}")).toward(Counterpart::System)
+        }
+        Effect::Fallback => return None,
+        Effect::BudgetRequest => {
+            entry(format!("Budget request refused: {why}")).toward(Counterpart::User)
+        }
     })
 }
 
@@ -340,6 +394,137 @@ pub fn decide(
         activity::log(conn, owner, pot_id, entry)?;
     }
     Ok(Decision::Refused(refusal.error))
+}
+
+/// Decide a pot's own attempt `effect`, made by `attempt.call`: its
+/// permissions first, then the gate (see the module documentation). Call it
+/// at the attempt's admission, under the Gateway lock. Records a refusal, an
+/// approval card, and an approval or grant the call used.
+pub fn decide_attempt(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    effect: &Effect,
+    attempt: &Attempt,
+) -> ApiResult<Decision> {
+    let pot = match decide(conn, owner, pot_id, effect)? {
+        Decision::Allowed(pot) => *pot,
+        refused => return Ok(refused),
+    };
+    let (trust, run) = super::trust::effective(conn, owner, pot_id)?;
+    let refuse = |error: ApiError| -> ApiResult<Decision> {
+        activity::log(
+            conn,
+            owner,
+            pot_id,
+            Entry::new(
+                Kind::Refused,
+                format!("{} refused: {}", attempt.call.op, error.message),
+            )
+            .toward(Counterpart::System)
+            .refs(Refs {
+                effect_approval: attempt.call.approval_id.clone(),
+                ..Refs::default()
+            })
+            .provenance(Some(run.origin), Some(trust)),
+        )?;
+        Ok(Decision::Refused(error))
+    };
+    let allowed_by = |how: String, approval: Option<String>| -> ApiResult<Decision> {
+        activity::log(
+            conn,
+            owner,
+            pot_id,
+            Entry::new(
+                Kind::EffectApproval,
+                format!("{} toward {}: {how}", attempt.call.op, attempt.target),
+            )
+            .toward(Counterpart::User)
+            .refs(Refs {
+                effect_approval: approval,
+                ..Refs::default()
+            })
+            .root(run.causal_root.as_deref())
+            .provenance(Some(run.origin), Some(trust)),
+        )?;
+        Ok(Decision::Allowed(Box::new(pot.clone())))
+    };
+    let decision = match pirc_protocol::effect::gate(
+        pot.input.trust.preset,
+        trust,
+        attempt.class,
+        Caller::Pot,
+    ) {
+        Gate::Run => Decision::Allowed(Box::new(pot.clone())),
+        // Its own confirmation card is the approval; it shows the trust.
+        Gate::Card if attempt.own_card => Decision::Allowed(Box::new(pot.clone())),
+        Gate::Card => {
+            if let Some(id) = &attempt.call.approval_id {
+                match gate::consume_named(conn, owner, &pot, id, attempt) {
+                    Ok(id) => allowed_by("allowed by the user's approval".to_owned(), Some(id))?,
+                    Err(error) => return refuse(error),
+                }
+            } else if let Some(id) = gate::consume_matching(conn, &pot, attempt)? {
+                allowed_by("allowed by the user's approval".to_owned(), Some(id))?
+            } else if gate::covering_grant(conn, &pot, attempt)?.is_some() {
+                allowed_by("allowed by a time-limited grant".to_owned(), None)?
+            } else {
+                let approval = gate::request(conn, owner, &pot, attempt, trust, &run)?;
+                return Ok(Decision::AwaitingApproval(Box::new(approval)));
+            }
+        }
+    };
+    // A page read, or a tool whose results are outside content, lowers the
+    // pot's context when it is let through, not when its result comes back,
+    // so the level does not depend on the Node's events.
+    if attempt.class == EffectClass::RawPageAccess
+        || pirc_protocol::effect::tool_admits_external_content(&attempt.call.op, Caller::Pot)
+    {
+        super::trust::admit(
+            conn,
+            owner,
+            pot_id,
+            super::trust::Trust::External,
+            &format!("used {}", attempt.call.op),
+        )?;
+    }
+    Ok(decision)
+}
+
+/// What [`admit_attempt`] did.
+#[derive(Debug)]
+#[must_use]
+pub enum Admitted<T> {
+    /// Allowed, and admitted by the caller's write.
+    Done(T),
+    /// Refused; the refusal is recorded.
+    Refused(ApiError),
+    /// The gate asked the user first; the card is recorded.
+    Awaiting(Box<EffectApproval>),
+}
+
+/// [`decide_attempt`] and the write that admits the allowed effect, as one
+/// atomic step (it nests in the caller's transaction). The caller validates
+/// the call first, so a call that would fail is refused and makes no card.
+/// When `admit` fails, the approval or grant the decision used is not spent:
+/// its use rolls back with the write. A refusal and a card are kept.
+pub fn admit_attempt<T>(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    effect: &Effect,
+    attempt: &Attempt,
+    admit: impl FnOnce(&Connection, Pot) -> ApiResult<T>,
+) -> ApiResult<Admitted<T>> {
+    crate::db::atomic(conn, |conn| {
+        Ok(
+            match decide_attempt(conn, owner, pot_id, effect, attempt)? {
+                Decision::Allowed(pot) => Admitted::Done(admit(conn, *pot)?),
+                Decision::Refused(error) => Admitted::Refused(error),
+                Decision::AwaitingApproval(approval) => Admitted::Awaiting(approval),
+            },
+        )
+    })
 }
 
 /// [`decide`], with a refusal as the caller's error.

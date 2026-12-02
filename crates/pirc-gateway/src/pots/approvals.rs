@@ -177,6 +177,10 @@ pub struct Approval {
     pub created_at: i64,
     pub answered_at: Option<i64>,
     pub used_at: Option<i64>,
+    /// The trust of the asking pot's context when it asked. The card is the
+    /// approval for the start it names (P42); an external context is shown
+    /// on the card.
+    pub context_trust: super::trust::Trust,
     #[serde(skip)]
     instruction_digest: Option<String>,
     #[serde(skip)]
@@ -185,7 +189,7 @@ pub struct Approval {
 
 const SELECT: &str = "SELECT id,pot_id,work_title,workspace_id,provider,model,thinking,reason,
   estimate_micros,remaining_micros,effective_state,deny_reason,created_at,answered_at,used_at,
-  instruction_digest,pot_revision FROM model_approval_states";
+  instruction_digest,pot_revision,context_trust FROM model_approval_states";
 
 fn row(row: &Row) -> rusqlite::Result<Approval> {
     Ok(Approval {
@@ -206,6 +210,7 @@ fn row(row: &Row) -> rusqlite::Result<Approval> {
         used_at: row.get(14)?,
         instruction_digest: row.get(15)?,
         pot_revision: row.get(16)?,
+        context_trust: super::trust::stored(row.get(17)?),
     })
 }
 
@@ -283,12 +288,13 @@ pub fn request(
     }
     let id = new_id("appr");
     let handling = super::roots::handling(conn, owner, pot_id)?;
+    let (context_trust, _) = super::trust::effective(conn, owner, pot_id)?;
     // The limit is part of the one insert: no count-then-insert race.
     let inserted = conn.execute(
         "INSERT INTO model_approvals(id,owner_user,pot_id,work_title,workspace_id,provider,model,
           thinking,reason,estimate_micros,remaining_micros,causal_root,depth,state,created_at,
-          instruction,instruction_digest,pot_revision)
-         SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?14,?15,'pending',?12,?16,?17,?18
+          instruction,instruction_digest,pot_revision,context_trust)
+         SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?14,?15,'pending',?12,?16,?17,?18,?19
          WHERE (SELECT count(*) FROM model_approval_states
                 WHERE pot_id=?3 AND effective_state='pending') < ?13",
         params![
@@ -313,6 +319,7 @@ pub fn request(
             input.instruction,
             sha256_hex(&input.instruction),
             pot.revision,
+            context_trust.as_str(),
         ],
     )?;
     if inserted != 1 {
@@ -512,6 +519,9 @@ pub fn answer(conn: &mut Connection, owner: &str, id: &str, answer: Answer) -> A
                 "workTitle": approval.work_title,
                 "workspaceId": approval.workspace_id,
             }),
+            // The answer is a typed fact; the title it quotes was written in
+            // the asking context.
+            trust: approval.context_trust,
         },
     );
     // A stopped root takes nothing more; the answer itself still stands.
@@ -550,10 +560,11 @@ pub(super) struct WorkStart<'a> {
     pub thinking: Option<&'a str>,
 }
 
-/// Reserve the exact start in the caller's transaction, so work planning and
-/// consumption either both succeed against the same state, or neither does.
+/// Reserve the exact start inside the caller's transaction (`tx`), so work
+/// planning and consumption either both succeed against the same state, or
+/// neither does.
 pub(super) fn consume(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &Connection,
     owner: &str,
     id: &str,
     pot_id: &str,

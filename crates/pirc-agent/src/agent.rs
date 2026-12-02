@@ -777,9 +777,14 @@ impl Agent {
         }
         // Apply the mode first: every later role/CLI/recorded allowlist can
         // only narrow it. PTC wrappers dispatch through this same operation map.
-        if let Some(allowed) = &agent.config.mode.tools {
-            agent.restrict_tools(allowed);
-        }
+        // A mode's list was checked against the tool vocabulary when it was
+        // loaded, and may name tools this node does not provide; a mode with
+        // no list does not get the listed-only tools.
+        let mode = agent.config.mode.clone();
+        agent
+            .tools
+            .borrow_mut()
+            .retain(|name, _| mode.allows_tool(name));
         if let Some(allowed) = options.allowed_tools {
             agent.restrict_tools(&allowed);
         }
@@ -1162,13 +1167,7 @@ impl Agent {
 
     /// `getTool`: a capability, unless the gateway's policy disables it.
     pub fn get_tool(&self, name: &str) -> Option<Rc<dyn Tool>> {
-        if self
-            .config
-            .mode
-            .tools
-            .as_ref()
-            .is_some_and(|allowed| !allowed.iter().any(|tool| tool == name))
-        {
+        if !self.config.mode.allows_tool(name) {
             return None;
         }
         if let Some(capability) = capability_for_tool(name)

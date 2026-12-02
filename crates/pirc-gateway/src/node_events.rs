@@ -157,6 +157,33 @@ impl App {
     }
 
     pub fn on_node_disconnect(&self, node_id: &str) {
+        // The tool events of runs in flight may be lost with the link: their
+        // pot contexts and pot works fail closed (plans/security.md, Step 3).
+        let running: Vec<String> = {
+            let activity = self.activity.lock().unwrap_or_else(|p| p.into_inner());
+            activity
+                .get(node_id)
+                .map(|sessions| {
+                    sessions
+                        .iter()
+                        .filter(|(_, live)| live.run.is_some())
+                        .map(|(session, _)| session.clone())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        match crate::pots::trust::events_lost(&self.db.lock(), node_id, &running) {
+            Ok(owners) => {
+                for owner in owners {
+                    self.pots_changed(&owner);
+                    self.activity_changed(&owner);
+                }
+            }
+            Err(error) => crate::log::warn(&format!(
+                "node {node_id} trust after the link dropped: {}",
+                error.message
+            )),
+        }
         self.replace_activity(node_id, HashMap::new(), false);
         let sessions = self
             .db

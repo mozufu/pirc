@@ -15,6 +15,8 @@ use crate::app::AppState;
 use crate::db::Workspace;
 use crate::dispatch::resolve_directory_workspace;
 use crate::error::{ApiError, ApiResult};
+use crate::pots::gate::Call;
+use crate::pots::trust::Trust;
 use pirc_protocol::mode::ScheduleScope;
 
 pub enum Op {
@@ -156,7 +158,40 @@ fn refuse_from_scheduled_run(ctx: &Ctx<'_>, context: &OpContext) -> ApiResult<()
     Ok(())
 }
 
-pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Value> {
+/// A change from `context`'s session, through the gate when a pot's own
+/// session asks ([`crate::pots::ops::admit_feature_op`]): what the change
+/// would refuse is checked before this. `body` gets the pot's trust to
+/// record on a proposal. The answer is the card when it waits for one.
+fn gated(
+    ctx: &mut Ctx<'_>,
+    context: &OpContext,
+    call: &Call,
+    what: &str,
+    schedule_id: Option<&str>,
+    own_card: bool,
+    body: impl FnOnce(&mut Ctx<'_>, Option<Trust>) -> ApiResult<Value>,
+) -> ApiResult<Value> {
+    let (app, conn) = (ctx.app, ctx.conn);
+    let target = match schedule_id {
+        Some(id) => format!("schedule:{id}"),
+        None => format!("workspace:{}", context.workspace.id),
+    };
+    Ok(crate::pots::ops::admit_feature_op(
+        app,
+        conn,
+        context,
+        call,
+        what,
+        target,
+        own_card,
+        |_, trust| body(ctx, trust),
+    )?
+    .unwrap_or_else(|waiting| waiting))
+}
+
+/// Run an agent's schedule operation. `call` is the operation as the gate
+/// binds it.
+pub async fn run_op(app: &AppState, context: &OpContext, op: Op, call: &Call) -> ApiResult<Value> {
     let user = context.user.as_str();
     match op {
         Op::List => with(app, |ctx| {
@@ -181,19 +216,40 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
             if input.workspace.is_none() {
                 input.workspace = Some(context.workspace.id.clone());
             }
-            propose(app, context, *input, None)
+            propose(app, context, call, *input, None)
         }
-        Op::Update { id, input } => propose(app, context, *input, Some(id)),
+        Op::Update { id, input } => propose(app, context, call, *input, Some(id)),
         Op::Pause(id) => with(app, |ctx| {
             scoped(ctx, context, &id)?;
-            let schedule = ctx.pause(user, &id)?;
-            ctx.brief(&schedule)
+            gated(
+                ctx,
+                context,
+                call,
+                "pause a schedule",
+                Some(&id),
+                false,
+                |ctx, _| {
+                    let schedule = ctx.pause(user, &id)?;
+                    ctx.brief(&schedule)
+                },
+            )
         }),
         Op::Resume(id) => with(app, |ctx| {
             refuse_from_scheduled_run(ctx, context)?;
-            scoped(ctx, context, &id)?;
-            let schedule = ctx.resume(user, &id)?;
-            ctx.brief(&schedule)
+            let schedule = scoped(ctx, context, &id)?;
+            ctx.resumable(&schedule)?;
+            gated(
+                ctx,
+                context,
+                call,
+                "resume a schedule",
+                Some(&id),
+                false,
+                |ctx, _| {
+                    let schedule = ctx.resume(user, &id)?;
+                    ctx.brief(&schedule)
+                },
+            )
         }),
         // Deleting loses the schedule and its history: the user approves it (L10).
         Op::Delete(id) => with(app, |ctx| {
@@ -205,19 +261,42 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
                 ));
             }
             let schedule = scoped(ctx, context, &id)?;
-            let proposal_id = ctx.propose_delete(user, &context.session, &schedule)?;
-            Ok(json!({
-                "id": id,
-                "title": schedule.spec.title,
-                "proposalId": proposal_id,
-                "status": "pending_approval",
-            }))
+            // The user's confirmation card is the gate's approval (P42).
+            gated(
+                ctx,
+                context,
+                call,
+                "propose deleting a schedule",
+                Some(&id),
+                true,
+                |ctx, trust| {
+                    let proposal_id =
+                        ctx.propose_delete(user, &context.session, &schedule, trust)?;
+                    Ok(json!({
+                        "id": id,
+                        "title": schedule.spec.title,
+                        "proposalId": proposal_id,
+                        "status": "pending_approval",
+                    }))
+                },
+            )
         }),
         Op::Run(id) => with(app, |ctx| {
             refuse_from_scheduled_run(ctx, context)?;
-            scoped(ctx, context, &id)?;
-            let run = ctx.run_now(user, &id, None)?;
-            Ok(json!({ "runId": run.id, "status": run.status }))
+            let schedule = scoped(ctx, context, &id)?;
+            ctx.startable(&schedule)?;
+            gated(
+                ctx,
+                context,
+                call,
+                "run a schedule",
+                Some(&id),
+                false,
+                |ctx, _| {
+                    let run = ctx.run_now(user, &id, None)?;
+                    Ok(json!({ "runId": run.id, "status": run.status }))
+                },
+            )
         }),
     }
 }
@@ -225,6 +304,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
 fn propose(
     app: &AppState,
     context: &OpContext,
+    call: &Call,
     input: Input,
     schedule_id: Option<String>,
 ) -> ApiResult<Value> {
@@ -239,13 +319,32 @@ fn propose(
         if let Some(id) = &schedule_id {
             scoped(ctx, context, id)?;
         }
-        let (proposal_id, spec) = ctx.propose(
-            &context.user,
-            &context.session,
-            &input,
-            &resolver,
+        let what = if schedule_id.is_some() {
+            "propose a schedule change"
+        } else {
+            "propose a schedule"
+        };
+        // The user's confirmation card is the gate's approval (P42).
+        gated(
+            ctx,
+            context,
+            call,
+            what,
             schedule_id.as_deref(),
-        )?;
-        Ok(json!({ "proposalId": proposal_id, "status": "pending_approval", "title": spec.title }))
+            true,
+            |ctx, trust| {
+                let (proposal_id, spec) = ctx.propose(
+                    &context.user,
+                    &context.session,
+                    &input,
+                    &resolver,
+                    schedule_id.as_deref(),
+                    trust,
+                )?;
+                Ok(
+                    json!({ "proposalId": proposal_id, "status": "pending_approval", "title": spec.title }),
+                )
+            },
+        )
     })
 }

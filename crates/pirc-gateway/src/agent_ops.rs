@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use crate::app::AppState;
 use crate::db::{Capability, Session, Store, Workspace};
 use crate::error::ApiError;
+use crate::pots::gate::Call;
 use crate::{calendar, memory, schedules, web_search};
 
 /// Who is asking.
@@ -35,10 +36,12 @@ fn agent_error(status: u16, code: &str, message: &str) -> (u16, Value) {
 /// One area's parsed operation.
 enum Parsed {
     Memory(memory::Op),
-    Schedule(schedules::Op),
-    Calendar(calendar::agent::Op),
+    /// With the call as the gate binds it: a pot's own session's schedule
+    /// and calendar changes go through the gate.
+    Schedule(schedules::Op, Call),
+    Calendar(calendar::agent::Op, Call),
     Web(web_search::Op),
-    Pot(crate::pots::ops::Op),
+    Pot(crate::pots::ops::PotOp),
     WorkspaceMirror(String),
     HistoryAuthority,
     CommandAuthority(CommandAuthority),
@@ -98,14 +101,17 @@ fn parse(op: &str, args: &Value) -> Option<Result<Parsed, ()>> {
     if let Some(parsed) = memory::parse_op(op, args) {
         return Some(parsed.map(Parsed::Memory));
     }
-    if let Some(parsed) = schedules::parse_op(op, args) {
-        return Some(parsed.map(Parsed::Schedule));
+    // The approval a call presents is taken out before its arguments are
+    // read; only a pot's own session may present one.
+    let call = Call::new(op, args);
+    if let Some(parsed) = schedules::parse_op(op, &call.args) {
+        return Some(parsed.map(|parsed| Parsed::Schedule(parsed, call)));
     }
     if let Some(parsed) = crate::pots::ops::parse_op(op, args) {
         return Some(parsed.map(Parsed::Pot));
     }
-    if let Some(parsed) = calendar::agent::parse_op(op, args) {
-        return Some(parsed.map(Parsed::Calendar));
+    if let Some(parsed) = calendar::agent::parse_op(op, &call.args) {
+        return Some(parsed.map(|parsed| Parsed::Calendar(parsed, call)));
     }
     web_search::parse_op(op, args).map(|parsed| parsed.map(Parsed::Web))
 }
@@ -125,13 +131,21 @@ fn capability(op: &str) -> Option<Capability> {
 
 fn mode_allows_operation(mode: &pirc_protocol::Mode, op: &str) -> bool {
     let required_tool = op.starts_with("calendar.").then_some("calendar");
-    required_tool.is_none_or(|tool| {
-        !mode.feature_off(tool)
-            && mode
-                .tools
-                .as_ref()
-                .is_none_or(|allowed| allowed.iter().any(|name| name == tool))
-    })
+    required_tool.is_none_or(|tool| !mode.feature_off(tool) && mode.allows_tool(tool))
+}
+
+/// The session read outside content with `tool`: a pot's session, or a
+/// pot's work session, is no longer clean (plans/security.md, Step 3). The
+/// Gateway records it when it answers, so the level does not depend on the
+/// Node's events.
+fn admit_external(app: &AppState, context: &OpContext, tool: &str) -> Result<(), ApiError> {
+    let changed =
+        crate::pots::trust::admit_session_tool(&app.db.lock(), &context.session.id, tool)?;
+    if let Some(owner) = changed {
+        app.pots_changed(&owner);
+        app.activity_changed(&owner);
+    }
+    Ok(())
 }
 
 /// Answer an agent's operation: `(status, body)`, `{result}` on success.
@@ -216,9 +230,32 @@ pub async fn run(
                 crate::memory_records::mirror_state(app, node_id, &key, &context.user)
             }
             Parsed::Memory(op) => memory::run_op(app, &context, op).await,
-            Parsed::Schedule(op) => schedules::run_op(app, &context, op).await,
-            Parsed::Calendar(op) => calendar::agent::run_op(app, &context, op).await,
-            Parsed::Web(op) => web_search::run_op(app, &context, op).await,
+            Parsed::Schedule(op, call) => {
+                // A run's result is an agent's answer to whatever it read.
+                let external = matches!(op, schedules::Op::Result { .. });
+                let result = schedules::run_op(app, &context, op, &call).await?;
+                if external {
+                    admit_external(app, &context, "schedule")?;
+                }
+                Ok(result)
+            }
+            Parsed::Calendar(op, call) => {
+                // Events hold text other people and agents wrote.
+                let external = matches!(
+                    op,
+                    calendar::agent::Op::Query { .. } | calendar::agent::Op::Get { .. }
+                );
+                let result = calendar::agent::run_op(app, &context, op, &call).await?;
+                if external {
+                    admit_external(app, &context, "calendar")?;
+                }
+                Ok(result)
+            }
+            Parsed::Web(op) => {
+                let result = web_search::run_op(app, &context, op).await?;
+                admit_external(app, &context, "web_search")?;
+                Ok(result)
+            }
             Parsed::Pot(op) => crate::pots::ops::run_op(app, &context, op).await,
         }
     }

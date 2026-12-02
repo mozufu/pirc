@@ -172,6 +172,9 @@ fn emit(
                 purpose: purpose.clone(),
                 content: &text,
                 details: details.clone(),
+                // The fact is typed, but its text quotes free text from the
+                // source (a session, schedule or calendar title).
+                trust: super::trust::Trust::External,
             },
         )?;
         woken.push((fact.owner.to_owned(), pot));
@@ -482,6 +485,8 @@ pub struct Observation {
     pub note: String,
     pub evidence: Vec<String>,
     pub created_at: i64,
+    /// The pot's effective trust when it wrote the note.
+    pub trust: super::trust::Trust,
 }
 
 /// What a note did beyond being kept.
@@ -595,16 +600,18 @@ fn keep_note(conn: &Connection, owner: &str, pot_id: &str, input: Note) -> ApiRe
         ));
     }
     let id = new_id("obsn");
+    let (trust, _) = super::trust::effective(conn, owner, pot_id)?;
     let inserted = conn.execute(
-        "INSERT OR IGNORE INTO obs_observations(id,pot_id,event_id,note,evidence_json,created_at)
-         VALUES(?1,?2,?3,?4,?5,?6)",
+        "INSERT OR IGNORE INTO obs_observations(id,pot_id,event_id,note,evidence_json,created_at,trust)
+         VALUES(?1,?2,?3,?4,?5,?6,?7)",
         params![
             id,
             pot_id,
             input.event_id,
             note,
             serde_json::to_string(&input.evidence).expect("strings serialize"),
-            now_ms()
+            now_ms(),
+            trust.as_str()
         ],
     )?;
     if inserted == 0 {
@@ -621,6 +628,7 @@ fn keep_note(conn: &Connection, owner: &str, pot_id: &str, input: Note) -> ApiRe
         note: note.to_owned(),
         evidence: input.evidence,
         created_at: now_ms(),
+        trust,
     })
 }
 
@@ -727,6 +735,8 @@ pub struct NotedBy {
     pub note: String,
     pub evidence: Vec<String>,
     pub created_at: i64,
+    /// The noting pot's effective trust when it wrote the note.
+    pub trust: super::trust::Trust,
 }
 
 fn notification(conn: &Connection, row: NotificationRow) -> ApiResult<Notification> {
@@ -747,7 +757,7 @@ fn notification(conn: &Connection, row: NotificationRow) -> ApiResult<Notificati
     for observation in ids {
         let found = conn
             .query_row(
-                "SELECT o.pot_id, p.name, o.note, o.evidence_json, o.created_at FROM obs_observations o
+                "SELECT o.pot_id, p.name, o.note, o.evidence_json, o.created_at, o.trust FROM obs_observations o
                  JOIN pots p ON p.id=o.pot_id WHERE o.id=?1",
                 [&observation],
                 |r| {
@@ -758,6 +768,7 @@ fn notification(conn: &Connection, row: NotificationRow) -> ApiResult<Notificati
                         note: r.get(2)?,
                         evidence: serde_json::from_str(&evidence).unwrap_or_default(),
                         created_at: r.get(4)?,
+                        trust: super::trust::stored(r.get(5)?),
                     })
                 },
             )

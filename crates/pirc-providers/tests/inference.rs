@@ -145,7 +145,7 @@ async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
             { "role": "custom", "customType": "pot-wake", "content": "News with <angle brackets>",
               "details": { "origin": "event" }, "timestamp": 3, "display": true },
             { "role": "custom", "customType": "pot-instruction", "content": "Review the report",
-              "details": { "origin": "pot" }, "timestamp": 4, "display": true },
+              "details": { "origin": "pot", "trust": "clean" }, "timestamp": 4, "display": true },
             { "role": "custom", "customType": "pot-wake", "content": "A historical wake",
               "details": { "source": "user" }, "timestamp": 5, "display": true }
         ]))
@@ -205,10 +205,16 @@ async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
         assert_eq!(texts.len(), 5, "{api}");
         assert_eq!(&texts[..2], &["hi", "Hello from the owner"], "{api}");
         let mut boundary = None;
-        for (text, (origin, kind, body)) in texts[2..].iter().zip([
-            ("event", "pot-wake", "News with <angle brackets>"),
-            ("pot", "pot-instruction", "Review the report"),
-            ("unknown", "pot-wake", "A historical wake"),
+        // The shown trust is the recorded one; missing is not clean.
+        for (text, (origin, trust, kind, body)) in texts[2..].iter().zip([
+            (
+                "event",
+                "external",
+                "pot-wake",
+                "News with <angle brackets>",
+            ),
+            ("pot", "clean", "pot-instruction", "Review the report"),
+            ("unknown", "external", "pot-wake", "A historical wake"),
         ]) {
             let lines: Vec<_> = text.lines().collect();
             assert_eq!(lines.len(), 3, "{api}");
@@ -222,7 +228,7 @@ async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
             assert!(!lines[1].contains(['<', '>']));
             assert_eq!(
                 serde_json::from_str::<Value>(lines[1]).unwrap(),
-                json!({ "origin": origin, "kind": kind, "text": body }),
+                json!({ "origin": origin, "trust": trust, "kind": kind, "text": body }),
                 "{api}"
             );
         }

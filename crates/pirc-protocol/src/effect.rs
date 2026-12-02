@@ -1,0 +1,546 @@
+//! Effect classes, input trust and trust presets (plans/security.md, Step 3;
+//! P29, P40, P41, P42).
+//!
+//! The table here is shared by the Gateway, which decides a pot's own
+//! operations (`pot.*`), and the Node, which decides the tools of pot and work
+//! sessions. It lives in this crate because the Gateway, the Node and the
+//! agent all depend on it and [`crate::mode::TOOL_NAMES`] is defined here.
+//! The model never sees this table as a rule: it is enforcement data.
+//!
+//! Classes describe the effect the backend can enforce, not a tool's name or
+//! the model's explanation. A call that can do several things has the most
+//! restrictive class that applies. A name with no class is refused.
+
+use serde::{Deserialize, Serialize};
+
+/// What an effect can do, from least to most restrictive for ordinary
+/// effects. [`EffectClass::RawPageAccess`] stands apart: it is a read that a
+/// pot may only make with the user's approval (P40).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EffectClass {
+    /// Reads only.
+    Read,
+    /// Writes only the pot's own state: notes, reminders, its thinking level
+    /// and review interval, its own session's lists.
+    Internal,
+    /// Opens or instructs work in a write location (file changes are covered
+    /// by checkpoints), messages or wakes another pot or agent inside pirc.
+    ReversibleEffect,
+    /// Network writes, anything sent beyond pirc, deleting, handing over,
+    /// starting an `ask` model, asking for money, changing any setting other
+    /// than the pot's own internal ones.
+    IrreversibleOrOutbound,
+    /// A pot reading a web page itself (`web_fetch`, `browser_*`, and later
+    /// `web_read(raw)`): always an approval card for pots, even under Trusted.
+    RawPageAccess,
+}
+
+impl EffectClass {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Internal => "internal",
+            Self::ReversibleEffect => "reversible_effect",
+            Self::IrreversibleOrOutbound => "irreversible_or_outbound",
+            Self::RawPageAccess => "raw_page_access",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [
+            Self::Read,
+            Self::Internal,
+            Self::ReversibleEffect,
+            Self::IrreversibleOrOutbound,
+            Self::RawPageAccess,
+        ]
+        .into_iter()
+        .find(|class| class.as_str() == value)
+    }
+}
+
+/// The trust of an input or a session context. `External` is the lower
+/// level: content that neither the user nor pirc wrote, or whose provenance
+/// is unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trust {
+    Clean,
+    External,
+}
+
+impl Trust {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Clean => "clean",
+            Self::External => "external",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "clean" => Some(Self::Clean),
+            "external" => Some(Self::External),
+            _ => None,
+        }
+    }
+
+    /// The lower of two levels: derivatives keep the lowest input trust.
+    #[must_use]
+    pub fn and(self, other: Self) -> Self {
+        if self == Self::External || other == Self::External {
+            Self::External
+        } else {
+            Self::Clean
+        }
+    }
+
+    /// A stored level; anything unknown is not clean.
+    pub fn parse_or_external(value: Option<&str>) -> Self {
+        value.and_then(Self::parse).unwrap_or(Self::External)
+    }
+}
+
+/// A pot's trust preset (P29). It decides only what an _external_ context
+/// may do without a card; it never widens a permission.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrustPreset {
+    /// Reversible and irreversible or outbound calls become cards.
+    Strict,
+    /// Irreversible or outbound calls become cards.
+    #[default]
+    Standard,
+    /// Trust adds no cards, except a pot's raw page access.
+    Trusted,
+}
+
+impl TrustPreset {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Strict => "strict",
+            Self::Standard => "standard",
+            Self::Trusted => "trusted",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "strict" => Some(Self::Strict),
+            "standard" => Some(Self::Standard),
+            "trusted" => Some(Self::Trusted),
+            _ => None,
+        }
+    }
+}
+
+/// Whose call is classified: a pot's own session, or a work session (one a
+/// pot opened, or the user's own). P40 applies to pots only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Caller {
+    Pot,
+    Work,
+}
+
+/// What the preset table says about one call whose permissions allow it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gate {
+    /// Runs within the caller's permissions.
+    Run,
+    /// Needs the user's approval: an approval card, or a grant the user gave
+    /// for it beforehand.
+    Card,
+}
+
+/// The preset table of plans/security.md, Step 3. `trust` is the effective
+/// trust of the call: external if the context or any input of the run is.
+/// Permissions are decided before this and a refusal is never a card.
+pub fn gate(preset: TrustPreset, trust: Trust, class: EffectClass, caller: Caller) -> Gate {
+    let class = match (class, caller) {
+        (EffectClass::RawPageAccess, Caller::Pot) => return Gate::Card,
+        // Work sessions keep their existing behavior for page reads (P40);
+        // the page tools' own class comes from `tool_class` with `Work`.
+        (EffectClass::RawPageAccess, Caller::Work) => EffectClass::Read,
+        (class, _) => class,
+    };
+    if trust == Trust::Clean {
+        return Gate::Run;
+    }
+    match (preset, class) {
+        (_, EffectClass::Read | EffectClass::Internal) => Gate::Run,
+        (TrustPreset::Trusted, _) => Gate::Run,
+        (TrustPreset::Standard, EffectClass::ReversibleEffect) => Gate::Run,
+        (TrustPreset::Strict | TrustPreset::Standard, _) => Gate::Card,
+    }
+}
+
+/// One tool's entry in the table.
+struct ToolEntry {
+    name: &'static str,
+    /// The class of its most restrictive effect, apart from P40.
+    class: EffectClass,
+    /// A page read that is raw page access for a pot (P40).
+    raw_page: bool,
+    /// Its results are content that neither the user nor pirc wrote: a pot
+    /// or work context that receives them becomes external.
+    external_content: bool,
+    /// Runs commands whose output can carry anything they fetched or read:
+    /// a pot's own session treats it as external (P42: external is a pot's
+    /// normal state), work keeps the trust of what went into it.
+    shell: bool,
+}
+
+const fn tool(name: &'static str, class: EffectClass) -> ToolEntry {
+    ToolEntry {
+        name,
+        class,
+        raw_page: false,
+        external_content: false,
+        shell: false,
+    }
+}
+
+const fn shell(name: &'static str, class: EffectClass) -> ToolEntry {
+    ToolEntry {
+        name,
+        class,
+        raw_page: false,
+        external_content: false,
+        shell: true,
+    }
+}
+
+/// A browser tool: raw page access for pots, external content for everyone.
+const fn page(name: &'static str, class: EffectClass) -> ToolEntry {
+    ToolEntry {
+        name,
+        class,
+        raw_page: true,
+        external_content: true,
+        shell: false,
+    }
+}
+
+const fn external(name: &'static str, class: EffectClass) -> ToolEntry {
+    ToolEntry {
+        name,
+        class,
+        raw_page: false,
+        external_content: true,
+        shell: false,
+    }
+}
+
+use EffectClass::{Internal, IrreversibleOrOutbound, Read, ReversibleEffect};
+
+/// Every tool of [`crate::mode::TOOL_NAMES`] (a test keeps them equal).
+const TOOLS: &[ToolEntry] = &[
+    tool("agent_ask", ReversibleEffect),
+    tool("agent_inbox", Read),
+    tool("agent_list", Read),
+    tool("agent_reply", ReversibleEffect),
+    tool("agent_send", ReversibleEffect),
+    tool("agent_spawn", ReversibleEffect),
+    tool("agent_stop", Internal),
+    tool("agent_wait", Read),
+    tool("ask_user_question", Read),
+    // Runs unsandboxed commands, like `unsandboxed_bash`.
+    shell("background_task", IrreversibleOrOutbound),
+    // Reversible only because its boundary enforces it: writes stay in the
+    // sandbox's writable paths (covered by checkpoints in work, the pot's
+    // private directory for a pot) and its network stays inside the sandbox
+    // domain allowlist (P41), which the Node enforces for pots and for work
+    // started from an external context.
+    shell("bash", ReversibleEffect),
+    tool("board_post", ReversibleEffect),
+    tool("board_read", Read),
+    // Clicks, keys and form fields can submit data to the page's site.
+    page("browser_click", IrreversibleOrOutbound),
+    page("browser_handoff", Read),
+    // The address is a destination the caller chooses: an exit (P41).
+    page("browser_navigate", IrreversibleOrOutbound),
+    page("browser_press", IrreversibleOrOutbound),
+    page("browser_record", Read),
+    page("browser_screenshot", Read),
+    page("browser_select", IrreversibleOrOutbound),
+    page("browser_snapshot", Read),
+    // Can open a tab at an address.
+    page("browser_tabs", IrreversibleOrOutbound),
+    page("browser_type", IrreversibleOrOutbound),
+    page("browser_wait_for", Read),
+    tool("budget_request", IrreversibleOrOutbound),
+    tool("budget_status", Read),
+    // Proposes changes to the user's calendar events; its reads return
+    // event text that invitations and other people write.
+    external("calendar", IrreversibleOrOutbound),
+    tool("create_goal", Internal),
+    tool("edit", ReversibleEffect),
+    tool("find", Read),
+    tool("get_goal", Read),
+    tool("grep", Read),
+    tool("handover_propose", IrreversibleOrOutbound),
+    tool("ls", Read),
+    tool("memory_note", Internal),
+    // Proposes a change to the user's own entries.
+    tool("memory_propose_user", IrreversibleOrOutbound),
+    tool("memory_search", Read),
+    tool("message_send", ReversibleEffect),
+    tool("observe_note", Internal),
+    // Observed events carry source free text.
+    external("observe_read", Read),
+    tool("read", Read),
+    // Other sessions' records: provenance unknown here.
+    external("recall", Read),
+    tool("remind_me", Internal),
+    tool("history_search", Read),
+    tool("history_read", Read),
+    // Widens the sandbox's exits.
+    tool("sandbox_allow_domains", IrreversibleOrOutbound),
+    // A run's result is an agent's answer to whatever it read.
+    external("schedule", IrreversibleOrOutbound),
+    tool("set_autonomy", Internal),
+    tool("set_thinking", Internal),
+    tool("subagent", ReversibleEffect),
+    tool("task_create", Internal),
+    tool("task_get", Read),
+    tool("task_list", Read),
+    tool("task_update", Internal),
+    tool("todo", Internal),
+    shell("unsandboxed_bash", IrreversibleOrOutbound),
+    tool("update_goal", Internal),
+    // Loads an address the caller chooses in the browser: an exit (P41),
+    // and raw page access for a pot (P40).
+    page("web_fetch", IrreversibleOrOutbound),
+    // The query goes only to the configured search provider (P41).
+    external("web_search", Read),
+    tool("work_open", ReversibleEffect),
+    tool("work_send", ReversibleEffect),
+    // Work results inherit the work's trust; the Gateway applies it.
+    tool("work_status", Read),
+    tool("write", ReversibleEffect),
+];
+
+fn entry(name: &str) -> Option<&'static ToolEntry> {
+    TOOLS.iter().find(|entry| entry.name == name)
+}
+
+/// The class of a tool call, for `caller`. `None`: unclassified, refused.
+pub fn tool_class(name: &str, caller: Caller) -> Option<EffectClass> {
+    let entry = entry(name)?;
+    Some(match caller {
+        Caller::Pot if entry.raw_page => EffectClass::RawPageAccess,
+        _ => entry.class,
+    })
+}
+
+/// Whether a tool's results are external content for `caller`
+/// (plans/security.md, input trust table: web and reader content is
+/// external). A pot's own session also treats shell output as external.
+pub fn tool_admits_external_content(name: &str, caller: Caller) -> bool {
+    entry(name)
+        .is_some_and(|entry| entry.external_content || (entry.shell && caller == Caller::Pot))
+}
+
+/// Every Gateway operation of a pot's own session, with the tool that calls
+/// it and its class. A call is classified by its most restrictive effect;
+/// the Gateway may name a less restrictive class for a narrower call it can
+/// tell apart (a message to the user in the pot's own direct thread is
+/// internal).
+pub const POT_OPS: &[(&str, &str, EffectClass)] = &[
+    ("pot.context", "", Read),
+    ("pot.message.send", "message_send", ReversibleEffect),
+    ("pot.work.open", "work_open", ReversibleEffect),
+    ("pot.work.send", "work_send", ReversibleEffect),
+    ("pot.work.status", "work_status", Read),
+    ("pot.autonomy.set", "set_autonomy", Internal),
+    ("pot.reminder.create", "remind_me", Internal),
+    ("pot.thinking.set", "set_thinking", Internal),
+    // Reported by the agent runtime when it moves to a fallback model.
+    ("pot.fallback", "", Internal),
+    ("pot.budget.status", "budget_status", Read),
+    (
+        "pot.budget.request",
+        "budget_request",
+        IrreversibleOrOutbound,
+    ),
+    ("pot.observe.note", "observe_note", Internal),
+    ("pot.memory.note", "memory_note", Internal),
+    ("pot.memory.search", "memory_search", Read),
+    (
+        "pot.handover.propose",
+        "handover_propose",
+        IrreversibleOrOutbound,
+    ),
+    ("pot.observe.read", "observe_read", Read),
+    // The user's schedules and calendar, through the `schedule` and
+    // `calendar` tools. A tool names the class of its most restrictive
+    // operation; the Gateway decides each operation by its own class.
+    ("schedule.list", "", Read),
+    ("schedule.result", "", Read),
+    // A proposal waits for the user's own confirmation card.
+    ("schedule.create", "", IrreversibleOrOutbound),
+    ("schedule.update", "", IrreversibleOrOutbound),
+    ("schedule.delete", "", IrreversibleOrOutbound),
+    // Pausing stops future runs and is undone by resuming.
+    ("schedule.pause", "", ReversibleEffect),
+    // Resuming and running start agent runs with the user's authority.
+    ("schedule.resume", "", IrreversibleOrOutbound),
+    ("schedule.run", "", IrreversibleOrOutbound),
+    ("calendar.query", "", Read),
+    ("calendar.get", "", Read),
+    ("calendar.proposeCreate", "", IrreversibleOrOutbound),
+    ("calendar.proposeUpdate", "", IrreversibleOrOutbound),
+    ("calendar.proposeDelete", "", IrreversibleOrOutbound),
+    ("calendar.proposalResult", "", Read),
+];
+
+/// The class of a pot operation. `None`: unclassified, refused.
+pub fn op_class(op: &str) -> Option<EffectClass> {
+    POT_OPS
+        .iter()
+        .find(|(name, ..)| *name == op)
+        .map(|(_, _, class)| *class)
+}
+
+/// The class of a tool or a pot operation, for `caller`.
+pub fn effect_class(name: &str, caller: Caller) -> Option<EffectClass> {
+    op_class(name).or_else(|| tool_class(name, caller))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mode::TOOL_NAMES;
+
+    #[test]
+    fn every_tool_and_pot_operation_is_classified_once() {
+        for name in TOOL_NAMES {
+            assert!(tool_class(name, Caller::Pot).is_some(), "{name}");
+            assert!(tool_class(name, Caller::Work).is_some(), "{name}");
+        }
+        for (index, entry) in TOOLS.iter().enumerate() {
+            assert!(
+                TOOL_NAMES.contains(&entry.name),
+                "{} is no tool",
+                entry.name
+            );
+            assert!(
+                !TOOLS[..index].iter().any(|e| e.name == entry.name),
+                "{} twice",
+                entry.name
+            );
+        }
+        assert_eq!(TOOLS.len(), TOOL_NAMES.len());
+        for (index, (op, tool, class)) in POT_OPS.iter().enumerate() {
+            assert_eq!(op_class(op), Some(*class));
+            assert!(!POT_OPS[..index].iter().any(|(o, ..)| o == op), "{op}");
+            if !tool.is_empty() {
+                // An operation and the tool that calls it agree.
+                assert_eq!(tool_class(tool, Caller::Pot), Some(*class), "{op}");
+            }
+        }
+        assert_eq!(effect_class("made_up", Caller::Pot), None);
+        assert_eq!(effect_class("pot.made_up", Caller::Pot), None);
+    }
+
+    #[test]
+    fn page_reads_are_raw_page_access_for_pots_only() {
+        for name in TOOL_NAMES
+            .iter()
+            .filter(|name| name.starts_with("browser_"))
+        {
+            assert_eq!(
+                tool_class(name, Caller::Pot),
+                Some(EffectClass::RawPageAccess)
+            );
+            assert_ne!(
+                tool_class(name, Caller::Work),
+                Some(EffectClass::RawPageAccess)
+            );
+            assert!(tool_admits_external_content(name, Caller::Pot));
+            assert!(tool_admits_external_content(name, Caller::Work));
+        }
+        assert_eq!(
+            tool_class("web_fetch", Caller::Pot),
+            Some(EffectClass::RawPageAccess)
+        );
+        assert_eq!(
+            tool_class("unsandboxed_bash", Caller::Pot),
+            Some(EffectClass::IrreversibleOrOutbound)
+        );
+        assert_eq!(
+            tool_class("web_search", Caller::Pot),
+            Some(EffectClass::Read)
+        );
+        for caller in [Caller::Pot, Caller::Work] {
+            assert!(tool_admits_external_content("web_search", caller));
+            assert!(!tool_admits_external_content("read", caller));
+            // Third-party event text and agents' run results.
+            assert!(tool_admits_external_content("calendar", caller));
+            assert!(tool_admits_external_content("schedule", caller));
+        }
+        // Shell output: external for a pot's own session.
+        for name in ["bash", "unsandboxed_bash", "background_task"] {
+            assert!(tool_admits_external_content(name, Caller::Pot), "{name}");
+            assert!(!tool_admits_external_content(name, Caller::Work), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_preset_table() {
+        use EffectClass::*;
+        use Gate::*;
+        use TrustPreset::*;
+        let classes = [
+            Read,
+            Internal,
+            ReversibleEffect,
+            IrreversibleOrOutbound,
+            RawPageAccess,
+        ];
+        for preset in [Strict, Standard, Trusted] {
+            for class in classes {
+                // Clean: permissions decide, except P40.
+                let clean = gate(preset, Trust::Clean, class, Caller::Pot);
+                assert_eq!(clean, if class == RawPageAccess { Card } else { Run });
+                let expected = match (preset, class) {
+                    (_, RawPageAccess) => Card,
+                    (_, Read | Internal) => Run,
+                    (Strict, _) => Card,
+                    (Standard, IrreversibleOrOutbound) => Card,
+                    _ => Run,
+                };
+                assert_eq!(
+                    gate(preset, Trust::External, class, Caller::Pot),
+                    expected,
+                    "{preset:?} {class:?}"
+                );
+            }
+            // Work sessions keep their page reads.
+            assert_eq!(
+                gate(preset, Trust::External, RawPageAccess, Caller::Work),
+                Run
+            );
+        }
+    }
+
+    #[test]
+    fn levels_combine_to_the_lowest_and_unknown_is_external() {
+        assert_eq!(Trust::Clean.and(Trust::Clean), Trust::Clean);
+        assert_eq!(Trust::Clean.and(Trust::External), Trust::External);
+        assert_eq!(Trust::External.and(Trust::Clean), Trust::External);
+        assert_eq!(Trust::parse_or_external(None), Trust::External);
+        assert_eq!(Trust::parse_or_external(Some("new")), Trust::External);
+        assert_eq!(Trust::parse_or_external(Some("clean")), Trust::Clean);
+        for class in [
+            EffectClass::Read,
+            EffectClass::Internal,
+            EffectClass::ReversibleEffect,
+            EffectClass::IrreversibleOrOutbound,
+            EffectClass::RawPageAccess,
+        ] {
+            assert_eq!(EffectClass::parse(class.as_str()), Some(class));
+        }
+    }
+}

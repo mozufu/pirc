@@ -10,6 +10,8 @@ use crate::agent_ops::OpContext;
 use crate::app::{App, AppState};
 use crate::db::{Store, atomic};
 use crate::error::{ApiError, ApiResult};
+use crate::pots::gate::Call;
+use crate::pots::trust::Trust;
 use crate::util::{now_ms, payload_hash};
 
 const PROPOSAL_LIMIT: usize = 10;
@@ -223,7 +225,9 @@ fn require_propose(conn: &Connection, user: &str) -> ApiResult<()> {
     }
 }
 
-pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Value> {
+/// Run an agent's calendar operation. `call` is the operation as the gate
+/// binds it.
+pub async fn run_op(app: &AppState, context: &OpContext, op: Op, call: &Call) -> ApiResult<Value> {
     let user = &context.user;
     match op {
         Op::Query {
@@ -263,6 +267,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
             propose(
                 app,
                 context,
+                call,
                 ProposalDraft {
                     operation: "create",
                     event_id: None,
@@ -291,6 +296,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
             propose(
                 app,
                 context,
+                call,
                 ProposalDraft {
                     operation: "update",
                     event_id: Some(&id),
@@ -316,6 +322,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
             propose(
                 app,
                 context,
+                call,
                 ProposalDraft {
                     operation: "delete",
                     event_id: Some(&id),
@@ -392,7 +399,12 @@ struct ProposalDraft<'a> {
     occurrence: Option<&'a str>,
 }
 
-fn propose(app: &AppState, context: &OpContext, draft: ProposalDraft<'_>) -> ApiResult<Value> {
+fn propose(
+    app: &AppState,
+    context: &OpContext,
+    call: &Call,
+    draft: ProposalDraft<'_>,
+) -> ApiResult<Value> {
     let ProposalDraft {
         operation,
         event_id,
@@ -417,20 +429,35 @@ fn propose(app: &AppState, context: &OpContext, draft: ProposalDraft<'_>) -> Api
     let proposal = {
         let conn = app.db.lock();
         require_propose(&conn, &context.user)?;
-        atomic(&conn, |conn| {
-            let waiting: i64 = conn.query_row(
+        // The user's confirmation card is the gate's approval for a pot's
+        // proposal; it records the pot's trust (P42).
+        let what = format!("propose a calendar {operation}");
+        let target = match event_id {
+            Some(id) => format!("calendar:{id}"),
+            None => "calendar".to_owned(),
+        };
+        let admitted = crate::pots::ops::admit_feature_op(
+            app,
+            &conn,
+            context,
+            call,
+            &what,
+            target,
+            true,
+            |conn, trust| {
+                let waiting: i64 = conn.query_row(
                 "SELECT COUNT(*) FROM calendar_proposals WHERE owner_user=? AND status='pending' AND expires_at>?",
                 params![context.user, now],
                 |row| row.get(0),
             )?;
-            if waiting as usize >= PROPOSAL_LIMIT {
-                return Err(ApiError::new(
-                    429,
-                    "calendar_proposals_full",
-                    "Too many calendar proposals are waiting for approval.",
-                ));
-            }
-            if let Some((id, result_json)) = conn
+                if waiting as usize >= PROPOSAL_LIMIT {
+                    return Err(ApiError::new(
+                        429,
+                        "calendar_proposals_full",
+                        "Too many calendar proposals are waiting for approval.",
+                    ));
+                }
+                if let Some((id, result_json)) = conn
                 .query_row(
                     "SELECT id,result_json FROM calendar_proposals WHERE owner_user=? AND session_id=? AND request_hash=? AND status='pending' ORDER BY created_at DESC LIMIT 1",
                     params![context.user, context.session.id, request_hash],
@@ -440,9 +467,9 @@ fn propose(app: &AppState, context: &OpContext, draft: ProposalDraft<'_>) -> Api
             {
                 return Ok((id, true, result_json));
             }
-            let id = crate::util::new_id("cp");
-            conn.execute(
-                "INSERT INTO calendar_proposals (id,owner_user,session_id,event_id,expected_revision,operation,spec_json,scope,occurrence,request_hash,status,expires_at,created_at,decision,applied_event_id,result_json) VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?,?,NULL,NULL,NULL)",
+                let id = crate::util::new_id("cp");
+                conn.execute(
+                "INSERT INTO calendar_proposals (id,owner_user,session_id,event_id,expected_revision,operation,spec_json,scope,occurrence,request_hash,status,expires_at,created_at,decision,applied_event_id,result_json,context_trust) VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?,?,NULL,NULL,NULL,?)",
                 params![
                     id,
                     context.user,
@@ -456,10 +483,16 @@ fn propose(app: &AppState, context: &OpContext, draft: ProposalDraft<'_>) -> Api
                     request_hash,
                     expires_at,
                     now,
+                    trust.map(Trust::as_str),
                 ],
             )?;
-            Ok((id, false, None))
-        })?
+                Ok((id, false, None))
+            },
+        )?;
+        match admitted {
+            Ok(proposal) => proposal,
+            Err(waiting) => return Ok(waiting),
+        }
     };
     if !proposal.1 {
         publish_created(app, &context.session.id, &proposal.0)?;
@@ -501,12 +534,14 @@ struct Proposal {
     created_at: i64,
     decision: Option<String>,
     result: Option<Value>,
+    /// The proposing pot's trust, when a pot's own session proposed it.
+    context_trust: Option<String>,
 }
 
 fn proposal_by_id(conn: &Connection, id: &str) -> ApiResult<Option<Proposal>> {
     Ok(conn
         .query_row(
-            "SELECT id,owner_user,session_id,event_id,expected_revision,operation,spec_json,scope,occurrence,status,expires_at,created_at,decision,result_json FROM calendar_proposals WHERE id=?",
+            "SELECT id,owner_user,session_id,event_id,expected_revision,operation,spec_json,scope,occurrence,status,expires_at,created_at,decision,result_json,context_trust FROM calendar_proposals WHERE id=?",
             [id],
             |row| {
                 let raw_spec: String = row.get(6)?;
@@ -535,6 +570,7 @@ fn proposal_by_id(conn: &Connection, id: &str) -> ApiResult<Option<Proposal>> {
                     created_at: row.get(11)?,
                     decision: row.get(12)?,
                     result,
+                    context_trust: row.get(14)?,
                 })
             },
         )
@@ -649,7 +685,7 @@ fn interaction_of(conn: &Connection, proposal: &Proposal) -> ApiResult<Value> {
     } else {
         lines.push(describe_event(&desired));
     }
-    Ok(json!({
+    let mut interaction = json!({
         "id": card_id(&proposal.id),
         "rpcId": card_id(&proposal.id),
         "sessionId": proposal.session_id,
@@ -665,7 +701,12 @@ fn interaction_of(conn: &Connection, proposal: &Proposal) -> ApiResult<Value> {
         },
         "expiresAt": proposal.expires_at,
         "createdAt": proposal.created_at,
-    }))
+    });
+    // The proposing pot's trust (P42).
+    if let Some(trust) = &proposal.context_trust {
+        interaction["contextTrust"] = json!(trust);
+    }
+    Ok(interaction)
 }
 
 fn card_id(id: &str) -> String {

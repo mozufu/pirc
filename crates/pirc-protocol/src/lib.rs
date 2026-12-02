@@ -10,6 +10,7 @@
 //! token counts and timestamps as `u64`): a receiver treats a frame that does
 //! not parse as invalid, as TS does one that fails its schema.
 
+pub mod effect;
 mod inference;
 mod link;
 pub mod mode;

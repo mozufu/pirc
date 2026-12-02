@@ -46,7 +46,10 @@ pub enum Source {
     Group,
     Dm,
     Approval,
+    /// A handover a pot proposed and the user confirmed.
     Handover,
+    /// A handover the user proposed: the user's own decision.
+    UserHandover,
     /// A notice about the user taking over, rather than work passed by a pot.
     Takeover,
     Reminder,
@@ -62,7 +65,7 @@ impl Source {
             Self::Group => "group",
             Self::Dm => "dm",
             Self::Approval => "approval",
-            Self::Handover | Self::Takeover => "handover",
+            Self::Handover | Self::UserHandover | Self::Takeover => "handover",
             Self::Reminder => "reminder",
             Self::Review => "review",
             Self::Budget => "budget",
@@ -70,10 +73,12 @@ impl Source {
         }
     }
 
-    fn origin(self, from_pot: Option<&str>) -> InputOrigin {
+    /// The run's typed origin (plans/security.md, Step 3), set from the
+    /// source and the authenticated sender, never from text.
+    pub fn origin(self, from_pot: Option<&str>) -> InputOrigin {
         match self {
             Self::Group if from_pot.is_some() => InputOrigin::Pot,
-            Self::User | Self::Group => InputOrigin::User,
+            Self::User | Self::Group | Self::UserHandover => InputOrigin::User,
             Self::Dm | Self::Handover => InputOrigin::Pot,
             Self::Event => InputOrigin::Event,
             Self::Reminder | Self::Review => InputOrigin::SelfInitiated,
@@ -98,6 +103,12 @@ pub struct NewWake<'a> {
     pub purpose: Value,
     pub content: &'a str,
     pub details: Value,
+    /// The trust of `content` (the input trust table of plans/security.md,
+    /// Step 3): clean for the user's own text and the Gateway's typed facts,
+    /// the sender's recorded trust for a pot's message, the recorded trust of
+    /// saved input (a reminder, a card's material), external for free text
+    /// from a source pirc did not write.
+    pub trust: super::trust::Trust,
 }
 
 /// An enqueue whose root was stopped queues nothing, and that is not an error
@@ -161,11 +172,14 @@ pub fn enqueue(conn: &Connection, owner: &str, pot_id: &str, wake: NewWake) -> A
         Value::Object(details) => details,
         _ => Default::default(),
     };
-    details.insert("origin".into(), json!(wake.source.origin(wake.from_pot)));
+    let origin = wake.source.origin(wake.from_pot);
+    // Presentation only: the provider envelope shows them to the model.
+    details.insert("origin".into(), json!(origin));
+    details.insert("trust".into(), json!(wake.trust));
     conn.execute(
         "INSERT INTO pot_wakes(id,pot_id,owner_user,source,thread_id,causal_root,depth,from_pot,
-           caused_by,purpose_json,content,details_json,created_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+           caused_by,purpose_json,content,details_json,created_at,origin,input_trust)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
         params![
             id,
             pot_id,
@@ -180,6 +194,8 @@ pub fn enqueue(conn: &Connection, owner: &str, pot_id: &str, wake: NewWake) -> A
             wake.content,
             Value::Object(details).to_string(),
             now_ms(),
+            super::trust::origin_str(origin),
+            wake.trust.as_str(),
         ],
     )?;
     if let Some(root_id) = wake.causal_root
@@ -326,8 +342,9 @@ fn claim(conn: &Connection, owner: &str, pot_id: &str, zone: &str) -> ApiResult<
          AND NOT EXISTS(SELECT 1 FROM pot_wakes WHERE pot_id=?2 AND state IN ('delivering','delivered'))",
         params![id, pot_id],
     );
-    match claimed {
-        Ok(1) => {}
+    let run_trust = match claimed {
+        // The wake's input enters the context as it is claimed.
+        Ok(1) => super::trust::admit_wake(conn, owner, pot_id, &id)?,
         Ok(_) => return Ok(waiting),
         Err(rusqlite::Error::SqliteFailure(failure, _))
             if failure.code == rusqlite::ErrorCode::ConstraintViolation =>
@@ -335,10 +352,13 @@ fn claim(conn: &Connection, owner: &str, pot_id: &str, zone: &str) -> ApiResult<
             return Ok(waiting);
         }
         Err(error) => return Err(error.into()),
-    }
+    };
     let mut details: Value = serde_json::from_str(&details).unwrap_or_else(|_| json!({}));
     details["wakeId"] = json!(id);
     details["source"] = json!(source);
+    // The envelope shows the run's trust: its input and the context it
+    // enters (presentation only; the Gateway decides from its own records).
+    details["trust"] = json!(run_trust);
     Ok(Claim {
         wake: Some((id, content, details)),
         notice: None,
@@ -419,6 +439,9 @@ fn decided(decision: ApiResult<Decision>) -> ApiResult<Option<ApiError>> {
     match decision {
         Ok(Decision::Allowed(_)) => Ok(None),
         Ok(Decision::Refused(refusal)) => Ok(Some(refusal)),
+        // A delivery is decided on permissions only; it never waits for a
+        // card, and anything that did is not delivered.
+        Ok(waiting @ Decision::AwaitingApproval(_)) => Ok(waiting.into_result().err()),
         Err(error) if error.status == 404 => Ok(Some(error)),
         Err(error) => Err(error),
     }
@@ -647,11 +670,35 @@ struct Runtime {
 pub fn start(app: &AppState) {
     // Listeners run under the hub's lock: only hand the session on.
     let (sender, mut sessions) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let (noted, mut observed_sessions) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let observed = app.slots.get_or_init(super::trust::Observed::default);
+    let noting = observed.clone();
     let subscription = app.events.subscribe_all(std::sync::Arc::new(move |event| {
         if crate::dispatch::is_watched_event(event) {
             let _ = sender.send(event.session_id.clone());
         }
+        // A tool that returns outside content lowers the trust of the pot or
+        // work session that ran it (plans/security.md, Step 3).
+        if event.kind == "pi_event" && noting.note(&event.session_id, event.data.as_ref()) {
+            let _ = noted.send(event.session_id.clone());
+        }
     }));
+    let recorder = app.clone();
+    tokio::spawn(async move {
+        while let Some(session_id) = observed_sessions.recv().await {
+            let changed = observed.drain(&recorder.db.lock(), &session_id);
+            match changed {
+                Ok(Some(owner)) => {
+                    recorder.pots_changed(&owner);
+                    recorder.activity_changed(&owner);
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    crate::log::warn(&format!("session {session_id} trust: {}", error.message))
+                }
+            }
+        }
+    });
     app.slots.set(std::sync::Arc::new(Runtime {
         _events: std::sync::Mutex::new(Some(subscription)),
     }));

@@ -7,6 +7,7 @@ pub mod autonomy;
 pub mod budget;
 pub mod delivery;
 pub mod effects;
+pub mod gate;
 pub mod guard;
 pub mod handover;
 
@@ -27,6 +28,7 @@ pub mod roots;
 pub mod runtime;
 pub mod store;
 pub mod threads;
+pub mod trust;
 pub mod view;
 pub mod work;
 

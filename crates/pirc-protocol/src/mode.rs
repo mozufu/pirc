@@ -180,6 +180,12 @@ pub const TOOL_NAMES: &[&str] = &[
     "write",
 ];
 
+/// Tools available only to a mode that lists them in `tools`: a mode with
+/// `tools: null` (the node's normal tools) does not get them, so adding one
+/// never reaches modes that use the default set (P41). `web_read` joins this
+/// list with plans/security.md step 3b. Every name is also in [`TOOL_NAMES`].
+pub const LISTED_ONLY_TOOL_NAMES: &[&str] = &[];
+
 /// Owned capability data. Deserialization validates safety invariants too, so
 /// received JSON cannot bypass the mode-file validator. Call [`Mode::validate`]
 /// again after modifying public fields.
@@ -277,6 +283,16 @@ impl Mode {
 
     pub fn full_assistant(&self) -> bool {
         self.assistant == AssistantAccess::Full
+    }
+
+    /// Whether a session of this mode may have the tool `name`: one its
+    /// `tools` list names, or, with no list, any tool except the listed-only
+    /// ones.
+    pub fn allows_tool(&self, name: &str) -> bool {
+        match &self.tools {
+            Some(listed) => listed.iter().any(|tool| tool == name),
+            None => !LISTED_ONLY_TOOL_NAMES.contains(&name),
+        }
     }
 
     /// Field bounds use UTF-16 code units, like role instructions.
@@ -481,6 +497,21 @@ mod tests {
         mode.body = "😀".repeat(4000);
         mode.tools = Some(Vec::new());
         mode.validate().unwrap();
+    }
+
+    #[test]
+    fn listed_only_tools_need_a_list_that_names_them() {
+        for name in LISTED_ONLY_TOOL_NAMES {
+            assert!(TOOL_NAMES.contains(name), "{name}");
+        }
+        let mut mode = default_work();
+        assert!(mode.allows_tool("read"));
+        for name in LISTED_ONLY_TOOL_NAMES {
+            assert!(!mode.allows_tool(name), "{name}");
+        }
+        mode.tools = Some(vec!["read".into()]);
+        assert!(mode.allows_tool("read"));
+        assert!(!mode.allows_tool("bash"));
     }
 
     #[test]

@@ -2936,6 +2936,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityKindAutonomyChanged => 'Autonomy';
 
   @override
+  String get activityKindRefused => 'Refused';
+
+  @override
+  String get activityKindEffectApproval => 'Action approval';
+
+  @override
+  String get activityKindTrustReset => 'Trust reset';
+
+  @override
+  String get activityKindContextExternal => 'Outside content';
+
+  @override
   String get activityKindStatus => 'Status';
 
   @override

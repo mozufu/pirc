@@ -1,0 +1,443 @@
+//! Trust levels of a pot's runs and context (plans/security.md, Step 3; P29,
+//! P42).
+//!
+//! - Every wake (a run) has a typed origin and an input trust, set by the
+//!   Gateway when the wake is queued ([`super::runtime::NewWake`]).
+//! - The pot's long-lived session context has a trust level. It becomes
+//!   external when external input is admitted into it: a wake with external
+//!   input when it is delivered, an operation result with external content
+//!   ([`admit`]), or a tool of the pot's session that returns external content
+//!   ([`Observed`]). It stays external, through compaction, until the user
+//!   resets it ([`reset`]); a clean input never resets it.
+//! - The effective trust of an effect is external if the context or the input
+//!   of the run being handled is external ([`effective`]).
+//!
+//! Provenance is data the Gateway sets; it is never read from text. It is
+//! separate from authorization: clean content grants no permission.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
+
+pub use pirc_protocol::InputOrigin;
+use pirc_protocol::effect::Caller;
+pub use pirc_protocol::effect::{Trust, TrustPreset};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde::Serialize;
+use serde_json::Value;
+
+use super::activity::{self, Counterpart, Entry, Kind, Refs};
+use super::store::{self, Pot, PotState};
+use crate::error::{ApiError, ApiResult};
+use crate::util::now_ms;
+
+/// The stored name of an origin (`InputOrigin`'s wire name).
+pub fn origin_str(origin: InputOrigin) -> &'static str {
+    match origin {
+        InputOrigin::User => "user",
+        InputOrigin::Pot => "pot",
+        InputOrigin::Event => "event",
+        InputOrigin::SelfInitiated => "self",
+        InputOrigin::System => "system",
+        InputOrigin::Unknown => "unknown",
+    }
+}
+
+pub fn parse_origin(value: &str) -> InputOrigin {
+    match value {
+        "user" => InputOrigin::User,
+        "pot" => InputOrigin::Pot,
+        "event" => InputOrigin::Event,
+        "self" => InputOrigin::SelfInitiated,
+        "system" => InputOrigin::System,
+        _ => InputOrigin::Unknown,
+    }
+}
+
+/// A stored level column; anything else is not clean.
+pub fn stored(value: Option<String>) -> Trust {
+    Trust::parse_or_external(value.as_deref())
+}
+
+/// The trust of the pot's session context.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Context {
+    pub trust: Trust,
+    /// Since when it is external.
+    pub external_since: Option<i64>,
+    /// When this context started: the pot's creation or the last reset.
+    pub started_at: Option<i64>,
+}
+
+pub fn context(conn: &Connection, pot_id: &str) -> ApiResult<Context> {
+    let (trust, external_since, started_at): (Option<String>, Option<i64>, Option<i64>) = conn
+        .query_row(
+            "SELECT context_trust,context_external_since,context_started_at
+             FROM pot_runtime WHERE pot_id=?1",
+            [pot_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?
+        .unwrap_or((None, None, None));
+    Ok(Context {
+        trust: stored(trust),
+        external_since,
+        started_at,
+    })
+}
+
+/// Admit input of `trust` into the pot's context. External input makes a
+/// clean context external, recorded once in the pot's activity with `why`;
+/// clean input changes nothing. Returns whether the level changed.
+pub fn admit(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    trust: Trust,
+    why: &str,
+) -> ApiResult<bool> {
+    if trust == Trust::Clean {
+        return Ok(false);
+    }
+    let changed = conn.execute(
+        "UPDATE pot_runtime SET context_trust='external',context_external_since=?2
+         WHERE pot_id=?1 AND context_trust!='external'",
+        params![pot_id, now_ms()],
+    )? == 1;
+    if changed {
+        activity::log(
+            conn,
+            owner,
+            pot_id,
+            Entry::new(
+                Kind::ContextExternal,
+                format!("Read outside content: {why}"),
+            )
+            .toward(Counterpart::System)
+            .provenance(None, Some(Trust::External)),
+        )?;
+    }
+    Ok(changed)
+}
+
+/// The run a pot is handling: the wake in flight, its origin and its input's
+/// trust. With no wake in flight the origin is unknown and the input is not
+/// clean.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Run {
+    pub wake_id: Option<String>,
+    pub origin: InputOrigin,
+    pub input: Trust,
+    pub causal_root: Option<String>,
+    pub depth: i64,
+}
+
+pub fn current_run(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<Run> {
+    let found: Option<(String, String, String, Option<String>, i64)> = conn
+        .query_row(
+            "SELECT id,origin,input_trust,causal_root,depth FROM pot_wakes
+             WHERE pot_id=?1 AND owner_user=?2 AND state IN ('delivering','delivered')
+             ORDER BY COALESCE(delivered_at,created_at) DESC, rowid DESC LIMIT 1",
+            params![pot_id, owner],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()?;
+    Ok(match found {
+        Some((id, origin, input, causal_root, depth)) => Run {
+            wake_id: Some(id),
+            origin: parse_origin(&origin),
+            input: Trust::parse_or_external(Some(&input)),
+            causal_root,
+            depth,
+        },
+        None => Run {
+            wake_id: None,
+            origin: InputOrigin::Unknown,
+            input: Trust::External,
+            causal_root: None,
+            depth: 0,
+        },
+    })
+}
+
+/// The effective trust of the pot's next effect: external if its context or
+/// the input of the run it handles is, with that run.
+pub fn effective(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<(Trust, Run)> {
+    let run = current_run(conn, owner, pot_id)?;
+    Ok((context(conn, pot_id)?.trust.and(run.input), run))
+}
+
+/// A wake was claimed for delivery: its input enters the context, and the
+/// run's trust is recorded on it.
+pub(super) fn admit_wake(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    wake_id: &str,
+) -> ApiResult<Trust> {
+    let (source, input): (String, String) = conn.query_row(
+        "SELECT source,input_trust FROM pot_wakes WHERE id=?1",
+        [wake_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let input = Trust::parse_or_external(Some(&input));
+    admit(conn, owner, pot_id, input, &format!("a {source} wake"))?;
+    let run = context(conn, pot_id)?.trust.and(input);
+    conn.execute(
+        "UPDATE pot_wakes SET run_trust=?2 WHERE id=?1",
+        params![wake_id, run.as_str()],
+    )?;
+    Ok(run)
+}
+
+/// Tools whose every operation the Gateway answers (`agent_request`): their
+/// reads that return outside content are recorded as they are answered,
+/// and their changes do not lower the context.
+const GATEWAY_ANSWERED: &[&str] = &["schedule", "calendar"];
+
+/// Tools of pot sessions and pot work sessions that returned external
+/// content, noticed in the node's event stream and not yet recorded.
+///
+/// The event listener runs under the event hub's lock, so it only notes the
+/// session here; the follower task records it, and every decision for that
+/// session records what is noted first ([`Observed::drain`]), so a call the
+/// agent makes after the tool is decided on the lowered level. A note is
+/// removed only once it is recorded. Events lost while a node's link was
+/// down are covered when the link drops ([`events_lost`]).
+#[derive(Default)]
+pub struct Observed(Mutex<HashMap<String, HashSet<String>>>);
+
+impl Observed {
+    fn notes(&self) -> std::sync::MutexGuard<'_, HashMap<String, HashSet<String>>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Note a `pi_event` if it starts a tool whose results may be external
+    /// content for a pot or its work. Returns whether a note was added.
+    pub fn note(&self, session_id: &str, data: Option<&Value>) -> bool {
+        let Some(data) = data else {
+            return false;
+        };
+        if data.get("type").and_then(Value::as_str) != Some("tool_execution_start") {
+            return false;
+        }
+        let Some(tool) = data.get("toolName").and_then(Value::as_str) else {
+            return false;
+        };
+        // What is external for a pot's own session includes what is
+        // external for work; which applies is decided when it is recorded.
+        // The Gateway answers each of [`GATEWAY_ANSWERED`]'s operations
+        // itself and records the ones that return outside content.
+        if !pirc_protocol::effect::tool_admits_external_content(tool, Caller::Pot)
+            || GATEWAY_ANSWERED.contains(&tool)
+        {
+            return false;
+        }
+        self.notes()
+            .entry(session_id.to_owned())
+            .or_default()
+            .insert(tool.to_owned());
+        true
+    }
+
+    /// Record what was noted for `session_id`. Returns the owner whose
+    /// clients should hear of a change. A note that could not be recorded
+    /// stays for the next decision.
+    pub fn drain(&self, conn: &Connection, session_id: &str) -> ApiResult<Option<String>> {
+        let tools: Vec<String> = self
+            .notes()
+            .get(session_id)
+            .map(|tools| tools.iter().cloned().collect())
+            .unwrap_or_default();
+        let mut changed = None;
+        for tool in tools {
+            if let Some(owner) = admit_session_tool(conn, session_id, &tool)? {
+                changed = Some(owner);
+            }
+            let mut notes = self.notes();
+            if let Some(left) = notes.get_mut(session_id) {
+                left.remove(&tool);
+                if left.is_empty() {
+                    notes.remove(session_id);
+                }
+            }
+        }
+        Ok(changed)
+    }
+
+    /// Whether anything is noted and not yet recorded for `session_id`.
+    #[cfg(test)]
+    pub fn pending(&self, session_id: &str) -> bool {
+        self.notes().contains_key(session_id)
+    }
+}
+
+/// Record what [`Observed`] noted for `session_id` before a decision or a
+/// read of its trust.
+pub fn drain_observed(app: &crate::app::App, conn: &Connection, session_id: &str) -> ApiResult<()> {
+    if let Some(observed) = app.slots.get::<Observed>()
+        && let Some(owner) = observed.drain(conn, session_id)?
+    {
+        app.pots_changed(&owner);
+        app.activity_changed(&owner);
+    }
+    Ok(())
+}
+
+/// A session ran a tool: when its results are external for that session,
+/// a pot's own session lowers the pot's context and a pot's work session
+/// lowers the work's trust. Returns the owner when a level changed.
+pub fn admit_session_tool(
+    conn: &Connection,
+    session_id: &str,
+    tool: &str,
+) -> ApiResult<Option<String>> {
+    let caller = if super::runtime::pot_of(conn, session_id).is_some() {
+        Caller::Pot
+    } else {
+        Caller::Work
+    };
+    if !pirc_protocol::effect::tool_admits_external_content(tool, caller) {
+        return Ok(None);
+    }
+    admit_session(conn, session_id, &format!("used {tool}"))
+}
+
+/// External input reached `session_id`: a pot's own session lowers the
+/// pot's context, a pot's work session the work's trust. Other sessions
+/// have no level here. Returns the owner when a level changed.
+pub fn admit_session(conn: &Connection, session_id: &str, why: &str) -> ApiResult<Option<String>> {
+    if let Some((owner, pot_id)) = super::runtime::pot_of(conn, session_id) {
+        let changed = admit(conn, &owner, &pot_id, Trust::External, why)?;
+        return Ok(changed.then_some(owner));
+    }
+    let work: Option<String> = conn
+        .query_row(
+            "SELECT owner_user FROM pot_works WHERE session_id=?1 AND trust!='external'",
+            [session_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(owner) = &work {
+        conn.execute(
+            "UPDATE pot_works SET trust='external',updated_at=?2 WHERE session_id=?1",
+            params![session_id, now_ms()],
+        )?;
+        return Ok(Some(owner.clone()));
+    }
+    Ok(None)
+}
+
+/// A node's link dropped: the tool events of the runs it had in flight may
+/// be lost (the Node does not replay them), so those sessions fail closed.
+/// `running` are its sessions with a run in flight when the link dropped;
+/// pot sessions with a wake in flight on that node count too. Returns the
+/// owners whose levels changed.
+pub fn events_lost(conn: &Connection, node_id: &str, running: &[String]) -> ApiResult<Vec<String>> {
+    let mut sessions: Vec<String> = conn
+        .prepare(
+            "SELECT r.session_id FROM pot_runtime r
+             JOIN sessions s ON s.id=r.session_id
+             WHERE s.node_id=?1 AND EXISTS (
+               SELECT 1 FROM pot_wakes w WHERE w.pot_id=r.pot_id
+                 AND w.state IN ('delivering','delivered'))",
+        )?
+        .query_map([node_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    sessions.extend(running.iter().cloned());
+    sessions.sort();
+    sessions.dedup();
+    let mut owners = Vec::new();
+    for session in sessions {
+        if let Some(owner) = admit_session(conn, &session, "its node's link dropped during a run")?
+        {
+            owners.push(owner);
+        }
+    }
+    owners.sort();
+    owners.dedup();
+    Ok(owners)
+}
+
+/// The user resets the pot's trust: a fresh context. The old session stays
+/// readable but is never in the model's context again, and no summary is
+/// carried over; the next wake starts a new session. Notes and reminders
+/// keep their own levels. The pot's revision goes up, as with a settings
+/// change, so every approval and grant made in the old context ends.
+/// Refused while a wake is in flight, so the run in progress ends in the
+/// context it started in.
+pub fn reset(conn: &mut Connection, owner: &str, pot_id: &str, revision: i64) -> ApiResult<Pot> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let pot = store::read(&tx, owner, pot_id)?;
+    if pot.revision != revision {
+        return Err(ApiError::new(
+            409,
+            "revision_conflict",
+            "The pot changed; reload it and try again",
+        ));
+    }
+    if pot.state == PotState::Archived {
+        return Err(ApiError::new(
+            409,
+            "pot_archived",
+            "Restore the pot before resetting its trust",
+        ));
+    }
+    let busy: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pot_wakes WHERE pot_id=?1 AND state IN ('delivering','delivered'))",
+        [pot_id],
+        |r| r.get(0),
+    )?;
+    if busy {
+        return Err(ApiError::new(
+            409,
+            "pot_working",
+            "The pot is answering; reset its trust when it is done",
+        ));
+    }
+    let now = now_ms();
+    if let Some(session) = &pot.session_id {
+        tx.execute(
+            "INSERT OR IGNORE INTO pot_past_sessions(session_id,pot_id,ended_at) VALUES(?1,?2,?3)",
+            params![session, pot_id, now],
+        )?;
+    }
+    tx.execute(
+        "UPDATE pot_runtime SET session_id=NULL,context_trust='clean',context_external_since=NULL,
+          context_started_at=?2 WHERE pot_id=?1",
+        params![pot_id, now],
+    )?;
+    tx.execute(
+        "UPDATE pots SET revision=revision+1,updated_at=?2 WHERE id=?1",
+        params![pot_id, now],
+    )?;
+    super::autonomy::clear_applied(&tx, pot_id)?;
+    activity::log(
+        &tx,
+        owner,
+        pot_id,
+        Entry::new(
+            Kind::TrustReset,
+            "The user reset trust: a fresh context, the conversation is not remembered",
+        )
+        .toward(Counterpart::User)
+        .refs(Refs {
+            session: pot.session_id.clone(),
+            ..Refs::default()
+        })
+        .provenance(Some(InputOrigin::User), Some(Trust::Clean)),
+    )?;
+    let pot = store::read(&tx, owner, pot_id)?;
+    tx.commit()?;
+    Ok(pot)
+}
+
+/// Sessions the pot left behind at a reset, for deleting the pot.
+pub fn past_sessions(conn: &Connection, pot_id: &str) -> ApiResult<Vec<String>> {
+    Ok(conn
+        .prepare("SELECT session_id FROM pot_past_sessions WHERE pot_id=?1 ORDER BY ended_at")?
+        .query_map([pot_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
