@@ -401,6 +401,66 @@ fn reached(
     .ok_or_else(|| ApiError::not_found("No such event reached you"))
 }
 
+/// Whether an event that reached the pot is still covered by its current
+/// reach and observe scopes, matched the way [`emit`] matched them. A session
+/// event is covered by a session, workspace or project scope, and not once the
+/// session is gone. A schedule or calendar event is covered by a scope of its
+/// kind with an empty ref (every source of the kind) or naming its source;
+/// the source itself need not still exist.
+pub(super) fn observes(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    event_id: &str,
+) -> ApiResult<bool> {
+    let (kind, reference, _) = reached(conn, owner, pot_id, event_id)?;
+    let targets = match kind.as_str() {
+        "session" => match session_targets(conn, owner, &reference) {
+            Ok(targets) => targets,
+            Err(error) if error.status == 404 => return Ok(false),
+            Err(error) => return Err(error),
+        },
+        "schedule_run" => {
+            let schedule = event_schedule(conn, pot_id, event_id, &reference)?;
+            kind_targets(conn, owner, "schedules", schedule.as_deref().unwrap_or(""))?
+        }
+        "calendar" => kind_targets(conn, owner, "calendar", &reference)?,
+        _ => return Ok(false),
+    };
+    Ok(targets.iter().any(|(pot, _)| pot == pot_id))
+}
+
+/// The schedule a run event is about. Old runs are pruned, so the event's
+/// own wake, which names the schedule, is read first. Without either, only a
+/// scope over every schedule covers the event.
+fn event_schedule(
+    conn: &Connection,
+    pot_id: &str,
+    event_id: &str,
+    run_id: &str,
+) -> ApiResult<Option<String>> {
+    let from_wake: Option<String> = conn
+        .query_row(
+            "SELECT json_extract(details_json,'$.scheduleId') FROM pot_wakes
+             WHERE pot_id=?1 AND source='event' AND json_extract(details_json,'$.eventId')=?2
+             ORDER BY rowid LIMIT 1",
+            params![pot_id, event_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    if from_wake.is_some() {
+        return Ok(from_wake);
+    }
+    Ok(conn
+        .query_row(
+            "SELECT schedule_id FROM schedule_runs WHERE id=?1",
+            [run_id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Note {

@@ -14,6 +14,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use super::delivery::Sent;
+use super::effects::{self, Decision, Effect};
 use super::store::{self, PotState};
 use crate::app::AppState;
 use crate::db::{Session, Store};
@@ -269,6 +270,8 @@ async fn ensure_session(app: &AppState, owner: &str, pot_id: &str) -> Result<Ses
 struct Claim {
     wake: Option<(String, String, Value)>,
     notice: Option<super::budget::ExhaustionNotice>,
+    /// A queued wake was refused at delivery; its refusal is recorded.
+    refused: bool,
 }
 
 /// Claim the pot's next queued wake, unless one is in flight or the pot is
@@ -278,8 +281,75 @@ fn claim(conn: &Connection, owner: &str, pot_id: &str, zone: &str) -> ApiResult<
     if pot.state != PotState::Active {
         return Ok(Claim::default());
     }
-    // A suspended or stopped root delivers nothing: its wakes stay queued.
-    let next: Option<QueuedWake> = conn
+    let mut refused = false;
+    let (id, source, content, details, root, from_pot) = loop {
+        let Some(next) = next_queued(conn, pot_id)? else {
+            return Ok(Claim {
+                refused,
+                ..Claim::default()
+            });
+        };
+        if let Some(refusal) = refusal(conn, owner, pot_id, &next)? {
+            // Refused at delivery: the wake leaves the queue, so it never
+            // blocks the wakes behind it.
+            conn.execute(
+                "UPDATE pot_wakes SET state='failed',settled_at=?2,error=?3 WHERE id=?1 AND state='queued'",
+                params![next.0, now_ms(), refusal.message],
+            )?;
+            refused = true;
+            continue;
+        }
+        break next;
+    };
+    // An exhausted pot's model wakes wait; the answer to its budget request
+    // still reaches it so it learns the user's decision.
+    if source != "budget"
+        && let Some(notice) = super::budget::wake_blocked(conn, owner, pot_id, zone)?
+    {
+        return Ok(Claim {
+            wake: None,
+            notice: Some(notice),
+            refused,
+        });
+    }
+    // Rate ceilings delay delivery: the oldest wake stays queued until the
+    // root or the pair is allowed again.
+    let waiting = Claim {
+        refused,
+        ..Claim::default()
+    };
+    if super::guard::delivery_blocked(conn, root.as_deref(), from_pot.as_deref(), pot_id)? {
+        return Ok(waiting);
+    }
+    let claimed = conn.execute(
+        "UPDATE pot_wakes SET state='delivering' WHERE id=?1 AND state='queued'
+         AND NOT EXISTS(SELECT 1 FROM pot_wakes WHERE pot_id=?2 AND state IN ('delivering','delivered'))",
+        params![id, pot_id],
+    );
+    match claimed {
+        Ok(1) => {}
+        Ok(_) => return Ok(waiting),
+        Err(rusqlite::Error::SqliteFailure(failure, _))
+            if failure.code == rusqlite::ErrorCode::ConstraintViolation =>
+        {
+            return Ok(waiting);
+        }
+        Err(error) => return Err(error.into()),
+    }
+    let mut details: Value = serde_json::from_str(&details).unwrap_or_else(|_| json!({}));
+    details["wakeId"] = json!(id);
+    details["source"] = json!(source);
+    Ok(Claim {
+        wake: Some((id, content, details)),
+        notice: None,
+        refused,
+    })
+}
+
+/// The pot's oldest queued wake whose root still delivers. A suspended or
+/// stopped root delivers nothing: its wakes stay queued.
+fn next_queued(conn: &Connection, pot_id: &str) -> ApiResult<Option<QueuedWake>> {
+    Ok(conn
         .query_row(
             "SELECT w.id,w.source,w.content,w.details_json,w.causal_root,w.from_pot
              FROM pot_wakes w
@@ -300,47 +370,58 @@ fn claim(conn: &Connection, owner: &str, pot_id: &str, zone: &str) -> ApiResult<
                 ))
             },
         )
-        .optional()?;
-    let Some((id, source, content, details, root, from_pot)) = next else {
-        return Ok(Claim::default());
-    };
-    // An exhausted pot's model wakes wait; the answer to its budget request
-    // still reaches it so it learns the user's decision.
-    if source != "budget"
-        && let Some(notice) = super::budget::wake_blocked(conn, owner, pot_id, zone)?
-    {
-        return Ok(Claim {
-            wake: None,
-            notice: Some(notice),
-        });
-    }
-    // Rate ceilings delay delivery: the oldest wake stays queued until the
-    // root or the pair is allowed again.
-    if super::guard::delivery_blocked(conn, root.as_deref(), from_pot.as_deref(), pot_id)? {
-        return Ok(Claim::default());
-    }
-    let claimed = conn.execute(
-        "UPDATE pot_wakes SET state='delivering' WHERE id=?1 AND state='queued'
-         AND NOT EXISTS(SELECT 1 FROM pot_wakes WHERE pot_id=?2 AND state IN ('delivering','delivered'))",
-        params![id, pot_id],
-    );
-    match claimed {
-        Ok(1) => {}
-        Ok(_) => return Ok(Claim::default()),
-        Err(rusqlite::Error::SqliteFailure(failure, _))
-            if failure.code == rusqlite::ErrorCode::ConstraintViolation =>
-        {
-            return Ok(Claim::default());
+        .optional()?)
+}
+
+/// Why a queued wake may no longer be delivered, decided now: a pot's message
+/// by the sender's and receiver's current rules, an observed event by the
+/// receiver's current observe scopes. Other wakes come from the user or the
+/// Gateway and need only the receiver to be active.
+fn refusal(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    wake: &QueuedWake,
+) -> ApiResult<Option<ApiError>> {
+    let (_, source, _, details, _, from_pot) = wake;
+    let effect = match (source.as_str(), from_pot.as_deref()) {
+        ("dm" | "group", Some(from)) => Some((
+            from,
+            Effect::WakePot {
+                to: pot_id,
+                group: source == "group",
+            },
+        )),
+        ("event", _) => {
+            let details: Value = serde_json::from_str(details).unwrap_or_else(|_| json!({}));
+            match details["eventId"].as_str() {
+                Some(event) => {
+                    return decided(effects::decide(
+                        conn,
+                        owner,
+                        pot_id,
+                        &Effect::ObserveEvent { event_id: event },
+                    ));
+                }
+                None => None,
+            }
         }
-        Err(error) => return Err(error.into()),
+        _ => None,
+    };
+    match effect {
+        Some((from, effect)) => decided(effects::decide(conn, owner, from, &effect)),
+        None => Ok(None),
     }
-    let mut details: Value = serde_json::from_str(&details).unwrap_or_else(|_| json!({}));
-    details["wakeId"] = json!(id);
-    details["source"] = json!(source);
-    Ok(Claim {
-        wake: Some((id, content, details)),
-        notice: None,
-    })
+}
+
+/// A decision as a refusal; a pot or event that is gone refuses too.
+fn decided(decision: ApiResult<Decision>) -> ApiResult<Option<ApiError>> {
+    match decision {
+        Ok(Decision::Allowed(_)) => Ok(None),
+        Ok(Decision::Refused(refusal)) => Ok(Some(refusal)),
+        Err(error) if error.status == 404 => Ok(Some(error)),
+        Err(error) => Err(error),
+    }
 }
 
 /// Claim the pot's next wake, for budget tests that must not need a Node.
@@ -362,6 +443,9 @@ pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
         let db = app.db.lock();
         claim(&db, owner, pot_id, &app.config.timezone)?
     };
+    if claimed.refused {
+        app.activity_changed(owner);
+    }
     if let Some(notice) = claimed.notice {
         if notice.recorded {
             app.activity_changed(owner);

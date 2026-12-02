@@ -21,8 +21,9 @@ use serde_json::{Value, json};
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
 use super::approvals::{self, NewApproval, WorkStart};
 use super::delivery::{self, Sent};
+use super::effects::{self, Effect};
 use super::runtime::{self, NewWake, Source};
-use super::store::{self, Access, ModelMode, PotState, Reach, THINKING};
+use super::store::{self, ModelMode, THINKING};
 use crate::app::App;
 use crate::db::Store;
 use crate::dispatch::{Progress, read_progress, start_session};
@@ -168,33 +169,6 @@ struct Plan {
     thinking: Option<String>,
 }
 
-pub(super) fn require_work_access(pot: &store::Pot, workspace_id: &str) -> ApiResult<()> {
-    if pot.state != PotState::Active {
-        return Err(ApiError::new(
-            409,
-            "pot_inactive",
-            "A paused or archived pot cannot direct work",
-        ));
-    }
-    let permissions = &pot.input.permissions;
-    if permissions.reach != Reach::Work {
-        return Err(ApiError::new(403, "forbidden", "You may not direct work"));
-    }
-    let location = permissions
-        .work_locations
-        .iter()
-        .find(|l| l.workspace_id == workspace_id)
-        .ok_or_else(|| ApiError::new(403, "forbidden", "That is not one of your work locations"))?;
-    if location.access != Access::Write {
-        return Err(ApiError::new(
-            403,
-            "forbidden",
-            "You may only read that location; work needs write access",
-        ));
-    }
-    Ok(())
-}
-
 fn thinking(input: &Open) -> Option<&str> {
     input
         .thinking
@@ -203,9 +177,8 @@ fn thinking(input: &Open) -> Option<&str> {
         .filter(|level| !level.is_empty())
 }
 
-fn plan(app: &App, conn: &Connection, owner: &str, pot_id: &str, input: &Open) -> ApiResult<Plan> {
-    let pot = store::read(conn, owner, pot_id)?;
-    require_work_access(&pot, &input.workspace_id)?;
+/// The rest of an open, once `pot` was allowed to open work in the workspace.
+fn plan(app: &App, conn: &Connection, pot: &store::Pot, input: &Open) -> ApiResult<Plan> {
     let title = input.title.trim();
     if title.is_empty() || title.chars().count() > 200 {
         return Err(invalid("A work title is 1 to 200 characters"));
@@ -229,7 +202,7 @@ fn plan(app: &App, conn: &Connection, owner: &str, pot_id: &str, input: &Open) -
         Some(_) => return Err(invalid("Unknown thinking level")),
     };
     let max = pot.input.permissions.max_concurrent_works;
-    if running(app, conn, pot_id)? >= max {
+    if running(app, conn, &pot.id)? >= max {
         return Err(ApiError::new(
             409,
             "limit_reached",
@@ -288,23 +261,20 @@ async fn instruct(
         // records the instruction for delivery. Earlier planning is not authority.
         let conn = app.db.lock();
         let work = pot_work(&conn, owner, pot_id, session_id)?;
-        if work.state == "taken_over" {
-            return Err(ApiError::new(
-                409,
-                "taken_over",
-                "The user took this work over",
-            ));
-        }
+        let pot = effects::require(
+            &conn,
+            owner,
+            pot_id,
+            &Effect::Instruct {
+                work: &work,
+                approval_revision: initial
+                    .as_ref()
+                    .and_then(|initial| initial.approval_revision),
+            },
+        )
+        // A refusal is recorded in the pot's activity.
+        .inspect_err(|_| app.activity_changed(owner))?;
         let session = conn.get_session(&work.session_id)?;
-        let pot = store::read(&conn, owner, pot_id)?;
-        require_work_access(&pot, &session.workspace_id)?;
-        if initial
-            .as_ref()
-            .and_then(|initial| initial.approval_revision)
-            .is_some_and(|revision| revision != pot.revision)
-        {
-            return Err(approvals::expired());
-        }
         let handling = super::roots::handling(&conn, owner, pot_id)?;
         let root = handling.root.or_else(|| work.causal_root.clone());
         conn.execute(
@@ -367,32 +337,65 @@ async fn instruct(
 }
 
 pub async fn open(app: &App, owner: &str, pot_id: &str, input: Open) -> ApiResult<Value> {
-    let (plan, approval_revision) = if let Some(id) = &input.approval_id {
+    let admitted = {
         let mut conn = app.db.lock();
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let revision = approvals::consume(
-            &tx,
+        // Admission: the decision, the approval it uses and the event purpose
+        // it claims are committed together under the Gateway lock, before the
+        // Node is asked. A refusal is decided outside the transaction so its
+        // record is kept.
+        let pot = effects::require(
+            &conn,
             owner,
-            id,
             pot_id,
-            WorkStart {
+            &Effect::OpenWork {
                 workspace_id: &input.workspace_id,
-                title: input.title.trim(),
-                instruction: input.instruction.trim(),
-                provider: input.provider.as_deref().unwrap_or_default(),
-                model: input.model.as_deref().unwrap_or_default(),
-                thinking: thinking(&input),
+                event_id: input.event_id.as_deref(),
             },
-        )?;
-        let plan = plan(app, &tx, owner, pot_id, &input)?;
-        if plan.mode != ModelMode::Ask {
-            return Err(approvals::mismatch());
+        )
+        // A refusal is recorded in the pot's activity.
+        .inspect_err(|_| app.activity_changed(owner))?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let approval_revision = match &input.approval_id {
+            Some(id) => Some(approvals::consume(
+                &tx,
+                owner,
+                id,
+                pot_id,
+                WorkStart {
+                    workspace_id: &input.workspace_id,
+                    title: input.title.trim(),
+                    instruction: input.instruction.trim(),
+                    provider: input.provider.as_deref().unwrap_or_default(),
+                    model: input.model.as_deref().unwrap_or_default(),
+                    thinking: thinking(&input),
+                },
+            )?),
+            None => None,
+        };
+        let plan = plan(app, &tx, &pot, &input)?;
+        match (approval_revision, plan.mode) {
+            (Some(_), ModelMode::Direct) => return Err(approvals::mismatch()),
+            // An `ask` model without an approval asks the user first.
+            (None, ModelMode::Ask) => Err(plan),
+            _ => {
+                let dispatch = match &input.event_id {
+                    Some(event) => Some(super::observe::claim_dispatch(
+                        &tx,
+                        owner,
+                        pot_id,
+                        event,
+                        &plan.workspace.id,
+                    )?),
+                    None => None,
+                };
+                tx.commit()?;
+                Ok((plan, approval_revision, dispatch))
+            }
         }
-        tx.commit()?;
-        (plan, Some(revision))
-    } else {
-        let plan = plan(app, &app.db.lock(), owner, pot_id, &input)?;
-        if plan.mode == ModelMode::Ask {
+    };
+    let (plan, approval_revision, dispatch) = match admitted {
+        Ok(admitted) => admitted,
+        Err(plan) => {
             if let Some(event) = &input.event_id {
                 super::observe::check_dispatch(
                     &app.db.lock(),
@@ -419,30 +422,8 @@ pub async fn open(app: &App, owner: &str, pot_id: &str, input: Open) -> ApiResul
             )?;
             return Ok(json!({ "state": "awaiting_approval", "approvalId": approval.id }));
         }
-        (plan, None)
     };
     let consumed = input.approval_id.as_deref();
-    let dispatch = match &input.event_id {
-        Some(event) => {
-            let claimed = super::observe::claim_dispatch(
-                &app.db.lock(),
-                owner,
-                pot_id,
-                event,
-                &plan.workspace.id,
-            );
-            match claimed {
-                Ok(id) => Some(id),
-                Err(error) => {
-                    if let Some(id) = consumed {
-                        approvals::release(&app.db.lock(), owner, id)?;
-                    }
-                    return Err(error);
-                }
-            }
-        }
-        None => None,
-    };
     let title = input.title.trim();
     let session = match start_session(app, &plan.workspace, owner, title).await {
         Ok(session) => session,

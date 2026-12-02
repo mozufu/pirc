@@ -407,7 +407,9 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
                     &send.body,
                     send.mentions,
                     None,
-                )?
+                )
+                // A refusal is recorded in the pot's activity.
+                .inspect_err(|_| app.activity_changed(&context.user))?
             };
             for pot in &posted.woken {
                 super::runtime::kick(app, &context.user, pot);
@@ -461,6 +463,15 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
             let handover = {
                 let conn = app.db.lock();
                 let pot = pot_of_session(&conn, &context.user, &context.session.id)?;
+                super::effects::require(
+                    &conn,
+                    &context.user,
+                    &pot.id,
+                    &super::effects::Effect::ProposeHandover {
+                        to: input.to_pot_id.as_deref(),
+                    },
+                )
+                .inspect_err(|_| app.activity_changed(&context.user))?;
                 let to = match input.to_pot_id {
                     Some(pot_id) => super::handover::To::Pot { pot_id },
                     None => super::handover::To::User,

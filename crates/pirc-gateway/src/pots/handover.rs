@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
+use super::effects::{self, Decision, Effect};
 use super::runtime::{self, NewWake, Source};
-use super::store::{self, Access, Pot, PotState, Reach};
+use super::store::{self, Pot, Reach};
 use crate::error::{ApiError, ApiResult};
 use crate::util::{new_id, now_ms};
 
@@ -144,13 +145,24 @@ fn reach_rank(reach: Reach) -> u8 {
     }
 }
 
+/// When a fit is worked out: proposing only informs; applying is the
+/// receiver's effect and is decided, its refusals recorded.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum When<'a> {
+    Proposed,
+    /// The handover being applied.
+    Applied(&'a str),
+}
+
 /// Where an item can go, and why not.
 fn fit(
     conn: &Connection,
+    owner: &str,
     from: &Pot,
     item: &Held,
     to: &To,
     receiver: Option<&Pot>,
+    when: When<'_>,
 ) -> ApiResult<(Fit, Option<String>)> {
     let Some(receiver) = receiver else {
         // To the user: works are taken over; the rest has no place.
@@ -186,13 +198,27 @@ fn fit(
                     |r| r.get(0),
                 )
                 .optional()?;
-            let allowed = permissions.reach == Reach::Work
-                && workspace.is_some_and(|workspace| {
-                    permissions
-                        .work_locations
-                        .iter()
-                        .any(|l| l.workspace_id == workspace && l.access == Access::Write)
-                });
+            let allowed = match workspace.as_deref() {
+                None => false,
+                Some(workspace_id) => {
+                    let effect = Effect::TakeWork {
+                        workspace_id,
+                        handover_id: match when {
+                            When::Applied(id) => Some(id),
+                            When::Proposed => None,
+                        },
+                    };
+                    match when {
+                        When::Proposed => {
+                            effects::check(conn, owner, &receiver.id, &effect).is_ok()
+                        }
+                        When::Applied(_) => matches!(
+                            effects::decide(conn, owner, &receiver.id, &effect)?,
+                            Decision::Allowed(_)
+                        ),
+                    }
+                }
+            };
             if allowed {
                 (Fit::Ok, None)
             } else {
@@ -364,17 +390,27 @@ pub struct NewHandover {
     pub reason: String,
 }
 
-fn receiver(conn: &Connection, owner: &str, from: &str, to: &To) -> ApiResult<Option<Pot>> {
+/// The receiving pot, if it may receive the handover now.
+fn receiver(
+    conn: &Connection,
+    owner: &str,
+    from: &str,
+    to: &To,
+    when: When<'_>,
+) -> ApiResult<Option<Pot>> {
     match to {
         To::User => Ok(None),
         To::Pot { pot_id } => {
             if pot_id == from {
                 return Err(invalid("A pot cannot hand over to itself"));
             }
-            let pot = store::read(conn, owner, pot_id)?;
-            if pot.state == PotState::Archived {
-                return Err(ApiError::new(409, "pot_archived", "That pot is archived"));
-            }
+            let effect = Effect::TakeHandover;
+            let pot = match when {
+                When::Proposed => effects::check(conn, owner, pot_id, &effect)?,
+                // The refusal is the user's error and the confirm's transaction
+                // keeps nothing of it.
+                When::Applied(_) => effects::require(conn, owner, pot_id, &effect)?,
+            };
             Ok(Some(pot))
         }
     }
@@ -392,7 +428,7 @@ pub fn propose(
         return Err(invalid("A reason is at most 2000 characters"));
     }
     let from = store::read(conn, owner, &input.from_pot_id)?;
-    let receiver = receiver(conn, owner, &from.id, &input.to)?;
+    let receiver = receiver(conn, owner, &from.id, &input.to, When::Proposed)?;
     let all = held(conn, owner, &from.id)?;
     let chosen: Vec<Held> = match &input.items {
         None => all,
@@ -428,7 +464,15 @@ pub fn propose(
         params![id, owner, from.id, to_kind, to_pot, by_text, reason, now_ms()],
     )?;
     for item in &chosen {
-        let (mut fit, mut why) = fit(conn, &from, item, &input.to, receiver.as_ref())?;
+        let (mut fit, mut why) = fit(
+            conn,
+            owner,
+            &from,
+            item,
+            &input.to,
+            receiver.as_ref(),
+            When::Proposed,
+        )?;
         if by == ProposedBy::Pot
             && let Some(receiver) = &receiver
             && handed_back(conn, owner, &receiver.id, &item_key(item))?
@@ -552,7 +596,7 @@ pub fn apply(
         .clone()
         .ok_or_else(|| ApiError::not_found("Pot not found"))?;
     let from = store::read(conn, owner, &from_id)?;
-    let receiver = receiver(conn, owner, &from.id, &handover.to)?;
+    let receiver = receiver(conn, owner, &from.id, &handover.to, When::Applied(id))?;
     let mut moved = Vec::new();
     for item in &handover.items {
         let current = Held {
@@ -564,7 +608,15 @@ pub fn apply(
         let (fit, why) = if item.fit == Fit::Stop {
             (Fit::Stop, item.reason.clone())
         } else {
-            fit(conn, &from, &current, &handover.to, receiver.as_ref())?
+            fit(
+                conn,
+                owner,
+                &from,
+                &current,
+                &handover.to,
+                receiver.as_ref(),
+                When::Applied(id),
+            )?
         };
         let done = fit != Fit::Stop && move_item(conn, owner, &from, item, &handover.to)?;
         let (fit, why) = if fit != Fit::Stop && !done {

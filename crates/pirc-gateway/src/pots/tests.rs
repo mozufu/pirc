@@ -2,6 +2,8 @@ use super::store::*;
 use crate::db::{Db, Store};
 use serde_json::json;
 
+mod effects;
+
 pub(super) fn input(name: &str) -> PotInput {
     serde_json::from_value(json!({
         "profile": { "name": name, "avatarColor": 2, "personality": "Calm and exact." },
@@ -3157,8 +3159,19 @@ mod threads {
         picky.permissions.dm.receive = DmRule::Selected;
         picky.permissions.dm.receive_from = vec![open.clone()];
         let picky = create(&mut conn, "alice", picky).unwrap().id;
-        assert!(threads::dm_allowed(&conn, "alice", &open, &picky).unwrap());
-        assert!(!threads::dm_allowed(&conn, "alice", &talker, &picky).unwrap());
+        let dm = |from: &str| {
+            crate::pots::effects::check(
+                &conn,
+                "alice",
+                from,
+                &crate::pots::effects::Effect::Dm {
+                    to: &picky,
+                    root: None,
+                },
+            )
+        };
+        assert!(dm(&open).is_ok());
+        assert_eq!(dm(&talker).unwrap_err().code, "dm_refused");
         // Every thread is listed for the user.
         assert_eq!(threads::list(&conn, "alice").unwrap().len(), 1);
         assert!(threads::list(&conn, "bob").unwrap().is_empty());
@@ -4159,14 +4172,14 @@ mod activity {
             "alice",
             &activity::Query {
                 pot_id: Some(a.id.clone()),
-                kind: Some("dm".into()),
+                kind: Some("loop_guard".into()),
                 ..Default::default()
             },
         )
         .unwrap();
         assert_eq!(
             refused.activity[0].summary,
-            "Message to Helper refused by the message rules"
+            "Message to Helper refused: the receiver's message rules do not allow it"
         );
     }
 

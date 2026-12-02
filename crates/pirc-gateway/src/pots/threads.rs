@@ -16,8 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
+use super::effects::{self, Decision, Effect};
 use super::runtime::{self, NewWake, Source};
-use super::store::{self, DmRule, PotState};
+use super::store;
 use crate::error::{ApiError, ApiResult};
 use crate::util::{new_id, now_ms};
 
@@ -774,68 +775,6 @@ pub fn post_user(
     })
 }
 
-/// Whether an active sender may address a non-archived recipient under both
-/// pots' current rules. A paused recipient can still queue messages.
-pub fn dm_allowed(conn: &Connection, owner: &str, from: &str, to: &str) -> ApiResult<bool> {
-    let sender = store::read(conn, owner, from)?;
-    let receiver = store::read(conn, owner, to)?;
-    if sender.state != PotState::Active || receiver.state == PotState::Archived {
-        return Ok(false);
-    }
-    let send = match sender.input.permissions.dm.send {
-        DmRule::All => true,
-        DmRule::Selected => sender.input.permissions.dm.send_to.iter().any(|p| p == to),
-        DmRule::Off => false,
-    };
-    let receive = match receiver.input.permissions.dm.receive {
-        DmRule::All => true,
-        DmRule::Selected => receiver
-            .input
-            .permissions
-            .dm
-            .receive_from
-            .iter()
-            .any(|p| p == from),
-        DmRule::Off => false,
-    };
-    Ok(send && receive)
-}
-
-fn dm_refused() -> ApiError {
-    ApiError::new(
-        403,
-        "dm_refused",
-        "Your or their message rules do not allow this",
-    )
-}
-
-fn require_dm(
-    conn: &Connection,
-    owner: &str,
-    from: &str,
-    to: &str,
-    root: Option<&str>,
-) -> ApiResult<()> {
-    if dm_allowed(conn, owner, from, to)? {
-        return Ok(());
-    }
-    activity::log(
-        conn,
-        owner,
-        from,
-        Entry::new(
-            Kind::Dm,
-            format!(
-                "Message to {} refused by the message rules",
-                pot_name(conn, to)
-            ),
-        )
-        .toward(Counterpart::Pot(to.to_owned()))
-        .root(root),
-    )?;
-    Err(dm_refused())
-}
-
 /// Where a pot sends: an existing thread it belongs to, or another pot.
 pub enum Target<'a> {
     Thread(&'a str),
@@ -865,7 +804,15 @@ pub fn post_pot(
             if to == from {
                 return Err(invalid("A pot cannot message itself"));
             }
-            require_dm(conn, owner, from, to, root.as_deref())?;
+            effects::require(
+                conn,
+                owner,
+                from,
+                &Effect::Dm {
+                    to,
+                    root: root.as_deref(),
+                },
+            )?;
             (pot_dm(conn, owner, from, to)?, Some(to.to_owned()))
         }
         Target::Thread(id) => {
@@ -882,10 +829,27 @@ pub fn post_pot(
                     .pots
                     .iter()
                     .find(|pot| pot.as_str() != from)
-                    .ok_or_else(dm_refused)?;
-                require_dm(conn, owner, from, to, root.as_deref())?;
+                    .ok_or_else(effects::dm_refused)?;
+                effects::require(
+                    conn,
+                    owner,
+                    from,
+                    &Effect::Dm {
+                        to,
+                        root: root.as_deref(),
+                    },
+                )?;
                 Some(to.clone())
             } else {
+                effects::require(
+                    conn,
+                    owner,
+                    from,
+                    &Effect::Post {
+                        thread_id: &thread.id,
+                        group: thread.kind == "group",
+                    },
+                )?;
                 None
             };
             (thread, recipient)
@@ -955,9 +919,18 @@ pub fn post_pot(
     let mut refused = Vec::new();
     for pot in addressees(&thread, &author, &mentions, false) {
         // In a group, only a mention wakes another pot, and only if allowed.
-        if thread.kind == "group" && (mentions.is_empty() || !dm_allowed(conn, owner, from, &pot)?)
-        {
-            continue;
+        if thread.kind == "group" {
+            if mentions.is_empty() {
+                continue;
+            }
+            let mention = Effect::Mention {
+                to: &pot,
+                thread_id: &thread.id,
+                root: root.as_deref(),
+            };
+            if let Decision::Refused(_) = effects::decide(conn, owner, from, &mention)? {
+                continue;
+            }
         }
         if thread.kind == "direct" {
             // A pot writing in its own direct thread notifies the user, wakes no one.

@@ -258,7 +258,16 @@ pub fn request(
         ));
     }
     let input = input.normalize()?;
-    super::work::require_work_access(&pot, &input.workspace_id)?;
+    // Early feedback; the start itself is decided again when it is admitted.
+    super::effects::check(
+        conn,
+        owner,
+        pot_id,
+        &super::effects::Effect::OpenWork {
+            workspace_id: &input.workspace_id,
+            event_id: None,
+        },
+    )?;
     let mode = pot
         .input
         .models
@@ -605,14 +614,4 @@ impl App {
         crate::push::notify(self, owner, message);
         Ok(approval)
     }
-}
-
-/// Give back a reservation only if session creation was never attempted.
-pub fn release(conn: &Connection, owner: &str, id: &str) -> ApiResult<()> {
-    conn.execute(
-        "UPDATE model_approvals SET state='allowed_once',used_at=NULL
-         WHERE id=?1 AND owner_user=?2 AND state='used'",
-        params![id, owner],
-    )?;
-    Ok(())
 }
