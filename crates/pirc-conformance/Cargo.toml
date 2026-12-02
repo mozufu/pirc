@@ -16,7 +16,7 @@ futures-util = { version = "0.3", features = ["sink"] }
 getrandom = "0.3"
 hkdf = "0.12"
 nix = { version = "0.31", features = ["signal"] }
-p256 = { version = "0.13", default-features = false, features = ["ecdh", "ecdsa", "std"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "std"] }
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 serde_json.workspace = true

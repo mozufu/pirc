@@ -23,14 +23,14 @@ fn decrypt(ua: &SecretKey, auth: &[u8], body: &[u8]) -> Vec<u8> {
         ua.to_nonzero_scalar(),
         PublicKey::from_sec1_bytes(as_public).unwrap().as_affine(),
     );
-    let ua_public = ua.public_key().to_encoded_point(false);
+    let ua_public = ua.public_key().to_sec1_point(false);
     let mut ikm = [0; 32];
     Hkdf::<Sha256>::new(Some(auth), shared.raw_secret_bytes())
         .expand(&webpush_info(ua_public.as_bytes(), as_public), &mut ikm)
         .unwrap();
     let (key, nonce) = content_key(&ikm, salt);
     let mut plain = Aes128Gcm::new(&key.into())
-        .decrypt(Nonce::from_slice(&nonce), &body[21 + idlen..])
+        .decrypt(&Nonce::from(nonce), &body[21 + idlen..])
         .unwrap();
     assert_eq!(plain.pop(), Some(2), "the last record's delimiter");
     plain
@@ -55,7 +55,7 @@ fn rfc8291_example() {
         "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
     );
     assert_eq!(
-        URL_SAFE_NO_PAD.encode(as_private.public_key().to_encoded_point(false).as_bytes()),
+        URL_SAFE_NO_PAD.encode(as_private.public_key().to_sec1_point(false).as_bytes()),
         "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"
     );
     assert_eq!(decrypt(&ua_private, &auth, &message), plaintext);
@@ -64,7 +64,7 @@ fn rfc8291_example() {
 #[test]
 fn long_payloads_span_records() {
     let ua = SecretKey::from_slice(&random_bytes::<32>()).unwrap();
-    let ua_public = ua.public_key().to_encoded_point(false);
+    let ua_public = ua.public_key().to_sec1_point(false);
     let auth = random_bytes::<16>();
     let plaintext = vec![b'x'; 5000];
     let local = SecretKey::from_slice(&random_bytes::<32>()).unwrap();
@@ -77,7 +77,7 @@ fn long_payloads_span_records() {
         .expand(
             &webpush_info(
                 ua_public.as_bytes(),
-                local.public_key().to_encoded_point(false).as_bytes(),
+                local.public_key().to_sec1_point(false).as_bytes(),
             ),
             &mut ikm,
         )
@@ -86,15 +86,12 @@ fn long_payloads_span_records() {
     let cipher = Aes128Gcm::new(&key.into());
     let first = cipher
         .decrypt(
-            Nonce::from_slice(&record_nonce(&nonce, 0)),
+            &Nonce::from(record_nonce(&nonce, 0)),
             &message[86..86 + 4096],
         )
         .unwrap();
     let second = cipher
-        .decrypt(
-            Nonce::from_slice(&record_nonce(&nonce, 1)),
-            &message[86 + 4096..],
-        )
+        .decrypt(&Nonce::from(record_nonce(&nonce, 1)), &message[86 + 4096..])
         .unwrap();
     assert_eq!((first.len(), first[4079]), (4080, 1));
     assert_eq!(second.last(), Some(&2));
@@ -279,7 +276,7 @@ impl Subscriber {
     pub(crate) fn keys(&self) -> SubscriptionKeys {
         SubscriptionKeys {
             p256dh: URL_SAFE_NO_PAD
-                .encode(self.secret.public_key().to_encoded_point(false).as_bytes()),
+                .encode(self.secret.public_key().to_sec1_point(false).as_bytes()),
             auth: URL_SAFE_NO_PAD.encode(self.auth),
         }
     }

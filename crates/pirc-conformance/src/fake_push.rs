@@ -22,7 +22,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hkdf::Hkdf;
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::sec1::ToSec1Point;
 use p256::{PublicKey, SecretKey};
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -94,7 +94,7 @@ impl FakePush {
         getrandom::fill(&mut auth).unwrap();
         let subscription = PushSubscription {
             endpoint: format!("{}/{name}", self.url),
-            p256dh: URL_SAFE_NO_PAD.encode(secret.public_key().to_encoded_point(false).as_bytes()),
+            p256dh: URL_SAFE_NO_PAD.encode(secret.public_key().to_sec1_point(false).as_bytes()),
             auth: URL_SAFE_NO_PAD.encode(&auth),
         };
         self.service.lock().unwrap().subscribers.insert(
@@ -275,7 +275,7 @@ fn decrypt(subscriber: &Subscriber, body: &[u8]) -> Result<Value, String> {
         subscriber
             .secret
             .public_key()
-            .to_encoded_point(false)
+            .to_sec1_point(false)
             .as_bytes(),
     );
     info.extend_from_slice(sender);
@@ -298,7 +298,7 @@ fn decrypt(subscriber: &Subscriber, body: &[u8]) -> Result<Value, String> {
             *byte ^= counter_byte;
         }
         let mut data = cipher
-            .decrypt(Nonce::from_slice(&nonce), record)
+            .decrypt(&Nonce::from(nonce), record)
             .map_err(|_| "record does not decrypt")?;
         while data.last() == Some(&0) {
             data.pop();

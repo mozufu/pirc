@@ -74,6 +74,10 @@ pub fn open(rows: u16, cols: u16) -> io::Result<(Master, Slave)> {
         .custom_flags(OFlags::NOCTTY.bits() as i32)
         .open(&path)?
         .into();
+    // `AsyncFd::register` is the replacement, but it is `unsafe` and the
+    // workspace forbids unsafe code. `OwnedFd` already meets its contract: it
+    // owns the descriptor, keeps it open until drop and always returns it.
+    #[allow(deprecated)]
     let master = Master(AsyncFd::new(master)?);
     master.resize(rows, cols)?;
     Ok((master, Slave { fd, path }))

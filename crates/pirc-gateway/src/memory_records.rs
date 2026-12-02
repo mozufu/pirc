@@ -504,11 +504,7 @@ struct Ranked {
 
 fn all_rows(conn: &Connection, sql: &str, values: Vec<Sql>) -> ApiResult<Vec<Map<String, Value>>> {
     let mut statement = conn.prepare(sql)?;
-    let names: Vec<String> = statement
-        .column_names()
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
     let rows = statement.query_map(params_from_iter(values), |row: &Row<'_>| {
         let mut object = Map::new();
         for (index, name) in names.iter().enumerate() {

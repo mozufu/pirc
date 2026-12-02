@@ -25,7 +25,7 @@ use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, URL_
 use hkdf::Hkdf;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::sec1::ToSec1Point;
 use p256::{PublicKey, SecretKey};
 use pirc_config::Env;
 use pirc_config::text::is_space as js_space;
@@ -147,7 +147,7 @@ pub fn generate_vapid_keys() -> VapidKeys {
         }
     };
     VapidKeys {
-        public_key: URL_SAFE_NO_PAD.encode(secret.public_key().to_encoded_point(false).as_bytes()),
+        public_key: URL_SAFE_NO_PAD.encode(secret.public_key().to_sec1_point(false).as_bytes()),
         private_key: URL_SAFE_NO_PAD.encode(secret.to_bytes()),
     }
 }
@@ -288,7 +288,7 @@ pub fn encrypt(
     let ua = PublicKey::from_sec1_bytes(ua_public)
         .map_err(|_| "The subscription p256dh value is not a P-256 public key".to_owned())?;
     let shared = p256::ecdh::diffie_hellman(local.to_nonzero_scalar(), ua.as_affine());
-    let local_public = local.public_key().to_encoded_point(false);
+    let local_public = local.public_key().to_sec1_point(false);
     let mut ikm = [0; 32];
     Hkdf::<Sha256>::new(Some(auth), shared.raw_secret_bytes())
         .expand(&webpush_info(ua_public, local_public.as_bytes()), &mut ikm)
@@ -311,7 +311,7 @@ pub fn encrypt(
         record.push(if last { 2 } else { 1 });
         let nonce = record_nonce(&base_nonce, counter);
         let sealed = cipher
-            .encrypt(Nonce::from_slice(&nonce), record.as_slice())
+            .encrypt(&Nonce::from(nonce), record.as_slice())
             .map_err(|_| "encryption failed".to_owned())?;
         out.extend_from_slice(&sealed);
         if last {
