@@ -22,6 +22,7 @@ export 'src/api/pairing_api.dart';
 export 'src/api/pots_api.dart';
 export 'src/api/providers_api.dart';
 export 'src/api/push_api.dart';
+export 'src/api/reader_model_api.dart';
 export 'src/api/sessions_api.dart';
 export 'src/api/threads_api.dart';
 export 'src/api/usage_api.dart';

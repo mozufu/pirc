@@ -2167,6 +2167,22 @@
   "potsCapsNote": "Each pot also has its own limits; whichever is reached first applies.",
   "potsSettingsConflict": "The settings changed on another device and are read again. Your edit is kept; save again to use it.",
   "potsNone": "No pots yet.",
+  "potsReaderGroup": "Reading web pages",
+  "potsReaderModel": "Reader model",
+  "potsReaderModelDefault": "Default ({model})",
+  "@potsReaderModelDefault": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "potsReaderModelNone": "No model available",
+  "potsReaderModelFailed": "Could not be read",
+  "potsReaderModelNote": "Pots read web pages through a short digest that this model writes, not through the page itself. One model is used for all pots.",
+  "potsReaderModelUseDefault": "Use default",
+  "potsReaderModelUseDefaultDetail": "The lowest-priced model that is set up.",
+  "potsReaderModelConflict": "The reader model was changed on another device. This is the current one.",
   "potsThinkingAuto": "{level} (auto)",
   "@potsThinkingAuto": {
     "placeholders": {

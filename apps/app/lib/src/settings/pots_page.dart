@@ -34,6 +34,13 @@ final potListProvider = FutureProvider<List<Pot>>((ref) {
   return PotsApi(requireApi(ref)).list();
 });
 
+/// The model that writes the digest pots read web pages through (one for
+/// all pots, with its own revision); read again on `pots_changed`.
+final readerModelProvider = FutureProvider<ReaderModelSetting>((ref) {
+  watchHint(ref, 'pots_changed');
+  return ReaderModelApi(requireApi(ref)).get();
+});
+
 /// What all pots used in the owner-wide windows (`GET /api/usage`, the
 /// `pot` actor rows): this month's money and today's tokens.
 @immutable
@@ -100,7 +107,8 @@ String? potsSettingsSummary(AppLocalizations l10n, WidgetRef ref) {
 /// Settings → pots (E23): the totals of all pots against the owner-wide
 /// caps, the caps, what happens when they are used up, how long activity
 /// is kept and "show API-equivalent price" (each saved with the settings
-/// revision), then the pots (each opens its settings, E24) and the
+/// revision), the reader model (with its own revision), then the pots
+/// (each opens its settings, E24) and the
 /// archived pots (each opens its old conversation read-only, with
 /// Restore).
 class PotsSettingsPage extends ConsumerStatefulWidget {
@@ -115,6 +123,9 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
   String? _error;
   String? _restoreError;
   final _restoring = <String>{};
+  bool _readerSaving = false;
+  bool _readerConflict = false;
+  String? _readerError;
 
   Future<void> _setApiEquivalent(PotSettings limits, bool value) async {
     final api = ref.read(apiProvider);
@@ -135,6 +146,39 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
     }
     ref.invalidate(potLimitsProvider);
     if (mounted) setState(() => _saving = false);
+  }
+
+  /// Opens the reader model choices and saves the one picked with the
+  /// setting's revision. A 409 reads the setting again and says so.
+  Future<void> _pickReader(
+    ReaderModelSetting setting,
+    List<ModelInfo> models,
+  ) async {
+    final picked = await _showReaderSheet(context, setting, models);
+    if (picked == null || !mounted) return;
+    final current = setting.readerModel;
+    final next = picked.model;
+    if (current?.provider == next?.provider && current?.model == next?.model) {
+      return;
+    }
+    final api = ref.read(apiProvider);
+    if (api == null) return;
+    setState(() {
+      _readerSaving = true;
+      _readerConflict = false;
+      _readerError = null;
+    });
+    try {
+      await ReaderModelApi(api).set(next, revision: setting.revision);
+    } on PircException catch (error) {
+      if (error is ApiError && error.status == 409) {
+        _readerConflict = true;
+      } else {
+        _readerError = error.message;
+      }
+    }
+    ref.invalidate(readerModelProvider);
+    if (mounted) setState(() => _readerSaving = false);
   }
 
   Future<void> _restore(Pot pot) async {
@@ -183,6 +227,9 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
     final listValue = ref.watch(potListProvider);
     final limits = limitsValue.value;
     final list = listValue.value;
+    final readerValue = ref.watch(readerModelProvider);
+    final reader = readerValue.value;
+    final models = ref.watch(modelsProvider).value ?? const <ModelInfo>[];
 
     final Widget body;
     if (limits == null || list == null) {
@@ -270,6 +317,35 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
           if (_error != null)
             GroupNote(_error!, error: true, key: const ValueKey('pots-error')),
           GroupNote(l10n.potsCapsNote),
+          GroupLabel(l10n.potsReaderGroup),
+          GroupedList(
+            children: [
+              _ValueRow(
+                key: const ValueKey('pots-reader-model'),
+                title: l10n.potsReaderModel,
+                value: _readerText(l10n, models, readerValue),
+                onTap: _readerSaving
+                    ? null
+                    : reader != null
+                    ? () => _pickReader(reader, models)
+                    : readerValue.hasError
+                    ? () => ref.invalidate(readerModelProvider)
+                    : null,
+              ),
+            ],
+          ),
+          if (_readerConflict)
+            GroupNote(
+              l10n.potsReaderModelConflict,
+              key: const ValueKey('pots-reader-conflict'),
+            ),
+          if (_readerError != null)
+            GroupNote(
+              _readerError!,
+              error: true,
+              key: const ValueKey('pots-reader-error'),
+            ),
+          GroupNote(l10n.potsReaderModelNote),
           GroupLabel(l10n.settingsPotsCount(active.length)),
           if (active.isEmpty)
             GroupNote(l10n.potsNone)
@@ -420,6 +496,27 @@ String _potLine(BuildContext context, WidgetRef ref, Pot pot) {
     if (thinks) pot.models.thinkingAuto ? l10n.potsThinkingAuto(level) : level,
     ?potBudgetLine(l10n, pot),
   ].join(' · ');
+}
+
+/// The reader model row: the chosen model, "Default (the one in use)",
+/// or that no model is usable.
+String _readerText(
+  AppLocalizations l10n,
+  List<ModelInfo> models,
+  AsyncValue<ReaderModelSetting> value,
+) {
+  final setting = value.value;
+  if (setting == null) {
+    return value.hasError ? l10n.potsReaderModelFailed : '–';
+  }
+  String name(PotModelChoice choice) =>
+      currentModel(models, choice.provider, choice.model)?.name ?? choice.model;
+  final effective = setting.effective;
+  if (effective == null) return l10n.potsReaderModelNone;
+  final chosen = setting.readerModel;
+  return chosen != null
+      ? name(chosen)
+      : l10n.potsReaderModelDefault(name(effective));
 }
 
 /// "$50 a month · 5M tokens a day", or "No limit".
@@ -593,7 +690,7 @@ class _ValueRow extends StatelessWidget {
 
   final String title;
   final String value;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -669,6 +766,86 @@ Future<void> _showLimitsSheet(
             maxHeight: MediaQuery.sizeOf(context).height * 0.85,
           ),
           child: builder(start),
+        ),
+      ),
+    ),
+  );
+}
+
+/// A reader model choice: [model] is null for the default.
+typedef _ReaderPick = ({PotModelChoice? model});
+
+/// The reader model choices: the default, then every model the Gateway
+/// serves; the current one is selected. Picking one closes the sheet.
+Future<_ReaderPick?> _showReaderSheet(
+  BuildContext context,
+  ReaderModelSetting setting,
+  List<ModelInfo> models,
+) {
+  final l10n = AppLocalizations.of(context);
+  final chosen = setting.readerModel;
+  return showModalBottomSheet<_ReaderPick>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    backgroundColor: PircColorTokens.of(context)['surface.grouped'],
+    builder: (context) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Text(
+                l10n.potsReaderModel,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(top: 8, bottom: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    GroupedList(
+                      children: [
+                        RadioRow(
+                          key: const ValueKey('reader-default'),
+                          title: l10n.potsReaderModelUseDefault,
+                          subtitle: l10n.potsReaderModelUseDefaultDetail,
+                          selected: chosen == null,
+                          onTap: () => Navigator.pop(context, (model: null)),
+                        ),
+                        for (final model in models)
+                          RadioRow(
+                            key: ValueKey(
+                              'reader-pick-${model.provider}-${model.id}',
+                            ),
+                            title: model.name,
+                            subtitle: providerLabel(model.provider),
+                            selected:
+                                chosen?.provider == model.provider &&
+                                chosen?.model == model.id,
+                            onTap: () => Navigator.pop(context, (
+                              model: PotModelChoice(
+                                provider: model.provider,
+                                model: model.id,
+                              ),
+                            )),
+                          ),
+                      ],
+                    ),
+                    if (models.isEmpty) GroupNote(l10n.potNoModels),
+                    GroupNote(l10n.potsReaderModelNote),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     ),

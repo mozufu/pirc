@@ -11,6 +11,7 @@ import 'support/harness.dart';
 import 'support/work_fixtures.dart';
 
 const _page = '/settings/pots';
+const _reader = '/api/pots/settings/reader-model';
 
 Map<String, Object?> _full(
   Map<String, Object?> summary, {
@@ -130,6 +131,51 @@ class PotsSettingsFixture extends ChatFixture {
   /// The next restore is answered 409.
   bool restoreConflict = false;
 
+  /// The models the Gateway serves.
+  List<Map<String, Object?>> models = [
+    {
+      'provider': 'anthropic',
+      'id': 'claude-sonnet',
+      'name': 'Claude Sonnet',
+      'reasoning': true,
+      'thinkingLevels': ['low', 'medium', 'high'],
+    },
+    // No thinking: its rows show no level.
+    {'provider': 'anthropic', 'id': 'claude-haiku', 'name': 'Claude Haiku'},
+    {
+      'provider': 'openai',
+      'id': 'gpt-5',
+      'name': 'GPT-5',
+      'reasoning': true,
+      'thinkingLevels': ['low', 'medium', 'high'],
+    },
+  ];
+
+  /// The reader model setting: unset, so the default (the cheapest model,
+  /// Claude Haiku) is in use.
+  Map<String, Object?>? readerModel;
+  Map<String, Object?>? readerDefault = {
+    'provider': 'anthropic',
+    'model': 'claude-haiku',
+  };
+  int readerRevision = 2;
+
+  /// The next reader model PUT is answered 409 after another device chose
+  /// GPT-5.
+  bool readerConflictNext = false;
+
+  /// The next reader model PUT is answered 400: the model is not set up.
+  bool readerInvalidNext = false;
+
+  /// The reader model GET is answered 404 (an older Gateway).
+  bool readerMissing = false;
+
+  Map<String, Object?> get reader => {
+    'readerModel': readerModel,
+    'effective': readerModel ?? readerDefault,
+    'revision': readerRevision,
+  };
+
   static Map<String, Object?> _row(
     String actorKind, {
     int billed = 0,
@@ -186,25 +232,32 @@ class PotsSettingsFixture extends ChatFixture {
         'streakDays': 1,
       };
     };
-    g.json['GET /api/models'] = (_) => {
-      'models': [
-        {
-          'provider': 'anthropic',
-          'id': 'claude-sonnet',
-          'name': 'Claude Sonnet',
-          'reasoning': true,
-          'thinkingLevels': ['low', 'medium', 'high'],
-        },
-        // No thinking: its rows show no level.
-        {'provider': 'anthropic', 'id': 'claude-haiku', 'name': 'Claude Haiku'},
-        {
-          'provider': 'openai',
-          'id': 'gpt-5',
-          'name': 'GPT-5',
-          'reasoning': true,
-          'thinkingLevels': ['low', 'medium', 'high'],
-        },
-      ],
+    g.json['GET /api/models'] = (_) => {'models': models};
+    g.json['GET $_reader'] = (_) =>
+        readerMissing ? apiError(404, 'not_found') : reader;
+    g.json['PUT $_reader'] = (request) {
+      final body = Map<String, Object?>.from(request.json! as Map);
+      if (readerConflictNext) {
+        readerConflictNext = false;
+        readerModel = {'provider': 'openai', 'model': 'gpt-5'};
+        readerRevision++;
+        return apiError(409, 'revision_conflict');
+      }
+      if (readerInvalidNext) {
+        readerInvalidNext = false;
+        return apiError(
+          400,
+          'unknown_model',
+          'That model is not set up on this Gateway.',
+        );
+      }
+      if (body['revision'] != readerRevision) {
+        return apiError(409, 'revision_conflict');
+      }
+      final chosen = body['readerModel'];
+      readerModel = chosen == null ? null : Map.from(chosen as Map);
+      readerRevision++;
+      return reader;
     };
     g.json['GET /api/pots/p-old/thread'] = (_) => {
       'thread': threadJson('t-old', pots: ['p-old'], updatedAt: at(9)),
@@ -553,6 +606,146 @@ void main() {
     expect(_location(container).path, '/settings');
   });
 
+  group('reader model', () {
+    Map<String, Object?> put(FakeGateway gateway) =>
+        Map.from(gateway.sent('PUT', _reader).last.json! as Map);
+
+    appTest('unset shows the default in use; set shows the model', (
+      tester,
+    ) async {
+      final (gateway, _) = await _pump(tester, PotsSettingsFixture());
+      expect(gateway.sent('GET', _reader), hasLength(1));
+      expect(
+        _inRow('pots-reader-model', 'Default (Claude Haiku)'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Pots read web pages through a short digest that this model '
+          'writes, not through the page itself. One model is used for all '
+          'pots.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    appTest('a chosen model shows its name', (tester) async {
+      final fixture = PotsSettingsFixture()
+        ..readerModel = {'provider': 'openai', 'model': 'gpt-5'};
+      await _pump(tester, fixture);
+      expect(_inRow('pots-reader-model', 'GPT-5'), findsOneWidget);
+      expect(_inRow('pots-reader-model', 'Default'), findsNothing);
+    });
+
+    appTest('picking a model puts it with the revision; "Use default" puts '
+        'null', (tester) async {
+      final (gateway, _) = await _pump(tester, PotsSettingsFixture());
+      await _tapKey(tester, 'pots-reader-model');
+      expect(find.text('Use default'), findsOneWidget);
+      expect(find.byKey(const ValueKey('reader-pick-openai-gpt-5')), findsOne);
+      await _tapKey(tester, 'reader-pick-openai-gpt-5');
+      expect(gateway.sent('PUT', _reader), hasLength(1));
+      expect(
+        put(gateway),
+        equals({
+          'readerModel': {'provider': 'openai', 'model': 'gpt-5'},
+          'revision': 2,
+        }),
+      );
+      expect(_inRow('pots-reader-model', 'GPT-5'), findsOneWidget);
+
+      await _tapKey(tester, 'pots-reader-model');
+      await _tapKey(tester, 'reader-default');
+      expect(gateway.sent('PUT', _reader), hasLength(2));
+      final body = put(gateway);
+      expect(body, equals({'readerModel': null, 'revision': 3}));
+      expect(body.containsKey('readerModel'), isTrue);
+      expect(
+        _inRow('pots-reader-model', 'Default (Claude Haiku)'),
+        findsOneWidget,
+      );
+      // The owner-wide limits are not touched.
+      expect(gateway.sent('PATCH', '/api/pots/settings'), isEmpty);
+    });
+
+    appTest('picking the current choice sends nothing', (tester) async {
+      final (gateway, _) = await _pump(tester, PotsSettingsFixture());
+      await _tapKey(tester, 'pots-reader-model');
+      await _tapKey(tester, 'reader-default');
+      expect(gateway.sent('PUT', _reader), isEmpty);
+    });
+
+    appTest('a 409 reads the setting again and shows the current one', (
+      tester,
+    ) async {
+      final fixture = PotsSettingsFixture()..readerConflictNext = true;
+      final (gateway, _) = await _pump(tester, fixture);
+      await _tapKey(tester, 'pots-reader-model');
+      await _tapKey(tester, 'reader-pick-anthropic-claude-sonnet');
+      expect(gateway.sent('PUT', _reader), hasLength(1));
+      expect(gateway.sent('GET', _reader), hasLength(2));
+      expect(_inRow('pots-reader-model', 'GPT-5'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('pots-reader-conflict')),
+        findsOneWidget,
+      );
+      // The next pick sends the new revision and clears the note.
+      await _tapKey(tester, 'pots-reader-model');
+      await _tapKey(tester, 'reader-pick-anthropic-claude-sonnet');
+      expect(put(gateway), {
+        'readerModel': {'provider': 'anthropic', 'model': 'claude-sonnet'},
+        'revision': 3,
+      });
+      expect(_inRow('pots-reader-model', 'Claude Sonnet'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pots-reader-conflict')), findsNothing);
+    });
+
+    appTest('a model the Gateway refuses shows its message', (tester) async {
+      final fixture = PotsSettingsFixture()..readerInvalidNext = true;
+      await _pump(tester, fixture);
+      await _tapKey(tester, 'pots-reader-model');
+      await _tapKey(tester, 'reader-pick-openai-gpt-5');
+      expect(
+        find.text('That model is not set up on this Gateway.'),
+        findsOneWidget,
+      );
+      expect(
+        _inRow('pots-reader-model', 'Default (Claude Haiku)'),
+        findsOneWidget,
+      );
+    });
+
+    appTest('without a usable model the row says so', (tester) async {
+      final fixture = PotsSettingsFixture()
+        ..models = []
+        ..readerDefault = null;
+      final (gateway, _) = await _pump(tester, fixture);
+      expect(_inRow('pots-reader-model', 'No model available'), findsOneWidget);
+      await _tapKey(tester, 'pots-reader-model');
+      expect(find.text('The Gateway serves no models yet.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('reader-default')), findsOneWidget);
+      expect(gateway.sent('PUT', _reader), isEmpty);
+    });
+
+    appTest('a setting that cannot be read leaves the rest of the page', (
+      tester,
+    ) async {
+      final fixture = PotsSettingsFixture()..readerMissing = true;
+      final (gateway, _) = await _pump(tester, fixture);
+      expect(_inRow('pots-reader-model', 'Could not be read'), findsOneWidget);
+      expect(_inRow('pots-caps', r'$50/month · 5M/day'), findsOneWidget);
+      expect(find.text('4 pots'), findsOneWidget);
+      // Tapping reads it again.
+      fixture.readerMissing = false;
+      await _tapKey(tester, 'pots-reader-model');
+      expect(gateway.sent('GET', _reader), hasLength(2));
+      expect(
+        _inRow('pots-reader-model', 'Default (Claude Haiku)'),
+        findsOneWidget,
+      );
+    });
+  });
+
   group('golden images', () {
     for (final width in goldenWidths) {
       for (final mode in [ThemeMode.light, ThemeMode.dark]) {
@@ -572,6 +765,28 @@ void main() {
             find.byType(MaterialApp),
             matchesGoldenFile(
               'goldens/settings_pots_${width.toInt()}_${mode.name}.png',
+            ),
+          );
+          await disposeApp(tester);
+        }, tags: ['golden']);
+        // The reader model choices, the default selected.
+        testWidgets('settings_pots_reader ${width.toInt()} ${mode.name}', (
+          tester,
+        ) async {
+          await tester.runAsync(loadGoldenFonts);
+          final (_, container) = await _pump(
+            tester,
+            PotsSettingsFixture(),
+            width: width,
+            height: goldenHeight(width),
+          );
+          container.read(themeModeProvider.notifier).select(mode);
+          await tester.pumpAndSettle();
+          await _tapKey(tester, 'pots-reader-model');
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile(
+              'goldens/settings_pots_reader_${width.toInt()}_${mode.name}.png',
             ),
           );
           await disposeApp(tester);

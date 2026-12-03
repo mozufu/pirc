@@ -3493,6 +3493,38 @@ class AppLocalizationsEn extends AppLocalizations {
   String get potsNone => 'No pots yet.';
 
   @override
+  String get potsReaderGroup => 'Reading web pages';
+
+  @override
+  String get potsReaderModel => 'Reader model';
+
+  @override
+  String potsReaderModelDefault(String model) {
+    return 'Default ($model)';
+  }
+
+  @override
+  String get potsReaderModelNone => 'No model available';
+
+  @override
+  String get potsReaderModelFailed => 'Could not be read';
+
+  @override
+  String get potsReaderModelNote =>
+      'Pots read web pages through a short digest that this model writes, not through the page itself. One model is used for all pots.';
+
+  @override
+  String get potsReaderModelUseDefault => 'Use default';
+
+  @override
+  String get potsReaderModelUseDefaultDetail =>
+      'The lowest-priced model that is set up.';
+
+  @override
+  String get potsReaderModelConflict =>
+      'The reader model was changed on another device. This is the current one.';
+
+  @override
   String potsThinkingAuto(String level) {
     return '$level (auto)';
   }

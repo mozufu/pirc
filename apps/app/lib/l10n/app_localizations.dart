@@ -6069,6 +6069,60 @@ abstract class AppLocalizations {
   /// **'No pots yet.'**
   String get potsNone;
 
+  /// No description provided for @potsReaderGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading web pages'**
+  String get potsReaderGroup;
+
+  /// No description provided for @potsReaderModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Reader model'**
+  String get potsReaderModel;
+
+  /// No description provided for @potsReaderModelDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default ({model})'**
+  String potsReaderModelDefault(String model);
+
+  /// No description provided for @potsReaderModelNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No model available'**
+  String get potsReaderModelNone;
+
+  /// No description provided for @potsReaderModelFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not be read'**
+  String get potsReaderModelFailed;
+
+  /// No description provided for @potsReaderModelNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Pots read web pages through a short digest that this model writes, not through the page itself. One model is used for all pots.'**
+  String get potsReaderModelNote;
+
+  /// No description provided for @potsReaderModelUseDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Use default'**
+  String get potsReaderModelUseDefault;
+
+  /// No description provided for @potsReaderModelUseDefaultDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'The lowest-priced model that is set up.'**
+  String get potsReaderModelUseDefaultDetail;
+
+  /// No description provided for @potsReaderModelConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'The reader model was changed on another device. This is the current one.'**
+  String get potsReaderModelConflict;
+
   /// No description provided for @potsThinkingAuto.
   ///
   /// In en, this message translates to:

@@ -3320,6 +3320,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get potsNone => '還沒有 pots。';
 
   @override
+  String get potsReaderGroup => '閱讀網頁';
+
+  @override
+  String get potsReaderModel => '閱讀模型';
+
+  @override
+  String potsReaderModelDefault(String model) {
+    return '預設（$model）';
+  }
+
+  @override
+  String get potsReaderModelNone => '沒有可用的模型';
+
+  @override
+  String get potsReaderModelFailed => '無法讀取';
+
+  @override
+  String get potsReaderModelNote =>
+      'pots 透過這個模型寫的簡短摘要閱讀網頁，而不是直接讀網頁本身。所有 pots 共用同一個模型。';
+
+  @override
+  String get potsReaderModelUseDefault => '使用預設';
+
+  @override
+  String get potsReaderModelUseDefaultDetail => '已設定的模型中價格最低的一個。';
+
+  @override
+  String get potsReaderModelConflict => '閱讀模型在別的裝置上改過了。這是目前的設定。';
+
+  @override
   String potsThinkingAuto(String level) {
     return '$level（自動）';
   }
