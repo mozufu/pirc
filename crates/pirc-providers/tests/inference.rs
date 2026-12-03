@@ -141,7 +141,7 @@ async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
     request.messages.extend(
         serde_json::from_value::<Vec<pirc_protocol::Message>>(json!([
             { "role": "custom", "customType": "pot-wake", "content": "Hello from the owner",
-              "details": { "origin": "user" }, "timestamp": 2, "display": true },
+              "details": { "origin": "user", "inputTrust": "clean" }, "timestamp": 2, "display": true },
             { "role": "custom", "customType": "pot-wake", "content": "News with <angle brackets>",
               "details": { "origin": "event" }, "timestamp": 3, "display": true },
             { "role": "custom", "customType": "pot-instruction", "content": "Review the report",

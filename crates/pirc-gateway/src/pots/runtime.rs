@@ -176,6 +176,10 @@ pub fn enqueue(conn: &Connection, owner: &str, pot_id: &str, wake: NewWake) -> A
     // Presentation only: the provider envelope shows them to the model.
     details.insert("origin".into(), json!(origin));
     details.insert("trust".into(), json!(wake.trust));
+    // The wake's own input trust, kept when claiming sets `trust` to the
+    // run's: a user-origin wake that carries outside text (a handover the
+    // user proposed with a pot's text) is still shown inside the envelope.
+    details.insert("inputTrust".into(), json!(wake.trust));
     conn.execute(
         "INSERT INTO pot_wakes(id,pot_id,owner_user,source,thread_id,causal_root,depth,from_pot,
            caused_by,purpose_json,content,details_json,created_at,origin,input_trust)

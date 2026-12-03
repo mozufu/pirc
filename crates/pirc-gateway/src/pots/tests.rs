@@ -2142,7 +2142,7 @@ mod runtime {
                 .unwrap();
             assert_eq!(
                 serde_json::from_str::<serde_json::Value>(&now).unwrap(),
-                json!({ "origin": origin, "keep": "metadata", "trust": "clean" }),
+                json!({ "origin": origin, "keep": "metadata", "trust": "clean", "inputTrust": "clean" }),
                 "{source:?}"
             );
         }
@@ -6835,6 +6835,16 @@ mod handover {
             )
             .unwrap();
         assert_eq!(origin, "user");
+        // The wake keeps its own input trust for the provider envelope.
+        let (input_trust, details): (String, String) = conn
+            .query_row(
+                "SELECT input_trust, details_json FROM pot_wakes WHERE pot_id=?1 AND source='handover' ORDER BY rowid DESC LIMIT 1",
+                [&w.b],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        let details: serde_json::Value = serde_json::from_str(&details).unwrap();
+        assert_eq!(details["inputTrust"], json!(input_trust));
         let b = read(&conn, "alice", &w.b).unwrap();
         assert_eq!(b.input.work.responsibilities.len(), 4);
         assert_eq!(b.revision, before_b + 1);
