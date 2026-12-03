@@ -970,7 +970,8 @@ async fn trust_settings_cards_and_the_reset_work_over_http() {
             "apiKey": "k", "models": [{ "id": "gpt-5" }] }
     }));
     db_setup(&app.db.lock());
-    let body = serde_json::to_value(input("Tester")).unwrap();
+    let mut body = serde_json::to_value(input("Tester")).unwrap();
+    body["confirmCombination"] = json!(true);
     let (status, created) = call(&app, "POST", "/api/pots", Some("alice"), None, Some(body)).await;
     assert_eq!(status, 201, "{created}");
     let pot = created["pot"]["id"].as_str().unwrap().to_owned();
@@ -996,7 +997,7 @@ async fn trust_settings_cards_and_the_reset_work_over_http() {
         &path,
         Some("alice"),
         None,
-        Some(json!({ "revision": revision, "trust": {
+        Some(json!({ "revision": revision, "confirmCombination": true, "trust": {
             "preset": "strict", "outboundAllowlist": ["https://Docs.Example.com/api", "https://docs.example.com/api"] } })),
     )
     .await;

@@ -172,6 +172,12 @@ fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
             M9_STEP3B_SCHEMA_VERSION,
             format!("{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}"),
         ),
+        (
+            M9_STEP4_SCHEMA_VERSION,
+            format!(
+                "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}"
+            ),
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gateway.sqlite");
@@ -389,6 +395,54 @@ fn upgrades_step_3b_notes_with_unknown_provenance() {
     assert!(
         conn.execute("UPDATE pot_memory SET origin='trusted'", [])
             .is_err()
+    );
+}
+
+/// A pot made before capability combinations keeps its settings and has no
+/// stored confirmation.
+#[test]
+fn upgrades_step_4_pots_without_a_combination_confirmation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gateway.sqlite");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(&format!(
+        "{SCHEMA}
+         {MODEL_APPROVAL_SCOPE}
+         {POT_TRUST}
+         {TOOL_GATE}
+         {READER}
+         {PROVENANCE}
+         PRAGMA user_version = {M9_STEP4_SCHEMA_VERSION};
+         INSERT INTO pots (id,owner_user,name,revision,created_at,updated_at)
+         VALUES ('p','alice','Pot',4,1,1);"
+    ))
+    .unwrap();
+    drop(old);
+    let db = Db::open(&path).unwrap();
+    let conn = db.lock();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    let row: (String, i64, Option<i64>) = conn
+        .query_row(
+            "SELECT name,revision,combination_confirmed_revision FROM pots WHERE id='p'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(row, ("Pot".to_owned(), 4, None));
+    conn.execute(
+        "UPDATE pots SET combination_confirmed_revision=4 WHERE id='p'",
+        [],
+    )
+    .unwrap();
+    assert!(
+        conn.execute(
+            "UPDATE pots SET combination_confirmed_revision=0 WHERE id='p'",
+            []
+        )
+        .is_err()
     );
 }
 

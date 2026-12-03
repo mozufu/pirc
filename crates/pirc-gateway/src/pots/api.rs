@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::approvals::{self, Answer, ApprovalState};
 use super::budget::{self, RequestState};
+use super::combination::{self, Combination, Fixed};
 use super::store::{self, Pot, PotInput, PotPatch, PotState, ScopeKind, Settings};
 use super::threads;
 use crate::app::{AppState, ReqBody};
@@ -144,10 +145,34 @@ fn check(app: &AppState, identity: &Identity, input: &PotInput) -> ApiResult<()>
     Ok(())
 }
 
+/// The capability combination of `input`; see [`combination::combination`].
+fn combination_of(app: &AppState, input: &PotInput) -> Combination {
+    combination::combination(input, &Fixed::pots(app))
+}
+
+/// `confirmCombination` from a create body, removed so the rest parses as
+/// a [`PotInput`]. It must be a boolean when present.
+fn take_confirmation(body: &mut Value) -> ApiResult<bool> {
+    match body
+        .as_object_mut()
+        .and_then(|fields| fields.remove("confirmCombination"))
+    {
+        None => Ok(false),
+        Some(Value::Bool(confirm)) => Ok(confirm),
+        Some(_) => Err(ApiError::invalid_input()),
+    }
+}
+
 /// A pot as lists and screens read it: the stored input plus what it is doing
-/// now, what waits for the user and what is left of its budget.
+/// now, what waits for the user, what is left of its budget and its
+/// capability combination.
 fn public(app: &AppState, conn: &rusqlite::Connection, owner: &str, pot: &Pot) -> Value {
     let mut value = serde_json::to_value(pot).unwrap_or_default();
+    let confirmed = combination::confirmed_revision(conn, &pot.id)
+        .ok()
+        .flatten()
+        .is_some();
+    value["combination"] = combination_of(app, &pot.input).json(confirmed);
     let live = pot
         .session_id
         .as_deref()
@@ -221,10 +246,22 @@ async fn create(
     Extension(identity): Extension<Identity>,
     ReqBody(body): ReqBody,
 ) -> ApiResult<(axum::http::StatusCode, axum::Json<Value>)> {
-    let input: PotInput = body.parse()?;
+    let mut body: Value = body.parse()?;
+    let confirm = take_confirmation(&mut body)?;
+    let input: PotInput = serde_json::from_value(body).map_err(|_| ApiError::invalid_input())?;
     check(&app, &identity, &input)?;
-    let pot = store::create(&mut app.db.lock(), &identity.user, input)?;
-    let shown = public(&app, &app.db.lock(), &identity.user, &pot);
+    // Step 5: all three legs and unattended action need the user's
+    // confirmation; the store checks it after its own refusals and stores
+    // it with the revision the create made.
+    let fixed = Fixed::pots(&app);
+    let check = combination::Check {
+        fixed: &fixed,
+        confirmed: confirm,
+    };
+    let mut conn = app.db.lock();
+    let pot = store::create_checked(&mut conn, &identity.user, input, Some(&check))?;
+    let shown = public(&app, &conn, &identity.user, &pot);
+    drop(conn);
     app.pots_changed(&identity.user);
     app.activity_changed(&identity.user);
     Ok((
@@ -260,8 +297,16 @@ async fn update(
         next.permissions = permissions.clone();
     }
     check(&app, &identity, &next)?;
-    let pot = store::update(&mut app.db.lock(), &identity.user, &id, patch)?;
-    let shown = public(&app, &app.db.lock(), &identity.user, &pot);
+    // Step 5: a save of the sections the combination comes from needs the
+    // user's confirmation when the result holds all three legs and acts
+    // unattended. The store checks it after its own refusals (a stale
+    // revision, an archived pot, invalid input or references) and stores
+    // or clears the confirmation in the same transaction.
+    let fixed = Fixed::pots(&app);
+    let mut conn = app.db.lock();
+    let pot = store::update_checked(&mut conn, &identity.user, &id, patch, Some(&fixed))?;
+    let shown = public(&app, &conn, &identity.user, &pot);
+    drop(conn);
     app.pots_changed(&identity.user);
     app.activity_changed(&identity.user);
     Ok(axum::Json(json!({ "pot": shown })))

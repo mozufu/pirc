@@ -166,6 +166,26 @@ pub fn engage(conn: &Connection, pot_id: &str) -> ApiResult<()> {
     Ok(())
 }
 
+/// Reviews make the pot act on its own: a pot cannot turn them on, or keep
+/// them on, with a capability combination the user has not confirmed
+/// (plans/security.md, Step 5). Turning them off always goes through.
+pub fn check_combination(
+    conn: &Connection,
+    pot: &store::Pot,
+    interval_s: Option<i64>,
+    fixed: &super::combination::Fixed,
+) -> ApiResult<()> {
+    if let Some(interval) = interval_s
+        && !(MIN_INTERVAL_S..=MAX_INTERVAL_S).contains(&interval)
+    {
+        // Left to `set_autonomy`'s own refusal.
+        return Ok(());
+    }
+    let mut next = pot.input.clone();
+    next.autonomy.interval_s = interval_s.map(|interval| interval as u64);
+    super::combination::check_pot_change(conn, &pot.id, &pot.input, &next, fixed)
+}
+
 /// `pot.autonomy.set`: the pot changes its own review interval, `None` turns
 /// reviews off. The pot's revision goes up and the change is logged.
 pub fn set_autonomy(
@@ -174,6 +194,7 @@ pub fn set_autonomy(
     pot_id: &str,
     interval_s: Option<i64>,
     reason: &str,
+    fixed: &super::combination::Fixed,
 ) -> ApiResult<Value> {
     if let Some(interval) = interval_s
         && !(MIN_INTERVAL_S..=MAX_INTERVAL_S).contains(&interval)
@@ -185,6 +206,7 @@ pub fn set_autonomy(
     let reason = checked_reason(reason)?;
     let tx = conn.unchecked_transaction()?;
     let pot = store::read(&tx, owner, pot_id)?;
+    check_combination(&tx, &pot, interval_s, fixed)?;
     let (_, _, engaged, _) = runtime_row(&tx, pot_id)?;
     let next = interval_s.map(|interval| engaged.unwrap_or_else(now_ms) + interval * 1000);
     tx.execute(

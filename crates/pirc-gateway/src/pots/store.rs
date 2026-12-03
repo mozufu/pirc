@@ -295,6 +295,10 @@ pub struct PotPatch {
     pub models: Option<Models>,
     pub autonomy: Option<Autonomy>,
     pub trust: Option<TrustSettings>,
+    /// The user confirmed the capability combination this save results in
+    /// (plans/security.md, Step 5; see `combination.rs`).
+    #[serde(default)]
+    pub confirm_combination: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -518,7 +522,21 @@ fn write_sections(conn: &Connection, id: &str, input: &PotInput, replace: bool) 
     Ok(())
 }
 
+/// Without the capability combination check: tests only.
+#[cfg(test)]
 pub fn create(conn: &mut Connection, owner: &str, input: PotInput) -> ApiResult<Pot> {
+    create_checked(conn, owner, input, None)
+}
+
+/// [`create`], with the user's capability combination check
+/// (plans/security.md, Step 5) after the other refusals, and its
+/// confirmation stored in the same transaction.
+pub fn create_checked(
+    conn: &mut Connection,
+    owner: &str,
+    input: PotInput,
+    check: Option<&super::combination::Check>,
+) -> ApiResult<Pot> {
     let input = input.normalize()?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let count: i64 = tx.query_row(
@@ -534,6 +552,10 @@ pub fn create(conn: &mut Connection, owner: &str, input: PotInput) -> ApiResult<
         ));
     }
     validate_references(&tx, owner, None, &input)?;
+    let confirmed = match check {
+        Some(check) => Some(check.needs(&input)?),
+        None => None,
+    };
     let id = new_id("pot");
     let stamp = now_ms();
     let p = &input.profile;
@@ -549,6 +571,9 @@ pub fn create(conn: &mut Connection, owner: &str, input: PotInput) -> ApiResult<
         params![id, stamp],
     )?;
     let pot = read(&tx, owner, &id)?;
+    if let Some(confirmed) = confirmed {
+        super::combination::record(&tx, &id, pot.revision, confirmed)?;
+    }
     super::activity::log(
         &tx,
         owner,
@@ -739,7 +764,30 @@ fn conflict() -> ApiError {
     )
 }
 
+/// Without the capability combination check: tests only.
+#[cfg(test)]
 pub fn update(conn: &mut Connection, owner: &str, id: &str, patch: PotPatch) -> ApiResult<Pot> {
+    update_checked(conn, owner, id, patch, None)
+}
+
+/// [`update`], with the user's capability combination check
+/// (plans/security.md, Step 5) for a save that includes permissions,
+/// autonomy or trust, after the other refusals; the confirmation is stored
+/// or cleared in the same transaction. Other saves keep it.
+pub fn update_checked(
+    conn: &mut Connection,
+    owner: &str,
+    id: &str,
+    patch: PotPatch,
+    fixed: Option<&super::combination::Fixed>,
+) -> ApiResult<Pot> {
+    let decides = patch.permissions.is_some() || patch.autonomy.is_some() || patch.trust.is_some();
+    let check = fixed
+        .filter(|_| decides)
+        .map(|fixed| super::combination::Check {
+            fixed,
+            confirmed: patch.confirm_combination,
+        });
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let current = read(&tx, owner, id)?;
     if current.revision != patch.revision {
@@ -773,6 +821,10 @@ pub fn update(conn: &mut Connection, owner: &str, id: &str, patch: PotPatch) -> 
     }
     let input = input.normalize()?;
     validate_references(&tx, owner, Some(id), &input)?;
+    let confirmed = match &check {
+        Some(check) => Some(check.needs(&input)?),
+        None => None,
+    };
     let p = &input.profile;
     tx.execute(
         "UPDATE pots SET name=?1,avatar_color=?2,personality=?3,intro=?4,work_description=?5,
@@ -794,6 +846,9 @@ pub fn update(conn: &mut Connection, owner: &str, id: &str, patch: PotPatch) -> 
         crate::images::release(&tx, current.input.profile.avatar_image.as_deref())?;
     }
     let pot = read(&tx, owner, id)?;
+    if let Some(confirmed) = confirmed {
+        super::combination::record(&tx, id, pot.revision, confirmed)?;
+    }
     let sections: Vec<&str> = [
         (current.input.profile != pot.input.profile, "profile"),
         (current.input.work != pot.input.work, "work"),

@@ -921,8 +921,12 @@ mod http {
         (app, dir)
     }
 
+    /// A pot that holds the capability combination (plans/security.md,
+    /// Step 5), confirmed.
     fn body() -> Value {
-        serde_json::to_value(super::input("Tester")).unwrap()
+        let mut body = serde_json::to_value(super::input("Tester")).unwrap();
+        body["confirmCombination"] = json!(true);
+        body
     }
 
     async fn create_pot(app: &crate::app::AppState) -> String {
@@ -1322,6 +1326,232 @@ mod http {
         );
         let (_, listed) = call(&app, "GET", "/api/threads", Some("alice"), None, None).await;
         assert_eq!(listed["threads"].as_array().unwrap().len(), 2);
+    }
+
+    /// The capability combination (plans/security.md, Step 5): a create or
+    /// a save of the reach sections that holds all three legs and acts
+    /// unattended needs `confirmCombination`; the confirmation is stored
+    /// with the revision and kept by saves of other sections and by pause.
+    #[tokio::test]
+    async fn the_capability_combination_needs_confirmation() {
+        let (app, _dir) = app();
+        let mut unconfirmed = body();
+        unconfirmed
+            .as_object_mut()
+            .unwrap()
+            .remove("confirmCombination");
+        let (status, refused) = call(
+            &app,
+            "POST",
+            "/api/pots",
+            Some("alice"),
+            None,
+            Some(unconfirmed.clone()),
+        )
+        .await;
+        assert_eq!(status, 409, "{refused}");
+        assert_eq!(refused["error"]["code"], "combination_unconfirmed");
+        assert_eq!(
+            refused["error"]["details"]["combination"],
+            json!({ "externalReading": true, "sensitiveAccess": true, "effectOrOutbound": true,
+                    "unattended": true, "needsConfirmation": true, "confirmed": false })
+        );
+        let (_, listed) = call(&app, "GET", "/api/pots", Some("alice"), None, None).await;
+        assert_eq!(listed["pots"], json!([]), "nothing was saved");
+        let mut odd = body();
+        odd["confirmCombination"] = json!("yes");
+        assert_eq!(
+            call(&app, "POST", "/api/pots", Some("alice"), None, Some(odd))
+                .await
+                .0,
+            400
+        );
+
+        let (status, created) =
+            call(&app, "POST", "/api/pots", Some("alice"), None, Some(body())).await;
+        assert_eq!(status, 201, "{created}");
+        assert_eq!(created["pot"]["combination"]["needsConfirmation"], true);
+        assert_eq!(created["pot"]["combination"]["confirmed"], true);
+        assert!(created["pot"].get("confirmCombination").is_none());
+        let id = created["pot"]["id"].as_str().unwrap().to_owned();
+        let path = format!("/api/pots/{id}");
+        let stored = |app: &crate::app::AppState| {
+            crate::pots::combination::confirmed_revision(&app.db.lock(), &id).unwrap()
+        };
+        assert_eq!(stored(&app), Some(1));
+
+        // A save of another section keeps the confirmation.
+        let (status, renamed) = call(
+            &app,
+            "PATCH",
+            &path,
+            Some("alice"),
+            None,
+            Some(json!({ "revision": 1, "profile": { "name": "Renamed", "avatarColor": 3 } })),
+        )
+        .await;
+        assert_eq!(status, 200, "{renamed}");
+        assert_eq!(renamed["pot"]["combination"]["confirmed"], true);
+        // So does a pause.
+        let (status, paused) = call(
+            &app,
+            "POST",
+            &format!("{path}/pause"),
+            Some("alice"),
+            None,
+            Some(json!({ "revision": 2 })),
+        )
+        .await;
+        assert_eq!(status, 200, "{paused}");
+        assert_eq!(paused["pot"]["combination"]["confirmed"], true);
+
+        // A save of the reach sections asks again, and stores the new
+        // revision.
+        let permissions = created["pot"]["permissions"].clone();
+        let (status, refused) = call(
+            &app,
+            "PATCH",
+            &path,
+            Some("alice"),
+            None,
+            Some(json!({ "revision": 3, "permissions": permissions })),
+        )
+        .await;
+        assert_eq!(status, 409, "{refused}");
+        assert_eq!(refused["error"]["code"], "combination_unconfirmed");
+        // A stale revision is still a revision conflict.
+        let (status, stale) = call(
+            &app,
+            "PATCH",
+            &path,
+            Some("alice"),
+            None,
+            Some(json!({ "revision": 2, "permissions": permissions })),
+        )
+        .await;
+        assert_eq!(
+            (status, stale["error"]["code"].as_str()),
+            (409, Some("revision_conflict"))
+        );
+        let (status, saved) = call(
+            &app,
+            "PATCH",
+            &path,
+            Some("alice"),
+            None,
+            Some(json!({ "revision": 3, "permissions": permissions, "confirmCombination": true })),
+        )
+        .await;
+        assert_eq!(status, 200, "{saved}");
+        assert_eq!(saved["pot"]["combination"]["confirmed"], true);
+        assert_eq!(stored(&app), Some(4));
+
+        // Without observe scopes and reviews it acts only when asked: no
+        // confirmation is needed, and the stored one is cleared.
+        let mut quiet = permissions.clone();
+        quiet["reach"] = json!("work");
+        quiet["observe"] = json!([]);
+        let (status, saved) = call(
+            &app,
+            "PATCH",
+            &path,
+            Some("alice"),
+            None,
+            Some(json!({ "revision": 4, "permissions": quiet, "autonomy": { "intervalS": null } })),
+        )
+        .await;
+        assert_eq!(status, 200, "{saved}");
+        assert_eq!(
+            saved["pot"]["combination"],
+            json!({ "externalReading": true, "sensitiveAccess": true, "effectOrOutbound": true,
+                    "unattended": false, "needsConfirmation": false, "confirmed": false })
+        );
+        assert_eq!(stored(&app), None);
+        // Turning reviews on again needs it again.
+        let (status, refused) = call(
+            &app,
+            "PATCH",
+            &path,
+            Some("alice"),
+            None,
+            Some(json!({ "revision": 5, "autonomy": { "intervalS": 3600 } })),
+        )
+        .await;
+        assert_eq!(status, 409, "{refused}");
+
+        // A pot made without the user's confirmation (before this step)
+        // reads as unconfirmed.
+        let legacy =
+            crate::pots::store::create(&mut app.db.lock(), "alice", super::input("Legacy"))
+                .unwrap();
+        let (_, read) = call(
+            &app,
+            "GET",
+            &format!("/api/pots/{}", legacy.id),
+            Some("alice"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(read["pot"]["combination"]["needsConfirmation"], true);
+        assert_eq!(read["pot"]["combination"]["confirmed"], false);
+
+        // Other refusals come before the missing confirmation: an unknown
+        // message peer, an archived pot and the pot limit.
+        let mut peer = unconfirmed.clone();
+        peer["permissions"]["dm"]["sendTo"] = json!(["pot-nobody"]);
+        let (status, error) =
+            call(&app, "POST", "/api/pots", Some("alice"), None, Some(peer)).await;
+        assert_eq!(
+            (status, error["error"]["code"].as_str()),
+            (400, Some("invalid_input")),
+            "{error}"
+        );
+        let archived = crate::pots::store::set_state(
+            &mut app.db.lock(),
+            "alice",
+            &legacy.id,
+            legacy.revision,
+            super::PotState::Archived,
+        )
+        .unwrap();
+        let (status, error) = call(
+            &app,
+            "PATCH",
+            &format!("/api/pots/{}", legacy.id),
+            Some("alice"),
+            None,
+            Some(json!({ "revision": archived.revision, "permissions": permissions })),
+        )
+        .await;
+        assert_eq!(
+            (status, error["error"]["code"].as_str()),
+            (409, Some("pot_archived")),
+            "{error}"
+        );
+        let count: i64 = app
+            .db
+            .lock()
+            .query_row("SELECT count(*) FROM pots", [], |r| r.get(0))
+            .unwrap();
+        for n in count..crate::pots::store::MAX_POTS {
+            crate::pots::store::create(&mut app.db.lock(), "alice", super::input(&format!("P{n}")))
+                .unwrap();
+        }
+        let (status, error) = call(
+            &app,
+            "POST",
+            "/api/pots",
+            Some("alice"),
+            None,
+            Some(unconfirmed),
+        )
+        .await;
+        assert_eq!(
+            (status, error["error"]["code"].as_str()),
+            (409, Some("limit_reached")),
+            "{error}"
+        );
     }
 
     #[tokio::test]
@@ -2452,6 +2682,98 @@ mod autonomy {
         ops::run_op(app, context, parsed).await
     }
 
+    /// A pot cannot make itself unattended with a capability combination
+    /// the user has not confirmed (security.md, Step 5); turning reviews
+    /// off always goes through.
+    #[tokio::test]
+    async fn a_pot_turns_its_reviews_on_only_with_a_confirmed_combination() {
+        let (app, _dir) = app_with_models(json!({}));
+        super::db_setup(&app.db.lock());
+        // Attended: it observes nothing and its reviews are off.
+        let mut created = input("Tester");
+        created.permissions.observe.clear();
+        created.autonomy.interval_s = None;
+        let pot = super::create(&mut app.db.lock(), "alice", created)
+            .unwrap()
+            .id;
+        let session = app
+            .db
+            .lock()
+            .create_session("node:repo", "node://node/s1", "node", "s1", "alice")
+            .unwrap();
+        app.db
+            .lock()
+            .execute(
+                "UPDATE pot_runtime SET session_id=?1 WHERE pot_id=?2",
+                params![session.id, pot],
+            )
+            .unwrap();
+        let context = context(&app, &session);
+        let interval = |app: &AppState| {
+            super::read(&app.db.lock(), "alice", &pot)
+                .unwrap()
+                .input
+                .autonomy
+                .interval_s
+        };
+
+        // Without a stored confirmation: refused, nothing changes.
+        let refused = op(
+            &app,
+            &context,
+            "pot.autonomy.set",
+            json!({ "intervalS": 7200, "reason": "a deadline" }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            (refused.status, refused.code),
+            (409, "combination_unconfirmed")
+        );
+        // Its reviews are off now: the user turns them on in its settings.
+        assert!(
+            refused
+                .message
+                .contains("Ask the user to turn reviews on in your settings"),
+            "{}",
+            refused.message
+        );
+        assert_eq!(
+            refused.details.unwrap()["combination"]["needsConfirmation"],
+            true
+        );
+        assert_eq!(interval(&app), None);
+        assert_eq!(
+            super::read(&app.db.lock(), "alice", &pot).unwrap().revision,
+            1
+        );
+
+        // Turning reviews off is always allowed.
+        let off = op(
+            &app,
+            &context,
+            "pot.autonomy.set",
+            json!({ "intervalS": null, "reason": "quiet" }),
+        )
+        .await
+        .unwrap();
+        assert!(off["intervalS"].is_null());
+
+        // With a stored confirmation: allowed.
+        let revision = super::read(&app.db.lock(), "alice", &pot).unwrap().revision;
+        crate::pots::combination::record(&app.db.lock(), &pot, revision, true).unwrap();
+        let on = op(
+            &app,
+            &context,
+            "pot.autonomy.set",
+            json!({ "intervalS": 7200, "reason": "a deadline" }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(on["intervalS"], 7200);
+        assert_eq!(interval(&app), Some(7200));
+    }
+
     #[tokio::test]
     async fn the_pot_operations_change_its_own_settings_and_log_them() {
         let (app, _dir) = app_with_models(json!({}));
@@ -2463,6 +2785,9 @@ mod autonomy {
         let pot = super::create(&mut app.db.lock(), "alice", created)
             .unwrap()
             .id;
+        // The user confirmed its capability combination (security.md,
+        // Step 5), so it may change its own reviews.
+        crate::pots::combination::record(&app.db.lock(), &pot, 1, true).unwrap();
         let session = app
             .db
             .lock()
@@ -3714,7 +4039,8 @@ mod approvals {
         }
 
         async fn create_pot(app: &crate::app::AppState) -> String {
-            let body = serde_json::to_value(input("Tester")).unwrap();
+            let mut body = serde_json::to_value(input("Tester")).unwrap();
+            body["confirmCombination"] = json!(true);
             let (status, created) =
                 call(app, "POST", "/api/pots", Some("alice"), None, Some(body)).await;
             assert_eq!(status, 201, "{created}");

@@ -569,6 +569,9 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
             let result = {
                 let conn = app.db.lock();
                 let pot = pot_of_session(&conn, owner, &context.session.id)?;
+                let fixed = super::combination::Fixed::pots(app);
+                // Refused before the gate, so no approval is spent on it.
+                super::autonomy::check_combination(&conn, &pot, set.interval_s, &fixed)?;
                 let what = Effect::Internal {
                     what: "set its review interval",
                 };
@@ -582,7 +585,14 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
                 )? {
                     return Ok(waiting);
                 }
-                super::autonomy::set_autonomy(&conn, owner, &pot.id, set.interval_s, &set.reason)?
+                super::autonomy::set_autonomy(
+                    &conn,
+                    owner,
+                    &pot.id,
+                    set.interval_s,
+                    &set.reason,
+                    &fixed,
+                )?
             };
             app.pots_changed(owner);
             app.activity_changed(owner);
