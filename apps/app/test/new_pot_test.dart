@@ -791,6 +791,65 @@ void main() {
       expect(_location(container), '/chat?open=new-pot');
     });
 
+    appTest('a create refused for the combination shows the warning; Create '
+        'waits for "I understand" and confirms it', (tester) async {
+      final n = _NewPot()..refuse = combinationRefusal();
+      final (_, _, container) = await _pump(tester, newPot: n);
+      await _type(tester, 'pot-name', 'Researcher');
+      for (var i = 0; i < 4; i++) {
+        await _next(tester);
+      }
+      expect(n.created, hasLength(1));
+      expect(
+        (n.created.single! as Map).containsKey('confirmCombination'),
+        isFalse,
+      );
+      expect(_step(4), findsOneWidget);
+      expect(find.byKey(const ValueKey('combination-warning')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pot-error')), findsNothing);
+      FilledButton create() =>
+          tester.widget<FilledButton>(find.byKey(const ValueKey('pot-next')));
+      expect(create().onPressed, isNull);
+      n.refuse = null;
+      await _tap(tester, find.byKey(const ValueKey('combination-confirm')));
+      expect(create().onPressed, isNotNull);
+      await _next(tester);
+      expect(n.created, hasLength(2));
+      expect((n.created.last! as Map)['confirmCombination'], isTrue);
+      expect(_location(container), '/chat?open=pot%3Ap-new');
+    });
+
+    appTest('going back clears the combination warning; a change of step ④ '
+        'keeps it', (tester) async {
+      final n = _NewPot()..refuse = combinationRefusal();
+      await _pump(tester, newPot: n);
+      await _type(tester, 'pot-name', 'Researcher');
+      for (var i = 0; i < 4; i++) {
+        await _next(tester);
+      }
+      expect(find.byKey(const ValueKey('combination-warning')), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('combination-confirm')));
+      await _back(tester);
+      await _next(tester);
+      expect(find.byKey(const ValueKey('combination-warning')), findsNothing);
+      await _next(tester);
+      expect(n.created, hasLength(2));
+      expect(
+        (n.created.last! as Map).containsKey('confirmCombination'),
+        isFalse,
+      );
+      expect(find.byKey(const ValueKey('combination-warning')), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('combination-confirm')));
+      await _tap(tester, find.byKey(const ValueKey('thinking-auto')));
+      expect(find.byKey(const ValueKey('combination-warning')), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const ValueKey('pot-next')))
+            .onPressed,
+        isNotNull,
+      );
+    });
+
     appTest('Cancel returns to the Chat tab', (tester) async {
       final (_, _, container) = await _pump(tester);
       await _tap(tester, find.byKey(const ValueKey('pot-cancel')));
@@ -839,6 +898,43 @@ void main() {
             find.byType(MaterialApp),
             matchesGoldenFile(
               'goldens/new_pot_trust_${width.toInt()}_${mode.name}.png',
+            ),
+          );
+          await disposeApp(tester);
+        }, tags: ['golden']);
+      }
+    }
+    // The capability combination warning after a refused create
+    // (security.md, Step 5).
+    for (final width in goldenWidths) {
+      for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+        testWidgets('new pot combination ${width.toInt()} ${mode.name}', (
+          tester,
+        ) async {
+          await tester.runAsync(loadGoldenFonts);
+          final n = _NewPot()..refuse = combinationRefusal();
+          final (_, _, container) = await _pump(
+            tester,
+            newPot: n,
+            width: width,
+            height: goldenHeight(width),
+          );
+          container.read(themeModeProvider.notifier).select(mode);
+          await tester.pumpAndSettle();
+          await _type(tester, 'pot-name', 'Researcher');
+          for (var i = 0; i < 4; i++) {
+            await _next(tester);
+          }
+          await _unfocus(tester);
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('combination-warning'))),
+            alignment: 0.5,
+          );
+          await tester.pumpAndSettle();
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile(
+              'goldens/new_pot_combination_${width.toInt()}_${mode.name}.png',
             ),
           );
           await disposeApp(tester);

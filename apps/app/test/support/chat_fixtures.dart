@@ -375,6 +375,27 @@ class ConversationFixture extends ChatFixture {
   }
 }
 
+/// A pot's `combination` holding all three legs and acting unattended
+/// (plans/security.md, Step 5).
+Map<String, Object?> combinationJson({bool confirmed = false}) => {
+  'externalReading': true,
+  'sensitiveAccess': true,
+  'effectOrOutbound': true,
+  'unattended': true,
+  'needsConfirmation': true,
+  'confirmed': confirmed,
+};
+
+/// The Gateway's refusal of a save or create whose combination was not
+/// confirmed.
+ApiResponse combinationRefusal() => reply(409, {
+  'error': {
+    'code': 'combination_unconfirmed',
+    'message': 'Confirm this combination to save it.',
+    'details': {'combination': combinationJson()},
+  },
+});
+
 /// E12, E13, E24: Butler in full (personality, two responsibilities,
 /// observing one project, DMs from two pots, Sonnet adjusting by itself,
 /// a review every 2 days), five activity rows, two memory notes and the
@@ -535,6 +556,11 @@ class PotProfileFixture extends ConversationFixture {
   /// another device had saved.
   bool conflictOnce = false;
 
+  /// Refuses a save of permissions, autonomy or trust without
+  /// `confirmCombination`, as the Gateway does for a pot whose capability
+  /// combination needs confirmation (plans/security.md, Step 5).
+  bool refuseCombination = false;
+
   static Map<String, Object?> _activity(
     String id,
     String kind,
@@ -586,7 +612,19 @@ class PotProfileFixture extends ConversationFixture {
       if (body['revision'] != pot['revision']) {
         return apiError(409, 'revision_conflict', 'stale');
       }
-      return _bump({...body}..remove('revision'));
+      final decides = [
+        'permissions',
+        'autonomy',
+        'trust',
+      ].any(body.containsKey);
+      if (refuseCombination && decides && body['confirmCombination'] != true) {
+        return combinationRefusal();
+      }
+      return _bump(
+        {...body}
+          ..remove('revision')
+          ..remove('confirmCombination'),
+      );
     };
     g.json['POST /api/pots/p-butler/pause'] = (request) {
       patches.add({'pause': request.json});

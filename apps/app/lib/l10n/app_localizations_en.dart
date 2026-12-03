@@ -4396,4 +4396,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get effectDigestMismatch =>
       'The action shown does not match the one pirc recorded, so it cannot be allowed. Close this and open it again, or deny it.';
+
+  @override
+  String get combinationTitle => 'This pot holds a risky combination';
+
+  @override
+  String get combinationBody =>
+      'This pot reads outside content, can reach your private data, can act or send outside, and acts on its own. A misled run could combine these. Confirming changes nothing else: it still asks you first where its trust setting says so.';
+
+  @override
+  String get combinationConfirm => 'I understand';
 }

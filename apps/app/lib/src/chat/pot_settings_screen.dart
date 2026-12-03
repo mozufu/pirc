@@ -10,6 +10,7 @@ import '../connection/data.dart';
 import '../format.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
+import 'combination_warning.dart';
 import 'new_pot_screen.dart';
 import 'pot_draft.dart';
 import 'pot_form.dart';
@@ -24,7 +25,13 @@ const potSettingsSections = ['look', 'work', 'reach', 'models'];
 /// and the review interval together), then Pause or Resume, Hand over…
 /// and Archive or delete…. A 409 reads the pot again and keeps the
 /// user's unsaved edit; sections the user has not touched follow the pot
-/// as it changes.
+/// as it changes. Step ③ shows the capability combination warning
+/// (plans/security.md, Step 5) whenever the saved pot's combination needs
+/// confirmation (an unattended pot holding all three legs), confirmed or
+/// not, and after the Gateway refused a save of step ③ for it. Every save
+/// of step ③ then waits for "I understand", ticked again each time, and
+/// sends `confirmCombination`. An edit of step ③, or a newer revision of
+/// the pot, clears the tick and the refusal.
 class PotSettingsScreen extends ConsumerStatefulWidget {
   const PotSettingsScreen({super.key, required this.potId, this.section});
 
@@ -61,6 +68,26 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
   final _sectionKeys = [for (var i = 0; i < PotStep.count; i++) GlobalKey()];
   bool _scrolled = false;
 
+  /// The Gateway refused the last save of step ③ for the combination.
+  bool _combinationAsked = false;
+
+  /// The user ticked "I understand".
+  bool _combinationTicked = false;
+
+  /// Step ③ shows the combination warning.
+  bool get _warn =>
+      _combinationAsked || (_pot?.combination?.needsConfirmation ?? false);
+
+  /// Step ③ may be saved: edited, or ticked for a combination not yet
+  /// confirmed; with the warning, only once ticked.
+  bool get _reachReady {
+    if (_warn && !_combinationTicked) return false;
+    final unconfirmed =
+        _pot?.combination?.needsConfirmation == true &&
+        _pot?.combination?.confirmed != true;
+    return _dirty(PotStep.reach) || (_warn && unconfirmed);
+  }
+
   PotDraft _base(Pot pot) => PotDraft.fromPot(pot, templates: _templates);
 
   /// Takes [fresh] in: untouched sections follow it, edited ones keep the
@@ -70,6 +97,12 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
   /// pot changed under.
   Set<int> _adopt(Pot fresh, {bool force = false, int? saved}) {
     final old = _pot, draft = _draft;
+    // A newer pot is a new configuration: the refusal and the tick were
+    // for the old one. A refresh at the same revision keeps them.
+    if (old != null && fresh.revision > old.revision) {
+      _combinationAsked = false;
+      _combinationTicked = false;
+    }
     if (old == null || draft == null) {
       _pot = fresh;
       _revision = fresh.revision;
@@ -109,6 +142,12 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
   void _update(int step, PotDraft draft) => setState(() {
     _draft = draft;
     _saved.remove(step);
+    // Only step ③ (permissions, review interval, trust) feeds the
+    // combination.
+    if (step == PotStep.reach) {
+      _combinationAsked = false;
+      _combinationTicked = false;
+    }
   });
 
   Future<void> _save(int step) async {
@@ -135,6 +174,8 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
         autonomy: step == PotStep.reach ? draft.autonomy : null,
         trust: step == PotStep.reach ? draft.trust : null,
         models: step == PotStep.models ? draft.models : null,
+        confirmCombination:
+            step == PotStep.reach && _warn && _combinationTicked,
       );
       if (!mounted) return;
       setState(() {
@@ -147,6 +188,13 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
       });
       ref.invalidate(potProvider(widget.potId));
       ref.invalidate(potsProvider);
+    } on CombinationUnconfirmed {
+      if (!mounted) return;
+      setState(() {
+        _busy.remove(step);
+        _combinationAsked = true;
+        _combinationTicked = false;
+      });
     } on ApiError catch (error) {
       if (error.status == 409 && error.code == 'revision_conflict') {
         await _reload(pots, step);
@@ -294,12 +342,22 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                   key: _sectionKeys[step],
                   step: step,
                   dirty: _dirty(step),
+                  ready: step == PotStep.reach ? _reachReady : _dirty(step),
                   busy: _busy.contains(step),
                   saved: _saved.contains(step),
                   conflict: _conflicts.contains(step)
                       ? l10n.potSettingsConflict(name)
                       : null,
                   error: _errors[step],
+                  notice: step == PotStep.reach && _warn
+                      ? CombinationWarning(
+                          confirmed: _combinationTicked,
+                          onChanged: _busy.contains(step)
+                              ? null
+                              : (value) =>
+                                    setState(() => _combinationTicked = value),
+                        )
+                      : null,
                   onSave: () => _save(step),
                   child: switch (step) {
                     PotStep.look => PotLookForm(
@@ -443,20 +501,28 @@ class _Section extends StatelessWidget {
     super.key,
     required this.step,
     required this.dirty,
+    required this.ready,
     required this.busy,
     required this.saved,
     required this.onSave,
     required this.child,
     this.conflict,
     this.error,
+    this.notice,
   });
 
   final int step;
   final bool dirty;
+
+  /// Save is enabled (and not busy).
+  final bool ready;
   final bool busy;
   final bool saved;
   final String? conflict;
   final String? error;
+
+  /// Shown below the form, above the problems and Save.
+  final Widget? notice;
   final VoidCallback onSave;
   final Widget child;
 
@@ -491,6 +557,7 @@ class _Section extends StatelessWidget {
           ),
         ),
         child,
+        ?notice,
         if (conflict != null)
           Container(
             key: ValueKey('conflict-$name'),
@@ -526,7 +593,7 @@ class _Section extends StatelessWidget {
               FilledButton(
                 key: ValueKey('save-$name'),
                 style: inkButtonStyle(context),
-                onPressed: dirty && !busy ? onSave : null,
+                onPressed: ready && !busy ? onSave : null,
                 child: busy
                     ? SizedBox(
                         width: 18,

@@ -608,4 +608,84 @@ void main() {
       }
     });
   });
+
+  group('capability combination', () {
+    const combination = {
+      'externalReading': true,
+      'sensitiveAccess': true,
+      'effectOrOutbound': true,
+      'unattended': true,
+      'needsConfirmation': true,
+      'confirmed': false,
+    };
+
+    test('a pot reads its combination; without one it is null', () {
+      final pot = Pot.fromJson(_pot(extra: {'combination': combination}));
+      final read = pot.combination!;
+      expect(read.externalReading, isTrue);
+      expect(read.sensitiveAccess, isTrue);
+      expect(read.effectOrOutbound, isTrue);
+      expect(read.unattended, isTrue);
+      expect(read.needsConfirmation, isTrue);
+      expect(read.confirmed, isFalse);
+      expect(Pot.fromJson(_pot()).combination, isNull);
+    });
+
+    test('a refused save carries the combination', () async {
+      final (api, _) = _answering({
+        'error': {
+          'code': 'combination_unconfirmed',
+          'message': 'Confirm this combination to save it.',
+          'details': {'combination': combination},
+        },
+      }, status: 409);
+      final error = await PotsApi(api)
+          .update('pot1', revision: 4, autonomy: const PotAutonomy())
+          .then<Object?>((_) => null, onError: (Object error) => error);
+      expect(error, isA<CombinationUnconfirmed>());
+      final refused = error! as CombinationUnconfirmed;
+      expect(refused.status, 409);
+      expect(refused.code, 'combination_unconfirmed');
+      expect(refused.combination?.needsConfirmation, isTrue);
+    });
+
+    test('a confirmed save and create send confirmCombination', () async {
+      final (api, transport) = _answering({'pot': _pot()});
+      final pots = PotsApi(api);
+      await pots.update(
+        'pot1',
+        revision: 4,
+        autonomy: const PotAutonomy(),
+        confirmCombination: true,
+      );
+      expect(transport.requests.last.json, {
+        'revision': 4,
+        'confirmCombination': true,
+        'autonomy': {'intervalS': 172800},
+      });
+      await pots.update('pot1', revision: 4, autonomy: const PotAutonomy());
+      expect(
+        (transport.requests.last.json! as Map).containsKey(
+          'confirmCombination',
+        ),
+        isFalse,
+      );
+      const input = PotInput(
+        profile: PotProfile(name: 'Ada'),
+        work: PotWorkSection(),
+        permissions: PotPermissions(),
+        models: PotModels(
+          main: PotModelChoice(provider: 'anthropic', model: 'opus'),
+        ),
+      );
+      await pots.create(input, confirmCombination: true);
+      expect(transport.requests.last.path, '/api/pots');
+      expect(
+        (transport.requests.last.json! as Map)['confirmCombination'],
+        isTrue,
+      );
+      await pots.create(input);
+      expect(transport.requests.last.json, input.toJson());
+    });
+  });
 }

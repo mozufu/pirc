@@ -3,6 +3,7 @@
 library;
 
 import '../../pirc_client.dart' show clientApp, apiVersion, clientHeaderValue;
+import '../api/pots_api.dart' show PotCombination;
 import '../errors.dart';
 import '../models/api_error.dart';
 import '../models/binding.dart';
@@ -136,6 +137,14 @@ ApiError? errorFor(ApiResponse response) {
         return EnvironmentRequired(message, details: details);
       case 'taken_over':
         return TakenOver(message, details: details);
+      case 'combination_unconfirmed':
+        return CombinationUnconfirmed(
+          message,
+          combination: PotCombination.fromJson(
+            details is Map ? details['combination'] : null,
+          ),
+          details: details,
+        );
     }
   }
   return ApiError(

@@ -10,13 +10,17 @@ import '../connection/data.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
+import 'combination_warning.dart';
 import 'pot_draft.dart';
 import 'pot_form.dart';
 
 /// New pot (E7–E10): the four sections one at a time with Back / Next;
 /// the last button creates the pot with one request and opens its
 /// conversation. A refused request shows its message on the step it
-/// concerns; the draft is kept whole while moving between steps.
+/// concerns; the draft is kept whole while moving between steps. When the
+/// Gateway refuses the create because the pot's capability combination
+/// needs confirmation (plans/security.md, Step 5), the last step shows the
+/// warning and Create waits for "I understand".
 class NewPotScreen extends ConsumerStatefulWidget {
   const NewPotScreen({super.key, this.showBack = true});
 
@@ -40,13 +44,31 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
   bool _busy = false;
   final _scroll = ScrollController();
 
+  /// The Gateway asked to confirm the capability combination.
+  bool _combination = false;
+
+  /// The user ticked "I understand".
+  bool _confirmed = false;
+  final _warningKey = GlobalKey();
+
   @override
   void dispose() {
     _scroll.dispose();
     super.dispose();
   }
 
-  void _update(PotDraft draft) => setState(() => _draft = draft);
+  /// A change of step ③ (permissions, review interval, trust), the only
+  /// step that feeds the combination, is a new configuration: the Gateway
+  /// asks again.
+  void _update(PotDraft draft) => setState(() {
+    _draft = draft;
+    if (_step == PotStep.reach) _forgetCombination();
+  });
+
+  void _forgetCombination() {
+    _combination = false;
+    _confirmed = false;
+  }
 
   void _go(int step) {
     setState(() => _step = step);
@@ -54,6 +76,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
   }
 
   void _back() {
+    setState(_forgetCombination);
     if (_step > PotStep.look) {
       _go(_step - 1);
     } else {
@@ -87,10 +110,26 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
       _errors.clear();
     });
     try {
-      final pot = await PotsApi(api).create(draft.toInput());
+      final pot = await PotsApi(
+        api,
+      ).create(draft.toInput(), confirmCombination: _combination && _confirmed);
       if (!mounted) return;
       ref.invalidate(potsProvider);
       context.go(chatLocation(potChatKey(pot.id)));
+    } on CombinationUnconfirmed {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _combination = true;
+        _confirmed = false;
+      });
+      if (_step != PotStep.models) _go(PotStep.models);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final warning = _warningKey.currentContext;
+        if (warning != null && warning.mounted) {
+          Scrollable.ensureVisible(warning);
+        }
+      });
     } on PircException catch (error) {
       if (!mounted) return;
       final step = error is ApiError ? potErrorStep(error) ?? _step : _step;
@@ -152,6 +191,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
     };
     final error = _errors[_step];
     final last = _step == PotStep.models;
+    final warn = last && _combination;
     final name = draft.name.trim();
     Widget narrow(Widget child) => Center(
       child: ConstrainedBox(
@@ -227,6 +267,16 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
                           ),
                         ),
                       section,
+                      if (warn)
+                        KeyedSubtree(
+                          key: _warningKey,
+                          child: CombinationWarning(
+                            confirmed: _confirmed,
+                            onChanged: _busy
+                                ? null
+                                : (value) => setState(() => _confirmed = value),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -238,7 +288,9 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
                 child: FilledButton(
                   key: const ValueKey('pot-next'),
                   style: inkButtonStyle(context),
-                  onPressed: _busy ? null : () => _next(draft),
+                  onPressed: _busy || (warn && !_confirmed)
+                      ? null
+                      : () => _next(draft),
                   child: _busy
                       ? SizedBox(
                           width: 18,

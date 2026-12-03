@@ -7520,6 +7520,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The action shown does not match the one pirc recorded, so it cannot be allowed. Close this and open it again, or deny it.'**
   String get effectDigestMismatch;
+
+  /// No description provided for @combinationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'This pot holds a risky combination'**
+  String get combinationTitle;
+
+  /// No description provided for @combinationBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This pot reads outside content, can reach your private data, can act or send outside, and acts on its own. A misled run could combine these. Confirming changes nothing else: it still asks you first where its trust setting says so.'**
+  String get combinationBody;
+
+  /// No description provided for @combinationConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'I understand'**
+  String get combinationConfirm;
 }
 
 class _AppLocalizationsDelegate

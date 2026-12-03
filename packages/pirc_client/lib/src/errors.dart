@@ -1,3 +1,4 @@
+import 'api/pots_api.dart';
 import 'models/binding.dart';
 
 /// Base of every failure this package reports.
@@ -70,6 +71,21 @@ class EnvironmentRequired extends ApiError {
 class TakenOver extends ApiError {
   const TakenOver(String message, {Object? details})
     : super(409, 'taken_over', message, details: details);
+}
+
+/// 409 `combination_unconfirmed`: the pot's configuration holds all three
+/// legs of the Rule of Two and acts unattended, and the request did not
+/// confirm it (plans/security.md, Step 5). Nothing was saved; send it again
+/// with `confirmCombination` once the user confirmed [combination].
+class CombinationUnconfirmed extends ApiError {
+  const CombinationUnconfirmed(
+    String message, {
+    this.combination,
+    Object? details,
+  }) : super(409, 'combination_unconfirmed', message, details: details);
+
+  /// The combination from `details.combination`.
+  final PotCombination? combination;
 }
 
 /// The request did not complete: no connection, a dropped connection or a

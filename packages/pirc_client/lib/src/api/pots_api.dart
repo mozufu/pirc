@@ -531,6 +531,52 @@ String _asciiLower(String value) => String.fromCharCodes(
 bool _whitespaceOrControl(int rune) =>
     _rustWhitespace(rune) || rune <= 0x1f || (rune >= 0x7f && rune <= 0x9f);
 
+/// Which legs of the Rule of Two a pot's configuration holds and whether
+/// it acts unattended (plans/security.md, Step 5). The Gateway computes it;
+/// [needsConfirmation] means all four meet, and then creating the pot or
+/// saving its reach section needs `confirmCombination`.
+@immutable
+class PotCombination {
+  const PotCombination({
+    this.externalReading = false,
+    this.sensitiveAccess = false,
+    this.effectOrOutbound = false,
+    this.unattended = false,
+    this.needsConfirmation = false,
+    this.confirmed = false,
+  });
+
+  /// Null when [json] is not an object (a Gateway without this step).
+  static PotCombination? fromJson(Object? json) => json is Map
+      ? PotCombination(
+          externalReading: field(json, 'externalReading') == true,
+          sensitiveAccess: field(json, 'sensitiveAccess') == true,
+          effectOrOutbound: field(json, 'effectOrOutbound') == true,
+          unattended: field(json, 'unattended') == true,
+          needsConfirmation: field(json, 'needsConfirmation') == true,
+          confirmed: field(json, 'confirmed') == true,
+        )
+      : null;
+
+  /// It can bring outside content into its context.
+  final bool externalReading;
+
+  /// It can reach the user's private data.
+  final bool sensitiveAccess;
+
+  /// It can change something beyond its own state or send data out.
+  final bool effectOrOutbound;
+
+  /// It acts without the user's message (reviews or observe scopes).
+  final bool unattended;
+
+  /// All three legs and unattended action meet.
+  final bool needsConfirmation;
+
+  /// The user confirmed this combination when saving it.
+  final bool confirmed;
+}
+
 /// Everything a pot is created with (`POST /api/pots`).
 @immutable
 class PotInput {
@@ -582,6 +628,7 @@ class Pot {
     this.contextTrust = 'external',
     this.contextExternalSince,
     this.contextStartedAt,
+    this.combination,
   });
 
   factory Pot.fromJson(Object? json) => Pot(
@@ -603,6 +650,7 @@ class Pot {
     contextTrust: str(field(json, 'contextTrust')) ?? 'external',
     contextExternalSince: number(field(json, 'contextExternalSince')),
     contextStartedAt: number(field(json, 'contextStartedAt')),
+    combination: PotCombination.fromJson(field(json, 'combination')),
   );
 
   final String id;
@@ -642,6 +690,9 @@ class Pot {
 
   /// When the current context started (created or reset).
   final int? contextStartedAt;
+
+  /// Its capability combination; null from a Gateway without this step.
+  final PotCombination? combination;
 
   String get name => profile.name;
 
@@ -1109,13 +1160,27 @@ class PotsApi {
       Pot.fromJson(pot),
   ];
 
-  Future<Pot> create(PotInput input) async =>
-      Pot.fromJson(field(await api.post('/api/pots', input.toJson()), 'pot'));
+  /// Creates a pot. A configuration that needs confirmation (see
+  /// [PotCombination]) is refused with [CombinationUnconfirmed] unless
+  /// [confirmCombination] is true.
+  Future<Pot> create(PotInput input, {bool confirmCombination = false}) async =>
+      Pot.fromJson(
+        field(
+          await api.post('/api/pots', {
+            ...input.toJson(),
+            if (confirmCombination) 'confirmCombination': true,
+          }),
+          'pot',
+        ),
+      );
 
   Future<Pot> read(String id) async =>
       Pot.fromJson(field(await api.get(path(id)), 'pot'));
 
   /// Replaces each given section whole. A stale [revision] is answered 409.
+  /// A save with [permissions], [autonomy] or [trust] whose result needs
+  /// confirmation (see [PotCombination]) is refused with
+  /// [CombinationUnconfirmed] unless [confirmCombination] is true.
   Future<Pot> update(
     String id, {
     required int revision,
@@ -1125,10 +1190,12 @@ class PotsApi {
     PotModels? models,
     PotAutonomy? autonomy,
     PotTrust? trust,
+    bool confirmCombination = false,
   }) async => Pot.fromJson(
     field(
       await api.patch(path(id), {
         'revision': revision,
+        if (confirmCombination) 'confirmCombination': true,
         'profile': ?profile?.toJson(),
         'work': ?work?.toJson(),
         'permissions': ?permissions?.toJson(),

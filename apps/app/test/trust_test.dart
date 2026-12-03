@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/chat/effect_sheet.dart';
+import 'package:pirc_app/src/chat/thread_data.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/work/work_data.dart';
@@ -948,6 +949,106 @@ void main() {
       });
     });
 
+    appTest('a combination not yet confirmed shows the warning; Save waits '
+        'for "I understand" and confirms it', (tester) async {
+      final fixture = PotProfileFixture();
+      fixture.pot['combination'] = combinationJson();
+      await _pump(tester, fixture, location: settings);
+      expect(
+        _in('section-reach', find.byKey(const ValueKey('combination-warning'))),
+        findsOneWidget,
+      );
+      expect(find.text('This pot holds a risky combination'), findsOneWidget);
+      expect(_enabled(tester, 'save-reach'), isFalse);
+      await _tapKey(tester, 'combination-confirm');
+      expect(_enabled(tester, 'save-reach'), isTrue);
+      await _tapKey(tester, 'save-reach');
+      final patch = fixture.patches.single;
+      expect(patch['confirmCombination'], isTrue);
+      expect(patch['revision'], 7);
+      expect(patch.keys, containsAll(['permissions', 'autonomy', 'trust']));
+    });
+
+    appTest('another section saves without the confirmation', (tester) async {
+      final fixture = PotProfileFixture()..refuseCombination = true;
+      fixture.pot['combination'] = combinationJson(confirmed: true);
+      await _pump(tester, fixture, location: settings);
+      await tester.enterText(find.byKey(const ValueKey('pot-name')), 'Bert');
+      await tester.pumpAndSettle();
+      await _tapKey(tester, 'save-look');
+      final patch = fixture.patches.single;
+      expect(patch.containsKey('confirmCombination'), isFalse);
+      expect(patch.containsKey('profile'), isTrue);
+      expect(find.byKey(const ValueKey('error-look')), findsNothing);
+    });
+
+    appTest('a save refused for the combination shows the warning and sends '
+        'the confirmation', (tester) async {
+      final fixture = PotProfileFixture()..refuseCombination = true;
+      await _pump(tester, fixture, location: settings);
+      expect(find.byKey(const ValueKey('combination-warning')), findsNothing);
+      await _tapKey(tester, 'trust-trusted');
+      await _tapKey(tester, 'save-reach');
+      expect(fixture.patches, hasLength(1));
+      expect(fixture.patches.single.containsKey('confirmCombination'), isFalse);
+      expect(find.byKey(const ValueKey('combination-warning')), findsOneWidget);
+      expect(find.byKey(const ValueKey('error-reach')), findsNothing);
+      expect(_enabled(tester, 'save-reach'), isFalse);
+      await _tapKey(tester, 'combination-confirm');
+      await _tapKey(tester, 'save-reach');
+      expect(fixture.patches, hasLength(2));
+      expect(fixture.patches.last['confirmCombination'], isTrue);
+      expect(fixture.patches.last['trust'], {
+        'preset': 'trusted',
+        'outboundAllowlist': <Object?>[],
+      });
+      expect(find.byKey(const ValueKey('combination-warning')), findsNothing);
+    });
+
+    appTest('a change of the draft clears a refusal and its tick', (
+      tester,
+    ) async {
+      final fixture = PotProfileFixture()..refuseCombination = true;
+      await _pump(tester, fixture, location: settings);
+      await _tapKey(tester, 'trust-trusted');
+      await _tapKey(tester, 'save-reach');
+      await _tapKey(tester, 'combination-confirm');
+      await _tapKey(tester, 'trust-strict');
+      expect(find.byKey(const ValueKey('combination-warning')), findsNothing);
+      await _tapKey(tester, 'save-reach');
+      expect(fixture.patches, hasLength(2));
+      expect(fixture.patches.last.containsKey('confirmCombination'), isFalse);
+      expect(find.byKey(const ValueKey('combination-warning')), findsOneWidget);
+      expect(_enabled(tester, 'save-reach'), isFalse);
+    });
+
+    appTest('an edit of another section and a refresh at the same revision '
+        'keep a refusal and its tick', (tester) async {
+      final fixture = PotProfileFixture()..refuseCombination = true;
+      final (gateway, container) = await _pump(
+        tester,
+        fixture,
+        location: settings,
+      );
+      await _tapKey(tester, 'trust-trusted');
+      await _tapKey(tester, 'save-reach');
+      await _tapKey(tester, 'combination-confirm');
+      expect(_enabled(tester, 'save-reach'), isTrue);
+      final reads = gateway.sent('GET', '/api/pots/p-butler').length;
+      await tester.enterText(find.byKey(const ValueKey('pot-name')), 'Bert');
+      await tester.pumpAndSettle();
+      container.invalidate(potProvider('p-butler'));
+      await tester.pumpAndSettle();
+      expect(
+        gateway.sent('GET', '/api/pots/p-butler').length,
+        greaterThan(reads),
+      );
+      expect(find.byKey(const ValueKey('combination-warning')), findsOneWidget);
+      expect(_enabled(tester, 'save-reach'), isTrue);
+      await _tapKey(tester, 'save-reach');
+      expect(fixture.patches.last['confirmCombination'], isTrue);
+    });
+
     appTest('a saved allowlist is read back', (tester) async {
       final fixture = PotProfileFixture();
       fixture.pot['trust'] = {
@@ -1099,6 +1200,22 @@ void main() {
           );
           await tester.pumpAndSettle();
           await match(tester, 'trust_presets_settings');
+        }, tags: ['golden']);
+
+        testWidgets('pot settings combination $w ${mode.name}', (tester) async {
+          final fixture = PotProfileFixture();
+          fixture.pot['combination'] = combinationJson();
+          await golden(
+            tester,
+            fixture,
+            '/chat?open=settings:p-butler&section=reach',
+          );
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('combination-warning'))),
+            alignment: 0.5,
+          );
+          await tester.pumpAndSettle();
+          await match(tester, 'pot_settings_combination');
         }, tags: ['golden']);
 
         testWidgets('reset trust dialog $w ${mode.name}', (tester) async {

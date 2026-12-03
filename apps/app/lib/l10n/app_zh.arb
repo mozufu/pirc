@@ -1235,5 +1235,8 @@
   "effectScopePot": "它自己的對話",
   "effectScopeWork": "工作「{title}」",
   "effectScopeWorkSession": "它開的工作",
-  "effectDigestMismatch": "顯示的動作和 pirc 記錄的不一致，所以不能允許。請關掉再打開一次，或拒絕它。"
+  "effectDigestMismatch": "顯示的動作和 pirc 記錄的不一致，所以不能允許。請關掉再打開一次，或拒絕它。",
+  "combinationTitle": "這個 pot 的權限組合有風險",
+  "combinationBody": "這個 pot 會讀外部內容、能取得你的私人資料、能做事或對外送出，而且會自己行動。被誤導的一次執行可能把這幾項結合起來。確認不會改變其他設定：信任設定要它先問你的事，它仍然會先問你。",
+  "combinationConfirm": "我了解"
 }
