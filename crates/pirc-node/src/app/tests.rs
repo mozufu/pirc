@@ -792,6 +792,12 @@ fn answers_and_deliveries() {
             "role": "reviewer", "thinking": "high" }))
         .is_ok()
     );
+    // The answer to a pot work's gated call reaches the work session.
+    assert!(
+        delivery(&json!({ "customType": "pot-approval", "content": "Allowed",
+            "details": { "origin": "system", "effectApprovalId": "eappr_1" } }))
+        .is_ok()
+    );
     for bad in [
         json!({ "customType": "other", "content": "c" }),
         json!({ "customType": "scheduled-run", "content": "" }),

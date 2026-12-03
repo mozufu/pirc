@@ -11,6 +11,16 @@
 //!   resets it ([`reset`]); a clean input never resets it.
 //! - The effective trust of an effect is external if the context or the input
 //!   of the run being handled is external ([`effective`]).
+//! - Work a pot opened or instructed keeps its own level: the lowest of what
+//!   went into it ([`work_effective`]).
+//! - Every shell call (`bash`, `unsandboxed_bash`, `background_task`) brings
+//!   outside content in: a command's output can carry whatever it fetched.
+//!   So a pot that runs a command has an external context, and so does its
+//!   work. This is a pot's normal state (P42), not a fault.
+//! - Where the Gateway cannot know what a run read (a node's link dropped,
+//!   or the Gateway itself restarted), the sessions that may have been
+//!   running fail closed and become external ([`events_lost`],
+//!   [`gateway_started`]).
 //!
 //! Provenance is data the Gateway sets; it is never read from text. It is
 //! separate from authorization: clean content grants no permission.
@@ -19,7 +29,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 pub use pirc_protocol::InputOrigin;
-use pirc_protocol::effect::Caller;
 pub use pirc_protocol::effect::{Trust, TrustPreset};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
@@ -167,6 +176,51 @@ pub fn effective(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<(Tru
     Ok((context(conn, pot_id)?.trust.and(run.input), run))
 }
 
+/// The trust of a call made in work the pot opened or instructed: the work's
+/// own level, the lowest of what went into it. The run it counts as has the
+/// origin of what drives the work (the pot; the user once they took it
+/// over) and the causal root of its latest instruction. Work that is not
+/// the pot's is refused.
+pub fn work_effective(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    session_id: &str,
+) -> ApiResult<(Trust, Run)> {
+    let found: Option<(String, Option<String>, String, Option<String>)> = conn
+        .query_row(
+            "SELECT w.trust,w.causal_root,w.state,
+               (SELECT i.causal_root FROM pot_work_instructions i WHERE i.work_id=w.id
+                ORDER BY i.created_at DESC, i.rowid DESC LIMIT 1)
+             FROM pot_works w WHERE w.session_id=?1 AND w.pot_id=?2 AND w.owner_user=?3",
+            params![session_id, pot_id, owner],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    let Some((trust, opened_root, state, instructed_root)) = found else {
+        return Err(ApiError::new(
+            403,
+            "not_pot_work",
+            "This session is not work of this pot",
+        ));
+    };
+    let trust = Trust::parse_or_external(Some(&trust));
+    Ok((
+        trust,
+        Run {
+            wake_id: None,
+            origin: if state == "taken_over" {
+                InputOrigin::User
+            } else {
+                InputOrigin::Pot
+            },
+            input: trust,
+            causal_root: instructed_root.or(opened_root),
+            depth: 0,
+        },
+    ))
+}
+
 /// A wake was claimed for delivery: its input enters the context, and the
 /// run's trust is recorded on it.
 pub(super) fn admit_wake(
@@ -226,11 +280,9 @@ impl Observed {
         let Some(tool) = data.get("toolName").and_then(Value::as_str) else {
             return false;
         };
-        // What is external for a pot's own session includes what is
-        // external for work; which applies is decided when it is recorded.
         // The Gateway answers each of [`GATEWAY_ANSWERED`]'s operations
         // itself and records the ones that return outside content.
-        if !pirc_protocol::effect::tool_admits_external_content(tool, Caller::Pot)
+        if !pirc_protocol::effect::tool_admits_external_content(tool)
             || GATEWAY_ANSWERED.contains(&tool)
         {
             return false;
@@ -286,20 +338,15 @@ pub fn drain_observed(app: &crate::app::App, conn: &Connection, session_id: &str
     Ok(())
 }
 
-/// A session ran a tool: when its results are external for that session,
-/// a pot's own session lowers the pot's context and a pot's work session
-/// lowers the work's trust. Returns the owner when a level changed.
+/// A session ran a tool: when its results are external content, a pot's
+/// own session lowers the pot's context and a pot's work session lowers the
+/// work's trust. Returns the owner when a level changed.
 pub fn admit_session_tool(
     conn: &Connection,
     session_id: &str,
     tool: &str,
 ) -> ApiResult<Option<String>> {
-    let caller = if super::runtime::pot_of(conn, session_id).is_some() {
-        Caller::Pot
-    } else {
-        Caller::Work
-    };
-    if !pirc_protocol::effect::tool_admits_external_content(tool, caller) {
+    if !pirc_protocol::effect::tool_admits_external_content(tool) {
         return Ok(None);
     }
     admit_session(conn, session_id, &format!("used {tool}"))
@@ -330,35 +377,73 @@ pub fn admit_session(conn: &Connection, session_id: &str, why: &str) -> ApiResul
     Ok(None)
 }
 
-/// A node's link dropped: the tool events of the runs it had in flight may
-/// be lost (the Node does not replay them), so those sessions fail closed.
-/// `running` are its sessions with a run in flight when the link dropped;
-/// pot sessions with a wake in flight on that node count too. Returns the
-/// owners whose levels changed.
-pub fn events_lost(conn: &Connection, node_id: &str, running: &[String]) -> ApiResult<Vec<String>> {
-    let mut sessions: Vec<String> = conn
-        .prepare(
-            "SELECT r.session_id FROM pot_runtime r
-             JOIN sessions s ON s.id=r.session_id
-             WHERE s.node_id=?1 AND EXISTS (
-               SELECT 1 FROM pot_wakes w WHERE w.pot_id=r.pot_id
-                 AND w.state IN ('delivering','delivered'))",
-        )?
-        .query_map([node_id], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    sessions.extend(running.iter().cloned());
+/// Mark `sessions` external with `why`; the owners whose levels changed.
+fn fail_closed(conn: &Connection, mut sessions: Vec<String>, why: &str) -> ApiResult<Vec<String>> {
     sessions.sort();
     sessions.dedup();
     let mut owners = Vec::new();
     for session in sessions {
-        if let Some(owner) = admit_session(conn, &session, "its node's link dropped during a run")?
-        {
+        if let Some(owner) = admit_session(conn, &session, why)? {
             owners.push(owner);
         }
     }
     owners.sort();
     owners.dedup();
     Ok(owners)
+}
+
+/// Pot sessions with a wake in flight, on `node_id` or on any node.
+fn pot_sessions_in_flight(conn: &Connection, node_id: Option<&str>) -> ApiResult<Vec<String>> {
+    Ok(conn
+        .prepare(
+            "SELECT r.session_id FROM pot_runtime r
+             JOIN sessions s ON s.id=r.session_id
+             WHERE (?1 IS NULL OR s.node_id=?1) AND EXISTS (
+               SELECT 1 FROM pot_wakes w WHERE w.pot_id=r.pot_id
+                 AND w.state IN ('delivering','delivered'))",
+        )?
+        .query_map([node_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// Every pot work session, on `node_id` or on any node. A run in work can
+/// start at any time (the user's own message, a queued instruction), and
+/// the Gateway's record of live runs may be behind, so every one of them
+/// may be running.
+fn pot_work_sessions(conn: &Connection, node_id: Option<&str>) -> ApiResult<Vec<String>> {
+    Ok(conn
+        .prepare(
+            "SELECT w.session_id FROM pot_works w
+             JOIN sessions s ON s.id=w.session_id
+             WHERE ?1 IS NULL OR s.node_id=?1",
+        )?
+        .query_map([node_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// A node's link dropped: the tool events of the runs it had in flight may
+/// be lost (the Node does not replay them), so those sessions fail closed.
+/// `running` are its sessions with a run in flight when the link dropped;
+/// pot sessions with a wake in flight on that node and every pot work
+/// session on that node count too. Returns the owners whose levels changed.
+pub fn events_lost(conn: &Connection, node_id: &str, running: &[String]) -> ApiResult<Vec<String>> {
+    let mut sessions = pot_sessions_in_flight(conn, Some(node_id))?;
+    sessions.extend(pot_work_sessions(conn, Some(node_id))?);
+    sessions.extend(running.iter().cloned());
+    fail_closed(conn, sessions, "its node's link dropped during a run")
+}
+
+/// The Gateway started: the events of every run that was in flight while
+/// it was down are lost. Every pot with a wake in flight and every pot work
+/// session fails closed. Runs before any request is served.
+pub fn gateway_started(conn: &Connection) -> ApiResult<Vec<String>> {
+    let mut sessions = pot_sessions_in_flight(conn, None)?;
+    sessions.extend(pot_work_sessions(conn, None)?);
+    fail_closed(
+        conn,
+        sessions,
+        "the Gateway restarted while it may have been running",
+    )
 }
 
 /// The user resets the pot's trust: a fresh context. The old session stays

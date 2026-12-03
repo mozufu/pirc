@@ -1083,6 +1083,13 @@ impl LinkSession {
             },
         );
         self.app.on_node_register(&node);
+        // The Node gates and confines every pot work it hosts, also ones it
+        // has no record of.
+        let app = self.app.clone();
+        let node_id = node.id.clone();
+        tokio::spawn(async move {
+            crate::pots::delivery::tell_pot_works(&app, &node_id).await;
+        });
     }
 
     fn dispatch(&mut self, message: NodeMessage) {

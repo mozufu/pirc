@@ -397,6 +397,19 @@ impl AutoMode {
         rules
     }
 
+    /// The static rules' reason when they find the shell `command` (run in
+    /// the workspace) dangerous; the pot gate asks the user about it.
+    pub fn danger(&self, host: &dyn AgentHost, command: &str) -> Option<String> {
+        let action = ShellAction {
+            tool: "bash".to_owned(),
+            kind: ActionKind::Command,
+            text: command.to_owned(),
+            cwd: host.config().workspace.clone(),
+        };
+        let rules = self.rules_verdict(host, &action);
+        (rules.verdict == Verdict::Danger).then_some(rules.reason)
+    }
+
     /// `actionFor`: the action a tool call would perform, or `None` when
     /// auto mode does not gate it.
     pub fn action_for(

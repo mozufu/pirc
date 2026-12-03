@@ -37,17 +37,47 @@ You have a real Chromium browser (`web_fetch` and the `browser_*` tools). It kee
 /// `browserFeature()`.
 pub fn feature() -> Rc<dyn Feature> {
     let lifetime = Rc::new(RefCell::new(AbortController::new()));
-    let tools: Vec<Rc<dyn Tool>> = browser_tools()
-        .into_iter()
-        .map(|(spec, kind)| {
-            Rc::new(BrowserTool {
-                spec,
-                kind,
-                lifetime: lifetime.clone(),
-            }) as Rc<dyn Tool>
-        })
-        .collect();
-    Rc::new(BrowserFeature { lifetime, tools })
+    let (tools, pot_tools) = tool_sets(&lifetime);
+    Rc::new(BrowserFeature {
+        lifetime,
+        tools,
+        pot_tools,
+    })
+}
+
+type Tools = Vec<Rc<dyn Tool>>;
+
+/// The tools of a work session, and of a pot's own session.
+fn tool_sets(lifetime: &Rc<RefCell<AbortController>>) -> (Tools, Tools) {
+    let mut tools: Tools = Vec::new();
+    let mut pot_tools: Tools = Vec::new();
+    for (spec, kind) in browser_tools() {
+        // A pot states why it reads a page itself (P40); the reason is for
+        // the Gateway's card, not the browser.
+        let pot_spec = match crate::effect_gate::with_page_reason(&spec.parameters) {
+            Some(parameters) => (
+                ToolSpec {
+                    parameters,
+                    ..spec.clone()
+                },
+                true,
+            ),
+            None => (spec.clone(), false),
+        };
+        tools.push(Rc::new(BrowserTool {
+            spec,
+            kind,
+            lifetime: lifetime.clone(),
+            added_reason: false,
+        }));
+        pot_tools.push(Rc::new(BrowserTool {
+            spec: pot_spec.0,
+            kind,
+            lifetime: lifetime.clone(),
+            added_reason: pot_spec.1,
+        }));
+    }
+    (tools, pot_tools)
 }
 
 fn enabled(agent: &Agent) -> bool {
@@ -58,6 +88,8 @@ struct BrowserFeature {
     /// Aborted at shutdown, so no browser call outlives the agent.
     lifetime: Rc<RefCell<AbortController>>,
     tools: Vec<Rc<dyn Tool>>,
+    /// The same tools for a pot's own session, with a `reason` argument.
+    pot_tools: Vec<Rc<dyn Tool>>,
 }
 
 impl Feature for BrowserFeature {
@@ -67,7 +99,11 @@ impl Feature for BrowserFeature {
 
     fn tools(&self, agent: &Rc<Agent>) -> Vec<Rc<dyn Tool>> {
         if process_browser().is_some() && enabled(agent) {
-            self.tools.clone()
+            if agent.config().mode().pot {
+                self.pot_tools.clone()
+            } else {
+                self.tools.clone()
+            }
         } else {
             Vec::new()
         }
@@ -591,6 +627,8 @@ struct BrowserTool {
     spec: ToolSpec,
     kind: Kind,
     lifetime: Rc<RefCell<AbortController>>,
+    /// The pot's `reason` argument was added to this tool's schema.
+    added_reason: bool,
 }
 
 /// `channel()`.
@@ -925,9 +963,12 @@ impl Tool for BrowserTool {
     }
     fn execute<'a>(
         &'a self,
-        args: Map<String, Value>,
+        mut args: Map<String, Value>,
         ctx: ToolContext,
     ) -> LocalBoxFuture<'a, Result<ToolResult, String>> {
+        if self.added_reason {
+            pot_page_args(self.kind, &mut args);
+        }
         Box::pin(async move {
             match BrowserTool::execute(self, args, ctx).await {
                 Ok(result) => Ok(result),
@@ -943,6 +984,16 @@ impl Tool for BrowserTool {
     }
 }
 
+/// A pot's page call (P40): the reason is for the Gateway's card, not the
+/// browser; a page it opens by address must stay on that site, so a
+/// redirect elsewhere is not read under an approval for the site it named.
+fn pot_page_args(kind: Kind, args: &mut Map<String, Value>) {
+    args.remove(pirc_protocol::effect::PAGE_REASON_ARG);
+    if matches!(kind, Kind::Fetch | Kind::Page("navigate") | Kind::Tabs) {
+        args.insert("sameOrigin".to_owned(), Value::Bool(true));
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn registered_tool_names() -> Vec<String> {
     browser_tools()
@@ -954,6 +1005,66 @@ pub(crate) fn registered_tool_names() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// P40: a pot's page tools state a reason; work sessions' schemas do
+    /// not change. `browser_handoff` already asks for one.
+    #[test]
+    fn only_a_pots_page_tools_take_a_reason() {
+        let lifetime = Rc::new(RefCell::new(AbortController::new()));
+        let (work, pot) = tool_sets(&lifetime);
+        let required = |tool: &Rc<dyn Tool>| {
+            tool.parameters()
+                .get("required")
+                .and_then(Value::as_array)
+                .is_some_and(|required| required.contains(&json!("reason")))
+        };
+        assert_eq!(work.len(), pot.len());
+        for (work, pot) in work.iter().zip(&pot) {
+            assert_eq!(work.name(), pot.name());
+            assert!(pot.name() == "web_fetch" || pot.name().starts_with("browser_"));
+            assert!(required(pot), "{}", pot.name());
+            assert_eq!(
+                required(work),
+                work.name() == "browser_handoff",
+                "{}",
+                work.name()
+            );
+        }
+        let fetch = browser_tools()
+            .into_iter()
+            .find(|(spec, _)| spec.name == "web_fetch")
+            .unwrap()
+            .0;
+        assert_eq!(
+            work.iter()
+                .find(|t| t.name() == "web_fetch")
+                .unwrap()
+                .parameters(),
+            &fetch.parameters
+        );
+    }
+
+    #[test]
+    fn a_pots_page_call_sends_no_reason_and_stays_on_its_site() {
+        for (kind, stays) in [
+            (Kind::Fetch, true),
+            (Kind::Page("navigate"), true),
+            (Kind::Tabs, true),
+            (Kind::Page("snapshot"), false),
+        ] {
+            let mut args = json!({ "url": "https://a.example/", "reason": "r" })
+                .as_object()
+                .unwrap()
+                .clone();
+            pot_page_args(kind, &mut args);
+            assert!(args.get("reason").is_none());
+            assert_eq!(
+                args.get("sameOrigin") == Some(&json!(true)),
+                stays,
+                "{kind:?}"
+            );
+        }
+    }
 
     #[test]
     fn formats_pages_as_the_model_reads_them() {

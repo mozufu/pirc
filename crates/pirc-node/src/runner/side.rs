@@ -839,6 +839,30 @@ impl Runner {
                     );
                     return Ok(());
                 }
+                // A pot's session and a pot's work reach only the configured
+                // allowlist; no approval widens it (`crate::pot_gate`).
+                if self.network_confined() {
+                    let outside: Vec<&String> = domains
+                        .iter()
+                        .filter(|domain| {
+                            !self
+                                .prepared
+                                .policy
+                                .network
+                                .allowed_domains
+                                .contains(*domain)
+                        })
+                        .collect();
+                    if !outside.is_empty() {
+                        self.sandbox_fail(
+                            &id,
+                            "network_confined",
+                            "This session's network stays inside the sandbox's domain allowlist; \
+                             a pot cannot widen it",
+                        );
+                        return Ok(());
+                    }
+                }
                 let missing: Vec<String> = {
                     let inner = self.lock();
                     let allowed = &self.prepared.policy.network.allowed_domains;
@@ -881,7 +905,21 @@ impl Runner {
                         let node = runner.node().ok_or("The node is closing")?;
                         crate::execution_fences::require_open(&node.db.lock(), &runner.session_id)
                             .map_err(|e| e.message)?;
+                        let confined = runner.network_confined();
                         let mut inner = runner.lock();
+                        // The session may have become a pot's work while
+                        // the user was asked. Checked again under the lock
+                        // that confinement takes, so no approval lands after it.
+                        if confined || inner.network_confined {
+                            drop(inner);
+                            runner.sandbox_fail(
+                                &side.id,
+                                "network_confined",
+                                "This session's network stays inside the sandbox's domain \
+                                 allowlist; a pot cannot widen it",
+                            );
+                            return Ok(());
+                        }
                         inner.approved_domains.extend(missing.iter().cloned());
                         let approved: Vec<String> =
                             inner.approved_domains.iter().cloned().collect();

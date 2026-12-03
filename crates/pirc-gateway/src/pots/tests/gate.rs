@@ -93,6 +93,17 @@ pub(super) fn make_external(conn: &Connection, pot: &str) {
     trust::admit(conn, "alice", pot, Trust::External, "a test page").unwrap();
 }
 
+/// Work of `pot` in `session`, at `trust`; its id is `w-<session>`.
+pub(super) fn pot_work(conn: &Connection, pot: &str, session: &str, trust: Trust) {
+    conn.execute(
+        "INSERT INTO pot_works(id,owner_user,pot_id,session_id,workspace_id,title,provider,model,
+           created_at,updated_at,trust)
+         VALUES('w-'||?2,'alice',?1,?2,'node:repo','Fix','p','m',0,0,?3)",
+        params![pot, session, trust.as_str()],
+    )
+    .unwrap();
+}
+
 pub(super) fn attempt<'a>(call: &'a Call, class: EffectClass, target: &str) -> Attempt<'a> {
     Attempt {
         call,
@@ -100,6 +111,7 @@ pub(super) fn attempt<'a>(call: &'a Call, class: EffectClass, target: &str) -> A
         target: target.to_owned(),
         scope: Scope::Pot,
         own_card: false,
+        reason: None,
     }
 }
 
@@ -617,6 +629,9 @@ fn a_grant_is_bound_to_the_session_the_call_came_from() {
     let w = pots(TrustPreset::Strict);
     let mut conn = w.app.db.lock();
     make_external(&conn, &w.pot);
+    for session in ["work-1", "work-2"] {
+        pot_work(&conn, &w.pot, session, Trust::External);
+    }
     let class = EffectClass::IrreversibleOrOutbound;
     let target = "git:origin";
     let from = |scope: Scope, call: &Call| {

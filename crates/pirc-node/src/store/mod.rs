@@ -31,7 +31,11 @@ use crate::util::{now_ms, prefix_uuid, safe_json};
 
 /// `PRAGMA user_version` of the pirc 2 node schema. Databases from earlier
 /// releases are refused, never migrated: pirc 2 starts from fresh state.
-pub const SCHEMA_VERSION: i64 = 2102;
+pub const SCHEMA_VERSION: i64 = 2103;
+/// The development schema before pot work sessions were kept
+/// (`pot_gate.sql`); stepped up in place.
+const POT_GATE_STEP_FROM: i64 = 2102;
+const POT_GATE: &str = include_str!("../pot_gate.sql");
 /// How long a snapshot keeps a question that ended.
 pub const RECENTLY_ENDED_MS: i64 = 10 * 60_000;
 /// The pirc 2 gateway's `user_version`, recognized to give a clear error.
@@ -66,7 +70,8 @@ const SCHEMA: &str = concat!(
     include_str!("../execution_fences/notice_protocol.sql"),
     include_str!("../grants.sql"),
     include_str!("creation_admission_voids.sql"),
-    include_str!("../execution_fences/voids.sql")
+    include_str!("../execution_fences/voids.sql"),
+    include_str!("../pot_gate.sql")
 );
 
 /// Placeholder name of a new session until the agent's title replaces it.
@@ -237,6 +242,13 @@ fn apply_schema(connection: &Connection, path: &Path) -> Result<(), String> {
         .map_err(describe)?;
     match version {
         SCHEMA_VERSION => return Ok(()),
+        POT_GATE_STEP_FROM => {
+            return connection
+                .execute_batch(&format!(
+                    "{POT_GATE}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                ))
+                .map_err(describe);
+        }
         0 => {}
         GATEWAY_SCHEMA_VERSION => {
             return Err(format!(

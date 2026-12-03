@@ -1,0 +1,660 @@
+//! The gate on the Node's tool path (plans/security.md, Step 3 and Step 3b;
+//! P40, P41).
+//!
+//! Before the agent of a pot's own session, or of work a pot opened or
+//! instructed, runs a tool that the shared table does not let run without
+//! asking ([`pirc_protocol::effect::node_gate`]), the Node asks here with the
+//! agent operation [`GATE_TOOL_OP`]: the tool's name and its exact
+//! arguments. The Gateway is the authority. It finds whose session asks from
+//! its own records (the pot's current session, a pot work), never from the
+//! request, and decides the call as the pot's attempt with
+//! [`super::effects::decide_attempt`]. The answer is one of:
+//!
+//! - `allowed`: the tool runs;
+//! - `refused`, with a code and a message;
+//! - `awaiting_approval`, with the card's id: the user is asked, and the pot
+//!   (and, for a work session's call, the work session) is told the answer.
+//!
+//! The Node runs the tool only on `allowed`. On an error or no answer it does
+//! not run it. A session that is neither a pot's nor a pot's work is answered
+//! `allowed` with scope `none`: the gate does not cover it.
+//!
+//! What the Node adds to a request can only make the decision stricter: a
+//! class for a shell command that its rules found to write to the network
+//! (the stricter of it and the tool's class is used), tools the session ran
+//! whose results are outside content (they lower the level), and the page a
+//! browser tool acts on (it names the target of a page call).
+//!
+//! - A pot's raw page access (`web_fetch`, `browser_*`; P40) always needs the
+//!   user's approval, even under Trusted. The call states its reason in the
+//!   [`PAGE_REASON_ARG`] argument, which only pot sessions have; the
+//!   approval is bound to the page and the reason, and an "allow for" answer
+//!   is a 30-minute task grant for that page and reason. The card says that
+//!   the call uses the pot's own browser profile and its logged-in sites.
+//!   Once allowed, the pot's context is external.
+//! - `sandbox_allow_domains` from a pot or from work a pot opened is
+//!   refused: their network stays inside the sandbox domain allowlist (P41),
+//!   which no approval widens. The Node refuses it as well.
+//! - Arguments too long for the agent channel are left out. Such a call runs
+//!   only where the preset lets it run or a grant covers it, and is never
+//!   made into a card that the user could not review.
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use pirc_protocol::effect::{
+    self, Caller, EffectClass, GATE_TOOL_OP, PAGE_REASON_ARG, PAGE_REASON_MAX,
+};
+
+use super::activity::{self, Counterpart, Entry, Kind, Refs};
+use super::effects::{self, Decision, Effect};
+use super::gate::{self, Attempt, Call, EffectApproval, Scope};
+use super::trust::{self, Trust};
+use crate::agent_ops::OpContext;
+use crate::app::AppState;
+use crate::db::Store;
+use crate::error::{ApiError, ApiResult};
+
+/// The longest tool name, what-label and observed list a request may carry.
+const MAX_NAME: usize = 64;
+const MAX_WHAT: usize = 100;
+const MAX_OBSERVED: usize = 64;
+const MAX_CALL_ID: usize = 256;
+/// Allowed calls kept per session until the Node reports their end.
+const ALLOWED_KEPT: usize = 256;
+/// The longest host a page target keeps.
+const MAX_HOST: usize = 253;
+
+/// A `gate.tool` request from the Node.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ToolRequest {
+    pub tool: String,
+    /// The exact arguments; absent when they were too long to send.
+    #[serde(default)]
+    pub args: Option<Value>,
+    /// The Node's class for this call when its rules classify it more
+    /// strictly than its tool (a shell command that writes to the network).
+    #[serde(default)]
+    pub class: Option<String>,
+    /// What that class names (`git push`), for the call's target.
+    #[serde(default)]
+    pub what: Option<String>,
+    /// Where an outbound shell command sends to (`remote origin`, a host),
+    /// when its text says it. Part of the target: a grant for an outbound
+    /// shell command is bound to it ([`gate::grant_durations`]).
+    #[serde(default)]
+    pub destination: Option<String>,
+    /// Tools the session ran since it last asked whose results are outside
+    /// content.
+    #[serde(default)]
+    pub observed: Vec<String>,
+    /// The call's id in the session's events, so that the Node's report of
+    /// the call's end can be matched with this decision ([`Allowed`]).
+    #[serde(default)]
+    pub tool_call_id: Option<String>,
+}
+
+/// `None`: not this operation; `Some(Err)`: invalid arguments.
+pub fn parse_op(op: &str, args: &Value) -> Option<Result<ToolRequest, ()>> {
+    if op != GATE_TOOL_OP {
+        return None;
+    }
+    let request = serde_json::from_value::<ToolRequest>(args.clone()).map_err(|_| ());
+    Some(request.and_then(|request| {
+        let short = |text: &str, max: usize| !text.is_empty() && text.chars().count() <= max;
+        let valid = short(&request.tool, MAX_NAME)
+            && request.args.as_ref().is_none_or(Value::is_object)
+            && request.what.as_deref().is_none_or(|w| short(w, MAX_WHAT))
+            && request.destination.as_deref().is_none_or(|d| {
+                short(d, MAX_WHAT) && !d.contains(gate::DESTINATION_SEPARATOR.trim())
+            })
+            && request
+                .class
+                .as_deref()
+                .is_none_or(|c| EffectClass::parse(c).is_some())
+            && request
+                .tool_call_id
+                .as_deref()
+                .is_none_or(|id| short(id, MAX_CALL_ID))
+            && request.observed.len() <= MAX_OBSERVED
+            && request.observed.iter().all(|t| short(t, MAX_NAME));
+        if valid { Ok(request) } else { Err(()) }
+    }))
+}
+
+/// Whose session asks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Asking {
+    /// The pot's current session.
+    Pot(String),
+    /// Work the pot opened or instructed.
+    Work(String),
+    /// Not covered by the gate.
+    Other,
+}
+
+fn asking(conn: &Connection, owner: &str, session_id: &str) -> ApiResult<Asking> {
+    if let Some((pot_owner, pot_id)) = super::runtime::pot_of(conn, session_id) {
+        return Ok(if pot_owner == owner {
+            Asking::Pot(pot_id)
+        } else {
+            Asking::Other
+        });
+    }
+    let work: Option<String> = conn
+        .query_row(
+            "SELECT pot_id FROM pot_works WHERE session_id=?1 AND owner_user=?2",
+            params![session_id, owner],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(work.map_or(Asking::Other, Asking::Work))
+}
+
+/// What the gate answered.
+#[derive(Debug)]
+pub enum Answer {
+    /// The tool runs. `scope` is `pot`, `work` or `none`; `trust` and
+    /// `class` are what the call was decided at (absent for `none`).
+    Allowed {
+        scope: &'static str,
+        trust: Option<Trust>,
+        class: Option<EffectClass>,
+    },
+    Refused(ApiError),
+    Awaiting(Box<EffectApproval>),
+}
+
+impl Answer {
+    pub fn to_json(&self) -> Value {
+        match self {
+            Self::Allowed {
+                scope,
+                trust,
+                class,
+            } => json!({
+                "decision": "allowed",
+                "scope": scope,
+                "trust": trust,
+                "class": class,
+            }),
+            Self::Refused(error) => json!({
+                "decision": "refused",
+                "code": error.code,
+                "message": error.message,
+            }),
+            Self::Awaiting(approval) => {
+                let mut value = gate::awaiting(approval);
+                value["decision"] = json!("awaiting_approval");
+                value
+            }
+        }
+    }
+}
+
+/// The origin (scheme, host and port) of an `http(s)` address, lower case;
+/// `None` for anything else.
+fn origin_of(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str()?.len() > MAX_HOST {
+        return None;
+    }
+    Some(parsed.origin().ascii_serialization())
+}
+
+/// The page a raw page call reaches: the address it names, else the page the
+/// session's browser last reported.
+fn page_target(args: &Value) -> String {
+    // Only the address the call names: a call on the current tab is never
+    // matched with a site, whatever the browser last showed.
+    match args.get("url").and_then(Value::as_str) {
+        Some(url) => match origin_of(url) {
+            Some(origin) => format!("page:{origin}"),
+            None => "page:(not a web address)".to_owned(),
+        },
+        None => "page:(the current tab)".to_owned(),
+    }
+}
+
+/// The reason a pot's raw page call states (P40).
+fn page_reason(args: &Value) -> Result<String, ApiError> {
+    let reason = args
+        .get(PAGE_REASON_ARG)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
+    if reason.is_empty() || reason.chars().count() > PAGE_REASON_MAX {
+        return Err(ApiError::new(
+            400,
+            "reason_required",
+            format!(
+                "Reading a page itself needs a reason: say in `{PAGE_REASON_ARG}` (1 to \
+                 {PAGE_REASON_MAX} characters) why a digest of the page is not enough"
+            ),
+        ));
+    }
+    Ok(reason.to_owned())
+}
+
+/// Record a refusal made before the gate in the pot's activity.
+fn refused(
+    conn: &Connection,
+    owner: &str,
+    pot_id: &str,
+    session: Option<&str>,
+    tool: &str,
+    error: ApiError,
+) -> ApiResult<Answer> {
+    activity::log(
+        conn,
+        owner,
+        pot_id,
+        Entry::new(Kind::Refused, format!("{tool} refused: {}", error.message))
+            .toward(Counterpart::System)
+            .refs(Refs {
+                session: session.map(str::to_owned),
+                ..Refs::default()
+            }),
+    )?;
+    Ok(Answer::Refused(error))
+}
+
+/// The level the call would lower: the pot's context, or the work's trust.
+fn level(conn: &Connection, asking: &Asking, session_id: &str) -> ApiResult<Trust> {
+    Ok(match asking {
+        Asking::Pot(pot_id) => trust::context(conn, pot_id)?.trust,
+        Asking::Work(_) => trust::stored(
+            conn.query_row(
+                "SELECT trust FROM pot_works WHERE session_id=?1",
+                [session_id],
+                |r| r.get(0),
+            )
+            .optional()?,
+        ),
+        Asking::Other => Trust::Clean,
+    })
+}
+
+/// Decide one tool call of `session_id` (of the owner `owner`, in a session
+/// of `mode`). Call it under the Gateway lock; it records refusals, cards,
+/// and the approvals and grants it uses, and lowers levels. Returns the
+/// answer and whether a level changed.
+pub fn decide(
+    conn: &Connection,
+    owner: &str,
+    session_id: &str,
+    mode: &pirc_protocol::Mode,
+    request: &ToolRequest,
+) -> ApiResult<(Answer, bool)> {
+    let asking = asking(conn, owner, session_id)?;
+    let (pot_id, caller, scope) = match &asking {
+        Asking::Pot(pot_id) => (pot_id.clone(), Caller::Pot, Scope::Pot),
+        Asking::Work(pot_id) => (
+            pot_id.clone(),
+            Caller::Work,
+            Scope::WorkSession(session_id.to_owned()),
+        ),
+        // A pot session that is no longer the pot's (its trust was reset)
+        // never acts again.
+        Asking::Other if mode.pot => {
+            return Ok((
+                Answer::Refused(ApiError::new(
+                    403,
+                    "not_a_pot",
+                    "This pot session has ended",
+                )),
+                false,
+            ));
+        }
+        Asking::Other => {
+            return Ok((
+                Answer::Allowed {
+                    scope: "none",
+                    trust: None,
+                    class: None,
+                },
+                false,
+            ));
+        }
+    };
+    let before = level(conn, &asking, session_id)?;
+    for tool in &request.observed {
+        trust::admit_session_tool(conn, session_id, tool)?;
+    }
+    let session = matches!(asking, Asking::Work(_)).then_some(session_id);
+    let tool = request.tool.as_str();
+    let answer = 'decided: {
+        let Some(table) = effect::tool_class(tool, caller) else {
+            break 'decided refused(
+                conn,
+                owner,
+                &pot_id,
+                session,
+                tool,
+                ApiError::new(
+                    403,
+                    "unclassified_operation",
+                    format!("{tool} has no effect class, so it is refused"),
+                ),
+            )?;
+        };
+        if caller == Caller::Pot && !mode.allows_tool(tool) {
+            break 'decided refused(
+                conn,
+                owner,
+                &pot_id,
+                session,
+                tool,
+                ApiError::new(403, "tool_disabled", format!("{tool} is not a pot's tool")),
+            )?;
+        }
+        // Its Gateway operation is decided when it is asked.
+        if effect::decided_at_gateway_op(tool) {
+            break 'decided Answer::Allowed {
+                scope: if caller == Caller::Pot { "pot" } else { "work" },
+                trust: None,
+                class: Some(table),
+            };
+        }
+        if tool == "sandbox_allow_domains" {
+            break 'decided refused(
+                conn,
+                owner,
+                &pot_id,
+                session,
+                tool,
+                ApiError::new(
+                    403,
+                    "network_confined",
+                    "Network from a pot and from work a pot opened stays inside the sandbox's \
+                     domain allowlist; no approval widens it",
+                ),
+            )?;
+        }
+        let class = request
+            .class
+            .as_deref()
+            .and_then(EffectClass::parse)
+            .map_or(table, |hint| effect::stricter(table, hint));
+        let args = request.args.clone().unwrap_or(Value::Null);
+        let page = caller == Caller::Pot && class == EffectClass::RawPageAccess;
+        let reason = if page {
+            if args.is_null() {
+                break 'decided refused(
+                    conn,
+                    owner,
+                    &pot_id,
+                    session,
+                    tool,
+                    ApiError::new(
+                        400,
+                        "arguments_too_large",
+                        "This call's arguments are too long for the user to review",
+                    ),
+                )?;
+            }
+            match page_reason(&args) {
+                Ok(reason) => Some(reason),
+                Err(error) => break 'decided refused(conn, owner, &pot_id, session, tool, error)?,
+            }
+        } else {
+            None
+        };
+        let target = if page {
+            page_target(&args)
+        } else {
+            match (&request.what, &request.destination) {
+                (Some(what), Some(to)) => {
+                    format!("{tool}:{what}{}{to}", gate::DESTINATION_SEPARATOR)
+                }
+                (Some(what), None) => format!("{tool}:{what}"),
+                (None, _) => format!("tool:{tool}"),
+            }
+        };
+        let call = Call {
+            op: tool.to_owned(),
+            args,
+            approval_id: None,
+        };
+        let attempt = Attempt {
+            call: &call,
+            class,
+            target,
+            scope: scope.clone(),
+            own_card: false,
+            reason,
+        };
+        let effect = match &asking {
+            Asking::Pot(_) => Effect::UseTool { tool },
+            _ => Effect::WorkCall,
+        };
+        let scope_name = if caller == Caller::Pot { "pot" } else { "work" };
+        match effects::decide_attempt(conn, owner, &pot_id, &effect, &attempt)? {
+            Decision::Allowed(_) => Answer::Allowed {
+                scope: scope_name,
+                trust: Some(level(conn, &asking, session_id)?),
+                class: Some(class),
+            },
+            Decision::Refused(error) => Answer::Refused(error),
+            Decision::AwaitingApproval(approval) => Answer::Awaiting(approval),
+        }
+    };
+    let changed = level(conn, &asking, session_id)? != before;
+    Ok((answer, changed))
+}
+
+/// Answer the Node's `gate.tool` for `context`'s session.
+pub async fn run_op(app: &AppState, context: &OpContext, request: ToolRequest) -> ApiResult<Value> {
+    let owner = context.user.as_str();
+    let conn = app.db.lock();
+    // What the session's tools read before this call is recorded first.
+    trust::drain_observed(app, &conn, &context.session.id)?;
+    let (answer, changed) = crate::db::atomic(&conn, |conn| {
+        decide(conn, owner, &context.session.id, &context.mode, &request)
+    })?;
+    if changed {
+        app.pots_changed(owner);
+    }
+    if let (Answer::Allowed { scope, .. }, Some(call)) = (&answer, &request.tool_call_id)
+        && *scope != "none"
+    {
+        app.slots
+            .get_or_init(Allowed::default)
+            .record(&context.session.id, call);
+    }
+    match &answer {
+        Answer::Awaiting(approval) => {
+            gate::announce(app, &conn, owner, approval);
+        }
+        Answer::Refused(_) => app.activity_changed(owner),
+        Answer::Allowed { .. } if changed => app.activity_changed(owner),
+        Answer::Allowed { .. } => {}
+    }
+    Ok(answer.to_json())
+}
+
+/// Tell the work session whose call the user answered. The pot is woken
+/// with the answer too ([`gate::answer`]). A failed delivery is logged; the
+/// call still waits for nothing, and the pot can instruct the work again.
+pub async fn tell_work(app: &AppState, owner: &str, approval: &EffectApproval) {
+    let Some(session_id) = &approval.session_id else {
+        return;
+    };
+    let session = match app.db.lock().get_session(session_id) {
+        Ok(session) => session,
+        Err(error) => {
+            crate::log::warn(&format!(
+                "approval {} for work session {session_id}: {}",
+                approval.id, error.message
+            ));
+            return;
+        }
+    };
+    let message = json!({
+        "customType": "pot-approval",
+        "content": gate::work_answer_text(approval),
+        "details": {
+            "origin": pirc_protocol::InputOrigin::System,
+            "potId": approval.pot_id,
+            "effectApprovalId": approval.id,
+            "state": approval.state,
+            // The answer is the Gateway's fact, but it names the call the
+            // work made: it keeps the trust that call was made at.
+            "trust": Trust::parse_or_external(Some(&approval.trust)),
+        },
+    });
+    if let super::delivery::Sent::Refused(reason) | super::delivery::Sent::Uncertain(reason) =
+        super::delivery::send(app, &session, owner, message).await
+    {
+        crate::log::warn(&format!(
+            "approval {} not told to work session {session_id}: {reason}",
+            approval.id
+        ));
+    }
+}
+
+/// The calls the gate allowed in pot and pot work sessions, by session,
+/// until the Node reports that each ended. A call of a gated tool that
+/// ended without one ran without the gate's answer ([`ended_unasked`]).
+/// Kept in memory: after a restart every pot and pot work is external
+/// anyway ([`trust::gateway_started`]).
+#[derive(Default)]
+pub struct Allowed(
+    std::sync::Mutex<std::collections::HashMap<String, std::collections::VecDeque<String>>>,
+);
+
+impl Allowed {
+    fn calls(
+        &self,
+    ) -> std::sync::MutexGuard<
+        '_,
+        std::collections::HashMap<String, std::collections::VecDeque<String>>,
+    > {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn record(&self, session_id: &str, call_id: &str) {
+        let mut calls = self.calls();
+        let kept = calls.entry(session_id.to_owned()).or_default();
+        if kept.len() >= ALLOWED_KEPT {
+            kept.pop_front();
+        }
+        kept.push_back(call_id.to_owned());
+    }
+
+    /// Whether the gate allowed `call_id`; the record is used up.
+    pub fn take(&self, session_id: &str, call_id: &str) -> bool {
+        let mut calls = self.calls();
+        let Some(kept) = calls.get_mut(session_id) else {
+            return false;
+        };
+        let Some(index) = kept.iter().position(|kept| kept == call_id) else {
+            return false;
+        };
+        kept.remove(index);
+        if kept.is_empty() {
+            calls.remove(session_id);
+        }
+        true
+    }
+}
+
+/// The `ptc` wrappers: the agent asks about each of their operations, not
+/// about the wrapper call.
+const WRAPPERS: [&str; 3] = ["code", "ptc", "ptc_docs"];
+
+/// A call the Node reports as ended without an error: `(tool, call id)`,
+/// for a tool the gate may decide (not a plain read, not a Gateway
+/// operation, not a `ptc` wrapper whose operations are each decided).
+pub fn ended_call(data: Option<&Value>) -> Option<(String, String)> {
+    let data = data?;
+    if data.get("type").and_then(Value::as_str) != Some("tool_execution_end")
+        || data.get("isError").and_then(Value::as_bool) != Some(false)
+    {
+        return None;
+    }
+    let tool = data.get("toolName").and_then(Value::as_str)?;
+    let call = data.get("toolCallId").and_then(Value::as_str)?;
+    if WRAPPERS.contains(&tool) {
+        return None;
+    }
+    let asked = [Caller::Pot, Caller::Work]
+        .iter()
+        .any(|caller| effect::node_gate(tool, *caller) != effect::NodeGate::Run);
+    asked.then(|| (tool.to_owned(), call.to_owned()))
+}
+
+/// A pot's or pot work's call of `tool` ended without the gate having
+/// allowed it: the session's level becomes external and the pot's activity
+/// says so. Returns the owner when something was recorded.
+pub fn ended_unasked(
+    conn: &Connection,
+    allowed: &Allowed,
+    session_id: &str,
+    tool: &str,
+    call_id: &str,
+) -> ApiResult<Option<String>> {
+    if allowed.take(session_id, call_id) {
+        return Ok(None);
+    }
+    let pot = super::runtime::pot_of(conn, session_id);
+    let caller = if pot.is_some() {
+        Caller::Pot
+    } else {
+        Caller::Work
+    };
+    if effect::node_gate(tool, caller) == effect::NodeGate::Run {
+        return Ok(None);
+    }
+    let (owner, pot_id) = match pot {
+        Some(found) => found,
+        None => {
+            let work: Option<(String, String)> = conn
+                .query_row(
+                    "SELECT owner_user,pot_id FROM pot_works WHERE session_id=?1",
+                    [session_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            match work {
+                Some(found) => found,
+                None => return Ok(None),
+            }
+        }
+    };
+    trust::admit_session(
+        conn,
+        session_id,
+        &format!("{tool} ran without the gate's answer"),
+    )?;
+    let session = (caller == Caller::Work).then(|| session_id.to_owned());
+    activity::log(
+        conn,
+        &owner,
+        &pot_id,
+        Entry::new(
+            Kind::Refused,
+            format!(
+                "{tool} ran without the gate's answer; the {} is external now",
+                if session.is_some() {
+                    "work"
+                } else {
+                    "pot's context"
+                }
+            ),
+        )
+        .toward(Counterpart::System)
+        .refs(Refs {
+            session,
+            ..Refs::default()
+        }),
+    )?;
+    crate::log::warn(&format!(
+        "session {session_id}: {tool} ({call_id}) ran without the pot gate's answer"
+    ));
+    Ok(Some(owner))
+}

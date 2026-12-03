@@ -158,6 +158,8 @@ pub struct Agent {
     guard: Rc<PathGuard>,
     hooks: HookRunner,
     auto_mode: AutoMode,
+    /// The pot gate on this session's tool calls.
+    effect_gate: crate::effect_gate::EffectGate,
     /// The approval mode the user chose for this session (or a team child
     /// got from its parent); `None` follows the node's default.
     approval_mode: Cell<Option<ApprovalMode>>,
@@ -710,6 +712,7 @@ impl Agent {
                 guard,
                 hooks,
                 auto_mode: AutoMode::new(),
+                effect_gate: crate::effect_gate::EffectGate::default(),
                 approval_mode: Cell::new(None),
                 ui,
                 has_ui: options.has_ui,
@@ -1813,6 +1816,10 @@ impl Agent {
         trigger_turn: bool,
         follow_up: bool,
     ) -> Result<(), String> {
+        // From now on this session is a pot's work, gated as one.
+        if delivery.custom_type == crate::effect_gate::POT_INSTRUCTION {
+            self.effect_gate.mark_work();
+        }
         // A trusted notice with an ID is applied once: a retransmission after a
         // lost reply, or to a restarted agent, finds it in the saved transcript.
         if let Some(notice) = delivery
@@ -3246,6 +3253,17 @@ impl Agent {
         if let Some(reason) = held() {
             return fail(OperationStage::Withheld, reason);
         }
+        // The pot gate decides the final arguments before anything asks the
+        // user or takes a lease.
+        if let Some(stop) = self.ask_pot_gate(&name, &args, signal, tool_call_id).await {
+            if signal.aborted() {
+                return cancelled();
+            }
+            return fail(OperationStage::Denied, stop);
+        }
+        if signal.aborted() {
+            return cancelled();
+        }
         // Auto mode judges the final (hook-rewritten) arguments and takes the
         // write lease.
         let refusal = match APPROVAL_GATE
@@ -3329,6 +3347,49 @@ impl Agent {
             result,
             hook_output,
         }
+    }
+
+    /// The pot gate ([`crate::effect_gate`]): `Some(text)` when the call must
+    /// not run. A pot's own session and work a pot opened or instructed ask
+    /// the Gateway; other sessions, wrappers whose operations are asked about
+    /// one by one, and plain reads do not.
+    async fn ask_pot_gate(
+        &self,
+        name: &str,
+        args: &Map<String, Value>,
+        signal: &AbortSignal,
+        tool_call_id: &str,
+    ) -> Option<String> {
+        use crate::effect_gate::{self, Hint};
+        if self.wrappers.borrow().contains_key(name) {
+            return None;
+        }
+        let caller = self
+            .effect_gate
+            .caller(self.config.mode().pot, || Agent::branch(self))?;
+        if !effect_gate::asks(name, caller) {
+            return None;
+        }
+        let hint = match effect_gate::shell_command(name, args) {
+            Some(command) => Hint::shell(command, self.auto_mode.danger(self, command).as_deref()),
+            None => Hint::default(),
+        };
+        let Some(transport) = self.effect_gate.transport() else {
+            return Some(format!(
+                "{name} did not run: this session has no way to the pot gate. Nothing was done."
+            ));
+        };
+        let mut request = effect_gate::request(name, args, &hint);
+        // The Gateway matches the call it allowed with the Node's report of
+        // the call's end.
+        request.insert("toolCallId".to_owned(), json!(tool_call_id));
+        let result = transport(request, signal.clone()).await;
+        effect_gate::answer(name, result).err()
+    }
+
+    /// The pot gate's state (tests set its transport).
+    pub fn effect_gate(&self) -> &crate::effect_gate::EffectGate {
+        &self.effect_gate
     }
 
     /// `invokeModelTool`: only the model-facing tools exist at this level.

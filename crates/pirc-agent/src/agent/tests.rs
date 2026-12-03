@@ -1083,6 +1083,7 @@ fn parses_slash_commands() {
 }
 
 mod admission;
+mod pot_gate;
 
 #[test]
 fn a_trusted_notice_with_an_id_is_applied_once_even_after_a_restart() {

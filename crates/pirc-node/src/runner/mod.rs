@@ -297,6 +297,18 @@ impl RunnerManager {
             .ok_or_else(|| ApiError::runner_unavailable("Runner is not available"))
     }
 
+    /// Withdraw the network a running session was allowed beyond the
+    /// sandbox's allowlist (it became a pot's work). A session with no
+    /// runner has nothing to withdraw: its next start reads the record.
+    pub fn confine_network(&self, session_id: &str) -> ApiResult<()> {
+        match self.get(session_id) {
+            Some(runner) => runner
+                .confine_network()
+                .map_err(ApiError::runner_unavailable),
+            None => Ok(()),
+        }
+    }
+
     /// `runners.get(id)`: the session's runner until it exits.
     pub fn get(&self, session_id: &str) -> Option<Arc<Runner>> {
         self.lock().runners.get(session_id).cloned()
@@ -871,6 +883,12 @@ impl RunnerManager {
         let node = self.node()?;
         let runner = self.ensure(session_id).await?;
         node.db.lock().require_session_available(session_id)?;
+        // A pot's work keeps no network the session was allowed before.
+        if delivery.custom_type == crate::pot_gate::POT_INSTRUCTION {
+            runner
+                .confine_network()
+                .map_err(ApiError::runner_unavailable)?;
+        }
         // The role first: the user's model and thinking level override the role's.
         let mut commands = Vec::new();
         if let Some(role) = delivery.role.as_deref().filter(|role| !role.is_empty()) {

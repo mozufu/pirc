@@ -42,7 +42,10 @@ fn non_user_origin(message: &Message) -> Option<InputOrigin> {
     else {
         return None;
     };
-    if !matches!(custom_type.as_str(), "pot-wake" | "pot-instruction") {
+    if !matches!(
+        custom_type.as_str(),
+        "pot-wake" | "pot-instruction" | "pot-approval"
+    ) {
         return None;
     }
     let origin = details
@@ -218,5 +221,20 @@ mod tests {
             timestamp: 1,
         };
         assert_eq!(non_user_origin(&message), Some(InputOrigin::Unknown));
+        // The answer to a work session's gated call is the Gateway's, never
+        // the user's turn.
+        for (details, origin) in [
+            (json!({"origin": "system"}), InputOrigin::System),
+            (json!({"origin": "user"}), InputOrigin::Unknown),
+        ] {
+            let message = Message::Custom {
+                custom_type: "pot-approval".to_owned(),
+                content: "The user allowed the call".to_owned(),
+                details: Some(details),
+                display: true,
+                timestamp: 1,
+            };
+            assert_eq!(non_user_origin(&message), Some(origin));
+        }
     }
 }

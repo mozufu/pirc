@@ -896,6 +896,7 @@ pub fn attempt_post(
         target: target_name,
         scope: super::gate::Scope::Pot,
         own_card: false,
+        reason: None,
     };
     // The approval or grant the decision uses is spent only with the post.
     match effects::admit_attempt(conn, owner, from, &effect, &attempt, |conn, _| {

@@ -362,6 +362,7 @@ pub(super) fn of<'a>(call: &'a Call, target: String, own_card: bool) -> ApiResul
         target,
         scope: Scope::Pot,
         own_card,
+        reason: None,
     })
 }
 
@@ -422,10 +423,12 @@ fn admit(
 /// From a pot's own session it is the pot's attempt: decided on the pot's
 /// state and the gate, with its class from the shared table, and `admit`
 /// makes the change in the step that admits it, given the pot's effective
-/// trust to record on a card it makes (P42). The caller validates the call
-/// first, so a call that would fail never becomes a card. A pot session
-/// whose pot is gone is refused. Any other session's call runs `admit` with
-/// no trust. `Ok(Err)` is the answer when it waits for the user's card.
+/// trust to record on a card it makes (P42). From work a pot opened or
+/// instructed it is decided by the gate in the same way, with the work's
+/// trust ([`Scope::WorkSession`]). The caller validates the call first, so a
+/// call that would fail never becomes a card. A pot session whose pot is
+/// gone is refused. Any other session's call runs `admit` with no trust.
+/// `Ok(Err)` is the answer when it waits for the user's card.
 #[allow(clippy::too_many_arguments)]
 pub fn admit_feature_op<T>(
     app: &crate::app::App,
@@ -437,7 +440,19 @@ pub fn admit_feature_op<T>(
     own_card: bool,
     admit: impl FnOnce(&Connection, Option<Trust>) -> ApiResult<T>,
 ) -> ApiResult<Result<T, Value>> {
-    if !context.mode.pot {
+    let owner = context.user.as_str();
+    let session_id = context.session.id.as_str();
+    let work_pot: Option<String> = if context.mode.pot {
+        None
+    } else {
+        conn.query_row(
+            "SELECT pot_id FROM pot_works WHERE session_id=?1 AND owner_user=?2",
+            params![session_id, owner],
+            |r| r.get(0),
+        )
+        .optional()?
+    };
+    if !context.mode.pot && (work_pot.is_none() || call.approval_id.is_some()) {
         if call.approval_id.is_some() {
             return Err(ApiError::new(
                 400,
@@ -447,22 +462,34 @@ pub fn admit_feature_op<T>(
         }
         return crate::db::atomic(conn, |conn| admit(conn, None)).map(Ok);
     }
-    let owner = context.user.as_str();
-    let pot = pot_of_session(conn, owner, &context.session.id)?;
+    let (pot_id, scope, effect) = match work_pot {
+        Some(pot_id) => (
+            pot_id,
+            Scope::WorkSession(session_id.to_owned()),
+            Effect::WorkCall,
+        ),
+        None => (
+            pot_of_session(conn, owner, session_id)?.id,
+            Scope::Pot,
+            Effect::Feature { what },
+        ),
+    };
     // What the session's tools read before this call is recorded first.
-    trust::drain_observed(app, conn, &context.session.id)?;
-    let attempt = of(call, target, own_card)?;
-    let admitted = super::effects::admit_attempt(
-        conn,
-        owner,
-        &pot.id,
-        &Effect::Feature { what },
-        &attempt,
-        |conn, pot| {
-            let (trust, _) = trust::effective(conn, owner, &pot.id)?;
+    trust::drain_observed(app, conn, session_id)?;
+    let attempt = Attempt {
+        scope: scope.clone(),
+        ..of(call, target, own_card)?
+    };
+    let admitted =
+        super::effects::admit_attempt(conn, owner, &pot_id, &effect, &attempt, |conn, pot| {
+            let (trust, _) = match &scope {
+                Scope::Pot => trust::effective(conn, owner, &pot.id)?,
+                Scope::WorkSession(session) => {
+                    trust::work_effective(conn, owner, &pot.id, session)?
+                }
+            };
             admit(conn, Some(trust))
-        },
-    )?;
+        })?;
     match admitted {
         super::effects::Admitted::Done(value) => Ok(Ok(value)),
         super::effects::Admitted::Refused(error) => {

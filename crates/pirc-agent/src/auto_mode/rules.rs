@@ -3723,5 +3723,8 @@ pub fn classify_shell(command: &str, context: &RuleContext<'_>) -> Classificatio
     result
 }
 
+mod network;
+pub use network::{destination as network_destination, outbound_or_deleting};
+
 #[cfg(test)]
 mod tests;

@@ -6,9 +6,10 @@
 //! another session.
 //!
 //! Each area parses and runs its own operations (`memory`, `schedules`,
-//! `calendar`, `web_search`, `pots`); this module does the common checks in the TS
-//! order: unknown session, foreign session, unknown op, invalid arguments,
-//! capability, then the op.
+//! `calendar`, `web_search`, `pots`, and the gate on the Node's tool path,
+//! `gate.tool`); this module does the common checks in the TS order: unknown
+//! session, foreign session, unknown op, invalid arguments, capability, then
+//! the op.
 
 use serde_json::{Value, json};
 
@@ -42,6 +43,8 @@ enum Parsed {
     Calendar(calendar::agent::Op, Call),
     Web(web_search::Op),
     Pot(crate::pots::ops::PotOp),
+    /// The Node asks the gate before a pot or pot work session's tool call.
+    Gate(crate::pots::tool_gate::ToolRequest),
     WorkspaceMirror(String),
     HistoryAuthority,
     CommandAuthority(CommandAuthority),
@@ -58,6 +61,9 @@ struct CommandAuthority {
 
 /// `None`: no such operation; `Some(Err)`: invalid arguments.
 fn parse(op: &str, args: &Value) -> Option<Result<Parsed, ()>> {
+    if let Some(parsed) = crate::pots::tool_gate::parse_op(op, args) {
+        return Some(parsed.map(Parsed::Gate));
+    }
     if op == "command.authority" {
         return Some(
             serde_json::from_value::<CommandAuthority>(args.clone())
@@ -257,6 +263,7 @@ pub async fn run(
                 Ok(result)
             }
             Parsed::Pot(op) => crate::pots::ops::run_op(app, &context, op).await,
+            Parsed::Gate(request) => crate::pots::tool_gate::run_op(app, &context, request).await,
         }
     }
     .await;

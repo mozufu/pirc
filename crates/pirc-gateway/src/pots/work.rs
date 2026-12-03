@@ -339,6 +339,7 @@ async fn instruct(
                     target: format!("work:{}", work.session_id),
                     scope: Scope::Pot,
                     own_card: false,
+                    reason: None,
                 },
                 record,
             )?,
@@ -472,6 +473,7 @@ pub async fn open_call(
             target: format!("workspace:{}", input.workspace_id),
             scope: Scope::Pot,
             own_card,
+            reason: None,
         };
         // Admission: the decision, the approvals it uses and the event
         // purpose it claims commit together under the Gateway lock, before

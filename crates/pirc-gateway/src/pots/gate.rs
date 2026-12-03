@@ -13,7 +13,9 @@
 //!   approval, and makes a new card when it does not; it is never covered.
 //! - **Allow for** also covers that exact call once, and grants calls of the
 //!   same effect class toward the same target, from the same work session
-//!   (or the pot's own session), until the grant expires.
+//!   (or the pot's own session), until the grant expires. A pot's raw page
+//!   access (P40) is bound to the page and the reason it stated as well, and
+//!   its grant is a short task grant: 30 minutes only.
 //! - Every approval and grant ends when the pot's revision changes (any
 //!   change to its settings or permissions); an unused approval also ends
 //!   after 24 hours.
@@ -24,8 +26,10 @@
 //!
 //! A pot's call presents an approval with the [`APPROVAL_ARG`] argument
 //! (stripped before the operation's own arguments are read); without it, an
-//! allowed approval with exactly the same binding is used. Every answer wakes
-//! the pot with a `system`-origin result.
+//! allowed approval with exactly the same binding is used. A tool call from
+//! the Node (`gate.tool`) never names one: making the same call again uses
+//! it. Every answer wakes the pot with a `system`-origin result; an answer to
+//! a work session's call is also delivered into that work session.
 
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -45,6 +49,41 @@ pub const APPROVAL_ARG: &str = "effectApprovalId";
 /// The durations an "allow for" answer may choose: 30 minutes, 2 hours and
 /// 8 hours.
 pub const GRANT_DURATIONS_S: [i64; 3] = [1_800, 7_200, 28_800];
+/// The only duration of a raw page access grant (P40): a short task grant.
+pub const PAGE_GRANT_DURATIONS_S: [i64; 1] = [1_800];
+
+/// Between what an outbound shell call does and where it sends to, in its
+/// target (`bash:git push -> remote origin`).
+pub const DESTINATION_SEPARATOR: &str = " -> ";
+/// The tools that run shell commands.
+const SHELL_TOOLS: [&str; 3] = ["bash", "unsandboxed_bash", "background_task"];
+
+/// The durations an "allow for" answer may choose for an approval of
+/// `class` toward `target`. A grant is bound to where the call goes: a raw
+/// page call that names no site (the current tab, or no web address), and
+/// an irreversible or outbound shell call whose destination is not known,
+/// are allowed once only.
+pub fn grant_durations(class: &str, target: &str) -> &'static [i64] {
+    if class == EffectClass::RawPageAccess.as_str() {
+        return if target.starts_with("page:(") {
+            &[]
+        } else {
+            &PAGE_GRANT_DURATIONS_S
+        };
+    }
+    let tool = match target.split_once(':') {
+        Some(("tool", tool)) => tool,
+        Some((tool, _)) => tool,
+        None => target,
+    };
+    if class == EffectClass::IrreversibleOrOutbound.as_str()
+        && SHELL_TOOLS.contains(&tool)
+        && !target.contains(DESTINATION_SEPARATOR)
+    {
+        return &[];
+    }
+    &GRANT_DURATIONS_S
+}
 /// Pending effect approvals one pot may have at a time.
 pub const MAX_PENDING: i64 = 20;
 const MAX_PREVIEW: usize = 4000;
@@ -138,12 +177,9 @@ impl Call {
 pub enum Scope {
     /// The pot's own session.
     Pot,
-    /// A work session the pot coordinates: its tool calls reach the gate
-    /// from the Node's tool path (step 3, part 2).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "made by the Node tool path, step 3 part 2")
-    )]
+    /// A work session the pot opened or instructed: its tool calls reach
+    /// the gate from the Node's tool path ([`super::tool_gate`]), and its
+    /// schedule and calendar operations from the Gateway's.
     WorkSession(String),
 }
 
@@ -160,6 +196,9 @@ pub struct Attempt<'a> {
     /// exact action (a handover, an `ask` model start, a budget request): that
     /// card is the gate's approval (P42).
     pub own_card: bool,
+    /// The reason a pot stated for raw page access (P40): its approval and
+    /// grant are bound to it as well as to the page.
+    pub reason: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,6 +264,11 @@ pub struct EffectApproval {
     pub user_asked: bool,
     /// Cards with the same root belong on one sheet.
     pub causal_root: Option<String>,
+    /// The reason the pot stated for raw page access (P40).
+    pub reason: Option<String>,
+    /// The call uses the pot's own browser profile, with any site logged in
+    /// there (`web_fetch` and the `browser_*` tools).
+    pub uses_browser_profile: bool,
     pub state: ApprovalState,
     pub deny_reason: Option<String>,
     pub grant: Option<Grant>,
@@ -251,19 +295,28 @@ pub struct Grant {
     /// Whether it still applies: not expired and the pot's revision is the
     /// one it was given at.
     pub active: bool,
+    /// A raw page access grant covers only calls that state this reason.
+    pub reason: Option<String>,
 }
 
 const SELECT: &str = "SELECT id,pot_id,session_id,op,args_preview,args_digest,target,effect_class,
   trust,origin,user_asked,causal_root,effective_state,deny_reason,grant_id,created_at,answered_at,
-  used_at,pot_revision,depth FROM effect_approval_states";
+  used_at,pot_revision,depth,reason FROM effect_approval_states";
+
+/// Whether a tool call uses the pot's browser and its profile.
+fn uses_browser(op: &str) -> bool {
+    op == "web_fetch" || op.starts_with("browser_")
+}
 
 fn row(r: &Row) -> rusqlite::Result<(EffectApproval, Option<String>)> {
+    let op: String = r.get(3)?;
     Ok((
         EffectApproval {
             id: r.get(0)?,
             pot_id: r.get(1)?,
             session_id: r.get(2)?,
-            op: r.get(3)?,
+            uses_browser_profile: uses_browser(&op),
+            op,
             args_preview: r.get(4)?,
             args_digest: r.get(5)?,
             target: r.get(6)?,
@@ -272,6 +325,7 @@ fn row(r: &Row) -> rusqlite::Result<(EffectApproval, Option<String>)> {
             origin: r.get(9)?,
             user_asked: r.get(10)?,
             causal_root: r.get(11)?,
+            reason: r.get(20)?,
             state: r.get(12)?,
             deny_reason: r.get(13)?,
             grant: None,
@@ -289,7 +343,7 @@ fn grant(conn: &Connection, id: &str) -> ApiResult<Option<Grant>> {
     Ok(conn
         .query_row(
             "SELECT g.id,g.scope_kind,g.scope_id,g.effect_class,g.target,g.expires_at,
-              g.expires_at>?2 AND g.pot_revision=p.revision
+              g.expires_at>?2 AND g.pot_revision=p.revision,g.reason
              FROM effect_grants g JOIN pots p ON p.id=g.pot_id WHERE g.id=?1",
             params![id, now_ms()],
             |r| {
@@ -301,6 +355,7 @@ fn grant(conn: &Connection, id: &str) -> ApiResult<Option<Grant>> {
                     target: r.get(4)?,
                     expires_at: r.get(5)?,
                     active: r.get(6)?,
+                    reason: r.get(7)?,
                 })
             },
         )
@@ -395,6 +450,7 @@ pub(super) fn consume_named(
         || approval.target != attempt.target
         || approval.effect_class != attempt.class.as_str()
         || approval.session_id.as_deref() != session_of(&attempt.scope)
+        || approval.reason != attempt.reason
     {
         return Err(super::approvals::mismatch());
     }
@@ -427,7 +483,7 @@ pub(super) fn consume_matching(
         .query_row(
             "SELECT id FROM effect_approval_states
              WHERE pot_id=?1 AND op=?2 AND args_digest=?3 AND target=?4 AND effect_class=?5
-               AND session_id IS ?6 AND pot_revision=?7
+               AND session_id IS ?6 AND pot_revision=?7 AND reason IS ?8
                AND effective_state IN ('allowed_once','allowed_for')
              ORDER BY created_at, approval_order LIMIT 1",
             params![
@@ -437,7 +493,8 @@ pub(super) fn consume_matching(
                 attempt.target,
                 attempt.class.as_str(),
                 session_of(&attempt.scope),
-                pot.revision
+                pot.revision,
+                attempt.reason
             ],
             |r| r.get(0),
         )
@@ -448,8 +505,8 @@ pub(super) fn consume_matching(
     }
 }
 
-/// A current grant that covers the call: same class, target and session,
-/// not expired, given at the pot's current revision.
+/// A current grant that covers the call: same class, target, session and
+/// stated reason, not expired, given at the pot's current revision.
 pub(super) fn covering_grant(
     conn: &Connection,
     pot: &Pot,
@@ -463,7 +520,7 @@ pub(super) fn covering_grant(
         .query_row(
             "SELECT id FROM effect_grants
              WHERE pot_id=?1 AND scope_kind=?2 AND scope_id=?3 AND effect_class=?4
-               AND target=?5 AND pot_revision=?6 AND expires_at>?7
+               AND target=?5 AND pot_revision=?6 AND expires_at>?7 AND reason IS ?8
              ORDER BY expires_at DESC LIMIT 1",
             params![
                 pot.id,
@@ -472,20 +529,22 @@ pub(super) fn covering_grant(
                 attempt.class.as_str(),
                 attempt.target,
                 pot.revision,
-                now_ms()
+                now_ms(),
+                attempt.reason
             ],
             |r| r.get(0),
         )
         .optional()?)
 }
 
-/// What a call that waits for the user returns to the pot.
+/// What a call that waits for the user returns to the pot or work session
+/// that made it.
 pub fn awaiting(approval: &EffectApproval) -> Value {
     json!({
         "state": "awaiting_approval",
         "effectApprovalId": approval.id,
-        "message": "The user is asked before this call. You are woken with the answer; \
-                    if it is allowed, make the same call again with the same arguments.",
+        "message": "The user is asked before this call. You are told the answer; \
+                    if it is allowed, make exactly the same call again with the same arguments.",
     })
 }
 
@@ -531,14 +590,15 @@ pub(super) fn request(
         .query_row(
             "SELECT id FROM effect_approval_states
              WHERE pot_id=?1 AND op=?2 AND args_digest=?3 AND target=?4 AND effect_class=?5
-               AND session_id IS ?6 AND effective_state='pending' LIMIT 1",
+               AND session_id IS ?6 AND reason IS ?7 AND effective_state='pending' LIMIT 1",
             params![
                 pot.id,
                 attempt.call.op,
                 digest,
                 attempt.target,
                 attempt.class.as_str(),
-                session
+                session,
+                attempt.reason
             ],
             |r| r.get(0),
         )
@@ -565,8 +625,8 @@ pub(super) fn request(
     let inserted = conn.execute(
         "INSERT INTO effect_approvals(id,owner_user,pot_id,session_id,op,args_digest,args_preview,
           target,effect_class,trust,origin,user_asked,causal_root,depth,pot_revision,created_at,
-          args_json)
-         SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?18
+          args_json,reason)
+         SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?18,?19
          WHERE (SELECT count(*) FROM effect_approval_states
                 WHERE pot_id=?3 AND effective_state='pending') < ?17",
         params![
@@ -588,6 +648,7 @@ pub(super) fn request(
             now_ms(),
             MAX_PENDING,
             args,
+            attempt.reason,
         ],
     )?;
     if inserted != 1 {
@@ -597,20 +658,31 @@ pub(super) fn request(
             "This pot has the most pending approvals allowed",
         ));
     }
+    let from = match session {
+        Some(session) => format!(" in its work session {session}"),
+        None => String::new(),
+    };
     let what = format!(
-        "{} ({}) toward {}",
+        "{} ({}) toward {}{from}",
         attempt.call.op,
         class_words(attempt.class.as_str()),
         attempt.target
     );
-    let body = if user_asked {
-        format!(
-            "Asks before {what}.\n\nYou asked for this in your message; what the pot has \
-             read may have changed the action."
-        )
-    } else {
-        format!("Asks before {what}.")
-    };
+    let mut body = format!("Asks before {what}.");
+    if let Some(reason) = &attempt.reason {
+        body.push_str(&format!("\n\nIts reason: {reason}"));
+    }
+    if uses_browser(&attempt.call.op) {
+        body.push_str(
+            "\n\nThis uses the pot's own browser profile and any site that is logged in there.",
+        );
+    }
+    if user_asked {
+        body.push_str(
+            "\n\nYou asked for this in your message; what the pot has read may have changed \
+             the action.",
+        );
+    }
     threads::post_card(
         conn,
         owner,
@@ -624,15 +696,21 @@ pub(super) fn request(
         conn,
         owner,
         &pot.id,
-        Entry::new(Kind::EffectApproval, format!("Asks before {what}"))
-            .toward(Counterpart::User)
-            .refs(Refs {
-                effect_approval: Some(id.clone()),
-                root: run.causal_root.clone(),
-                ..Refs::default()
-            })
-            .root(run.causal_root.as_deref())
-            .provenance(Some(run.origin), Some(trust)),
+        Entry::new(
+            Kind::EffectApproval,
+            match &attempt.reason {
+                Some(reason) => format!("Asks before {what}, because: {reason}"),
+                None => format!("Asks before {what}"),
+            },
+        )
+        .toward(Counterpart::User)
+        .refs(Refs {
+            effect_approval: Some(id.clone()),
+            root: run.causal_root.clone(),
+            ..Refs::default()
+        })
+        .root(run.causal_root.as_deref())
+        .provenance(Some(run.origin), Some(trust)),
     )?;
     read(conn, owner, &id)
 }
@@ -652,7 +730,7 @@ pub struct Answer {
     pub answer: Decision,
     #[serde(default)]
     pub reason: Option<String>,
-    /// For `allow_for`: one of [`GRANT_DURATIONS_S`].
+    /// For `allow_for`: one of [`grant_durations`].
     #[serde(default)]
     pub duration_s: Option<i64>,
     /// For an allow: the `argsDigest` the user reviewed.
@@ -677,8 +755,33 @@ fn answer_text(approval: &EffectApproval) -> String {
         },
         _ => "answered".to_owned(),
     };
+    match &approval.session_id {
+        Some(session) => format!(
+            "The user answered the call {} toward {} of your work session {session}: {result}. \
+             The work session is told too.",
+            approval.op, approval.target
+        ),
+        None => format!(
+            "The user answered your call {} toward {}: {result}.",
+            approval.op, approval.target
+        ),
+    }
+}
+
+/// What a work session reads when the user answered one of its calls.
+pub fn work_answer_text(approval: &EffectApproval) -> String {
+    let result = match approval.state {
+        ApprovalState::AllowedOnce | ApprovalState::AllowedFor => {
+            "allowed: make exactly the same call again with the same arguments".to_owned()
+        }
+        ApprovalState::Denied => match &approval.deny_reason {
+            Some(reason) => format!("denied with the reason: {reason}. Do not make it again"),
+            None => "denied. Do not make it again".to_owned(),
+        },
+        _ => "answered".to_owned(),
+    };
     format!(
-        "The user answered your call {} toward {}: {result}.",
+        "The user answered this session's call {} toward {}: {result}.",
         approval.op, approval.target
     )
 }
@@ -721,6 +824,15 @@ pub fn answer(
     };
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let current = read(&tx, owner, id)?;
+    if let Some(duration) = duration
+        && !grant_durations(&current.effect_class, &current.target).contains(&duration)
+    {
+        return Err(invalid(
+            "This call can be allowed for 1800 seconds only (raw page access of a named \
+             site), or once only (a page or an outbound shell command whose destination is \
+             not known)",
+        ));
+    }
     match current.state {
         ApprovalState::Pending => {}
         ApprovalState::Expired => return Err(super::approvals::expired()),
@@ -749,8 +861,8 @@ pub fn answer(
             };
             tx.execute(
                 "INSERT INTO effect_grants(id,owner_user,pot_id,scope_kind,scope_id,effect_class,
-                  target,pot_revision,approval_id,created_at,expires_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                  target,pot_revision,approval_id,created_at,expires_at,reason)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
                 params![
                     grant,
                     owner,
@@ -762,7 +874,8 @@ pub fn answer(
                     current.pot_revision,
                     id,
                     now,
-                    now + duration * 1000
+                    now + duration * 1000,
+                    current.reason
                 ],
             )?;
             Some(grant)
@@ -827,6 +940,7 @@ pub fn answer(
             details: json!({
                 "effectApprovalId": approval.id,
                 "potId": approval.pot_id,
+                "sessionId": approval.session_id,
                 "state": approval.state,
                 "op": approval.op,
                 "target": approval.target,
@@ -879,9 +993,10 @@ pub fn detail(conn: &Connection, owner: &str, id: &str) -> ApiResult<Value> {
     let mut detail = json!(approval);
     if let Value::Object(map) = &mut detail {
         map.insert("args".into(), Value::String(args));
+        let durations = grant_durations(&approval.effect_class, &approval.target);
         map.insert(
             "grantDurationsS".into(),
-            Value::Array(GRANT_DURATIONS_S.iter().map(|d| json!(d)).collect()),
+            Value::Array(durations.iter().map(|d| json!(d)).collect()),
         );
     }
     Ok(detail)

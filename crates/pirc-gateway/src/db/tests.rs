@@ -160,6 +160,10 @@ fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
             M9_STEP2_SCHEMA_VERSION,
             format!("{SCHEMA}\n{MODEL_APPROVAL_SCOPE}"),
         ),
+        (
+            M9_STEP3_SCHEMA_VERSION,
+            format!("{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}"),
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gateway.sqlite");
@@ -176,6 +180,37 @@ fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
             .unwrap();
         assert_eq!(check, "ok");
     }
+}
+
+/// A step-up runs in the opening transaction: when one of its statements
+/// fails, none of them stays and the version is unchanged.
+#[test]
+fn a_failed_step_up_leaves_the_database_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gateway.sqlite");
+    let old = Connection::open(&path).unwrap();
+    // The second change of the step-up cannot apply: its column exists.
+    old.execute_batch(&format!(
+        "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}
+         ALTER TABLE effect_grants ADD COLUMN reason TEXT;
+         PRAGMA user_version = {M9_STEP3_SCHEMA_VERSION};"
+    ))
+    .unwrap();
+    drop(old);
+    assert!(Db::open(&path).is_err());
+    let conn = Connection::open(&path).unwrap();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, M9_STEP3_SCHEMA_VERSION);
+    let approval_reason: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM pragma_table_info('effect_approvals') WHERE name='reason'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(approval_reason, 0);
 }
 
 #[test]

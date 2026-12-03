@@ -16,6 +16,7 @@ pub mod channels;
 pub mod compaction;
 pub mod config;
 pub mod context;
+pub mod effect_gate;
 pub mod feature;
 pub mod features;
 pub mod handoff;

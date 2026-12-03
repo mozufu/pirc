@@ -686,6 +686,34 @@ impl State {
                     })
                 })
             }),
+            relay_gate: Some({
+                let weak = weak.clone();
+                Rc::new(move |_child: String, args: Value, signal: AbortSignal| {
+                    // The parent's state now, not when the child started.
+                    let agent = weak.upgrade();
+                    let gated = agent.as_ref().is_none_or(|agent| {
+                        agent
+                            .effect_gate()
+                            .caller(agent.config().mode().pot, || agent.branch())
+                            .is_some()
+                    });
+                    let transport = agent.and_then(|agent| agent.effect_gate().transport());
+                    Box::pin(async move {
+                        Ok(
+                            crate::effect_gate::relay_request(gated, transport, &args, signal)
+                                .await,
+                        )
+                    })
+                })
+            }),
+            pot_work: Some({
+                let weak = weak.clone();
+                Rc::new(move || {
+                    weak.upgrade().is_some_and(|agent| {
+                        agent.config().mode().pot || agent.effect_gate().is_work()
+                    })
+                })
+            }),
             relay_sandbox: Some(Rc::new(
                 |child: String, args: Value, signal: AbortSignal| {
                     Box::pin(async move {

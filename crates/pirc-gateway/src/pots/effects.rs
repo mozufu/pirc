@@ -16,9 +16,12 @@
 //! record, for early feedback when a request is made.
 //!
 //! The gate (plans/security.md, Step 3) is part of the same decision: a pot's
-//! own attempt ([`decide_attempt`]: a call of one of its operations) is first
-//! decided on permissions like any effect, then on its effect class, its
-//! effective trust and the pot's trust preset. The preset table may let it
+//! own attempt ([`decide_attempt`]: a call of one of its operations or
+//! tools, or a tool call of work it opened or instructed) is first decided on
+//! permissions like any effect, then on its effect class, its effective trust
+//! and the pot's trust preset. A pot's own call has the pot's effective trust
+//! and is classified for [`Caller::Pot`]; a work session's call has the
+//! work's trust and is classified for [`Caller::Work`]. The preset table may let it
 //! run, or turn it into an approval card ([`super::gate`]); it never widens a
 //! permission, and a missing permission, an unsupported operation or a stale
 //! revision is a refusal, never a card. Deliveries (a queued wake, a
@@ -30,7 +33,7 @@ use rusqlite::Connection;
 use pirc_protocol::effect::{Caller, EffectClass, Gate};
 
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
-use super::gate::{self, Attempt, EffectApproval};
+use super::gate::{self, Attempt, EffectApproval, Scope};
 use super::store::{self, Access, DmRule, Pot, PotState, Reach};
 use super::threads::pot_name;
 use super::work::Work;
@@ -84,6 +87,14 @@ pub enum Effect<'a> {
     Feature { what: &'a str },
     /// The agent runtime reports that the pot moved to a fallback model.
     Fallback,
+    /// The pot's own session runs one of its tools: the Node asked before
+    /// the call ([`super::tool_gate`]).
+    UseTool { tool: &'a str },
+    /// Work the pot opened or instructed runs a tool or uses a feature. Work
+    /// stays open for the user when the pot is paused or its permissions
+    /// narrow (P25): no permission of the pot refuses it, only the gate
+    /// decides.
+    WorkCall,
     /// The pot asks the user for more budget.
     BudgetRequest,
 }
@@ -281,6 +292,10 @@ fn evaluate(
         Effect::Internal { what } | Effect::Feature { what } => {
             (pot.state != PotState::Active).then(|| inactive(what))
         }
+        Effect::UseTool { tool } => {
+            (pot.state != PotState::Active).then(|| inactive(&format!("use {tool}")))
+        }
+        Effect::WorkCall => None,
         // The run in progress finishes its reply (P25); its model fallback
         // is a record of what its runtime did.
         Effect::Fallback => (pot.state == PotState::Archived)
@@ -369,7 +384,10 @@ fn record(conn: &Connection, effect: &Effect, why: &str) -> Option<Entry> {
         Effect::Internal { what } | Effect::Feature { what } => {
             entry(format!("Could not {what}: {why}")).toward(Counterpart::System)
         }
-        Effect::Fallback => return None,
+        Effect::UseTool { tool } => {
+            entry(format!("Could not use {tool}: {why}")).toward(Counterpart::System)
+        }
+        Effect::Fallback | Effect::WorkCall => return None,
         Effect::BudgetRequest => {
             entry(format!("Budget request refused: {why}")).toward(Counterpart::User)
         }
@@ -411,7 +429,18 @@ pub fn decide_attempt(
         Decision::Allowed(pot) => *pot,
         refused => return Ok(refused),
     };
-    let (trust, run) = super::trust::effective(conn, owner, pot_id)?;
+    let (caller, (trust, run), session) = match &attempt.scope {
+        Scope::Pot => (
+            Caller::Pot,
+            super::trust::effective(conn, owner, pot_id)?,
+            None,
+        ),
+        Scope::WorkSession(session) => (
+            Caller::Work,
+            super::trust::work_effective(conn, owner, pot_id, session)?,
+            Some(session.clone()),
+        ),
+    };
     let refuse = |error: ApiError| -> ApiResult<Decision> {
         activity::log(
             conn,
@@ -424,6 +453,7 @@ pub fn decide_attempt(
             .toward(Counterpart::System)
             .refs(Refs {
                 effect_approval: attempt.call.approval_id.clone(),
+                session: session.clone(),
                 ..Refs::default()
             })
             .provenance(Some(run.origin), Some(trust)),
@@ -442,6 +472,7 @@ pub fn decide_attempt(
             .toward(Counterpart::User)
             .refs(Refs {
                 effect_approval: approval,
+                session: session.clone(),
                 ..Refs::default()
             })
             .root(run.causal_root.as_deref())
@@ -449,44 +480,59 @@ pub fn decide_attempt(
         )?;
         Ok(Decision::Allowed(Box::new(pot.clone())))
     };
-    let decision = match pirc_protocol::effect::gate(
-        pot.input.trust.preset,
-        trust,
-        attempt.class,
-        Caller::Pot,
-    ) {
-        Gate::Run => Decision::Allowed(Box::new(pot.clone())),
-        // Its own confirmation card is the approval; it shows the trust.
-        Gate::Card if attempt.own_card => Decision::Allowed(Box::new(pot.clone())),
-        Gate::Card => {
-            if let Some(id) = &attempt.call.approval_id {
-                match gate::consume_named(conn, owner, &pot, id, attempt) {
-                    Ok(id) => allowed_by("allowed by the user's approval".to_owned(), Some(id))?,
-                    Err(error) => return refuse(error),
+    let decision =
+        match pirc_protocol::effect::gate(pot.input.trust.preset, trust, attempt.class, caller) {
+            Gate::Run => Decision::Allowed(Box::new(pot.clone())),
+            // Its own confirmation card is the approval; it shows the trust.
+            Gate::Card if attempt.own_card => Decision::Allowed(Box::new(pot.clone())),
+            Gate::Card => {
+                if attempt.call.args.is_null() {
+                    // Arguments the Node could not send: a grant may cover the
+                    // call, but it is never a card the user could not review.
+                    if gate::covering_grant(conn, &pot, attempt)?.is_some() {
+                        allowed_by("allowed by a time-limited grant".to_owned(), None)?
+                    } else {
+                        return refuse(ApiError::new(
+                            400,
+                            "arguments_too_large",
+                            "This call's arguments are too long for the user to review; make a \
+                         smaller call",
+                        ));
+                    }
+                } else if let Some(id) = &attempt.call.approval_id {
+                    match gate::consume_named(conn, owner, &pot, id, attempt) {
+                        Ok(id) => {
+                            allowed_by("allowed by the user's approval".to_owned(), Some(id))?
+                        }
+                        Err(error) => return refuse(error),
+                    }
+                } else if let Some(id) = gate::consume_matching(conn, &pot, attempt)? {
+                    allowed_by("allowed by the user's approval".to_owned(), Some(id))?
+                } else if gate::covering_grant(conn, &pot, attempt)?.is_some() {
+                    allowed_by("allowed by a time-limited grant".to_owned(), None)?
+                } else {
+                    let approval = gate::request(conn, owner, &pot, attempt, trust, &run)?;
+                    return Ok(Decision::AwaitingApproval(Box::new(approval)));
                 }
-            } else if let Some(id) = gate::consume_matching(conn, &pot, attempt)? {
-                allowed_by("allowed by the user's approval".to_owned(), Some(id))?
-            } else if gate::covering_grant(conn, &pot, attempt)?.is_some() {
-                allowed_by("allowed by a time-limited grant".to_owned(), None)?
-            } else {
-                let approval = gate::request(conn, owner, &pot, attempt, trust, &run)?;
-                return Ok(Decision::AwaitingApproval(Box::new(approval)));
+            }
+        };
+    // A page read, or a tool whose results are outside content, lowers the
+    // level of the session that makes the call when it is let through, not
+    // when its result comes back, so the level does not depend on the
+    // Node's events: the pot's context for its own call, the work's trust
+    // for a work session's call.
+    if attempt.class == EffectClass::RawPageAccess
+        || pirc_protocol::effect::tool_admits_external_content(&attempt.call.op)
+    {
+        let why = format!("used {}", attempt.call.op);
+        match &attempt.scope {
+            Scope::Pot => {
+                super::trust::admit(conn, owner, pot_id, super::trust::Trust::External, &why)?;
+            }
+            Scope::WorkSession(session) => {
+                super::trust::admit_session(conn, session, &why)?;
             }
         }
-    };
-    // A page read, or a tool whose results are outside content, lowers the
-    // pot's context when it is let through, not when its result comes back,
-    // so the level does not depend on the Node's events.
-    if attempt.class == EffectClass::RawPageAccess
-        || pirc_protocol::effect::tool_admits_external_content(&attempt.call.op, Caller::Pot)
-    {
-        super::trust::admit(
-            conn,
-            owner,
-            pot_id,
-            super::trust::Trust::External,
-            &format!("used {}", attempt.call.op),
-        )?;
     }
     Ok(decision)
 }

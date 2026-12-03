@@ -673,6 +673,8 @@ pub fn start(app: &AppState) {
     let (noted, mut observed_sessions) = tokio::sync::mpsc::unbounded_channel::<String>();
     let observed = app.slots.get_or_init(super::trust::Observed::default);
     let noting = observed.clone();
+    let (ended, mut ended_calls) =
+        tokio::sync::mpsc::unbounded_channel::<(String, String, String)>();
     let subscription = app.events.subscribe_all(std::sync::Arc::new(move |event| {
         if crate::dispatch::is_watched_event(event) {
             let _ = sender.send(event.session_id.clone());
@@ -682,7 +684,35 @@ pub fn start(app: &AppState) {
         if event.kind == "pi_event" && noting.note(&event.session_id, event.data.as_ref()) {
             let _ = noted.send(event.session_id.clone());
         }
+        // A gated tool's call that ended: it must have been allowed.
+        if event.kind == "pi_event"
+            && let Some((tool, call)) = super::tool_gate::ended_call(event.data.as_ref())
+        {
+            let _ = ended.send((event.session_id.clone(), tool, call));
+        }
     }));
+    let checker = app.clone();
+    tokio::spawn(async move {
+        let allowed = checker
+            .slots
+            .get_or_init(super::tool_gate::Allowed::default);
+        while let Some((session_id, tool, call)) = ended_calls.recv().await {
+            let flagged = crate::db::atomic(&checker.db.lock(), |conn| {
+                super::tool_gate::ended_unasked(conn, &allowed, &session_id, &tool, &call)
+            });
+            match flagged {
+                Ok(Some(owner)) => {
+                    checker.pots_changed(&owner);
+                    checker.activity_changed(&owner);
+                }
+                Ok(None) => {}
+                Err(error) => crate::log::warn(&format!(
+                    "session {session_id}: checking {tool} against the gate: {}",
+                    error.message
+                )),
+            }
+        }
+    });
     let recorder = app.clone();
     tokio::spawn(async move {
         while let Some(session_id) = observed_sessions.recv().await {

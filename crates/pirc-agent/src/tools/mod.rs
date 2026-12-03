@@ -205,6 +205,7 @@ macro_rules! spec_tool {
 pub(crate) use spec_tool;
 
 /// A tool's fixed definition: what the model and `ptc_docs` see.
+#[derive(Clone)]
 pub struct ToolSpec {
     pub name: &'static str,
     pub description: String,

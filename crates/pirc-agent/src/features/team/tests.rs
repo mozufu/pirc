@@ -304,6 +304,15 @@ fn fixture(mode: &str) -> Fixture {
         approval_mode: Some(Rc::new(|| "read-only".to_owned())),
         acquire_write: None,
         relay_sandbox: None,
+        // The parent's pot gate: a child's question is answered as the
+        // parent's, and children start gated.
+        relay_gate: Some(Rc::new(|child: String, args: Value, _signal| {
+            Box::pin(async move {
+                Ok(json!({ "result": { "decision": "allowed", "child": child,
+                    "tool": args["args"]["tool"] } }))
+            })
+        })),
+        pot_work: Some(Rc::new(|| true)),
         allowed_roots: Some({
             let root = root.clone();
             Rc::new(move || vec![root.join("work").display().to_string()])
@@ -412,6 +421,7 @@ fn spawns_a_teammate_that_reports_to_the_parent() {
         let env = std::fs::read_to_string(dir.join("env")).unwrap();
         for line in [
             "PIRC_TEAM_AGENT=helper",
+            "PIRC_POT_WORK=1",
             "PIRC_TEAM_MODE=team",
             "PIRC_TEAM_PARENT_PID=4242",
             "PIRC_PROJECT_ROOT=/project",
@@ -685,6 +695,21 @@ fn answers_a_childs_team_calls() {
                 .await
                 .unwrap_err(),
             "Unknown operation: frob"
+        );
+        // A child's pot gate question goes to the parent's gate.
+        let answer = f
+            .team
+            .call(
+                "helper",
+                "gate_request",
+                &json!({ "args": { "tool": "bash" } }),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            answer["result"],
+            json!({ "decision": "allowed", "child": "helper", "tool": "bash" })
         );
         f.team.close().await;
     });

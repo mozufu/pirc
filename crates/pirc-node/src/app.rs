@@ -10,6 +10,7 @@
 //! - Sessions: `POST /api/sessions`, `DELETE /api/sessions/:id` (chat
 //!   only, fenced, idempotent), `PATCH /api/sessions/:id` (rename),
 //!   `GET /api/sessions/:id/snapshot`, `POST /api/sessions/:id/deliver`,
+//!   `POST /api/sessions/:id/pot-work`,
 //!   `POST /api/sessions/:id/commands`, control (`GET .../control`,
 //!   `POST .../control/acquire|heartbeat|release`),
 //!   `GET .../interactions/:interactionId`,
@@ -151,6 +152,7 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
         patch("/api/sessions/:id", rename_session),
         get("/api/sessions/:id/snapshot", snapshot),
         post("/api/sessions/:id/deliver", deliver),
+        post("/api/sessions/:id/pot-work", crate::pot_gate::record_route),
         post("/api/workspace-memory/recall", recall_workspace_memory),
         post(
             "/api/session-creations/:id/admission",
@@ -209,12 +211,12 @@ fn length(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-fn object(value: &Value) -> ApiResult<&Map<String, Value>> {
+pub(crate) fn object(value: &Value) -> ApiResult<&Map<String, Value>> {
     value.as_object().ok_or_else(ApiError::invalid_input)
 }
 
 /// A `.strict()` object: no key but `allowed`.
-fn strict(map: &Map<String, Value>, allowed: &[&str]) -> ApiResult<()> {
+pub(crate) fn strict(map: &Map<String, Value>, allowed: &[&str]) -> ApiResult<()> {
     if map.keys().all(|key| allowed.contains(&key.as_str())) {
         Ok(())
     } else {
@@ -307,7 +309,7 @@ fn claim(node: &Node, request: &Request) -> ApiResult<SessionRow> {
 
 /// Mutations require the workspace's current, accepted catalog definition.
 /// Plain `claim` remains available to history and control-state reads.
-fn claim_mutable(node: &Node, request: &Request) -> ApiResult<SessionRow> {
+pub(crate) fn claim_mutable(node: &Node, request: &Request) -> ApiResult<SessionRow> {
     let session = claim(node, request)?;
     node.session_mode(&session.id)?;
     Ok(session)
@@ -1027,8 +1029,13 @@ fn delivery(body: &Value) -> ApiResult<Delivery> {
             && role.len() <= 40
             && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
     });
-    let ok = ["scheduled-run", "pot-wake", "pot-instruction"]
-        .contains(&delivery.custom_type.as_str())
+    let ok = [
+        "scheduled-run",
+        "pot-wake",
+        "pot-instruction",
+        "pot-approval",
+    ]
+    .contains(&delivery.custom_type.as_str())
         && (1..=100_000).contains(&length(&delivery.content))
         && role_ok
         && delivery
@@ -1050,6 +1057,11 @@ fn delivery(body: &Value) -> ApiResult<Delivery> {
 async fn deliver(node: Node, request: Request) -> ApiResult<Response> {
     let session = claim_mutable(&node, &request)?;
     let body = delivery(request.json())?;
+    // From a pot's first instruction on, the session is gated and its
+    // network confined, before the instruction reaches the agent.
+    if body.custom_type == crate::pot_gate::POT_INSTRUCTION {
+        crate::pot_gate::record_instruction(&node.db.lock(), &session.id, body.details.as_ref())?;
+    }
     node.runners.deliver(&session.id, &body).await?;
     Ok(Response::status(202, json!({ "delivered": true })))
 }

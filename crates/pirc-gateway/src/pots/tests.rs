@@ -5,6 +5,7 @@ use serde_json::json;
 mod admission;
 mod effects;
 mod gate;
+mod tool_gate;
 mod trust;
 
 pub(super) fn input(name: &str) -> PotInput {

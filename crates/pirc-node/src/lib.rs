@@ -64,6 +64,7 @@ pub mod node;
 pub mod panels;
 #[doc(hidden)]
 pub mod persistence;
+pub mod pot_gate;
 pub mod private_dir;
 mod process_journal;
 pub mod recap;

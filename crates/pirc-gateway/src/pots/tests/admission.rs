@@ -451,21 +451,15 @@ async fn schedule_and_calendar_calls_lower_the_context_only_when_they_read() {
     assert_eq!(context(&conn, &w.pot), Trust::External);
 }
 
-/// A shell's output can carry what it fetched: in a pot's own session it is
-/// outside content. A pot's work session decides its own shell tools.
+/// A shell's output can carry what it fetched: it is outside content for a
+/// pot's own session and for its work alike, so a clean pot cannot carry an
+/// attacker's page back through clean work and `pot.work.status`.
 #[test]
-fn shell_output_is_outside_content_for_a_pot() {
+fn shell_output_is_outside_content_for_a_pot_and_its_work() {
     let w = pots(TrustPreset::Standard);
     let conn = w.app.db.lock();
     for tool in ["bash", "unsandboxed_bash", "background_task"] {
-        assert!(pirc_protocol::effect::tool_admits_external_content(
-            tool,
-            pirc_protocol::effect::Caller::Pot
-        ));
-        assert!(!pirc_protocol::effect::tool_admits_external_content(
-            tool,
-            pirc_protocol::effect::Caller::Work
-        ));
+        assert!(pirc_protocol::effect::tool_admits_external_content(tool));
     }
     assert_eq!(
         trust::admit_session_tool(&conn, &w.context.session.id, "bash")
@@ -481,14 +475,21 @@ fn shell_output_is_outside_content_for_a_pot() {
     )
     .unwrap();
     assert_eq!(
-        trust::admit_session_tool(&conn, "work-session", "bash").unwrap(),
-        None
-    );
-    assert_eq!(
-        trust::admit_session_tool(&conn, "work-session", "calendar")
+        trust::admit_session_tool(&conn, "work-session", "bash")
             .unwrap()
             .as_deref(),
         Some("alice")
+    );
+    let work: String = conn
+        .query_row("SELECT trust FROM pot_works WHERE id='w1'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(work, "external");
+    // Already external: nothing changes.
+    assert_eq!(
+        trust::admit_session_tool(&conn, "work-session", "calendar").unwrap(),
+        None
     );
 }
 

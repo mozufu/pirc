@@ -2,9 +2,10 @@
 //! P29, P40, P41, P42).
 //!
 //! The table here is shared by the Gateway, which decides a pot's own
-//! operations (`pot.*`), and the Node, which decides the tools of pot and work
-//! sessions. It lives in this crate because the Gateway, the Node and the
-//! agent all depend on it and [`crate::mode::TOOL_NAMES`] is defined here.
+//! operations (`pot.*`) and the tool calls of pot and pot work sessions, and
+//! the Node, which asks the Gateway before such a call ([`node_gate`]). It
+//! lives in this crate because the Gateway, the Node and the agent all
+//! depend on it and [`crate::mode::TOOL_NAMES`] is defined here.
 //! The model never sees this table as a rule: it is enforcement data.
 //!
 //! Classes describe the effect the backend can enforce, not a tool's name or
@@ -185,10 +186,10 @@ struct ToolEntry {
     /// Its results are content that neither the user nor pirc wrote: a pot
     /// or work context that receives them becomes external.
     external_content: bool,
-    /// Runs commands whose output can carry anything they fetched or read:
-    /// a pot's own session treats it as external (P42: external is a pot's
-    /// normal state), work keeps the trust of what went into it.
-    shell: bool,
+    /// Every call is a Gateway operation that the Gateway decides itself
+    /// (`pot.*`, `schedule.*`, `calendar.*`, `web.search`): the Node does
+    /// not ask the gate first, so one call never makes two cards.
+    gateway_op: bool,
 }
 
 const fn tool(name: &'static str, class: EffectClass) -> ToolEntry {
@@ -197,17 +198,21 @@ const fn tool(name: &'static str, class: EffectClass) -> ToolEntry {
         class,
         raw_page: false,
         external_content: false,
-        shell: false,
+        gateway_op: false,
     }
 }
 
+/// Runs commands whose output can carry anything they fetched or read: a
+/// pot or work context that receives it becomes external. Every shell call
+/// of a pot makes its context external; this is a pot's normal state (P42),
+/// and nothing a command printed can then pass for clean input.
 const fn shell(name: &'static str, class: EffectClass) -> ToolEntry {
     ToolEntry {
         name,
         class,
         raw_page: false,
-        external_content: false,
-        shell: true,
+        external_content: true,
+        gateway_op: false,
     }
 }
 
@@ -218,7 +223,7 @@ const fn page(name: &'static str, class: EffectClass) -> ToolEntry {
         class,
         raw_page: true,
         external_content: true,
-        shell: false,
+        gateway_op: false,
     }
 }
 
@@ -228,7 +233,15 @@ const fn external(name: &'static str, class: EffectClass) -> ToolEntry {
         class,
         raw_page: false,
         external_content: true,
-        shell: false,
+        gateway_op: false,
+    }
+}
+
+/// A tool whose every call is a Gateway operation the Gateway decides.
+const fn gateway(entry: ToolEntry) -> ToolEntry {
+    ToolEntry {
+        gateway_op: true,
+        ..entry
     }
 }
 
@@ -269,38 +282,38 @@ const TOOLS: &[ToolEntry] = &[
     page("browser_tabs", IrreversibleOrOutbound),
     page("browser_type", IrreversibleOrOutbound),
     page("browser_wait_for", Read),
-    tool("budget_request", IrreversibleOrOutbound),
-    tool("budget_status", Read),
+    gateway(tool("budget_request", IrreversibleOrOutbound)),
+    gateway(tool("budget_status", Read)),
     // Proposes changes to the user's calendar events; its reads return
     // event text that invitations and other people write.
-    external("calendar", IrreversibleOrOutbound),
+    gateway(external("calendar", IrreversibleOrOutbound)),
     tool("create_goal", Internal),
     tool("edit", ReversibleEffect),
     tool("find", Read),
     tool("get_goal", Read),
     tool("grep", Read),
-    tool("handover_propose", IrreversibleOrOutbound),
+    gateway(tool("handover_propose", IrreversibleOrOutbound)),
     tool("ls", Read),
-    tool("memory_note", Internal),
+    gateway(tool("memory_note", Internal)),
     // Proposes a change to the user's own entries.
     tool("memory_propose_user", IrreversibleOrOutbound),
-    tool("memory_search", Read),
-    tool("message_send", ReversibleEffect),
-    tool("observe_note", Internal),
+    gateway(tool("memory_search", Read)),
+    gateway(tool("message_send", ReversibleEffect)),
+    gateway(tool("observe_note", Internal)),
     // Observed events carry source free text.
-    external("observe_read", Read),
+    gateway(external("observe_read", Read)),
     tool("read", Read),
     // Other sessions' records: provenance unknown here.
     external("recall", Read),
-    tool("remind_me", Internal),
+    gateway(tool("remind_me", Internal)),
     tool("history_search", Read),
     tool("history_read", Read),
     // Widens the sandbox's exits.
     tool("sandbox_allow_domains", IrreversibleOrOutbound),
     // A run's result is an agent's answer to whatever it read.
-    external("schedule", IrreversibleOrOutbound),
-    tool("set_autonomy", Internal),
-    tool("set_thinking", Internal),
+    gateway(external("schedule", IrreversibleOrOutbound)),
+    gateway(tool("set_autonomy", Internal)),
+    gateway(tool("set_thinking", Internal)),
     tool("subagent", ReversibleEffect),
     tool("task_create", Internal),
     tool("task_get", Read),
@@ -313,11 +326,11 @@ const TOOLS: &[ToolEntry] = &[
     // and raw page access for a pot (P40).
     page("web_fetch", IrreversibleOrOutbound),
     // The query goes only to the configured search provider (P41).
-    external("web_search", Read),
-    tool("work_open", ReversibleEffect),
-    tool("work_send", ReversibleEffect),
+    gateway(external("web_search", Read)),
+    gateway(tool("work_open", ReversibleEffect)),
+    gateway(tool("work_send", ReversibleEffect)),
     // Work results inherit the work's trust; the Gateway applies it.
-    tool("work_status", Read),
+    gateway(tool("work_status", Read)),
     tool("write", ReversibleEffect),
 ];
 
@@ -334,12 +347,82 @@ pub fn tool_class(name: &str, caller: Caller) -> Option<EffectClass> {
     })
 }
 
-/// Whether a tool's results are external content for `caller`
-/// (plans/security.md, input trust table: web and reader content is
-/// external). A pot's own session also treats shell output as external.
-pub fn tool_admits_external_content(name: &str, caller: Caller) -> bool {
-    entry(name)
-        .is_some_and(|entry| entry.external_content || (entry.shell && caller == Caller::Pot))
+/// Whether a tool's results are external content (plans/security.md, input
+/// trust table: web and reader content is external; shell output can carry
+/// whatever a command fetched). A pot's context or a work's trust that
+/// receives them becomes external.
+pub fn tool_admits_external_content(name: &str) -> bool {
+    entry(name).is_some_and(|entry| entry.external_content)
+}
+
+/// Whether every call of a tool is a Gateway operation that the Gateway
+/// decides itself when it is asked (`pot.*`, `schedule.*`, `calendar.*`,
+/// `web.search`, memory).
+pub fn decided_at_gateway_op(name: &str) -> bool {
+    entry(name).is_some_and(|entry| entry.gateway_op)
+}
+
+/// What the Node does before it runs a tool in a session the gate covers: a
+/// pot's own session ([`Caller::Pot`]), or work a pot opened or instructed
+/// ([`Caller::Work`]). The Gateway decides every call the Node asks about;
+/// the Node keeps no level of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeGate {
+    /// Runs without asking: a read or an internal change that does not
+    /// bring outside content in, or a Gateway operation the Gateway decides
+    /// when it is asked.
+    Run,
+    /// Asks the Gateway first; the call runs only if it answers `allowed`.
+    Ask,
+    /// Not in the table: refused.
+    Refuse,
+}
+
+/// [`NodeGate`] for one tool call of `caller`. A tool of the transport
+/// wrappers (`ptc`, `ptc_docs`) is not an effect: its operations are each
+/// decided on their own, and the Node does not ask about the wrapper.
+pub fn node_gate(name: &str, caller: Caller) -> NodeGate {
+    let Some(entry) = entry(name) else {
+        return NodeGate::Refuse;
+    };
+    if entry.gateway_op {
+        return NodeGate::Run;
+    }
+    match tool_class(name, caller) {
+        Some(EffectClass::Read | EffectClass::Internal) if !entry.external_content => NodeGate::Run,
+        Some(_) => NodeGate::Ask,
+        None => NodeGate::Refuse,
+    }
+}
+
+/// The more restrictive of two ordinary classes, for a call the Node
+/// classified more narrowly than its tool (a `bash` command that pushes).
+/// Raw page access is kept: it is never relaxed by an ordinary class.
+#[must_use]
+pub fn stricter(a: EffectClass, b: EffectClass) -> EffectClass {
+    let rank = |class: EffectClass| match class {
+        EffectClass::Read => 0,
+        EffectClass::Internal => 1,
+        EffectClass::ReversibleEffect => 2,
+        EffectClass::IrreversibleOrOutbound => 3,
+        EffectClass::RawPageAccess => 4,
+    };
+    if rank(b) > rank(a) { b } else { a }
+}
+
+/// The agent operation a Node asks the gate with before a tool call
+/// (`agent_request`).
+pub const GATE_TOOL_OP: &str = "gate.tool";
+/// The argument a pot's raw page call states its reason in (P40). Pot
+/// sessions only: work sessions' tool schemas do not have it.
+pub const PAGE_REASON_ARG: &str = "reason";
+/// The longest reason a raw page call may state, in characters.
+pub const PAGE_REASON_MAX: usize = 500;
+
+/// Whether a pot's call of `name` is raw page access (P40): `web_fetch` and
+/// every `browser_*` tool.
+pub fn raw_page_tool(name: &str) -> bool {
+    entry(name).is_some_and(|entry| entry.raw_page)
 }
 
 /// Every Gateway operation of a pot's own session, with the tool that calls
@@ -458,8 +541,9 @@ mod tests {
                 tool_class(name, Caller::Work),
                 Some(EffectClass::RawPageAccess)
             );
-            assert!(tool_admits_external_content(name, Caller::Pot));
-            assert!(tool_admits_external_content(name, Caller::Work));
+            assert!(tool_admits_external_content(name));
+            assert!(raw_page_tool(name));
+            assert_eq!(node_gate(name, Caller::Pot), NodeGate::Ask);
         }
         assert_eq!(
             tool_class("web_fetch", Caller::Pot),
@@ -473,18 +557,75 @@ mod tests {
             tool_class("web_search", Caller::Pot),
             Some(EffectClass::Read)
         );
-        for caller in [Caller::Pot, Caller::Work] {
-            assert!(tool_admits_external_content("web_search", caller));
-            assert!(!tool_admits_external_content("read", caller));
-            // Third-party event text and agents' run results.
-            assert!(tool_admits_external_content("calendar", caller));
-            assert!(tool_admits_external_content("schedule", caller));
-        }
-        // Shell output: external for a pot's own session.
+        assert!(tool_admits_external_content("web_search"));
+        assert!(!tool_admits_external_content("read"));
+        // Third-party event text and agents' run results.
+        assert!(tool_admits_external_content("calendar"));
+        assert!(tool_admits_external_content("schedule"));
+        // Shell output is outside content for a pot and for its work alike,
+        // so clean work cannot carry a fetched page back as clean.
         for name in ["bash", "unsandboxed_bash", "background_task"] {
-            assert!(tool_admits_external_content(name, Caller::Pot), "{name}");
-            assert!(!tool_admits_external_content(name, Caller::Work), "{name}");
+            assert!(tool_admits_external_content(name), "{name}");
         }
+        assert!(raw_page_tool("web_fetch"));
+        assert!(!raw_page_tool("web_search"));
+    }
+
+    #[test]
+    fn the_node_asks_about_every_call_that_is_not_a_plain_read() {
+        use NodeGate::*;
+        for caller in [Caller::Pot, Caller::Work] {
+            for name in TOOL_NAMES {
+                let class = tool_class(name, caller).unwrap();
+                let plain_read = matches!(class, EffectClass::Read | EffectClass::Internal)
+                    && !tool_admits_external_content(name);
+                let expected = if decided_at_gateway_op(name) || plain_read {
+                    Run
+                } else {
+                    Ask
+                };
+                assert_eq!(node_gate(name, caller), expected, "{name} {caller:?}");
+            }
+            // Unclassified, and the transport wrappers, are never asked
+            // about: the first is refused, the second's operations are each
+            // decided.
+            assert_eq!(node_gate("ptc", caller), Refuse);
+            assert_eq!(node_gate("made_up", caller), Refuse);
+        }
+        for name in [
+            "write",
+            "edit",
+            "bash",
+            "unsandboxed_bash",
+            "sandbox_allow_domains",
+        ] {
+            assert_eq!(node_gate(name, Caller::Work), Ask, "{name}");
+        }
+        for name in ["read", "ls", "grep", "todo", "ask_user_question"] {
+            assert_eq!(node_gate(name, Caller::Work), Run, "{name}");
+        }
+        // Decided by their own Gateway operation, never twice.
+        for name in [
+            "schedule",
+            "calendar",
+            "web_search",
+            "message_send",
+            "work_open",
+        ] {
+            assert_eq!(node_gate(name, Caller::Pot), Run, "{name}");
+            assert!(decided_at_gateway_op(name));
+        }
+        assert_eq!(
+            stricter(
+                EffectClass::ReversibleEffect,
+                EffectClass::IrreversibleOrOutbound
+            ),
+            EffectClass::IrreversibleOrOutbound
+        );
+        assert_eq!(
+            stricter(EffectClass::IrreversibleOrOutbound, EffectClass::Read),
+            EffectClass::IrreversibleOrOutbound
+        );
     }
 
     #[test]

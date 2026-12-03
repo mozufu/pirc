@@ -62,6 +62,9 @@ pub(super) struct Inner {
     pub browser_requests: HashMap<String, SideRequest>,
     /// Domains the human allowed for this session, beyond the policy.
     pub approved_domains: IndexSet<String>,
+    /// The session became a pot's work while this runner ran: no approval
+    /// widens its network any more (`crate::pot_gate`).
+    pub network_confined: bool,
     pub current_run: Option<String>,
     /// Error from the latest assistant turn; a later successful turn clears it.
     pub run_error: Option<String>,
@@ -183,6 +186,30 @@ impl Runner {
 
     pub(super) fn node(&self) -> Option<Node> {
         self.node.upgrade()
+    }
+
+    /// The session became a pot's work: the domains it was allowed beyond
+    /// the sandbox's allowlist are withdrawn (`crate::pot_gate`).
+    pub(super) fn confine_network(&self) -> Result<(), String> {
+        let mut inner = self.lock();
+        inner.network_confined = true;
+        if inner.approved_domains.is_empty() {
+            return Ok(());
+        }
+        // Under the lock, as every change of the set. The set is kept until
+        // the sandbox applied the change, so a retried delivery tries again.
+        self.prepared.approve_domains(&[])?;
+        inner.approved_domains.clear();
+        Ok(())
+    }
+
+    /// Whether the session's network stays inside the sandbox's allowlist:
+    /// a pot's own session or a pot's work. Without the node it does.
+    pub(super) fn network_confined(&self) -> bool {
+        self.lock().network_confined
+            || self.node().is_none_or(|node| {
+                crate::pot_gate::network_confined(&node.db.lock(), &self.session_id, &self.mode)
+            })
     }
 
     /// Whether lines can still reach the agent (`!closed && stdin.writable`).
@@ -948,6 +975,11 @@ fn spawn_child(
         "PIRC_MODE",
         serde_json::to_string(mode).map_err(|_| ApiError::internal())?,
     );
+    // Nor the node's record of a pot's work: its agent asks the pot gate.
+    env.remove(crate::pot_gate::POT_WORK_ENV);
+    if crate::pot_gate::read(&node.db.lock(), &session.id)?.is_some() {
+        env.insert(crate::pot_gate::POT_WORK_ENV.to_owned(), "1".to_owned());
+    }
     // Only native process-tracked launchers understand this trusted bridge gate.
     // Forced after all repository/prepared environment values.
     env.remove(crate::sandbox::launch_guard::ENV);
@@ -1479,3 +1511,7 @@ mod launch_tests;
 #[cfg(test)]
 #[path = "host_admission_tests.rs"]
 mod host_admission_tests;
+
+#[cfg(test)]
+#[path = "pot_gate_tests.rs"]
+mod pot_gate_tests;

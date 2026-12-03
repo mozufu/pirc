@@ -262,7 +262,9 @@ impl Inner {
         let snapshot = arg(args, "snapshot") != Some(&Value::Bool(false));
         match op {
             "fetch" => {
-                let status = self.goto(&page, &check_url(arg(args, "url"))?).await?;
+                let target = check_url(arg(args, "url"))?;
+                let status = self.goto(&page, &target).await?;
+                stay_on_origin(&page, &target, args).await?;
                 let format = arg(args, "format")
                     .and_then(Value::as_str)
                     .filter(|format| matches!(*format, "text" | "html"))
@@ -300,7 +302,9 @@ impl Inner {
                     settle(&page).await;
                     return self.page_summary(tab, true, &Value::Null).await;
                 }
-                let status = self.goto(&page, &check_url(arg(args, "url"))?).await?;
+                let target = check_url(arg(args, "url"))?;
+                let status = self.goto(&page, &target).await?;
+                stay_on_origin(&page, &target, args).await?;
                 let summary = self.page_summary(tab, true, &Value::Null).await?;
                 let mut result = Map::new();
                 result.insert("status".into(), json!(status));
@@ -449,7 +453,9 @@ impl Inner {
                         if let Some(Value::String(url)) = arg(args, "url")
                             && !url.is_empty()
                         {
-                            self.goto(&created, &check_url(Some(&json!(url)))?).await?;
+                            let target = check_url(Some(&json!(url)))?;
+                            self.goto(&created, &target).await?;
+                            stay_on_origin(&created, &target, args).await?;
                         }
                     }
                     Some(action @ ("select" | "close")) => {
@@ -928,4 +934,60 @@ pub(super) fn saved(result: &Value) -> String {
         "Saved recording {}",
         result["path"].as_str().unwrap_or_default()
     )
+}
+
+/// A pot's page call (`sameOrigin`, P40) is bound to the site the user
+/// allowed: when the page ended up on another origin (a redirect), it is
+/// left unread and the call fails, naming where it went.
+async fn stay_on_origin(page: &PageRef, requested: &str, args: &Value) -> OpResult<()> {
+    if arg(args, "sameOrigin") != Some(&Value::Bool(true)) {
+        return Ok(());
+    }
+    let landed = page.url();
+    if same_origin(requested, &landed) {
+        return Ok(());
+    }
+    let _ = page.goto("about:blank", LoadState::Load, ms(10_000)).await;
+    Err(ApiError::new(
+        403,
+        "redirected_to_another_site",
+        format!(
+            "The page moved to another site ({landed}) and was not read. The approval covers \
+             only the site it named; ask again for that site if you need it."
+        ),
+    )
+    .into())
+}
+
+/// Whether two addresses have the same origin (scheme, host and port).
+/// Anything that does not parse is not the same.
+pub(super) fn same_origin(a: &str, b: &str) -> bool {
+    match (url::Url::parse(a), url::Url::parse(b)) {
+        (Ok(a), Ok(b)) => a.origin().is_tuple() && a.origin() == b.origin(),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::same_origin;
+
+    #[test]
+    fn only_the_same_scheme_host_and_port_is_the_same_site() {
+        assert!(same_origin(
+            "https://docs.example.com/a",
+            "https://docs.example.com/b?x#y"
+        ));
+        for other in [
+            "http://docs.example.com/a",
+            "https://docs.example.com:8443/a",
+            "https://evil.example.net/a",
+            "https://sub.docs.example.com/a",
+            "about:blank",
+            "chrome-error://chromewebdata/",
+        ] {
+            assert!(!same_origin("https://docs.example.com/a", other), "{other}");
+        }
+        assert!(!same_origin("data:text/plain,x", "data:text/plain,x"));
+    }
 }

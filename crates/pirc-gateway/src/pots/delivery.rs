@@ -48,3 +48,75 @@ pub async fn send(app: &App, session: &Session, user: &str, message: Value) -> S
         Err(error) => Sent::Uncertain(error.message),
     }
 }
+
+/// A pot's work on a Node, as [`tell_pot_works`] tells it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KnownWork {
+    pub session_id: String,
+    pub remote: String,
+    pub owner: String,
+    pub trust: String,
+    pub preset: String,
+}
+
+/// Every pot work whose session is on `node_id`.
+pub fn works_on(conn: &rusqlite::Connection, node_id: &str) -> rusqlite::Result<Vec<KnownWork>> {
+    conn.prepare(
+        "SELECT w.session_id,s.pi_session_id,w.owner_user,w.trust,COALESCE(p.trust_preset,'strict')
+         FROM pot_works w JOIN sessions s ON s.id=w.session_id
+         LEFT JOIN pot_permissions p ON p.pot_id=w.pot_id
+         WHERE s.node_id=?1 AND s.pi_session_id IS NOT NULL ORDER BY w.created_at",
+    )?
+    .query_map([node_id], |r| {
+        Ok(KnownWork {
+            session_id: r.get(0)?,
+            remote: r.get(1)?,
+            owner: r.get(2)?,
+            trust: r.get(3)?,
+            preset: r.get(4)?,
+        })
+    })?
+    .collect()
+}
+
+/// Tell a Node that just registered which of its sessions are pot works,
+/// with their trust and the pot's preset. A Node that kept no record of a
+/// work (one opened before it kept them, or whose store was reset) then
+/// gates its tools and confines its network before the next instruction.
+/// A failure is logged; the next instruction records the work too.
+pub async fn tell_pot_works(app: &App, node_id: &str) {
+    let works = match works_on(&app.db.lock(), node_id) {
+        Ok(works) => works,
+        Err(error) => {
+            crate::log::warn(&format!("pot works on {node_id}: {error}"));
+            return;
+        }
+    };
+    for work in works {
+        let request = NodeHttpRequest {
+            method: HttpMethod::Post,
+            url: format!(
+                "/api/sessions/{}/pot-work",
+                urlencoding_component(&work.remote)
+            ),
+            user: work.owner.clone(),
+            payload: Some(serde_json::json!({
+                "trust": work.trust,
+                "trustPreset": work.preset,
+            })),
+            body_base64: None,
+            content_type: None,
+        };
+        let failure = match app.nodes.request(node_id, request).await {
+            Ok(response) if response.status < 400 => None,
+            Ok(response) => Some(format!("{node_id} answered {}", response.status)),
+            Err(error) => Some(error.message),
+        };
+        if let Some(reason) = failure {
+            crate::log::warn(&format!(
+                "pot work session {} not told to {node_id}: {reason}",
+                work.session_id
+            ));
+        }
+    }
+}

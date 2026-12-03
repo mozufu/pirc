@@ -477,6 +477,10 @@ pub struct TeamOptions {
     pub acquire_write: Option<TeamAcquireWrite>,
     /// A child's sandbox request, passed on (`relaySandboxRequest`).
     pub relay_sandbox: Option<SandboxRelay>,
+    /// A child's pot gate request, asked as this agent's session.
+    pub relay_gate: Option<SandboxRelay>,
+    /// Whether this agent's session is a pot's work: its children are too.
+    pub pot_work: Option<Rc<dyn Fn() -> bool>>,
     /// Directories a child's cwd must be inside. `None` accepts any (tests
     /// only).
     pub allowed_roots: Option<Rc<dyn Fn() -> Vec<String>>>,
@@ -1052,6 +1056,14 @@ impl Team {
                 "PIRC_PROJECT_TRUST".to_owned(),
                 trust.clone().unwrap_or_default(),
             );
+        }
+        if self
+            .options
+            .pot_work
+            .as_ref()
+            .is_some_and(|pot_work| pot_work())
+        {
+            env.insert(crate::effect_gate::POT_WORK_ENV.to_owned(), "1".to_owned());
         }
         env.insert("PIRC_TEAM_AGENT".to_owned(), member.name.clone());
         env.insert("PIRC_TEAM_MODE".to_owned(), member.mode.as_str().to_owned());
@@ -2278,6 +2290,26 @@ impl Team {
                 }
                 None => {
                     crate::channels::relay_sandbox_request(None, who, args, signal.as_ref()).await
+                }
+            };
+        }
+        // Children act in this agent's session: the pot gate decides their
+        // calls as this session's.
+        if operation == "gate_request" && who != "parent" {
+            return match &self.options.relay_gate {
+                Some(relay) => {
+                    relay(
+                        who.to_owned(),
+                        args.clone(),
+                        signal.clone().unwrap_or_else(AbortSignal::never),
+                    )
+                    .await
+                }
+                None => {
+                    Ok(
+                        crate::effect_gate::relay_request(true, None, args, AbortSignal::never())
+                            .await,
+                    )
                 }
             };
         }

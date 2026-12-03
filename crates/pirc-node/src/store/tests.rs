@@ -80,6 +80,72 @@ fn concurrent_opens_create_the_schema_once() {
     assert_eq!(tables(&db), tables(&fresh));
 }
 
+/// A development store from before pot work sessions were kept is stepped
+/// up in place to the same tables as a fresh one.
+#[test]
+fn the_pot_gate_step_up_keeps_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("node.sqlite");
+    {
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch(&format!(
+                "{}\nPRAGMA user_version = {POT_GATE_STEP_FROM};",
+                SCHEMA.replace(POT_GATE, "")
+            ))
+            .unwrap();
+    }
+    let db = Db::open(&path).unwrap();
+    let version: i64 = db
+        .lock()
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    let tables = |db: &Db| -> Vec<String> {
+        let connection = db.lock();
+        let mut statement = connection
+            .prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name")
+            .unwrap();
+        statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(tables(&db), tables(&Db::memory()));
+}
+
+/// A step-up that fails leaves the store as it was: still at the old
+/// version, so the next start tries the whole step again.
+#[test]
+fn a_failed_pot_gate_step_up_leaves_the_store_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("node.sqlite");
+    {
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch(&format!(
+                "{}\nCREATE TABLE pot_work_sessions (x TEXT);\nPRAGMA user_version = {POT_GATE_STEP_FROM};",
+                SCHEMA.replace(POT_GATE, "")
+            ))
+            .unwrap();
+    }
+    assert!(Db::open(&path).is_err());
+    let connection = Connection::open(&path).unwrap();
+    let version: i64 = connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, POT_GATE_STEP_FROM);
+    let columns: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('pot_work_sessions')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(columns, 1);
+}
+
 #[test]
 fn deleted_content_is_zeroed() {
     let dir = tempfile::tempdir().unwrap();

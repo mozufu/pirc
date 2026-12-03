@@ -39,7 +39,7 @@ pub(crate) use sql_text_enum;
 
 /// `PRAGMA user_version` of the Gateway schema. Databases from releases
 /// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 1123;
+pub const SCHEMA_VERSION: i64 = 1124;
 /// Unreleased M8 builds already used the new state layout.
 const M8_DEV_SCHEMA_VERSION: i64 = 1121;
 /// Unreleased M9 step 2 builds: model approvals bound their scope.
@@ -47,6 +47,10 @@ const M9_STEP2_SCHEMA_VERSION: i64 = 1122;
 const MODEL_APPROVAL_SCOPE: &str = include_str!("pots/model_approval_scope.sql");
 /// Trust levels and the gate (M9 step 3), on top of 1122.
 const POT_TRUST: &str = include_str!("pots/trust.sql");
+/// Unreleased M9 step 3 builds before the Node's tool path was gated.
+const M9_STEP3_SCHEMA_VERSION: i64 = 1123;
+/// The gate on the Node's tool path (M9 step 3, part 2), on top of 1123.
+const TOOL_GATE: &str = include_str!("pots/tool_gate.sql");
 const SCHEMA: &str = concat!(
     include_str!("schema.sql"),
     include_str!("calendar/schema.sql"),
@@ -249,14 +253,21 @@ fn apply_schema(connection: &Connection, path: &Path) -> Result<(), String> {
     if version == M8_DEV_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_STEP2_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{POT_TRUST}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{POT_TRUST}\n{TOOL_GATE}\nPRAGMA user_version = {SCHEMA_VERSION};"
+            ))
+            .map_err(describe);
+    }
+    if version == M9_STEP3_SCHEMA_VERSION {
+        return connection
+            .execute_batch(&format!(
+                "{TOOL_GATE}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
@@ -280,7 +291,7 @@ fn apply_schema(connection: &Connection, path: &Path) -> Result<(), String> {
     }
     connection
         .execute_batch(&format!(
-            "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\nPRAGMA user_version = {SCHEMA_VERSION};"
+            "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\nPRAGMA user_version = {SCHEMA_VERSION};"
         ))
         .map_err(describe)
 }
