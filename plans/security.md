@@ -423,6 +423,21 @@ containers-only decisions and verifies them against the same invariants.
 - An outbound allowlist per pot for `web_read`, browser and fetch, edited in the pot's
   settings; empty by default. Required by P41.
 
+**Remaining trade-offs (listed 2026-12-03).** The code above is in place. These are
+the trade-offs in [Sandbox and browser](../docs/deploy/sandbox-and-browser.md#trade-offs-to-accept)
+that are left, with the proposed answer for each. The owner accepts each one or asks
+for a fix; the last column records the answer.
+
+| #   | Trade-off                                                                                                                         | Proposed                                                                                                                                                                       | Owner                              |
+| --- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| 1   | Chromium's browser process runs outside any sandbox, with the node account's rights; only its renderers are sandboxed.            | Accept; run the node under a dedicated account that holds nothing else.                                                                                                        | open                               |
+| 2   | Private-host filtering is a request filter, not network confinement (S18).                                                        | Accept (already a recorded decision).                                                                                                                                          | open                               |
+| 3   | Work sessions a pot opens share their workspace's profile, and so its logins.                                                     | Owner's choice: accept, or have the Gateway tell the Node which sessions a pot opened.                                                                                         | open                               |
+| 4   | Where Chromium cannot start its sandbox, there is no browser; no fallback runs without it.                                        | Accept.                                                                                                                                                                        | accepted (2026-12-03, fail-closed) |
+| 5   | Each browsing pot runs its own Chromium, which uses more memory than one shared browser.                                          | Accept; it keeps pots from using each other's logins.                                                                                                                          | open                               |
+| 6   | A pot's own profile, with its logins, stays on disk after the pot or its session is deleted; so does the old shared pots profile. | Fixed (2026-12-03): the Node removes a pot session's own profile when the session is deleted. The old shared profile stays a manual step, since it can hold the user's logins. | open                               |
+| 7   | Linux CI covers Ubuntu 22.04 and the NixOS service only; other distributions and WSL 2 are not tested.                            | Accept; widen CI later if needed.                                                                                                                                              | open                               |
+
 **Done when:** the per-platform decision is documented with what it protects and what
 it does not; Linux checks run in Linux CI; the owner accepts the remaining trade-offs.
 
