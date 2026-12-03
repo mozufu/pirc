@@ -74,6 +74,7 @@ object KnownText {
         "It needs your answer to go on." to R.string.push_question_body,
         "A budget limit is used up. Open the thread to review its limits." to R.string.push_pot_budget_blocked_body,
         "Open it to approve or deny." to R.string.push_pot_budget_request_body,
+        "Review the exact action it wants to take." to R.string.push_pot_effect_approval_body,
         "Open the thread to review it." to R.string.push_pot_handover_body,
         "Open the thread to read it." to R.string.push_pot_replied_body,
         "A pot noticed something" to R.string.push_pot_noticed_unknown_title,
@@ -92,6 +93,7 @@ object KnownText {
             "potApproval" -> named(R.string.push_pot_approval_title, "pot")
             "potBudgetBlocked" -> named(R.string.push_pot_budget_blocked_title, "pot")
             "potBudgetRequest" -> named(R.string.push_pot_budget_request_title, "pot")
+            "potEffectApproval" -> named(R.string.push_pot_effect_approval_title, "pot")
             "potHandover" -> named(R.string.push_pot_handover_title, "pot")
             "potReplied" -> named(R.string.push_pot_replied_title, "pot")
             "potOpenedWork" -> named(R.string.push_pot_opened_work_title, "pot")

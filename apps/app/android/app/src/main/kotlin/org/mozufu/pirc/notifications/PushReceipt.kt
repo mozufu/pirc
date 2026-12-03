@@ -50,6 +50,9 @@ data class OpenTarget(val fields: Map<String, String>) {
 
         fun budget(id: String) = OpenTarget(mapOf("type" to "budget", "budgetRequestId" to id))
 
+        fun effectApproval(id: String) =
+            OpenTarget(mapOf("type" to "effectApproval", "effectApprovalId" to id))
+
         fun thread(potId: String, threadId: String) =
             OpenTarget(mapOf("type" to "thread", "potId" to potId, "threadId" to threadId))
 
@@ -138,6 +141,7 @@ class PushReceipt(
         is PushKind.Calendar -> show(note, OpenTarget.calendar(kind.eventId, kind.occurrenceStart))
         is PushKind.Approval -> show(note, OpenTarget.approval(kind.approvalId))
         is PushKind.BudgetRequest -> show(note, OpenTarget.budget(kind.budgetRequestId))
+        is PushKind.EffectApproval -> show(note, OpenTarget.effectApproval(kind.effectApprovalId))
         is PushKind.PotThread -> show(note, OpenTarget.thread(kind.potId, kind.threadId))
         is PushKind.ActivityNotification -> show(note, OpenTarget.activityNotification(kind.id))
         PushKind.Summary -> show(note, OpenTarget.activity)

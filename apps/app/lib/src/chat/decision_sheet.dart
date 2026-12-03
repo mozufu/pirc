@@ -29,7 +29,7 @@ final budgetRequestProvider = FutureProvider.autoDispose
 
 /// The model approval sheet (E25–E26).
 Future<void> showApprovalSheet(BuildContext context, String approvalId) =>
-    _show(context, _ApprovalSheet(id: approvalId));
+    showDecisionSheet(context, _ApprovalSheet(id: approvalId));
 
 /// The budget request sheet: the same layout with Approve / Approve
 /// another amount / Deny. [otherAmount] opens it on the amount field (the
@@ -38,7 +38,10 @@ Future<void> showBudgetRequestSheet(
   BuildContext context,
   String requestId, {
   bool otherAmount = false,
-}) => _show(context, _BudgetSheet(id: requestId, otherAmount: otherAmount));
+}) => showDecisionSheet(
+  context,
+  _BudgetSheet(id: requestId, otherAmount: otherAmount),
+);
 
 /// Sends [answer] (`approve`, `approve_amount` with [amount] in the
 /// request's unit, or `deny`) for budget request [id], then reads the
@@ -65,7 +68,13 @@ Future<bool> answerBudgetRequest(
   }
 }
 
-Future<void> _show(BuildContext context, Widget sheet) =>
+extension on String {
+  String? get nullIfEmpty => isEmpty ? null : this;
+}
+
+/// A decision sheet: above the tabs, scrolled when it is taller than the
+/// screen.
+Future<void> showDecisionSheet(BuildContext context, Widget sheet) =>
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -158,7 +167,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
     final value = ref.watch(approvalProvider(widget.id));
     final approval = value.value;
     if (approval == null) {
-      return _Status(
+      return SheetStatus(
         failed: value.hasError,
         onRetry: () => ref.invalidate(approvalProvider(widget.id)),
       );
@@ -183,11 +192,11 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
         instruction != null &&
         (instruction.length > 180 || instruction.split('\n').length > 3);
     final needsExpansion = longInstruction && _reviewedDigest != digest;
-    return _SheetBody(
+    return DecisionSheetBody(
       pot: pot,
       title: l10n.approvalSheetTitle(potName, modelName),
       rows: [
-        _Fact(
+        SheetFact(
           l10n.approvalRowWork,
           approval.workTitle,
           sub: [
@@ -196,7 +205,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
               l10n.approvalNotStarted,
           ].join(' · '),
         ),
-        _Fact(
+        SheetFact(
           l10n.approvalRowModel,
           [
             if (approval.provider != null) _providerName(approval.provider!),
@@ -206,8 +215,8 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
           ].join(' · '),
         ),
         if (approval.reason.isNotEmpty)
-          _Fact(l10n.approvalRowWhy, approval.reason),
-        _Fact(
+          SheetFact(l10n.approvalRowWhy, approval.reason),
+        SheetFact(
           l10n.approvalRowBudget,
           approval.remainingMicros == null
               ? l10n.approvalEstimateNoLimit(usd(approval.estimateMicros))
@@ -245,16 +254,18 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
                 ],
               ),
             ),
-      note: !pending
-          ? null
-          : !canReview
-          ? l10n.approvalInstructionUnavailable
-          : needsExpansion
-          ? l10n.approvalExpandInstruction
-          : l10n.approvalNote(modelName, potName),
+      note: [
+        if (approval.contextTrust == 'external') l10n.trustExternalNote,
+        if (pending)
+          !canReview
+              ? l10n.approvalInstructionUnavailable
+              : needsExpansion
+              ? l10n.approvalExpandInstruction
+              : l10n.approvalNote(modelName, potName),
+      ].join('\n\n').nullIfEmpty,
       error: _error,
       actions: !pending
-          ? _Answered(
+          ? SheetAnswered(
               showAnswered: !expired,
               text: switch (approval.state) {
                 'denied' when (approval.denyReason ?? '').isNotEmpty =>
@@ -266,7 +277,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
               },
             )
           : _withReason
-          ? _Expanded(
+          ? SheetField(
               field: TextField(
                 key: const ValueKey('deny-reason'),
                 controller: _reason,
@@ -275,7 +286,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
                 maxLines: 5,
                 maxLength: 2000,
                 inputFormatters: [LengthLimitingTextInputFormatter(2000)],
-                decoration: _fieldDecoration(
+                decoration: sheetFieldDecoration(
                   context,
                   l10n.denyReasonHint(potName),
                 ),
@@ -288,7 +299,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
                   ? null
                   : () => _answer('deny', reason: _reason.text.trim()),
             )
-          : _Choices(
+          : SheetChoices(
               first: l10n.deny,
               onFirst: _busy ? null : () => _answer('deny'),
               second: l10n.denyWithReason,
@@ -372,7 +383,7 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
     final value = ref.watch(budgetRequestProvider(widget.id));
     final request = value.value;
     if (request == null) {
-      return _Status(
+      return SheetStatus(
         failed: value.hasError,
         onRetry: () => ref.invalidate(budgetRequestProvider(widget.id)),
       );
@@ -392,19 +403,25 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
               ? null
               : l10n.budgetLeftTokens(grouped(context, left!.tokens!)));
     final typed = _typed(request);
-    return _SheetBody(
+    return DecisionSheetBody(
       pot: pot,
       title: l10n.budgetSheetTitle(potName),
       rows: [
-        _Fact(l10n.budgetRowAsk, asked(request.amountMicros, request.tokens)),
+        SheetFact(
+          l10n.budgetRowAsk,
+          asked(request.amountMicros, request.tokens),
+        ),
         if (request.reason.isNotEmpty)
-          _Fact(l10n.approvalRowWhy, request.reason),
-        if (leftText != null) _Fact(l10n.approvalRowBudget, leftText),
+          SheetFact(l10n.approvalRowWhy, request.reason),
+        if (leftText != null) SheetFact(l10n.approvalRowBudget, leftText),
       ],
-      note: request.pending ? l10n.budgetNote(potName) : null,
+      note: [
+        if (request.contextTrust == 'external') l10n.trustExternalNote,
+        if (request.pending) l10n.budgetNote(potName),
+      ].join('\n\n').nullIfEmpty,
       error: _error,
       actions: !request.pending
-          ? _Answered(
+          ? SheetAnswered(
               text: switch (request.state) {
                 'denied' => l10n.answeredDenied,
                 'approved_amount' => l10n.answeredApprovedAmount(
@@ -414,13 +431,13 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
               },
             )
           : _other
-          ? _Expanded(
+          ? SheetField(
               field: TextField(
                 key: const ValueKey('budget-amount'),
                 controller: _amount,
                 autofocus: true,
                 keyboardType: TextInputType.numberWithOptions(decimal: money),
-                decoration: _fieldDecoration(
+                decoration: sheetFieldDecoration(
                   context,
                   money
                       ? l10n.budgetAmountMoneyHint
@@ -435,7 +452,7 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
                   ? null
                   : () => _answer('approve_amount', amount: typed),
             )
-          : _Choices(
+          : SheetChoices(
               first: l10n.deny,
               onFirst: _busy ? null : () => _answer('deny'),
               second: l10n.approveOtherAmount,
@@ -468,7 +485,7 @@ String? _workspaceLine(WidgetRef ref, String workspaceId) {
 String _providerName(String id) =>
     id.isEmpty ? id : '${id[0].toUpperCase()}${id.substring(1)}';
 
-InputDecoration _fieldDecoration(BuildContext context, String hint) {
+InputDecoration sheetFieldDecoration(BuildContext context, String hint) {
   final colors = PircColorTokens.of(context);
   return InputDecoration(
     hintText: hint,
@@ -483,8 +500,8 @@ InputDecoration _fieldDecoration(BuildContext context, String hint) {
 }
 
 @immutable
-class _Fact {
-  const _Fact(this.label, this.value, {this.sub});
+class SheetFact {
+  const SheetFact(this.label, this.value, {this.sub});
   final String label;
   final String value;
   final String? sub;
@@ -492,8 +509,9 @@ class _Fact {
 
 /// The sheet: avatar and title, the facts in a grouped box, a note, then
 /// [actions].
-class _SheetBody extends StatelessWidget {
-  const _SheetBody({
+class DecisionSheetBody extends StatelessWidget {
+  const DecisionSheetBody({
+    super.key,
     required this.pot,
     required this.title,
     required this.rows,
@@ -501,11 +519,15 @@ class _SheetBody extends StatelessWidget {
     this.note,
     this.error,
     this.extra,
+    this.labelWidth = 56,
   });
 
   final PotSummary? pot;
   final String title;
-  final List<_Fact> rows;
+  final List<SheetFact> rows;
+
+  /// The width of the facts' labels.
+  final double labelWidth;
   final String? note;
   final String? error;
   final Widget? extra;
@@ -554,7 +576,7 @@ class _SheetBody extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           SizedBox(
-                            width: 56,
+                            width: labelWidth,
                             child: Text(
                               row.label,
                               style: TextStyle(
@@ -611,8 +633,9 @@ class _SheetBody extends StatelessWidget {
 }
 
 /// Two buttons side by side, then the main one across.
-class _Choices extends StatelessWidget {
-  const _Choices({
+class SheetChoices extends StatelessWidget {
+  const SheetChoices({
+    super.key,
     required this.first,
     required this.onFirst,
     required this.second,
@@ -664,8 +687,9 @@ class _Choices extends StatelessWidget {
 }
 
 /// The open field (a reason, an amount) with Back and the confirm button.
-class _Expanded extends StatelessWidget {
-  const _Expanded({
+class SheetField extends StatelessWidget {
+  const SheetField({
+    super.key,
     required this.field,
     required this.back,
     required this.onBack,
@@ -709,10 +733,18 @@ class _Expanded extends StatelessWidget {
 }
 
 /// What was decided (here, on another device or earlier) and Close.
-class _Answered extends StatelessWidget {
-  const _Answered({required this.text, this.showAnswered = true});
+class SheetAnswered extends StatelessWidget {
+  const SheetAnswered({
+    super.key,
+    required this.text,
+    this.showAnswered = true,
+    this.close = true,
+  });
   final String text;
   final bool showAnswered;
+
+  /// Shows Close under the text (a sheet with one decision).
+  final bool close;
 
   @override
   Widget build(BuildContext context) {
@@ -728,18 +760,19 @@ class _Answered extends StatelessWidget {
             context,
           ).textTheme.bodyMedium?.copyWith(color: colors['text.secondary']),
         ),
-        FilledButton(
-          style: plainButtonStyle(context),
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.close),
-        ),
+        if (close)
+          FilledButton(
+            style: plainButtonStyle(context),
+            onPressed: () => Navigator.pop(context),
+            child: Text(l10n.close),
+          ),
       ],
     );
   }
 }
 
-class _Status extends StatelessWidget {
-  const _Status({required this.failed, required this.onRetry});
+class SheetStatus extends StatelessWidget {
+  const SheetStatus({super.key, required this.failed, required this.onRetry});
   final bool failed;
   final VoidCallback onRetry;
 

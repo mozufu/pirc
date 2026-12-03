@@ -79,6 +79,8 @@
     <string name="push_pot_budget_blocked_body">有一項預算上限已用完。開啟對話查看它的上限。</string>
     <string name="push_pot_budget_request_title">%1$s 申請更多預算</string>
     <string name="push_pot_budget_request_body">開啟來核准或拒絕。</string>
+    <string name="push_pot_effect_approval_title">%1$s 需要你核准</string>
+    <string name="push_pot_effect_approval_body">查看它想做的確切動作。</string>
     <string name="push_pot_handover_title">%1$s 提出交接</string>
     <string name="push_pot_handover_body">開啟對話查看。</string>
     <string name="push_pot_replied_title">%1$s 回覆了</string>

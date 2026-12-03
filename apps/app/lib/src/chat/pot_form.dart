@@ -202,6 +202,7 @@ String _issueText(AppLocalizations l10n, PotIssue issue) => switch (issue) {
   PotIssue.introTooLong => l10n.potTooLong(200),
   PotIssue.descriptionTooLong => l10n.potTooLong(8000),
   PotIssue.moneyInvalid || PotIssue.tokensInvalid => l10n.potBudgetInvalid,
+  PotIssue.outboundInvalid => l10n.potOutboundInvalid,
   PotIssue.noModel => l10n.potNoModels,
 };
 
@@ -987,8 +988,9 @@ class _ResponsibilitySheetState extends State<_ResponsibilitySheet> {
 // ③ What it can do (E9).
 
 /// Step ③: reach; what it observes (not while it only answers); pot DMs;
-/// when it may start work, where, how many at once and its budget; and
-/// how often it reviews itself.
+/// when it may start work, where, how many at once and its budget; how
+/// often it reviews itself; and its trust preset (with the outbound
+/// allowlist in the pot's settings).
 class PotReachForm extends ConsumerStatefulWidget {
   const PotReachForm({
     super.key,
@@ -996,6 +998,7 @@ class PotReachForm extends ConsumerStatefulWidget {
     required this.onChanged,
     this.issues = const {},
     this.potId,
+    this.allowlist = false,
   });
 
   final PotDraft draft;
@@ -1004,6 +1007,9 @@ class PotReachForm extends ConsumerStatefulWidget {
 
   /// The pot being edited (left out of the DM pickers); null when new.
   final String? potId;
+
+  /// Shows the outbound allowlist editor (the pot's settings).
+  final bool allowlist;
 
   @override
   ConsumerState<PotReachForm> createState() => _PotReachFormState();
@@ -1037,6 +1043,8 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
   late final _tokenField = TextEditingController(
     text: widget.draft.tokens > 0 ? '${widget.draft.tokens}' : '',
   );
+  final _outbound = TextEditingController();
+  String? _outboundError;
 
   PotDraft get _draft => widget.draft;
   void _set(PotDraft draft) => widget.onChanged(draft);
@@ -1058,7 +1066,32 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
   void dispose() {
     _money.dispose();
     _tokenField.dispose();
+    _outbound.dispose();
     super.dispose();
+  }
+
+  /// Adds the typed address, normalized as the Gateway saves it.
+  void _addOutbound() {
+    final l10n = AppLocalizations.of(context);
+    final entry = normalizeOutboundEntry(_outbound.text);
+    final list = _draft.outboundAllowlist;
+    if (entry == null) {
+      setState(() => _outboundError = l10n.potOutboundInvalid);
+      return;
+    }
+    if (!list.contains(entry) && list.length >= maxOutboundEntries) {
+      setState(
+        () => _outboundError = l10n.potOutboundTooMany(maxOutboundEntries),
+      );
+      return;
+    }
+    setState(() => _outboundError = null);
+    _outbound.clear();
+    if (!list.contains(entry)) {
+      _set(
+        _draft.copyWith(outboundAllowlist: [...list, entry]..sort(compareUtf8)),
+      );
+    }
   }
 
   bool _observes(String kind) => _draft.observe.any((s) => s.kind == kind);
@@ -1313,6 +1346,8 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
         if (_draft.mayWork) ..._workSection(l10n, name),
         // Every pot reviews itself, whatever its reach (pots.md, Autonomy).
         ..._reviewSection(l10n),
+        ..._trustSection(l10n, name),
+        if (widget.allowlist) ..._outboundSection(l10n, name),
         GroupNote(
           l10n.potReachNote(name),
           padding: const EdgeInsets.fromLTRB(32, 14, 32, 0),
@@ -1411,6 +1446,98 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
     ),
     GroupNote(l10n.potReviewNote),
   ];
+
+  /// The trust preset: what it does at external trust (security.md,
+  /// Step 3, the preset table).
+  List<Widget> _trustSection(AppLocalizations l10n, String name) => [
+    GroupLabel(l10n.potGroupTrust),
+    Semantics(
+      label: l10n.potGroupTrust,
+      container: true,
+      child: GroupedList(
+        key: const ValueKey('trust-presets'),
+        children: [
+          for (final (preset, title, detail) in [
+            ('strict', l10n.potTrustStrict, l10n.potTrustStrictDetail),
+            ('standard', l10n.potTrustStandard, l10n.potTrustStandardDetail),
+            ('trusted', l10n.potTrustTrusted, l10n.potTrustTrustedDetail),
+          ])
+            RadioRow(
+              key: ValueKey('trust-$preset'),
+              title: title,
+              subtitle: detail,
+              selected: _draft.trustPreset == preset,
+              onTap: () => _set(_draft.copyWith(trustPreset: preset)),
+            ),
+        ],
+      ),
+    ),
+    GroupNote(l10n.potTrustNote(name)),
+  ];
+
+  /// The outbound allowlist (P41): `https://` prefixes, empty by default.
+  List<Widget> _outboundSection(AppLocalizations l10n, String name) {
+    final list = _draft.outboundAllowlist;
+    return [
+      GroupLabel(l10n.potGroupOutbound),
+      GroupedList(
+        key: const ValueKey('outbound-list'),
+        children: [
+          if (list.isEmpty)
+            GroupedRow(
+              key: const ValueKey('outbound-empty'),
+              subtitle: l10n.potOutboundEmpty,
+            ),
+          for (final entry in list)
+            GroupedRow(
+              key: ValueKey('outbound-$entry'),
+              title: entry,
+              trailing: IconButton(
+                tooltip: l10n.potOutboundRemove(entry),
+                icon: const Icon(LucideIcons.x, size: 18),
+                onPressed: () => _set(
+                  _draft.copyWith(
+                    outboundAllowlist: [
+                      for (final e in list)
+                        if (e != entry) e,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          FormInputRow(
+            field: TextField(
+              key: const ValueKey('outbound-field'),
+              controller: _outbound,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              onSubmitted: (_) => _addOutbound(),
+              onChanged: (_) {
+                if (_outboundError != null) {
+                  setState(() => _outboundError = null);
+                }
+              },
+              style: formFieldStyle(context, size: 15.5),
+              decoration: plainField(context, l10n.potOutboundHint),
+            ),
+          ),
+          _AddRow(
+            key: const ValueKey('outbound-add'),
+            label: l10n.potOutboundAdd,
+            onTap: _addOutbound,
+          ),
+        ],
+      ),
+      if (_outboundError != null)
+        GroupNote(
+          _outboundError!,
+          error: true,
+          key: const ValueKey('outbound-error'),
+        ),
+      ..._errors(l10n, widget.issues, const [PotIssue.outboundInvalid]),
+      GroupNote(l10n.potOutboundNote(name)),
+    ];
+  }
 
   List<Widget> _workSection(AppLocalizations l10n, String name) {
     final colors = PircColorTokens.of(context);

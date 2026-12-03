@@ -1,3 +1,4 @@
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -93,3 +94,21 @@ LogTagTone activityKindTone(String kind) => switch (kind) {
   'dm' => LogTagTone.direct,
   _ => LogTagTone.plain,
 };
+
+/// Where an activity came from and the trust it was decided at, for line 3
+/// of its row; an external trust is a neutral fact (P42). Null when neither
+/// is known.
+String? activityProvenance(AppLocalizations l10n, ActivityEntry entry) {
+  final parts = [
+    ?switch (entry.origin) {
+      'user' => l10n.activityOriginUser,
+      'pot' => l10n.activityOriginPot,
+      'event' => l10n.activityOriginEvent,
+      'self' => l10n.activityOriginSelf,
+      'system' => l10n.activityOriginSystem,
+      _ => null,
+    },
+    if (entry.trust == 'external') l10n.activityTrustExternal,
+  ];
+  return parts.isEmpty ? null : parts.join(' · ');
+}

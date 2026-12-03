@@ -196,6 +196,7 @@ Map<String, Object?> _defaults({String name = 'Researcher'}) => {
     'workModels': <Object?>[],
   },
   'autonomy': {'intervalS': 172800},
+  'trust': {'preset': 'standard', 'outboundAllowlist': <Object?>[]},
 };
 
 void main() {
@@ -618,6 +619,7 @@ void main() {
           matching: find.text('1 week'),
         ),
       );
+      await _tap(tester, find.byKey(const ValueKey('trust-strict')));
       await _next(tester);
       // ④
       await _tap(tester, find.byKey(const ValueKey('main-model')));
@@ -697,6 +699,7 @@ void main() {
           ],
         },
         'autonomy': {'intervalS': 604800},
+        'trust': {'preset': 'strict', 'outboundAllowlist': <Object?>[]},
       });
       expect(_location(container), '/chat?open=pot%3Ap-new');
     });
@@ -808,6 +811,40 @@ void main() {
   });
 
   group('golden images', () {
+    // ③'s trust presets (security.md, Step 3), scrolled into view.
+    for (final width in goldenWidths) {
+      for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+        testWidgets('new pot trust ${width.toInt()} ${mode.name}', (
+          tester,
+        ) async {
+          await tester.runAsync(loadGoldenFonts);
+          final (_, _, container) = await _pump(
+            tester,
+            width: width,
+            height: goldenHeight(width),
+          );
+          container.read(themeModeProvider.notifier).select(mode);
+          await tester.pumpAndSettle();
+          await _type(tester, 'pot-name', 'Researcher');
+          await _next(tester);
+          await _next(tester);
+          await _tap(tester, find.byKey(const ValueKey('trust-strict')));
+          await _unfocus(tester);
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('trust-presets'))),
+            alignment: 0.3,
+          );
+          await tester.pumpAndSettle();
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile(
+              'goldens/new_pot_trust_${width.toInt()}_${mode.name}.png',
+            ),
+          );
+          await disposeApp(tester);
+        }, tags: ['golden']);
+      }
+    }
     for (final step in [1, 2, 3, 4]) {
       for (final width in goldenWidths) {
         for (final mode in [ThemeMode.light, ThemeMode.dark]) {

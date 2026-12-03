@@ -29,6 +29,9 @@ impl PushText {
 /// `{pot, provider, model, work}`: "<pot> asks to use a model",
 /// "<provider>/<model> for "<work>"".
 pub const POT_APPROVAL: &str = "potApproval";
+/// `{pot}`: "<pot> needs your approval": an effect approval (the gate asks
+/// before one of its actions).
+pub const POT_EFFECT_APPROVAL: &str = "potEffectApproval";
 /// `{pot}`: "<pot> is blocked by its budget".
 pub const POT_BUDGET_BLOCKED: &str = "potBudgetBlocked";
 /// `{pot}`: "<pot> asks for more budget".
@@ -59,6 +62,7 @@ pub const BUDGET_BLOCKED_BODY: &str =
     "A budget limit is used up. Open the thread to review its limits.";
 pub const BUDGET_REQUEST_BODY: &str = "Open it to approve or deny.";
 pub const HANDOVER_BODY: &str = "Open the thread to review it.";
+pub const EFFECT_APPROVAL_BODY: &str = "Review the exact action it wants to take.";
 pub const REPLIED_BODY: &str = "Open the thread to read it.";
 pub const NOTICED_TITLE: &str = "A pot noticed something";
 pub const SCHEDULE_MISSED_BODY: &str = "Allow it to run it now, or dismiss it.";

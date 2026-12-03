@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../chat/effect_sheet.dart';
 import '../chat/chat_data.dart';
 import '../chat/chat_list_screen.dart';
 import '../chat/decision_sheet.dart';
@@ -24,6 +25,7 @@ void openActivity(BuildContext context, ActivityOpen open) => switch (open) {
   OpenLocation(:final location) => context.go(location),
   OpenApproval(:final id) => showApprovalSheet(context, id),
   OpenBudgetRequest(:final id) => showBudgetRequestSheet(context, id),
+  OpenEffectApproval(:final id) => showEffectApprovalSheet(context, id),
 };
 
 /// The Activity tab's list (E5, E27): the pot chips and the type filter,
@@ -186,6 +188,17 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
     // The point-of-view entry and the notices are one child, always
     // built, so a pushed notification can be scrolled to.
     final top = <Widget>[
+      if (pot != null && pot.external)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: TrustLabel(
+              key: const ValueKey('activity-trust-label'),
+              since: pot.contextExternalSince,
+            ),
+          ),
+        ),
       if (pot != null)
         Padding(
           padding: const EdgeInsets.only(top: 2),
@@ -253,6 +266,7 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
             tone: activityKindTone(entry.kind),
           ),
           quote: entry.summary.isEmpty ? null : entry.summary,
+          note: activityProvenance(l10n, entry),
           onTap: open == null ? null : () => openActivity(context, open),
         ),
       );

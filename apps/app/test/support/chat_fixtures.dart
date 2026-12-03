@@ -21,6 +21,8 @@ Map<String, Object?> potJson(
   'profile': {'name': name, 'avatarColor': color, 'avatarImage': ?avatarImage},
   'work': {'intro': intro},
   'budgetLeft': ?budgetLeft,
+  // The Gateway always sends it; a pot without it counts as external.
+  'contextTrust': 'clean',
 };
 
 Map<String, Object?> threadJson(
@@ -153,10 +155,18 @@ class ChatFixture {
     ),
   ];
 
+  /// The Work tab's routes, installed first.
+  final workTab = WorkFixture();
+
+  /// The pending effect approvals (`GET /api/effect-approvals`).
+  List<Map<String, Object?>> get effectApprovals => workTab.effectApprovals;
+  set effectApprovals(List<Map<String, Object?>> value) =>
+      workTab.effectApprovals = value;
+
   /// Installs the routes on [gateway] (with the Work tab's, so its badge
   /// reads cleanly).
   FakeGateway install([FakeGateway? gateway]) {
-    final target = WorkFixture().install(gateway);
+    final target = workTab.install(gateway);
     target.json['GET /api/pots'] = (_) => {'pots': pots};
     target.json['GET /api/threads'] = (_) => {'threads': threads};
     return target;

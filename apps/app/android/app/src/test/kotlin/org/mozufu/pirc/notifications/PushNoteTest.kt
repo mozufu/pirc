@@ -89,6 +89,7 @@ class PushNoteTest {
         assertEquals(PushKind.Calendar("e", "o"), kind("""{"calendar":true,"eventId":"e","occurrenceStart":"o"}"""))
         assertEquals(PushKind.Approval("a"), kind("""{"approvalId":"a"}"""))
         assertEquals(PushKind.BudgetRequest("b"), kind("""{"budgetRequestId":"b"}"""))
+        assertEquals(PushKind.EffectApproval("e"), kind("""{"effectApprovalId":"e","potId":"p"}"""))
         assertEquals(PushKind.ActivityNotification("n"), kind("""{"activityNotificationId":"n"}"""))
         assertEquals(PushKind.Summary, kind("""{"activity":true}""", tag = "summary"))
         assertEquals(PushKind.Other, kind("""{}"""))

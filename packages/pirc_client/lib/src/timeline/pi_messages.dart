@@ -277,6 +277,28 @@ Message? _custom(Map<String, Object?> raw, String id, int createdAt) {
       );
     }
   }
+  // Backend-reserved: the Gateway tells this work session the user's answer
+  // to one of its calls. Shown as a system card, never as user or pot text.
+  if (type == 'pot-approval') {
+    final details = raw['details'];
+    final approvalId = text(field(details, 'effectApprovalId'));
+    if (approvalId != null && text(field(details, 'origin')) == 'system') {
+      return Message(
+        id: id,
+        role: 'system',
+        systemKind: 'pot-approval',
+        label: 'Approval',
+        content: contentText(raw['content']),
+        createdAt: createdAt,
+        potApproval: PotApprovalNotice(
+          effectApprovalId: approvalId,
+          potId: text(field(details, 'potId')),
+          state: str(field(details, 'state')),
+          trust: str(field(details, 'trust')),
+        ),
+      );
+    }
+  }
   final team = type == 'agent-team';
   final background =
       type == 'background-task-finished' || type == 'background-task-output';

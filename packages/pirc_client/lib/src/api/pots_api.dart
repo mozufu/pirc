@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:meta/meta.dart';
 
 import '../api_client.dart';
@@ -43,6 +45,8 @@ class PotSummary {
     this.needsYou = 0,
     this.budgetLeft,
     this.sessionId,
+    this.contextTrust = 'external',
+    this.contextExternalSince,
   });
 
   factory PotSummary.fromJson(Object? json) => PotSummary(
@@ -56,6 +60,8 @@ class PotSummary {
     needsYou: number(field(json, 'needsYou')) ?? 0,
     budgetLeft: BudgetLeft.fromJson(field(json, 'budgetLeft')),
     sessionId: text(field(json, 'sessionId')),
+    contextTrust: str(field(json, 'contextTrust')) ?? 'external',
+    contextExternalSince: number(field(json, 'contextExternalSince')),
   );
 
   final String id;
@@ -82,6 +88,16 @@ class PotSummary {
   /// Provisional, step 0.
   final BudgetLeft? budgetLeft;
   final String? sessionId;
+
+  /// The trust of the pot's session context: `clean` or `external`
+  /// (plans/security.md, Step 3). Unknown counts as `external`.
+  final String contextTrust;
+
+  /// When the context became external, epoch milliseconds.
+  final int? contextExternalSince;
+
+  /// The context has read outside content (P42: a neutral fact).
+  bool get external => contextTrust == 'external';
 }
 
 /// Who a pot is: the first step of the design.
@@ -403,6 +419,118 @@ class PotAutonomy {
   Map<String, Object?> toJson() => {'intervalS': intervalS};
 }
 
+/// The trust presets (plans/security.md, Step 3).
+const potTrustPresets = ['strict', 'standard', 'trusted'];
+
+/// How trust limits a pot: its preset and the `https://` URL prefixes it
+/// may read at external trust without the read counting as an exit (P41).
+/// Changing either moves the pot's revision.
+@immutable
+class PotTrust {
+  const PotTrust({this.preset = 'standard', this.outboundAllowlist = const []});
+
+  factory PotTrust.fromJson(Object? json) => PotTrust(
+    preset: str(field(json, 'preset')) ?? 'standard',
+    outboundAllowlist: _strings(field(json, 'outboundAllowlist')),
+  );
+
+  /// `strict`, `standard` or `trusted`.
+  final String preset;
+  final List<String> outboundAllowlist;
+
+  Map<String, Object?> toJson() => {
+    'preset': preset,
+    'outboundAllowlist': outboundAllowlist,
+  };
+}
+
+/// The most outbound allowlist entries a pot may have.
+const maxOutboundEntries = 50;
+
+/// The longest outbound allowlist entry, in characters.
+const maxOutboundEntryLength = 512;
+
+/// One outbound allowlist entry as the Gateway stores it: trimmed,
+/// `https://`, the host in lower case; null when the Gateway refuses it (no
+/// host, user information, a fragment, whitespace or control characters, or
+/// longer than [maxOutboundEntryLength]).
+String? normalizeOutboundEntry(String entry) {
+  final trimmed = _rustTrim(entry);
+  if (!trimmed.startsWith('https://')) return null;
+  final rest = trimmed.substring('https://'.length);
+  final cut = rest.indexOf(RegExp(r'[/?]'));
+  final host = cut < 0 ? rest : rest.substring(0, cut);
+  if (host.isEmpty ||
+      host.contains('@') ||
+      trimmed.runes.length > maxOutboundEntryLength ||
+      trimmed.contains('#') ||
+      trimmed.runes.any(_whitespaceOrControl)) {
+    return null;
+  }
+  return 'https://${_asciiLower(host)}${rest.substring(host.length)}';
+}
+
+/// Every entry normalized, sorted and without duplicates, as the Gateway
+/// saves them; null when any entry is refused or there are too many.
+List<String>? normalizeOutboundAllowlist(List<String> entries) {
+  if (entries.length > maxOutboundEntries) return null;
+  final normalized = <String>{};
+  for (final entry in entries) {
+    final value = normalizeOutboundEntry(entry);
+    if (value == null) return null;
+    normalized.add(value);
+  }
+  return normalized.toList()..sort(compareUtf8);
+}
+
+/// Orders strings by their UTF-8 bytes, as Rust and SQLite sort them (Dart's
+/// own order compares UTF-16 code units, which differs above U+FFFF).
+int compareUtf8(String a, String b) {
+  final x = utf8.encode(a), y = utf8.encode(b);
+  final length = x.length < y.length ? x.length : y.length;
+  for (var i = 0; i < length; i++) {
+    if (x[i] != y[i]) return x[i] - y[i];
+  }
+  return x.length - y.length;
+}
+
+/// Rust's `str::trim`: only `char::is_whitespace`. Dart's `trim` also removes
+/// U+FEFF, which the Gateway keeps as part of the entry (it is neither
+/// whitespace nor a control character in Rust).
+String _rustTrim(String value) {
+  final runes = value.runes.toList();
+  var start = 0, end = runes.length;
+  while (start < end && _rustWhitespace(runes[start])) {
+    start++;
+  }
+  while (end > start && _rustWhitespace(runes[end - 1])) {
+    end--;
+  }
+  return String.fromCharCodes(runes.sublist(start, end));
+}
+
+/// Rust's `char::is_whitespace` (Unicode White_Space).
+bool _rustWhitespace(int rune) =>
+    (rune >= 0x09 && rune <= 0x0d) ||
+    rune == 0x20 ||
+    rune == 0x85 ||
+    rune == 0xa0 ||
+    rune == 0x1680 ||
+    (rune >= 0x2000 && rune <= 0x200a) ||
+    rune == 0x2028 ||
+    rune == 0x2029 ||
+    rune == 0x202f ||
+    rune == 0x205f ||
+    rune == 0x3000;
+
+String _asciiLower(String value) => String.fromCharCodes(
+  value.codeUnits.map((c) => c >= 0x41 && c <= 0x5a ? c + 0x20 : c),
+);
+
+/// Rust's `char::is_whitespace` or `char::is_control` (category Cc).
+bool _whitespaceOrControl(int rune) =>
+    _rustWhitespace(rune) || rune <= 0x1f || (rune >= 0x7f && rune <= 0x9f);
+
 /// Everything a pot is created with (`POST /api/pots`).
 @immutable
 class PotInput {
@@ -412,6 +540,7 @@ class PotInput {
     required this.permissions,
     required this.models,
     this.autonomy = const PotAutonomy(),
+    this.trust = const PotTrust(),
   });
 
   final PotProfile profile;
@@ -419,6 +548,7 @@ class PotInput {
   final PotPermissions permissions;
   final PotModels models;
   final PotAutonomy autonomy;
+  final PotTrust trust;
 
   Map<String, Object?> toJson() => {
     'profile': profile.toJson(),
@@ -426,6 +556,7 @@ class PotInput {
     'permissions': permissions.toJson(),
     'models': models.toJson(),
     'autonomy': autonomy.toJson(),
+    'trust': trust.toJson(),
   };
 }
 
@@ -447,6 +578,10 @@ class Pot {
     this.status = 'idle',
     this.needsYou = 0,
     this.budgetLeft,
+    this.trust = const PotTrust(),
+    this.contextTrust = 'external',
+    this.contextExternalSince,
+    this.contextStartedAt,
   });
 
   factory Pot.fromJson(Object? json) => Pot(
@@ -464,6 +599,10 @@ class Pot {
     status: str(field(json, 'status')) ?? 'idle',
     needsYou: number(field(json, 'needsYou')) ?? 0,
     budgetLeft: BudgetLeft.fromJson(field(json, 'budgetLeft')),
+    trust: PotTrust.fromJson(field(json, 'trust')),
+    contextTrust: str(field(json, 'contextTrust')) ?? 'external',
+    contextExternalSince: number(field(json, 'contextExternalSince')),
+    contextStartedAt: number(field(json, 'contextStartedAt')),
   );
 
   final String id;
@@ -491,7 +630,23 @@ class Pot {
   /// Provisional, step 0.
   final BudgetLeft? budgetLeft;
 
+  /// Its trust preset and outbound allowlist.
+  final PotTrust trust;
+
+  /// The trust of its session context: `clean` or `external`; unknown
+  /// counts as `external`.
+  final String contextTrust;
+
+  /// When the context became external, epoch milliseconds.
+  final int? contextExternalSince;
+
+  /// When the current context started (created or reset).
+  final int? contextStartedAt;
+
   String get name => profile.name;
+
+  /// The context has read outside content (P42: a neutral fact).
+  bool get external => contextTrust == 'external';
 
   PotInput get input => PotInput(
     profile: profile,
@@ -499,6 +654,7 @@ class Pot {
     permissions: permissions,
     models: models,
     autonomy: autonomy,
+    trust: trust,
   );
 }
 
@@ -631,6 +787,7 @@ class PotNote {
     this.revision = 0,
     this.createdAt = 0,
     this.updatedAt = 0,
+    this.trust,
   });
 
   factory PotNote.fromJson(Object? json) => PotNote(
@@ -639,6 +796,7 @@ class PotNote {
     revision: number(field(json, 'revision')) ?? 0,
     createdAt: number(field(json, 'createdAt')) ?? 0,
     updatedAt: number(field(json, 'updatedAt')) ?? 0,
+    trust: str(field(json, 'trust')),
   );
 
   final String id;
@@ -646,6 +804,9 @@ class PotNote {
   final int revision;
   final int createdAt;
   final int updatedAt;
+
+  /// `clean` or `external`: the trust it was written at.
+  final String? trust;
 }
 
 /// A pot's memory: its notes, oldest first, and its size limit in characters.
@@ -780,6 +941,7 @@ class PotWork {
     this.causalRoot,
     this.state = 'open',
     this.createdAt = 0,
+    this.trust,
   });
 
   factory PotWork.fromJson(Object? json) => PotWork(
@@ -794,6 +956,7 @@ class PotWork {
     causalRoot: text(field(json, 'causalRoot')),
     state: str(field(json, 'state')) ?? 'open',
     createdAt: number(field(json, 'createdAt')) ?? 0,
+    trust: str(field(json, 'trust')),
   );
 
   final String id;
@@ -812,6 +975,10 @@ class PotWork {
   /// it over.
   final String state;
   final int createdAt;
+
+  /// `clean` or `external`: the work's trust (it starts external when an
+  /// external context opened it).
+  final String? trust;
 
   bool get open => state == 'open';
 }
@@ -837,6 +1004,7 @@ class ModelApproval {
     this.createdAt = 0,
     this.answeredAt,
     this.usedAt,
+    this.contextTrust,
   });
 
   factory ModelApproval.fromJson(Object? json) => ModelApproval(
@@ -857,6 +1025,7 @@ class ModelApproval {
     createdAt: number(field(json, 'createdAt')) ?? 0,
     answeredAt: number(field(json, 'answeredAt')),
     usedAt: number(field(json, 'usedAt')),
+    contextTrust: str(field(json, 'contextTrust')),
   );
 
   final String id;
@@ -886,6 +1055,9 @@ class ModelApproval {
   final int createdAt;
   final int? answeredAt;
   final int? usedAt;
+
+  /// `clean` or `external`: the trust of the context that asked (P42).
+  final String? contextTrust;
 
   bool get pending => state == 'pending';
 }
@@ -925,6 +1097,7 @@ class PotsApi {
     PotPermissions? permissions,
     PotModels? models,
     PotAutonomy? autonomy,
+    PotTrust? trust,
   }) async => Pot.fromJson(
     field(
       await api.patch(path(id), {
@@ -934,6 +1107,7 @@ class PotsApi {
         'permissions': ?permissions?.toJson(),
         'models': ?models?.toJson(),
         'autonomy': ?autonomy?.toJson(),
+        'trust': ?trust?.toJson(),
       }),
       'pot',
     ),
@@ -948,6 +1122,12 @@ class PotsApi {
   /// Brings an archived pot back, paused.
   Future<Pot> restore(String id, {required int revision}) =>
       _transition(id, 'restore', revision);
+
+  /// Starts a fresh session context: the transcript stays readable, but
+  /// nothing from before is in the model's context and no summary is kept.
+  /// A stale [revision] is answered 409.
+  Future<Pot> resetTrust(String id, {required int revision}) =>
+      _transition(id, 'reset-trust', revision);
 
   Future<Pot> _transition(String id, String action, int revision) async =>
       Pot.fromJson(

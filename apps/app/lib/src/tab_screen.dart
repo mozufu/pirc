@@ -13,6 +13,7 @@ import 'calendar/calendar_screen.dart';
 import 'chat/chat_data.dart';
 import 'chat/chat_list_screen.dart';
 import 'chat/decision_sheet.dart';
+import 'chat/effect_sheet.dart';
 import 'chat/group_conversation_screen.dart';
 import 'chat/group_info_screen.dart';
 import 'chat/handover_data.dart';
@@ -47,8 +48,9 @@ class TabScreen extends ConsumerWidget {
   final AppTab tab;
   final String? openItem;
 
-  /// The whole location: `approval=<id>` or `budget=<id>` (where a push
-  /// lands) opens that decision's sheet over the tab.
+  /// The whole location: `approval=<id>`, `effectApproval=<id>` or
+  /// `budget=<id>` (where a push lands) opens that decision's sheet over
+  /// the tab.
   final Uri? location;
 
   /// What the side pane shows (`result:<id>`, `panel:<section>`, a pot's
@@ -288,7 +290,8 @@ class TabScreen extends ConsumerWidget {
   }
 }
 
-/// Opens the sheet of `approval=<id>` or `budget=<id>` once and takes the
+/// Opens the sheet of `approval=<id>`, `effectApproval=<id>` or
+/// `budget=<id>` once and takes the
 /// parameter out of the location, so Back and a rebuild do not open it
 /// again.
 class _DecisionOpener extends StatefulWidget {
@@ -317,12 +320,14 @@ class _DecisionOpenerState extends State<_DecisionOpener> {
   void _check() {
     final params = widget.location.queryParameters;
     final approval = params['approval'], budget = params['budget'];
-    if (approval == null && budget == null) return;
+    final effect = params['effectApproval'];
+    if (approval == null && budget == null && effect == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final rest = {...params}
         ..remove('approval')
-        ..remove('budget');
+        ..remove('budget')
+        ..remove('effectApproval');
       context.go(
         Uri(
           path: widget.location.path,
@@ -331,6 +336,8 @@ class _DecisionOpenerState extends State<_DecisionOpener> {
       );
       if (approval != null) {
         showApprovalSheet(context, approval);
+      } else if (effect != null) {
+        showEffectApprovalSheet(context, effect);
       } else {
         showBudgetRequestSheet(context, budget!);
       }

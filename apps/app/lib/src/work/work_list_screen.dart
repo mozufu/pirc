@@ -11,6 +11,7 @@ import '../known_text.dart';
 import '../connection/data.dart';
 import '../format.dart';
 import '../chat/decision_sheet.dart';
+import '../chat/effect_sheet.dart';
 import '../shell/app_drawer.dart';
 import 'project_screen.dart';
 import 'work_data.dart';
@@ -296,6 +297,20 @@ class WorkRow extends ConsumerWidget {
         },
         _sessionState(context, session, item.host),
       ),
+      EffectApprovalItem(:final approval) => (
+        l10n.fromPot(item.potName),
+        [
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: const WaitingDiamond(),
+          ),
+          TextSpan(
+            text:
+                ' ${l10n.effectWaiting('${approval.op} · ${effectClassWords(l10n, approval.effectClass)}')}',
+            style: TextStyle(color: warning),
+          ),
+        ],
+      ),
       ApprovalItem(:final approval) => (
         l10n.fromPot(item.potName),
         [
@@ -399,6 +414,15 @@ class WorkRow extends ConsumerWidget {
       return MergeSemantics(
         child: InkWell(
           onTap: () => showApprovalSheet(context, item.approval.id),
+          child: row,
+        ),
+      );
+    }
+    if (item is EffectApprovalItem) {
+      return MergeSemantics(
+        child: InkWell(
+          key: ValueKey('work-effect-${item.approval.id}'),
+          onTap: () => showEffectApprovalSheet(context, item.approval.id),
           child: row,
         ),
       );

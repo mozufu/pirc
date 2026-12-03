@@ -15,6 +15,7 @@ import '../work/work_list_screen.dart';
 import '../work/work_side.dart';
 import 'chat_data.dart';
 import 'decision_sheet.dart';
+import 'effect_sheet.dart';
 import 'thread_data.dart';
 
 /// The card of a system message, by `card.kind`. Each reads its item and
@@ -43,6 +44,9 @@ class ThreadCardView extends StatelessWidget {
     LoopGuardCard(:final rootId) => LoopGuardCardView(
       rootId: rootId,
       threadPots: threadPots,
+    ),
+    EffectApprovalCard(:final approvalId) => EffectApprovalCardView(
+      id: approvalId,
     ),
     UnknownCard(:final kind) => ThreadNotice(
       text: body.isNotEmpty
@@ -397,13 +401,75 @@ class ApprovalCardView extends ConsumerWidget {
         approval.workTitle,
         if (approval.reason.isNotEmpty) approval.reason,
       ].join(' · '),
-      meta: approval.remainingMicros == null
-          ? l10n.approvalEstimateNoLimit(usd(approval.estimateMicros))
-          : l10n.approvalEstimate(
-              usd(approval.estimateMicros),
-              potName,
-              usd(approval.remainingMicros!),
-            ),
+      meta: [
+        approval.remainingMicros == null
+            ? l10n.approvalEstimateNoLimit(usd(approval.estimateMicros))
+            : l10n.approvalEstimate(
+                usd(approval.estimateMicros),
+                potName,
+                usd(approval.remainingMicros!),
+              ),
+        if (approval.contextTrust == 'external') l10n.trustExternalNote,
+      ].join('\n'),
+      onTap: open,
+      actions: Align(
+        alignment: Alignment.centerRight,
+        child: _Button(l10n.cardReview, 'primary', open),
+      ),
+    );
+  }
+}
+
+/// `effect_approval`: the gate asks before one call; Review opens the sheet
+/// with the exact action (and the other cards of its causal root).
+class EffectApprovalCardView extends ConsumerWidget {
+  const EffectApprovalCardView({super.key, required this.id});
+  final String id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final value = ref.watch(effectApprovalProvider(id));
+    final approval = value.value;
+    if (approval == null) {
+      return _ItemState(
+        failed: value.hasError,
+        onRetry: () => ref.invalidate(effectApprovalProvider(id)),
+      );
+    }
+    void open() => showEffectApprovalSheet(context, id);
+    final action = '${approval.op} · ${approval.target}';
+    if (!approval.pending) {
+      final grant = approval.grant;
+      final answer = switch (approval.state) {
+        'denied' => l10n.answeredDenied,
+        'used' => l10n.answeredUsed,
+        'expired' => l10n.approvalExpired,
+        'allowed_for' when grant != null => l10n.effectAllowedUntil(
+          clockTime(context, grant.expiresAt, now: ref.read(clockProvider)()),
+        ),
+        _ => l10n.answeredAllowedOnce,
+      };
+      return DecidedLine(
+        key: ValueKey('card-effect-$id'),
+        text: [answer, action].join(' · '),
+        ok: approval.state != 'denied' && approval.state != 'expired',
+        onTap: open,
+      );
+    }
+    return DecisionCard(
+      key: ValueKey('card-effect-$id'),
+      title: l10n.effectSheetTitle(potById(ref, approval.potId)?.name ?? ''),
+      body: [
+        action,
+        if ((approval.reason ?? '').isNotEmpty) approval.reason!,
+      ].join(' · '),
+      meta: [
+        effectClassWords(l10n, approval.effectClass),
+        if (approval.usesBrowserProfile) l10n.effectBrowserProfile,
+        if (approval.userAsked) l10n.effectUserAsked,
+        if (approval.external) l10n.trustExternalNote,
+      ].join('\n'),
       onTap: open,
       actions: Align(
         alignment: Alignment.centerRight,
@@ -492,7 +558,10 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
         asked(request.amountMicros, request.tokens),
         if (request.reason.isNotEmpty) request.reason,
       ].join(' · '),
-      meta: leftText,
+      meta: [
+        ?leftText,
+        if (request.contextTrust == 'external') l10n.trustExternalNote,
+      ].join('\n'),
       error: _error,
       actions: _Actions(
         secondary: _Button(
@@ -632,9 +701,12 @@ class HandoverCardView extends ConsumerWidget {
       ),
       body: handover.reason,
       meta: [
-        l10n.cardHandoverTo(to),
-        ...[for (final entry in handover.items) entry.item.label],
-      ].join(' · '),
+        [
+          l10n.cardHandoverTo(to),
+          ...[for (final entry in handover.items) entry.item.label],
+        ].join(' · '),
+        if (handover.contextTrust == 'external') l10n.trustExternalNote,
+      ].join('\n'),
       onTap: open,
       actions: Align(
         alignment: Alignment.centerRight,

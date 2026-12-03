@@ -129,6 +129,7 @@ sealed class ThreadCard {
       ),
       'handover' => HandoverCard(id('handoverId')),
       'loop_guard' => LoopGuardCard(id('rootId')),
+      'effect_approval' => EffectApprovalCard(id('approvalId')),
       final kind => UnknownCard(kind ?? '', json.cast()),
     };
   }
@@ -177,6 +178,15 @@ final class LoopGuardCard extends ThreadCard {
   String get kind => 'loop_guard';
 }
 
+/// `GET /api/effect-approvals/{approvalId}`: the gate asks before a call.
+final class EffectApprovalCard extends ThreadCard {
+  const EffectApprovalCard(this.approvalId);
+  final String approvalId;
+
+  @override
+  String get kind => 'effect_approval';
+}
+
 /// A card kind this client does not know; shown as a plain notice.
 final class UnknownCard extends ThreadCard {
   const UnknownCard(this.kind, this.raw);
@@ -200,6 +210,7 @@ class ThreadMessage {
     this.all = false,
     this.createdAt = 0,
     this.card,
+    this.senderTrust,
   });
 
   factory ThreadMessage.fromJson(Object? json) => ThreadMessage(
@@ -216,6 +227,7 @@ class ThreadMessage {
     all: field(json, 'all') == true,
     createdAt: number(field(json, 'createdAt')) ?? 0,
     card: ThreadCard.fromJson(field(json, 'card')),
+    senderTrust: str(field(json, 'senderTrust')),
   );
 
   final String id;
@@ -239,6 +251,10 @@ class ThreadMessage {
   final bool all;
   final int createdAt;
   final ThreadCard? card;
+
+  /// A pot's message: its sender's context trust when it was sent (P42),
+  /// `clean` or `external`.
+  final String? senderTrust;
 
   bool get fromUser => authorKind == 'user';
   bool get fromPot => authorKind == 'pot';

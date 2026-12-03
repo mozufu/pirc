@@ -3829,6 +3829,259 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get messageMediaUnsupported => '無法在此播放這個媒體。';
+
+  @override
+  String get trustExternalLabel => '讀過外部內容';
+
+  @override
+  String trustExternalSince(String time) {
+    return '$time起讀過外部內容';
+  }
+
+  @override
+  String get trustExternalNote => '這來自讀過外部內容的對話。';
+
+  @override
+  String get trustCleanLabel => '沒有讀過外部內容';
+
+  @override
+  String get activityOriginUser => '你要求的';
+
+  @override
+  String get activityOriginPot => '來自 pot';
+
+  @override
+  String get activityOriginEvent => '來自事件';
+
+  @override
+  String get activityOriginSelf => '自己的提醒或檢視';
+
+  @override
+  String get activityOriginSystem => '來自 pirc';
+
+  @override
+  String get activityTrustExternal => '當時讀過外部內容';
+
+  @override
+  String get potGroupTrust => '讀過外部內容時';
+
+  @override
+  String get potTrustStrict => '嚴格';
+
+  @override
+  String get potTrustStrictDetail => '會先問你才做可以復原的變更，也會先問你才做無法復原或送出 pirc 的事';
+
+  @override
+  String get potTrustStandard => '標準（預設）';
+
+  @override
+  String get potTrustStandardDetail => '在權限內直接做可以復原的變更；無法復原或送出 pirc 的事會先問你';
+
+  @override
+  String get potTrustTrusted => '信任';
+
+  @override
+  String get potTrustTrustedDetail => '只有要直接讀網頁時才問你；權限照樣適用';
+
+  @override
+  String potTrustNote(String name) {
+    return '會讀網頁或收到其他 pot 訊息的 pot，大多時候都讀過外部內容，這很正常。不論選哪一個，$name要直接讀網頁前都會先問你，權限也照樣適用。';
+  }
+
+  @override
+  String get potGroupOutbound => '可以讀的網址';
+
+  @override
+  String potOutboundNote(String name) {
+    return '讀過外部內容之後，$name讀開頭是這些的網址時不用問你。預設是空的。';
+  }
+
+  @override
+  String get potOutboundAdd => '加入網址';
+
+  @override
+  String get potOutboundHint => 'https://docs.example.com/';
+
+  @override
+  String get potOutboundInvalid =>
+      '請用 https:// 開頭、有主機名稱的網址，不能有空白、# 後面的部分或使用者名稱。';
+
+  @override
+  String potOutboundTooMany(int max) {
+    return '最多 $max 個網址';
+  }
+
+  @override
+  String potOutboundRemove(String address) {
+    return '移除 $address';
+  }
+
+  @override
+  String get potOutboundEmpty => '沒有網址';
+
+  @override
+  String get potSettingsResetTrust => '重設信任…';
+
+  @override
+  String potResetTrustTitle(String name) {
+    return '要重設$name的信任嗎？';
+  }
+
+  @override
+  String potResetTrustBody(String name) {
+    return '$name會開始新的對話，不會記得這段對話：之前的內容都不會留在它的上下文裡，也不保留摘要。你仍然可以看這段對話。它的筆記和提醒保留各自的信任等級。';
+  }
+
+  @override
+  String get potResetTrustConfirm => '重設信任';
+
+  @override
+  String potResetTrustFailed(String reason) {
+    return '無法重設信任：$reason';
+  }
+
+  @override
+  String effectSheetTitle(String pot) {
+    return '$pot想先問你再做一件事';
+  }
+
+  @override
+  String get effectRowAction => '動作';
+
+  @override
+  String get effectRowTarget => '對象';
+
+  @override
+  String get effectRowKind => '類型';
+
+  @override
+  String get effectRowFrom => '來自';
+
+  @override
+  String get effectRowArgs => '參數';
+
+  @override
+  String get effectClassRead => '讀取資料';
+
+  @override
+  String get effectClassInternal => '改它自己的筆記或設定';
+
+  @override
+  String get effectClassReversible => '可以復原的變更';
+
+  @override
+  String get effectClassIrreversible => '無法復原，或會送出 pirc';
+
+  @override
+  String get effectClassRawPage => '直接讀網頁';
+
+  @override
+  String get effectFromPot => '它自己的對話';
+
+  @override
+  String effectFromWork(String title) {
+    return '工作：$title';
+  }
+
+  @override
+  String get effectFromWorkSession => '它開的工作';
+
+  @override
+  String get effectBrowserProfile => '會使用這個 pot 的瀏覽器設定檔，以及在那裡登入的網站。';
+
+  @override
+  String get effectUserAsked => '這是你在這則訊息裡要求的。不過它讀過的內容仍可能改變了這個動作。';
+
+  @override
+  String get effectExpandArgs => '請先打開參數看過，才能允許。';
+
+  @override
+  String effectAllowFor(String duration) {
+    return '允許 $duration';
+  }
+
+  @override
+  String effectMinutes(int count) {
+    return '$count 分鐘';
+  }
+
+  @override
+  String effectHours(int count) {
+    return '$count 小時';
+  }
+
+  @override
+  String effectGrantScope(String target, String scope) {
+    return '選「允許 …分鐘」或「允許 …小時」時，也會允許$scope在時間內對 $target 做同類的動作，直到時間到或 pot 的設定改變。';
+  }
+
+  @override
+  String get effectOnceOnly => '這個只能允許一次。';
+
+  @override
+  String effectAllowedUntil(String time) {
+    return '允許到 $time';
+  }
+
+  @override
+  String effectGrantLine(String scope, String target, String time) {
+    return '$scope在 $time 前可以對 $target 做同類的動作，除非 pot 的設定改變。';
+  }
+
+  @override
+  String effectGroupTitle(int count) {
+    return '同一個要求的 $count 個動作';
+  }
+
+  @override
+  String get effectGroupNote => '每個動作分別回覆。';
+
+  @override
+  String effectAllowAll(int count) {
+    return '允許這 $count 個，各一次';
+  }
+
+  @override
+  String get effectAllowAllReview => '請先打開每個動作的參數，才能全部允許。';
+
+  @override
+  String effectAllowAllFailed(int count) {
+    return '有 $count 個無法回覆，已顯示目前狀態。';
+  }
+
+  @override
+  String effectWaiting(String action) {
+    return '等你回覆 · $action';
+  }
+
+  @override
+  String get effectReviewRequired => '請重新查看這個動作再允許。';
+
+  @override
+  String get workApprovalTag => '來自 pirc';
+
+  @override
+  String get workApprovalAllowed => '你允許了這個工作的動作';
+
+  @override
+  String get workApprovalDenied => '你拒絕了這個工作的動作';
+
+  @override
+  String get workApprovalAnswered => '你回覆了這個工作的動作';
+
+  @override
+  String get effectScopePot => '它自己的對話';
+
+  @override
+  String effectScopeWork(String title) {
+    return '工作「$title」';
+  }
+
+  @override
+  String get effectScopeWorkSession => '它開的工作';
+
+  @override
+  String get effectDigestMismatch => '顯示的動作和 pirc 記錄的不一致，所以不能允許。請關掉再打開一次，或拒絕它。';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).

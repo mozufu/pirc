@@ -215,6 +215,7 @@ String readOnlyNotice(BuildContext context, ThreadMessage message) {
     BudgetRequestCard() => l10n.activityKindBudgetRequest,
     HandoverCard() => l10n.activityKindHandoverProposed,
     LoopGuardCard() => l10n.activityKindLoopGuard,
+    EffectApprovalCard() => l10n.activityKindEffectApproval,
     WorkSessionCard() => l10n.activityKindWorkOpened,
     final UnknownCard card => l10n.cardUnknown(card.kind),
     null => '',

@@ -34,6 +34,7 @@ class ActivityRefs {
     this.handover,
     this.budget,
     this.root,
+    this.effectApproval,
   });
 
   factory ActivityRefs.fromJson(Object? json) => ActivityRefs(
@@ -41,6 +42,7 @@ class ActivityRefs {
     message: text(field(json, 'message')),
     session: text(field(json, 'session')),
     approval: text(field(json, 'approval')),
+    effectApproval: text(field(json, 'effectApproval')),
     handover: text(field(json, 'handover')),
     budget: text(field(json, 'budget')),
     root: text(field(json, 'root')),
@@ -57,6 +59,9 @@ class ActivityRefs {
 
   /// A causal root ID.
   final String? root;
+
+  /// An effect approval ID (`/api/effect-approvals/{id}`).
+  final String? effectApproval;
 }
 
 /// One thing a pot did (`GET /api/activity`).
@@ -73,6 +78,8 @@ class ActivityEntry {
     this.summary = '',
     this.refs = const ActivityRefs(),
     this.causalRoot,
+    this.origin,
+    this.trust,
   });
 
   factory ActivityEntry.fromJson(Object? json) => ActivityEntry(
@@ -88,6 +95,8 @@ class ActivityEntry {
     summary: str(field(json, 'summary')) ?? '',
     refs: ActivityRefs.fromJson(field(json, 'refs')),
     causalRoot: text(field(json, 'causalRoot')),
+    origin: str(field(json, 'origin')),
+    trust: str(field(json, 'trust')),
   );
 
   final String id;
@@ -106,6 +115,14 @@ class ActivityEntry {
   final String summary;
   final ActivityRefs refs;
   final String? causalRoot;
+
+  /// The origin of the run it happened in: `user`, `pot`, `event`, `self`
+  /// or `system`; null when not known.
+  final String? origin;
+
+  /// `clean` or `external`: the trust it was decided at; null when it was
+  /// not decided on trust.
+  final String? trust;
 }
 
 /// A page of activity, newest first.
@@ -219,6 +236,7 @@ class NotedBy {
     this.note = '',
     this.evidence = const [],
     this.createdAt = 0,
+    this.trust,
   });
 
   factory NotedBy.fromJson(Object? json) => NotedBy(
@@ -227,6 +245,7 @@ class NotedBy {
     note: str(field(json, 'note')) ?? '',
     evidence: _strings(field(json, 'evidence')),
     createdAt: number(field(json, 'createdAt')) ?? 0,
+    trust: str(field(json, 'trust')),
   );
 
   final String potId;
@@ -234,6 +253,9 @@ class NotedBy {
   final String note;
   final List<String> evidence;
   final int createdAt;
+
+  /// `clean` or `external`: the noting pot's trust when it wrote the note.
+  final String? trust;
 }
 
 /// What pots noticed on a source they observe

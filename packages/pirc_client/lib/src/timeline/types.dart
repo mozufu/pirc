@@ -182,6 +182,7 @@ class Message {
     this.entryId,
     this.branches = const [],
     this.pot,
+    this.potApproval,
   });
 
   final String id;
@@ -219,6 +220,10 @@ class Message {
   /// message's `details` (never from its text).
   final PotInstruction? pot;
 
+  /// For `pot-approval` entries: the user's answer to one of this work
+  /// session's calls, from the message's `details`.
+  final PotApprovalNotice? potApproval;
+
   /// `null` arguments keep the current value.
   Message copyWith({
     String? id,
@@ -247,7 +252,28 @@ class Message {
     entryId: entryId,
     branches: branches,
     pot: pot,
+    potApproval: potApproval,
   );
+}
+
+/// A `pot-approval` message: the Gateway tells a work session how the user
+/// answered one of its calls (`details` of the message; origin `system`).
+class PotApprovalNotice {
+  const PotApprovalNotice({
+    required this.effectApprovalId,
+    this.potId,
+    this.state,
+    this.trust,
+  });
+
+  final String effectApprovalId;
+  final String? potId;
+
+  /// The approval's state: `allowed_once`, `allowed_for` or `denied`.
+  final String? state;
+
+  /// `clean` or `external`: the trust the call was made at.
+  final String? trust;
 }
 
 /// The sender of a `pot-instruction` message (`details` of the message).
@@ -379,6 +405,7 @@ class Interaction {
     this.language,
     this.userRequestChoice,
     this.relayed,
+    this.contextTrust,
   });
 
   final String id;
@@ -416,6 +443,10 @@ class Interaction {
   final UserRequestChoice? userRequestChoice;
   final RelayedFrom? relayed;
 
+  /// A pot's proposal (a schedule or calendar change): the trust of the
+  /// proposing pot's context, `clean` or `external` (P42).
+  final String? contextTrust;
+
   /// The end an `interaction_answered` event reports.
   Interaction copyWith({
     String? status,
@@ -444,6 +475,7 @@ class Interaction {
     language: language,
     userRequestChoice: userRequestChoice,
     relayed: relayed,
+    contextTrust: contextTrust,
   );
 }
 

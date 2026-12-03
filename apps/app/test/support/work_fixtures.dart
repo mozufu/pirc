@@ -102,11 +102,13 @@ class WorkFixture {
       'id': 'p-tester',
       'state': 'active',
       'profile': {'name': 'Tester', 'avatarColor': 2},
+      'contextTrust': 'clean',
     },
     {
       'id': 'p-butler',
       'state': 'active',
       'profile': {'name': 'Butler', 'avatarColor': 1},
+      'contextTrust': 'clean',
     },
   ];
 
@@ -141,6 +143,9 @@ class WorkFixture {
     },
   ];
 
+  /// `GET /api/effect-approvals` (none by default).
+  List<Map<String, Object?>> effectApprovals = [];
+
   List<Map<String, Object?>> nodes = [
     {'id': 'Laptop', 'workspaces': <Object?>[]},
     {'id': 'CI-runner', 'workspaces': <Object?>[]},
@@ -154,6 +159,15 @@ class WorkFixture {
     target.json['GET /api/pots'] = (_) => {'pots': pots};
     target.json['GET /api/pot-works'] = (_) => {'works': works};
     target.json['GET /api/model-approvals'] = (_) => {'approvals': approvals};
+    target.json['GET /api/effect-approvals'] = (request) {
+      final state = request.query['state'];
+      return {
+        'effectApprovals': [
+          for (final item in effectApprovals)
+            if (state == null || item['state'] == state) item,
+        ],
+      };
+    };
     target.json['GET /api/nodes'] = (_) => {'nodes': nodes};
     return target;
   }

@@ -340,6 +340,11 @@ void main() {
         '/chat?budget=b1',
       );
       expect(
+        at({'type': 'effectApproval', 'effectApprovalId': 'e1'}),
+        '/chat?effectApproval=e1',
+      );
+      expect(at({'type': 'effectApproval'}), isNull);
+      expect(
         at({'type': 'thread', 'potId': 'p1', 'threadId': 't1'}),
         '/chat?open=t1',
       );

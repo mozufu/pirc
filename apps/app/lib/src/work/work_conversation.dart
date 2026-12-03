@@ -69,6 +69,7 @@ class WorkConversation extends ConsumerWidget {
               : null,
           messageBuilder: (context, message) =>
               potInstructionEntry(context, message) ??
+              potApprovalEntry(context, message) ??
               artifactEntry(sessionId)(context, message),
           footer: (context, view) => questionCards(sessionId),
           actions: (context, view) => [

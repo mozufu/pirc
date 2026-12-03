@@ -91,6 +91,16 @@ sealed class NotificationOpen {
                   queryParameters: {'approval': text('approvalId')},
                 ).toString(),
               ),
+      // The gate's card: the sheet shows the exact action (security.md, Step 3).
+      'effectApproval' =>
+        text('effectApprovalId') == null
+            ? null
+            : LocationOpen(
+                Uri(
+                  path: '/chat',
+                  queryParameters: {'effectApproval': text('effectApprovalId')},
+                ).toString(),
+              ),
       'budget' =>
         text('budgetRequestId') == null
             ? null

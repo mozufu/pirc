@@ -64,6 +64,7 @@ class LogRow extends StatelessWidget {
     required this.time,
     required this.tag,
     this.quote,
+    this.note,
     this.onTap,
   });
 
@@ -73,6 +74,10 @@ class LogRow extends StatelessWidget {
   final String time;
   final LogTag tag;
   final String? quote;
+
+  /// Line 3, small and muted: where the activity came from and the trust
+  /// it was decided at.
+  final String? note;
   final VoidCallback? onTap;
 
   @override
@@ -147,6 +152,15 @@ class LogRow extends StatelessWidget {
                         ),
                     ],
                   ),
+                  if (note != null)
+                    Text(
+                      note!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 16 / 12,
+                        color: colors['text.muted'],
+                      ),
+                    ),
                 ],
               ),
             ),

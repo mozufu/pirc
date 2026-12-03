@@ -31,6 +31,9 @@ sealed interface PushKind {
 
     data class BudgetRequest(val budgetRequestId: String) : PushKind
 
+    /** The gate asks before one of a pot's actions (an effect approval). */
+    data class EffectApproval(val effectApprovalId: String) : PushKind
+
     /** A pot's reply, a handover or opened work. */
     data class PotThread(val potId: String, val threadId: String) : PushKind
 
@@ -135,6 +138,7 @@ data class PushNote(
             }
             target.text("approvalId")?.let { return PushKind.Approval(it) }
             target.text("budgetRequestId")?.let { return PushKind.BudgetRequest(it) }
+            target.text("effectApprovalId")?.let { return PushKind.EffectApproval(it) }
             target.text("activityNotificationId")?.let { return PushKind.ActivityNotification(it) }
             val pot = target.text("potId")
             val thread = target.text("threadId")

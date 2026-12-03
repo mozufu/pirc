@@ -532,6 +532,19 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
                           questionMessage(l10n, _q.title, _q.description!),
                           style: text.bodySmall,
                         ),
+                      // A pot's proposal from a context that has read
+                      // outside content (P42): a neutral note.
+                      if (_q.contextTrust == 'external')
+                        Padding(
+                          key: const ValueKey('question-external'),
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            l10n.trustExternalNote,
+                            style: text.bodySmall?.copyWith(
+                              color: colors['text.secondary'],
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),

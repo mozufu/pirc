@@ -34,6 +34,7 @@ enum PotIssue {
   descriptionTooLong,
   moneyInvalid,
   tokensInvalid,
+  outboundInvalid,
   noModel,
 }
 
@@ -73,6 +74,8 @@ class PotDraft {
     this.thinking = 'medium',
     this.thinkingAuto = false,
     this.workModels = const [],
+    this.trustPreset = 'standard',
+    this.outboundAllowlist = const [],
   });
 
   /// A pot's current settings as a draft; [templates] (the localized
@@ -111,6 +114,8 @@ class PotDraft {
       thinking: pot.models.thinking,
       thinkingAuto: pot.models.thinkingAuto,
       workModels: pot.models.workModels,
+      trustPreset: pot.trust.preset,
+      outboundAllowlist: pot.trust.outboundAllowlist,
     );
   }
 
@@ -165,6 +170,12 @@ class PotDraft {
   /// Kept when reach changes, sent only when reach is `work`.
   final List<PotWorkModel> workModels;
 
+  /// `strict`, `standard` or `trusted` (plans/security.md, Step 3).
+  final String trustPreset;
+
+  /// `https://` prefixes it may read at external trust, as typed.
+  final List<String> outboundAllowlist;
+
   PotDraft copyWith({
     String? name,
     int? avatarColor,
@@ -190,6 +201,8 @@ class PotDraft {
     String? thinking,
     bool? thinkingAuto,
     List<PotWorkModel>? workModels,
+    String? trustPreset,
+    List<String>? outboundAllowlist,
   }) => PotDraft(
     name: name ?? this.name,
     avatarColor: avatarColor ?? this.avatarColor,
@@ -221,6 +234,8 @@ class PotDraft {
     thinking: thinking ?? this.thinking,
     thinkingAuto: thinkingAuto ?? this.thinkingAuto,
     workModels: workModels ?? this.workModels,
+    trustPreset: trustPreset ?? this.trustPreset,
+    outboundAllowlist: outboundAllowlist ?? this.outboundAllowlist,
   );
 
   /// The main model set to [model], its thinking level fitted to the
@@ -294,20 +309,31 @@ class PotDraft {
 
   PotAutonomy get autonomy => PotAutonomy(intervalS: reviewIntervalS);
 
+  /// The preset and the allowlist as the Gateway saves it (normalized,
+  /// sorted, without duplicates), so a saved draft equals the pot read
+  /// back; as typed while an entry is refused ([issues] stops the step).
+  PotTrust get trust => PotTrust(
+    preset: trustPreset,
+    outboundAllowlist:
+        normalizeOutboundAllowlist(outboundAllowlist) ?? outboundAllowlist,
+  );
+
   PotInput toInput() => PotInput(
     profile: profile,
     work: work,
     permissions: permissions,
     models: models,
     autonomy: autonomy,
+    trust: trust,
   );
 
   /// What [step] sends to the Gateway, to compare two drafts section by
-  /// section. Step ③ holds the permissions and the review interval.
+  /// section. Step ③ holds the permissions, the review interval and the
+  /// trust settings.
   Object? sectionJson(int step) => switch (step) {
     PotStep.look => profile.toJson(),
     PotStep.work => work.toJson(),
-    PotStep.reach => [_permissionsJson(), autonomy.toJson()],
+    PotStep.reach => [_permissionsJson(), autonomy.toJson(), trust.toJson()],
     _ => models.toJson(),
   };
 
@@ -350,6 +376,8 @@ class PotDraft {
       tokensOn: other.tokensOn,
       tokens: other.tokens,
       reviewIntervalS: other.reviewIntervalS,
+      trustPreset: other.trustPreset,
+      outboundAllowlist: other.outboundAllowlist,
     ),
     _ => copyWith(
       main: other.main,
@@ -374,6 +402,8 @@ class PotDraft {
     PotStep.reach => {
       if (mayWork && moneyOn && moneyMicros <= 0) PotIssue.moneyInvalid,
       if (mayWork && tokensOn && tokens <= 0) PotIssue.tokensInvalid,
+      if (normalizeOutboundAllowlist(outboundAllowlist) == null)
+        PotIssue.outboundInvalid,
     },
     PotStep.models => {if (main == null) PotIssue.noModel},
     _ => const {},
@@ -431,6 +461,8 @@ int? potErrorStep(ApiError error) {
       has('peers') ||
       has('session') ||
       has('autonomy') ||
+      has('outbound') ||
+      has('trust') ||
       has('workspace')) {
     return PotStep.reach;
   }

@@ -496,6 +496,7 @@ void main() {
           'budgetTokensDay': 2000000,
         },
         'autonomy': {'intervalS': 604800},
+        'trust': {'preset': 'standard', 'outboundAllowlist': <Object?>[]},
       });
 
       // ④ "adjust by itself" off.
@@ -576,6 +577,7 @@ void main() {
             {
               'permissions': _permissionsJson(),
               'autonomy': {'intervalS': 604800},
+              'trust': {'preset': 'standard', 'outboundAllowlist': <Object?>[]},
             },
           ),
           'models': ((tester) => _tapKey(tester, 'thinking-auto'), models()),

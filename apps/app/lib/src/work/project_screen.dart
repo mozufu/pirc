@@ -169,6 +169,8 @@ class _Conversations extends ConsumerWidget {
       works: ref.watch(potWorksProvider).value ?? const [],
       pots: ref.watch(potsProvider).value ?? const [],
       approvals: ref.watch(pendingApprovalsProvider).value ?? const [],
+      effectApprovals:
+          ref.watch(pendingEffectApprovalsProvider).value ?? const [],
     );
     final items = list.groups
         .where((g) => g.workspaceId == workspaceId)

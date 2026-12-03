@@ -2559,5 +2559,231 @@
     }
   },
   "messageMediaFailed": "The media could not be loaded.",
-  "messageMediaUnsupported": "This media cannot be played here."
+  "messageMediaUnsupported": "This media cannot be played here.",
+  "trustExternalLabel": "Has read outside content",
+  "trustExternalSince": "Has read outside content since {time}",
+  "@trustExternalSince": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "trustExternalNote": "This came from a context that has read outside content.",
+  "trustCleanLabel": "Has not read outside content",
+  "activityOriginUser": "You asked",
+  "activityOriginPot": "From a pot",
+  "activityOriginEvent": "From an event",
+  "activityOriginSelf": "Its own reminder or review",
+  "activityOriginSystem": "From pirc",
+  "activityTrustExternal": "Had read outside content",
+  "potGroupTrust": "When it has read outside content",
+  "potTrustStrict": "Strict",
+  "potTrustStrictDetail": "Asks you before changes it can undo, and before anything it cannot undo or that leaves pirc",
+  "potTrustStandard": "Standard (default)",
+  "potTrustStandardDetail": "Makes changes it can undo within its permissions; asks you before anything it cannot undo or that leaves pirc",
+  "potTrustTrusted": "Trusted",
+  "potTrustTrustedDetail": "Asks you only before it reads a web page itself; its permissions still apply",
+  "potTrustNote": "A pot that reads the web or hears from other pots has read outside content most of the time. This is normal. With any choice, {name} asks before it reads a web page itself, and its permissions still apply.",
+  "@potTrustNote": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "potGroupOutbound": "Addresses it may read",
+  "potOutboundNote": "After it has read outside content, {name} reads web addresses that start with one of these without asking. Empty by default.",
+  "@potOutboundNote": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "potOutboundAdd": "Add an address",
+  "potOutboundHint": "https://docs.example.com/",
+  "potOutboundInvalid": "Use an https:// address with a host and no spaces, # part or user name.",
+  "potOutboundTooMany": "At most {max} addresses",
+  "@potOutboundTooMany": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "potOutboundRemove": "Remove {address}",
+  "@potOutboundRemove": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "potOutboundEmpty": "No addresses",
+  "potSettingsResetTrust": "Reset trust…",
+  "potResetTrustTitle": "Reset {name}'s trust?",
+  "@potResetTrustTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "potResetTrustBody": "{name} starts a fresh conversation and will not remember this one: nothing from before stays in its context, and no summary is kept. You can still read the conversation. Its notes and reminders keep their own trust level.",
+  "@potResetTrustBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "potResetTrustConfirm": "Reset trust",
+  "potResetTrustFailed": "Could not reset trust: {reason}",
+  "@potResetTrustFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "effectSheetTitle": "{pot} asks before an action",
+  "@effectSheetTitle": {
+    "placeholders": {
+      "pot": {
+        "type": "String"
+      }
+    }
+  },
+  "effectRowAction": "Action",
+  "effectRowTarget": "Target",
+  "effectRowKind": "Kind",
+  "effectRowFrom": "From",
+  "effectRowArgs": "Arguments",
+  "effectClassRead": "Reads something",
+  "effectClassInternal": "Changes its own notes or settings",
+  "effectClassReversible": "A change that can be undone",
+  "effectClassIrreversible": "Cannot be undone, or leaves pirc",
+  "effectClassRawPage": "Reads a web page itself",
+  "effectFromPot": "Its own conversation",
+  "effectFromWork": "Work: {title}",
+  "@effectFromWork": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "effectFromWorkSession": "A work session it opened",
+  "effectBrowserProfile": "Uses the pot's browser profile and any sites logged in there.",
+  "effectUserAsked": "You asked for this in this message. What the pot has read may still have changed the action.",
+  "effectExpandArgs": "Open the arguments to review them before you allow this.",
+  "effectAllowFor": "Allow for {duration}",
+  "@effectAllowFor": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "effectMinutes": "{count} minutes",
+  "@effectMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "effectHours": "{count, plural, =1{1 hour} other{{count} hours}}",
+  "@effectHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "effectGrantScope": "“Allow for” also allows calls of the same kind toward {target} from {scope} until the time is up or the pot's settings change.",
+  "@effectGrantScope": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "scope": {
+        "type": "String"
+      }
+    }
+  },
+  "effectOnceOnly": "This can be allowed once only.",
+  "effectAllowedUntil": "Allowed until {time}",
+  "@effectAllowedUntil": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "effectGrantLine": "Calls of the same kind toward {target} from {scope} are allowed until {time}, unless the pot's settings change.",
+  "@effectGrantLine": {
+    "placeholders": {
+      "scope": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "effectGroupTitle": "{count} actions from one request",
+  "@effectGroupTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "effectGroupNote": "Each action is answered on its own.",
+  "effectAllowAll": "Allow all {count} shown, once each",
+  "@effectAllowAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "effectAllowAllReview": "Open the arguments of every action to allow them all.",
+  "effectAllowAllFailed": "{count} could not be answered; they show their current state.",
+  "@effectAllowAllFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "effectWaiting": "Waiting for you · {action}",
+  "@effectWaiting": {
+    "placeholders": {
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "effectReviewRequired": "Read the action again before allowing it.",
+  "workApprovalTag": "From pirc",
+  "workApprovalAllowed": "You allowed this session's call",
+  "workApprovalDenied": "You denied this session's call",
+  "workApprovalAnswered": "You answered this session's call",
+  "effectScopePot": "its own conversation",
+  "effectScopeWork": "the work “{title}”",
+  "@effectScopeWork": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "effectScopeWorkSession": "a work session it opened",
+  "effectDigestMismatch": "The action shown does not match the one pirc recorded, so it cannot be allowed. Close this and open it again, or deny it."
 }

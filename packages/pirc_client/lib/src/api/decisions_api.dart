@@ -19,6 +19,7 @@ class BudgetRequest {
     this.approvedTokens,
     this.createdAt = 0,
     this.answeredAt,
+    this.contextTrust,
   });
 
   factory BudgetRequest.fromJson(Object? json) => BudgetRequest(
@@ -33,6 +34,7 @@ class BudgetRequest {
     approvedTokens: number(field(json, 'approvedTokens')),
     createdAt: number(field(json, 'createdAt')) ?? 0,
     answeredAt: number(field(json, 'answeredAt')),
+    contextTrust: str(field(json, 'contextTrust')),
   );
 
   final String id;
@@ -54,6 +56,9 @@ class BudgetRequest {
   final int? approvedTokens;
   final int createdAt;
   final int? answeredAt;
+
+  /// `clean` or `external`: the trust of the context that asked (P42).
+  final String? contextTrust;
 
   bool get pending => state == 'pending';
 
@@ -113,6 +118,7 @@ class Handover {
     this.items = const [],
     this.createdAt = 0,
     this.appliedAt,
+    this.contextTrust,
   });
 
   factory Handover.fromJson(Object? json) => Handover(
@@ -129,6 +135,7 @@ class Handover {
     ],
     createdAt: number(field(json, 'createdAt')) ?? 0,
     appliedAt: number(field(json, 'appliedAt')),
+    contextTrust: str(field(json, 'contextTrust')),
   );
 
   final String id;
@@ -149,6 +156,182 @@ class Handover {
   final List<HandoverEntry> items;
   final int createdAt;
   final int? appliedAt;
+
+  /// `clean` or `external`: the trust of the proposer's context; the user's
+  /// own proposals are clean (P42).
+  final String? contextTrust;
+}
+
+/// A time-limited grant from an "allow for" answer: calls of [effectClass]
+/// toward [target] from one work session (or the pot's own session) until
+/// [expiresAt].
+@immutable
+class EffectGrant {
+  const EffectGrant({
+    required this.id,
+    this.scopeKind = 'pot',
+    this.scopeId = '',
+    this.effectClass = '',
+    this.target = '',
+    this.expiresAt = 0,
+    this.active = false,
+    this.reason,
+  });
+
+  static EffectGrant? fromJson(Object? json) => json is Map
+      ? EffectGrant(
+          id: text(field(json, 'id')) ?? '',
+          scopeKind: str(field(json, 'scopeKind')) ?? 'pot',
+          scopeId: text(field(json, 'scopeId')) ?? '',
+          effectClass: str(field(json, 'effectClass')) ?? '',
+          target: str(field(json, 'target')) ?? '',
+          expiresAt: number(field(json, 'expiresAt')) ?? 0,
+          active: field(json, 'active') == true,
+          reason: str(field(json, 'reason')),
+        )
+      : null;
+
+  final String id;
+
+  /// `pot` or `work_session`.
+  final String scopeKind;
+  final String scopeId;
+  final String effectClass;
+  final String target;
+
+  /// Epoch milliseconds.
+  final int expiresAt;
+
+  /// Not expired, and the pot's settings have not changed since.
+  final bool active;
+
+  /// A raw page access grant covers only calls that state this reason.
+  final String? reason;
+}
+
+/// The effect classes of the gate (plans/security.md, Step 3).
+const effectClasses = [
+  'read',
+  'internal',
+  'reversible_effect',
+  'irreversible_or_outbound',
+  'raw_page_access',
+];
+
+/// A call the gate asks the user about (`/api/effect-approvals`). It binds
+/// one exact call: [op], the arguments behind [argsDigest], [target],
+/// [effectClass] and the session it came from.
+@immutable
+class EffectApproval {
+  const EffectApproval({
+    required this.id,
+    required this.potId,
+    this.sessionId,
+    this.op = '',
+    this.argsPreview = '',
+    this.argsDigest = '',
+    this.args,
+    this.grantDurationsS,
+    this.target = '',
+    this.effectClass = '',
+    this.trust = 'external',
+    this.origin = '',
+    this.userAsked = false,
+    this.causalRoot,
+    this.reason,
+    this.usesBrowserProfile = false,
+    this.state = 'pending',
+    this.denyReason,
+    this.grant,
+    this.createdAt = 0,
+    this.answeredAt,
+    this.usedAt,
+  });
+
+  factory EffectApproval.fromJson(Object? json) => EffectApproval(
+    id: text(field(json, 'id')) ?? '',
+    potId: text(field(json, 'potId')) ?? '',
+    sessionId: text(field(json, 'sessionId')),
+    op: str(field(json, 'op')) ?? '',
+    argsPreview: str(field(json, 'argsPreview')) ?? '',
+    argsDigest: str(field(json, 'argsDigest')) ?? '',
+    args: str(field(json, 'args')),
+    grantDurationsS: switch (array(field(json, 'grantDurationsS'))) {
+      null => null,
+      final list => [for (final d in list) ?number(d)],
+    },
+    target: str(field(json, 'target')) ?? '',
+    effectClass: str(field(json, 'effectClass')) ?? '',
+    trust: str(field(json, 'trust')) ?? 'external',
+    origin: str(field(json, 'origin')) ?? '',
+    userAsked: field(json, 'userAsked') == true,
+    causalRoot: text(field(json, 'causalRoot')),
+    reason: str(field(json, 'reason')),
+    usesBrowserProfile: field(json, 'usesBrowserProfile') == true,
+    state: str(field(json, 'state')) ?? 'pending',
+    denyReason: str(field(json, 'denyReason')),
+    grant: EffectGrant.fromJson(field(json, 'grant')),
+    createdAt: number(field(json, 'createdAt')) ?? 0,
+    answeredAt: number(field(json, 'answeredAt')),
+    usedAt: number(field(json, 'usedAt')),
+  );
+
+  final String id;
+  final String potId;
+
+  /// The work session the call came from; null for the pot's own session.
+  final String? sessionId;
+
+  /// The pot operation (`pot.work.open`) or the tool (`bash`).
+  final String op;
+
+  /// The arguments cut to 4000 characters (lists only). Never review an
+  /// allow on it: read the approval for [args].
+  final String argsPreview;
+
+  /// Echoed in an allow answer: the user saw these arguments.
+  final String argsDigest;
+
+  /// All the arguments as canonical JSON; only when one approval is read.
+  final String? args;
+
+  /// The "allow for" durations in seconds this call may be given; only when
+  /// one approval is read. Empty: it can be allowed once only.
+  final List<int>? grantDurationsS;
+  final String target;
+
+  /// One of [effectClasses].
+  final String effectClass;
+
+  /// `clean` or `external`: the effective trust the call was made at.
+  final String trust;
+
+  /// `user`, `pot`, `event`, `self` or `system`: the run that made it.
+  final String origin;
+
+  /// The user's own message asked for it in an external context.
+  final bool userAsked;
+
+  /// Cards with the same root belong on one sheet.
+  final String? causalRoot;
+
+  /// Why the pot needs the page itself (P40).
+  final String? reason;
+
+  /// The call uses the pot's browser profile and any site logged in there.
+  final bool usesBrowserProfile;
+
+  /// `pending`, `allowed_once`, `allowed_for`, `denied`, `used` or
+  /// `expired`.
+  final String state;
+  final String? denyReason;
+  final EffectGrant? grant;
+  final int createdAt;
+  final int? answeredAt;
+  final int? usedAt;
+
+  bool get pending => state == 'pending';
+  bool get external => trust == 'external';
 }
 
 /// The causal root behind one user message, event, review or reminder
@@ -247,8 +430,8 @@ class ResumedRoot {
   final List<String> kicked;
 }
 
-/// What waits on the user: model approvals, budget requests, handovers and
-/// suspended causal roots.
+/// What waits on the user: model approvals, effect approvals, budget
+/// requests, handovers and suspended causal roots.
 class DecisionsApi {
   const DecisionsApi(this.api);
   final ApiClient api;
@@ -390,6 +573,75 @@ class DecisionsApi {
   Future<Handover> rejectHandover(String id) async => Handover.fromJson(
     field(await api.post('/api/handovers/${_id(id)}/reject'), 'handover'),
   );
+
+  /// Newest first; [state] is `pending`, `allowed_once`, `allowed_for`,
+  /// `denied`, `used` or `expired`. List items carry [EffectApproval.argsPreview]
+  /// only; read one approval for its full arguments.
+  Future<List<EffectApproval>> effectApprovals({String? state}) async => [
+    for (final approval
+        in array(
+              field(
+                await api.get(
+                  '/api/effect-approvals',
+                  query: {'state': ?state},
+                ),
+                'effectApprovals',
+              ),
+            ) ??
+            const [])
+      EffectApproval.fromJson(approval),
+  ];
+
+  /// One approval with its full [EffectApproval.args] and
+  /// [EffectApproval.grantDurationsS].
+  Future<EffectApproval> effectApproval(String id) async =>
+      EffectApproval.fromJson(
+        field(
+          await api.get('/api/effect-approvals/${_id(id)}'),
+          'effectApproval',
+        ),
+      );
+
+  /// [answer] is `deny` (with an optional [reason]), `allow_once`, or
+  /// `allow_for` with [durationS] (one of the approval's
+  /// [EffectApproval.grantDurationsS]). An allow echoes the [argsDigest] of
+  /// the arguments shown to the user. An answered or expired approval is
+  /// answered 409.
+  Future<EffectApproval> answerEffectApproval(
+    String id, {
+    required String answer,
+    String? reason,
+    int? durationS,
+    String? argsDigest,
+  }) async {
+    if (answer != 'deny' && answer != 'allow_once' && answer != 'allow_for') {
+      throw ArgumentError.value(answer, 'answer');
+    }
+    final allow = answer != 'deny';
+    if (allow && (argsDigest == null || argsDigest.isEmpty)) {
+      throw ArgumentError('An allow answer echoes the reviewed argsDigest');
+    }
+    if (allow && reason != null) {
+      throw ArgumentError('A reason is only for a deny answer');
+    }
+    if (!allow && argsDigest != null) {
+      throw ArgumentError('An arguments digest is only for an allow answer');
+    }
+    if ((answer == 'allow_for') != (durationS != null)) {
+      throw ArgumentError('durationS goes with allow_for only');
+    }
+    return EffectApproval.fromJson(
+      field(
+        await api.post('/api/effect-approvals/${_id(id)}/answer', {
+          'answer': answer,
+          'reason': ?reason,
+          'durationS': ?durationS,
+          'argsDigest': ?argsDigest,
+        }),
+        'effectApproval',
+      ),
+    );
+  }
 
   Future<CausalRoot> causalRoot(String id) async => CausalRoot.fromJson(
     field(await api.get('/api/causal-roots/${_id(id)}'), 'causalRoot'),

@@ -315,6 +315,12 @@ class OpenBudgetRequest extends ActivityOpen {
   final String id;
 }
 
+/// The effect approval sheet (security.md, Step 3).
+class OpenEffectApproval extends ActivityOpen {
+  const OpenEffectApproval(this.id);
+  final String id;
+}
+
 /// The reference a row of [entry] opens, by its kind first: an approval's
 /// sheet, a budget request's sheet, a handover, a work session, then a
 /// thread (a pot's conversation, a group, or a pot DM in the pot's point of
@@ -337,6 +343,9 @@ ActivityOpen? activityOpenOf(
   }
   if (kind == 'budget_request' && refs.budget != null) {
     return OpenBudgetRequest(refs.budget!);
+  }
+  if (refs.effectApproval != null) {
+    return OpenEffectApproval(refs.effectApproval!);
   }
   if (refs.handover != null) {
     return OpenLocation(chatLocation(handoverKey(refs.handover!)));

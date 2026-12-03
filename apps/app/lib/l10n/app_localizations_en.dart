@@ -4036,4 +4036,273 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get messageMediaUnsupported => 'This media cannot be played here.';
+
+  @override
+  String get trustExternalLabel => 'Has read outside content';
+
+  @override
+  String trustExternalSince(String time) {
+    return 'Has read outside content since $time';
+  }
+
+  @override
+  String get trustExternalNote =>
+      'This came from a context that has read outside content.';
+
+  @override
+  String get trustCleanLabel => 'Has not read outside content';
+
+  @override
+  String get activityOriginUser => 'You asked';
+
+  @override
+  String get activityOriginPot => 'From a pot';
+
+  @override
+  String get activityOriginEvent => 'From an event';
+
+  @override
+  String get activityOriginSelf => 'Its own reminder or review';
+
+  @override
+  String get activityOriginSystem => 'From pirc';
+
+  @override
+  String get activityTrustExternal => 'Had read outside content';
+
+  @override
+  String get potGroupTrust => 'When it has read outside content';
+
+  @override
+  String get potTrustStrict => 'Strict';
+
+  @override
+  String get potTrustStrictDetail =>
+      'Asks you before changes it can undo, and before anything it cannot undo or that leaves pirc';
+
+  @override
+  String get potTrustStandard => 'Standard (default)';
+
+  @override
+  String get potTrustStandardDetail =>
+      'Makes changes it can undo within its permissions; asks you before anything it cannot undo or that leaves pirc';
+
+  @override
+  String get potTrustTrusted => 'Trusted';
+
+  @override
+  String get potTrustTrustedDetail =>
+      'Asks you only before it reads a web page itself; its permissions still apply';
+
+  @override
+  String potTrustNote(String name) {
+    return 'A pot that reads the web or hears from other pots has read outside content most of the time. This is normal. With any choice, $name asks before it reads a web page itself, and its permissions still apply.';
+  }
+
+  @override
+  String get potGroupOutbound => 'Addresses it may read';
+
+  @override
+  String potOutboundNote(String name) {
+    return 'After it has read outside content, $name reads web addresses that start with one of these without asking. Empty by default.';
+  }
+
+  @override
+  String get potOutboundAdd => 'Add an address';
+
+  @override
+  String get potOutboundHint => 'https://docs.example.com/';
+
+  @override
+  String get potOutboundInvalid =>
+      'Use an https:// address with a host and no spaces, # part or user name.';
+
+  @override
+  String potOutboundTooMany(int max) {
+    return 'At most $max addresses';
+  }
+
+  @override
+  String potOutboundRemove(String address) {
+    return 'Remove $address';
+  }
+
+  @override
+  String get potOutboundEmpty => 'No addresses';
+
+  @override
+  String get potSettingsResetTrust => 'Reset trust…';
+
+  @override
+  String potResetTrustTitle(String name) {
+    return 'Reset $name\'s trust?';
+  }
+
+  @override
+  String potResetTrustBody(String name) {
+    return '$name starts a fresh conversation and will not remember this one: nothing from before stays in its context, and no summary is kept. You can still read the conversation. Its notes and reminders keep their own trust level.';
+  }
+
+  @override
+  String get potResetTrustConfirm => 'Reset trust';
+
+  @override
+  String potResetTrustFailed(String reason) {
+    return 'Could not reset trust: $reason';
+  }
+
+  @override
+  String effectSheetTitle(String pot) {
+    return '$pot asks before an action';
+  }
+
+  @override
+  String get effectRowAction => 'Action';
+
+  @override
+  String get effectRowTarget => 'Target';
+
+  @override
+  String get effectRowKind => 'Kind';
+
+  @override
+  String get effectRowFrom => 'From';
+
+  @override
+  String get effectRowArgs => 'Arguments';
+
+  @override
+  String get effectClassRead => 'Reads something';
+
+  @override
+  String get effectClassInternal => 'Changes its own notes or settings';
+
+  @override
+  String get effectClassReversible => 'A change that can be undone';
+
+  @override
+  String get effectClassIrreversible => 'Cannot be undone, or leaves pirc';
+
+  @override
+  String get effectClassRawPage => 'Reads a web page itself';
+
+  @override
+  String get effectFromPot => 'Its own conversation';
+
+  @override
+  String effectFromWork(String title) {
+    return 'Work: $title';
+  }
+
+  @override
+  String get effectFromWorkSession => 'A work session it opened';
+
+  @override
+  String get effectBrowserProfile =>
+      'Uses the pot\'s browser profile and any sites logged in there.';
+
+  @override
+  String get effectUserAsked =>
+      'You asked for this in this message. What the pot has read may still have changed the action.';
+
+  @override
+  String get effectExpandArgs =>
+      'Open the arguments to review them before you allow this.';
+
+  @override
+  String effectAllowFor(String duration) {
+    return 'Allow for $duration';
+  }
+
+  @override
+  String effectMinutes(int count) {
+    return '$count minutes';
+  }
+
+  @override
+  String effectHours(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hours',
+      one: '1 hour',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String effectGrantScope(String target, String scope) {
+    return '“Allow for” also allows calls of the same kind toward $target from $scope until the time is up or the pot\'s settings change.';
+  }
+
+  @override
+  String get effectOnceOnly => 'This can be allowed once only.';
+
+  @override
+  String effectAllowedUntil(String time) {
+    return 'Allowed until $time';
+  }
+
+  @override
+  String effectGrantLine(String scope, String target, String time) {
+    return 'Calls of the same kind toward $target from $scope are allowed until $time, unless the pot\'s settings change.';
+  }
+
+  @override
+  String effectGroupTitle(int count) {
+    return '$count actions from one request';
+  }
+
+  @override
+  String get effectGroupNote => 'Each action is answered on its own.';
+
+  @override
+  String effectAllowAll(int count) {
+    return 'Allow all $count shown, once each';
+  }
+
+  @override
+  String get effectAllowAllReview =>
+      'Open the arguments of every action to allow them all.';
+
+  @override
+  String effectAllowAllFailed(int count) {
+    return '$count could not be answered; they show their current state.';
+  }
+
+  @override
+  String effectWaiting(String action) {
+    return 'Waiting for you · $action';
+  }
+
+  @override
+  String get effectReviewRequired =>
+      'Read the action again before allowing it.';
+
+  @override
+  String get workApprovalTag => 'From pirc';
+
+  @override
+  String get workApprovalAllowed => 'You allowed this session\'s call';
+
+  @override
+  String get workApprovalDenied => 'You denied this session\'s call';
+
+  @override
+  String get workApprovalAnswered => 'You answered this session\'s call';
+
+  @override
+  String get effectScopePot => 'its own conversation';
+
+  @override
+  String effectScopeWork(String title) {
+    return 'the work “$title”';
+  }
+
+  @override
+  String get effectScopeWorkSession => 'a work session it opened';
+
+  @override
+  String get effectDigestMismatch =>
+      'The action shown does not match the one pirc recorded, so it cannot be allowed. Close this and open it again, or deny it.';
 }

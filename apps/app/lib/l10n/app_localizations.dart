@@ -6938,6 +6938,426 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This media cannot be played here.'**
   String get messageMediaUnsupported;
+
+  /// No description provided for @trustExternalLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Has read outside content'**
+  String get trustExternalLabel;
+
+  /// No description provided for @trustExternalSince.
+  ///
+  /// In en, this message translates to:
+  /// **'Has read outside content since {time}'**
+  String trustExternalSince(String time);
+
+  /// No description provided for @trustExternalNote.
+  ///
+  /// In en, this message translates to:
+  /// **'This came from a context that has read outside content.'**
+  String get trustExternalNote;
+
+  /// No description provided for @trustCleanLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Has not read outside content'**
+  String get trustCleanLabel;
+
+  /// No description provided for @activityOriginUser.
+  ///
+  /// In en, this message translates to:
+  /// **'You asked'**
+  String get activityOriginUser;
+
+  /// No description provided for @activityOriginPot.
+  ///
+  /// In en, this message translates to:
+  /// **'From a pot'**
+  String get activityOriginPot;
+
+  /// No description provided for @activityOriginEvent.
+  ///
+  /// In en, this message translates to:
+  /// **'From an event'**
+  String get activityOriginEvent;
+
+  /// No description provided for @activityOriginSelf.
+  ///
+  /// In en, this message translates to:
+  /// **'Its own reminder or review'**
+  String get activityOriginSelf;
+
+  /// No description provided for @activityOriginSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'From pirc'**
+  String get activityOriginSystem;
+
+  /// No description provided for @activityTrustExternal.
+  ///
+  /// In en, this message translates to:
+  /// **'Had read outside content'**
+  String get activityTrustExternal;
+
+  /// No description provided for @potGroupTrust.
+  ///
+  /// In en, this message translates to:
+  /// **'When it has read outside content'**
+  String get potGroupTrust;
+
+  /// No description provided for @potTrustStrict.
+  ///
+  /// In en, this message translates to:
+  /// **'Strict'**
+  String get potTrustStrict;
+
+  /// No description provided for @potTrustStrictDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Asks you before changes it can undo, and before anything it cannot undo or that leaves pirc'**
+  String get potTrustStrictDetail;
+
+  /// No description provided for @potTrustStandard.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard (default)'**
+  String get potTrustStandard;
+
+  /// No description provided for @potTrustStandardDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Makes changes it can undo within its permissions; asks you before anything it cannot undo or that leaves pirc'**
+  String get potTrustStandardDetail;
+
+  /// No description provided for @potTrustTrusted.
+  ///
+  /// In en, this message translates to:
+  /// **'Trusted'**
+  String get potTrustTrusted;
+
+  /// No description provided for @potTrustTrustedDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Asks you only before it reads a web page itself; its permissions still apply'**
+  String get potTrustTrustedDetail;
+
+  /// No description provided for @potTrustNote.
+  ///
+  /// In en, this message translates to:
+  /// **'A pot that reads the web or hears from other pots has read outside content most of the time. This is normal. With any choice, {name} asks before it reads a web page itself, and its permissions still apply.'**
+  String potTrustNote(String name);
+
+  /// No description provided for @potGroupOutbound.
+  ///
+  /// In en, this message translates to:
+  /// **'Addresses it may read'**
+  String get potGroupOutbound;
+
+  /// No description provided for @potOutboundNote.
+  ///
+  /// In en, this message translates to:
+  /// **'After it has read outside content, {name} reads web addresses that start with one of these without asking. Empty by default.'**
+  String potOutboundNote(String name);
+
+  /// No description provided for @potOutboundAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add an address'**
+  String get potOutboundAdd;
+
+  /// No description provided for @potOutboundHint.
+  ///
+  /// In en, this message translates to:
+  /// **'https://docs.example.com/'**
+  String get potOutboundHint;
+
+  /// No description provided for @potOutboundInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Use an https:// address with a host and no spaces, # part or user name.'**
+  String get potOutboundInvalid;
+
+  /// No description provided for @potOutboundTooMany.
+  ///
+  /// In en, this message translates to:
+  /// **'At most {max} addresses'**
+  String potOutboundTooMany(int max);
+
+  /// No description provided for @potOutboundRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {address}'**
+  String potOutboundRemove(String address);
+
+  /// No description provided for @potOutboundEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No addresses'**
+  String get potOutboundEmpty;
+
+  /// No description provided for @potSettingsResetTrust.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset trust…'**
+  String get potSettingsResetTrust;
+
+  /// No description provided for @potResetTrustTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset {name}\'s trust?'**
+  String potResetTrustTitle(String name);
+
+  /// No description provided for @potResetTrustBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} starts a fresh conversation and will not remember this one: nothing from before stays in its context, and no summary is kept. You can still read the conversation. Its notes and reminders keep their own trust level.'**
+  String potResetTrustBody(String name);
+
+  /// No description provided for @potResetTrustConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset trust'**
+  String get potResetTrustConfirm;
+
+  /// No description provided for @potResetTrustFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reset trust: {reason}'**
+  String potResetTrustFailed(String reason);
+
+  /// No description provided for @effectSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{pot} asks before an action'**
+  String effectSheetTitle(String pot);
+
+  /// No description provided for @effectRowAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Action'**
+  String get effectRowAction;
+
+  /// No description provided for @effectRowTarget.
+  ///
+  /// In en, this message translates to:
+  /// **'Target'**
+  String get effectRowTarget;
+
+  /// No description provided for @effectRowKind.
+  ///
+  /// In en, this message translates to:
+  /// **'Kind'**
+  String get effectRowKind;
+
+  /// No description provided for @effectRowFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'From'**
+  String get effectRowFrom;
+
+  /// No description provided for @effectRowArgs.
+  ///
+  /// In en, this message translates to:
+  /// **'Arguments'**
+  String get effectRowArgs;
+
+  /// No description provided for @effectClassRead.
+  ///
+  /// In en, this message translates to:
+  /// **'Reads something'**
+  String get effectClassRead;
+
+  /// No description provided for @effectClassInternal.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes its own notes or settings'**
+  String get effectClassInternal;
+
+  /// No description provided for @effectClassReversible.
+  ///
+  /// In en, this message translates to:
+  /// **'A change that can be undone'**
+  String get effectClassReversible;
+
+  /// No description provided for @effectClassIrreversible.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot be undone, or leaves pirc'**
+  String get effectClassIrreversible;
+
+  /// No description provided for @effectClassRawPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Reads a web page itself'**
+  String get effectClassRawPage;
+
+  /// No description provided for @effectFromPot.
+  ///
+  /// In en, this message translates to:
+  /// **'Its own conversation'**
+  String get effectFromPot;
+
+  /// No description provided for @effectFromWork.
+  ///
+  /// In en, this message translates to:
+  /// **'Work: {title}'**
+  String effectFromWork(String title);
+
+  /// No description provided for @effectFromWorkSession.
+  ///
+  /// In en, this message translates to:
+  /// **'A work session it opened'**
+  String get effectFromWorkSession;
+
+  /// No description provided for @effectBrowserProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Uses the pot\'s browser profile and any sites logged in there.'**
+  String get effectBrowserProfile;
+
+  /// No description provided for @effectUserAsked.
+  ///
+  /// In en, this message translates to:
+  /// **'You asked for this in this message. What the pot has read may still have changed the action.'**
+  String get effectUserAsked;
+
+  /// No description provided for @effectExpandArgs.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the arguments to review them before you allow this.'**
+  String get effectExpandArgs;
+
+  /// No description provided for @effectAllowFor.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow for {duration}'**
+  String effectAllowFor(String duration);
+
+  /// No description provided for @effectMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} minutes'**
+  String effectMinutes(int count);
+
+  /// No description provided for @effectHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 hour} other{{count} hours}}'**
+  String effectHours(int count);
+
+  /// No description provided for @effectGrantScope.
+  ///
+  /// In en, this message translates to:
+  /// **'“Allow for” also allows calls of the same kind toward {target} from {scope} until the time is up or the pot\'s settings change.'**
+  String effectGrantScope(String target, String scope);
+
+  /// No description provided for @effectOnceOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'This can be allowed once only.'**
+  String get effectOnceOnly;
+
+  /// No description provided for @effectAllowedUntil.
+  ///
+  /// In en, this message translates to:
+  /// **'Allowed until {time}'**
+  String effectAllowedUntil(String time);
+
+  /// No description provided for @effectGrantLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Calls of the same kind toward {target} from {scope} are allowed until {time}, unless the pot\'s settings change.'**
+  String effectGrantLine(String scope, String target, String time);
+
+  /// No description provided for @effectGroupTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} actions from one request'**
+  String effectGroupTitle(int count);
+
+  /// No description provided for @effectGroupNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Each action is answered on its own.'**
+  String get effectGroupNote;
+
+  /// No description provided for @effectAllowAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow all {count} shown, once each'**
+  String effectAllowAll(int count);
+
+  /// No description provided for @effectAllowAllReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the arguments of every action to allow them all.'**
+  String get effectAllowAllReview;
+
+  /// No description provided for @effectAllowAllFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} could not be answered; they show their current state.'**
+  String effectAllowAllFailed(int count);
+
+  /// No description provided for @effectWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for you · {action}'**
+  String effectWaiting(String action);
+
+  /// No description provided for @effectReviewRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Read the action again before allowing it.'**
+  String get effectReviewRequired;
+
+  /// No description provided for @workApprovalTag.
+  ///
+  /// In en, this message translates to:
+  /// **'From pirc'**
+  String get workApprovalTag;
+
+  /// No description provided for @workApprovalAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'You allowed this session\'s call'**
+  String get workApprovalAllowed;
+
+  /// No description provided for @workApprovalDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'You denied this session\'s call'**
+  String get workApprovalDenied;
+
+  /// No description provided for @workApprovalAnswered.
+  ///
+  /// In en, this message translates to:
+  /// **'You answered this session\'s call'**
+  String get workApprovalAnswered;
+
+  /// No description provided for @effectScopePot.
+  ///
+  /// In en, this message translates to:
+  /// **'its own conversation'**
+  String get effectScopePot;
+
+  /// No description provided for @effectScopeWork.
+  ///
+  /// In en, this message translates to:
+  /// **'the work “{title}”'**
+  String effectScopeWork(String title);
+
+  /// No description provided for @effectScopeWorkSession.
+  ///
+  /// In en, this message translates to:
+  /// **'a work session it opened'**
+  String get effectScopeWorkSession;
+
+  /// No description provided for @effectDigestMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'The action shown does not match the one pirc recorded, so it cannot be allowed. Close this and open it again, or deny it.'**
+  String get effectDigestMismatch;
 }
 
 class _AppLocalizationsDelegate

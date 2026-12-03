@@ -322,6 +322,7 @@ class PushReceiptTest {
                 mapOf("type" to "calendar", "eventId" to "e1", "occurrenceStart" to "2026-11-27T09:00")),
             Triple(push("""{"approvalId":"a1"}""", "needs_you"), NotificationChannels.NEEDS_YOU, mapOf("type" to "approval", "approvalId" to "a1")),
             Triple(push("""{"budgetRequestId":"b1"}""", "needs_you"), NotificationChannels.NEEDS_YOU, mapOf("type" to "budget", "budgetRequestId" to "b1")),
+            Triple(push("""{"effectApprovalId":"e1","potId":"p1"}""", "needs_you"), NotificationChannels.NEEDS_YOU, mapOf("type" to "effectApproval", "effectApprovalId" to "e1")),
             Triple(push("""{"potId":"p1","threadId":"t1"}""", "done"), NotificationChannels.DONE, mapOf("type" to "thread", "potId" to "p1", "threadId" to "t1")),
             Triple(push("""{"potId":"p1","threadId":"t1"}""", "progress"), NotificationChannels.PROGRESS, mapOf("type" to "thread", "potId" to "p1", "threadId" to "t1")),
             Triple(push("""{"activityNotificationId":"n1"}""", "done"), NotificationChannels.DONE, mapOf("type" to "activityNotification", "activityNotificationId" to "n1")),

@@ -39,17 +39,24 @@ pub fn approval(conn: &Connection, approval: &super::approvals::Approval) -> Pus
 
 /// A pot's effect waits for the user's approval card (plans/security.md,
 /// Step 3). Like every push it names no content: the card shows the exact
-/// action. Localized text is added with the card's client (step 3, part 3).
+/// action.
 pub fn effect_approval(conn: &Connection, approval: &super::gate::EffectApproval) -> PushMessage {
-    let pot = pot_name(conn, &approval.pot_id);
+    effect_approval_push(
+        &pot_name(conn, &approval.pot_id),
+        &approval.id,
+        &approval.pot_id,
+    )
+}
+
+fn effect_approval_push(pot: &str, approval_id: &str, pot_id: &str) -> PushMessage {
     PushMessage {
         title: format!("{pot} needs your approval"),
-        body: "Review the exact action it wants to take.".to_owned(),
-        tag: format!("effect-approval:{}", approval.id),
-        target: json!({ "effectApprovalId": approval.id, "potId": approval.pot_id }),
+        body: text::EFFECT_APPROVAL_BODY.to_owned(),
+        tag: format!("effect-approval:{approval_id}"),
+        target: json!({ "effectApprovalId": approval_id, "potId": pot_id }),
         category: Some(Category::NeedsYou),
         interaction: None,
-        text: None,
+        text: Some(PushText::new(text::POT_EFFECT_APPROVAL, &[("pot", pot)])),
     }
 }
 
@@ -131,5 +138,29 @@ pub fn work_opened(
         category: Some(Category::Progress),
         interaction: None,
         text: Some(PushText::new(text::POT_OPENED_WORK, &[("pot", &pot)])),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The effect approval push words its title from the pot's name, has a
+    /// fixed body and opens the card; it names nothing of the action.
+    #[test]
+    fn an_effect_approval_push_carries_its_text() {
+        let message = effect_approval_push("Butler", "eappr1", "p-butler");
+        assert_eq!(message.title, "Butler needs your approval");
+        assert_eq!(message.body, text::EFFECT_APPROVAL_BODY);
+        assert_eq!(message.tag, "effect-approval:eappr1");
+        assert_eq!(
+            message.target,
+            json!({ "effectApprovalId": "eappr1", "potId": "p-butler" })
+        );
+        assert_eq!(message.category, Some(Category::NeedsYou));
+        assert_eq!(
+            message.text,
+            Some(PushText::new("potEffectApproval", &[("pot", "Butler")]))
+        );
     }
 }

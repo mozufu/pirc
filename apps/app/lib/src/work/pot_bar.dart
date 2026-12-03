@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../chat/chat_data.dart';
 import '../chat/chat_list_screen.dart';
+import '../chat/effect_sheet.dart';
 import '../chat/thread_cards.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
@@ -171,5 +172,30 @@ Widget? potInstructionEntry(BuildContext context, Message message) {
       ),
     ),
     source: l10n.notSentByYou,
+  );
+}
+
+/// A `pot-approval` message: pirc tells this work session how the user
+/// answered one of its calls. A system card, never user or pot text; it
+/// opens the approval. Its facts come from the message `details`.
+Widget? potApprovalEntry(BuildContext context, Message message) {
+  final notice = message.potApproval;
+  if (message.systemKind != 'pot-approval' || notice == null) return null;
+  final l10n = AppLocalizations.of(context);
+  final allowed =
+      notice.state == 'allowed_once' || notice.state == 'allowed_for';
+  final text = switch (notice.state) {
+    'allowed_once' || 'allowed_for' => l10n.workApprovalAllowed,
+    'denied' => l10n.workApprovalDenied,
+    _ => l10n.workApprovalAnswered,
+  };
+  return Padding(
+    key: ValueKey('pot-approval-${notice.effectApprovalId}'),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    child: DecidedLine(
+      text: '${l10n.workApprovalTag} · $text',
+      ok: allowed,
+      onTap: () => showEffectApprovalSheet(context, notice.effectApprovalId),
+    ),
   );
 }

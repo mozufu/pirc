@@ -7,6 +7,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
+import '../format.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'new_pot_screen.dart';
@@ -132,6 +133,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
         work: step == PotStep.work ? draft.work : null,
         permissions: step == PotStep.reach ? draft.permissions : null,
         autonomy: step == PotStep.reach ? draft.autonomy : null,
+        trust: step == PotStep.reach ? draft.trust : null,
         models: step == PotStep.models ? draft.models : null,
       );
       if (!mounted) return;
@@ -182,6 +184,44 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
           _errors[step] = error.message;
         });
       }
+    }
+  }
+
+  bool _resetting = false;
+
+  /// Reset trust (security.md, Step 3): confirmed first, because the pot
+  /// will not remember the conversation. Saved with the pot's revision; a
+  /// 409 reads the pot again.
+  Future<void> _resetTrust() async {
+    final pot = _pot;
+    final api = ref.read(apiProvider);
+    if (pot == null || api == null || _resetting) return;
+    final reset = await showResetTrustDialog(context, pot.name);
+    if (reset != true || !mounted) return;
+    setState(() => _resetting = true);
+    final pots = PotsApi(api);
+    try {
+      final fresh = await pots.resetTrust(widget.potId, revision: pot.revision);
+      if (!mounted) return;
+      setState(() {
+        _resetting = false;
+        _conflicts.addAll(_adopt(fresh, force: true));
+      });
+      ref.invalidate(potProvider(widget.potId));
+      ref.invalidate(potsProvider);
+    } on PircException catch (error) {
+      if (!mounted) return;
+      setState(() => _resetting = false);
+      if (error is ApiError && error.status == 409) {
+        ref.invalidate(potProvider(widget.potId));
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context).potResetTrustFailed(error.message),
+          ),
+        ),
+      );
     }
   }
 
@@ -280,6 +320,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                       onChanged: (d) => _update(step, d),
                       issues: issues(step),
                       potId: widget.potId,
+                      allowlist: true,
                     ),
                     _ => PotModelsForm(
                       key: const ValueKey('pot-step-models'),
@@ -308,6 +349,24 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                     enabled: pot.state != 'archived',
                     onTap: () =>
                         context.go(chatLocation(handoverNewKey(widget.potId))),
+                  ),
+                  GroupedRow(
+                    key: const ValueKey('settings-reset-trust'),
+                    title: l10n.potSettingsResetTrust,
+                    wrapSubtitle: true,
+                    subtitle: !pot.external
+                        ? l10n.trustCleanLabel
+                        : pot.contextExternalSince == null
+                        ? l10n.trustExternalLabel
+                        : l10n.trustExternalSince(
+                            clockTime(
+                              context,
+                              pot.contextExternalSince!,
+                              now: ref.read(clockProvider)(),
+                            ),
+                          ),
+                    enabled: pot.state != 'archived' && !_resetting,
+                    onTap: _resetTrust,
                   ),
                   GroupedRow(
                     key: const ValueKey('settings-retire'),
@@ -350,6 +409,31 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
       ),
     );
   }
+}
+
+/// The reset confirmation: the pot will not remember the conversation; the
+/// transcript stays readable; notes and reminders keep their own level.
+Future<bool?> showResetTrustDialog(BuildContext context, String name) {
+  final l10n = AppLocalizations.of(context);
+  return showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      key: const ValueKey('reset-trust-dialog'),
+      title: Text(l10n.potResetTrustTitle(name)),
+      content: Text(l10n.potResetTrustBody(name)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          key: const ValueKey('confirm-reset-trust'),
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(l10n.potResetTrustConfirm),
+        ),
+      ],
+    ),
+  );
 }
 
 /// One of the four sections: its title, the form, what happened to the

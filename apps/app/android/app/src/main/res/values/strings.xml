@@ -82,6 +82,8 @@
     <string name="push_pot_budget_blocked_body">A budget limit is used up. Open the thread to review its limits.</string>
     <string name="push_pot_budget_request_title">%1$s asks for more budget</string>
     <string name="push_pot_budget_request_body">Open it to approve or deny.</string>
+    <string name="push_pot_effect_approval_title">%1$s needs your approval</string>
+    <string name="push_pot_effect_approval_body">Review the exact action it wants to take.</string>
     <string name="push_pot_handover_title">%1$s proposes a handover</string>
     <string name="push_pot_handover_body">Open the thread to review it.</string>
     <string name="push_pot_replied_title">%1$s replied</string>

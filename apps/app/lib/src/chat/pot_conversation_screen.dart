@@ -12,6 +12,7 @@ import '../connection/hints.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
+import 'effect_sheet.dart';
 import 'thread_cards.dart';
 import 'thread_data.dart';
 import 'thread_view.dart';
@@ -251,6 +252,13 @@ class _Header extends ConsumerWidget {
           : Avatar(name: name, color: deletedColor ?? 1, size: AvatarSize.md),
       name: name,
       line: line,
+      // P42: a neutral label, never a warning; a clean context shows none.
+      badge: summary != null && summary.external
+          ? TrustLabel(
+              key: const ValueKey('trust-label'),
+              since: summary.contextExternalSince,
+            )
+          : null,
       showBack: showBack,
       onOpen: onOpen,
       openTooltip: l10n.potProfileOf(name),
@@ -271,11 +279,15 @@ class ThreadHeader extends StatelessWidget {
     required this.onOpen,
     required this.openTooltip,
     this.onBack,
+    this.badge,
   });
 
   final Widget? avatar;
   final String name;
   final String line;
+
+  /// Under the bar: a pot's trust label.
+  final Widget? badge;
   final bool showBack;
   final VoidCallback? onOpen;
   final String openTooltip;
@@ -287,7 +299,7 @@ class ThreadHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    return SizedBox(
+    final bar = SizedBox(
       height: PircSize.topBar,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -357,6 +369,20 @@ class ThreadHeader extends StatelessWidget {
           ],
         ),
       ),
+    );
+    final badge = this.badge;
+    if (badge == null) return bar;
+    // On its own line under the bar, so it is never cut at phone width.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        bar,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+          child: Align(alignment: Alignment.centerLeft, child: badge),
+        ),
+      ],
     );
   }
 }

@@ -23,6 +23,16 @@ final pendingApprovalsProvider = FutureProvider<List<ModelApproval>>((ref) {
   return PotsApi(requireApi(ref)).approvals(state: 'pending');
 });
 
+/// Pending effect approvals (the gate's cards); read again on
+/// `approvals_changed`. List items carry no full arguments: the sheet reads
+/// each one.
+final pendingEffectApprovalsProvider = FutureProvider<List<EffectApproval>>((
+  ref,
+) {
+  watchHint(ref, 'approvals_changed');
+  return DecisionsApi(requireApi(ref)).effectApprovals(state: 'pending');
+});
+
 enum WorkFilter { all, needsYou, running, mine, pots }
 
 /// Who started a session, for line 1 of its row.
@@ -101,6 +111,37 @@ class ApprovalItem extends WorkItem {
   String get key => 'approval:${approval.id}';
 }
 
+/// A pending effect approval: a pot (or a work session it opened) waits
+/// for the user before one call. It opens the effect approval sheet.
+class EffectApprovalItem extends WorkItem {
+  const EffectApprovalItem(
+    this.approval,
+    this.potName, {
+    this.workTitle,
+    this.workspace = '',
+  });
+
+  final EffectApproval approval;
+  final String potName;
+
+  /// The work the call came from, when a work session made it.
+  final String? workTitle;
+
+  /// The workspace of that work session; empty for the pot's own call.
+  final String workspace;
+
+  @override
+  String get title => workTitle ?? approval.target;
+  @override
+  String get workspaceId => workspace;
+  @override
+  int get time => approval.createdAt;
+  @override
+  bool get needsYou => true;
+  @override
+  String get key => 'effect-approval:${approval.id}';
+}
+
 /// A project group: the folder header and its rows.
 @immutable
 class WorkGroup {
@@ -137,6 +178,7 @@ WorkList buildWorkList({
   required List<PotWork> works,
   required List<PotSummary> pots,
   required List<ModelApproval> approvals,
+  List<EffectApproval> effectApprovals = const [],
   WorkFilter filter = WorkFilter.all,
   String query = '',
 }) {
@@ -158,6 +200,14 @@ WorkList buildWorkList({
     for (final approval in approvals)
       if (approval.state == 'pending')
         ApprovalItem(approval, potNames[approval.potId] ?? ''),
+    for (final approval in effectApprovals)
+      if (approval.pending)
+        EffectApprovalItem(
+          approval,
+          potNames[approval.potId] ?? '',
+          workTitle: workBySessionTitle(works, approval.sessionId),
+          workspace: _sessionWorkspace(sessions, approval.sessionId),
+        ),
   ];
   final needsYou = items.where((item) => item.needsYou).length;
   bool keep(WorkItem item) => switch (filter) {
@@ -166,7 +216,9 @@ WorkList buildWorkList({
     WorkFilter.running => item is SessionItem && item.running,
     WorkFilter.mine => item is SessionItem && item.mine,
     WorkFilter.pots =>
-      item is ApprovalItem || (item is SessionItem && item.openedByPot),
+      item is ApprovalItem ||
+          item is EffectApprovalItem ||
+          (item is SessionItem && item.openedByPot),
   };
   final needle = query.trim().toLowerCase();
   bool matches(WorkItem item) {
@@ -212,6 +264,23 @@ WorkList buildWorkList({
   return WorkList(groups: groups, needsYou: needsYou);
 }
 
+/// The title of the pot work in [sessionId], if a pot opened it.
+String? workBySessionTitle(List<PotWork> works, String? sessionId) {
+  if (sessionId == null) return null;
+  for (final work in works) {
+    if (work.sessionId == sessionId) return work.title;
+  }
+  return null;
+}
+
+String _sessionWorkspace(List<Session> sessions, String? sessionId) {
+  if (sessionId == null) return '';
+  for (final session in sessions) {
+    if (session.id == sessionId) return session.workspaceId;
+  }
+  return '';
+}
+
 final workFilterProvider = NotifierProvider<WorkFilterNotifier, WorkFilter>(
   WorkFilterNotifier.new,
 );
@@ -244,6 +313,8 @@ final workListProvider = Provider<AsyncValue<WorkList>>((ref) {
       works: ref.watch(potWorksProvider).value ?? const [],
       pots: ref.watch(potsProvider).value ?? const [],
       approvals: ref.watch(pendingApprovalsProvider).value ?? const [],
+      effectApprovals:
+          ref.watch(pendingEffectApprovalsProvider).value ?? const [],
       filter: ref.watch(workFilterProvider),
       query: ref.watch(workQueryProvider),
     ),
@@ -255,8 +326,12 @@ final workBadgeProvider = Provider<int>((ref) {
   final sessions = ref.watch(sessionsProvider).value ?? const <Session>[];
   final approvals =
       ref.watch(pendingApprovalsProvider).value ?? const <ModelApproval>[];
+  final effects =
+      ref.watch(pendingEffectApprovalsProvider).value ??
+      const <EffectApproval>[];
   return sessions.where((s) => s.runStatus == 'waiting_input').length +
-      approvals.where((a) => a.state == 'pending').length;
+      approvals.where((a) => a.state == 'pending').length +
+      effects.where((a) => a.pending).length;
 });
 
 /// The pot work of a session, if a pot opened it.

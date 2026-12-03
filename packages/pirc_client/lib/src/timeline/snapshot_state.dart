@@ -53,6 +53,7 @@ Interaction _interaction(Object? raw) {
   final answeredBy = str(field(raw, 'answeredBy'));
   final resolvedAt = number(field(raw, 'resolvedAt'));
   final relayed = _relayedFrom(field(request, 'relayed'));
+  final contextTrust = str(field(raw, 'contextTrust'));
   Interaction build({
     String kind = 'input',
     List<InteractionOption> options = const [],
@@ -84,6 +85,7 @@ Interaction _interaction(Object? raw) {
     cancelLabel: cancelLabel,
     modelChoice: modelChoice,
     userRequestChoice: userRequestChoice,
+    contextTrust: contextTrust,
   );
 
   switch (kind) {
