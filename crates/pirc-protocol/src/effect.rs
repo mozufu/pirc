@@ -13,6 +13,9 @@
 //! restrictive class that applies. A name with no class is refused.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::reader::{WEB_READ_RAW_ARG, WEB_READ_TOOL};
 
 /// What an effect can do, from least to most restrictive for ordinary
 /// effects. [`EffectClass::RawPageAccess`] stands apart: it is a read that a
@@ -32,8 +35,9 @@ pub enum EffectClass {
     /// starting an `ask` model, asking for money, changing any setting other
     /// than the pot's own internal ones.
     IrreversibleOrOutbound,
-    /// A pot reading a web page itself (`web_fetch`, `browser_*`, and later
-    /// `web_read(raw)`): always an approval card for pots, even under Trusted.
+    /// A pot reading a web page itself (`web_fetch`, `browser_*`,
+    /// `web_read` with `raw: true`): always an approval card for pots, even
+    /// under Trusted.
     RawPageAccess,
 }
 
@@ -325,6 +329,11 @@ const TOOLS: &[ToolEntry] = &[
     // Loads an address the caller chooses in the browser: an exit (P41),
     // and raw page access for a pot (P40).
     page("web_fetch", IrreversibleOrOutbound),
+    // A digest of the page from the reader (plans/security.md, Step 3b): a
+    // read of external content. With `raw: true` it is raw page access for
+    // a pot ([`tool_call_class`]); the Gateway classes a digest read of an
+    // address the pot was not given as an exit (P41).
+    external("web_read", Read),
     // The query goes only to the configured search provider (P41).
     gateway(external("web_search", Read)),
     gateway(tool("work_open", ReversibleEffect)),
@@ -345,6 +354,35 @@ pub fn tool_class(name: &str, caller: Caller) -> Option<EffectClass> {
         Caller::Pot if entry.raw_page => EffectClass::RawPageAccess,
         _ => entry.class,
     })
+}
+
+/// The class of one call of a tool, with its arguments, for `caller`.
+/// `None`: unclassified, refused. As [`tool_class`], except that a pot's
+/// `web_read` that asks for the page itself is raw page access (P40).
+/// `args` is `None` when the arguments are unknown (too long to send); a
+/// call whose arguments do not show it is a digest read is treated as raw.
+pub fn tool_call_class(name: &str, caller: Caller, args: Option<&Value>) -> Option<EffectClass> {
+    if caller == Caller::Pot && raw_page_call(name, args) {
+        return tool_class(name, caller).map(|_| EffectClass::RawPageAccess);
+    }
+    tool_class(name, caller)
+}
+
+/// Whether a call of `name` with `args` reads a page itself: a raw page
+/// tool ([`raw_page_tool`]), or `web_read` unless its `raw` argument is
+/// absent, `null` or `false`. Unknown arguments (`None`), and a `raw` of
+/// any other value, count as raw: the stricter reading.
+pub fn raw_page_call(name: &str, args: Option<&Value>) -> bool {
+    if name != WEB_READ_TOOL {
+        return raw_page_tool(name);
+    }
+    let Some(args) = args else {
+        return true;
+    };
+    !matches!(
+        args.get(WEB_READ_RAW_ARG),
+        None | Some(Value::Null) | Some(Value::Bool(false))
+    )
 }
 
 /// Whether a tool's results are external content (plans/security.md, input
@@ -419,8 +457,9 @@ pub const PAGE_REASON_ARG: &str = "reason";
 /// The longest reason a raw page call may state, in characters.
 pub const PAGE_REASON_MAX: usize = 500;
 
-/// Whether a pot's call of `name` is raw page access (P40): `web_fetch` and
-/// every `browser_*` tool.
+/// Whether every pot call of `name` is raw page access (P40): `web_fetch`
+/// and every `browser_*` tool. A `web_read` call is raw page access only
+/// when it asks for the page itself ([`raw_page_call`]).
 pub fn raw_page_tool(name: &str) -> bool {
     entry(name).is_some_and(|entry| entry.raw_page)
 }
@@ -569,6 +608,62 @@ mod tests {
         }
         assert!(raw_page_tool("web_fetch"));
         assert!(!raw_page_tool("web_search"));
+    }
+
+    #[test]
+    fn a_pot_s_raw_web_read_is_raw_page_access() {
+        use serde_json::json;
+        let read = Some(EffectClass::Read);
+        let raw = Some(EffectClass::RawPageAccess);
+        assert_eq!(tool_class("web_read", Caller::Pot), read);
+        assert!(!raw_page_tool("web_read"));
+        assert!(tool_admits_external_content("web_read"));
+        assert!(!decided_at_gateway_op("web_read"));
+        // The Node asks the Gateway about every call: it checks the reader,
+        // the address and the raw page approval.
+        assert_eq!(node_gate("web_read", Caller::Pot), NodeGate::Ask);
+        let digest = [
+            json!({ "url": "https://example.com/" }),
+            json!({ "url": "https://example.com/", "raw": false }),
+            json!({ "url": "https://example.com/", "raw": null }),
+            json!({ "url": "https://example.com/", "question": "When?" }),
+        ];
+        let page = [
+            json!({ "url": "https://example.com/", "raw": true }),
+            json!({ "url": "https://example.com/", "raw": "true" }),
+            json!({ "url": "https://example.com/", "raw": 1 }),
+            json!({ "url": "https://example.com/", "raw": "false" }),
+        ];
+        for args in &digest {
+            assert!(!raw_page_call("web_read", Some(args)), "{args}");
+            assert_eq!(tool_call_class("web_read", Caller::Pot, Some(args)), read);
+            assert_eq!(tool_call_class("web_read", Caller::Work, Some(args)), read);
+        }
+        for args in &page {
+            assert!(raw_page_call("web_read", Some(args)), "{args}");
+            assert_eq!(tool_call_class("web_read", Caller::Pot, Some(args)), raw);
+            // Work sessions keep their preset behavior.
+            assert_eq!(tool_call_class("web_read", Caller::Work, Some(args)), read);
+        }
+        // Unknown arguments are the stricter reading.
+        assert!(raw_page_call("web_read", None));
+        assert_eq!(tool_call_class("web_read", Caller::Pot, None), raw);
+        assert_eq!(tool_call_class("web_read", Caller::Work, None), read);
+        // Every other tool is classed as by its name.
+        let any = json!({ "raw": true });
+        for caller in [Caller::Pot, Caller::Work] {
+            for name in TOOL_NAMES.iter().filter(|name| **name != "web_read") {
+                for args in [None, Some(&any)] {
+                    assert_eq!(
+                        tool_call_class(name, caller, args),
+                        tool_class(name, caller),
+                        "{name}"
+                    );
+                    assert_eq!(raw_page_call(name, args), raw_page_tool(name), "{name}");
+                }
+            }
+        }
+        assert_eq!(tool_call_class("made_up", Caller::Pot, None), None);
     }
 
     #[test]

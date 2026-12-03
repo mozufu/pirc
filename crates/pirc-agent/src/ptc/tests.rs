@@ -583,6 +583,11 @@ fn renders_what_the_model_sees_of_a_report() {
     );
     assert!(!registry::capability_meta("read").agent_data);
     assert!(registry::capability_meta("board_read").agent_data);
+    // A pot's page digest is web content like the page itself: a script
+    // that returns it is fenced.
+    let web_read = registry::capability_meta("web_read");
+    assert!(web_read.untrusted && !web_read.agent_data);
+    assert_eq!(web_read, registry::capability_meta("web_fetch"));
     assert_eq!(unfence("a ptc_Result b"), "a PTC‗RESULT b");
     assert_eq!(
         truncate_output(&"x".repeat(100), 50),

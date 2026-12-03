@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 use crate::inference::{AssistantDelta, InferenceErrorCode, InferenceRequest, Message};
 use crate::mode::{Mode, ModeId};
 use crate::models::Models;
+use crate::reader::{ReaderDigest, ReaderError};
 
 /// Node → gateway. `Register` must be the first frame and only the first:
 /// the receiver rejects a later one (TS parses registration separately).
@@ -79,6 +80,35 @@ pub enum NodeMessage {
         stream_id: String,
         code: i64,
         reason: String,
+    },
+    /// A page the Node read for a pot's `web_read` (plans/security.md, Step
+    /// 3b), for the Gateway's reader model. The Node sends it itself: the
+    /// page's text and links never reach the agent. The Gateway answers
+    /// with [`GatewayMessage::ReaderEnd`]. Limits: [`crate::reader`].
+    ReaderStart {
+        request_id: String,
+        /// The Node session whose `web_read` this is; the Gateway finds
+        /// the pot and its causal root from it, never from the page.
+        session: String,
+        /// The address the pot asked for.
+        url: String,
+        /// The address the page ended at, after redirects.
+        final_url: String,
+        title: String,
+        /// The text of the page's accessibility tree, already cut.
+        text: String,
+        /// Absolute `http(s)` links found in the page; a digest keeps only
+        /// these.
+        links: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        question: Option<String>,
+    },
+    /// The read of [`NodeMessage::ReaderStart`] `request_id` is no longer
+    /// wanted (its asker went away or stopped waiting). The Gateway stops
+    /// the reader run, keeps nothing from it and sends no
+    /// [`GatewayMessage::ReaderEnd`]. An unknown id is ignored.
+    ReaderCancel {
+        request_id: String,
     },
 }
 
@@ -242,6 +272,13 @@ pub enum GatewayMessage {
         )]
         body: Option<Value>,
     },
+    /// The answer to [`NodeMessage::ReaderStart`]: the validated digest,
+    /// or why there is none.
+    ReaderEnd {
+        request_id: String,
+        #[serde(with = "crate::reader::result")]
+        result: Result<ReaderDigest, ReaderError>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -327,6 +364,14 @@ mod tests {
             json!({ "type": "agent_request", "requestId": "r", "sessionId": "s",
                 "op": "memory.note" }),
             json!({ "type": "terminal_closed", "streamId": "t", "code": 0, "reason": "exit" }),
+            json!({ "type": "reader_start", "requestId": "r", "session": "s",
+                "url": "https://example.com/a", "finalUrl": "https://example.com/b",
+                "title": "B", "text": "Hello", "links": ["https://example.com/c"],
+                "question": "What is the date?" }),
+            json!({ "type": "reader_start", "requestId": "r", "session": "s",
+                "url": "https://example.com/a", "finalUrl": "https://example.com/a",
+                "title": "", "text": "", "links": [] }),
+            json!({ "type": "reader_cancel", "requestId": "r" }),
         ] {
             round_trip::<NodeMessage>(&frame).unwrap_or_else(|error| panic!("{frame}: {error}"));
         }
@@ -350,8 +395,52 @@ mod tests {
                 "terminalId": "browser", "kind": "browser" }),
             json!({ "type": "agent_response", "requestId": "r", "status": 200,
                 "body": { "result": 1 } }),
+            json!({ "type": "reader_end", "requestId": "r", "result": { "ok": {
+                "title": "T", "facts": ["f"], "answer": "a", "links": ["https://example.com/"] } } }),
+            json!({ "type": "reader_end", "requestId": "r", "result": { "ok": {
+                "facts": [], "links": [] } } }),
+            json!({ "type": "reader_end", "requestId": "r", "result": { "error": {
+                "code": "reader_unavailable", "message": "No reader model" } } }),
         ] {
             round_trip::<GatewayMessage>(&frame).unwrap_or_else(|error| panic!("{frame}: {error}"));
         }
+    }
+
+    #[test]
+    fn reader_frames_parse_to_their_fields() {
+        let frame: GatewayMessage = serde_json::from_value(json!({ "type": "reader_end",
+            "requestId": "r", "result": { "error": { "code": "c", "message": "m" } } }))
+        .unwrap();
+        assert_eq!(
+            frame,
+            GatewayMessage::ReaderEnd {
+                request_id: "r".into(),
+                result: Err(ReaderError {
+                    code: "c".into(),
+                    message: "m".into()
+                }),
+            }
+        );
+        for invalid in [
+            json!({ "type": "reader_end", "requestId": "r", "result": {} }),
+            json!({ "type": "reader_end", "requestId": "r",
+                "result": { "ok": { "facts": [], "links": [] }, "error": { "code": "c", "message": "m" } } }),
+            json!({ "type": "reader_end", "requestId": "r",
+                "result": { "ok": { "facts": [], "links": [], "extra": 1 } } }),
+            json!({ "type": "reader_end", "requestId": "r", "result": { "Ok": {} } }),
+        ] {
+            assert!(
+                serde_json::from_value::<GatewayMessage>(invalid.clone()).is_err(),
+                "{invalid}"
+            );
+        }
+        let start: NodeMessage = serde_json::from_value(json!({ "type": "reader_start",
+            "requestId": "r", "session": "s", "url": "u", "finalUrl": "f", "title": "t",
+            "text": "x", "links": [] }))
+        .unwrap();
+        let NodeMessage::ReaderStart { question, .. } = start else {
+            panic!("reader_start expected");
+        };
+        assert_eq!(question, None);
     }
 }

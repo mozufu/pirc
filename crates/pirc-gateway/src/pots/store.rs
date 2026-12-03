@@ -971,3 +971,152 @@ pub fn update_settings(conn: &mut Connection, owner: &str, next: Settings) -> Ap
     tx.commit()?;
     Ok(out)
 }
+
+/// Whether `url` matches an entry of a pot's outbound allowlist
+/// ([`TrustSettings::outbound_allowlist`]): it starts with the entry, and
+/// the entry ends at a `/` or `?`, or where the URL's host ends (the URL
+/// goes on with `/` or `?`, or ends there). Exact text: a host in another
+/// case, a port, user information or a longer host never matches.
+pub fn outbound_allows(list: &[String], url: &str) -> bool {
+    list.iter().any(|entry| {
+        url.strip_prefix(entry.as_str()).is_some_and(|rest| {
+            entry.ends_with(['/', '?']) || rest.is_empty() || rest.starts_with(['/', '?'])
+        })
+    })
+}
+
+/// Where the Gateway learned that a pot was given an address (P41).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UrlSource {
+    /// The user's own clean message to the pot.
+    User,
+    /// A result of the pot's own `web_search`.
+    Search,
+    /// A link of a validated reader digest.
+    Digest,
+}
+
+impl UrlSource {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Search => "search",
+            Self::Digest => "digest",
+        }
+    }
+}
+
+/// Remember `urls` as given to the pot (`pot_known_urls`), each in its
+/// standard form (as a web address parser writes it back: `https://e.example`
+/// is `https://e.example/`), the only form a `web_read` may name. An
+/// address that does not parse, or whose standard form is not a web address
+/// ([`crate::reader::web_address`]), is skipped; one already known moves to
+/// the newest. The table keeps the newest
+/// [`pirc_protocol::reader::POT_KNOWN_URLS_MAX`].
+pub fn remember_urls<'a>(
+    conn: &Connection,
+    pot_id: &str,
+    urls: impl IntoIterator<Item = &'a str>,
+    source: UrlSource,
+) -> ApiResult<()> {
+    let now = now_ms();
+    let mut insert = conn.prepare_cached(
+        "INSERT INTO pot_known_urls(pot_id,url,source,created_at) VALUES(?1,?2,?3,?4)
+         ON CONFLICT(pot_id,url) DO UPDATE SET source=excluded.source,created_at=excluded.created_at",
+    )?;
+    for url in urls {
+        let Ok(parsed) = url::Url::parse(url) else {
+            continue;
+        };
+        let standard = parsed.as_str();
+        if crate::reader::web_address(standard) {
+            insert.execute(params![pot_id, standard, source.as_str(), now])?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether the pot was given exactly `url`.
+pub fn known_url(conn: &Connection, pot_id: &str, url: &str) -> ApiResult<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pot_known_urls WHERE pot_id=?1 AND url=?2)",
+        params![pot_id, url],
+        |r| r.get(0),
+    )?)
+}
+
+/// The owner's reader model setting (Settings → Pots → Reader model).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReaderSetting {
+    /// `None`: the default, the cheapest configured model.
+    pub reader_model: Option<crate::reader::ReaderModel>,
+    pub revision: i64,
+}
+
+/// The owner's reader model setting; revision 1 before it was ever set.
+pub fn reader_setting(conn: &Connection, owner: &str) -> ApiResult<ReaderSetting> {
+    let row: Option<(Option<String>, Option<String>, i64)> = conn
+        .query_row(
+            "SELECT provider,model,revision FROM pot_reader_settings WHERE owner_user=?1",
+            [owner],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    Ok(match row {
+        Some((provider, model, revision)) => ReaderSetting {
+            reader_model: provider
+                .zip(model)
+                .map(|(provider, model)| crate::reader::ReaderModel { provider, model }),
+            revision,
+        },
+        None => ReaderSetting {
+            reader_model: None,
+            revision: 1,
+        },
+    })
+}
+
+/// Set the owner's reader model (`None`: the default) at `revision`; a
+/// stale revision is a conflict. The caller checks that the model is
+/// configured.
+pub fn update_reader_setting(
+    conn: &mut Connection,
+    owner: &str,
+    next: Option<&crate::reader::ReaderModel>,
+    revision: i64,
+) -> ApiResult<ReaderSetting> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if reader_setting(&tx, owner)?.revision != revision {
+        return Err(ApiError::new(
+            409,
+            "revision_conflict",
+            "The reader model setting changed; reload it and try again",
+        ));
+    }
+    let now = now_ms();
+    tx.execute(
+        "INSERT OR IGNORE INTO pot_reader_settings(owner_user,updated_at) VALUES(?1,?2)",
+        params![owner, now],
+    )?;
+    let changed = tx.execute(
+        "UPDATE pot_reader_settings SET provider=?2,model=?3,revision=revision+1,updated_at=?4
+         WHERE owner_user=?1",
+        params![
+            owner,
+            next.map(|m| m.provider.as_str()),
+            next.map(|m| m.model.as_str()),
+            now
+        ],
+    );
+    if let Err(rusqlite::Error::SqliteFailure(failure, _)) = &changed
+        && failure.code == rusqlite::ErrorCode::ConstraintViolation
+    {
+        return Err(invalid(
+            "The reader model is not a model this Gateway serves",
+        ));
+    }
+    changed?;
+    let out = reader_setting(&tx, owner)?;
+    tx.commit()?;
+    Ok(out)
+}

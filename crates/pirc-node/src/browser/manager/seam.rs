@@ -26,17 +26,20 @@ use crate::browser::engine::locator::{Locator, WaitState};
 use crate::browser::engine::page::{self, Page};
 use crate::browser::engine::screencast::{ScreencastFrame, ScreencastOptions};
 use crate::browser::engine::screenshot::ScreenshotOptions;
+use crate::browser::engine::snapshot::AriaMode;
 use crate::browser::engine::{LoadState, MouseButton, Result};
 
 pub type PageRef = Arc<dyn PageApi>;
 pub type ContextRef = Arc<dyn ContextApi>;
 pub type FrameSink = Arc<dyn Fn(ScreencastFrame) + Send + Sync>;
 
-/// Starts a workspace's context (`chromium.launchPersistentContext`).
+/// Starts a workspace's context (`chromium.launchPersistentContext`), or
+/// a page read's fresh one.
 pub trait Launcher: Send + Sync {
     /// The error is the reason ("Could not start the browser: <first line>").
     /// `hosts` is the guard every request of the context goes through
-    /// (created on first use).
+    /// (created on first use). `switches` are this launch's own, after
+    /// the usual ones.
     fn launch(
         &self,
         executable: &Path,
@@ -44,6 +47,7 @@ pub trait Launcher: Send + Sync {
         viewport: (u32, u32),
         env: BTreeMap<String, String>,
         hosts: Arc<LazyHosts>,
+        switches: &[&str],
     ) -> BoxFuture<'static, std::result::Result<ContextRef, String>>;
 }
 
@@ -58,14 +62,20 @@ impl Launcher for ChromiumLauncher {
         viewport: (u32, u32),
         env: BTreeMap<String, String>,
         hosts: Arc<LazyHosts>,
+        switches: &[&str],
     ) -> BoxFuture<'static, std::result::Result<ContextRef, String>> {
         let executable = executable.to_owned();
         let profile_dir = profile_dir.to_owned();
+        let extra_switches = switches.iter().map(|&switch| switch.to_owned()).collect();
         Box::pin(async move {
             let context = Context::launch(
                 &executable,
                 &profile_dir,
-                LaunchOptions { viewport, env },
+                LaunchOptions {
+                    viewport,
+                    env,
+                    extra_switches,
+                },
                 hosts.get(),
             )
             .await?;
@@ -81,6 +91,12 @@ pub trait ContextApi: Send + Sync {
     /// Resolves when the context is gone (`close` event).
     fn closed(&self) -> BoxFuture<'_, ()>;
     fn close(&self) -> BoxFuture<'_, ()>;
+    /// Resolves when the browser's process has exited; at once for a
+    /// context without one. It does not borrow the context, so it can be
+    /// awaited after the context is dropped (which kills the process).
+    fn exited(&self) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
 }
 
 impl ContextApi for Context {
@@ -101,6 +117,10 @@ impl ContextApi for Context {
 
     fn close(&self) -> BoxFuture<'_, ()> {
         Box::pin(Context::close(self))
+    }
+
+    fn exited(&self) -> BoxFuture<'static, ()> {
+        Box::pin(Context::exited(self))
     }
 }
 
@@ -145,6 +165,10 @@ pub trait PageApi: Send + Sync {
     fn evaluate<'a>(&'a self, function: &'a str) -> BoxFuture<'a, Result<Value>>;
     /// `page.ariaSnapshot({mode: 'ai', timeout})`.
     fn aria_snapshot(&self, timeout: Duration) -> BoxFuture<'_, Result<String>>;
+    /// `page.ariaSnapshot({timeout})`: the main frame's accessibility tree
+    /// without refs ([`AriaMode::Text`]), what a page read sends to the
+    /// reader.
+    fn aria_text(&self, timeout: Duration) -> BoxFuture<'_, Result<String>>;
     fn locator(self: Arc<Self>, selector: Selector) -> Box<dyn LocatorApi>;
     /// `page.keyboard.press(key)`.
     fn press<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<()>>;
@@ -300,6 +324,14 @@ impl PageApi for Page {
     fn aria_snapshot(&self, timeout: Duration) -> BoxFuture<'_, Result<String>> {
         Box::pin(crate::browser::engine::snapshot::aria_snapshot(
             self, timeout,
+        ))
+    }
+
+    fn aria_text(&self, timeout: Duration) -> BoxFuture<'_, Result<String>> {
+        Box::pin(crate::browser::engine::snapshot::aria_snapshot_with(
+            self,
+            AriaMode::Text,
+            timeout,
         ))
     }
 

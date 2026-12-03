@@ -131,6 +131,7 @@ async fn launch() -> Option<Browser> {
         LaunchOptions {
             viewport: (1280, 800),
             env,
+            extra_switches: Vec::new(),
         },
     )
     .await
@@ -169,6 +170,7 @@ async fn a_launch_failure_does_not_disable_the_renderer_sandbox() {
                     arguments.to_str().unwrap().to_owned(),
                 )]
                 .into(),
+                extra_switches: Vec::new(),
             },
         ),
     )

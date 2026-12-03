@@ -42,6 +42,9 @@ tools:
   - memory_note
   - memory_search
   - web_search
+  # Reads a model-made digest of a page; the page itself only with the
+  # user's approval (plans/security.md, Step 3b).
+  - web_read
   - web_fetch
   - browser_click
   - browser_handoff

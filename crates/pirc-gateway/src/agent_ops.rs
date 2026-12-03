@@ -154,6 +154,25 @@ fn admit_external(app: &AppState, context: &OpContext, tool: &str) -> Result<(),
     Ok(())
 }
 
+/// A pot's own `web_search` gave it its result addresses (P41): reading
+/// their digest is not an exit.
+pub(crate) fn remember_search_results(
+    app: &AppState,
+    context: &OpContext,
+    result: &Value,
+) -> Result<(), ApiError> {
+    let conn = app.db.lock();
+    let Some((_, pot_id)) = crate::pots::runtime::pot_of(&conn, &context.session.id) else {
+        return Ok(());
+    };
+    let urls = result["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["url"].as_str());
+    crate::pots::store::remember_urls(&conn, &pot_id, urls, crate::pots::store::UrlSource::Search)
+}
+
 /// Answer an agent's operation: `(status, body)`, `{result}` on success.
 pub async fn run(
     app: &AppState,
@@ -259,6 +278,7 @@ pub async fn run(
             }
             Parsed::Web(op) => {
                 let result = web_search::run_op(app, &context, op).await?;
+                remember_search_results(app, &context, &result)?;
                 admit_external(app, &context, "web_search")?;
                 Ok(result)
             }

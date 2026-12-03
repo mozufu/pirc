@@ -2,7 +2,8 @@
 //! `apps/gateway/src/protocol.ts`, `protocol-schema.ts`, `inference-wire.ts`
 //! and `models.ts`.
 //!
-//! These are shapes only. Size and length limits (`.max()` in the zod
+//! These are shapes only, apart from a few checks every side shares
+//! ([`address`], [`reader`]). Size and length limits (`.max()` in the zod
 //! schemas) are the receiving endpoint's to enforce. Payloads the TS schemas
 //! keep opaque (`z.unknown()`) stay [`serde_json::Value`] here, and an opaque
 //! field that is present but `null` stays distinct from an absent one.
@@ -10,11 +11,13 @@
 //! token counts and timestamps as `u64`): a receiver treats a frame that does
 //! not parse as invalid, as TS does one that fails its schema.
 
+pub mod address;
 pub mod effect;
 mod inference;
 mod link;
 pub mod mode;
 mod models;
+pub mod reader;
 mod repo;
 mod socket_path;
 
@@ -30,6 +33,7 @@ pub use link::{
 };
 pub use mode::{Mode, ModeId};
 pub use models::{InferenceConfig, Model, ModelApi, ModelRef, Models, Provider, ThinkingLevel};
+pub use reader::{ReaderDigest, ReaderError};
 pub use repo::{REPO_MAX_CHARS, normalize_origin, valid_repo};
 pub use socket_path::SocketPath;
 
@@ -39,7 +43,7 @@ use serde_json::Value;
 
 /// Both sides must speak the same version; the gateway closes a node that
 /// registers with another one with [`PROTOCOL_MISMATCH_CLOSE`].
-pub const NODE_PROTOCOL_VERSION: u32 = 18;
+pub const NODE_PROTOCOL_VERSION: u32 = 19;
 /// Close code for a node that speaks another protocol version.
 pub const PROTOCOL_MISMATCH_CLOSE: u16 = 4426;
 

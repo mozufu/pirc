@@ -32,6 +32,23 @@
 //!   is a 30-minute task grant for that page and reason. The card says that
 //!   the call uses the pot's own browser profile and its logged-in sites.
 //!   Once allowed, the pot's context is external.
+//! - A `web_read` names one `http(s)` address of at most 2048 characters.
+//!   Without `raw` it is a digest from the reader (Step 3b): refused with
+//!   `reader_unavailable` before anything is fetched when no reader model is
+//!   usable. Its address is an exit (P41) unless the pot was given exactly
+//!   that address (a user's clean message, its own `web_search` result, a
+//!   link of an earlier digest) or it matches the pot's outbound allowlist:
+//!   such a read is irreversible or outbound, toward `web_read:<address>`,
+//!   or toward `web_read:<origin>#sha256:<digest of the address>` when the
+//!   address is too long for a target, which is allowed once only. The
+//!   address must be in its standard form, as a web address parser writes
+//!   it (no `..` or `%2e%2e` segments or backslashes, a lower case host, a
+//!   path of at least `/`), else the call is refused with that form: the
+//!   browser loads exactly the address decided on, and known addresses are
+//!   stored in that form. With
+//!   `raw: true` a pot's read is raw page access, as above, toward
+//!   `read:<origin>`: its grant covers no `web_fetch` or `browser_*` call,
+//!   and theirs does not cover it.
 //! - `sandbox_allow_domains` from a pot or from work a pot opened is
 //!   refused: their network stays inside the sandbox domain allowlist (P41),
 //!   which no approval widens. The Node refuses it as well.
@@ -46,6 +63,7 @@ use serde_json::{Value, json};
 use pirc_protocol::effect::{
     self, Caller, EffectClass, GATE_TOOL_OP, PAGE_REASON_ARG, PAGE_REASON_MAX,
 };
+use pirc_protocol::reader::WEB_READ_TOOL;
 
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
 use super::effects::{self, Decision, Effect};
@@ -204,18 +222,52 @@ fn origin_of(url: &str) -> Option<String> {
     Some(parsed.origin().ascii_serialization())
 }
 
-/// The page a raw page call reaches: the address it names, else the page the
-/// session's browser last reported.
-fn page_target(args: &Value) -> String {
+/// The page a raw page call of `tool` reaches: the address it names, else
+/// the session's current tab. A raw `web_read` has its own prefix, `read:`:
+/// it loads the page in a fresh browser, so its grant never covers
+/// `web_fetch` or `browser_*` on the pot's own browser profile, nor the
+/// other way round.
+fn page_target(tool: &str, args: &Value) -> String {
+    let prefix = if tool == WEB_READ_TOOL {
+        "read"
+    } else {
+        "page"
+    };
     // Only the address the call names: a call on the current tab is never
     // matched with a site, whatever the browser last showed.
     match args.get("url").and_then(Value::as_str) {
         Some(url) => match origin_of(url) {
-            Some(origin) => format!("page:{origin}"),
-            None => "page:(not a web address)".to_owned(),
+            Some(origin) => format!("{prefix}:{origin}"),
+            None => format!("{prefix}:(not a web address)"),
         },
-        None => "page:(the current tab)".to_owned(),
+        None => format!("{prefix}:(the current tab)"),
     }
+}
+
+/// The standard form of `url`, as a web address parser writes it back,
+/// when `url` is not in it (dot segments such as `/a/../b` or `%2e%2e`, a
+/// backslash, an upper case host, no `/` path). The browser loads the
+/// standard form, so a `web_read` must name exactly that: then the address
+/// the gate decides on is the page that is read.
+fn standard_form(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    (parsed.as_str() != url).then(|| parsed.into())
+}
+
+/// The target of a `web_read` of `url`: the exact address, or its origin
+/// and a digest of it when the address does not fit a target
+/// ([`gate::grant_durations`] then offers no grant).
+pub fn read_target(url: &str) -> String {
+    let exact = format!("{WEB_READ_TOOL}:{url}");
+    if exact.chars().count() <= gate::MAX_TARGET {
+        return exact;
+    }
+    format!(
+        "{WEB_READ_TOOL}:{}{}{}",
+        origin_of(url).unwrap_or_else(|| "(not a web address)".to_owned()),
+        gate::HASHED_TARGET_MARK,
+        crate::util::sha256_hex(url)
+    )
 }
 
 /// The reason a pot's raw page call states (P40).
@@ -278,14 +330,16 @@ fn level(conn: &Connection, asking: &Asking, session_id: &str) -> ApiResult<Trus
 }
 
 /// Decide one tool call of `session_id` (of the owner `owner`, in a session
-/// of `mode`). Call it under the Gateway lock; it records refusals, cards,
-/// and the approvals and grants it uses, and lowers levels. Returns the
-/// answer and whether a level changed.
+/// of `mode`), with the configured `models` (the reader model). Call it
+/// under the Gateway lock; it records refusals, cards, and the approvals and
+/// grants it uses, and lowers levels. Returns the answer and whether a level
+/// changed.
 pub fn decide(
     conn: &Connection,
     owner: &str,
     session_id: &str,
     mode: &pirc_protocol::Mode,
+    models: &pirc_protocol::Models,
     request: &ToolRequest,
 ) -> ApiResult<(Answer, bool)> {
     let asking = asking(conn, owner, session_id)?;
@@ -326,7 +380,7 @@ pub fn decide(
     let session = matches!(asking, Asking::Work(_)).then_some(session_id);
     let tool = request.tool.as_str();
     let answer = 'decided: {
-        let Some(table) = effect::tool_class(tool, caller) else {
+        let Some(table) = effect::tool_call_class(tool, caller, request.args.as_ref()) else {
             break 'decided refused(
                 conn,
                 owner,
@@ -373,12 +427,72 @@ pub fn decide(
                 ),
             )?;
         }
-        let class = request
+        let mut class = request
             .class
             .as_deref()
             .and_then(EffectClass::parse)
             .map_or(table, |hint| effect::stricter(table, hint));
         let args = request.args.clone().unwrap_or(Value::Null);
+        // A digest read (Step 3b; P41): its address names its target.
+        let mut read_toward = None;
+        if tool == WEB_READ_TOOL && !args.is_null() {
+            let url = args.get("url").and_then(Value::as_str).unwrap_or_default();
+            if !crate::reader::web_address(url) {
+                break 'decided refused(
+                    conn,
+                    owner,
+                    &pot_id,
+                    session,
+                    tool,
+                    ApiError::new(
+                        400,
+                        "invalid_input",
+                        "web_read reads one http:// or https:// address of at most 2048 \
+                         characters",
+                    ),
+                )?;
+            }
+            if let Some(standard) = standard_form(url) {
+                break 'decided refused(
+                    conn,
+                    owner,
+                    &pot_id,
+                    session,
+                    tool,
+                    ApiError::new(
+                        400,
+                        "invalid_input",
+                        format!("Use the address in its standard form: {standard}"),
+                    ),
+                )?;
+            }
+            if !effect::raw_page_call(tool, Some(&args)) {
+                if crate::reader::resolve(conn, models, owner)?.is_none() {
+                    break 'decided refused(
+                        conn,
+                        owner,
+                        &pot_id,
+                        session,
+                        tool,
+                        ApiError::new(
+                            503,
+                            crate::reader::READER_UNAVAILABLE,
+                            crate::reader::UNAVAILABLE_MESSAGE,
+                        ),
+                    )?;
+                }
+                let allowlist = super::store::read(conn, owner, &pot_id)?
+                    .input
+                    .trust
+                    .outbound_allowlist;
+                let given = super::store::known_url(conn, &pot_id, url)?
+                    || super::store::outbound_allows(&allowlist, url);
+                if !given {
+                    class = effect::stricter(class, EffectClass::IrreversibleOrOutbound);
+                }
+                read_toward = Some(read_target(url));
+            }
+        }
         let page = caller == Caller::Pot && class == EffectClass::RawPageAccess;
         let reason = if page {
             if args.is_null() {
@@ -403,7 +517,9 @@ pub fn decide(
             None
         };
         let target = if page {
-            page_target(&args)
+            page_target(tool, &args)
+        } else if let Some(target) = read_toward {
+            target
         } else {
             match (&request.what, &request.destination) {
                 (Some(what), Some(to)) => {
@@ -448,11 +564,19 @@ pub fn decide(
 /// Answer the Node's `gate.tool` for `context`'s session.
 pub async fn run_op(app: &AppState, context: &OpContext, request: ToolRequest) -> ApiResult<Value> {
     let owner = context.user.as_str();
+    let models = app.models();
     let conn = app.db.lock();
     // What the session's tools read before this call is recorded first.
     trust::drain_observed(app, &conn, &context.session.id)?;
     let (answer, changed) = crate::db::atomic(&conn, |conn| {
-        decide(conn, owner, &context.session.id, &context.mode, &request)
+        decide(
+            conn,
+            owner,
+            &context.session.id,
+            &context.mode,
+            &models,
+            &request,
+        )
     })?;
     if changed {
         app.pots_changed(owner);

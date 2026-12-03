@@ -18,6 +18,25 @@ fn only_reads_and_gateway_operations_skip_the_question() {
     }
 }
 
+/// A pot's `web_read` is asked about with its arguments as given: the
+/// Gateway classes a raw read as raw page access and binds the approval to
+/// the page and the reason in them (P40).
+#[test]
+fn a_pots_web_read_is_asked_about_with_its_exact_arguments() {
+    assert!(asks("web_read", Caller::Pot));
+    for args in [
+        json!({ "url": "https://example.com/", "raw": true,
+            "reason": "The digest leaves out the table", "offset": 40000 }),
+        json!({ "url": "https://example.com/", "question": "When?" }),
+    ] {
+        let args = args.as_object().unwrap().clone();
+        let sent = request("web_read", &args, &Hint::default());
+        assert_eq!(sent["tool"], "web_read");
+        assert_eq!(sent["args"], json!(args));
+        assert!(sent.get("class").is_none());
+    }
+}
+
 #[test]
 fn long_arguments_are_left_out_and_hints_are_sent() {
     let small = json!({ "command": "git push" })

@@ -312,3 +312,116 @@ async fn the_gate_is_asked_with_the_id_the_call_ends_with() {
     assert_eq!(asked, [json!("c0"), json!("op-1")]);
     assert_eq!(ended, asked);
 }
+
+/// A `web_read` that records the arguments it ran with.
+#[derive(Default)]
+struct Reader {
+    ran: RefCell<Vec<Map<String, Value>>>,
+}
+
+impl Tool for Reader {
+    fn name(&self) -> &str {
+        "web_read"
+    }
+    fn description(&self) -> &str {
+        "reader probe"
+    }
+    fn parameters(&self) -> &Map<String, Value> {
+        static PARAMETERS: std::sync::LazyLock<Map<String, Value>> =
+            std::sync::LazyLock::new(|| {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "url": { "type": "string" },
+                        "question": { "type": "string" },
+                        "raw": { "type": "boolean" },
+                        "reason": { "type": "string" },
+                    },
+                    "required": ["url"],
+                })
+                .as_object()
+                .unwrap()
+                .clone()
+            });
+        &PARAMETERS
+    }
+    fn ptc(&self) -> bool {
+        true
+    }
+    fn execute<'a>(
+        &'a self,
+        args: Map<String, Value>,
+        _ctx: ToolContext,
+    ) -> LocalBoxFuture<'a, Result<ToolResult, String>> {
+        Box::pin(async move {
+            self.ran.borrow_mut().push(args);
+            Ok(ToolResult::text("digest"))
+        })
+    }
+}
+
+/// A pot's `web_read` asks the Gateway with its exact arguments, `raw` and
+/// `reason` included, and runs only when allowed: here the digest read is
+/// allowed and the raw read waits for the user's approval.
+#[tokio::test]
+async fn a_pots_web_read_asks_with_raw_and_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    config.mode.pot = true;
+    config.mode.tools = Some(vec!["web_read".into()]);
+    let call = |id: &str, args: Value| AssistantContent::ToolCall {
+        id: id.to_owned(),
+        name: "web_read".to_owned(),
+        arguments: args.as_object().unwrap().clone(),
+        thought_signature: None,
+    };
+    let raw = json!({ "url": "https://example.com/docs", "raw": true,
+        "reason": "The digest leaves out the install table" });
+    let digest =
+        json!({ "url": "https://example.com/docs", "question": "What is the install command?" });
+    let mut run = ScriptedRun::new(vec![
+        (
+            vec![call("r0", raw.clone()), call("r1", digest.clone())],
+            StopReason::ToolUse,
+        ),
+        (vec![reply_text("Done.")], StopReason::Stop),
+    ]);
+    let reader = Rc::new(Reader::default());
+    run.tools = vec![reader.clone()];
+    let asked: Asked = Rc::default();
+    let record = asked.clone();
+    let transport: GateTransport = Rc::new(move |request: Map<String, Value>, _signal| {
+        record.borrow_mut().push(request.clone());
+        let raw = request["args"]["raw"] == json!(true);
+        Box::pin(async move {
+            Ok(if raw {
+                json!({ "decision": "awaiting_approval", "effectApprovalId": "eappr_2",
+                    "message": "The user is asked to approve reading the page." })
+            } else {
+                json!({ "decision": "allowed", "scope": "none" })
+            })
+        })
+    });
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            agent.effect_gate().set_transport(transport);
+            run_prompt(&agent, "Read the docs").await;
+        })
+        .await;
+    let asked = asked.borrow();
+    assert_eq!(asked.len(), 2);
+    assert!(asked.iter().all(|request| request["tool"] == "web_read"));
+    assert_eq!(asked[0]["args"], raw);
+    assert_eq!(asked[1]["args"], digest);
+    assert!(asked.iter().all(|request| request.get("class").is_none()));
+    assert_eq!(asked[0]["toolCallId"], "r0");
+    // Only the allowed digest read ran, with the arguments the gate saw.
+    assert_eq!(*reader.ran.borrow(), [digest.as_object().unwrap().clone()]);
+    let requests = run.stream.requests.borrow();
+    let results = format!("{:?}", requests.last().unwrap());
+    assert!(
+        results.contains("The user is asked to approve reading the page."),
+        "{results}"
+    );
+}

@@ -119,6 +119,11 @@ fn page(path: &str, query: &str, port: u16) -> Result<String, String> {
         "/done" => format!("<!doctype html><title>Done</title><h1>Thanks {}</h1>", param("q")),
         "/docs" => "<!doctype html><title>Docs</title><main><h1>Install</h1><p>Run <code>pirc node</code>.</p></main>".to_owned(),
         "/docs-login" => "<!doctype html><title>Login</title><input type=password aria-label=Password>".to_owned(),
+        // Sets a cookie for this site that lasts an hour.
+        "/set-cookie" => format!("<!doctype html><title>Set</title><p>Set</p><script>document.cookie = '{}=1; path=/; max-age=3600'</script>", param("name")),
+        // Shows this site's cookies; one link in the page, one in a frame.
+        "/cookies" => "<!doctype html><title>Cookies</title><main><h1>Cookies</h1><p id=c>Not shown yet</p><a href=\"/docs\">Docs</a><iframe src=\"/framed\"></iframe></main><script>document.getElementById('c').textContent = 'Cookies: [' + document.cookie + ']'</script>".to_owned(),
+        "/framed" => "<!doctype html><title>Framed</title><a href=\"https://example.com/in-frame\">Out</a>".to_owned(),
         _ => "<!doctype html><title>Home</title><main><h1>Hello</h1><p>Some <b>bold</b> text and a <a href=\"/done?q=link\">link</a>.</p>\n<ul><li>one</li><li>two</li></ul><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>\n<form action=\"/done\"><input name=q aria-label=Query><select name=s aria-label=Size><option>S</option><option>M</option></select><button>Go</button></form>\n<script>document.querySelector('h1').insertAdjacentHTML('afterend','<p id=js>Rendered by JS</p>')</script></main>".to_owned(),
     })
 }
@@ -687,5 +692,164 @@ async fn resumes_a_handoff_after_the_user_returns_control() {
         && frame["entry"]["action"] == format!("Navigate to {url}/docs-login")
         && frame["entry"]["actor"] == "user"));
     detach();
+    manager.shutdown().await;
+}
+
+/// The fresh browser's profiles still on disk.
+fn reads_left(root: &Path) -> usize {
+    std::fs::read_dir(root.join("state/browser/reads.d")).map_or(0, Iterator::count)
+}
+
+/// A page read (plans/security.md, Step 3b) runs in a fresh browser: no
+/// cookie a workspace browser or an earlier read set, nothing left on disk.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reads_in_a_fresh_browser_without_earlier_cookies() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(manager) = chromium(dir.path(), &[]) else {
+        return;
+    };
+    let port = serve().await;
+    let base = format!("http://127.0.0.1:{port}");
+    let root = dir.path().join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    let target = BrowserTarget {
+        session_id: "s1".into(),
+        workspace_id: "w1".into(),
+        root,
+    };
+    let cookies = |result: &Value, field: &str| -> String {
+        let text = result[field].as_str().unwrap();
+        let at = text.find("Cookies: [").unwrap_or_else(|| panic!("{text}"));
+        text[at..].split(']').next().unwrap().to_owned() + "]"
+    };
+    handle(
+        &manager,
+        &target,
+        "fetch",
+        json!({ "url": format!("{base}/set-cookie?name=workspace") }),
+    )
+    .await;
+    // The workspace's browser keeps the cookie...
+    let fetched = handle(
+        &manager,
+        &target,
+        "fetch",
+        json!({ "url": format!("{base}/cookies"), "format": "text" }),
+    )
+    .await;
+    assert_eq!(cookies(&fetched, "content"), "Cookies: [workspace=1]");
+    // ...a read does not have it.
+    let read = handle(
+        &manager,
+        &target,
+        "read",
+        json!({ "url": format!("{base}/cookies") }),
+    )
+    .await;
+    assert_eq!(cookies(&read, "text"), "Cookies: []", "{read}");
+    assert_eq!(read["finalUrl"], format!("{base}/cookies"));
+    assert_eq!(read["title"], "Cookies");
+    assert!(!read["text"].as_str().unwrap().contains("[ref="), "no refs");
+    let links: Vec<&str> = read["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        links,
+        [
+            format!("{base}/docs").as_str(),
+            "https://example.com/in-frame"
+        ]
+    );
+    assert_eq!(reads_left(dir.path()), 0);
+    // A cookie one read sets is not in the next.
+    handle(
+        &manager,
+        &target,
+        "read",
+        json!({ "url": format!("{base}/set-cookie?name=earlier") }),
+    )
+    .await;
+    let again = handle(
+        &manager,
+        &target,
+        "read",
+        json!({ "url": format!("{base}/cookies") }),
+    )
+    .await;
+    assert_eq!(cookies(&again, "text"), "Cookies: []");
+    let fetched = handle(
+        &manager,
+        &target,
+        "fetch",
+        json!({ "url": format!("{base}/cookies"), "format": "text" }),
+    )
+    .await;
+    assert_eq!(cookies(&fetched, "content"), "Cookies: [workspace=1]");
+    assert_eq!(reads_left(dir.path()), 0);
+    // Private hosts this node does not allow stay refused.
+    let refused_read = refused(
+        &manager,
+        &target,
+        "read",
+        json!({ "url": format!("http://127.0.0.2:{port}/cookies") }),
+    )
+    .await;
+    assert_eq!(
+        (refused_read.status, refused_read.code.as_ref()),
+        (403, "forbidden")
+    );
+    manager.shutdown().await;
+    assert_eq!(reads_left(dir.path()), 0);
+}
+
+/// Without `PIRC_BROWSER_ALLOW_PRIVATE` a read of a loopback page is
+/// refused before any browser starts, as a workspace's fetch is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_read_obeys_private_host_filtering() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(manager) = chromium(dir.path(), &[("PIRC_BROWSER_ALLOW_PRIVATE", "")]) else {
+        return;
+    };
+    let port = serve().await;
+    let root = dir.path().join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    let target = BrowserTarget {
+        session_id: "s1".into(),
+        workspace_id: "w1".into(),
+        root,
+    };
+    for url in [
+        format!("http://127.0.0.1:{port}/cookies"),
+        format!("http://localhost:{port}/cookies"),
+    ] {
+        let error = refused(&manager, &target, "read", json!({ "url": url })).await;
+        assert_eq!(
+            (error.status, error.code.as_ref()),
+            (403, "forbidden"),
+            "{url}"
+        );
+        assert!(
+            error
+                .message
+                .starts_with(&format!("The browser may not open {url}")),
+            "{}",
+            error.message
+        );
+    }
+    assert!(
+        !dir.path().join("state/browser/reads.d").exists(),
+        "no fresh browser was started"
+    );
+    let fetch = refused(
+        &manager,
+        &target,
+        "fetch",
+        json!({ "url": format!("http://127.0.0.1:{port}/cookies") }),
+    )
+    .await;
+    assert_eq!(fetch.code, "forbidden");
     manager.shutdown().await;
 }

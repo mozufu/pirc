@@ -30,6 +30,7 @@
 //! | [`runner`] (`framing`, `reducer`) | `node/runner.ts`, `rpc-framing.ts`, `reducer.ts` | runner |
 //! | [`inference`] | `node/inference.ts` | runner |
 //! | [`write_broker`], [`agent_gateway`], [`branch_cache`], [`recap`] | the `node/` files of those names | runner |
+//! | [`reader`] | none (plans/security.md, Step 3b: the page reader's link frames) | runner |
 //! | `pirc_config::env_allowlist` | `env-allowlist.ts`, `node/secrets.ts` | runner |
 //! | [`panels`] (`inspect`) | `node/panel-routes.ts`, `node/inspect.ts` | panels |
 //! | [`terminals`], [`streams`], [`memory_mirror`] | `node/terminals.ts`, the stream mux of `node/runtime.ts`, `node/memory-mirror.ts` | panels |
@@ -67,6 +68,7 @@ pub mod persistence;
 pub mod pot_gate;
 pub mod private_dir;
 mod process_journal;
+pub mod reader;
 pub mod recap;
 pub mod repo;
 pub mod router;

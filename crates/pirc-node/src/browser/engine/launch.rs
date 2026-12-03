@@ -74,6 +74,11 @@ pub const SWITCHES: &[&str] = &[
     // reported and never retried without the sandbox.
 ];
 
+/// Chromium refuses every permission request (camera, location,
+/// notifications, …) without asking: added for a page read in a fresh
+/// context, where nobody could answer a prompt.
+pub const DENY_PERMISSION_PROMPTS: &str = "--deny-permission-prompts";
+
 /// What the node logs when Chromium does not start on Linux: the usual cause
 /// once the renderer sandbox is on, and what to do instead of turning it off.
 #[cfg(target_os = "linux")]
@@ -90,18 +95,23 @@ pub struct Launched {
 }
 
 /// Start `executable` on `profile_dir` (created by the caller) with `env` as
-/// its whole environment (`withoutSecrets`). The error is the reason, for
+/// its whole environment (`withoutSecrets`), with [`SWITCHES`] and then
+/// `extra` (this launch's own switches). The error is the reason, for
 /// "Could not start the browser: …".
 pub fn launch(
     executable: &Path,
     profile_dir: &Path,
     env: &BTreeMap<String, String>,
+    extra: &[String],
 ) -> Result<Launched, String> {
     launch_with_switches(
         executable,
         profile_dir,
         env,
-        SWITCHES.iter().copied(),
+        SWITCHES
+            .iter()
+            .copied()
+            .chain(extra.iter().map(String::as_str)),
         Stdio::null(),
     )
 }

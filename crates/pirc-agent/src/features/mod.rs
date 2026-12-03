@@ -22,6 +22,7 @@ pub mod skills;
 pub mod team;
 pub mod title;
 pub mod todo;
+pub mod web_read;
 pub mod web_search;
 pub mod workspace_memory;
 

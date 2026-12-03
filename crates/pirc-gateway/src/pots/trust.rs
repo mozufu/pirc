@@ -499,6 +499,8 @@ pub fn reset(conn: &mut Connection, owner: &str, pot_id: &str, revision: i64) ->
         params![pot_id, now],
     )?;
     super::autonomy::clear_applied(&tx, pot_id)?;
+    // Addresses given in the old context are not given to the new one (P41).
+    tx.execute("DELETE FROM pot_known_urls WHERE pot_id=?1", [pot_id])?;
     activity::log(
         &tx,
         owner,

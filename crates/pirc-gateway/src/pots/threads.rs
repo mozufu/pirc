@@ -703,6 +703,41 @@ pub struct Posted {
     pub refused: Vec<Refused>,
 }
 
+/// The `http(s)` addresses in a user's message, conservatively: each
+/// maximal run of non-whitespace that starts at `http://` or `https://`,
+/// without trailing `.,;:!?'"` and without a trailing `)`, `]` or `>` that
+/// has no opening partner in the run. The exact text is kept.
+pub fn message_urls(body: &str) -> Vec<String> {
+    let mut urls = Vec::new();
+    let mut rest = body;
+    while let Some(at) = ["http://", "https://"]
+        .iter()
+        .filter_map(|scheme| rest.find(scheme))
+        .min()
+    {
+        let run = &rest[at..];
+        let end = run.find(char::is_whitespace).unwrap_or(run.len());
+        let mut url = &run[..end];
+        loop {
+            let before = url.len();
+            url = url.trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '"']);
+            for (open, close) in [('(', ')'), ('[', ']'), ('<', '>')] {
+                if url.ends_with(close) && url.matches(close).count() > url.matches(open).count() {
+                    url = &url[..url.len() - 1];
+                }
+            }
+            if url.len() == before {
+                break;
+            }
+        }
+        if !urls.iter().any(|known| known == url) {
+            urls.push(url.to_owned());
+        }
+        rest = &run[end..];
+    }
+    urls
+}
+
 /// The user posts in a thread. A user message starts a causal root that every
 /// wake it causes, and everything those wakes cause, inherits.
 pub fn post_user(
@@ -760,6 +795,16 @@ pub fn post_user(
         ),
         None => None,
     };
+    // Addresses in the user's own text are given to the pots it wakes (P41).
+    let urls = message_urls(&message.body);
+    for pot in &woken {
+        super::store::remember_urls(
+            conn,
+            pot,
+            urls.iter().map(String::as_str),
+            super::store::UrlSource::User,
+        )?;
+    }
     let text = wake_text(conn, owner, &thread, &Author::User, &message.body);
     let source = if thread.kind == "group" {
         Source::Group

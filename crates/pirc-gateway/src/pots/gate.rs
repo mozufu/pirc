@@ -58,14 +58,39 @@ pub const DESTINATION_SEPARATOR: &str = " -> ";
 /// The tools that run shell commands.
 const SHELL_TOOLS: [&str; 3] = ["bash", "unsandboxed_bash", "background_task"];
 
+/// Between the origin and the digest of an address too long for a
+/// `web_read` target ([`super::tool_gate::read_target`]).
+pub const HASHED_TARGET_MARK: &str = "#sha256:";
+
+/// Whether `target` is a `web_read` target that names its address by a
+/// digest: `web_read:<http(s) origin>#sha256:<64 hex digits>`.
+fn hashed_read_target(target: &str) -> bool {
+    let Some(rest) = target.strip_prefix("web_read:") else {
+        return false;
+    };
+    let Some((origin, digest)) = rest.rsplit_once(HASHED_TARGET_MARK) else {
+        return false;
+    };
+    let host = origin
+        .strip_prefix("https://")
+        .or_else(|| origin.strip_prefix("http://"));
+    host.is_some_and(|host| !host.is_empty() && !host.contains(['/', '?', '#']))
+        && digest.len() == 64
+        && digest.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// The durations an "allow for" answer may choose for an approval of
 /// `class` toward `target`. A grant is bound to where the call goes: a raw
-/// page call that names no site (the current tab, or no web address), and
-/// an irreversible or outbound shell call whose destination is not known,
-/// are allowed once only.
+/// page call that names no site (the current tab, or no web address), an
+/// irreversible or outbound shell call whose destination is not known, and
+/// a `web_read` of an address too long to be its target, are allowed once
+/// only.
 pub fn grant_durations(class: &str, target: &str) -> &'static [i64] {
+    if hashed_read_target(target) {
+        return &[];
+    }
     if class == EffectClass::RawPageAccess.as_str() {
-        return if target.starts_with("page:(") {
+        return if target.starts_with("page:(") || target.starts_with("read:(") {
             &[]
         } else {
             &PAGE_GRANT_DURATIONS_S
@@ -92,7 +117,8 @@ const MAX_PREVIEW: usize = 4000;
 /// than asked about in part.
 pub const MAX_ARGS: usize = 256 * 1024;
 const MAX_REASON: usize = 2000;
-const MAX_TARGET: usize = 600;
+/// The longest target, in characters (the table's target column).
+pub const MAX_TARGET: usize = 600;
 
 fn invalid(message: &str) -> ApiError {
     ApiError::new(400, "invalid_input", message)

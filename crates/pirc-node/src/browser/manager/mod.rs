@@ -19,11 +19,17 @@
 //! operation to settle (TS's `browser_cancel` kept the request in flight
 //! until then).
 //!
+//! A page read ([`read`]) has a browser of its own, outside all of this:
+//! one fresh Chromium per read, closed when the read ends.
+//!
 //! The engine is reached through [`seam`] (TS's `settings.launch` test
 //! hook), so the session lifecycle is unit-tested with a fake context.
 
 mod input;
 mod ops;
+pub mod read;
+#[cfg(test)]
+mod read_tests;
 pub(crate) mod seam;
 #[cfg(test)]
 mod tests;
@@ -79,6 +85,9 @@ impl BrowserManager {
         env: BTreeMap<String, String>,
         launcher: Arc<dyn Launcher>,
     ) -> Self {
+        // Reads of an earlier run of the node left behind (it stopped
+        // during a read): no read is in flight before this manager exists.
+        let _ = std::fs::remove_dir_all(settings.profiles_dir.join(read::READS_DIR));
         Self {
             inner: Arc::new(Inner {
                 hosts: Arc::new(LazyHosts {
@@ -88,6 +97,7 @@ impl BrowserManager {
                 settings,
                 env,
                 launcher,
+                read_slots: Arc::new(tokio::sync::Semaphore::new(read::READS_IN_FLIGHT_MAX)),
                 state: Mutex::new(State::default()),
                 seq: AtomicU64::new(1),
                 sweeping: AtomicBool::new(false),
@@ -348,6 +358,8 @@ struct State {
     /// A failed close stays fenced and queryable; absence is not proof of exit.
     closures: HashMap<String, watch::Receiver<Option<ApiResult<()>>>>,
     unconfirmed_sessions: HashSet<String>,
+    /// Page reads in progress ([`read`]), by id.
+    reads: HashMap<u64, read::ActiveRead>,
 }
 
 /// An attached viewer (`attach`).
@@ -556,6 +568,8 @@ pub(crate) struct Inner {
     env: BTreeMap<String, String>,
     hosts: Arc<LazyHosts>,
     launcher: Arc<dyn Launcher>,
+    /// Page reads running at once, node-wide ([`read::READS_IN_FLIGHT_MAX`]).
+    read_slots: Arc<tokio::sync::Semaphore>,
     state: Mutex<State>,
     seq: AtomicU64,
     sweeping: AtomicBool,
@@ -712,6 +726,7 @@ impl Inner {
             self.viewport(),
             self.env.clone(),
             self.hosts.clone(),
+            &[],
         );
         // A panicking engine fails the launch instead of leaving it pending.
         let result = tokio::spawn(launching)
@@ -1055,6 +1070,11 @@ impl Inner {
                 Some(done) => done.clone(),
                 None => {
                     state.closing_sessions.insert(session.to_owned());
+                    // A page read ends now (its browser closes) instead
+                    // of the close waiting for its page to load.
+                    for read in state.reads.values().filter(|read| read.session == session) {
+                        read.signal.abort();
+                    }
                     // Waking the waits as successful would let a queued
                     // action start after close was requested.
                     if let Some(tab) = state.tabs.get(session) {
@@ -1217,6 +1237,9 @@ impl Inner {
         let sessions: Vec<String> = {
             let mut state = self.lock();
             state.closing = true;
+            for read in state.reads.values() {
+                read.signal.abort();
+            }
             let mut sessions: Vec<String> = state.tabs.keys().cloned().collect();
             sessions.extend(state.operations.keys().cloned());
             for profile in state.profiles.values() {

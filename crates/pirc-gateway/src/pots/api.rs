@@ -23,6 +23,10 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/pots", get(list).post(create))
         .route("/api/pots/settings", get(settings).patch(update_settings))
+        .route(
+            "/api/pots/settings/reader-model",
+            get(reader_model).put(update_reader_model),
+        )
         .route("/api/pots/{id}", get(read).patch(update))
         .route("/api/pots/{id}/pause", post(pause))
         .route("/api/pots/{id}/resume", post(resume))
@@ -402,6 +406,60 @@ async fn update_settings(
     let settings = store::update_settings(&mut app.db.lock(), &identity.user, next)?;
     app.pots_changed(&identity.user);
     Ok(axum::Json(json!({ "settings": settings })))
+}
+
+/// The reader model setting: the chosen model (`null`: the default), the
+/// model the reader uses now (`null`: none is usable) and the revision.
+fn reader_model_json(app: &AppState, setting: &store::ReaderSetting) -> Value {
+    let effective = crate::reader::effective(setting.reader_model.as_ref(), &app.models());
+    json!({
+        "readerModel": setting.reader_model,
+        "effective": effective,
+        "revision": setting.revision,
+    })
+}
+
+async fn reader_model(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+) -> ApiResult<axum::Json<Value>> {
+    let setting = store::reader_setting(&app.db.lock(), &identity.user)?;
+    Ok(axum::Json(reader_model_json(&app, &setting)))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReaderModelInput {
+    reader_model: Option<crate::reader::ReaderModel>,
+    revision: i64,
+}
+
+async fn update_reader_model(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<axum::Json<Value>> {
+    let input: ReaderModelInput = body.parse()?;
+    if let Some(chosen) = &input.reader_model
+        && !crate::reader::served(&app.models(), &chosen.provider, &chosen.model)
+    {
+        return Err(ApiError::new(
+            400,
+            "unknown_model",
+            format!(
+                "{}/{} is not a model this Gateway serves",
+                chosen.provider, chosen.model
+            ),
+        ));
+    }
+    let setting = store::update_reader_setting(
+        &mut app.db.lock(),
+        &identity.user,
+        input.reader_model.as_ref(),
+        input.revision,
+    )?;
+    app.pots_changed(&identity.user);
+    Ok(axum::Json(reader_model_json(&app, &setting)))
 }
 
 async fn direct_thread(

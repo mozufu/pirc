@@ -133,7 +133,7 @@ pub fn capability_meta(name: &str) -> Meta {
             "always-confirm",
             &["approval"],
         ),
-        "web_fetch" | "web_search" => untrusted(read("web", &["external"])),
+        "web_fetch" | "web_search" | "web_read" => untrusted(read("web", &["external"])),
         "browser_snapshot" | "browser_screenshot" => untrusted(read("browser", &["external"])),
         "browser_tabs" => untrusted(with_reads(write("browser", &["external"]), &["list"])),
         "browser_handoff" => untrusted(meta(

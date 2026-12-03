@@ -101,7 +101,7 @@ impl Browser {
         let env: BTreeMap<String, String> = std::env::vars()
             .filter(|(name, _)| matches!(name.as_str(), "PATH" | "HOME" | "TMPDIR" | "LANG"))
             .collect();
-        let launched = launch::launch(&executable, profile.path(), &env).unwrap();
+        let launched = launch::launch(&executable, profile.path(), &env, &[]).unwrap();
         let connection = launched.connection.clone();
         Some(Self {
             _launched: launched,
@@ -633,6 +633,7 @@ async fn guarded_context() -> Option<(Arc<Context>, tempfile::TempDir)> {
         LaunchOptions {
             viewport: (1280, 800),
             env,
+            extra_switches: Vec::new(),
         },
         guard(),
     )

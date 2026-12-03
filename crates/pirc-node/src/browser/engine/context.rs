@@ -50,6 +50,9 @@ pub struct LaunchOptions {
     pub viewport: (u32, u32),
     /// `env: withoutSecrets(process.env)`.
     pub env: BTreeMap<String, String>,
+    /// Switches for this launch only, after the usual ones (a page read's
+    /// [`super::launch::DENY_PERMISSION_PROMPTS`]).
+    pub extra_switches: Vec<String>,
 }
 
 /// What the guard keeps for a target while it lives
@@ -155,9 +158,13 @@ impl Context {
         options: LaunchOptions,
         installer: Installer,
     ) -> std::result::Result<Arc<Self>, String> {
-        let launch::Launched { child, connection } =
-            launch::launch(executable, profile_dir, &options.env)
-                .map_err(|reason| Error::api(LAUNCH, reason).message)?;
+        let launch::Launched { child, connection } = launch::launch(
+            executable,
+            profile_dir,
+            &options.env,
+            &options.extra_switches,
+        )
+        .map_err(|reason| Error::api(LAUNCH, reason).message)?;
         let pid = child.id();
         let (kill, exited) = watch_process(child);
         let browser = connection.browser();
@@ -346,6 +353,15 @@ impl Context {
         let _ = exited.wait_for(|exited| *exited).await;
         self.shared.connection.wait_closed().await;
         self.closed().await;
+    }
+
+    /// Resolves when the browser's process (and its process group) has
+    /// exited. It does not borrow the context.
+    pub fn exited(&self) -> impl Future<Output = ()> + Send + 'static {
+        let mut exited = self.shared.exited.clone();
+        async move {
+            let _ = exited.wait_for(|exited| *exited).await;
+        }
     }
 
     /// The browser's process id (its process group's too).

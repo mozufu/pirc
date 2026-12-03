@@ -189,6 +189,15 @@ struct Running {
     task: AbortHandle,
 }
 
+/// A reader run ([`start_reader`]). The node's
+/// [`NodeMessage::ReaderCancel`] stops it through `stop`, so that its
+/// charge is settled ([`run_charged`]) and nothing from it is kept.
+struct RunningRead {
+    node_id: String,
+    task: AbortHandle,
+    stop: tokio::sync::watch::Sender<bool>,
+}
+
 #[derive(Default)]
 struct State {
     connections: HashMap<String, Connection>,
@@ -202,6 +211,9 @@ struct State {
     requests: HashMap<String, Pending>,
     streams: HashMap<String, Stream>,
     inferences: HashMap<(String, String), Running>,
+    /// Reader runs for pages a node read ([`crate::reader`]), by node and
+    /// request id.
+    readers: HashMap<(String, String), RunningRead>,
     agent_requests: HashMap<String, usize>,
 }
 
@@ -637,11 +649,17 @@ impl NodeRegistry {
     fn fail_node(&self, node_id: &str) {
         let (streams, inferences) = {
             let mut state = self.lock();
-            let inferences: Vec<_> = state
+            let mut inferences: Vec<_> = state
                 .inferences
                 .extract_if(|_, running| running.node_id == node_id)
                 .map(|(_, running)| running.task)
                 .collect();
+            inferences.extend(
+                state
+                    .readers
+                    .extract_if(|_, running| running.node_id == node_id)
+                    .map(|(_, running)| running.task),
+            );
             let requests: Vec<_> = state
                 .requests
                 .extract_if(|_, pending| pending.node_id == node_id)
@@ -708,6 +726,19 @@ impl NodeRegistry {
             .remove(&(node_id.to_owned(), request_id.to_owned()));
         if let Some(running) = running {
             running.task.abort();
+        }
+    }
+
+    /// The node's [`NodeMessage::ReaderCancel`]: the read stops and sends
+    /// no answer. Its task is not aborted, so that it settles its charge.
+    /// An unknown read is ignored.
+    fn cancel_reader(&self, node_id: &str, request_id: &str) {
+        let running = self
+            .lock()
+            .readers
+            .remove(&(node_id.to_owned(), request_id.to_owned()));
+        if let Some(running) = running {
+            running.stop.send_replace(true);
         }
     }
 
@@ -832,7 +863,9 @@ fn within_limits(message: &NodeMessage) -> bool {
                 && (1..=200).contains(&chars(session))
                 && valid_inference_request(request)
         }
-        NodeMessage::ModelCancel { request_id } => (1..=100).contains(&chars(request_id)),
+        NodeMessage::ModelCancel { request_id } | NodeMessage::ReaderCancel { request_id } => {
+            (1..=100).contains(&chars(request_id))
+        }
         NodeMessage::Activity { sessions } => {
             sessions.len() <= 10_000 && sessions.iter().all(|item| chars(&item.id) <= 200)
         }
@@ -854,6 +887,32 @@ fn within_limits(message: &NodeMessage) -> bool {
             (1..=100).contains(&chars(request_id))
                 && (1..=200).contains(&chars(session_id))
                 && chars(op) <= 1000
+        }
+        NodeMessage::ReaderStart {
+            request_id,
+            session,
+            url,
+            final_url,
+            title,
+            text,
+            links,
+            question,
+        } => {
+            use pirc_protocol::reader::{
+                READER_LINK_MAX_CHARS, READER_PAGE_LINKS_MAX, READER_TEXT_MAX_CHARS,
+                valid_web_read_question,
+            };
+            (1..=100).contains(&chars(request_id))
+                && (1..=200).contains(&chars(session))
+                && (1..=READER_LINK_MAX_CHARS).contains(&chars(url))
+                && (1..=READER_LINK_MAX_CHARS).contains(&chars(final_url))
+                && chars(title) <= crate::reader::READER_TITLE_MAX_CHARS
+                && chars(text) <= READER_TEXT_MAX_CHARS + crate::reader::READER_TEXT_NOTE_MAX_CHARS
+                && links.len() <= READER_PAGE_LINKS_MAX
+                && links
+                    .iter()
+                    .all(|link| chars(link) <= READER_LINK_MAX_CHARS)
+                && question.as_deref().is_none_or(valid_web_read_question)
         }
         _ => true,
     }
@@ -1179,6 +1238,33 @@ impl LinkSession {
                         .end_stream(&stream_id, false, Some((code, &reason)));
                 }
             }
+            NodeMessage::ReaderStart {
+                request_id,
+                session,
+                url,
+                final_url,
+                title,
+                text,
+                links,
+                question,
+            } => start_reader(
+                app,
+                node_id,
+                &self.link,
+                request_id,
+                session,
+                crate::reader::Read {
+                    url,
+                    final_url,
+                    title,
+                    text,
+                    links,
+                    question,
+                },
+            ),
+            NodeMessage::ReaderCancel { request_id } => {
+                app.nodes.cancel_reader(node_id, &request_id);
+            }
         }
     }
 
@@ -1310,6 +1396,107 @@ fn answer_agent(
     });
 }
 
+/// Answer a node's [`NodeMessage::ReaderStart`]. An answer that cannot be
+/// queued closes the link, as for inference, so the node's read fails at
+/// once instead of waiting for an answer that never comes.
+fn send_reader_end(
+    link: &Link,
+    request_id: &str,
+    result: Result<pirc_protocol::ReaderDigest, pirc_protocol::ReaderError>,
+) {
+    if !link.outbox.is_open() {
+        return;
+    }
+    let end = |result| pirc_protocol::GatewayMessage::ReaderEnd {
+        request_id: request_id.to_owned(),
+        result,
+    };
+    let frame = |result| serde_json::to_value(end(result)).ok();
+    let mut sent = frame(result)
+        .ok_or(SendFailure::Failed)
+        .and_then(|frame| link.send(&frame, 0));
+    if sent == Err(SendFailure::TooLarge) {
+        sent = frame(Err(pirc_protocol::ReaderError {
+            code: "reader_failed".to_owned(),
+            message: "The digest is too large to send".to_owned(),
+        }))
+        .ok_or(SendFailure::Failed)
+        .and_then(|frame| link.send(&frame, 0));
+    }
+    if sent.is_err() {
+        link.close(1013, "inference buffer limit");
+    }
+}
+
+/// Run the reader for a page `node_id` read for its session `session`
+/// ([`crate::reader::run`]) and answer with [`pirc_protocol::GatewayMessage::ReaderEnd`].
+/// The run ends with the node's link.
+fn start_reader(
+    app: &AppState,
+    node_id: &str,
+    link: &Arc<Link>,
+    request_id: String,
+    session: String,
+    read: crate::reader::Read,
+) {
+    let key = (node_id.to_owned(), request_id);
+    let mut state = app.nodes.lock();
+    if state.readers.contains_key(&key) {
+        drop(state);
+        return link.close(1008, "duplicate reader request");
+    }
+    let running = state
+        .readers
+        .values()
+        .filter(|running| running.node_id == node_id)
+        .count();
+    if running >= crate::reader::READS_PER_NODE_MAX {
+        drop(state);
+        return send_reader_end(
+            link,
+            &key.1,
+            Err(pirc_protocol::ReaderError {
+                code: "limit_exceeded".to_owned(),
+                message: "Too many pages are being read on this node".to_owned(),
+            }),
+        );
+    }
+    // Registered before the task can finish, under the same lock.
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let task = tokio::spawn({
+        let app = app.clone();
+        let link = link.clone();
+        let key = key.clone();
+        async move {
+            // Whether this run took its own entry before recording the
+            // digest; `None` when it ended before that.
+            let claimed = std::sync::OnceLock::new();
+            let claim = || {
+                let ours = app.nodes.lock().readers.remove(&key).is_some();
+                let _ = claimed.set(ours);
+                ours
+            };
+            let result = crate::reader::run(&app, &key.0, &session, read, stopped, claim).await;
+            let ours = match claimed.get() {
+                Some(ours) => *ours,
+                None => app.nodes.lock().readers.remove(&key).is_some(),
+            };
+            // Cancelled (or the node is gone): no answer.
+            if ours {
+                send_reader_end(&link, &key.1, result);
+            }
+        }
+    });
+    state.readers.insert(
+        key,
+        RunningRead {
+            node_id: node_id.to_owned(),
+            task: task.abort_handle(),
+            stop,
+        },
+    );
+}
+
 /// Send an inference event to the node, tagged with its request id;
 /// `false` when the link is gone or the frame would not fit.
 fn send_inference(link: &Link, request_id: &str, mut event: Value) -> bool {
@@ -1411,48 +1598,26 @@ fn start_inference(
                     let _ = stop.send(());
                 }
             };
-            let run = app
-                .inference
-                .run(app.backends.as_ref(), &request, &key.0, &mut on_delta);
-            tokio::select! {
-                biased;
-                _ = stopped => {
-                    crate::usage::admission::keep_unknown(&app, reservation.as_ref());
-                    finish(model_error("limit_exceeded"))
+            let ran = run_charged(
+                &app,
+                &key.0,
+                &node_session,
+                &request,
+                reservation.as_ref(),
+                &mut on_delta,
+                async {
+                    let _ = stopped.await;
+                },
+                INFERENCE_TIMEOUT,
+            )
+            .await;
+            finish(match ran {
+                Charged::Answered(message) => {
+                    json!({ "type": "model_end", "message": Message::Assistant(*message) })
                 }
-                message = run => {
-                    crate::usage::record(
-                        &app,
-                        &key.0,
-                        &node_session,
-                        &request,
-                        &message,
-                    );
-                    if let Some(reservation) = &reservation {
-                        crate::usage::admission::finish(&app, reservation, &message);
-                    }
-                    if message.stop_reason == pirc_protocol::StopReason::Error {
-                        // Already a fixed classification (status included
-                        // when known), never an upstream body.
-                        crate::log::warn(&format!(
-                            "inference for node {} failed: {}/{}: {}",
-                            key.0,
-                            request.provider_name,
-                            request.model_id,
-                            message.error_message.as_deref().unwrap_or("no error message")
-                        ));
-                    }
-                    finish(json!({ "type": "model_end", "message": Message::Assistant(message) }));
-                }
-                () = tokio::time::sleep(INFERENCE_TIMEOUT) => {
-                    crate::log::warn(&format!(
-                        "inference for node {} timed out: {}/{}",
-                        key.0, request.provider_name, request.model_id
-                    ));
-                    crate::usage::admission::keep_unknown(&app, reservation.as_ref());
-                    finish(model_error("timeout"));
-                }
-            }
+                Charged::Stopped => model_error("limit_exceeded"),
+                Charged::TimedOut => model_error("timeout"),
+            });
         }
     });
     state.inferences.insert(
@@ -1462,6 +1627,71 @@ fn start_inference(
             task: task.abort_handle(),
         },
     );
+}
+
+/// How a charged model request ended ([`run_charged`]).
+pub(crate) enum Charged {
+    /// The provider answered (an error answer included).
+    Answered(Box<pirc_protocol::AssistantMessage>),
+    /// `stopped` fired first: the request's charge is unknown.
+    Stopped,
+    /// It ran past its timeout: its charge is unknown.
+    TimedOut,
+}
+
+/// Run `request`, already admitted with `reservation`
+/// ([`crate::usage::admission::begin`]), for Node session `node_session`,
+/// within `timeout` ([`INFERENCE_TIMEOUT`] for an agent's request), and
+/// charge it: an answer is recorded in the usage ledger and replaces the
+/// reservation; a stopped or timed-out request keeps its upper bound as an
+/// unknown charge. Shared by an agent's model request and the reader
+/// ([`crate::reader`]), so both are charged the same way.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_charged(
+    app: &AppState,
+    node_id: &str,
+    node_session: &str,
+    request: &InferenceRequest,
+    reservation: Option<&crate::usage::admission::Reservation>,
+    on_delta: &mut (dyn FnMut(&AssistantDelta, &pirc_protocol::AssistantMessage) + Send),
+    stopped: impl std::future::Future<Output = ()>,
+    timeout: Duration,
+) -> Charged {
+    let run = app
+        .inference
+        .run(app.backends.as_ref(), request, node_id, on_delta);
+    tokio::select! {
+        biased;
+        () = stopped => {
+            crate::usage::admission::keep_unknown(app, reservation);
+            Charged::Stopped
+        }
+        message = run => {
+            crate::usage::record(app, node_id, node_session, request, &message);
+            if let Some(reservation) = reservation {
+                crate::usage::admission::finish(app, reservation, &message);
+            }
+            if message.stop_reason == pirc_protocol::StopReason::Error {
+                // Already a fixed classification (status included when
+                // known), never an upstream body.
+                crate::log::warn(&format!(
+                    "inference for node {node_id} failed: {}/{}: {}",
+                    request.provider_name,
+                    request.model_id,
+                    message.error_message.as_deref().unwrap_or("no error message")
+                ));
+            }
+            Charged::Answered(Box::new(message))
+        }
+        () = tokio::time::sleep(timeout) => {
+            crate::log::warn(&format!(
+                "inference for node {node_id} timed out: {}/{}",
+                request.provider_name, request.model_id
+            ));
+            crate::usage::admission::keep_unknown(app, reservation);
+            Charged::TimedOut
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1617,5 +1847,125 @@ mod tests {
         assert_eq!(quota["rejectedEnd"], 20);
         let decoded: pirc_protocol::GatewayMessage = serde_json::from_value(quota.clone()).unwrap();
         assert_eq!(serde_json::to_value(decoded).unwrap(), quota);
+    }
+
+    /// A page's frame: the Node's limits, and a question that stays one
+    /// short line (plans/security.md, Step 3b).
+    #[test]
+    fn reader_frames_are_held_to_the_page_limits() {
+        use pirc_protocol::reader::{
+            READER_LINK_MAX_CHARS, READER_PAGE_LINKS_MAX, READER_TEXT_MAX_CHARS,
+            WEB_READ_QUESTION_MAX,
+        };
+        let start = |edit: &dyn Fn(&mut Value)| {
+            let mut frame = json!({ "type": "reader_start", "requestId": "r", "session": "s",
+                "url": "https://example.com/a", "finalUrl": "https://example.com/b",
+                "title": "T", "text": "Hello", "links": ["https://example.com/c"],
+                "question": "What is the date?" });
+            edit(&mut frame);
+            within_limits(&serde_json::from_value::<NodeMessage>(frame).unwrap())
+        };
+        assert!(start(&|_| {}));
+        assert!(start(&|f| {
+            f.as_object_mut().unwrap().remove("question");
+        }));
+        assert!(start(&|f| f["text"] = json!("x".repeat(
+            READER_TEXT_MAX_CHARS + crate::reader::READER_TEXT_NOTE_MAX_CHARS
+        ))));
+        assert!(start(
+            &|f| f["question"] = json!("q".repeat(WEB_READ_QUESTION_MAX))
+        ));
+        let too_long = |n: usize| json!("x".repeat(n));
+        let invalid: [(&str, Value); 11] = [
+            ("requestId", json!("")),
+            ("session", too_long(201)),
+            ("url", json!("")),
+            ("url", too_long(READER_LINK_MAX_CHARS + 1)),
+            ("finalUrl", too_long(READER_LINK_MAX_CHARS + 1)),
+            ("title", too_long(crate::reader::READER_TITLE_MAX_CHARS + 1)),
+            (
+                "text",
+                too_long(READER_TEXT_MAX_CHARS + crate::reader::READER_TEXT_NOTE_MAX_CHARS + 1),
+            ),
+            (
+                "links",
+                json!(vec!["https://a.example/"; READER_PAGE_LINKS_MAX + 1]),
+            ),
+            ("links", json!([too_long(READER_LINK_MAX_CHARS + 1)])),
+            ("question", too_long(WEB_READ_QUESTION_MAX + 1)),
+            ("question", json!("one\ntwo")),
+        ];
+        for (field, value) in invalid {
+            assert!(!start(&|f| f[field] = value.clone()), "{field}");
+        }
+        assert!(!start(&|f| f["question"] = json!(" ")));
+        let cancel = |id: &str| {
+            within_limits(&NodeMessage::ReaderCancel {
+                request_id: id.to_owned(),
+            })
+        };
+        assert!(cancel("r"));
+        assert!(cancel(&"r".repeat(100)));
+        assert!(!cancel(""));
+        assert!(!cancel(&"r".repeat(101)));
+    }
+
+    /// A `reader_end` that cannot be queued closes the link, as inference
+    /// does, so the node's read fails at once; one that is queued does not.
+    #[test]
+    fn a_reader_end_that_cannot_be_sent_closes_the_link() {
+        let (outbox, mut receiver) = Outbox::detached();
+        let link = Link { id: 1, outbox };
+        send_reader_end(&link, "r", Ok(pirc_protocol::ReaderDigest::default()));
+        assert!(link.outbox.is_open());
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(crate::ws::Outgoing::Text(text)) if text.contains("reader_end")
+        ));
+        link.outbox.pretend_buffered(NODE_SEND_BUFFER_MAX_BYTES);
+        send_reader_end(&link, "r", Ok(pirc_protocol::ReaderDigest::default()));
+        assert!(!link.outbox.is_open());
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(crate::ws::Outgoing::Close(1013, _))
+        ));
+    }
+
+    /// A node's `reader_cancel` stops its own read through the read's stop
+    /// signal, without aborting it (so that it settles its charge); a read
+    /// it does not know of, or another node's, is left alone.
+    #[tokio::test]
+    async fn a_reader_cancel_stops_only_that_read() {
+        let registry = NodeRegistry::default();
+        let mut stops = Vec::new();
+        for (node, id) in [("a", "r1"), ("a", "r2"), ("b", "r1")] {
+            let (stop, stopped) = tokio::sync::watch::channel(false);
+            let task = tokio::spawn(std::future::pending::<()>());
+            registry.lock().readers.insert(
+                (node.to_owned(), id.to_owned()),
+                RunningRead {
+                    node_id: node.to_owned(),
+                    task: task.abort_handle(),
+                    stop,
+                },
+            );
+            stops.push((stopped, task));
+        }
+        registry.cancel_reader("a", "unknown");
+        registry.cancel_reader("a", "r1");
+        let state = registry.lock();
+        let mut left: Vec<_> = state.readers.keys().cloned().collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                ("a".to_owned(), "r2".to_owned()),
+                ("b".to_owned(), "r1".to_owned())
+            ]
+        );
+        drop(state);
+        let stopped: Vec<bool> = stops.iter().map(|(stop, _)| *stop.borrow()).collect();
+        assert_eq!(stopped, [true, false, false]);
+        assert!(stops.iter().all(|(_, task)| !task.is_finished()));
     }
 }

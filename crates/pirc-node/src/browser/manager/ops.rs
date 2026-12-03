@@ -29,8 +29,8 @@ use crate::browser::util::{
 use crate::error::{ApiError, ApiResult};
 
 const SNAPSHOT_CHARS: i64 = 30_000;
-const FETCH_CHARS: i64 = 40_000;
-const MAX_CHARS: i64 = 200_000;
+pub(super) const FETCH_CHARS: i64 = 40_000;
+pub(super) const MAX_CHARS: i64 = 200_000;
 /// How long an agent operation waits for the user by default (`AGENT_WAIT_MS`).
 const AGENT_WAIT_MS: i64 = 5 * 60_000;
 /// Keys the agent may press on a secret field: they move focus or submit,
@@ -98,6 +98,11 @@ impl Inner {
             return Ok(json!({ "closed": true }));
         }
         let _lease = self.begin_operation(&target.session_id)?;
+        // A page read uses a fresh browser of its own, never the session's
+        // tab or profile; the lease lasts until that browser is gone.
+        if op == super::read::READ_OP {
+            return self.read(&target, &args, &signal).await;
+        }
         let tab = self
             .tab(&target, op != "status")
             .await
@@ -514,13 +519,20 @@ impl Inner {
     /// loaded, 30 s), a short wait for the network to settle, and the check
     /// of every frame where it ended up. The main frame's status.
     pub(super) async fn goto(self: &Arc<Self>, page: &PageRef, url: &str) -> OpResult<Option<u16>> {
+        self.goto_within(page, url, ms(30_000)).await
+    }
+
+    /// [`Inner::goto`] with the navigation's own timeout.
+    pub(super) async fn goto_within(
+        self: &Arc<Self>,
+        page: &PageRef,
+        url: &str,
+        timeout: Duration,
+    ) -> OpResult<Option<u16>> {
         if let Some(reason) = self.hosts().blocked_reason(url).await {
             return Err(blocked_error(url, &reason).into());
         }
-        let status = match page
-            .goto(url, LoadState::DomContentLoaded, ms(30_000))
-            .await
-        {
+        let status = match page.goto(url, LoadState::DomContentLoaded, timeout).await {
             Ok(status) => status,
             Err(error) if error.message.contains("ERR_BLOCKED_BY_CLIENT") => {
                 // Refused at a redirect hop (see `engine::network`): TS's
@@ -570,7 +582,7 @@ impl Inner {
     /// unreachable blocked host (TS: Playwright's `net::ERR_…` error, or no
     /// error), a chain that leaves the blocked host again (TS: no error),
     /// several blocked hops (TS named the last, this the first).
-    async fn assert_allowed(self: &Arc<Self>, page: &PageRef) -> OpResult<()> {
+    pub(super) async fn assert_allowed(self: &Arc<Self>, page: &PageRef) -> OpResult<()> {
         for frame in page.frames() {
             let url = frame.url();
             let refused = match self.hosts().blocked_reason(&url).await {
@@ -939,7 +951,7 @@ pub(super) fn saved(result: &Value) -> String {
 /// A pot's page call (`sameOrigin`, P40) is bound to the site the user
 /// allowed: when the page ended up on another origin (a redirect), it is
 /// left unread and the call fails, naming where it went.
-async fn stay_on_origin(page: &PageRef, requested: &str, args: &Value) -> OpResult<()> {
+pub(super) async fn stay_on_origin(page: &PageRef, requested: &str, args: &Value) -> OpResult<()> {
     if arg(args, "sameOrigin") != Some(&Value::Bool(true)) {
         return Ok(());
     }

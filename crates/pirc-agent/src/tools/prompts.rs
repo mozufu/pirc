@@ -81,6 +81,7 @@ prompts!(
     unsandboxed_bash,
     update_goal,
     web_fetch,
+    web_read,
     web_search,
     work_open,
     work_send,

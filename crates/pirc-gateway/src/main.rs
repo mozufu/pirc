@@ -32,6 +32,7 @@ mod node_events;
 mod nodes;
 mod pots;
 mod push;
+mod reader;
 mod request_shape;
 mod response_types;
 mod routes;

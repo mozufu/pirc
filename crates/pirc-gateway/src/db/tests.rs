@@ -164,6 +164,10 @@ fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
             M9_STEP3_SCHEMA_VERSION,
             format!("{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}"),
         ),
+        (
+            M9_STEP3_GATE_SCHEMA_VERSION,
+            format!("{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}"),
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gateway.sqlite");
@@ -274,6 +278,128 @@ fn upgrades_step_2_state_keeping_activity_and_marking_old_provenance_external() 
         [],
     )
     .unwrap();
+}
+
+#[test]
+fn upgrades_step_3_state_with_the_reader_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gateway.sqlite");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(&format!(
+        "{SCHEMA}
+         {MODEL_APPROVAL_SCOPE}
+         {POT_TRUST}
+         {TOOL_GATE}
+         PRAGMA user_version = {M9_STEP3_GATE_SCHEMA_VERSION};
+         INSERT INTO pots (id,owner_user,name,created_at,updated_at)
+         VALUES ('p','alice','Pot',1,1);"
+    ))
+    .unwrap();
+    drop(old);
+    let db = Db::open(&path).unwrap();
+    let conn = db.lock();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    conn.execute(
+        "INSERT INTO pot_known_urls (pot_id,url,source,created_at)
+         VALUES ('p','https://example.com/','user',1)",
+        [],
+    )
+    .unwrap();
+    let count: i64 = conn
+        .query_row("SELECT count(*) FROM pot_known_urls", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn known_urls_are_checked_capped_and_deleted_with_their_pot() {
+    let db = Db::memory();
+    let conn = db.lock();
+    conn.execute_batch(
+        "INSERT INTO pots (id,owner_user,name,created_at,updated_at)
+         VALUES ('p','alice','Pot',1,1), ('q','alice','Other',1,1);",
+    )
+    .unwrap();
+    let insert = |pot: &str, url: &str, source: &str, at: i64| {
+        conn.execute(
+            "INSERT INTO pot_known_urls (pot_id,url,source,created_at) VALUES (?1,?2,?3,?4)",
+            params![pot, url, source, at],
+        )
+    };
+    for (url, source) in [
+        ("http://a", "user"),
+        ("https://example.com/search?q=1", "search"),
+        (
+            &format!("https://example.com/{}", "x".repeat(2028)),
+            "digest",
+        ),
+    ] {
+        insert("p", url, source, 1).unwrap_or_else(|error| panic!("{url}: {error}"));
+    }
+    for (url, source) in [
+        ("http://", "user"),
+        ("ftp://example.com/", "user"),
+        ("HTTPS://example.com/", "user"),
+        ("javascript:alert(1)", "user"),
+        (&format!("https://example.com/{}", "x".repeat(2029)), "user"),
+        ("https://example.com/other", "page"),
+    ] {
+        assert!(insert("p", url, source, 1).is_err(), "{url} {source}");
+    }
+    assert!(insert("p", "http://a", "search", 2).is_err());
+    assert!(insert("missing", "https://example.com/", "user", 1).is_err());
+    // The newest `POT_KNOWN_URLS_MAX` stay; other pots keep theirs.
+    let cap = i64::try_from(pirc_protocol::reader::POT_KNOWN_URLS_MAX).unwrap();
+    insert("q", "https://example.com/q", "user", 0).unwrap();
+    for at in 0..cap {
+        insert("p", &format!("https://example.com/{at}"), "search", 10 + at).unwrap();
+    }
+    let urls = |pot: &str| -> Vec<String> {
+        conn.prepare("SELECT url FROM pot_known_urls WHERE pot_id=?1 ORDER BY created_at")
+            .unwrap()
+            .query_map([pot], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let kept = urls("p");
+    assert_eq!(kept.len(), pirc_protocol::reader::POT_KNOWN_URLS_MAX);
+    assert_eq!(kept[0], "https://example.com/0");
+    assert_eq!(urls("q"), ["https://example.com/q"]);
+    conn.execute("DELETE FROM pots WHERE id='p'", []).unwrap();
+    assert!(urls("p").is_empty());
+    assert_eq!(urls("q").len(), 1);
+}
+
+#[test]
+fn the_reader_model_setting_is_both_parts_or_neither() {
+    let db = Db::memory();
+    let conn = db.lock();
+    let set = |owner: &str, provider: Option<&str>, model: Option<&str>| {
+        conn.execute(
+            "INSERT INTO pot_reader_settings (owner_user,provider,model,updated_at)
+             VALUES (?1,?2,?3,1)",
+            params![owner, provider, model],
+        )
+    };
+    set("a", Some("anthropic"), Some("small")).unwrap();
+    set("b", None, None).unwrap();
+    assert!(set("c", Some("anthropic"), None).is_err());
+    assert!(set("d", None, Some("small")).is_err());
+    assert!(set("e", Some(""), Some("small")).is_err());
+    assert!(set("f", Some("p"), Some(&"m".repeat(501))).is_err());
+    assert!(set("a", None, None).is_err());
+    let revision: i64 = conn
+        .query_row(
+            "SELECT revision FROM pot_reader_settings WHERE owner_user='b'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(revision, 1);
 }
 
 #[test]

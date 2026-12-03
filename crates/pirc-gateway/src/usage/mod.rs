@@ -58,6 +58,11 @@ fn api_equivalents(subscription: &str) -> &'static [&'static str] {
 
 /// Price `model` on backend `provider` as the Gateway runs it.
 pub fn pricing(app: &AppState, provider: &str, model: &str) -> Pricing {
+    pricing_in(&app.backends.merged(), provider, model)
+}
+
+/// Price `model` on backend `provider` of the configured providers `config`.
+pub fn pricing_in(config: &pirc_protocol::Models, provider: &str, model: &str) -> Pricing {
     if let Some(subscription) = provider.strip_prefix("oauth:") {
         let plan = pirc_providers::backends::OAUTH_PROVIDERS
             .iter()
@@ -74,7 +79,6 @@ pub fn pricing(app: &AppState, provider: &str, model: &str) -> Pricing {
             api_equivalent,
         };
     }
-    let config = app.backends.merged();
     let backend = config.providers.get(provider);
     let keyed = backend.is_some_and(|b| b.api_key.as_deref().is_some_and(|k| !k.is_empty()));
     let catalog = backend

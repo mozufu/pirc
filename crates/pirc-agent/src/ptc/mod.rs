@@ -40,7 +40,7 @@ pub use schema::validate_schema;
 
 /// `DIRECT_CAPABILITIES` (= `CORE_CAPABILITIES`): the core capabilities the
 /// model may call directly as well as from `ptc`, when available.
-pub const DIRECT_CAPABILITIES: [&str; 9] = CORE_CAPABILITIES;
+pub const DIRECT_CAPABILITIES: [&str; 10] = CORE_CAPABILITIES;
 /// `WRAPPER_NAMES`: never capabilities themselves.
 pub const WRAPPER_NAMES: [&str; 3] = contracts::WRAPPER_NAMES;
 

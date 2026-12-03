@@ -51,6 +51,9 @@ pub enum RequestPurpose {
     Compaction,
     Memory,
     Recap,
+    /// The external content reader's digest of a page for a pot's
+    /// `web_read` (plans/security.md, Step 3b).
+    Reader,
 }
 
 impl RequestPurpose {
@@ -66,6 +69,7 @@ impl RequestPurpose {
             Self::Compaction => "compaction",
             Self::Memory => "memory",
             Self::Recap => "recap",
+            Self::Reader => "reader",
         }
     }
 }
@@ -127,6 +131,28 @@ mod tests {
         let back = serde_json::to_string(&request).unwrap();
         assert!(back.contains(r#""arguments":{"z":1,"a":2}"#), "{back}");
         assert!(back.contains(r#""properties":{"z":{},"a":{}}"#), "{back}");
+    }
+
+    #[test]
+    fn purposes_are_written_as_their_names() {
+        for purpose in [
+            RequestPurpose::Turn,
+            RequestPurpose::Title,
+            RequestPurpose::Classifier,
+            RequestPurpose::Compaction,
+            RequestPurpose::Memory,
+            RequestPurpose::Recap,
+            RequestPurpose::Reader,
+        ] {
+            assert_eq!(
+                serde_json::to_value(purpose).unwrap(),
+                json!(purpose.as_str())
+            );
+        }
+        let request = json!({ "purpose": "reader", "providerName": "p", "modelId": "m",
+            "systemPrompt": "", "messages": [], "tools": [], "thinking": "off", "sessionId": "s" });
+        let parsed = round_trip::<InferenceRequest>(&request).unwrap();
+        assert_eq!(parsed.purpose, RequestPurpose::Reader);
     }
 
     #[test]

@@ -28,6 +28,9 @@
 //! away between the snapshot and the rendering, the rendering waits for
 //! the next one (Playwright cannot fail there).
 //!
+//! The same with Playwright's default mode ([`AriaMode::Text`]: no refs,
+//! so no child frames) is the text a page read sends to the reader.
+//!
 //! Ported from playwright-core 1.63.0 `src/server/page.ts`,
 //! `src/server/frames.ts` (Apache-2.0, see `crates/pirc-node/NOTICE`).
 
@@ -69,9 +72,30 @@ const FRAME_ELEMENT: &str = "function(selector, strict) {
 }";
 
 /// `renderAriaSnapshotAsYaml(json)` through `InjectedScript.ariaSnapshot`.
-const RENDER: &str = "function(json) {
-  return this.ariaSnapshot.call({ ariaSnapshotJSON: () => ({ json }) }, null, { mode: 'ai' });
+const RENDER: &str = "function(json, mode) {
+  return this.ariaSnapshot.call({ ariaSnapshotJSON: () => ({ json }) }, null, { mode });
 }";
+
+/// Which snapshot (`ariaSnapshot({mode})`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AriaMode {
+    /// `mode: 'ai'`: what the agent acts on, with `[ref=…]` on the
+    /// elements it can act on, child frames merged in.
+    Ai,
+    /// Playwright's default mode: the accessibility tree's roles and text
+    /// only, without refs. Child frames are not merged (they are found
+    /// through refs), so this is the main frame's tree.
+    Text,
+}
+
+impl AriaMode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Ai => "ai",
+            Self::Text => "default",
+        }
+    }
+}
 
 /// How long rendering the merged JSON may take once the frames are done
 /// (Playwright renders on its side, at once, even past the timeout).
@@ -84,15 +108,20 @@ const RENDER_TIMEOUT: Duration = Duration::from_secs(2);
 /// is snapshotted: a child frame that is not done by then (an iframe still
 /// loading) is left out, and the rest is rendered.
 pub async fn aria_snapshot(page: &Page, timeout: Duration) -> Result<String> {
+    aria_snapshot_with(page, AriaMode::Ai, timeout).await
+}
+
+/// [`aria_snapshot`] in another [`AriaMode`].
+pub async fn aria_snapshot_with(page: &Page, mode: AriaMode, timeout: Duration) -> Result<String> {
     let main = page.main_frame();
     let deadline = deadline(timeout);
     let timed_out = Error::timeout(API, timeout);
     let work = async {
-        let json = frame_json(page, main.clone(), None, deadline)
+        let json = frame_json(page, main.clone(), None, mode, deadline)
             .await?
             .ok_or_else(|| timed_out.clone())?;
         let render_deadline = deadline.map(|_| Instant::now() + RENDER_TIMEOUT);
-        within(render_deadline, render(&main, json))
+        within(render_deadline, render(&main, json, mode))
             .await
             .unwrap_or_else(|| Err(timed_out.clone()))
     };
@@ -117,6 +146,7 @@ fn frame_json<'a>(
     page: &'a Page,
     frame: Frame,
     child: Option<String>,
+    mode: AriaMode,
     deadline: Option<Instant>,
 ) -> BoxFuture<'a, Result<Option<Vec<Value>>>> {
     Box::pin(async move {
@@ -128,7 +158,7 @@ fn frame_json<'a>(
                 if wait > 0 {
                     retry_wait(&frame, Duration::from_millis(wait)).await?;
                 }
-                match snapshot_once(page, &frame, child.as_deref()).await {
+                match snapshot_once(page, &frame, child.as_deref(), mode).await {
                     Ok(Some(found)) => return Ok(found),
                     Ok(None) => {
                         if let Some(reference) = &child {
@@ -161,7 +191,7 @@ fn frame_json<'a>(
         let children = join_all(refs.iter().map(|reference| {
             let resolved = resolved.clone();
             async move {
-                frame_json(page, resolved, Some(reference.clone()), deadline)
+                frame_json(page, resolved, Some(reference.clone()), mode, deadline)
                     .await
                     .ok()
                     .flatten()
@@ -190,6 +220,7 @@ async fn snapshot_once(
     page: &Page,
     frame: &Frame,
     child: Option<&str>,
+    mode: AriaMode,
 ) -> std::result::Result<Option<(Value, Frame)>, Failure> {
     let target = match child {
         None => frame.clone(),
@@ -230,7 +261,7 @@ async fn snapshot_once(
             vec![
                 Arg::Value(json!("body,frameset")),
                 Arg::Value(json!(false)),
-                Arg::Value(json!({ "mode": "ai" })),
+                Arg::Value(json!({ "mode": mode.name() })),
             ],
             true,
         )
@@ -269,7 +300,7 @@ fn merge_iframe_children(node: &mut Value, refs: &[String], children: &[Vec<Valu
 
 /// The merged JSON as YAML, by the injected script's renderer in the main
 /// frame.
-async fn render(main: &Frame, json: Vec<Value>) -> Result<String> {
+async fn render(main: &Frame, json: Vec<Value>, mode: AriaMode) -> Result<String> {
     let json = Value::Array(json);
     loop {
         let rendered = async {
@@ -278,7 +309,11 @@ async fn render(main: &Frame, json: Vec<Value>) -> Result<String> {
                 .await
                 .map_err(|error| Failure::of(main, error))?;
             injected
-                .call_raw(RENDER, vec![Arg::Value(json.clone())], true)
+                .call_raw(
+                    RENDER,
+                    vec![Arg::Value(json.clone()), Arg::Value(json!(mode.name()))],
+                    true,
+                )
                 .await
                 .map_err(|error| Failure::of_eval(main, error))
         };

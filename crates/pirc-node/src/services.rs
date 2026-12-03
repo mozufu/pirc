@@ -27,6 +27,7 @@ use crate::inference::InferenceServer;
 use crate::link::LinkSender;
 use crate::memory_mirror::MemoryMirror;
 use crate::models::ModelStore;
+use crate::reader::Reader;
 use crate::router::Router;
 use crate::runner::RunnerManager;
 use crate::sandbox::Sandbox;
@@ -65,6 +66,8 @@ pub struct Services {
     pub(crate) recovery_roots: RwLock<BTreeMap<String, String>>,
     pub branches: BranchCache,
     pub agent_gateway: AgentGateway,
+    /// Page reads waiting for the Gateway's reader (`web_read`).
+    pub reader: Arc<Reader>,
     pub inference: InferenceServer,
     pub runners: RunnerManager,
     pub(crate) incarnation: String,
@@ -338,6 +341,7 @@ impl Services {
                 recovery_roots: RwLock::new(recovery_roots),
                 branches: BranchCache::new(),
                 agent_gateway: AgentGateway::new(weak.clone()),
+                reader: Arc::new(Reader::new(weak.clone())),
                 inference: InferenceServer::new(weak.clone()),
                 runners: RunnerManager::new(weak.clone()),
                 execution_drains: Arc::default(),
@@ -388,9 +392,9 @@ impl Services {
 
     /// `close` of `startNode` and Fastify's `onClose` (owner: **core**):
     /// stop the link (no reconnect, `terminate` without a close frame),
-    /// close streams and terminals, disconnect the agent gateway and the
-    /// mirror, close the inference socket, stop every runner (grace
-    /// `config.shutdown_grace_ms`), shut the browser down.
+    /// close streams and terminals, disconnect the agent gateway, the
+    /// reader and the mirror, close the inference socket, stop every
+    /// runner (grace `config.shutdown_grace_ms`), shut the browser down.
     pub async fn close(&self) {
         // TS's order: no reconnect from now on, then the streams, the agent
         // gateway, the mirror and inference, then the socket.
@@ -400,6 +404,7 @@ impl Services {
         }
         self.streams.close_all();
         self.agent_gateway.disconnect();
+        self.reader.disconnect();
         self.mirror.disconnect();
         self.inference.close().await;
         self.terminate.send_replace(true);

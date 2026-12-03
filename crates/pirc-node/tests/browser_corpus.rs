@@ -684,6 +684,7 @@ async fn the_engine_does_what_playwright_recorded() {
         LaunchOptions {
             viewport: (1280, 800),
             env,
+            extra_switches: Vec::new(),
         },
         Arc::new(guard),
     )

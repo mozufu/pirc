@@ -145,6 +145,9 @@ impl PageApi for FakePage {
             Ok("- generic [ref=e1]".to_owned())
         })
     }
+    fn aria_text(&self, _: Duration) -> BoxFuture<'_, engine::Result<String>> {
+        Box::pin(async { fake_error() })
+    }
     fn locator(self: Arc<Self>, _: Selector) -> Box<dyn LocatorApi> {
         unimplemented!("no locators on the fake page")
     }
@@ -303,7 +306,9 @@ impl Launcher for FakeLauncher {
         _: (u32, u32),
         _: BTreeMap<String, String>,
         _: Arc<LazyHosts>,
+        switches: &[&str],
     ) -> BoxFuture<'static, Result<ContextRef, String>> {
+        assert!(switches.is_empty(), "a profile launch has no own switches");
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.profiles.lock().unwrap().push(profile_dir.to_owned());
         (self.launch)()

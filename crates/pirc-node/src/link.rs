@@ -28,10 +28,15 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use futures_util::{FutureExt, SinkExt, StreamExt};
+use pirc_protocol::reader::{
+    DIGEST_ANSWER_MAX_CHARS, DIGEST_FACT_MAX_CHARS, DIGEST_FACTS_MAX, DIGEST_LINKS_MAX,
+    DIGEST_TITLE_MAX_CHARS, READER_LINK_MAX_CHARS,
+};
 use pirc_protocol::{
     GatewayMessage, INFERENCE_BUFFER_MAX_BYTES, INVALID_NODE_CREDENTIALS_CLOSE,
     NODE_FRAME_MAX_BYTES, NODE_PROTOCOL_VERSION, NodeMessage, PROTOCOL_MISMATCH_CLOSE,
-    RegisteredWorkspace, Registration, SessionActivity, SessionRun, TerminalKind, WorkspaceRole,
+    ReaderDigest, ReaderError, RegisteredWorkspace, Registration, SessionActivity, SessionRun,
+    TerminalKind, WorkspaceRole,
 };
 use serde_json::Value;
 use tokio::sync::{mpsc, watch};
@@ -482,6 +487,7 @@ async fn connect(node: &Node, endpoint: &Url, terminated: &mut watch::Receiver<b
     }
     node.replace_modes(Vec::new()).await;
     node.agent_gateway.disconnect();
+    node.reader.disconnect();
     node.mirror.disconnect();
     node.inference.disconnect();
     node.streams.close_all();
@@ -508,8 +514,64 @@ fn gateway_message(value: Value) -> Option<GatewayMessage> {
         }
         Err(_) => return None,
     };
+    let message = match message {
+        // A digest beyond the shared limits still answers its read (which
+        // would otherwise wait until its timeout), as an error.
+        GatewayMessage::ReaderEnd {
+            request_id: id,
+            result,
+        } if request_id(&id) && !reader_result_within_limits(&result) => {
+            GatewayMessage::ReaderEnd {
+                request_id: id,
+                result: Err(ReaderError {
+                    code: "reader_invalid_output".to_owned(),
+                    message: "The gateway's page digest is beyond its limits".to_owned(),
+                }),
+            }
+        }
+        message => message,
+    };
     within_limits(&message).then_some(message)
 }
+
+/// Characters, as the reader's limits count them.
+fn chars(text: &str) -> usize {
+    text.chars().count()
+}
+
+/// A digest within [`pirc_protocol::reader`]'s limits (the Gateway keeps
+/// to them), or a short error.
+fn reader_result_within_limits(result: &Result<ReaderDigest, ReaderError>) -> bool {
+    match result {
+        Ok(digest) => {
+            digest
+                .title
+                .as_ref()
+                .is_none_or(|title| chars(title) <= DIGEST_TITLE_MAX_CHARS)
+                && digest.facts.len() <= DIGEST_FACTS_MAX
+                && digest
+                    .facts
+                    .iter()
+                    .all(|fact| chars(fact) <= DIGEST_FACT_MAX_CHARS)
+                && digest
+                    .answer
+                    .as_ref()
+                    .is_none_or(|answer| chars(answer) <= DIGEST_ANSWER_MAX_CHARS)
+                && digest.links.len() <= DIGEST_LINKS_MAX
+                && digest
+                    .links
+                    .iter()
+                    .all(|link| chars(link) <= READER_LINK_MAX_CHARS)
+        }
+        Err(error) => {
+            (1..=100).contains(&chars(&error.code))
+                && chars(&error.message) <= READER_ERROR_MAX_CHARS
+        }
+    }
+}
+
+/// The longest reader error message the Node passes on.
+const READER_ERROR_MAX_CHARS: usize = 2_000;
 
 /// JS string length (UTF-16 units).
 fn length(text: &str) -> usize {
@@ -526,7 +588,8 @@ fn within_limits(message: &GatewayMessage) -> bool {
         GatewayMessage::ModelDelta { request_id: id, .. }
         | GatewayMessage::ModelEnd { request_id: id, .. }
         | GatewayMessage::ModelError { request_id: id, .. }
-        | GatewayMessage::AgentResponse { request_id: id, .. } => request_id(id),
+        | GatewayMessage::AgentResponse { request_id: id, .. }
+        | GatewayMessage::ReaderEnd { request_id: id, .. } => request_id(id),
         GatewayMessage::MemoryMirrorAck { ledger_key, .. } => {
             ledger_key.len() == 16
                 && ledger_key
@@ -585,6 +648,7 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
             *registered = true;
             node.link.set_registered(id);
             node.agent_gateway.connect();
+            node.reader.connect();
             node.mirror.connect(mirrors.unwrap_or_default());
             send_activity(node);
             let providers: Vec<String> = models.providers.keys().cloned().collect();
@@ -655,6 +719,9 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
             watermark,
             rejected_end,
         } => node.mirror.receive(&ledger_key, watermark, rejected_end),
+        GatewayMessage::ReaderEnd { request_id, result } => {
+            node.reader.receive(&request_id, result);
+        }
         GatewayMessage::HeartbeatAck
         | GatewayMessage::RegistrationError { .. }
         | GatewayMessage::Registered { .. } => {}
@@ -826,6 +893,7 @@ async fn stopped(terminated: &mut watch::Receiver<bool>) {
 #[cfg(test)]
 mod tests {
     use pirc_protocol::{NodeRole, Registration};
+    use serde_json::json;
 
     use super::*;
 
@@ -898,6 +966,118 @@ mod tests {
         let mode = pirc_protocol::mode::default_work();
         assert!(
             matches!(gateway_message(serde_json::json!({"type":"modes","modes":[mode]})), Some(GatewayMessage::Modes { modes }) if modes.len() == 1)
+        );
+    }
+
+    #[test]
+    fn reader_answers_within_limits_pass_and_others_become_errors() {
+        let end =
+            |result: Value| json!({ "type": "reader_end", "requestId": "r", "result": result });
+        let ok = |digest: Value| end(json!({ "ok": digest }));
+        let result = |frame: Value| match gateway_message(frame) {
+            Some(GatewayMessage::ReaderEnd { request_id, result }) => {
+                assert_eq!(request_id, "r");
+                result
+            }
+            other => panic!("unexpected {other:?}"),
+        };
+        let full = json!({
+            "title": "t".repeat(DIGEST_TITLE_MAX_CHARS),
+            "facts": vec!["é".repeat(DIGEST_FACT_MAX_CHARS); DIGEST_FACTS_MAX],
+            "answer": "a".repeat(DIGEST_ANSWER_MAX_CHARS),
+            "links": vec!["h".repeat(READER_LINK_MAX_CHARS); DIGEST_LINKS_MAX],
+        });
+        let kept = result(ok(full.clone())).unwrap();
+        assert_eq!(kept.facts.len(), DIGEST_FACTS_MAX);
+        let refused = |field: &str, value: Value| {
+            let mut digest = full.clone();
+            digest[field] = value;
+            let error = result(ok(digest)).unwrap_err();
+            assert_eq!(error.code, "reader_invalid_output", "{field}");
+        };
+        refused("title", json!("t".repeat(DIGEST_TITLE_MAX_CHARS + 1)));
+        refused("facts", json!(vec!["f"; DIGEST_FACTS_MAX + 1]));
+        refused("facts", json!(["f".repeat(DIGEST_FACT_MAX_CHARS + 1)]));
+        refused("answer", json!("a".repeat(DIGEST_ANSWER_MAX_CHARS + 1)));
+        refused("links", json!(vec!["https://x/"; DIGEST_LINKS_MAX + 1]));
+        refused("links", json!(["h".repeat(READER_LINK_MAX_CHARS + 1)]));
+        let error = result(end(json!({ "error": { "code": "reader_unavailable",
+            "message": "Choose a model" } })))
+        .unwrap_err();
+        assert_eq!(error.code, "reader_unavailable");
+        let error = result(end(json!({ "error": { "code": "c",
+            "message": "m".repeat(READER_ERROR_MAX_CHARS + 1) } })))
+        .unwrap_err();
+        assert_eq!(error.code, "reader_invalid_output");
+        let error = result(end(json!({ "error": { "code": "", "message": "m" } }))).unwrap_err();
+        assert_eq!(error.code, "reader_invalid_output");
+        // Without a usable id nothing can be answered: the frame is ignored.
+        for id in [String::new(), "i".repeat(101)] {
+            let frame = json!({ "type": "reader_end", "requestId": id,
+                "result": { "ok": { "facts": [], "links": [] } } });
+            assert!(gateway_message(frame).is_none());
+        }
+        assert!(
+            gateway_message(end(json!({ "ok": { "facts": [], "links": [], "x": 1 } }))).is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn reader_answers_reach_the_waiting_read() {
+        let f = crate::workspace_memory::tests::Fixture::new().await;
+        // An unknown session's page is not sent: the link refuses it.
+        f.node.reader.connect();
+        let refused = f
+            .node
+            .reader
+            .read(crate::reader::ReaderRequest {
+                session: "no-such-session".into(),
+                url: "https://example.com/".into(),
+                final_url: "https://example.com/".into(),
+                title: String::new(),
+                text: String::new(),
+                links: Vec::new(),
+                question: None,
+            })
+            .await;
+        assert_eq!(refused.unwrap_err().code, "gateway_offline");
+        let waiting = f.node.reader.expect("r1");
+        let mut registered = true;
+        let digest = ReaderDigest {
+            title: Some("T".into()),
+            ..ReaderDigest::default()
+        };
+        for request_id in ["nobody", "r1"] {
+            handle(
+                &f.node,
+                0,
+                &mut registered,
+                GatewayMessage::ReaderEnd {
+                    request_id: request_id.into(),
+                    result: Ok(digest.clone()),
+                },
+            )
+            .await;
+        }
+        assert_eq!(waiting.await.unwrap(), Ok(digest));
+        // Before registration nothing is handled.
+        let unanswered = f.node.reader.expect("r2");
+        let mut registered = false;
+        handle(
+            &f.node,
+            0,
+            &mut registered,
+            GatewayMessage::ReaderEnd {
+                request_id: "r2".into(),
+                result: Ok(ReaderDigest::default()),
+            },
+        )
+        .await;
+        f.node.close().await;
+        assert_eq!(
+            unanswered.await.unwrap().unwrap_err().code,
+            "gateway_offline",
+            "the node's close answers it"
         );
     }
 

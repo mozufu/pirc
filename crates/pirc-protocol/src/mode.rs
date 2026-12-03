@@ -173,6 +173,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "unsandboxed_bash",
     "update_goal",
     "web_fetch",
+    "web_read",
     "web_search",
     "work_open",
     "work_send",
@@ -182,9 +183,11 @@ pub const TOOL_NAMES: &[&str] = &[
 
 /// Tools available only to a mode that lists them in `tools`: a mode with
 /// `tools: null` (the node's normal tools) does not get them, so adding one
-/// never reaches modes that use the default set (P41). `web_read` joins this
-/// list with plans/security.md step 3b. Every name is also in [`TOOL_NAMES`].
-pub const LISTED_ONLY_TOOL_NAMES: &[&str] = &[];
+/// never reaches modes that use the default set (P41). Every name is also in
+/// [`TOOL_NAMES`].
+///
+/// - `web_read`: a pot's digest of a web page (plans/security.md, Step 3b).
+pub const LISTED_ONLY_TOOL_NAMES: &[&str] = &["web_read"];
 
 /// Owned capability data. Deserialization validates safety invariants too, so
 /// received JSON cannot bypass the mode-file validator. Call [`Mode::validate`]
@@ -509,9 +512,14 @@ mod tests {
         for name in LISTED_ONLY_TOOL_NAMES {
             assert!(!mode.allows_tool(name), "{name}");
         }
+        assert!(!mode.allows_tool("web_read"));
         mode.tools = Some(vec!["read".into()]);
         assert!(mode.allows_tool("read"));
         assert!(!mode.allows_tool("bash"));
+        assert!(!mode.allows_tool("web_read"));
+        mode.tools = Some(vec!["web_read".into()]);
+        mode.validate().unwrap();
+        assert!(mode.allows_tool("web_read"));
     }
 
     #[test]

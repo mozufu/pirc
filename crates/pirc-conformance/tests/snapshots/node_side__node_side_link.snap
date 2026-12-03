@@ -15,7 +15,7 @@ expression: t.into_value()
       "modes": [
         "directory"
       ],
-      "protocol": 17,
+      "protocol": 19,
       "role": "node",
       "type": "register",
       "workspaces": [

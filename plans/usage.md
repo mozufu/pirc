@@ -18,7 +18,7 @@ pirc 0.11.0 needs a ledger for pot budgets and for the user and usage pages.
 - **Row** (`usage_events`): `id`, `at`, `owner_user`, `session_id`, `node_id`,
   `actor_kind` (`user`, `pot`, `schedule`, `delegation`, `system`), `actor_id`,
   `causal_root`, `purpose` (`turn`, `title`, `classifier`, `compaction`, `memory`,
-  …), `provider`, `model`, `auth_kind` (`api_key`, `subscription`, `keyless`),
+  `recap`, `reader`, …), `provider`, `model`, `auth_kind` (`api_key`, `subscription`, `keyless`),
   `plan` (subscription plan label, e.g. "Claude Max"), `input_tokens`,
   `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cost_micros` (billed
   API cost; null for subscriptions and unpriced models), `api_equiv_micros` (what the
