@@ -185,6 +185,11 @@ final _screens = <String, (String, FakeGateway Function(), Saved Function())>{
     () => PotProfileFixture().install(),
     Saved.new,
   ),
+  'pot_profile_memory': (
+    '/chat?open=pot:p-butler&side=profile',
+    () => PotProfileFixture().install(),
+    Saved.new,
+  ),
   'group_conversation': (
     '/chat?open=t-mobile',
     () => GroupFixture().install(),
@@ -227,6 +232,12 @@ final _actions =
           container.read(workFilterProvider.notifier).select(WorkFilter.pots),
       'drawer': (tester, container) async =>
           tester.tap(find.byTooltip('Open the menu')),
+      // The memory section, scrolled to its title.
+      'pot_profile_memory': (tester, container) async =>
+          Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('profile-memory-prompt'))),
+            alignment: 0.1,
+          ),
     };
 
 void main() {

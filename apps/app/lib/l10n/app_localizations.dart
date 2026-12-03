@@ -4974,8 +4974,116 @@ abstract class AppLocalizations {
   /// No description provided for @potProfileMemoryNote.
   ///
   /// In en, this message translates to:
-  /// **'Notes {name} keeps for itself; only it reads them. {used} of {budget} characters used.'**
+  /// **'Notes {name} keeps for itself; other pots never see them. {used} of {budget} characters used.'**
   String potProfileMemoryNote(String name, String used, String budget);
+
+  /// No description provided for @potProfileMemoryPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Only confirmed notes are given to {name} at the start of each run; it finds the others by searching.'**
+  String potProfileMemoryPrompt(String name);
+
+  /// No description provided for @potNoteOriginUser.
+  ///
+  /// In en, this message translates to:
+  /// **'Written in a run you started'**
+  String get potNoteOriginUser;
+
+  /// No description provided for @potNoteOriginPot.
+  ///
+  /// In en, this message translates to:
+  /// **'Written in a pot run'**
+  String get potNoteOriginPot;
+
+  /// No description provided for @potNoteOriginEvent.
+  ///
+  /// In en, this message translates to:
+  /// **'Written in an event run'**
+  String get potNoteOriginEvent;
+
+  /// No description provided for @potNoteOriginSelf.
+  ///
+  /// In en, this message translates to:
+  /// **'Written in a self-started run'**
+  String get potNoteOriginSelf;
+
+  /// No description provided for @potNoteOriginSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'Written in a system run'**
+  String get potNoteOriginSystem;
+
+  /// No description provided for @potNoteOriginUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Origin unknown'**
+  String get potNoteOriginUnknown;
+
+  /// No description provided for @potNoteTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'A note is at most 2,000 characters.'**
+  String get potNoteTooLong;
+
+  /// No description provided for @potNoteTrustClean.
+  ///
+  /// In en, this message translates to:
+  /// **'Had not read outside content'**
+  String get potNoteTrustClean;
+
+  /// No description provided for @potNoteTrustExternal.
+  ///
+  /// In en, this message translates to:
+  /// **'Had read outside content'**
+  String get potNoteTrustExternal;
+
+  /// No description provided for @potNoteConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirmed'**
+  String get potNoteConfirmed;
+
+  /// No description provided for @potNotePromote.
+  ///
+  /// In en, this message translates to:
+  /// **'Promote'**
+  String get potNotePromote;
+
+  /// No description provided for @potNoteUnpromote.
+  ///
+  /// In en, this message translates to:
+  /// **'Unpromote'**
+  String get potNoteUnpromote;
+
+  /// No description provided for @potNoteEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get potNoteEdit;
+
+  /// No description provided for @potNoteEditTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit note'**
+  String get potNoteEditTitle;
+
+  /// No description provided for @potNotePromoteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Promote this note?'**
+  String get potNotePromoteTitle;
+
+  /// No description provided for @potNotePromoteExternal.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} wrote this note after it had read outside content. If you promote it, it is confirmed: {name} gets it at the start of each run, and its context then counts as having read outside content.'**
+  String potNotePromoteExternal(String name);
+
+  /// No description provided for @potNoteConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'This note changed elsewhere and was read again. Try again.'**
+  String get potNoteConflict;
 
   /// No description provided for @activityToYou.
   ///

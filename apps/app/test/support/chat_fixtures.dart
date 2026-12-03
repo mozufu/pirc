@@ -481,12 +481,32 @@ class PotProfileFixture extends ConversationFixture {
     ),
   ];
 
+  /// Oldest first: a note from before provenance (no `writtenAt`), one
+  /// written in a run the user started and promoted, and one an event's run
+  /// wrote after reading outside content and wrote again later.
   List<Map<String, Object?>> notes = [
+    {
+      'id': 'n0',
+      'content': 'The Mobile team meets on Mondays.',
+      'revision': 1,
+      'createdAt': at(16, 0, 3),
+      'updatedAt': at(16, 0, 3),
+      'trust': 'clean',
+      'origin': 'unknown',
+      'wakeId': null,
+      'promoted': false,
+    },
     {
       'id': 'n1',
       'content': 'The user reads summaries at 09:00 and prefers lists.',
       'revision': 1,
       'createdAt': at(8),
+      'updatedAt': at(8),
+      'writtenAt': at(8),
+      'trust': 'clean',
+      'origin': 'user',
+      'wakeId': 'wake-1',
+      'promoted': true,
     },
     {
       'id': 'n2',
@@ -495,8 +515,18 @@ class PotProfileFixture extends ConversationFixture {
           'sources.',
       'revision': 1,
       'createdAt': at(8, 30),
+      'updatedAt': at(9, 15),
+      'writtenAt': at(9, 15),
+      'trust': 'external',
+      'origin': 'event',
+      'wakeId': 'wake-2',
+      'promoted': false,
     },
   ];
+
+  /// Answers the next note change with 409, as if another device had
+  /// changed the note.
+  bool memoryConflictOnce = false;
 
   /// The PATCH bodies, in order.
   final patches = <Map<String, Object?>>[];
@@ -571,17 +601,51 @@ class PotProfileFixture extends ConversationFixture {
       'notes': notes,
       'budget': 8000,
     };
+    // The note routes check `baseRevision` as the Gateway does.
     g.routes.add((request) {
       const prefix = '/api/pots/p-butler/memory/';
-      if (request.method != 'DELETE' || !request.path.startsWith(prefix)) {
-        return null;
+      if (!request.path.startsWith(prefix)) return null;
+      final rest = request.path.substring(prefix.length);
+      final promote = rest.endsWith('/promote');
+      final id = promote ? rest.substring(0, rest.length - 8) : rest;
+      final index = notes.indexWhere((note) => note['id'] == id);
+      if (index < 0) return apiError(404, 'not_found', 'No such note');
+      final note = notes[index];
+      final body = request.json is Map
+          ? (request.json! as Map).cast<String, Object?>()
+          : const <String, Object?>{};
+      final base = switch (request.method) {
+        'DELETE' => int.tryParse(request.query['baseRevision'] ?? ''),
+        _ => body['baseRevision'] as int?,
+      };
+      if (memoryConflictOnce || (base != null && base != note['revision'])) {
+        memoryConflictOnce = false;
+        notes[index] = {...note, 'revision': (note['revision']! as int) + 1};
+        return apiError(409, 'revision_conflict', 'The note changed');
       }
-      final id = request.path.substring(prefix.length);
-      notes = [
-        for (final note in notes)
-          if (note['id'] != id) note,
-      ];
-      return reply(204);
+      switch ((request.method, promote)) {
+        case ('DELETE', false):
+          notes = [
+            for (final n in notes)
+              if (n['id'] != id) n,
+          ];
+          return reply(204);
+        case ('PUT', false):
+          final changed = {
+            ...note,
+            'content': body['content'],
+            'revision': (note['revision']! as int) + 1,
+            // The user's edit leaves the pot's write time.
+            'updatedAt': at(10, 50),
+          };
+          notes[index] = changed;
+          return reply(200, {'note': changed});
+        case ('POST', true):
+          final changed = {...note, 'promoted': body['promoted'] == true};
+          notes[index] = changed;
+          return reply(200, {'note': changed});
+      }
+      return null;
     });
     g.json['GET /api/models'] = (_) => {
       'models': [

@@ -2690,8 +2690,66 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String potProfileMemoryNote(String name, String used, String budget) {
-    return '$name自己記下的筆記，只有它會讀。已用 $used / $budget 字。';
+    return '$name自己記下的筆記，其他 pot 看不到。已用 $used / $budget 字。';
   }
+
+  @override
+  String potProfileMemoryPrompt(String name) {
+    return '只有確認過的筆記會在每次開始時交給$name；其他筆記它要搜尋才會看到。';
+  }
+
+  @override
+  String get potNoteOriginUser => '寫於你開始的執行';
+
+  @override
+  String get potNoteOriginPot => '寫於 pot 觸發的執行';
+
+  @override
+  String get potNoteOriginEvent => '寫於事件觸發的執行';
+
+  @override
+  String get potNoteOriginSelf => '寫於自己開始的執行';
+
+  @override
+  String get potNoteOriginSystem => '寫於系統的執行';
+
+  @override
+  String get potNoteOriginUnknown => '來源不明';
+
+  @override
+  String get potNoteTooLong => '筆記最多 2,000 字。';
+
+  @override
+  String get potNoteTrustClean => '當時沒有讀過外部內容';
+
+  @override
+  String get potNoteTrustExternal => '當時讀過外部內容';
+
+  @override
+  String get potNoteConfirmed => '已確認';
+
+  @override
+  String get potNotePromote => '確認';
+
+  @override
+  String get potNoteUnpromote => '取消確認';
+
+  @override
+  String get potNoteEdit => '編輯';
+
+  @override
+  String get potNoteEditTitle => '編輯筆記';
+
+  @override
+  String get potNotePromoteTitle => '確認這則筆記？';
+
+  @override
+  String potNotePromoteExternal(String name) {
+    return '$name寫下這則筆記時已讀過外部內容。確認後，$name每次開始時都會拿到它，它的對話也會算作讀過外部內容。';
+  }
+
+  @override
+  String get potNoteConflict => '這則筆記在別處改過了，已重新讀取，請再試一次。';
 
   @override
   String get activityToYou => '你';

@@ -788,7 +788,11 @@ class PotNote {
     this.createdAt = 0,
     this.updatedAt = 0,
     this.trust,
-  });
+    this.origin = 'unknown',
+    this.wakeId,
+    this.promoted = false,
+    int? writtenAt,
+  }) : writtenAt = writtenAt ?? updatedAt;
 
   factory PotNote.fromJson(Object? json) => PotNote(
     id: text(field(json, 'id')) ?? '',
@@ -796,7 +800,11 @@ class PotNote {
     revision: number(field(json, 'revision')) ?? 0,
     createdAt: number(field(json, 'createdAt')) ?? 0,
     updatedAt: number(field(json, 'updatedAt')) ?? 0,
+    writtenAt: number(field(json, 'writtenAt')),
     trust: str(field(json, 'trust')),
+    origin: str(field(json, 'origin')) ?? 'unknown',
+    wakeId: str(field(json, 'wakeId')),
+    promoted: field(json, 'promoted') == true,
   );
 
   final String id;
@@ -805,8 +813,27 @@ class PotNote {
   final int createdAt;
   final int updatedAt;
 
+  /// When the pot last wrote it, epoch milliseconds; the user's edits leave
+  /// it. [updatedAt] when the Gateway does not send it.
+  final int writtenAt;
+
   /// `clean` or `external`: the trust it was written at.
   final String? trust;
+
+  /// What started the run that wrote it: `user`, `pot`, `event`, `self`,
+  /// `system` or `unknown` (notes from before provenance). Other values are
+  /// kept as they come.
+  final String origin;
+
+  /// The run that wrote it, when known.
+  final String? wakeId;
+
+  /// The user confirmed this revision, so it is in the pot's prompt.
+  final bool promoted;
+
+  /// A trust that is missing or not `clean` counts as external, as the
+  /// Gateway counts it.
+  bool get external => trust != 'clean';
 }
 
 /// A pot's memory: its notes, oldest first, and its size limit in characters.
@@ -1147,8 +1174,50 @@ class PotsApi {
   Future<PotMemory> memory(String id) async =>
       PotMemory.fromJson(await api.get('${path(id)}/memory'));
 
-  Future<void> forget(String id, String entryId) =>
-      api.delete('${path(id)}/memory/${Uri.encodeComponent(entryId)}');
+  /// Forgets a note. With [baseRevision], a note changed since is
+  /// answered 409 `revision_conflict`.
+  Future<void> forget(String id, String entryId, {int? baseRevision}) =>
+      api.delete(
+        _notePath(id, entryId),
+        query: {'baseRevision': ?baseRevision?.toString()},
+      );
+
+  /// Replaces a note's text; its trust, origin and run stay. A stale
+  /// [baseRevision] is answered 409 `revision_conflict`.
+  Future<PotNote> editNote(
+    String id,
+    String entryId, {
+    required String content,
+    required int baseRevision,
+  }) async => PotNote.fromJson(
+    field(
+      await api.put(_notePath(id, entryId), {
+        'content': content,
+        'baseRevision': baseRevision,
+      }),
+      'note',
+    ),
+  );
+
+  /// Confirms a note, which puts it in the pot's prompt, or takes that
+  /// back. A stale [baseRevision] is answered 409 `revision_conflict`.
+  Future<PotNote> promoteNote(
+    String id,
+    String entryId, {
+    required bool promoted,
+    required int baseRevision,
+  }) async => PotNote.fromJson(
+    field(
+      await api.post('${_notePath(id, entryId)}/promote', {
+        'promoted': promoted,
+        'baseRevision': baseRevision,
+      }),
+      'note',
+    ),
+  );
+
+  static String _notePath(String id, String entryId) =>
+      '${path(id)}/memory/${Uri.encodeComponent(entryId)}';
 
   /// [mode] is `archive` or `delete`. Items without a target go nowhere.
   Future<RetirePreview> retirePreview(

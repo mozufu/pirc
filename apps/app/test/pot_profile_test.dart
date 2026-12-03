@@ -307,8 +307,16 @@ void main() {
       final reads = gateway.sent('GET', '/api/pots/p-butler/memory').length;
       await _tapKey(tester, 'forget-n1');
       expect(
-        gateway.sent('DELETE', '/api/pots/p-butler/memory/n1'),
-        hasLength(1),
+        [
+          for (final r in gateway.sent(
+            'DELETE',
+            '/api/pots/p-butler/memory/n1',
+          ))
+            r.query,
+        ],
+        [
+          {'baseRevision': '1'},
+        ],
       );
       expect(
         gateway.sent('GET', '/api/pots/p-butler/memory').length,
@@ -335,6 +343,169 @@ void main() {
       expect(find.text('No responsibilities yet.'), findsOneWidget);
       expect(find.text('Nothing yet.'), findsOneWidget);
       expect(find.text('No notes yet.'), findsOneWidget);
+    });
+  });
+
+  group('memory provenance', () {
+    String meta(WidgetTester tester, String id) =>
+        tester.widget<Text>(find.byKey(ValueKey('note-meta-$id'))).data!;
+
+    List<Object?> bodies(FakeGateway gateway, String method, String path) => [
+      for (final r in gateway.sent(method, path)) r.json,
+    ];
+
+    appTest('each note shows its origin, trust and time, and whether it '
+        'is confirmed', (tester) async {
+      await _pump(tester, PotProfileFixture());
+      expect(
+        find.text(
+          'Only confirmed notes are given to Butler at the start of each '
+          'run; it finds the others by searching.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        meta(tester, 'n0'),
+        'Origin unknown · Had not read outside content · Nov 22 16:00',
+      );
+      expect(
+        meta(tester, 'n1'),
+        'Written in a run you started · Had not read outside content · 08:00',
+      );
+      expect(
+        meta(tester, 'n2'),
+        'Written in an event run · Had read outside content · 09:15',
+      );
+      expect(find.byKey(const ValueKey('note-confirmed-n1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('note-confirmed-n0')), findsNothing);
+      expect(find.byKey(const ValueKey('note-confirmed-n2')), findsNothing);
+      expect(_in('promote-n1', find.text('Unpromote')), findsOne);
+      expect(_in('promote-n2', find.text('Promote')), findsOne);
+      for (final id in ['n0', 'n1', 'n2']) {
+        expect(find.byKey(ValueKey('edit-$id')), findsOneWidget);
+        expect(find.byKey(ValueKey('forget-$id')), findsOneWidget);
+      }
+    });
+
+    appTest('Promote and Unpromote send the choice with the base '
+        'revision', (tester) async {
+      final (gateway, _) = await _pump(tester, PotProfileFixture());
+      await _tapKey(tester, 'promote-n0');
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(bodies(gateway, 'POST', '/api/pots/p-butler/memory/n0/promote'), [
+        {'promoted': true, 'baseRevision': 1},
+      ]);
+      expect(find.byKey(const ValueKey('note-confirmed-n0')), findsOneWidget);
+      expect(_in('promote-n0', find.text('Unpromote')), findsOne);
+
+      await _tapKey(tester, 'promote-n1');
+      expect(bodies(gateway, 'POST', '/api/pots/p-butler/memory/n1/promote'), [
+        {'promoted': false, 'baseRevision': 1},
+      ]);
+      expect(find.byKey(const ValueKey('note-confirmed-n1')), findsNothing);
+    });
+
+    appTest('promoting an external note asks first', (tester) async {
+      final (gateway, _) = await _pump(tester, PotProfileFixture());
+      const path = '/api/pots/p-butler/memory/n2/promote';
+      await _tapKey(tester, 'promote-n2');
+      expect(find.text('Promote this note?'), findsOneWidget);
+      expect(
+        find.text(
+          'Butler wrote this note after it had read outside content. If you '
+          'promote it, it is confirmed: Butler gets it at the start of each '
+          'run, and its context then counts as having read outside content.',
+        ),
+        findsOneWidget,
+      );
+      await _tap(tester, find.text('Cancel'));
+      expect(gateway.sent('POST', path), isEmpty);
+      expect(find.byKey(const ValueKey('note-confirmed-n2')), findsNothing);
+
+      await _tapKey(tester, 'promote-n2');
+      await _tapKey(tester, 'promote-confirm');
+      expect(bodies(gateway, 'POST', path), [
+        {'promoted': true, 'baseRevision': 1},
+      ]);
+      expect(find.byKey(const ValueKey('note-confirmed-n2')), findsOneWidget);
+      expect(
+        meta(tester, 'n2'),
+        'Written in an event run · Had read outside content · 09:15',
+      );
+    });
+
+    appTest('Edit sends the new text with the base revision', (tester) async {
+      final (gateway, _) = await _pump(tester, PotProfileFixture());
+      const path = '/api/pots/p-butler/memory/n1';
+      await _tapKey(tester, 'edit-n1');
+      expect(find.text('Edit note'), findsOneWidget);
+      final field = find.byKey(const ValueKey('note-edit-field'));
+      expect(tester.widget<TextField>(field).maxLength, 2000);
+      expect(
+        _fieldText(tester, 'note-edit-field'),
+        'The user reads summaries at 09:00 and prefers lists.',
+      );
+      // Unchanged text sends nothing.
+      await _tapKey(tester, 'note-edit-save');
+      expect(gateway.sent('PUT', path), isEmpty);
+
+      await _tapKey(tester, 'edit-n1');
+      await tester.enterText(field, '  Reads summaries at 08:30.  ');
+      await _tapKey(tester, 'note-edit-save');
+      expect(bodies(gateway, 'PUT', path), [
+        {'content': 'Reads summaries at 08:30.', 'baseRevision': 1},
+      ]);
+      // A text over 2,000 code points keeps the dialog open with the text.
+      await _tapKey(tester, 'edit-n2');
+      // 1,001 flags: 1,001 characters on screen, 2,002 code points.
+      final long = '\u{1F1F9}\u{1F1FC}' * 1001;
+      await tester.enterText(field, long);
+      await _tapKey(tester, 'note-edit-save');
+      expect(find.text('A note is at most 2,000 characters.'), findsOneWidget);
+      expect(_fieldText(tester, 'note-edit-field'), long);
+      expect(gateway.sent('PUT', '/api/pots/p-butler/memory/n2'), isEmpty);
+      await _tap(tester, find.text('Cancel'));
+      expect(find.text('Reads summaries at 08:30.'), findsOneWidget);
+      // The edit keeps where the note came from.
+      expect(
+        meta(tester, 'n1'),
+        'Written in a run you started · Had not read outside content · 08:00',
+      );
+    });
+
+    appTest('a note changed elsewhere says so and is read again', (
+      tester,
+    ) async {
+      final fixture = PotProfileFixture();
+      final (gateway, _) = await _pump(tester, fixture);
+      final reads = gateway.sent('GET', '/api/pots/p-butler/memory').length;
+      fixture.memoryConflictOnce = true;
+      await _tapKey(tester, 'promote-n0');
+      expect(
+        find.text('This note changed elsewhere and was read again. Try again.'),
+        findsOneWidget,
+      );
+      expect(
+        gateway.sent('GET', '/api/pots/p-butler/memory').length,
+        greaterThan(reads),
+      );
+      expect(find.byKey(const ValueKey('note-confirmed-n0')), findsNothing);
+
+      // The note read again carries the new revision.
+      await _tapKey(tester, 'forget-n0');
+      expect(
+        [
+          for (final r in gateway.sent(
+            'DELETE',
+            '/api/pots/p-butler/memory/n0',
+          ))
+            r.query,
+        ],
+        [
+          {'baseRevision': '2'},
+        ],
+      );
+      expect(find.byKey(const ValueKey('note-n0')), findsNothing);
     });
   });
 

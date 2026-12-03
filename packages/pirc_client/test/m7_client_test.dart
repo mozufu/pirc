@@ -277,6 +277,7 @@ void main() {
       await PotsApi(api2).forget('pot1', 'n/1');
       expect(transport2.requests.single.method, 'DELETE');
       expect(transport2.requests.single.path, '/api/pots/pot1/memory/n%2F1');
+      expect(transport2.requests.single.query, isEmpty);
     });
 
     test('retire preview sends the targets and reads the plan', () async {

@@ -2797,8 +2797,67 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String potProfileMemoryNote(String name, String used, String budget) {
-    return 'Notes $name keeps for itself; only it reads them. $used of $budget characters used.';
+    return 'Notes $name keeps for itself; other pots never see them. $used of $budget characters used.';
   }
+
+  @override
+  String potProfileMemoryPrompt(String name) {
+    return 'Only confirmed notes are given to $name at the start of each run; it finds the others by searching.';
+  }
+
+  @override
+  String get potNoteOriginUser => 'Written in a run you started';
+
+  @override
+  String get potNoteOriginPot => 'Written in a pot run';
+
+  @override
+  String get potNoteOriginEvent => 'Written in an event run';
+
+  @override
+  String get potNoteOriginSelf => 'Written in a self-started run';
+
+  @override
+  String get potNoteOriginSystem => 'Written in a system run';
+
+  @override
+  String get potNoteOriginUnknown => 'Origin unknown';
+
+  @override
+  String get potNoteTooLong => 'A note is at most 2,000 characters.';
+
+  @override
+  String get potNoteTrustClean => 'Had not read outside content';
+
+  @override
+  String get potNoteTrustExternal => 'Had read outside content';
+
+  @override
+  String get potNoteConfirmed => 'Confirmed';
+
+  @override
+  String get potNotePromote => 'Promote';
+
+  @override
+  String get potNoteUnpromote => 'Unpromote';
+
+  @override
+  String get potNoteEdit => 'Edit';
+
+  @override
+  String get potNoteEditTitle => 'Edit note';
+
+  @override
+  String get potNotePromoteTitle => 'Promote this note?';
+
+  @override
+  String potNotePromoteExternal(String name) {
+    return '$name wrote this note after it had read outside content. If you promote it, it is confirmed: $name gets it at the start of each run, and its context then counts as having read outside content.';
+  }
+
+  @override
+  String get potNoteConflict =>
+      'This note changed elsewhere and was read again. Try again.';
 
   @override
   String get activityToYou => 'You';

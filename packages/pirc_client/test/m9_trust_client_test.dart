@@ -490,4 +490,122 @@ void main() {
       expect(message.systemKind, 'custom');
     });
   });
+
+  group('memory provenance', () {
+    Map<String, Object?> note({Map<String, Object?> extra = const {}}) => {
+      'id': 'n1',
+      'content': 'Likes tabs',
+      'revision': 3,
+      'createdAt': 5,
+      'updatedAt': 6,
+      'writtenAt': 4,
+      'trust': 'external',
+      'origin': 'event',
+      'wakeId': 'wake9',
+      'promoted': true,
+      ...extra,
+    };
+
+    test('a note carries its origin, run and promotion', () {
+      final full = PotNote.fromJson(note());
+      expect(full.trust, 'external');
+      expect(full.external, isTrue);
+      expect(full.origin, 'event');
+      expect(full.wakeId, 'wake9');
+      expect(full.promoted, isTrue);
+      expect(full.writtenAt, 4);
+
+      final old = PotNote.fromJson({
+        'id': 'n',
+        'content': 'x',
+        'updatedAt': 7,
+        'trust': 'clean',
+      });
+      expect(old.origin, 'unknown');
+      expect(old.wakeId, isNull);
+      expect(old.promoted, isFalse);
+      expect(old.external, isFalse);
+      // Without a write time, the last change stands in.
+      expect(old.writtenAt, 7);
+      // A missing or unknown trust counts as external.
+      expect(PotNote.fromJson({'id': 'n'}).external, isTrue);
+      expect(PotNote.fromJson({'id': 'n', 'trust': 'odd'}).external, isTrue);
+
+      final odd = PotNote.fromJson(
+        note(extra: {'origin': 'future_kind', 'wakeId': null}),
+      );
+      expect(odd.origin, 'future_kind');
+      expect(odd.wakeId, isNull);
+    });
+
+    test('edit sends the content and base revision', () async {
+      final (api, transport) = _answering({
+        'note': note(extra: {'content': 'Likes spaces', 'revision': 4}),
+      });
+      final edited = await PotsApi(
+        api,
+      ).editNote('pot1', 'n/1', content: 'Likes spaces', baseRevision: 3);
+      final request = transport.requests.single;
+      expect(request.method, 'PUT');
+      expect(request.path, '/api/pots/pot1/memory/n%2F1');
+      expect(request.json, {'content': 'Likes spaces', 'baseRevision': 3});
+      expect(edited.content, 'Likes spaces');
+      expect(edited.revision, 4);
+      expect(edited.origin, 'event');
+    });
+
+    test('promote sends the choice and base revision', () async {
+      final (api, transport) = _answering({'note': note()});
+      final promoted = await PotsApi(
+        api,
+      ).promoteNote('pot1', 'n1', promoted: true, baseRevision: 3);
+      final request = transport.requests.single;
+      expect(request.method, 'POST');
+      expect(request.path, '/api/pots/pot1/memory/n1/promote');
+      expect(request.json, {'promoted': true, 'baseRevision': 3});
+      expect(promoted.promoted, isTrue);
+
+      final (api2, transport2) = _answering({
+        'note': note(extra: {'promoted': false}),
+      });
+      final back = await PotsApi(
+        api2,
+      ).promoteNote('pot1', 'n1', promoted: false, baseRevision: 3);
+      expect(transport2.requests.single.json, {
+        'promoted': false,
+        'baseRevision': 3,
+      });
+      expect(back.promoted, isFalse);
+    });
+
+    test('forget sends the base revision when given', () async {
+      final (api, transport) = _answering(null, status: 204);
+      await PotsApi(api).forget('pot1', 'n1', baseRevision: 3);
+      final request = transport.requests.single;
+      expect(request.method, 'DELETE');
+      expect(request.path, '/api/pots/pot1/memory/n1');
+      expect(request.query, {'baseRevision': '3'});
+    });
+
+    test('a stale revision is a 409 revision_conflict', () async {
+      for (final send in <Future<Object?> Function(PotsApi)>[
+        (pots) => pots.editNote('pot1', 'n1', content: 'x', baseRevision: 1),
+        (pots) =>
+            pots.promoteNote('pot1', 'n1', promoted: true, baseRevision: 1),
+        (pots) async => pots.forget('pot1', 'n1', baseRevision: 1),
+      ]) {
+        final (api, _) = _answering({
+          'error': {'code': 'revision_conflict', 'message': 'The note changed'},
+        }, status: 409);
+        await expectLater(
+          send(PotsApi(api)),
+          throwsA(
+            isA<ApiError>()
+                .having((e) => e.status, 'status', 409)
+                .having((e) => e.code, 'code', 'revision_conflict'),
+          ),
+        );
+      }
+    });
+  });
 }

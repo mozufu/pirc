@@ -488,7 +488,20 @@ class _ActivitySection extends ConsumerWidget {
   }
 }
 
-/// The pot's own notes, each with Forget.
+/// A note's origin in words: what started the run that wrote it.
+String noteOrigin(AppLocalizations l10n, String origin) => switch (origin) {
+  'user' => l10n.potNoteOriginUser,
+  'pot' => l10n.potNoteOriginPot,
+  'event' => l10n.potNoteOriginEvent,
+  'self' => l10n.potNoteOriginSelf,
+  'system' => l10n.potNoteOriginSystem,
+  _ => l10n.potNoteOriginUnknown,
+};
+
+/// The pot's own notes. Each shows where it came from, the trust it was
+/// written at and when, and offers Promote or Unpromote, Edit and Forget.
+/// Only promoted notes are in the pot's prompt; an external trust is a
+/// neutral fact (P42).
 class _MemorySection extends ConsumerStatefulWidget {
   const _MemorySection({required this.pot});
   final Pot pot;
@@ -498,27 +511,201 @@ class _MemorySection extends ConsumerStatefulWidget {
 }
 
 class _MemorySectionState extends ConsumerState<_MemorySection> {
-  final _forgetting = <String>{};
+  /// Notes with a change in flight; their buttons wait.
+  final _busy = <String>{};
 
-  Future<void> _forget(PotNote note) async {
+  Future<void> _change(
+    PotNote note,
+    Future<void> Function(PotsApi pots) send,
+  ) async {
     final api = ref.read(apiProvider);
     if (api == null) return;
+    final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
-    setState(() => _forgetting.add(note.id));
+    setState(() => _busy.add(note.id));
     try {
-      await PotsApi(api).forget(widget.pot.id, note.id);
+      await send(PotsApi(api));
     } on PircException catch (error) {
-      messenger?.showSnackBar(SnackBar(content: Text(error.message)));
+      final conflict =
+          error is ApiError &&
+          error.status == 409 &&
+          error.code == 'revision_conflict';
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(conflict ? l10n.potNoteConflict : error.message),
+        ),
+      );
     } finally {
-      if (mounted) setState(() => _forgetting.remove(note.id));
-      ref.invalidate(potMemoryProvider(widget.pot.id));
+      if (mounted) {
+        setState(() => _busy.remove(note.id));
+        ref.invalidate(potMemoryProvider(widget.pot.id));
+      }
     }
+  }
+
+  Future<void> _forget(PotNote note) => _change(
+    note,
+    (pots) => pots.forget(widget.pot.id, note.id, baseRevision: note.revision),
+  );
+
+  /// An external note asks first: once promoted, it is in the prompt and
+  /// makes the pot's context external.
+  Future<void> _promote(PotNote note) async {
+    if (!note.promoted && note.external) {
+      final l10n = AppLocalizations.of(context);
+      final name = widget.pot.name;
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.potNotePromoteTitle),
+          content: Text(l10n.potNotePromoteExternal(name)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              key: const ValueKey('promote-confirm'),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(l10n.potNotePromote),
+            ),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+    }
+    await _change(
+      note,
+      (pots) => pots.promoteNote(
+        widget.pot.id,
+        note.id,
+        promoted: !note.promoted,
+        baseRevision: note.revision,
+      ),
+    );
+  }
+
+  Future<void> _edit(PotNote note) async {
+    final content = (await showDialog<String>(
+      context: context,
+      builder: (_) => _NoteDialog(initial: note.content),
+    ))?.trim();
+    if (content == null ||
+        content.isEmpty ||
+        content == note.content ||
+        !mounted) {
+      return;
+    }
+    await _change(
+      note,
+      (pots) => pots.editNote(
+        widget.pot.id,
+        note.id,
+        content: content,
+        baseRevision: note.revision,
+      ),
+    );
+  }
+
+  Widget _note(BuildContext context, PotNote note) {
+    final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
+    final text = Theme.of(context).textTheme;
+    final written = note.writtenAt;
+    final meta = [
+      noteOrigin(l10n, note.origin),
+      note.external ? l10n.potNoteTrustExternal : l10n.potNoteTrustClean,
+      if (written > 0)
+        clockTime(context, written, now: ref.read(clockProvider)()),
+    ].join(' · ');
+    final busy = _busy.contains(note.id);
+    return GroupedRow(
+      key: ValueKey('note-${note.id}'),
+      titleWidget: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          Text(
+            note.content,
+            style: TextStyle(
+              fontSize: 14,
+              height: 21 / 14,
+              color: colors['text.primary'],
+            ),
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (note.promoted)
+                // The trust label's look: a neutral tag.
+                Container(
+                  key: ValueKey('note-confirmed-${note.id}'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors['fill.hover'],
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    l10n.potNoteConfirmed,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 14 / 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: colors['text.secondary'],
+                    ),
+                  ),
+                ),
+              Text(
+                meta,
+                key: ValueKey('note-meta-${note.id}'),
+                style: text.bodySmall?.copyWith(
+                  color: colors['text.secondary'],
+                ),
+              ),
+            ],
+          ),
+          // The buttons' labels line up with the text above.
+          Transform.translate(
+            offset: const Offset(-10, 0),
+            child: Wrap(
+              children: [
+                _smallButton(
+                  context,
+                  key: ValueKey('promote-${note.id}'),
+                  label: note.promoted
+                      ? l10n.potNoteUnpromote
+                      : l10n.potNotePromote,
+                  onPressed: busy ? null : () => _promote(note),
+                ),
+                _smallButton(
+                  context,
+                  key: ValueKey('edit-${note.id}'),
+                  label: l10n.potNoteEdit,
+                  onPressed: busy ? null : () => _edit(note),
+                ),
+                _smallButton(
+                  context,
+                  key: ValueKey('forget-${note.id}'),
+                  label: l10n.potProfileForget,
+                  color: colors['status.danger'],
+                  onPressed: busy ? null : () => _forget(note),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
     final memory = ref.watch(potMemoryProvider(widget.pot.id));
     final notes = memory.value?.notes ?? const <PotNote>[];
     final used = notes.fold(0, (sum, note) => sum + note.content.runes.length);
@@ -533,31 +720,19 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
         else if (notes.isEmpty)
           GroupNote(l10n.potProfileNoMemory)
         else ...[
+          GroupNote(
+            l10n.potProfileMemoryPrompt(widget.pot.name),
+            key: const ValueKey('profile-memory-prompt'),
+            padding: const EdgeInsets.fromLTRB(
+              PircSpacing.gutterGroupedText,
+              0,
+              PircSpacing.gutterGroupedText,
+              8,
+            ),
+          ),
           GroupedList(
             key: const ValueKey('profile-memory'),
-            children: [
-              for (final note in notes)
-                GroupedRow(
-                  key: ValueKey('note-${note.id}'),
-                  titleWidget: Text(
-                    note.content,
-                    style: TextStyle(
-                      fontSize: 14,
-                      height: 21 / 14,
-                      color: colors['text.primary'],
-                    ),
-                  ),
-                  trailing: _smallButton(
-                    context,
-                    key: ValueKey('forget-${note.id}'),
-                    label: l10n.potProfileForget,
-                    color: colors['status.danger'],
-                    onPressed: _forgetting.contains(note.id)
-                        ? null
-                        : () => _forget(note),
-                  ),
-                ),
-            ],
+            children: [for (final note in notes) _note(context, note)],
           ),
           GroupNote(
             l10n.potProfileMemoryNote(
@@ -571,3 +746,72 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
     );
   }
 }
+
+/// Edits a note's text, at most 2,000 characters.
+class _NoteDialog extends StatefulWidget {
+  const _NoteDialog({required this.initial});
+  final String initial;
+
+  @override
+  State<_NoteDialog> createState() => _NoteDialogState();
+}
+
+class _NoteDialogState extends State<_NoteDialog> {
+  late final _text = TextEditingController(text: widget.initial);
+
+  /// Set when the text is over the limit; the dialog stays open.
+  String? _error;
+
+  /// The Gateway counts characters as code points, which the field's
+  /// counter does not.
+  void _save() {
+    if (_text.text.trim().runes.length > maxNoteLength) {
+      setState(() => _error = AppLocalizations.of(context).potNoteTooLong);
+      return;
+    }
+    Navigator.pop(context, _text.text);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(l10n.potNoteEditTitle),
+      content: SizedBox(
+        width: 400,
+        child: TextField(
+          key: const ValueKey('note-edit-field'),
+          controller: _text,
+          autofocus: true,
+          minLines: 3,
+          maxLines: 8,
+          maxLength: maxNoteLength,
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
+          decoration: InputDecoration(errorText: _error),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          key: const ValueKey('note-edit-save'),
+          onPressed: _save,
+          child: Text(l10n.save),
+        ),
+      ],
+    );
+  }
+}
+
+/// The longest note the Gateway keeps, in characters.
+const maxNoteLength = 2000;

@@ -1673,7 +1673,7 @@
   "potProfileMemory": "Memory",
   "potProfileForget": "Forget",
   "potProfileNoMemory": "No notes yet.",
-  "potProfileMemoryNote": "Notes {name} keeps for itself; only it reads them. {used} of {budget} characters used.",
+  "potProfileMemoryNote": "Notes {name} keeps for itself; other pots never see them. {used} of {budget} characters used.",
   "@potProfileMemoryNote": {
     "placeholders": {
       "name": {
@@ -1687,6 +1687,38 @@
       }
     }
   },
+  "potProfileMemoryPrompt": "Only confirmed notes are given to {name} at the start of each run; it finds the others by searching.",
+  "@potProfileMemoryPrompt": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "potNoteOriginUser": "Written in a run you started",
+  "potNoteOriginPot": "Written in a pot run",
+  "potNoteOriginEvent": "Written in an event run",
+  "potNoteOriginSelf": "Written in a self-started run",
+  "potNoteOriginSystem": "Written in a system run",
+  "potNoteOriginUnknown": "Origin unknown",
+  "potNoteTooLong": "A note is at most 2,000 characters.",
+  "potNoteTrustClean": "Had not read outside content",
+  "potNoteTrustExternal": "Had read outside content",
+  "potNoteConfirmed": "Confirmed",
+  "potNotePromote": "Promote",
+  "potNoteUnpromote": "Unpromote",
+  "potNoteEdit": "Edit",
+  "potNoteEditTitle": "Edit note",
+  "potNotePromoteTitle": "Promote this note?",
+  "potNotePromoteExternal": "{name} wrote this note after it had read outside content. If you promote it, it is confirmed: {name} gets it at the start of each run, and its context then counts as having read outside content.",
+  "@potNotePromoteExternal": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "potNoteConflict": "This note changed elsewhere and was read again. Try again.",
   "activityToYou": "You",
   "potPauseTitle": "Pause {name}?",
   "@potPauseTitle": {
