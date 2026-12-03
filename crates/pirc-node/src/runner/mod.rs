@@ -297,13 +297,14 @@ impl RunnerManager {
             .ok_or_else(|| ApiError::runner_unavailable("Runner is not available"))
     }
 
-    /// Withdraw the network a running session was allowed beyond the
-    /// sandbox's allowlist (it became a pot's work). A session with no
-    /// runner has nothing to withdraw: its next start reads the record.
+    /// Narrow a running session's network to a pot work's (it became a
+    /// pot's work); when its sandbox cannot take that, its agent is stopped.
+    /// A session with no runner has nothing to narrow: its next start reads
+    /// the record, and a start in flight checks it once registered.
     pub fn confine_network(&self, session_id: &str) -> ApiResult<()> {
         match self.get(session_id) {
             Some(runner) => runner
-                .confine_network()
+                .confine_network_or_stop()
                 .map_err(ApiError::runner_unavailable),
             None => Ok(()),
         }
@@ -428,8 +429,11 @@ impl RunnerManager {
                 let mut state = node.runners.lock();
                 state.starting.remove(&id);
                 if let Ok(runner) = &result {
-                    state.runners.insert(id, runner.clone());
+                    state.runners.insert(id.clone(), runner.clone());
                 }
+            }
+            if let Ok(runner) = &result {
+                runner.confine_if_pot_work();
             }
             done.send_replace(Some(result));
         });
@@ -886,7 +890,7 @@ impl RunnerManager {
         // A pot's work keeps no network the session was allowed before.
         if delivery.custom_type == crate::pot_gate::POT_INSTRUCTION {
             runner
-                .confine_network()
+                .confine_network_or_stop()
                 .map_err(ApiError::runner_unavailable)?;
         }
         // The role first: the user's model and thinking level override the role's.
@@ -1077,12 +1081,26 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
         } else {
             None
         };
+        // A pot's own session and a pot's work start with a narrower
+        // network; one that becomes a pot's work later is narrowed then
+        // (`Runner::confine_network`).
+        let network_scope = {
+            let db = node.db.lock();
+            // A continuation of a pot's work is one too, gated and confined.
+            if let Some(ticket) = &recovery {
+                crate::pot_gate::inherit(&db, ticket.source_session(), session_id)?;
+            }
+            crate::pot_gate::network_scope(&db, session_id, &mode)
+        };
         let input = if let Some(ticket) = recovery {
-            ticket.prepare_input(
-                session_id.to_owned(),
-                session.private_session_path.clone().into(),
-                node.models.inference().map(|i| i.socket_path.into()),
-            )
+            crate::sandbox::PrepareInput {
+                network_scope,
+                ..ticket.prepare_input(
+                    session_id.to_owned(),
+                    session.private_session_path.clone().into(),
+                    node.models.inference().map(|i| i.socket_path.into()),
+                )
+            }
         } else {
             crate::sandbox::PrepareInput {
                 // C6a: the conversation's explicit folder grants and denies.
@@ -1097,6 +1115,7 @@ async fn start(node: &Node, session_id: &str) -> ApiResult<Arc<Runner>> {
                 protected_paths: Vec::new(),
                 workspace_memory_file: ledger.as_ref().map(|ledger| ledger.file.clone()),
                 recovery: None,
+                network_scope,
             }
         };
         let prepared = node.sandbox.prepare(input).await?;

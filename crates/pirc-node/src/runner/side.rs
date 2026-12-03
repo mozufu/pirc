@@ -841,27 +841,40 @@ impl Runner {
                 }
                 // A pot's session and a pot's work reach only the configured
                 // allowlist; no approval widens it (`crate::pot_gate`).
+                // Never an approval card: what the pot work allowlist covers
+                // is granted as it is, anything else refused.
                 if self.network_confined() {
-                    let outside: Vec<&String> = domains
+                    let reachable = crate::sandbox::proxy::Allowlist::new(
+                        self.prepared.policy.network.pot_work_domains.clone(),
+                        self.prepared.policy.network.denied_domains.clone(),
+                    );
+                    // What is checked, and answered: the host on the port
+                    // the request names, else on 443.
+                    let checked: Vec<(String, u16)> = domains
                         .iter()
-                        .filter(|domain| {
-                            !self
-                                .prepared
-                                .policy
-                                .network
-                                .allowed_domains
-                                .contains(*domain)
+                        .map(|domain| match domain.rsplit_once(':') {
+                            Some((host, port)) => (host.to_owned(), port.parse().unwrap_or(0)),
+                            None => (domain.clone(), 443),
                         })
                         .collect();
-                    if !outside.is_empty() {
+                    let covered = |(host, port): &(String, u16)| {
+                        !host.contains('*') && reachable.allows(host, *port)
+                    };
+                    if !checked.iter().all(covered) {
                         self.sandbox_fail(
                             &id,
                             "network_confined",
-                            "This session's network stays inside the sandbox's domain allowlist; \
+                            "This session's network stays inside a pot's domain allowlist; \
                              a pot cannot widen it",
                         );
-                        return Ok(());
+                    } else {
+                        let granted: Vec<String> = checked
+                            .iter()
+                            .map(|(host, port)| format!("{host}:{port}"))
+                            .collect();
+                        self.sandbox_ok(&id, json!({ "granted": granted }));
                     }
+                    return Ok(());
                 }
                 let missing: Vec<String> = {
                     let inner = self.lock();

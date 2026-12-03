@@ -48,6 +48,10 @@ impl Terminals {
             let mode = node.workspace_mode(&workspace)?;
             (workspace, row, mode)
         };
+        // The user's own terminal in a pot's session or a pot's work gets
+        // the same narrower network as its agent: it runs what the agent
+        // left there.
+        let network_scope = crate::pot_gate::network_scope(&node.db.lock(), session, &mode);
         if !node.sandbox.isolated_terminals() {
             return Err(ApiError::new(
                 503,
@@ -71,6 +75,7 @@ impl Terminals {
                 PrepareInput {
                     grants,
                     recovery: None,
+                    network_scope,
                     session_id: session.into(),
                     workspace_root: cwd.into(),
                     session_dir: row.private_session_path.into(),

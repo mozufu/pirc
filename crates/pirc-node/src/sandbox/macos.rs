@@ -676,6 +676,12 @@ impl NetworkControl for MacControl {
             .admit(|| self.allowlist.set_approved(approved))
             .map_err(|_| "The sandbox network scope was revoked".to_owned())
     }
+
+    fn confine(&self, allowed: &[String]) -> Result<(), String> {
+        self.authority
+            .admit(|| self.allowlist.narrow(allowed))
+            .map_err(|_| "The sandbox network scope was revoked".to_owned())
+    }
 }
 
 #[cfg(test)]

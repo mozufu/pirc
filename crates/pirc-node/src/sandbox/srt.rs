@@ -232,7 +232,7 @@ impl Sandbox for SrtSandbox {
             let mut env = vec![("CLAUDE_CODE_TMPDIR".to_owned(), tmp.display().to_string())];
             env.extend(common::private_cache_env(&tmp.display().to_string()));
             let control = SrtControl {
-                policy: policy.clone(),
+                policy: Mutex::new(policy.clone()),
                 platform,
                 lines: Mutex::new(None),
             };
@@ -317,7 +317,8 @@ impl Sandbox for SrtSandbox {
 /// buffered the same way). Write errors are ignored, as TS's `on('error')`
 /// did.
 struct SrtControl {
-    policy: SessionPolicy,
+    /// Its network narrows when the session becomes a pot's work.
+    policy: Mutex<SessionPolicy>,
     platform: Platform,
     lines: Mutex<Option<mpsc::Sender<String>>>,
 }
@@ -353,11 +354,23 @@ impl NetworkControl for SrtControl {
     }
 
     fn approve(&self, approved: &[String]) -> Result<(), String> {
-        let line = format!("{}\n", srt_settings(&self.policy, approved, self.platform));
+        let policy = self.policy.lock().unwrap_or_else(|p| p.into_inner());
+        let line = format!("{}\n", srt_settings(&policy, approved, self.platform));
         if let Some(lines) = &*self.lines.lock().unwrap_or_else(|p| p.into_inner()) {
             let _ = lines.send(line);
         }
         Ok(())
+    }
+
+    /// srt takes the narrower list as new settings; it keeps the
+    /// connections it has open (the development stand-in only).
+    fn confine(&self, allowed: &[String]) -> Result<(), String> {
+        self.policy
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .network
+            .allowed_domains = allowed.to_vec();
+        self.approve(&[])
     }
 }
 
@@ -412,6 +425,7 @@ mod tests {
             network: NetworkPolicy {
                 allowed_domains: vec!["github.com".into()],
                 denied_domains: vec!["evil.example".into()],
+                pot_work_domains: Vec::new(),
                 allow_local_binding: true,
                 allow_unix_sockets: vec!["/state/i-1/socket".into()],
             },
@@ -578,7 +592,7 @@ exec "$@"
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("control.log");
         let control = SrtControl {
-            policy: policy(),
+            policy: Mutex::new(policy()),
             platform: Platform::Linux,
             lines: Mutex::new(None),
         };
@@ -595,6 +609,8 @@ exec "$@"
         control
             .approve(&["a.example".into(), "b.example".into()])
             .unwrap();
+        // A pot's work: the narrower list, without the approvals.
+        control.confine(&["github.com:443".into()]).unwrap();
         // Closing the channel ends the writer thread, closing the pipe.
         *control.lines.lock().unwrap() = None;
         child.wait().await.unwrap();
@@ -604,10 +620,14 @@ exec "$@"
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
         assert!(text.ends_with('\n'));
-        assert_eq!(lines.len(), 2);
+        assert_eq!(lines.len(), 3);
         assert_eq!(
             lines[1]["network"]["allowedDomains"],
             json!(["github.com", "a.example", "b.example"])
+        );
+        assert_eq!(
+            lines[2]["network"]["allowedDomains"],
+            json!(["github.com:443"])
         );
     }
 }

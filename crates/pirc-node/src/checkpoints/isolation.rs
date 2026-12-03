@@ -51,6 +51,11 @@ impl RecoveryIsolation {
         }
         Ok(())
     }
+    /// The session this continuation recovers: a pot's work stays one
+    /// ([`crate::pot_gate::inherit`]).
+    pub fn source_session(&self) -> &str {
+        &self.source_scope.session
+    }
     pub fn generation(&self) -> i64 {
         self.fence
     }
@@ -71,6 +76,7 @@ impl RecoveryIsolation {
             protected_paths: Vec::new(),
             workspace_memory_file: None,
             recovery: Some(self.clone()),
+            network_scope: Default::default(),
         }
     }
     pub(crate) fn constrain(&self, input: &mut SessionPolicyInput) -> Result<()> {

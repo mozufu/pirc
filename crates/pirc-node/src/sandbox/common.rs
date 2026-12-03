@@ -510,6 +510,7 @@ pub fn session(
         platform: Platform::current(),
         uid: nix::unistd::getuid().as_raw(),
         ssh_auth_sock: env.get("SSH_AUTH_SOCK").map(str::to_owned),
+        network_scope: input.network_scope,
     };
     // C6a: explicit grants join the same policy every backend enforces. A deny
     // closes reads and writes and overrides any overlapping grant.
@@ -670,6 +671,7 @@ pub fn readonly_session(
         platform: Platform::current(),
         uid: nix::unistd::getuid().as_raw(),
         ssh_auth_sock: env.get("SSH_AUTH_SOCK").map(str::to_owned),
+        network_scope: Default::default(),
     };
     let mut policy = match session_policy(&policy_input) {
         Ok(policy) => policy,
@@ -806,6 +808,7 @@ mod tests {
                 grant(&secret, crate::grants::Access::Deny),
             ],
             recovery: None,
+            network_scope: Default::default(),
             session_id: "s".into(),
             workspace_root: workspace.clone(),
             session_dir: root.join("state/sessions/s"),
@@ -834,6 +837,57 @@ mod tests {
         Session::remove_tmp(&tmp);
     }
 
+    /// The sandbox a pot's own session or a pot's work is prepared with
+    /// has the narrower network; other sessions keep the default list and
+    /// the owner's `allowedDomains`, never `potAllowedDomains`.
+    #[test]
+    fn pots_and_their_work_are_prepared_with_a_narrower_network() {
+        use pirc_policy::session::{
+            DEFAULT_ALLOWED_DOMAINS, NetworkScope, POT_WORK_ALLOWED_DOMAINS,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (config, env) = test_support::node(&root, &[]);
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        std::fs::write(
+            root.join("config/config.json"),
+            r#"{"sandbox":{"network":{"allowedDomains":["mine.example.com"],"potAllowedDomains":["pots.example.com:443"]}}}"#,
+        )
+        .unwrap();
+        let node_tmp = NodeTmp::new(&config, &env);
+        let workspace = root.join("workspace");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let prepared = |network_scope: NetworkScope| {
+            let input = super::super::PrepareInput {
+                grants: Vec::new(),
+                recovery: None,
+                network_scope,
+                session_id: "s".into(),
+                workspace_root: workspace.clone(),
+                session_dir: root.join("state/sessions/s"),
+                inference_socket: None,
+                protected_paths: Vec::new(),
+                workspace_memory_file: None,
+            };
+            let Session { tmp, policy, .. } = session(&config, &env, &node_tmp, &input).unwrap();
+            Session::remove_tmp(&tmp);
+            policy.network
+        };
+        let mut pot_work: Vec<String> = POT_WORK_ALLOWED_DOMAINS.map(str::to_owned).to_vec();
+        pot_work.push("pots.example.com:443".into());
+        let mut plain: Vec<String> = DEFAULT_ALLOWED_DOMAINS.map(str::to_owned).to_vec();
+        plain.push("mine.example.com".into());
+        let network = prepared(NetworkScope::Session);
+        assert_eq!(network.allowed_domains, plain);
+        assert_eq!(network.pot_work_domains, pot_work);
+        let network = prepared(NetworkScope::PotWork);
+        assert_eq!(network.allowed_domains, pot_work);
+        assert_eq!(network.pot_work_domains, pot_work);
+        let network = prepared(NetworkScope::Pot);
+        assert_eq!(network.allowed_domains, ["pots.example.com:443"]);
+        assert_eq!(network.pot_work_domains, ["pots.example.com:443"]);
+    }
+
     #[test]
     fn session_temp_dirs_share_the_nodes_private_parent() {
         use std::os::unix::fs::PermissionsExt;
@@ -855,6 +909,7 @@ mod tests {
             protected_paths: Vec::new(),
             workspace_memory_file: None,
             recovery: None,
+            network_scope: Default::default(),
         };
         let a = session(&config, &env, &node_tmp, &input("pi_a")).unwrap();
         let b = session(&config, &env, &node_tmp, &input("pi_b")).unwrap();
@@ -918,6 +973,7 @@ mod tests {
             protected_paths: Vec::new(),
             workspace_memory_file: None,
             recovery: None,
+            network_scope: Default::default(),
         };
         let temp_warning = |node_tmp: &NodeTmp| {
             let session = session(&config, &env, node_tmp, &input).unwrap();
@@ -958,6 +1014,7 @@ mod tests {
             protected_paths: Vec::new(),
             workspace_memory_file: Some(memory.join(file)),
             recovery: None,
+            network_scope: Default::default(),
         };
         // Another repository's ledger (one not yet made would be writable
         // where the directory lies in a write root, such as `/tmp` here

@@ -280,6 +280,7 @@ impl Fixture {
                 protected_paths,
                 workspace_memory_file: None,
                 recovery: None,
+                network_scope: Default::default(),
             })
             .await
             .unwrap()
@@ -468,6 +469,7 @@ async fn opens_only_its_own_workspace_memory_ledger() {
             protected_paths: Vec::new(),
             workspace_memory_file: Some(ledger.clone()),
             recovery: None,
+            network_scope: Default::default(),
         })
         .await
         .unwrap();

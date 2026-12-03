@@ -36,7 +36,7 @@ Records persist across stops and crashes because stopped nodes' data remains sen
 
 - **Reads**: everywhere, except credential stores under the account's home (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, `~/.netrc`, `~/.config/sops`, keychains, browser profiles, …; the full list is `SENSITIVE_HOME_PATHS` in `crates/pirc-policy/src/lib.rs`) and registered pirc state belonging to this OS account (`PIRC_STATE_DIR`, minus the session's own directory and its workspace's memory ledger; the systemd credentials directory on NixOS).
 - **Writes**: the workspace (or the chat's directory), the node config's `allowedPaths`, the session's temporary directory and `/tmp`. Host build caches (`~/.cache`, `~/.npm`, `~/.cargo/registry`, `~/go/pkg/mod`, `~/.gradle/caches`, …) are read-only even inside a broad writable home. Cache environment variables point to session-private temporary paths; cold caches may require downloads. `.pirc/`, existing repositories' `.git/hooks` and `.git/config`, and shell start-up files stay read-only. A workspace with no `.git` may run `git init`; new repository guards take effect on the next session start.
-- **Network**: only through the sandbox's proxy, to `DEFAULT_ALLOWED_DOMAINS` (GitHub, GitLab, Codeberg, npm, PyPI, crates.io, Go proxy, Nix caches, Maven, RubyGems, …) plus what you add. A host the task needs and the list lacks makes the agent call `sandbox_allow_domains`; the **node** asks you in the session, and an approved host stays allowed for that session.
+- **Network**: only through the sandbox's proxy, to `DEFAULT_ALLOWED_DOMAINS` (GitHub, GitLab, Codeberg, npm, PyPI, crates.io, Go proxy, Nix caches, Maven, RubyGems, …) plus what you add. A host the task needs and the list lacks makes the agent call `sandbox_allow_domains`; the **node** asks you in the session, and an approved host stays allowed for that session. A pot's own session and a pot's work get a narrower list and can never widen it; see [Pots and their work](#pots-and-their-work).
 - **Escape hatch**: for a `nix build`, a system change, or git over SSH that is not [set up for the sandbox](#git-and-the-github-cli), the agent calls `unsandboxed_bash`. The node asks you first, then runs the command as the node account, without the node's own secrets.
 
 Both approvals are the node's own dialogs; nothing the agent prints counts as your answer. Teammates' and subagents' requests are relayed through their parent and say who is asking.
@@ -84,6 +84,7 @@ In the node's `$PIRC_CONFIG_DIR/config.json` (never a project's `.pirc/config.js
       "defaultDomains": true,
       "allowedDomains": ["api.example.com", "*.internal.example.org", "127.0.0.1:8080"],
       "deniedDomains": [],
+      "potAllowedDomains": [],
       "allowLocalBinding": true,
       "allowUnixSockets": []
     },
@@ -98,13 +99,30 @@ In the node's `$PIRC_CONFIG_DIR/config.json` (never a project's `.pirc/config.js
 }
 ```
 
-- Domains: a host, a `*.` wildcard, `localhost`, or an IPv4 address, each with an optional `:port`. `deniedDomains` wins.
+- Domains: a host, a `*.` wildcard, `localhost`, or an IPv4 address, each with an optional `:port`. An entry without a port allows every port of that host. `deniedDomains` wins, also for pots.
+- `potAllowedDomains`: hosts for pots and their work only ([Pots and their work](#pots-and-their-work)). `allowedDomains` never reaches them.
 - `allowLocalBinding` lets dev servers listen on localhost.
 - `allowUnixSockets`: extra sockets the agent may reach, e.g. an `ssh-agent` or a container engine. On macOS the agent can connect only to these (and the node's own). On Linux seccomp cannot filter sockets by path, so the native (bubblewrap) backend hides them instead: every Unix socket bound on the host when the session starts (as listed in `/proc/net/unix`; a node that cannot read it refuses to start sessions) is hidden except the node's inference socket, the Nix daemon's (`/nix/var/nix/daemon-socket/socket`, open by default so builds work) and the ones listed here, which stay reachable even inside a hidden directory such as `/tmp/ssh-*`. The sockets that hand out the host (Docker, containerd, Podman, libvirt, LXD/Incus, the D-Bus system bus, systemd, the user's bus, gpg and keyring agents, `SSH_AUTH_SOCK`; `LINUX_HOST_SOCKETS` in `crates/pirc-policy/src/session.rs`) are hidden by name too, unless listed here. On WSL the interop directory `/run/WSL` is hidden whole, sockets bound after the session started included: through one, running a Windows `.exe` starts it on Windows, outside the sandbox. Any other socket bound after the session started, bound in another network namespace (a container's) or by a relative path stays reachable. A socket that disappears in the moment between planning a session and starting it fails that start, or leaves an empty file in its place under `/tmp`. The development `PIRC_SANDBOX_SRT` backend still allows every socket. The Nix daemon fetches what a client asks for past the proxy: in `auto` mode such commands go through the classifier, in `full-access` nothing stops them. Do not put the node account in the `docker` group: a socket it can reach that the sandbox misses is a way out.
 - `denyRead` **must** include the directory holding the node's environment file (the one with `PIRC_NODE_TOKEN`) whenever that file is outside `PIRC_STATE_DIR`. On NixOS the token arrives as a systemd credential and the module handles it.
 - `allowRead` re-opens a denied path; `denyWrite` closes a writable one. `allowGitConfig` lets `git remote add` write `.git/config` (and with it hooks paths), off by default.
 - An invalid `sandbox` object leaves the defaults in force and shows a warning in every session.
 - Credential stores and the node's own state stay unwritable even inside a writable path (a workspace holding `PIRC_STATE_DIR`, `~` in `allowedPaths`). A workspace that contains, or sits inside, the node's state or a credential store cannot be added.
+
+### Pots and their work
+
+A pot reads outside content, and its work does what the pot says. Their sandboxes therefore get a narrower network than other sessions, and the agent's `sandbox_allow_domains` is refused there without asking you.
+
+- **What the proxy can tell apart.** It sees only the host and the port of a connection. It does not decrypt HTTPS, so it cannot see the server name a client sends inside a tunnel: behind a kept host served by a shared content network, a client can reach another site of that network. It forwards plain HTTP requests whatever their method or path. A host that serves both downloads and uploads cannot be split. An entry without a port also lets git over SSH through on Linux (`github.com:22`).
+- **A pot's work** gets `POT_WORK_ALLOWED_DOMAINS` (`crates/pirc-policy/src/session.rs`), each host only on port 443: `github.com`, `codeload.github.com`, `raw.githubusercontent.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `registry.npmjs.org`, `registry.yarnpkg.com`, `npm.jsr.io`, `bun.sh`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, `static.crates.io`, `static.rust-lang.org`, the four `nixos.org` hosts of the default list, `repo.maven.apache.org`, `repo1.maven.org`, `plugins.gradle.org`, `services.gradle.org` and `dl.google.com`.
+- **Left out for pot work:**
+  - API and upload hosts: every other `*.github.com` host (`api`, `uploads`, `gist`) and `ghcr.io`.
+  - Hosts that take writes through an API on the same host: `gitlab.com`, `codeberg.org`, `crates.io`, `rubygems.org` with `index.rubygems.org`, and `*.cachix.org`.
+  - `jsr.io`: work installs JSR packages through `npm.jsr.io`, and where JSR takes uploads was not checked.
+  - `proxy.golang.org` and `sum.golang.org`. When asked for a module it does not know, the Go module proxy fetches it from the module path's own host, so a request for an invented path carries data to any host.
+  - Git over SSH and plain HTTP: every entry is limited to port 443.
+- **A pot's own session** gets none of the default hosts, only `potAllowedDomains`. A pot reads pages through its gated page tools, not through its shell.
+- **Your additions:** `potAllowedDomains` applies to both kinds of session; `defaultDomains: false` leaves out the pot list too. For Go, Ruby, GitLab or a cache that pot work needs, add the host there, and accept what it lets a session send.
+- **When it applies.** The sandbox of a pot's session, or of a session the node records as a pot's work, starts with the narrower list. A session that becomes a pot's work while its agent runs is narrowed then: its approved hosts are withdrawn, and every connection the proxy holds for it is closed. This happens on the first instruction from a pot, and when the Gateway tells a reconnecting node which of its sessions are pot work. If the sandbox cannot take the narrower list, the agent is stopped. A recovery continuation of a pot's work is a pot's work too. A terminal you open in such a session gets the same list; a terminal that was already open keeps the list it started with until it is closed. The development `PIRC_SANDBOX_SRT` backend takes the narrower list for new connections only.
 
 ### Git and the GitHub CLI
 

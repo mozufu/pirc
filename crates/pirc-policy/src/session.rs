@@ -40,6 +40,11 @@ pub struct NetworkConfig {
     pub allowed_domains: Vec<String>,
     #[serde(default)]
     pub denied_domains: Vec<String>,
+    /// Domains a pot's own session and a pot's work may reach besides
+    /// [`POT_WORK_ALLOWED_DOMAINS`] (the owner's choice, for pots only:
+    /// `allowedDomains` never reaches them). Each matches [`valid_domain`].
+    #[serde(default)]
+    pub pot_allowed_domains: Vec<String>,
     /// Let dev servers listen on localhost (default true).
     #[serde(default = "yes")]
     pub allow_local_binding: bool,
@@ -79,6 +84,7 @@ impl Default for NetworkConfig {
             default_domains: true,
             allowed_domains: Vec::new(),
             denied_domains: Vec::new(),
+            pot_allowed_domains: Vec::new(),
             allow_local_binding: true,
             allow_unix_sockets: Vec::new(),
         }
@@ -141,6 +147,27 @@ pub struct SessionPolicyInput {
     pub uid: u32,
     /// For the agent's ssh-agent socket.
     pub ssh_auth_sock: Option<String>,
+    /// Which domain allowlist the session gets.
+    pub network_scope: NetworkScope,
+}
+
+/// Whose session the sandbox is for, as far as its network goes
+/// (plans/security.md, Step 3b). A pot reads outside content, and its
+/// work does what the pot says, so neither gets the hosts that take
+/// writes: the domain allowlist is the only bound on what a script the
+/// shell rules do not find can send.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NetworkScope {
+    /// [`DEFAULT_ALLOWED_DOMAINS`] and the configured `allowedDomains`.
+    #[default]
+    Session,
+    /// A pot's work: [`POT_WORK_ALLOWED_DOMAINS`] and the configured
+    /// `potAllowedDomains`.
+    PotWork,
+    /// A pot's own session: only the configured `potAllowedDomains`. A pot
+    /// coordinates; it reads pages through the gated page tools, not its
+    /// shell, and builds nothing.
+    Pot,
 }
 
 /// Mounted Windows account profiles are credential stores too. Reopen a
@@ -231,6 +258,10 @@ pub struct LinkedPath {
 pub struct NetworkPolicy {
     pub allowed_domains: Vec<String>,
     pub denied_domains: Vec<String>,
+    /// What `allowed_domains` becomes when the session turns into a pot's
+    /// work while it runs ([`NetworkScope::PotWork`]).
+    #[serde(default)]
+    pub pot_work_domains: Vec<String>,
     pub allow_local_binding: bool,
     pub allow_unix_sockets: Vec<String>,
 }
@@ -287,6 +318,75 @@ pub const DEFAULT_ALLOWED_DOMAINS: [&str; 30] = [
     // Ruby
     "rubygems.org",
     "index.rubygems.org",
+];
+
+/// What a pot's work may reach of [`DEFAULT_ALLOWED_DOMAINS`]
+/// ([`NetworkScope::PotWork`]): the hosts that git clone and fetch over
+/// HTTPS and package downloads need, each only on port 443 (no git over
+/// ssh, no plain HTTP). The sandbox's proxy sees only the host and port of
+/// a connection (it does not terminate TLS), so a host that serves reads
+/// and writes alike cannot be split by method or path. Left out:
+///
+/// - API and upload hosts: `*.github.com` but `codeload.github.com`
+///   (`api`, `uploads`, `gist`), `ghcr.io` (container push), `crates.io`
+///   (the publish API; `index.crates.io` and `static.crates.io` serve
+///   cargo), `*.cachix.org` (anyone's cache, pushed to with a token);
+/// - hosts whose API takes writes on the same host: `gitlab.com`,
+///   `codeberg.org`, `rubygems.org` (gem push; `index.rubygems.org` is
+///   useless without it);
+/// - `jsr.io`: work installs JSR packages through `npm.jsr.io`, and where
+///   JSR takes its uploads was not checked;
+/// - `proxy.golang.org` and `sum.golang.org`: the Go module proxy fetches
+///   an unknown module path from that path's own host when asked, so a
+///   request for a made-up path carries data to a host anyone picks;
+/// - the wildcards: only the hosts named here.
+///
+/// Kept although they take writes on the same host, because work needs
+/// them: `github.com` (git's smart HTTP serves fetch and push),
+/// `registry.npmjs.org` and `registry.yarnpkg.com` (npm publish),
+/// `plugins.gradle.org` (plugin publishing). A write there with a token
+/// the session holds or the content supplies stays possible; the shell
+/// rules ask the user about `git push` and `npm publish` in external work,
+/// and nothing else bounds it (docs/architecture/security-decisions.md).
+pub const POT_WORK_ALLOWED_DOMAINS: [&str; 23] = [
+    // Git hosting: clone and fetch, archives, raw files, release assets.
+    "github.com:443",
+    "codeload.github.com:443",
+    "raw.githubusercontent.com:443",
+    "objects.githubusercontent.com:443",
+    "release-assets.githubusercontent.com:443",
+    // JavaScript
+    "registry.npmjs.org:443",
+    "registry.yarnpkg.com:443",
+    "npm.jsr.io:443",
+    "bun.sh:443",
+    // Python
+    "pypi.org:443",
+    "files.pythonhosted.org:443",
+    // Rust
+    "index.crates.io:443",
+    "static.crates.io:443",
+    "static.rust-lang.org:443",
+    // Nix
+    "cache.nixos.org:443",
+    "channels.nixos.org:443",
+    "releases.nixos.org:443",
+    "tarballs.nixos.org:443",
+    // JVM and Android
+    "repo.maven.apache.org:443",
+    "repo1.maven.org:443",
+    "plugins.gradle.org:443",
+    "services.gradle.org:443",
+    "dl.google.com:443",
+];
+
+/// The hosts [`POT_WORK_ALLOWED_DOMAINS`] adds that also take writes on the
+/// same host (see there).
+pub const POT_WORK_WRITABLE_DOMAINS: [&str; 4] = [
+    "github.com:443",
+    "registry.npmjs.org:443",
+    "registry.yarnpkg.com:443",
+    "plugins.gradle.org:443",
 ];
 
 /// Linux: sockets that hand out the host (container engines, the system
@@ -508,10 +608,11 @@ fn path_check(text: &str) -> Option<&'static str> {
 }
 
 const SANDBOX_SHAPE: [&str; 2] = ["network", "filesystem"];
-const NETWORK_SHAPE: [&str; 5] = [
+const NETWORK_SHAPE: [&str; 6] = [
     "defaultDomains",
     "allowedDomains",
     "deniedDomains",
+    "potAllowedDomains",
     "allowLocalBinding",
     "allowUnixSockets",
 ];
@@ -554,6 +655,11 @@ pub fn parse_sandbox_config(value: Option<&serde_json::Value>) -> Result<Sandbox
                     denied_domains: issues.strings(
                         &field("deniedDomains"),
                         object.get("deniedDomains"),
+                        domain_check,
+                    ),
+                    pot_allowed_domains: issues.strings(
+                        &field("potAllowedDomains"),
+                        object.get("potAllowedDomains"),
                         domain_check,
                     ),
                     allow_local_binding: issues.boolean(
@@ -1124,14 +1230,22 @@ pub fn session_policy(input: &SessionPolicyInput) -> Result<SessionPolicy, Strin
         paths,
         linked_denies,
         network: NetworkPolicy {
-            allowed_domains: unique(
-                DEFAULT_ALLOWED_DOMAINS
-                    .iter()
-                    .filter(|_| network.default_domains)
-                    .map(|item| (*item).to_owned())
-                    .chain(network.allowed_domains.iter().cloned()),
-            ),
+            allowed_domains: match input.network_scope {
+                NetworkScope::Session => unique(
+                    DEFAULT_ALLOWED_DOMAINS
+                        .iter()
+                        .filter(|_| network.default_domains)
+                        .map(|item| (*item).to_owned())
+                        .chain(network.allowed_domains.iter().cloned()),
+                ),
+                NetworkScope::PotWork => pot_work_domains(network),
+                NetworkScope::Pot => unique(network.pot_allowed_domains.iter().cloned()),
+            },
             denied_domains: unique(network.denied_domains.iter().cloned()),
+            pot_work_domains: match input.network_scope {
+                NetworkScope::Pot => unique(network.pot_allowed_domains.iter().cloned()),
+                NetworkScope::Session | NetworkScope::PotWork => pot_work_domains(network),
+            },
             allow_local_binding: network.allow_local_binding,
             allow_unix_sockets: unique(
                 inference_socket
@@ -1142,6 +1256,18 @@ pub fn session_policy(input: &SessionPolicyInput) -> Result<SessionPolicy, Strin
         },
         allow_git_config: filesystem.allow_git_config,
     })
+}
+
+/// [`NetworkScope::PotWork`]'s allowlist: [`POT_WORK_ALLOWED_DOMAINS`]
+/// (unless `defaultDomains` is off) and the configured `potAllowedDomains`.
+fn pot_work_domains(network: &NetworkConfig) -> Vec<String> {
+    unique(
+        POT_WORK_ALLOWED_DOMAINS
+            .iter()
+            .filter(|_| network.default_domains)
+            .map(|item| (*item).to_owned())
+            .chain(network.pot_allowed_domains.iter().cloned()),
+    )
 }
 
 /// Golden cases (the srt settings case is with the node's srt backend),

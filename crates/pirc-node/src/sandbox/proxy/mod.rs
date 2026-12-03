@@ -127,18 +127,41 @@ const FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(10);
 /// (srt refused the whole line; ignoring only the entry keeps the rest.)
 /// Denied entries are kept as they are: a broader deny only refuses more.
 pub struct Allowlist {
-    allowed: Vec<String>,
+    allowed: RwLock<Vec<String>>,
     denied: Vec<String>,
     approved: RwLock<Vec<String>>,
+    /// Bumped by [`Allowlist::narrow`]: the proxy then closes every
+    /// connection it holds.
+    narrowed: tokio::sync::watch::Sender<u64>,
 }
 
 impl Allowlist {
     pub fn new(allowed: Vec<String>, denied: Vec<String>) -> Self {
         Self {
-            allowed: valid_entries(&allowed),
+            allowed: RwLock::new(valid_entries(&allowed)),
             denied,
             approved: RwLock::new(Vec::new()),
+            narrowed: tokio::sync::watch::channel(0).0,
         }
+    }
+
+    /// The session became a pot's work: from now on only `allowed` (no
+    /// approvals), and the connections opened before are closed, since
+    /// they may lead to a host the new list leaves out.
+    pub fn narrow(&self, allowed: &[String]) {
+        *self.allowed.write().unwrap_or_else(|p| p.into_inner()) = valid_entries(allowed);
+        self.approved
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
+        self.narrowed.send_modify(|count| *count += 1);
+    }
+
+    fn allowed(&self) -> Vec<String> {
+        self.allowed
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
     }
 
     /// Every domain approved so far.
@@ -169,7 +192,7 @@ impl Allowlist {
             return None;
         }
         let allowed = self
-            .allowed
+            .allowed()
             .iter()
             .chain(&self.approved())
             .any(|entry| pattern::matches(&canonical, port, entry));
@@ -186,7 +209,7 @@ impl Allowlist {
     /// The resolved-address guard for one dial: the lists as they are now,
     /// this host's addresses as they are now.
     fn guard(&self) -> address::Guard {
-        let mut allowed = self.allowed.clone();
+        let mut allowed = self.allowed();
         allowed.extend(self.approved());
         address::Guard::new(&allowed, &self.denied, address::local_addresses())
     }
@@ -425,10 +448,18 @@ async fn serve_until(
     });
     let mut waiting = VecDeque::with_capacity(MAX_UNAUTHENTICATED);
     let mut connections = JoinSet::new();
+    let mut narrowed = session.allowlist.narrowed.subscribe();
     loop {
         tokio::select! {
             biased;
             ()=authority.cancelled()=>break,
+            // The allowlist narrowed: no connection opened under the old
+            // one stays open.
+            Ok(()) = narrowed.changed() => {
+                connections.abort_all();
+                while connections.join_next().await.is_some() {}
+                waiting.clear();
+            }
             accepted = scopes::admitted(authority.clone(),listener.accept()) => {
                 let Ok(client) = accepted else {
                     tokio::time::sleep(ACCEPT_BACKOFF).await;

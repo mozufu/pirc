@@ -750,3 +750,97 @@ async fn lookups_hold_a_session_permit_until_they_return() {
     assert!(a.is_ok() && b.is_ok());
     assert_eq!(lookups.available_permits(), 1);
 }
+
+/// What the proxy lets a pot's work reach: the named read hosts on 443,
+/// never an API or upload host of the same site, never git over ssh or
+/// plain HTTP, never the Go module proxy. Other sessions keep them.
+#[test]
+fn a_pot_works_allowlist_leaves_out_write_hosts() {
+    use pirc_policy::session::{DEFAULT_ALLOWED_DOMAINS, POT_WORK_ALLOWED_DOMAINS};
+    let list = |entries: &[&str]| {
+        Allowlist::new(
+            entries.iter().map(|entry| (*entry).to_owned()).collect(),
+            Vec::new(),
+        )
+    };
+    let work = list(&POT_WORK_ALLOWED_DOMAINS);
+    let plain = list(&DEFAULT_ALLOWED_DOMAINS);
+    for (host, port) in [
+        ("api.github.com", 443),
+        ("uploads.github.com", 443),
+        ("gist.github.com", 443),
+        ("gist.githubusercontent.com", 443),
+        ("ghcr.io", 443),
+        ("gitlab.com", 443),
+        ("codeberg.org", 443),
+        ("crates.io", 443),
+        ("proxy.golang.org", 443),
+        ("sum.golang.org", 443),
+        ("rubygems.org", 443),
+        ("jsr.io", 443),
+        ("someone.cachix.org", 443),
+        ("github.com", 22),
+        ("codeload.github.com", 80),
+    ] {
+        assert!(!work.allows(host, port), "{host}:{port}");
+        assert!(
+            plain.allows(host, port),
+            "{host}:{port} stays open elsewhere"
+        );
+    }
+    for host in [
+        "github.com",
+        "codeload.github.com",
+        "raw.githubusercontent.com",
+        "objects.githubusercontent.com",
+        "registry.npmjs.org",
+        "pypi.org",
+        "files.pythonhosted.org",
+        "index.crates.io",
+        "static.crates.io",
+        "cache.nixos.org",
+        "repo1.maven.org",
+        "dl.google.com",
+    ] {
+        assert!(work.allows(host, 443), "{host}");
+    }
+    assert!(!work.allows("upload.pypi.org", 443));
+}
+
+/// Narrowing a running session's proxy: what it left out is refused, the
+/// approvals are gone, and a tunnel opened before is closed.
+#[tokio::test]
+async fn narrowing_closes_open_tunnels_and_refuses_what_it_left_out() {
+    let port = upstream().await;
+    let p = proxy(&["127.0.0.1"], &[]);
+    p.list.set_approved(&["localhost".to_owned()]);
+    assert!(p.list.allows("localhost", port));
+    let mut open = tunnel(&p.socket, port).await;
+    open.write_all(b"ECHO\r\nping").await.unwrap();
+    let mut echoed = [0u8; 4];
+    open.read_exact(&mut echoed).await.unwrap();
+    assert_eq!(&echoed, b"ping");
+    p.list.narrow(&["example.com:443".to_owned()]);
+    // The tunnel ends: its next read sees the end or an error.
+    let mut rest = Vec::new();
+    let ended = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        open.read_to_end(&mut rest),
+    )
+    .await
+    .expect("the tunnel stays open");
+    assert!(ended.is_err() || rest.is_empty(), "{rest:?}");
+    assert!(!p.list.allows("127.0.0.1", port));
+    assert!(!p.list.allows("localhost", port));
+    assert!(p.list.allows("example.com", 443));
+    let denied = ask(
+        &p.socket,
+        format!(
+            "GET http://127.0.0.1:{port}/ HTTP/1.1\r\n{}\r\n",
+            authorization()
+        )
+        .as_bytes(),
+    )
+    .await;
+    assert!(denied.starts_with("HTTP/1.1 403"), "{denied}");
+}

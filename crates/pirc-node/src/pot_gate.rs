@@ -55,6 +55,19 @@ pub fn record_instruction(
     Ok(read(conn, session_id)?.unwrap_or(PotWork { trust, preset }))
 }
 
+/// A recovery continuation `to` of `from`: when `from` is a pot's work, so
+/// is `to`, at the same trust (or lower) and preset. Returns whether it is.
+pub fn inherit(conn: &Connection, from: &str, to: &str) -> ApiResult<bool> {
+    let Some(work) = read(conn, from)? else {
+        return Ok(false);
+    };
+    let mut details = Map::new();
+    details.insert("trust".into(), Value::from(work.trust.as_str()));
+    details.insert("trustPreset".into(), Value::from(work.preset.as_str()));
+    record_instruction(conn, to, Some(&details))?;
+    Ok(true)
+}
+
 /// The session's record, if it is a pot's work.
 pub fn read(conn: &Connection, session_id: &str) -> ApiResult<Option<PotWork>> {
     let row: Option<(String, String)> = conn
@@ -74,6 +87,23 @@ pub fn read(conn: &Connection, session_id: &str) -> ApiResult<Option<PotWork>> {
 /// pot's own session, or a pot's work. A failed read confines it.
 pub fn network_confined(conn: &Connection, session_id: &str, mode: &pirc_protocol::Mode) -> bool {
     mode.pot || !matches!(read(conn, session_id), Ok(None))
+}
+
+/// The sandbox network a session of `mode` gets: a pot's own session's, a
+/// pot work's, or the default one. A failed read is a pot work's.
+pub fn network_scope(
+    conn: &Connection,
+    session_id: &str,
+    mode: &pirc_protocol::Mode,
+) -> pirc_policy::session::NetworkScope {
+    use pirc_policy::session::NetworkScope;
+    if mode.pot {
+        NetworkScope::Pot
+    } else if network_confined(conn, session_id, mode) {
+        NetworkScope::PotWork
+    } else {
+        NetworkScope::Session
+    }
 }
 
 /// The gateway tells the node that the session is a pot's work, with its
@@ -152,6 +182,48 @@ mod tests {
         pot.pot = true;
         let plain = session(&conn, 3);
         assert!(network_confined(&conn, &plain, &pot));
+    }
+
+    /// Which network a session's sandbox is prepared with: a pot's own
+    /// session's, a recorded pot work's, or the default one.
+    #[test]
+    fn each_session_gets_its_network_scope() {
+        use pirc_policy::session::NetworkScope;
+        let db = Db::memory();
+        let conn = db.lock();
+        let mode = pirc_protocol::mode::default_work();
+        let plain = session(&conn, 1);
+        assert_eq!(network_scope(&conn, &plain, &mode), NetworkScope::Session);
+        let work = session(&conn, 2);
+        record_instruction(&conn, &work, None).unwrap();
+        assert_eq!(network_scope(&conn, &work, &mode), NetworkScope::PotWork);
+        let mut pot = mode.clone();
+        pot.pot = true;
+        assert_eq!(network_scope(&conn, &plain, &pot), NetworkScope::Pot);
+    }
+
+    /// A recovery continuation of a pot's work is one too, at its trust and
+    /// preset; one of another session is not.
+    #[test]
+    fn a_continuation_of_a_pot_work_is_one_too() {
+        let db = Db::memory();
+        let conn = db.lock();
+        let work = session(&conn, 1);
+        let details = json!({ "trust": "external", "trustPreset": "trusted" });
+        record_instruction(&conn, &work, details.as_object()).unwrap();
+        let continued = session(&conn, 2);
+        assert!(inherit(&conn, &work, &continued).unwrap());
+        assert_eq!(
+            read(&conn, &continued).unwrap(),
+            Some(PotWork {
+                trust: Trust::External,
+                preset: TrustPreset::Trusted
+            })
+        );
+        let plain = session(&conn, 3);
+        let other = session(&conn, 4);
+        assert!(!inherit(&conn, &plain, &other).unwrap());
+        assert!(read(&conn, &other).unwrap().is_none());
     }
 
     /// The Gateway tells a registering node each pot work it hosts: the

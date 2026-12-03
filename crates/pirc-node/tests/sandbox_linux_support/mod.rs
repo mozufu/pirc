@@ -188,6 +188,7 @@ impl Fixture {
             protected_paths: Vec::new(),
             workspace_memory_file: None,
             recovery: None,
+            network_scope: Default::default(),
         }
     }
 

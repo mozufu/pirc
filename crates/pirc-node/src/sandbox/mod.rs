@@ -118,6 +118,9 @@ pub struct PrepareInput {
     pub workspace_memory_file: Option<PathBuf>,
     /// C6a explicit folder grants and denies of the conversation.
     pub grants: Vec<crate::grants::FolderGrant>,
+    /// A pot's own session and a pot's work get a narrower network
+    /// ([`crate::pot_gate::network_scope`]).
+    pub network_scope: pirc_policy::session::NetworkScope,
 }
 
 /// A host command to run read-only ([`Sandbox::prepare_readonly`]).
@@ -205,6 +208,10 @@ pub trait NetworkControl: Send + Sync {
     /// Allow every domain in `approved` (all the session's approvals so
     /// far, as srt's settings take them) besides the policy's own.
     fn approve(&self, approved: &[String]) -> Result<(), String>;
+
+    /// The session became a pot's work: from now on only `allowed`, no
+    /// approval, and the connections opened before are closed.
+    fn confine(&self, allowed: &[String]) -> Result<(), String>;
 }
 
 /// How the caller of a read-only command tells the sandbox wrapper's own
@@ -458,6 +465,24 @@ impl Prepared {
         }
     }
 
+    /// Narrow the session's network to its policy's
+    /// [`pot_work_domains`](pirc_policy::session::NetworkPolicy::pot_work_domains):
+    /// it became a pot's work while it runs.
+    pub fn confine_network(&self) -> Result<(), String> {
+        match &self.control {
+            Some(control) if control.is_open() => {
+                control.confine(&self.policy.network.pot_work_domains)
+            }
+            _ => Err("The sandbox's control channel is closed".to_owned()),
+        }
+    }
+
+    /// Whether the session's network already is what
+    /// [`Prepared::confine_network`] narrows it to.
+    pub fn network_is_confined(&self) -> bool {
+        self.policy.network.allowed_domains == self.policy.network.pot_work_domains
+    }
+
     /// Remove what the session's sandbox left (settings file, temp
     /// directory, proxy). Runs once; later calls do nothing.
     pub fn cleanup(&self) {
@@ -562,6 +587,10 @@ mod tests {
         }
         fn approve(&self, approved: &[String]) -> Result<(), String> {
             *self.0.lock().unwrap() = approved.to_vec();
+            Ok(())
+        }
+        fn confine(&self, allowed: &[String]) -> Result<(), String> {
+            *self.0.lock().unwrap() = allowed.to_vec();
             Ok(())
         }
     }

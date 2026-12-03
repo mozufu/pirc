@@ -79,6 +79,7 @@ fn input(d: &Layout, workspace_root: &str, config_value: serde_json::Value) -> S
         platform: Platform::current(),
         uid: 1000,
         ssh_auth_sock: None,
+        network_scope: NetworkScope::Session,
     }
 }
 
@@ -850,4 +851,118 @@ fn detects_windows_profiles_only_on_wsl_and_keeps_workspace_exceptions() {
         &policy.paths,
         &mounts.join("D/Users/bob/secret").display().to_string()
     ));
+}
+
+/// The domain allowlist of each [`NetworkScope`]: other sessions keep the
+/// default list as it was; a pot's work gets only the named read hosts
+/// (and the few named hosts that also take writes) on port 443; a pot's
+/// own session gets only what the owner configured for pots. The owner's
+/// `allowedDomains` never reach pots, `potAllowedDomains` never reach other
+/// sessions, and `deniedDomains` apply to all.
+#[test]
+fn pots_and_their_work_get_a_narrower_network() {
+    let d = layout();
+    let scoped = |scope: NetworkScope, config: serde_json::Value| {
+        let mut input = input(&d, &d.workspace, config);
+        input.network_scope = scope;
+        session_policy(&input).unwrap().network
+    };
+    let plain = scoped(NetworkScope::Session, json!({}));
+    assert_eq!(plain.allowed_domains, DEFAULT_ALLOWED_DOMAINS);
+    assert_eq!(plain.pot_work_domains, POT_WORK_ALLOWED_DOMAINS);
+    let work = scoped(NetworkScope::PotWork, json!({}));
+    assert_eq!(work.allowed_domains, POT_WORK_ALLOWED_DOMAINS);
+    assert_eq!(work.pot_work_domains, POT_WORK_ALLOWED_DOMAINS);
+    let pot = scoped(NetworkScope::Pot, json!({}));
+    assert!(pot.allowed_domains.is_empty() && pot.pot_work_domains.is_empty());
+    // Named hosts only, on 443 only; no API or upload host.
+    for entry in POT_WORK_ALLOWED_DOMAINS {
+        assert!(!entry.contains('*'), "{entry}");
+        assert!(entry.ends_with(":443"), "{entry}");
+    }
+    for host in [
+        "api.github.com",
+        "uploads.github.com",
+        "gist.github.com",
+        "ghcr.io",
+        "gitlab.com",
+        "codeberg.org",
+        "crates.io",
+        "proxy.golang.org",
+        "sum.golang.org",
+        "rubygems.org",
+        "jsr.io",
+        "upload.pypi.org",
+    ] {
+        assert!(
+            !POT_WORK_ALLOWED_DOMAINS
+                .iter()
+                .any(|entry| entry.split(':').next() == Some(host)),
+            "{host}"
+        );
+    }
+    for writable in POT_WORK_WRITABLE_DOMAINS {
+        assert!(POT_WORK_ALLOWED_DOMAINS.contains(&writable), "{writable}");
+    }
+    // Narrowing never adds a host the default list does not cover.
+    let covered = |host: &str| {
+        DEFAULT_ALLOWED_DOMAINS
+            .iter()
+            .any(|entry| match entry.strip_prefix("*.") {
+                Some(base) => host.ends_with(&format!(".{base}")),
+                None => host == *entry,
+            })
+    };
+    for entry in POT_WORK_ALLOWED_DOMAINS {
+        let host = entry.trim_end_matches(":443");
+        assert!(covered(host), "{host}");
+    }
+    // The owner's settings: each list reaches its own sessions only.
+    let configured = json!({ "network": {
+        "allowedDomains": ["mine.example.com"],
+        "potAllowedDomains": ["pots.example.com:443"],
+        "deniedDomains": ["github.com"],
+    } });
+    let plain = scoped(NetworkScope::Session, configured.clone());
+    assert!(
+        plain
+            .allowed_domains
+            .contains(&"mine.example.com".to_owned())
+    );
+    assert!(
+        !plain
+            .allowed_domains
+            .contains(&"pots.example.com:443".to_owned())
+    );
+    let work = scoped(NetworkScope::PotWork, configured.clone());
+    assert!(
+        work.allowed_domains
+            .contains(&"pots.example.com:443".to_owned())
+    );
+    assert!(
+        !work
+            .allowed_domains
+            .contains(&"mine.example.com".to_owned())
+    );
+    assert_eq!(plain.pot_work_domains, work.allowed_domains);
+    let pot = scoped(NetworkScope::Pot, configured.clone());
+    assert_eq!(pot.allowed_domains, ["pots.example.com:443"]);
+    for network in [&plain, &work, &pot] {
+        assert_eq!(network.denied_domains, ["github.com"]);
+    }
+    // Without the default domains, a pot's work has only the owner's.
+    let work = scoped(
+        NetworkScope::PotWork,
+        json!({ "network": { "defaultDomains": false, "potAllowedDomains": ["pots.example.com"] } }),
+    );
+    assert_eq!(work.allowed_domains, ["pots.example.com"]);
+    // A bad entry is reported like the others.
+    let error = parse_sandbox_config(Some(
+        &json!({ "network": { "potAllowedDomains": ["not a host"] } }),
+    ))
+    .unwrap_err();
+    assert!(
+        error.contains("sandbox.network.potAllowedDomains.0: Invalid domain"),
+        "{error}"
+    );
 }

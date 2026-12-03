@@ -612,6 +612,7 @@ fn checkpoint_storage_stays_private_and_recovery_requires_new_root_authority() {
             platform,
             uid: 1000,
             ssh_auth_sock: None,
+            network_scope: pirc_policy::session::NetworkScope::Session,
         })
         .unwrap();
         let guard = PathGuard::new(&text(f.source.path()), &policy.paths, &[]);

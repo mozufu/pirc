@@ -81,6 +81,9 @@ impl NetworkControl for Control {
     fn approve(&self, _: &[String]) -> Result<(), String> {
         Ok(())
     }
+    fn confine(&self, _: &[String]) -> Result<(), String> {
+        Ok(())
+    }
 }
 struct Backend {
     prepared: AtomicUsize,

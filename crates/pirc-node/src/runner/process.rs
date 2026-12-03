@@ -65,6 +65,8 @@ pub(super) struct Inner {
     /// The session became a pot's work while this runner ran: no approval
     /// widens its network any more (`crate::pot_gate`).
     pub network_confined: bool,
+    /// The sandbox's allowlist was narrowed to a pot work's.
+    pub network_narrowed: bool,
     pub current_run: Option<String>,
     /// Error from the latest assistant turn; a later successful turn clears it.
     pub run_error: Option<String>,
@@ -188,19 +190,53 @@ impl Runner {
         self.node.upgrade()
     }
 
-    /// The session became a pot's work: the domains it was allowed beyond
-    /// the sandbox's allowlist are withdrawn (`crate::pot_gate`).
+    /// The session became a pot's work: its network narrows to a pot
+    /// work's allowlist, the domains it was approved are withdrawn, and the
+    /// connections it holds are closed (`crate::pot_gate`). Nothing to do
+    /// for a sandbox prepared with that allowlist and no approval.
     pub(super) fn confine_network(&self) -> Result<(), String> {
         let mut inner = self.lock();
         inner.network_confined = true;
-        if inner.approved_domains.is_empty() {
+        if inner.network_narrowed
+            || (self.prepared.network_is_confined() && inner.approved_domains.is_empty())
+        {
             return Ok(());
         }
         // Under the lock, as every change of the set. The set is kept until
         // the sandbox applied the change, so a retried delivery tries again.
-        self.prepared.approve_domains(&[])?;
+        self.prepared.confine_network()?;
         inner.approved_domains.clear();
+        inner.network_narrowed = true;
         Ok(())
+    }
+
+    /// Once registered: a session that became a pot's work while this
+    /// runner started (after its sandbox was prepared, before
+    /// [`Runners::confine_network`](super::Runners::confine_network) could
+    /// find it) is narrowed now. Nothing to do for one prepared narrow.
+    pub(super) fn confine_if_pot_work(&self) {
+        let Some(node) = self.node() else {
+            return;
+        };
+        let recorded =
+            crate::pot_gate::network_confined(&node.db.lock(), &self.session_id, &self.mode);
+        if recorded {
+            let _ = self.confine_network_or_stop();
+        }
+    }
+
+    /// [`Runner::confine_network`]; when the sandbox cannot take it, the
+    /// agent is stopped: a pot's work never goes on with the wider network.
+    pub(super) fn confine_network_or_stop(&self) -> Result<(), String> {
+        self.confine_network().inspect_err(|error| {
+            crate::log::error(&format!(
+                "session {}: cannot narrow the network of a pot's work: {error}",
+                self.session_id
+            ));
+            self.fail(&format!(
+                "The network of this pot's work could not be narrowed, so its agent was stopped: {error}"
+            ));
+        })
     }
 
     /// Whether the session's network stays inside the sandbox's allowlist:
