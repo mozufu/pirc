@@ -1954,6 +1954,10 @@ mod runtime {
                 ok(201, json!({ "session": { "id": "remote-pot" } }))
             }
             (HttpMethod::Patch, "/api/sessions/remote-pot") => ok(200, json!({})),
+            (HttpMethod::Delete, "/api/sessions/remote-pot") => NodeHttpResponse {
+                status: 204,
+                body: None,
+            },
             (HttpMethod::Post, "/api/sessions/remote-pot/deliver") => {
                 if *fake.refuse_delivery.lock().unwrap() {
                     return ok(503, json!({ "error": { "message": "busy" } }));
@@ -2415,6 +2419,53 @@ mod runtime {
         let delivered = fake.delivered.lock().unwrap().clone().unwrap();
         assert_eq!(delivered["details"]["source"], "reminder");
         assert_eq!(delivered["content"], note);
+    }
+
+    /// Deleting a pot deletes its session on the chat node, also a session
+    /// that a trust reset kept readable (the Node's own tests show that its
+    /// delete removes the session's browser profile). A trust reset alone
+    /// deletes nothing.
+    #[tokio::test]
+    async fn deleting_a_pot_deletes_its_sessions_on_the_node() {
+        for reset_first in [false, true] {
+            let (app, _dir, fake, pot) = setup();
+            wake(&app, &pot, "Hello");
+            runtime::check(&app, "alice", &pot).await.unwrap();
+            *fake.stage.lock().unwrap() = Stage::Answered;
+            runtime::check(&app, "alice", &pot).await.unwrap();
+            let session = super::read(&app.db.lock(), "alice", &pot)
+                .unwrap()
+                .session_id
+                .unwrap();
+            let deletes = || {
+                fake.requests
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|request| request.method == HttpMethod::Delete)
+                    .map(|request| request.url.clone())
+                    .collect::<Vec<_>>()
+            };
+            if reset_first {
+                let revision = super::read(&app.db.lock(), "alice", &pot).unwrap().revision;
+                crate::pots::trust::reset(&mut app.db.lock(), "alice", &pot, revision).unwrap();
+                assert!(deletes().is_empty(), "the old session stays readable");
+                assert!(app.db.lock().get_session(&session).is_ok());
+            }
+            let revision = super::read(&app.db.lock(), "alice", &pot).unwrap().revision;
+            let (code, value) = crate::test_support::call(
+                &app,
+                "POST",
+                &format!("/api/pots/{pot}/retire"),
+                Some("alice"),
+                None,
+                Some(json!({ "mode": "delete", "revision": revision })),
+            )
+            .await;
+            assert_eq!(code, 200, "{value}");
+            assert_eq!(deletes(), ["/api/sessions/remote-pot"]);
+            assert!(app.db.lock().get_session(&session).is_err());
+        }
     }
 }
 

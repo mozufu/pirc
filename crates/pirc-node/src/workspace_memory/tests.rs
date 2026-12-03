@@ -13,6 +13,10 @@ pub(crate) struct Fixture {
 }
 impl Fixture {
     pub(crate) async fn new() -> Self {
+        Self::with_env(&[]).await
+    }
+    /// With more node environment variables (`extra`).
+    pub(crate) async fn with_env(extra: &[(&str, &str)]) -> Self {
         let temp = tempfile::Builder::new()
             .prefix("pirc-w-")
             .tempdir_in("/tmp")
@@ -21,7 +25,7 @@ impl Fixture {
         for d in ["repo", "state", "config", "home"] {
             std::fs::create_dir(root.join(d)).unwrap();
         }
-        let vars: Vec<(String, String)> = vec![
+        let mut vars: Vec<(String, String)> = vec![
             ("PIRC_NODE_ID".into(), "memory-test".into()),
             (
                 "PIRC_NODE_TOKEN".into(),
@@ -51,6 +55,11 @@ impl Fixture {
                 json!([{"id":"repo","path":root.join("repo")}]).to_string(),
             ),
         ];
+        vars.extend(
+            extra
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
+        );
         let env = Env::new(vars.iter().map(|(k, v)| (k.as_str(), v.as_str())), &root);
         let config = NodeConfig::load(&env, NodeRole::Node).unwrap();
         let node = Services::start(config, env).await.unwrap();

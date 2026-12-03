@@ -8,7 +8,8 @@
 //! abandons waits; an operation already running finishes, and the request
 //! keeps its in-flight slot until then); streams call
 //! [`BrowserService::attach`] and [`BrowserService::input`]; core calls
-//! `close_session` on chat deletion and `shutdown` on close.
+//! `close_session` and `remove_session_profile` on chat deletion and
+//! `shutdown` on close.
 //!
 //! | Module | Ported from |
 //! |---|---|
@@ -101,6 +102,17 @@ pub trait BrowserService: Send + Sync {
 
     /// Close a deleted session's tabs.
     fn close_session(&self, session_id: &str) -> BoxFuture<'_, ApiResult<()>>;
+
+    /// A deleted session's own browser profile goes too, if it has one: a
+    /// pot's session (in the pots workspace) has its own, every other
+    /// session shares its workspace's, which stays. Called after
+    /// [`BrowserService::close_session`] returned without error; that alone
+    /// does not mean a browser stopped, so an implementation closes and
+    /// waits itself before it removes anything. It never fails the
+    /// deletion: a problem is logged and the profile stays.
+    fn remove_session_profile(&self, _workspace_id: &str, _session_id: &str) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
 
     /// Node shutdown.
     fn shutdown(&self) -> BoxFuture<'_, ()>;

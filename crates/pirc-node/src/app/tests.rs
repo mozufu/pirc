@@ -1035,3 +1035,61 @@ async fn one_interaction_reads_without_a_snapshot_and_only_in_its_session() {
         "another session's question"
     );
 }
+
+/// Deleting a pot's session removes the pot's own browser profile (its
+/// logins); other pots' profiles, workspace profiles and the old shared
+/// pots profile stay.
+#[tokio::test]
+async fn deleting_a_pot_session_removes_its_own_browser_profile() {
+    use pirc_config::POTS_WORKSPACE_ID;
+    let f =
+        crate::workspace_memory::tests::Fixture::with_env(&[("PIRC_MODES", "directory,pot")]).await;
+    let node = f.node.clone();
+    let (_, text) = pirc_config::modes::DEFAULT_MODE_FILES
+        .iter()
+        .find(|(file, _)| *file == "pot.md")
+        .unwrap();
+    node.modes.write().unwrap().insert(
+        pirc_protocol::mode::ModeId::new("pot").unwrap(),
+        pirc_config::modes::parse_mode("pot", text).unwrap(),
+    );
+    crate::chat::ensure_pots(&node.config, &node.db.lock()).unwrap();
+    let private = node.config.sessions_dir.join("pot-session");
+    std::fs::create_dir_all(&private).unwrap();
+    let session = node
+        .db
+        .lock()
+        .create_session(POTS_WORKSPACE_ID, private.to_str().unwrap(), "alice")
+        .unwrap();
+    let profiles = &node.config.browser.profiles_dir;
+    let own = profiles
+        .join(crate::browser::manager::POT_PROFILES_DIR)
+        .join(crate::browser::manager::profile_name(&session.id));
+    let kept = [
+        profiles.join("pots.d/another-pot"),
+        profiles.join("pots"),
+        profiles.join("repo"),
+    ];
+    for dir in kept.iter().chain([&own]) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("Cookies"), b"login").unwrap();
+    }
+    delete_owned_session(
+        node.clone(),
+        session.id.clone(),
+        "alice".into(),
+        Arc::default(),
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(!own.exists());
+    for dir in &kept {
+        assert!(dir.join("Cookies").exists(), "{} stays", dir.display());
+    }
+    assert_eq!(
+        node.db.lock().get_session(&session.id).unwrap_err().status,
+        404
+    );
+    node.close().await;
+}

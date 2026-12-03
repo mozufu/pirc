@@ -225,6 +225,8 @@ struct FakeContext {
     gone: Mutex<Option<watch::Sender<bool>>>,
     /// The next `new_page` waits for this.
     page_gate: Mutex<Option<oneshot::Receiver<()>>>,
+    /// When set, the process exits once this turns true (else at once).
+    exit_gate: Mutex<Option<watch::Receiver<bool>>>,
 }
 
 impl FakeContext {
@@ -284,6 +286,14 @@ impl ContextApi for FakeContext {
             self.close_calls.fetch_add(1, Ordering::SeqCst);
             if !self.fail_close.load(Ordering::SeqCst) {
                 self.crash();
+            }
+        })
+    }
+    fn exited(&self) -> BoxFuture<'static, ()> {
+        let gate = self.exit_gate.lock().unwrap().clone();
+        Box::pin(async move {
+            if let Some(mut gate) = gate {
+                let _ = gate.wait_for(|exited| *exited).await;
             }
         })
     }
@@ -826,6 +836,208 @@ async fn gives_each_pot_its_own_profile_and_browser() {
     assert_eq!(fixture.launcher.calls.load(Ordering::SeqCst), 3);
     manager.shutdown().await;
     assert_eq!(closes(), [1, 1, 1]);
+}
+
+/// Makes `dir` with one file in it, as a profile with a login would be.
+fn profile_with_login(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join("Cookies"), b"login").unwrap();
+}
+
+/// Waits (bounded) until `done` holds.
+async fn eventually(done: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("timed out");
+}
+
+#[tokio::test]
+async fn removes_a_deleted_pot_sessions_own_profile_only() {
+    let contexts: Arc<Mutex<Vec<Arc<FakeContext>>>> = Arc::default();
+    let made = contexts.clone();
+    let fixture = manager_with(
+        settings,
+        Box::new(move || {
+            let context = FakeContext::new();
+            made.lock().unwrap().push(context.clone());
+            Box::pin(async move { Ok(context as ContextRef) })
+        }),
+    );
+    let manager = &fixture.manager;
+    let root = fixture._profiles.path().to_owned();
+    let pots = pirc_config::POTS_WORKSPACE_ID;
+    let (pot_a, pot_b, work) = (
+        target("pot-a", pots),
+        target("pot-b", pots),
+        target("s1", "repo"),
+    );
+    for target in [&pot_a, &pot_b, &work] {
+        manager
+            .handle(target.clone(), "handoff".into(), json!({ "reason": "x" }))
+            .await
+            .unwrap();
+    }
+    // The old shared pots profile, from before each pot had its own.
+    let shared = root.join("pots");
+    profile_with_login(&shared);
+    for dir in ["pots.d/pot-a", "pots.d/pot-b", "repo"] {
+        profile_with_login(&root.join(dir));
+    }
+
+    // As the node deletes a session: closed first, then its profile.
+    manager.close_session("pot-a").await.unwrap();
+    manager.remove_session_profile(pots, "pot-a").await;
+    assert!(!root.join("pots.d/pot-a").exists());
+    for kept in ["pots.d/pot-b", "repo", "pots"] {
+        assert!(root.join(kept).join("Cookies").exists(), "{kept} stays");
+    }
+    // Again, or for a session whose profile never existed: nothing to do.
+    manager.remove_session_profile(pots, "pot-a").await;
+    manager.remove_session_profile(pots, "pot-never").await;
+    // A workspace's sessions share its profile: deleting one keeps it. A
+    // pot's session id outside the pots workspace names no pot profile.
+    manager.remove_session_profile("repo", "s1").await;
+    manager.remove_session_profile("repo", "pot-b").await;
+    for kept in ["pots.d/pot-b", "repo", "pots"] {
+        assert!(root.join(kept).join("Cookies").exists(), "{kept} stays");
+    }
+    // The other pot's browser was never touched.
+    let closes = || {
+        contexts
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|c| c.stats().1)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(closes(), [1, 0, 0]);
+    let state = manager
+        .handle(pot_b, "handoff".into(), json!({ "reason": "y" }))
+        .await
+        .unwrap();
+    assert_eq!(state["handoff"], "y");
+    assert!(manager.inner.lock().removing_profiles.is_empty());
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn closes_a_live_pot_browser_and_waits_for_its_exit_before_removing() {
+    let context = FakeContext::new();
+    let (exit, exit_gate) = watch::channel(false);
+    *context.exit_gate.lock().unwrap() = Some(exit_gate);
+    let fixture = ready(&context);
+    let manager = fixture.manager.clone();
+    let pots = pirc_config::POTS_WORKSPACE_ID;
+    let pot = target("pot-a", pots);
+    manager
+        .handle(pot.clone(), "handoff".into(), json!({ "reason": "x" }))
+        .await
+        .unwrap();
+    let dir = fixture._profiles.path().join("pots.d/pot-a");
+    profile_with_login(&dir);
+
+    // Not closed first: the removal closes the session's browser itself.
+    let removing = {
+        let manager = manager.clone();
+        tokio::spawn(async move { manager.remove_session_profile(pots, "pot-a").await })
+    };
+    // Closed (by the session's close, then again while waiting for its
+    // exit), but its process has not exited: the directory stays.
+    eventually(|| context.stats().1 >= 2).await;
+    settle().await;
+    assert!(dir.join("Cookies").exists());
+    assert!(!removing.is_finished());
+    // No browser starts on the directory meanwhile.
+    let launches = fixture.launcher.calls.load(Ordering::SeqCst);
+    let refused = manager
+        .handle(pot.clone(), "handoff".into(), json!({ "reason": "y" }))
+        .await;
+    assert_eq!(code(refused), "conflict");
+    assert_eq!(fixture.launcher.calls.load(Ordering::SeqCst), launches);
+
+    exit.send_replace(true);
+    removing.await.unwrap();
+    assert!(!dir.exists());
+    assert!(fixture._profiles.path().join("pots.d").is_dir());
+    assert!(manager.inner.lock().removing_profiles.is_empty());
+    manager.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn keeps_the_profile_of_a_browser_that_does_not_exit() {
+    let context = FakeContext::new();
+    let (_exit, exit_gate) = watch::channel(false);
+    *context.exit_gate.lock().unwrap() = Some(exit_gate);
+    let fixture = ready(&context);
+    let manager = &fixture.manager;
+    let pots = pirc_config::POTS_WORKSPACE_ID;
+    manager
+        .handle(
+            target("pot-a", pots),
+            "handoff".into(),
+            json!({ "reason": "x" }),
+        )
+        .await
+        .unwrap();
+    let dir = fixture._profiles.path().join("pots.d/pot-a");
+    profile_with_login(&dir);
+    manager.remove_session_profile(pots, "pot-a").await;
+    assert!(dir.join("Cookies").exists());
+    // The fence is gone: browsers may start on the directory again.
+    assert!(manager.inner.lock().removing_profiles.is_empty());
+    manager.shutdown().await;
+}
+
+#[test]
+fn a_pot_profile_name_is_one_plain_name_under_pots_d() {
+    use super::pot_profile::pot_profile_dir;
+    let root = Path::new("/profiles");
+    let name = |session: &str| pot_profile_dir(root, session).map(|(_, name)| name);
+    assert_eq!(name(""), None, "never pots.d itself");
+    assert_eq!(name("pot-1").as_deref(), Some("pot-1"));
+    assert_eq!(name("..").as_deref(), Some("__"));
+    assert_eq!(name("../pots").as_deref(), Some("___pots"));
+    assert_eq!(name("a/../b").as_deref(), Some("a____b"));
+    assert_eq!(name("/etc").as_deref(), Some("_etc"));
+    let (dir, _) = pot_profile_dir(root, "a/../b").unwrap();
+    assert_eq!(dir, root.join("pots.d/a____b"));
+}
+
+#[tokio::test]
+async fn path_tricks_cannot_remove_anything_outside_a_pot_profile() {
+    use std::os::unix::fs::symlink;
+    let fixture = ready(&FakeContext::new());
+    let manager = &fixture.manager;
+    let root = fixture._profiles.path().to_owned();
+    let pots = pirc_config::POTS_WORKSPACE_ID;
+    let outside = tempfile::tempdir().unwrap();
+    profile_with_login(&outside.path().join("victim"));
+    profile_with_login(&root.join("pots"));
+    profile_with_login(&root.join("pots.d/other"));
+    profile_with_login(&root.join("pots.d/a____b"));
+    symlink(outside.path().join("victim"), root.join("pots.d/linked")).unwrap();
+
+    for session in ["", ".", "..", "../pots", "/", "linked", "a/../b"] {
+        manager.remove_session_profile(pots, session).await;
+    }
+    // Only the directory the odd id itself names went.
+    assert!(!root.join("pots.d/a____b").exists());
+    assert!(root.join("pots.d/other/Cookies").exists());
+    assert!(root.join("pots/Cookies").exists());
+    // A link is neither followed nor removed.
+    assert!(root.join("pots.d/linked").is_symlink());
+    assert!(outside.path().join("victim/Cookies").exists());
+
+    // A pots.d that is itself a link is not trusted either.
+    let fixture = ready(&FakeContext::new());
+    let root = fixture._profiles.path().to_owned();
+    symlink(outside.path(), root.join("pots.d")).unwrap();
+    fixture.manager.remove_session_profile(pots, "victim").await;
+    assert!(outside.path().join("victim/Cookies").exists());
 }
 
 #[tokio::test]

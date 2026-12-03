@@ -375,6 +375,11 @@ impl BrowserService for Tracked {
         let session = session.to_owned();
         Box::pin(async move { self.inner.close(&session).await })
     }
+    fn remove_session_profile(&self, workspace: &str, session: &str) -> BoxFuture<'_, ()> {
+        self.inner
+            .browser
+            .remove_session_profile(workspace, session)
+    }
     fn shutdown(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             let sessions = {

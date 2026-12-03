@@ -213,7 +213,7 @@ On Linux, a host-side atomic replacement of a protected file (for example `git c
 A node gives its agents Chromium through its native CDP pipe driver. Each Chromium has its own persistent profile under `$PIRC_STATE_DIR/browser/` (`PIRC_BROWSER_PROFILES_DIR`):
 
 - **Workspaces:** one profile, and one Chromium, per workspace. A login made once serves every session in that workspace.
-- **Pots:** one profile, and one Chromium, per pot, under `pots.d/`. Each pot has one persistent session in the `pots` workspace, and that session gets its own profile. A pot cannot use another pot's cookies or logins.
+- **Pots:** one profile, and one Chromium, per pot, under `pots.d/`. Each pot has one persistent session in the `pots` workspace, and that session gets its own profile. A pot cannot use another pot's cookies or logins. When the session is deleted, and so when the pot is deleted, the node stops that Chromium and deletes the profile.
 
 A new profile is empty: the node copies no cookies, passwords or keychain entries into it. It holds logins only when someone signs in inside it, for example during a `browser_handoff`. Earlier versions gave all pots one shared profile, `pots/` under the profiles directory. The node no longer uses it, and does not delete it, because it can still hold logins. If you do not need them, stop the node and delete it.
 
@@ -281,7 +281,7 @@ Run the node under a dedicated account that holds nothing else.
 - A workspace's profile is shared by every session in that workspace, including work sessions that a pot opens there. A login you make in a workspace's browser is usable by every agent that works in that workspace. To give such sessions their own profiles, the node would need to know which sessions a pot opened. It does not know this now.
 - Where Chromium cannot start its sandbox, the browser is unavailable until the host is fixed. There is no fallback without the sandbox.
 - Each pot that browses runs its own Chromium, so many browsing pots use more memory than one shared browser did.
-- The old shared pots profile stays on disk until you delete it. A pot's own profile also stays on disk, with its logins, after the pot or its session is deleted. Delete `pots.d/<session id>` by hand if you do not need it.
+- The old shared pots profile stays on disk until you delete it by hand. A pot's own profile is deleted with its session. After a trust reset, the old session stays readable, so its profile, with its logins, stays until the pot is deleted. If its Chromium does not stop in time, the node logs this and keeps the profile. Profiles of pots deleted by an earlier version also stay. Delete these by hand: each is `pots.d/<the node's session id>`.
 - Linux CI covers Ubuntu 22.04 and the NixOS service. Other distributions and WSL 2 are not tested.
 
 ### Settings

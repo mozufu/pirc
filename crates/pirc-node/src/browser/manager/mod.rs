@@ -27,6 +27,7 @@
 
 mod input;
 mod ops;
+mod pot_profile;
 pub mod read;
 #[cfg(test)]
 mod read_tests;
@@ -177,6 +178,12 @@ impl BrowserService for BrowserManager {
         Box::pin(self.inner.close_session(session_id))
     }
 
+    fn remove_session_profile(&self, workspace_id: &str, session_id: &str) -> BoxFuture<'_, ()> {
+        let inner = self.inner.clone();
+        let (workspace, session) = (workspace_id.to_owned(), session_id.to_owned());
+        Box::pin(async move { inner.remove_pot_profile(&workspace, &session).await })
+    }
+
     fn shutdown(&self) -> BoxFuture<'_, ()> {
         let inner = self.inner.clone();
         Box::pin(async move { inner.shutdown().await })
@@ -197,7 +204,8 @@ pub const POT_PROFILES_DIR: &str = "pots.d";
 /// uses. Sessions of a workspace share its profile (a login made once
 /// serves them all). The pots workspace holds one persistent session per
 /// pot, so there each session, that is each pot, gets its own profile:
-/// one pot never sees another pot's cookies or logins.
+/// one pot never sees another pot's cookies or logins. A pot's profile is
+/// removed when its session is deleted ([`pot_profile`]).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ProfileKey {
     Workspace(String),
@@ -360,6 +368,9 @@ struct State {
     unconfirmed_sessions: HashSet<String>,
     /// Page reads in progress ([`read`]), by id.
     reads: HashMap<u64, read::ActiveRead>,
+    /// Pot profile directories being removed ([`Inner::remove_pot_profile`]):
+    /// no browser starts on them meanwhile.
+    removing_profiles: HashSet<std::path::PathBuf>,
 }
 
 /// An attached viewer (`attach`).
@@ -688,8 +699,11 @@ impl Inner {
         reserve: Option<&str>,
     ) -> OpResult<(u64, Launch)> {
         let mut state = self.lock();
+        let profile = key.dir(&self.settings.profiles_dir);
+        if state.removing_profiles.contains(&profile) {
+            return Err(closing_error().into());
+        }
         if !state.profiles.contains_key(key) {
-            let profile = key.dir(&self.settings.profiles_dir);
             create_private_dir(&profile)?;
             let seq = self.next_seq();
             let (done, launch) = watch::channel(None);
