@@ -8,7 +8,8 @@
 //! refused, or answers `awaiting_approval` with the card the user is asked.
 //! Reads run; one that returns outside content (an observed event, a work's
 //! result, a note written in an external context) brings that trust into the
-//! pot's context.
+//! pot's context. So does `pot.context` when a note the user promoted into
+//! the prompt was written in an external context.
 
 use pirc_protocol::effect::EffectClass;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -307,8 +308,27 @@ fn permission_summary(pot: &Pot) -> String {
     lines.join("\n")
 }
 
+/// The pot's identity for its prompt, with the notes the user promoted
+/// (plans/security.md, Step 4). The caller admits the notes' trust into the
+/// pot's context ([`confirmed_trust`]).
 pub fn context(conn: &Connection, owner: &str, session_id: &str) -> ApiResult<Value> {
     let pot = pot_of_session(conn, owner, session_id)?;
+    // Only notes the user promoted reach the prompt, oldest first, with their
+    // provenance; the pot's other notes stay behind `memory_search`.
+    let confirmed: Vec<Value> = super::memory::promoted(conn, &pot.id)?
+        .into_iter()
+        .map(|note| {
+            json!({
+                "id": note.id,
+                "content": note.content,
+                "trust": note.trust,
+                "origin": note.origin,
+                "createdAt": note.created_at,
+                "updatedAt": note.updated_at,
+                "writtenAt": note.written_at,
+            })
+        })
+        .collect();
     let work = &pot.input.work;
     let active_fallback: i64 = conn.query_row(
         "SELECT active_fallback FROM pot_runtime WHERE pot_id=?1",
@@ -343,7 +363,19 @@ pub fn context(conn: &Connection, owner: &str, session_id: &str) -> ApiResult<Va
         // Where the pot reaches the user when a wake has no reply thread
         // (reviews, reminders, observations).
         "directThreadId": super::threads::direct(conn, owner, &pot.id)?.id,
+        "confirmedNotes": confirmed,
     }))
+}
+
+/// The lowest trust of the promoted notes a [`context`] answer holds.
+fn confirmed_trust(context: &Value) -> Trust {
+    context["confirmedNotes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .fold(Trust::Clean, |lowest, note| {
+            lowest.and(Trust::parse_or_external(note["trust"].as_str()))
+        })
 }
 
 /// The pot's attempt `call` of an operation toward `target`, its class from
@@ -517,7 +549,22 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
     // call is decided on the level they left.
     trust::drain_observed(app, &app.db.lock(), &context.session.id)?;
     match op {
-        Op::Context => self::context(&app.db.lock(), owner, &context.session.id),
+        Op::Context => {
+            let conn = app.db.lock();
+            let answer = self::context(&conn, owner, &context.session.id)?;
+            // A promoted note keeps the trust of the runs that wrote it:
+            // placing it in the prompt brings that trust into the context.
+            let pot_id = answer["pot"]["id"].as_str().unwrap_or_default();
+            admit(
+                app,
+                &conn,
+                owner,
+                pot_id,
+                confirmed_trust(&answer),
+                "a confirmed note written in an external context",
+            )?;
+            Ok(answer)
+        }
         Op::AutonomySet(set) => {
             let result = {
                 let conn = app.db.lock();

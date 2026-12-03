@@ -5,6 +5,7 @@ use serde_json::json;
 mod admission;
 mod effects;
 mod gate;
+mod provenance;
 mod tool_gate;
 mod trust;
 
@@ -6997,9 +6998,11 @@ mod memory {
             "memory_full"
         );
         // The user forgets a note; a deleted pot's memory goes with it.
-        memory::forget(&conn, "alice", &a, &id).unwrap();
+        memory::forget(&conn, "alice", &a, &id, None).unwrap();
         assert_eq!(
-            memory::forget(&conn, "alice", &a, &id).unwrap_err().status,
+            memory::forget(&conn, "alice", &a, &id, None)
+                .unwrap_err()
+                .status,
             404
         );
         conn.execute("DELETE FROM pots WHERE id=?1", [&a]).unwrap();

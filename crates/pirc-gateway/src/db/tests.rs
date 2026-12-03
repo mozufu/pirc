@@ -168,6 +168,10 @@ fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
             M9_STEP3_GATE_SCHEMA_VERSION,
             format!("{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}"),
         ),
+        (
+            M9_STEP3B_SCHEMA_VERSION,
+            format!("{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}"),
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gateway.sqlite");
@@ -312,6 +316,80 @@ fn upgrades_step_3_state_with_the_reader_tables() {
         .query_row("SELECT count(*) FROM pot_known_urls", [], |row| row.get(0))
         .unwrap();
     assert_eq!(count, 1);
+}
+
+/// A note written before memory provenance keeps its text and trust; its
+/// origin is unknown, it names no run, it is not promoted, and the time it
+/// was written is its last change time.
+#[test]
+fn upgrades_step_3b_notes_with_unknown_provenance() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gateway.sqlite");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(&format!(
+        "{SCHEMA}
+         {MODEL_APPROVAL_SCOPE}
+         {POT_TRUST}
+         {TOOL_GATE}
+         {READER}
+         PRAGMA user_version = {M9_STEP3B_SCHEMA_VERSION};
+         INSERT INTO pots (id,owner_user,name,created_at,updated_at)
+         VALUES ('p','alice','Pot',1,1);
+         INSERT INTO pot_memory (id,pot_id,content,revision,created_at,updated_at,trust)
+         VALUES ('m','p','CI runs at 2am',3,1,2,'clean');"
+    ))
+    .unwrap();
+    drop(old);
+    let db = Db::open(&path).unwrap();
+    let conn = db.lock();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    type Row = (
+        String,
+        i64,
+        String,
+        Option<String>,
+        String,
+        Option<i64>,
+        Option<i64>,
+    );
+    let row: Row = conn
+        .query_row(
+            "SELECT content,revision,trust,wake_id,origin,promoted_revision,written_at
+             FROM pot_memory",
+            [],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        row,
+        (
+            "CI runs at 2am".to_owned(),
+            3,
+            "clean".to_owned(),
+            None,
+            "unknown".to_owned(),
+            None,
+            // Its last change time.
+            Some(2)
+        )
+    );
+    assert!(
+        conn.execute("UPDATE pot_memory SET origin='trusted'", [])
+            .is_err()
+    );
 }
 
 #[test]

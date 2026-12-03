@@ -54,7 +54,11 @@ pub fn routes() -> Router<AppState> {
         .route("/api/pots/{id}/memory", get(pot_memory))
         .route(
             "/api/pots/{id}/memory/{entry}",
-            axum::routing::delete(forget_pot_memory),
+            axum::routing::put(edit_pot_memory).delete(forget_pot_memory),
+        )
+        .route(
+            "/api/pots/{id}/memory/{entry}/promote",
+            post(promote_pot_memory),
         )
         .route("/api/pots/{id}/retire/preview", post(retire_preview))
         .route("/api/pots/{id}/retire", post(retire_pot))
@@ -957,12 +961,54 @@ async fn pot_memory(
     ))
 }
 
+/// The user edits a note at the revision they saw; its provenance stays.
+async fn edit_pot_memory(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path((id, entry)): Path<(String, String)>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<axum::Json<Value>> {
+    let edit: super::memory::Edit = body.parse()?;
+    let note = super::memory::edit(&app.db.lock(), &identity.user, &id, &entry, edit)?;
+    app.pots_changed(&identity.user);
+    Ok(axum::Json(json!({ "note": note })))
+}
+
+/// The user promotes a note into the pot's prompt, or ends its promotion
+/// (plans/security.md, Step 4). Nothing else promotes a note.
+async fn promote_pot_memory(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path((id, entry)): Path<(String, String)>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<axum::Json<Value>> {
+    let promotion: super::memory::Promotion = body.parse()?;
+    let note = super::memory::promote(&app.db.lock(), &identity.user, &id, &entry, promotion)?;
+    app.pots_changed(&identity.user);
+    Ok(axum::Json(json!({ "note": note })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ForgetQuery {
+    /// The revision the user saw; without it the note is forgotten as it is.
+    base_revision: Option<i64>,
+}
+
 async fn forget_pot_memory(
     State(app): State<AppState>,
     Extension(identity): Extension<Identity>,
     Path((id, entry)): Path<(String, String)>,
+    query: Result<axum::extract::Query<ForgetQuery>, axum::extract::rejection::QueryRejection>,
 ) -> ApiResult<axum::http::StatusCode> {
-    super::memory::forget(&app.db.lock(), &identity.user, &id, &entry)?;
+    let axum::extract::Query(query) = query.map_err(|_| ApiError::invalid_input())?;
+    super::memory::forget(
+        &app.db.lock(),
+        &identity.user,
+        &id,
+        &entry,
+        query.base_revision,
+    )?;
     app.pots_changed(&identity.user);
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
