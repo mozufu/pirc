@@ -423,20 +423,52 @@ containers-only decisions and verifies them against the same invariants.
 - An outbound allowlist per pot for `web_read`, browser and fetch, edited in the pot's
   settings; empty by default. Required by P41.
 
+**Temporary pot profiles (P49).** Still to build.
+
+- **Which sessions.** Pot sessions (the pots workspace), plus every work session a
+  pot opens in a real workspace. The Gateway knows which sessions a pot opened and
+  says so when it creates the session (a field on session creation, with a
+  `NODE_PROTOCOL_VERSION` bump). The Node chooses the profile from that field, not
+  only from the workspace ID. A work session the user opens keeps the workspace
+  profile.
+- **Lifetime.** The profile is a fresh directory under `pots.d/` when the session's
+  first browser starts. It lasts while that Chromium runs, so a multi-step task, a
+  login made during a handoff and a form in progress survive within it. When the
+  browser closes (idle timeout, session end, node shutdown), the Node deletes the
+  directory once Chromium has exited, with the same checks as the current removal
+  on session delete. At start the Node removes every directory under `pots.d/` that
+  no running browser uses.
+- **Keep browser logins.** A pot setting, off by default. When it is on, the pot's
+  sessions use one profile per pot that stays until the pot is deleted or the
+  setting is turned off (then it is deleted). The step 5 combination counts it as
+  sensitive access, so a pot that also reads external content and acts unattended
+  needs the explicit confirmation. Turning the setting on or off is a settings
+  revision, like any other permission change.
+- **What the user sees.** The pot settings screen explains that the pot's browser
+  starts signed out each time unless the setting is on. Docs:
+  [Sandbox and browser](../docs/deploy/sandbox-and-browser.md) replaces the trade-off
+  about shared workspace logins and the one about leftover profiles.
+
+**Done when:** Node tests show a temporary profile deleted after idle close, session
+end and a crash leftover at start; a work session opened by a pot never gets the
+workspace profile, while one opened by the user does; with **Keep browser logins**
+on, a login survives a browser restart and is deleted with the pot; Gateway table
+test of the combination with the setting; goldens of the setting.
+
 **Remaining trade-offs (listed 2026-12-03).** The code above is in place. These are
 the trade-offs in [Sandbox and browser](../docs/deploy/sandbox-and-browser.md#trade-offs-to-accept)
 that are left, with the proposed answer for each. The owner accepts each one or asks
 for a fix; the last column records the answer.
 
-| #   | Trade-off                                                                                                                         | Proposed                                                                                                                                                                       | Owner                              |
-| --- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
-| 1   | Chromium's browser process runs outside any sandbox, with the node account's rights; only its renderers are sandboxed.            | Accept; run the node under a dedicated account that holds nothing else.                                                                                                        | open                               |
-| 2   | Private-host filtering is a request filter, not network confinement (S18).                                                        | Accept (already a recorded decision).                                                                                                                                          | open                               |
-| 3   | Work sessions a pot opens share their workspace's profile, and so its logins.                                                     | Owner's choice: accept, or have the Gateway tell the Node which sessions a pot opened.                                                                                         | open                               |
-| 4   | Where Chromium cannot start its sandbox, there is no browser; no fallback runs without it.                                        | Accept.                                                                                                                                                                        | accepted (2026-12-03, fail-closed) |
-| 5   | Each browsing pot runs its own Chromium, which uses more memory than one shared browser.                                          | Accept; it keeps pots from using each other's logins.                                                                                                                          | open                               |
-| 6   | A pot's own profile, with its logins, stays on disk after the pot or its session is deleted; so does the old shared pots profile. | Fixed (2026-12-03): the Node removes a pot session's own profile when the session is deleted. The old shared profile stays a manual step, since it can hold the user's logins. | open                               |
-| 7   | Linux CI covers Ubuntu 22.04 and the NixOS service only; other distributions and WSL 2 are not tested.                            | Accept; widen CI later if needed.                                                                                                                                              | open                               |
+| #   | Trade-off                                                                                                                         | Proposed                                                                                                                                                                                                                                  | Owner                              |
+| --- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| 1   | Chromium's browser process runs outside any sandbox, with the node account's rights; only its renderers are sandboxed.            | Accept. A browser-process compromise needs a renderer escape plus a browser bug, and its result equals a compromise of the node account. Keep Chromium current; a Chromium release with a known exploited bug is an advisory case in M10. | accepted (2026-12-04)              |
+| 2   | Private-host filtering is a request filter, not network confinement (S18).                                                        | Accept (already a recorded decision). The outbound allowlist controls navigation; a page on an allowed host can still open WebSocket or WebRTC connections elsewhere (S18).                                                               | accepted (2026-12-04)              |
+| 3   | Work sessions a pot opens share their workspace's profile, and so its logins.                                                     | Fix with P49: sessions a pot opens get a temporary profile, not the workspace's.                                                                                                                                                          | fix (2026-12-04, P49)              |
+| 4   | Where Chromium cannot start its sandbox, there is no browser; no fallback runs without it.                                        | Accept.                                                                                                                                                                                                                                   | accepted (2026-12-03, fail-closed) |
+| 5   | Each browsing pot runs its own Chromium, which uses more memory than one shared browser.                                          | Accept. The idle timeout closes the session and, once no session uses the profile, ends its Chromium, so idle pots hold no browser. With P49 the profile is deleted too.                                                                  | accepted (2026-12-04)              |
+| 6   | A pot's own profile, with its logins, stays on disk after the pot or its session is deleted; so does the old shared pots profile. | Fixed (2026-12-03) for deleted sessions; P49 removes the rest (trust-reset sessions, crash leftovers). The old shared pots profile stays a manual step, since it can hold the user's logins.                                              | accepted (2026-12-04)              |
+| 7   | Linux CI covers Ubuntu 22.04 and the NixOS service only; other distributions and WSL 2 are not tested.                            | Accept for native installs. The M10 step 5a spike checks that Chromium starts its sandbox inside the pirc image, and the image joins Linux CI then.                                                                                       | accepted (2026-12-04)              |
 
 **Done when:** the per-platform decision is documented with what it protects and what
 it does not; Linux checks run in Linux CI; the owner accepts the remaining trade-offs.

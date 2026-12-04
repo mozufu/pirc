@@ -336,7 +336,9 @@ record, per host (Linux x86_64 and arm64, Docker and rootless Docker, Podman):
   needs, an AppArmor profile, no `--privileged`, no added capabilities beyond what
   is measured to be required;
 - whether Chromium can run under container-specific limits without weakening
-  M9's native sandbox and browser invariants;
+  M9's native sandbox and browser invariants: its renderer sandbox must start, or
+  the container has no browser (fail closed, M9 step 6). When it passes, the image
+  joins the Linux CI browser probe;
 - that a container without these settings still refuses to start agents (fail
   closed, as on any host).
 - the pass mark: the agent sandbox tests that run on a native Linux host pass
