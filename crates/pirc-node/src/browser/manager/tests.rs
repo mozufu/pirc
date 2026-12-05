@@ -1005,9 +1005,9 @@ async fn removes_a_temporary_profile_when_its_browser_idles_out() {
     // idle_ms is 60 s.
     tokio::time::advance(Duration::from_secs(61)).await;
     manager.inner.reap_idle();
-    settle().await;
-    settle().await;
-    assert!(entries(&root, "pots.d").is_empty());
+    // The removal runs on a blocking thread: wait for it, not for a number
+    // of polls.
+    eventually(|| entries(&root, "pots.d").is_empty()).await;
     assert!(root.join("repo").is_dir(), "the workspace's profile stays");
     manager.shutdown().await;
 }
