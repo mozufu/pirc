@@ -16,6 +16,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 ### Fixed
 
 - Report failed or uncertain initial message admission truthfully, and allow Stop while admission hooks are pending. The complete first-send recovery flow is still in progress.
+- On Linux hosts that pipe kernel core dumps to systemd-coredump or apport, a crashed browser renderer no longer keeps its tab or iframe hanging for minutes while the kernel dumps its memory; Chromium now starts with core dumps disabled and the page fails as a crash.
 - Include the project AGPLv3 license in native/Web release archives and Nix packages, alongside existing third-party notices.
 
 ### Security

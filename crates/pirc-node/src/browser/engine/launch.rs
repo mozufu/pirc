@@ -12,6 +12,8 @@ use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
+use std::sync::Once;
 
 use command_fds::{CommandFdExt as _, FdMapping};
 use tokio::net::unix::pipe;
@@ -116,6 +118,29 @@ pub fn launch(
     )
 }
 
+/// Linux: no kernel core dump of a crashed Chromium process. Chromium's own
+/// crash reporter (Crashpad) has taken what it wants when the crashed process
+/// re-raises its signal, and the kernel then dumps the process again through
+/// `core_pattern`. On a host that pipes cores (systemd-coredump, apport) that
+/// dump of a renderer's huge, mostly empty address space takes minutes, and
+/// the crashed renderer keeps every descriptor meanwhile, so the browser sees
+/// neither an exit nor a closed channel: the tab hangs instead of failing. A
+/// soft `RLIMIT_CORE` of 0, inherited by every Chromium process, ends the dump
+/// at once. It applies to the node and its other children too, which have no
+/// use for a core file of a process that holds a workspace's data.
+#[cfg(target_os = "linux")]
+fn disable_core_dumps() {
+    use nix::sys::resource::{Resource, getrlimit, setrlimit};
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let result = getrlimit(Resource::RLIMIT_CORE)
+            .and_then(|(_, hard)| setrlimit(Resource::RLIMIT_CORE, 0, hard));
+        if let Err(error) = result {
+            crate::log::warn(&format!("cannot disable core dumps: {error}"));
+        }
+    });
+}
+
 fn launch_with_switches<'a>(
     executable: &Path,
     profile_dir: &Path,
@@ -123,6 +148,8 @@ fn launch_with_switches<'a>(
     switches: impl IntoIterator<Item = &'a str>,
     stderr: Stdio,
 ) -> Result<Launched, String> {
+    #[cfg(target_os = "linux")]
+    disable_core_dumps();
     let (command_read, command_write) = std::io::pipe().map_err(|e| e.to_string())?;
     let (reply_read, reply_write) = std::io::pipe().map_err(|e| e.to_string())?;
     let mut command = std::process::Command::new(executable);

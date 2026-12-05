@@ -1274,6 +1274,36 @@ async fn an_oopif_renderer_crash_fails_only_that_iframe() {
     });
 }
 
+/// Chromium and its renderers start with no kernel core dump. A crashed
+/// renderer that the kernel dumps through a piped `core_pattern`
+/// (systemd-coredump, apport) stays alive for minutes holding its channel to
+/// the browser, so its tab would hang instead of failing: this is what the
+/// crashed-iframe test below needs on such a host, whatever the limit the
+/// node itself was started with.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn chromium_starts_with_core_dumps_disabled() {
+    guard!(async {
+        let Some(browser) = launch().await else {
+            return;
+        };
+        let pid = browser.context.pid().unwrap();
+        let limits = std::fs::read_to_string(format!("/proc/{pid}/limits")).unwrap();
+        let core = limits
+            .lines()
+            .find(|line| line.starts_with("Max core file size"))
+            .unwrap();
+        let soft = core
+            .strip_prefix("Max core file size")
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap();
+        assert_eq!(soft, "0", "{limits}");
+        browser.context.close().await;
+    });
+}
+
 /// The context's browser processes (its process group) with their states,
 /// for a failing test's report: a renderer stuck while dying shows here.
 fn browser_processes(context: &Context) -> String {
