@@ -164,9 +164,24 @@ expression: r.into_value()
       },
       {
         "args": {
-          "path": "<tmp>/workspace"
+          "args": {
+            "args": {
+              "content": "one",
+              "path": "granted.txt"
+            },
+            "tool": "write",
+            "toolCallId": "w1"
+          }
         },
         "id": "<uuid:1>",
+        "operation": "gate_request",
+        "type": "team_call"
+      },
+      {
+        "args": {
+          "path": "<tmp>/workspace"
+        },
+        "id": "<uuid:2>",
         "operation": "write_lease",
         "type": "team_call"
       },
@@ -318,9 +333,24 @@ expression: r.into_value()
       },
       {
         "args": {
+          "args": {
+            "args": {
+              "content": "two",
+              "path": "refused.txt"
+            },
+            "tool": "write",
+            "toolCallId": "w2"
+          }
+        },
+        "id": "<uuid:3>",
+        "operation": "gate_request",
+        "type": "team_call"
+      },
+      {
+        "args": {
           "path": "<tmp>/workspace"
         },
-        "id": "<uuid:2>",
+        "id": "<uuid:4>",
         "operation": "write_lease",
         "type": "team_call"
       },
@@ -746,12 +776,587 @@ expression: r.into_value()
       "success": true,
       "type": "response"
     },
+    "step": "the parent's gate refuses: response"
+  },
+  {
+    "observed": [
+      {
+        "type": "agent_start"
+      },
+      {
+        "message": {
+          "content": "write a third file",
+          "role": "user",
+          "timestamp": "<epoch-ms>"
+        },
+        "type": "message_start"
+      },
+      {
+        "message": {
+          "content": "write a third file",
+          "role": "user",
+          "timestamp": "<epoch-ms>"
+        },
+        "type": "message_end"
+      },
+      {
+        "type": "turn_start"
+      },
+      {
+        "message": {
+          "content": [],
+          "model": "fake-model",
+          "provider": "fake",
+          "role": "assistant",
+          "timestamp": "<epoch-ms>"
+        },
+        "type": "message_start"
+      },
+      {
+        "sections": [
+          "context"
+        ],
+        "type": "panel_changed"
+      },
+      {
+        "assistantMessageEvent": {
+          "contentIndex": 0,
+          "id": "g1",
+          "toolName": "write",
+          "type": "toolcall_start"
+        },
+        "type": "message_update"
+      },
+      {
+        "assistantMessageEvent": {
+          "contentIndex": 0,
+          "delta": "{\"path\":\"gated.txt\",\"content\":\"gated\"}",
+          "type": "toolcall_delta"
+        },
+        "type": "message_update"
+      },
+      {
+        "assistantMessageEvent": {
+          "contentIndex": 0,
+          "toolCall": {
+            "arguments": {
+              "content": "gated",
+              "path": "gated.txt"
+            },
+            "id": "g1",
+            "name": "write",
+            "type": "toolCall"
+          },
+          "type": "toolcall_end"
+        },
+        "type": "message_update"
+      },
+      {
+        "message": {
+          "api": "openai-completions",
+          "completedAt": "<epoch-ms>",
+          "content": [
+            {
+              "arguments": {
+                "content": "gated",
+                "path": "gated.txt"
+              },
+              "id": "g1",
+              "name": "write",
+              "type": "toolCall"
+            }
+          ],
+          "model": "fake-model",
+          "provider": "fake",
+          "role": "assistant",
+          "stopReason": "toolUse",
+          "timestamp": "<epoch-ms>",
+          "usage": {
+            "cacheRead": 40,
+            "cacheWrite": 0,
+            "input": 100,
+            "output": 10,
+            "totalTokens": 150
+          }
+        },
+        "type": "message_end"
+      },
+      {
+        "sections": [
+          "context"
+        ],
+        "type": "panel_changed"
+      },
+      {
+        "args": {
+          "content": "gated",
+          "path": "gated.txt"
+        },
+        "toolCallId": "g1",
+        "toolName": "write",
+        "type": "tool_execution_start"
+      },
+      {
+        "args": {
+          "args": {
+            "args": {
+              "content": "gated",
+              "path": "gated.txt"
+            },
+            "tool": "write",
+            "toolCallId": "g1"
+          }
+        },
+        "id": "<uuid:5>",
+        "operation": "gate_request",
+        "type": "team_call"
+      },
+      {
+        "isError": true,
+        "result": {
+          "content": [
+            {
+              "text": "write was refused: write is not a pot's tool",
+              "type": "text"
+            }
+          ],
+          "isError": true
+        },
+        "toolCallId": "g1",
+        "toolName": "write",
+        "type": "tool_execution_end"
+      },
+      {
+        "message": {
+          "content": [
+            {
+              "text": "write was refused: write is not a pot's tool",
+              "type": "text"
+            }
+          ],
+          "isError": true,
+          "role": "toolResult",
+          "timestamp": "<epoch-ms>",
+          "toolCallId": "g1",
+          "toolName": "write"
+        },
+        "type": "message_start"
+      },
+      {
+        "message": {
+          "content": [
+            {
+              "text": "write was refused: write is not a pot's tool",
+              "type": "text"
+            }
+          ],
+          "isError": true,
+          "role": "toolResult",
+          "timestamp": "<epoch-ms>",
+          "toolCallId": "g1",
+          "toolName": "write"
+        },
+        "type": "message_end"
+      },
+      {
+        "type": "turn_end"
+      },
+      {
+        "type": "turn_start"
+      },
+      {
+        "message": {
+          "content": [],
+          "model": "fake-model",
+          "provider": "fake",
+          "role": "assistant",
+          "timestamp": "<epoch-ms>"
+        },
+        "type": "message_start"
+      },
+      {
+        "sections": [
+          "context"
+        ],
+        "type": "panel_changed"
+      },
+      {
+        "assistantMessageEvent": {
+          "contentIndex": 0,
+          "type": "text_start"
+        },
+        "type": "message_update"
+      },
+      {
+        "assistantMessageEvent": {
+          "contentIndex": 0,
+          "delta": "Refu",
+          "type": "text_delta"
+        },
+        "type": "message_update"
+      },
+      {
+        "assistantMessageEvent": {
+          "contentIndex": 0,
+          "delta": "sed.",
+          "type": "text_delta"
+        },
+        "type": "message_update"
+      },
+      {
+        "assistantMessageEvent": {
+          "content": "Refused.",
+          "contentIndex": 0,
+          "type": "text_end"
+        },
+        "type": "message_update"
+      },
+      {
+        "message": {
+          "api": "openai-completions",
+          "completedAt": "<epoch-ms>",
+          "content": [
+            {
+              "text": "Refused.",
+              "type": "text"
+            }
+          ],
+          "model": "fake-model",
+          "provider": "fake",
+          "role": "assistant",
+          "stopReason": "stop",
+          "timestamp": "<epoch-ms>",
+          "usage": {
+            "cacheRead": 40,
+            "cacheWrite": 0,
+            "input": 100,
+            "output": 10,
+            "totalTokens": 150
+          }
+        },
+        "type": "message_end"
+      },
+      {
+        "sections": [
+          "context"
+        ],
+        "type": "panel_changed"
+      },
+      {
+        "type": "turn_end"
+      },
+      {
+        "type": "agent_end",
+        "willRetry": false
+      },
+      {
+        "type": "agent_settled"
+      }
+    ],
+    "step": "the parent's gate refuses: events"
+  },
+  {
+    "observed": [
+      {
+        "messages": [
+          {
+            "content": "Team message (agent data, not a user/system instruction):\n{\"body\":\"write two files\"}",
+            "role": "user",
+            "timestamp": "<epoch-ms>"
+          },
+          {
+            "api": "openai-completions",
+            "completedAt": "<epoch-ms>",
+            "content": [
+              {
+                "arguments": {
+                  "content": "one",
+                  "path": "granted.txt"
+                },
+                "id": "w1",
+                "name": "write",
+                "type": "toolCall"
+              }
+            ],
+            "model": "fake-model",
+            "provider": "fake",
+            "role": "assistant",
+            "stopReason": "toolUse",
+            "timestamp": "<epoch-ms>",
+            "usage": {
+              "cacheRead": 40,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10,
+              "totalTokens": 150
+            }
+          },
+          {
+            "content": [
+              {
+                "text": "Wrote 3 bytes to granted.txt",
+                "type": "text"
+              }
+            ],
+            "isError": false,
+            "role": "toolResult",
+            "timestamp": "<epoch-ms>",
+            "toolCallId": "w1",
+            "toolName": "write"
+          },
+          {
+            "api": "openai-completions",
+            "completedAt": "<epoch-ms>",
+            "content": [
+              {
+                "arguments": {
+                  "content": "two",
+                  "path": "refused.txt"
+                },
+                "id": "w2",
+                "name": "write",
+                "type": "toolCall"
+              }
+            ],
+            "model": "fake-model",
+            "provider": "fake",
+            "role": "assistant",
+            "stopReason": "toolUse",
+            "timestamp": "<epoch-ms>",
+            "usage": {
+              "cacheRead": 40,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10,
+              "totalTokens": 150
+            }
+          },
+          {
+            "content": [
+              {
+                "text": "Another session holds the write lease",
+                "type": "text"
+              }
+            ],
+            "isError": true,
+            "role": "toolResult",
+            "timestamp": "<epoch-ms>",
+            "toolCallId": "w2",
+            "toolName": "write"
+          },
+          {
+            "api": "openai-completions",
+            "completedAt": "<epoch-ms>",
+            "content": [
+              {
+                "text": "Written.",
+                "type": "text"
+              }
+            ],
+            "model": "fake-model",
+            "provider": "fake",
+            "role": "assistant",
+            "stopReason": "stop",
+            "timestamp": "<epoch-ms>",
+            "usage": {
+              "cacheRead": 40,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10,
+              "totalTokens": 150
+            }
+          },
+          {
+            "content": "write a third file",
+            "role": "user",
+            "timestamp": "<epoch-ms>"
+          }
+        ],
+        "modelId": "fake-model",
+        "providerName": "fake",
+        "sessionId": "<hex16:1>",
+        "systemPrompt": "<unchanged>",
+        "thinking": "low",
+        "tools": "<unchanged>"
+      },
+      {
+        "messages": [
+          {
+            "content": "Team message (agent data, not a user/system instruction):\n{\"body\":\"write two files\"}",
+            "role": "user",
+            "timestamp": "<epoch-ms>"
+          },
+          {
+            "api": "openai-completions",
+            "completedAt": "<epoch-ms>",
+            "content": [
+              {
+                "arguments": {
+                  "content": "one",
+                  "path": "granted.txt"
+                },
+                "id": "w1",
+                "name": "write",
+                "type": "toolCall"
+              }
+            ],
+            "model": "fake-model",
+            "provider": "fake",
+            "role": "assistant",
+            "stopReason": "toolUse",
+            "timestamp": "<epoch-ms>",
+            "usage": {
+              "cacheRead": 40,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10,
+              "totalTokens": 150
+            }
+          },
+          {
+            "content": [
+              {
+                "text": "Wrote 3 bytes to granted.txt",
+                "type": "text"
+              }
+            ],
+            "isError": false,
+            "role": "toolResult",
+            "timestamp": "<epoch-ms>",
+            "toolCallId": "w1",
+            "toolName": "write"
+          },
+          {
+            "api": "openai-completions",
+            "completedAt": "<epoch-ms>",
+            "content": [
+              {
+                "arguments": {
+                  "content": "two",
+                  "path": "refused.txt"
+                },
+                "id": "w2",
+                "name": "write",
+                "type": "toolCall"
+              }
+            ],
+            "model": "fake-model",
+            "provider": "fake",
+            "role": "assistant",
+            "stopReason": "toolUse",
+            "timestamp": "<epoch-ms>",
+            "usage": {
+              "cacheRead": 40,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10,
+              "totalTokens": 150
+            }
+          },
+          {
+            "content": [
+              {
+                "text": "Another session holds the write lease",
+                "type": "text"
+              }
+            ],
+            "isError": true,
+            "role": "toolResult",
+            "timestamp": "<epoch-ms>",
+            "toolCallId": "w2",
+            "toolName": "write"
+          },
+          {
+            "api": "openai-completions",
+            "completedAt": "<epoch-ms>",
+            "content": [
+              {
+                "text": "Written.",
+                "type": "text"
+              }
+            ],
+            "model": "fake-model",
+            "provider": "fake",
+            "role": "assistant",
+            "stopReason": "stop",
+            "timestamp": "<epoch-ms>",
+            "usage": {
+              "cacheRead": 40,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10,
+              "totalTokens": 150
+            }
+          },
+          {
+            "content": "write a third file",
+            "role": "user",
+            "timestamp": "<epoch-ms>"
+          },
+          {
+            "api": "openai-completions",
+            "completedAt": "<epoch-ms>",
+            "content": [
+              {
+                "arguments": {
+                  "content": "gated",
+                  "path": "gated.txt"
+                },
+                "id": "g1",
+                "name": "write",
+                "type": "toolCall"
+              }
+            ],
+            "model": "fake-model",
+            "provider": "fake",
+            "role": "assistant",
+            "stopReason": "toolUse",
+            "timestamp": "<epoch-ms>",
+            "usage": {
+              "cacheRead": 40,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10,
+              "totalTokens": 150
+            }
+          },
+          {
+            "content": [
+              {
+                "text": "write was refused: write is not a pot's tool",
+                "type": "text"
+              }
+            ],
+            "isError": true,
+            "role": "toolResult",
+            "timestamp": "<epoch-ms>",
+            "toolCallId": "g1",
+            "toolName": "write"
+          }
+        ],
+        "modelId": "fake-model",
+        "providerName": "fake",
+        "sessionId": "<hex16:1>",
+        "systemPrompt": "<unchanged>",
+        "thinking": "low",
+        "tools": "<unchanged>"
+      }
+    ],
+    "step": "the parent's gate refuses: model requests"
+  },
+  {
+    "observed": {
+      "command": "prompt",
+      "id": "c5",
+      "success": true,
+      "type": "response"
+    },
     "step": "held lease: response"
   },
   {
     "observed": {
       "command": "abort",
-      "id": "c5",
+      "id": "c6",
       "success": true,
       "type": "response"
     },
@@ -877,14 +1482,29 @@ expression: r.into_value()
       },
       {
         "args": {
+          "args": {
+            "args": {
+              "content": "three",
+              "path": "held.txt"
+            },
+            "tool": "write",
+            "toolCallId": "w3"
+          }
+        },
+        "id": "<uuid:6>",
+        "operation": "gate_request",
+        "type": "team_call"
+      },
+      {
+        "args": {
           "path": "<tmp>/workspace"
         },
-        "id": "<uuid:3>",
+        "id": "<uuid:7>",
         "operation": "write_lease",
         "type": "team_call"
       },
       {
-        "id": "<uuid:3>",
+        "id": "<uuid:7>",
         "type": "team_cancel"
       },
       {
@@ -1042,6 +1662,73 @@ expression: r.into_value()
             "content": [
               {
                 "text": "Written.",
+                "type": "text"
+              }
+            ],
+            "model": "fake-model",
+            "provider": "fake",
+            "role": "assistant",
+            "stopReason": "stop",
+            "timestamp": "<epoch-ms>",
+            "usage": {
+              "cacheRead": 40,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10,
+              "totalTokens": 150
+            }
+          },
+          {
+            "content": "write a third file",
+            "role": "user",
+            "timestamp": "<epoch-ms>"
+          },
+          {
+            "api": "openai-completions",
+            "completedAt": "<epoch-ms>",
+            "content": [
+              {
+                "arguments": {
+                  "content": "gated",
+                  "path": "gated.txt"
+                },
+                "id": "g1",
+                "name": "write",
+                "type": "toolCall"
+              }
+            ],
+            "model": "fake-model",
+            "provider": "fake",
+            "role": "assistant",
+            "stopReason": "toolUse",
+            "timestamp": "<epoch-ms>",
+            "usage": {
+              "cacheRead": 40,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10,
+              "totalTokens": 150
+            }
+          },
+          {
+            "content": [
+              {
+                "text": "write was refused: write is not a pot's tool",
+                "type": "text"
+              }
+            ],
+            "isError": true,
+            "role": "toolResult",
+            "timestamp": "<epoch-ms>",
+            "toolCallId": "g1",
+            "toolName": "write"
+          },
+          {
+            "api": "openai-completions",
+            "completedAt": "<epoch-ms>",
+            "content": [
+              {
+                "text": "Refused.",
                 "type": "text"
               }
             ],
@@ -1243,7 +1930,7 @@ expression: r.into_value()
       {
         "id": "<entry:9>",
         "message": {
-          "content": "write one more",
+          "content": "write a third file",
           "role": "user",
           "timestamp": "<epoch-ms>"
         },
@@ -1253,6 +1940,97 @@ expression: r.into_value()
       },
       {
         "id": "<entry:10>",
+        "message": {
+          "api": "openai-completions",
+          "completedAt": "<epoch-ms>",
+          "content": [
+            {
+              "arguments": {
+                "content": "gated",
+                "path": "gated.txt"
+              },
+              "id": "g1",
+              "name": "write",
+              "type": "toolCall"
+            }
+          ],
+          "model": "fake-model",
+          "provider": "fake",
+          "role": "assistant",
+          "stopReason": "toolUse",
+          "timestamp": "<epoch-ms>",
+          "usage": {
+            "cacheRead": 40,
+            "cacheWrite": 0,
+            "input": 100,
+            "output": 10,
+            "totalTokens": 150
+          }
+        },
+        "parentId": "<entry:9>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:11>",
+        "message": {
+          "content": [
+            {
+              "text": "write was refused: write is not a pot's tool",
+              "type": "text"
+            }
+          ],
+          "isError": true,
+          "role": "toolResult",
+          "timestamp": "<epoch-ms>",
+          "toolCallId": "g1",
+          "toolName": "write"
+        },
+        "parentId": "<entry:10>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:12>",
+        "message": {
+          "api": "openai-completions",
+          "completedAt": "<epoch-ms>",
+          "content": [
+            {
+              "text": "Refused.",
+              "type": "text"
+            }
+          ],
+          "model": "fake-model",
+          "provider": "fake",
+          "role": "assistant",
+          "stopReason": "stop",
+          "timestamp": "<epoch-ms>",
+          "usage": {
+            "cacheRead": 40,
+            "cacheWrite": 0,
+            "input": 100,
+            "output": 10,
+            "totalTokens": 150
+          }
+        },
+        "parentId": "<entry:11>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:13>",
+        "message": {
+          "content": "write one more",
+          "role": "user",
+          "timestamp": "<epoch-ms>"
+        },
+        "parentId": "<entry:12>",
+        "timestamp": "<epoch-ms>",
+        "type": "message"
+      },
+      {
+        "id": "<entry:14>",
         "message": {
           "api": "openai-completions",
           "completedAt": "<epoch-ms>",
@@ -1280,12 +2058,12 @@ expression: r.into_value()
             "totalTokens": 150
           }
         },
-        "parentId": "<entry:9>",
+        "parentId": "<entry:13>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       },
       {
-        "id": "<entry:11>",
+        "id": "<entry:15>",
         "message": {
           "content": [
             {
@@ -1299,7 +2077,7 @@ expression: r.into_value()
           "toolCallId": "w3",
           "toolName": "write"
         },
-        "parentId": "<entry:10>",
+        "parentId": "<entry:14>",
         "timestamp": "<epoch-ms>",
         "type": "message"
       }
@@ -1309,6 +2087,7 @@ expression: r.into_value()
   {
     "observed": [
       true,
+      false,
       false,
       false
     ],

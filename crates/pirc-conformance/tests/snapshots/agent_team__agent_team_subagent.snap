@@ -149,9 +149,24 @@ expression: r.into_value()
       },
       {
         "args": {
-          "path": "<tmp>/workspace"
+          "args": {
+            "args": {
+              "content": "done",
+              "path": "report.txt"
+            },
+            "tool": "write",
+            "toolCallId": "w1"
+          }
         },
         "id": "<uuid:1>",
+        "operation": "gate_request",
+        "type": "team_call"
+      },
+      {
+        "args": {
+          "path": "<tmp>/workspace"
+        },
+        "id": "<uuid:2>",
         "operation": "write_lease",
         "type": "team_call"
       },

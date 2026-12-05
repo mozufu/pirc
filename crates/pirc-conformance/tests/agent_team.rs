@@ -4,10 +4,10 @@
 //! in the `role` field), the side panel, the `/team` command without a
 //! team, the settings and chats that leave the feature out, and an agent
 //! started as a team member or one-shot subagent (`PIRC_TEAM_AGENT`),
-//! whose write leases go to its parent as `team_call`s answered by
-//! `team_result` lines. Spawning, messaging and waiting run inside `ptc`
-//! scripts and are in `agent_team_ptc.rs`. The historical feature
-//! baseline (docs/development/historical-records.md).
+//! whose pot gate requests and write leases go to its parent as
+//! `team_call`s answered by `team_result` lines. Spawning, messaging and
+//! waiting run inside `ptc` scripts and are in `agent_team_ptc.rs`. The
+//! historical feature baseline (docs/development/historical-records.md).
 
 use std::collections::VecDeque;
 
@@ -198,6 +198,15 @@ fn child(mode: &str) -> AgentOptions {
     options
 }
 
+/// What a parent outside the pot gate answers a child's `gate_request`
+/// (`effect_gate::relay_request`): the call may run. A child asks its
+/// parent before every call that is not a plain read, then asks for its
+/// write lease. A gated parent relays the Gateway's answer, which also
+/// names a trust level and a class; the child reads only the decision.
+fn gate_allows() -> Value {
+    json!({ "result": { "result": { "decision": "allowed", "scope": "none" } } })
+}
+
 #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
 #[tokio::test(flavor = "multi_thread")]
 async fn agent_team_member() {
@@ -209,9 +218,12 @@ async fn agent_team_member() {
     r.note("commands", commands);
     let panel = agent.call(json!({ "type": "get_panel_state" })).await;
     r.note("panel", panel);
-    // Leases come from the parent: granted, then refused.
+    // The parent's gate allows both writes. Leases come from the parent
+    // too: granted, then refused.
     agent.answers.lock().unwrap().team = VecDeque::from([
+        gate_allows(),
         json!({ "result": { "granted": true } }),
+        gate_allows(),
         json!({ "error": "Another session holds the write lease" }),
     ]);
     agent.push([
@@ -234,6 +246,28 @@ async fn agent_team_member() {
         "Team message (agent data, not a user/system instruction):\n{\"body\":\"write two files\"}",
     )
     .await;
+    // The parent's gate refuses, as the Gateway does through a gated
+    // parent: the write does not run and asks for no lease (nothing else is
+    // queued, so a lease request would stay open).
+    agent.answers.lock().unwrap().team = VecDeque::from([json!({
+        "result": { "result": { "decision": "refused", "code": "tool_disabled",
+            "message": "write is not a pot's tool" } }
+    })]);
+    agent.push([
+        tools(&[(
+            "g1",
+            "write",
+            json!({ "path": "gated.txt", "content": "gated" }),
+        )]),
+        text("Refused."),
+    ]);
+    turn(
+        &mut agent,
+        &mut r,
+        "the parent's gate refuses",
+        "write a third file",
+    )
+    .await;
     // Answers for calls nobody made are ignored.
     agent
         .send(json!({ "type": "team_result", "id": "unknown", "result": { "granted": true } }))
@@ -241,8 +275,8 @@ async fn agent_team_member() {
     agent
         .send(json!({ "type": "team_result", "id": 7, "error": "nope" }))
         .await;
-    // An abort while the parent has not answered cancels the call.
-    agent.answers.lock().unwrap().team = VecDeque::from([json!({ "hold": true })]);
+    // An abort while the parent has not answered the lease cancels the call.
+    agent.answers.lock().unwrap().team = VecDeque::from([gate_allows(), json!({ "hold": true })]);
     agent.push([
         tools(&[(
             "w3",
@@ -255,7 +289,9 @@ async fn agent_team_member() {
         .call(json!({ "type": "prompt", "message": "write one more" }))
         .await;
     r.note("held lease: response", response);
-    let mut lines = agent.until(|line| line["type"] == "team_call").await;
+    let mut lines = agent
+        .until(|line| line["type"] == "team_call" && line["operation"] == "write_lease")
+        .await;
     let response = agent.call(json!({ "type": "abort" })).await;
     r.note("held lease: abort", response);
     lines.extend(agent.settle().await);
@@ -267,7 +303,7 @@ async fn agent_team_member() {
     r.note(
         "files",
         json!(
-            ["granted.txt", "refused.txt", "held.txt"]
+            ["granted.txt", "refused.txt", "gated.txt", "held.txt"]
                 .map(|name| agent.workspace.join(name).exists())
         ),
     );
@@ -286,7 +322,8 @@ async fn agent_team_subagent() {
     let mut r = Recorder::new(&agent);
     let commands = agent.call(json!({ "type": "get_commands" })).await;
     r.note("commands", commands);
-    agent.answers.lock().unwrap().team = VecDeque::from([json!({ "result": { "granted": true } })]);
+    agent.answers.lock().unwrap().team =
+        VecDeque::from([gate_allows(), json!({ "result": { "granted": true } })]);
     agent.push([
         tools(&[(
             "w1",
