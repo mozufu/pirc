@@ -22,6 +22,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 - Update the bundled SQLite to 3.54 through `rusqlite` 0.43 (RUSTSEC-2026-0459), and `p256` to 0.14, which no longer uses `crypto-bigint` 0.5 (RUSTSEC-2026-0387).
 - Update the other Rust dependencies (among them `tokio` 1.54, `rustls` 0.23.47, `serde_json`, `url`, `zerocopy`) and Dart packages (among them `go_router`, `vector_graphics`, `lucide_icons_flutter`, `qr`) within their compatible versions.
+- Update the Android app's libraries within their compatible versions: OkHttp 5.4.0 and the UnifiedPush connector 3.3.6; build with Gradle 9.3.1, the newest version the Flutter SDK supports.
 - Check RustSec advisories, licenses and crate sources with `cargo deny` in CI; allowed exceptions are listed in `deny.toml` with a reason and an expiry date.
 - Add `SECURITY.md`: report vulnerabilities privately through GitHub.
 

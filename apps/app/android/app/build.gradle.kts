@@ -91,8 +91,9 @@ flutter {
 
 // The Kotlin side of M8, added once (the versions of the old app).
 dependencies {
-    implementation("com.squareup.okhttp3:okhttp:5.1.0")
-    implementation("org.unifiedpush.android:connector:3.3.5") {
+    // OkHttp 5.5 needs compileSdk 37, which AGP 9.0.1 (Flutter 3.44) does not offer.
+    implementation("com.squareup.okhttp3:okhttp:5.4.0")
+    implementation("org.unifiedpush.android:connector:3.3.6") {
         // flutter_secure_storage (macOS keeps it) brings tink-android; the connector's
         // plain tink would duplicate its classes.
         exclude(group = "com.google.crypto.tink", module = "tink")
@@ -105,15 +106,15 @@ dependencies {
     // FileProvider for the files channel's share cache (the version share_plus brings).
     implementation("androidx.core:core:1.16.0")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.16")
-    testImplementation("com.squareup.okhttp3:mockwebserver3:5.1.0")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("com.squareup.okhttp3:mockwebserver3:5.4.0")
 }
 
 // Android assets are unavailable in local JVM tests. Use OkHttp's published JVM
 // runtime (including its public suffix list); the app keeps okhttp-android.
 configurations.matching { it.name.endsWith("UnitTestCompileClasspath") || it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
     resolutionStrategy.dependencySubstitution {
-        substitute(module("com.squareup.okhttp3:okhttp")).using(module("com.squareup.okhttp3:okhttp-jvm:5.1.0"))
+        substitute(module("com.squareup.okhttp3:okhttp")).using(module("com.squareup.okhttp3:okhttp-jvm:5.4.0"))
     }
 }
 
