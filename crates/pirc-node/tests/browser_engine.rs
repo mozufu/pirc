@@ -1200,19 +1200,41 @@ async fn an_oopif_renderer_crash_fails_only_that_iframe() {
         );
         // The renderer dies before it can answer.
         let crash = iframe.session();
-        let _ =
+        let mut events = crash.listen();
+        let crashed =
             tokio::time::timeout(Duration::from_secs(5), crash.call("Page.crash", json!({}))).await;
+        // What the iframe's last call came to, for the failure report below.
+        let last = std::sync::Mutex::new(String::from("no call finished"));
         let failed = async {
             loop {
-                match iframe.evaluate("() => 1", Value::Null).await {
-                    Err(error) => break error.message,
-                    Ok(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+                let call = tokio::time::timeout(
+                    Duration::from_secs(2),
+                    iframe.evaluate("() => 1", Value::Null),
+                )
+                .await;
+                match call {
+                    Ok(Err(error)) => break error.message,
+                    Ok(Ok(value)) => *last.lock().unwrap() = format!("answered {value}"),
+                    Err(_) => *last.lock().unwrap() = "no answer within 2 s".to_owned(),
                 }
+                tokio::time::sleep(Duration::from_millis(50)).await;
             }
         };
-        let message = tokio::time::timeout(Duration::from_secs(10), failed)
-            .await
-            .expect("the crashed iframe still answers");
+        let Ok(message) = tokio::time::timeout(Duration::from_secs(10), failed).await else {
+            let mut seen = Vec::new();
+            while let Ok(event) = events.try_recv() {
+                seen.push(event.method);
+            }
+            panic!(
+                "the crashed iframe did not fail within 10 s\n\
+                 Page.crash: {crashed:?}\n\
+                 iframe session events: {seen:?}\n\
+                 last evaluate: {}\n\
+                 browser processes:\n{}",
+                last.lock().unwrap(),
+                browser_processes(&browser.context)
+            );
+        };
         assert_eq!(message, "evaluate: Target crashed ");
         // The page itself is not crashed.
         let short = Duration::from_secs(10);
@@ -1250,6 +1272,23 @@ async fn an_oopif_renderer_crash_fails_only_that_iframe() {
         );
         browser.context.close().await;
     });
+}
+
+/// The context's browser processes (its process group) with their states,
+/// for a failing test's report: a renderer stuck while dying shows here.
+fn browser_processes(context: &Context) -> String {
+    let group = context.pid().unwrap().to_string();
+    let listing = std::process::Command::new("ps")
+        .args(["-A", "-o", "pid=,ppid=,pgid=,stat=,command="])
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_else(|error| format!("ps failed: {error}"));
+    listing
+        .lines()
+        .filter(|line| line.split_whitespace().nth(2) == Some(group.as_str()))
+        .map(|line| line.chars().take(200).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Kill the renderers of the context's browser (`SIGKILL`, found by their
