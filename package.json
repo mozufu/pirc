@@ -20,7 +20,7 @@
     "version:check": "bun scripts/version.ts check",
     "version:bump": "bun scripts/version.ts bump",
     "check": "bun run version:check && bun run catalog:check && bun run browser-assets:check && bun run format:check && bun run check:rust && bun run typecheck && bun run test && bun run build && bun run test:conformance",
-    "check:rust": "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && env -u PIRC_CONFORMANCE_BIN_DIR -u PIRC_CONFORMANCE_REQUIRED cargo test --locked --workspace",
+    "check:rust": "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && env -u PIRC_CONFORMANCE_BIN_DIR -u PIRC_CONFORMANCE_REQUIRED cargo test --locked --workspace --no-fail-fast",
     "test:conformance": "bun scripts/conformance.ts",
     "catalog:check": "bun scripts/model-catalog.ts --check",
     "catalog:update": "bun scripts/model-catalog.ts",
