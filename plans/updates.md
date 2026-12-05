@@ -176,6 +176,12 @@ Release file (example):
   successful check within the last 24 hours; checks run every 12 hours, so one
   failed check does not hide an offer.
 - Advisory text says what is affected and what to do, never how to exploit it.
+- **The browser pirc drives.** Native installs use the host's Chromium; pirc does
+  not ship it. When that Chromium has a bug known to be exploited, the owner adds a
+  `security` advisory for `node` with `action: workaround`, whose `affected` covers
+  every supported version (the fix is outside pirc) and whose text says which
+  Chromium version to update to. A Docker image that bundles Chromium gets a release
+  with a new image instead. This is how M9 step 6 trade-off 1 is kept accepted.
 - Strings come in English and Traditional Chinese; clients fall back to English.
 
 ## Step 0 — Formats, parser and the attestation spike
