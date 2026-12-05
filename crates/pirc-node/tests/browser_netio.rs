@@ -878,6 +878,7 @@ async fn names_a_refused_redirect_hop_as_ts() {
         session_id: "s1".into(),
         workspace_id: "w1".into(),
         root: root.path().join("work"),
+        pot: None,
     };
     let expected = blocked_error(&hop, "127.0.0.2 is a loopback address");
     let base = format!("http://127.0.0.1:{}", public.port);

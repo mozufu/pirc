@@ -257,6 +257,7 @@ async fn drives_a_real_chromium() {
         session_id: "s1".into(),
         workspace_id: "w1".into(),
         root: root.clone(),
+        pot: None,
     };
 
     // Fetches a JS-rendered page as markdown.
@@ -629,6 +630,7 @@ async fn resumes_a_handoff_after_the_user_returns_control() {
         session_id: "session".into(),
         workspace_id: "test".into(),
         root: dir.path().to_owned(),
+        pot: None,
     };
     let watcher = viewer();
     let detach = manager.attach("session", watcher.sink());
@@ -716,6 +718,7 @@ async fn reads_in_a_fresh_browser_without_earlier_cookies() {
         session_id: "s1".into(),
         workspace_id: "w1".into(),
         root,
+        pot: None,
     };
     let cookies = |result: &Value, field: &str| -> String {
         let text = result[field].as_str().unwrap();
@@ -820,6 +823,7 @@ async fn a_read_obeys_private_host_filtering() {
         session_id: "s1".into(),
         workspace_id: "w1".into(),
         root,
+        pot: None,
     };
     for url in [
         format!("http://127.0.0.1:{port}/cookies"),

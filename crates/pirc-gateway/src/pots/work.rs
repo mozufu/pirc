@@ -564,7 +564,7 @@ pub async fn open_call(
     };
     let consumed = input.approval_id.as_deref();
     let title = input.title.trim();
-    let session = match start_session(app, &plan.workspace, owner, title).await {
+    let session = match start_session(app, &plan.workspace, owner, title, Some(pot_id)).await {
         Ok(session) => session,
         Err(failure) => {
             // A failed Node call can still have created a session. Never

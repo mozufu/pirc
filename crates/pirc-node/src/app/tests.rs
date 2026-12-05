@@ -1036,11 +1036,12 @@ async fn one_interaction_reads_without_a_snapshot_and_only_in_its_session() {
     );
 }
 
-/// Deleting a pot's session removes the pot's own browser profile (its
-/// logins); other pots' profiles, workspace profiles and the old shared
-/// pots profile stay.
+/// Deleting a pot's session leaves every browser profile on disk that is
+/// not its own running browser's: a pot's temporary profile goes with its
+/// browser (the manager's tests), never with a delete of the session, and
+/// a kept profile, workspace profiles and the old shared pots profile stay.
 #[tokio::test]
-async fn deleting_a_pot_session_removes_its_own_browser_profile() {
+async fn deleting_a_pot_session_leaves_the_other_browser_profiles() {
     use pirc_config::POTS_WORKSPACE_ID;
     let f =
         crate::workspace_memory::tests::Fixture::with_env(&[("PIRC_MODES", "directory,pot")]).await;
@@ -1062,15 +1063,14 @@ async fn deleting_a_pot_session_removes_its_own_browser_profile() {
         .create_session(POTS_WORKSPACE_ID, private.to_str().unwrap(), "alice")
         .unwrap();
     let profiles = &node.config.browser.profiles_dir;
-    let own = profiles
-        .join(crate::browser::manager::POT_PROFILES_DIR)
-        .join(crate::browser::manager::profile_name(&session.id));
     let kept = [
-        profiles.join("pots.d/another-pot"),
+        profiles
+            .join(crate::browser::manager::POT_KEPT_PROFILES_DIR)
+            .join("pot-1"),
         profiles.join("pots"),
         profiles.join("repo"),
     ];
-    for dir in kept.iter().chain([&own]) {
+    for dir in &kept {
         std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("Cookies"), b"login").unwrap();
     }
@@ -1083,7 +1083,6 @@ async fn deleting_a_pot_session_removes_its_own_browser_profile() {
     )
     .await
     .unwrap();
-    assert!(!own.exists());
     for dir in &kept {
         assert!(dir.join("Cookies").exists(), "{} stays", dir.display());
     }

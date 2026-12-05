@@ -8,7 +8,7 @@
 //! abandons waits; an operation already running finishes, and the request
 //! keeps its in-flight slot until then); streams call
 //! [`BrowserService::attach`] and [`BrowserService::input`]; core calls
-//! `close_session` and `remove_session_profile` on chat deletion and
+//! `close_session` on chat deletion, `remove_kept_profile` when a pot goes and
 //! `shutdown` on close.
 //!
 //! | Module | Ported from |
@@ -50,6 +50,19 @@ pub struct BrowserTarget {
     pub workspace_id: String,
     /// `chat::session_root` of the session (recordings go under it).
     pub root: PathBuf,
+    /// Set when a pot owns or opened the session (P49): it never gets its
+    /// workspace's browser profile.
+    pub pot: Option<PotBrowser>,
+}
+
+/// What the node knows of the pot behind a session's browser.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PotBrowser {
+    /// The pot, when the node was told (a session from before it was).
+    pub pot_id: Option<String>,
+    /// The pot keeps its browser logins: its sessions share one profile
+    /// that stays. Otherwise the profile lives only while its browser runs.
+    pub keep_logins: bool,
 }
 
 /// Where a stream's frames go (`terminal_frame` on the link).
@@ -103,14 +116,12 @@ pub trait BrowserService: Send + Sync {
     /// Close a deleted session's tabs.
     fn close_session(&self, session_id: &str) -> BoxFuture<'_, ApiResult<()>>;
 
-    /// A deleted session's own browser profile goes too, if it has one: a
-    /// pot's session (in the pots workspace) has its own, every other
-    /// session shares its workspace's, which stays. Called after
-    /// [`BrowserService::close_session`] returned without error; that alone
-    /// does not mean a browser stopped, so an implementation closes and
-    /// waits itself before it removes anything. It never fails the
-    /// deletion: a problem is logged and the profile stays.
-    fn remove_session_profile(&self, _workspace_id: &str, _session_id: &str) -> BoxFuture<'_, ()> {
+    /// A pot's kept browser profile (its setting "Keep browser logins") goes:
+    /// the pot was deleted or turned the setting off. Its browser closes
+    /// first and waits for the exit; a problem is logged and the profile
+    /// stays. A pot's temporary profiles need nothing: they go with their
+    /// browser.
+    fn remove_kept_profile(&self, _pot_id: &str) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
 

@@ -80,9 +80,11 @@ void main() {
       expect(pot.external, isTrue);
       expect(pot.contextExternalSince, 500);
       expect(pot.contextStartedAt, 100);
+      expect(pot.trust.keepBrowserLogins, isFalse);
       expect(pot.input.toJson()['trust'], {
         'preset': 'strict',
         'outboundAllowlist': ['https://docs.rs/'],
+        'keepBrowserLogins': false,
       });
 
       final summary = PotSummary.fromJson(
@@ -97,6 +99,7 @@ void main() {
       final pot = Pot.fromJson(_pot());
       expect(pot.trust.preset, 'standard');
       expect(pot.trust.outboundAllowlist, isEmpty);
+      expect(pot.trust.keepBrowserLogins, isFalse);
       expect(pot.contextTrust, 'external');
       expect(pot.external, isTrue);
       expect(PotSummary.fromJson(_pot()).external, isTrue);
@@ -115,6 +118,7 @@ void main() {
         trust: const PotTrust(
           preset: 'trusted',
           outboundAllowlist: ['https://example.com/'],
+          keepBrowserLogins: true,
         ),
       );
       final request = transport.requests.single;
@@ -125,6 +129,7 @@ void main() {
         'trust': {
           'preset': 'trusted',
           'outboundAllowlist': ['https://example.com/'],
+          'keepBrowserLogins': true,
         },
       });
     });
@@ -142,6 +147,7 @@ void main() {
       expect(input.toJson()['trust'], {
         'preset': 'strict',
         'outboundAllowlist': <String>[],
+        'keepBrowserLogins': false,
       });
       expect(
         (const PotInput(
@@ -152,8 +158,27 @@ void main() {
             main: PotModelChoice(provider: 'anthropic', model: 'opus'),
           ),
         )).toJson()['trust'],
-        {'preset': 'standard', 'outboundAllowlist': <String>[]},
+        {
+          'preset': 'standard',
+          'outboundAllowlist': <String>[],
+          'keepBrowserLogins': false,
+        },
       );
+    });
+
+    test('a pot that keeps its browser logins reads back so', () {
+      final pot = Pot.fromJson(
+        _pot(
+          extra: {
+            'trust': {
+              'preset': 'standard',
+              'outboundAllowlist': <String>[],
+              'keepBrowserLogins': true,
+            },
+          },
+        ),
+      );
+      expect(pot.trust.keepBrowserLogins, isTrue);
     });
 
     test('reset trust posts the revision only', () async {

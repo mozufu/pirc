@@ -76,6 +76,7 @@ class PotDraft {
     this.workModels = const [],
     this.trustPreset = 'standard',
     this.outboundAllowlist = const [],
+    this.keepBrowserLogins = false,
   });
 
   /// A pot's current settings as a draft; [templates] (the localized
@@ -116,6 +117,7 @@ class PotDraft {
       workModels: pot.models.workModels,
       trustPreset: pot.trust.preset,
       outboundAllowlist: pot.trust.outboundAllowlist,
+      keepBrowserLogins: pot.trust.keepBrowserLogins,
     );
   }
 
@@ -176,6 +178,10 @@ class PotDraft {
   /// `https://` prefixes it may read at external trust, as typed.
   final List<String> outboundAllowlist;
 
+  /// Keep browser logins (P49): off, the pot's browser starts signed out
+  /// each time.
+  final bool keepBrowserLogins;
+
   PotDraft copyWith({
     String? name,
     int? avatarColor,
@@ -203,6 +209,7 @@ class PotDraft {
     List<PotWorkModel>? workModels,
     String? trustPreset,
     List<String>? outboundAllowlist,
+    bool? keepBrowserLogins,
   }) => PotDraft(
     name: name ?? this.name,
     avatarColor: avatarColor ?? this.avatarColor,
@@ -236,6 +243,7 @@ class PotDraft {
     workModels: workModels ?? this.workModels,
     trustPreset: trustPreset ?? this.trustPreset,
     outboundAllowlist: outboundAllowlist ?? this.outboundAllowlist,
+    keepBrowserLogins: keepBrowserLogins ?? this.keepBrowserLogins,
   );
 
   /// The main model set to [model], its thinking level fitted to the
@@ -316,6 +324,7 @@ class PotDraft {
     preset: trustPreset,
     outboundAllowlist:
         normalizeOutboundAllowlist(outboundAllowlist) ?? outboundAllowlist,
+    keepBrowserLogins: keepBrowserLogins,
   );
 
   PotInput toInput() => PotInput(
@@ -378,6 +387,7 @@ class PotDraft {
       reviewIntervalS: other.reviewIntervalS,
       trustPreset: other.trustPreset,
       outboundAllowlist: other.outboundAllowlist,
+      keepBrowserLogins: other.keepBrowserLogins,
     ),
     _ => copyWith(
       main: other.main,

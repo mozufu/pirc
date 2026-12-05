@@ -896,6 +896,71 @@ void main() {
       expect(patch['trust'], {
         'preset': 'trusted',
         'outboundAllowlist': <Object?>[],
+        'keepBrowserLogins': false,
+      });
+    });
+
+    appTest('Keep browser logins is off, explained, and saves with the '
+        'revision', (tester) async {
+      final fixture = PotProfileFixture();
+      final (_, container) = await _pump(tester, fixture, location: settings);
+      final switchOf = find.byKey(const ValueKey('browser-keep-switch'));
+      expect(find.text('Keep browser logins'), findsOneWidget);
+      expect(
+        find.textContaining("Butler's browser starts signed out each time"),
+        findsOneWidget,
+      );
+      expect(tester.widget<PircSwitch>(switchOf).value, isFalse);
+      expect(
+        _enabled(tester, 'save-reach'),
+        isFalse,
+        reason: 'nothing changed',
+      );
+      await _tapKey(tester, 'browser-keep-switch');
+      expect(tester.widget<PircSwitch>(switchOf).value, isTrue);
+      await _tapKey(tester, 'save-reach');
+      final patch = fixture.patches.single;
+      expect(patch['revision'], 7);
+      expect(patch['trust'], {
+        'preset': 'standard',
+        'outboundAllowlist': <Object?>[],
+        'keepBrowserLogins': true,
+      });
+      // The same words in Traditional Chinese.
+      container.read(languageProvider.notifier).select('zh-TW');
+      await tester.pumpAndSettle();
+      expect(find.text('保留瀏覽器登入'), findsOneWidget);
+      expect(find.textContaining('每次都從未登入的狀態開始'), findsOneWidget);
+    });
+
+    appTest('a pot that keeps its browser logins is read back with the '
+        'setting on', (tester) async {
+      final fixture = PotProfileFixture();
+      fixture.pot['trust'] = {
+        'preset': 'standard',
+        'outboundAllowlist': <Object?>[],
+        'keepBrowserLogins': true,
+      };
+      await _pump(tester, fixture, location: settings);
+      expect(
+        tester
+            .widget<PircSwitch>(
+              find.byKey(const ValueKey('browser-keep-switch')),
+            )
+            .value,
+        isTrue,
+      );
+      expect(
+        _enabled(tester, 'save-reach'),
+        isFalse,
+        reason: 'nothing changed',
+      );
+      await _tapKey(tester, 'browser-keep-switch');
+      await _tapKey(tester, 'save-reach');
+      expect(fixture.patches.single['trust'], {
+        'preset': 'standard',
+        'outboundAllowlist': <Object?>[],
+        'keepBrowserLogins': false,
       });
     });
 
@@ -946,6 +1011,7 @@ void main() {
       expect(fixture.patches.single['trust'], {
         'preset': 'standard',
         'outboundAllowlist': ['https://docs.example.com/api'],
+        'keepBrowserLogins': false,
       });
     });
 
@@ -1001,6 +1067,7 @@ void main() {
       expect(fixture.patches.last['trust'], {
         'preset': 'trusted',
         'outboundAllowlist': <Object?>[],
+        'keepBrowserLogins': false,
       });
       expect(find.byKey(const ValueKey('combination-warning')), findsNothing);
     });
@@ -1216,6 +1283,28 @@ void main() {
           );
           await tester.pumpAndSettle();
           await match(tester, 'pot_settings_combination');
+        }, tags: ['golden']);
+
+        testWidgets('pot settings browser logins $w ${mode.name}', (
+          tester,
+        ) async {
+          final fixture = PotProfileFixture();
+          fixture.pot['trust'] = {
+            'preset': 'standard',
+            'outboundAllowlist': <Object?>[],
+            'keepBrowserLogins': true,
+          };
+          await golden(
+            tester,
+            fixture,
+            '/chat?open=settings:p-butler&section=reach',
+          );
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('browser-keep'))),
+            alignment: 0.5,
+          );
+          await tester.pumpAndSettle();
+          await match(tester, 'pot_settings_browser');
         }, tags: ['golden']);
 
         testWidgets('reset trust dialog $w ${mode.name}', (tester) async {

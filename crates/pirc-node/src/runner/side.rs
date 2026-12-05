@@ -589,10 +589,24 @@ impl Runner {
         }
         let root = session_root(&self.workspace, &self.session_id, &self.mode)
             .map_err(|error| error.message)?;
+        let pot = match self.node() {
+            Some(node) => crate::pot_browser::browser_pot(
+                &node.db.lock(),
+                &self.session_id,
+                &self.workspace.id,
+            ),
+            // A session without its node counts as a pot's: never a
+            // workspace's profile by mistake.
+            None => Some(crate::browser::PotBrowser {
+                pot_id: None,
+                keep_logins: false,
+            }),
+        };
         let target = BrowserTarget {
             session_id: self.session_id.clone(),
             workspace_id: self.workspace.id.clone(),
             root,
+            pot,
         };
         // `browser_cancel` aborts through `abort` and leaves the entry: the
         // request keeps its slot until the browser settles it, and still

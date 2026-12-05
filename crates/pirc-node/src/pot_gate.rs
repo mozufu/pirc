@@ -45,6 +45,10 @@ pub fn record_instruction(
     let preset = text("trustPreset")
         .and_then(TrustPreset::parse)
         .unwrap_or(TrustPreset::Strict);
+    // The pot that instructs is the work's pot, for its browser profile.
+    if let Some(pot_id) = text("potId").and_then(crate::pot_browser::valid_pot_id) {
+        crate::pot_browser::record_session(conn, session_id, pot_id)?;
+    }
     conn.execute(
         "INSERT INTO pot_work_sessions(session_id,trust,preset,updated_at) VALUES(?1,?2,?3,?4)
          ON CONFLICT(session_id) DO UPDATE SET
@@ -58,6 +62,7 @@ pub fn record_instruction(
 /// A recovery continuation `to` of `from`: when `from` is a pot's work, so
 /// is `to`, at the same trust (or lower) and preset. Returns whether it is.
 pub fn inherit(conn: &Connection, from: &str, to: &str) -> ApiResult<bool> {
+    crate::pot_browser::inherit(conn, from, to)?;
     let Some(work) = read(conn, from)? else {
         return Ok(false);
     };

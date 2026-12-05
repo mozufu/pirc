@@ -285,6 +285,7 @@ impl Streams {
             session_id: session.id.clone(),
             workspace_id: workspace.id.clone(),
             root: crate::chat::session_root(&workspace, &session.id, &mode)?,
+            pot: crate::pot_browser::browser_pot(&node.db.lock(), &session.id, &workspace.id),
         };
         let link = node.link.clone();
         let id = stream_id.to_owned();

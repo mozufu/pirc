@@ -667,7 +667,11 @@ void main() {
           'budgetTokensDay': 2000000,
         },
         'autonomy': {'intervalS': 604800},
-        'trust': {'preset': 'standard', 'outboundAllowlist': <Object?>[]},
+        'trust': {
+          'preset': 'standard',
+          'outboundAllowlist': <Object?>[],
+          'keepBrowserLogins': false,
+        },
       });
 
       // ④ "adjust by itself" off.
@@ -748,7 +752,11 @@ void main() {
             {
               'permissions': _permissionsJson(),
               'autonomy': {'intervalS': 604800},
-              'trust': {'preset': 'standard', 'outboundAllowlist': <Object?>[]},
+              'trust': {
+                'preset': 'standard',
+                'outboundAllowlist': <Object?>[],
+                'keepBrowserLogins': false,
+              },
             },
           ),
           'models': ((tester) => _tapKey(tester, 'thinking-auto'), models()),

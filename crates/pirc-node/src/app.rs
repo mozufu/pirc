@@ -153,6 +153,12 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
         get("/api/sessions/:id/snapshot", snapshot),
         post("/api/sessions/:id/deliver", deliver),
         post("/api/sessions/:id/pot-work", crate::pot_gate::record_route),
+        post("/api/sessions/:id/pot", crate::pot_browser::record_route),
+        post("/api/pot-browser-profiles", crate::pot_browser::sync_route),
+        put(
+            "/api/pot-browser-profiles/:id",
+            crate::pot_browser::keep_route,
+        ),
         post("/api/workspace-memory/recall", recall_workspace_memory),
         post(
             "/api/session-creations/:id/admission",
@@ -660,12 +666,8 @@ impl Drop for DeletionEntry {
 async fn remove_session(node: &Node, session: &SessionRow, workspace: &Workspace) -> ApiResult<()> {
     node.runners.stop_session(&session.id).await?;
     node.terminals.dispose_session(&session.id).await?;
+    // A pot session's temporary browser profile goes with its browser.
     node.browser.close_session(&session.id).await?;
-    // A pot session's own browser profile (its logins) goes with it; a
-    // failure is logged there and leaves the profile, never this deletion.
-    node.browser
-        .remove_session_profile(&workspace.id, &session.id)
-        .await;
     let mode = node.workspace_mode(workspace)?;
     // Both paths are allocated by the node, never supplied by the caller.
     let sessions_dir = node.config.sessions_dir.to_string_lossy().into_owned();

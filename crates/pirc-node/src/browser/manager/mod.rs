@@ -1,6 +1,7 @@
 //! The node's browsers: a port of `node/browser.ts`'s `BrowserManager`. One
-//! Chromium per profile (persistent, under `PIRC_BROWSER_PROFILES_DIR`; see
-//! [`ProfileKey`]: one per workspace, and one per pot), a tab group per
+//! Chromium per profile (under `PIRC_BROWSER_PROFILES_DIR`; see
+//! [`ProfileKey`]: one per workspace, one temporary profile per pot
+//! session, and one kept per pot that keeps its logins), a tab group per
 //! session, the agent's operations, the viewers (state, screencast, log), the
 //! user/agent mode and handoff, recordings, the idle sweep and shutdown.
 //!
@@ -52,7 +53,7 @@ use tokio::time::Instant;
 use self::seam::{ChromiumLauncher, ContextRef, Launcher, PageRef};
 use super::hosts::HostGuard;
 use super::recording::Recording;
-use super::{BoxFuture, BrowserService, BrowserTarget, Detach, FrameSink};
+use super::{BoxFuture, BrowserService, BrowserTarget, Detach, FrameSink, PotBrowser};
 use crate::error::{ApiError, ApiResult};
 
 /// Tabs (pages) one session may have open (`TABS_PER_SESSION`).
@@ -89,6 +90,9 @@ impl BrowserManager {
         // Reads of an earlier run of the node left behind (it stopped
         // during a read): no read is in flight before this manager exists.
         let _ = std::fs::remove_dir_all(settings.profiles_dir.join(read::READS_DIR));
+        // Temporary pot profiles an earlier run left behind (it stopped or
+        // crashed with a browser open): no browser uses one yet.
+        pot_profile::sweep_temporary(&settings.profiles_dir);
         Self {
             inner: Arc::new(Inner {
                 hosts: Arc::new(LazyHosts {
@@ -178,10 +182,10 @@ impl BrowserService for BrowserManager {
         Box::pin(self.inner.close_session(session_id))
     }
 
-    fn remove_session_profile(&self, workspace_id: &str, session_id: &str) -> BoxFuture<'_, ()> {
+    fn remove_kept_profile(&self, pot_id: &str) -> BoxFuture<'_, ()> {
         let inner = self.inner.clone();
-        let (workspace, session) = (workspace_id.to_owned(), session_id.to_owned());
-        Box::pin(async move { inner.remove_pot_profile(&workspace, &session).await })
+        let pot = pot_id.to_owned();
+        Box::pin(async move { inner.remove_kept_profile(&pot).await })
     }
 
     fn shutdown(&self) -> BoxFuture<'_, ()> {
@@ -196,37 +200,68 @@ pub fn profile_name(workspace_id: &str) -> String {
     sanitize(workspace_id)
 }
 
-/// The directory under the profiles directory that holds one profile per
-/// pot. The `.` keeps it apart from every [`profile_name`].
+/// The directory under the profiles directory that holds the temporary
+/// profiles of pot sessions (P49). The `.` keeps it apart from every
+/// [`profile_name`].
 pub const POT_PROFILES_DIR: &str = "pots.d";
+/// The directory that holds the profiles pots keep (their setting "Keep
+/// browser logins"): one per pot. Never swept at start.
+pub const POT_KEPT_PROFILES_DIR: &str = "pots.kept.d";
 
-/// Which persistent profile, and so which Chromium, a session's browser
-/// uses. Sessions of a workspace share its profile (a login made once
-/// serves them all). The pots workspace holds one persistent session per
-/// pot, so there each session, that is each pot, gets its own profile:
-/// one pot never sees another pot's cookies or logins. A pot's profile is
-/// removed when its session is deleted ([`pot_profile`]).
+/// Which profile, and so which Chromium, a session's browser uses.
+///
+/// - A session of a workspace shares the workspace's profile, which stays
+///   (a login made once serves every session there).
+/// - A session a pot owns or opened (P49) never gets a workspace's profile:
+///   its profile is temporary, a fresh directory under `pots.d` made when
+///   its browser starts and removed once that browser has exited (idle
+///   close, session end, shutdown; a leftover of a crash is removed when
+///   the node starts). Nothing of one browser run reaches the next.
+/// - When the pot keeps its logins, its sessions share one profile per pot
+///   instead, which stays until the pot goes or turns the setting off.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ProfileKey {
     Workspace(String),
-    Pot(String),
+    /// A pot session's temporary profile, by session id.
+    Temporary(String),
+    /// A pot's kept profile, by pot id.
+    Kept(String),
 }
 
 impl ProfileKey {
     pub(crate) fn of(target: &BrowserTarget) -> Self {
-        if target.workspace_id == POTS_WORKSPACE_ID {
-            Self::Pot(target.session_id.clone())
-        } else {
-            Self::Workspace(target.workspace_id.clone())
+        match &target.pot {
+            Some(PotBrowser {
+                pot_id: Some(pot),
+                keep_logins: true,
+            }) => Self::Kept(pot.clone()),
+            Some(_) => Self::Temporary(target.session_id.clone()),
+            // A session in the pots workspace is a pot's, whatever the
+            // node knows of it.
+            None if target.workspace_id == POTS_WORKSPACE_ID => {
+                Self::Temporary(target.session_id.clone())
+            }
+            None => Self::Workspace(target.workspace_id.clone()),
         }
     }
 
-    /// `<profiles>/<profile_name(workspace)>`, or
-    /// `<profiles>/pots.d/<session id with [^a-zA-Z0-9_-] as _>`.
+    pub(crate) fn temporary(&self) -> bool {
+        matches!(self, Self::Temporary(_))
+    }
+
+    /// `<profiles>/<profile_name(workspace)>`,
+    /// `<profiles>/pots.kept.d/<pot id with [^a-zA-Z0-9_-] as _>`, or a
+    /// fresh `<profiles>/pots.d/<session id as above>.<uuid>` on every call
+    /// (so call it once per profile).
     pub(crate) fn dir(&self, profiles: &Path) -> std::path::PathBuf {
         match self {
             Self::Workspace(id) => profiles.join(profile_name(id)),
-            Self::Pot(session) => profiles.join(POT_PROFILES_DIR).join(sanitize(session)),
+            Self::Kept(pot) => profiles.join(POT_KEPT_PROFILES_DIR).join(sanitize(pot)),
+            Self::Temporary(session) => profiles.join(POT_PROFILES_DIR).join(format!(
+                "{}.{}",
+                sanitize(session),
+                crate::util::uuid()
+            )),
         }
     }
 }
@@ -350,6 +385,9 @@ struct Profile {
     seq: u64,
     launch: Launch,
     sessions: HashSet<String>,
+    dir: std::path::PathBuf,
+    /// Removed once its browser has exited ([`ProfileKey::Temporary`]).
+    temporary: bool,
 }
 
 /// The maps of the TS class.
@@ -368,7 +406,7 @@ struct State {
     unconfirmed_sessions: HashSet<String>,
     /// Page reads in progress ([`read`]), by id.
     reads: HashMap<u64, read::ActiveRead>,
-    /// Pot profile directories being removed ([`Inner::remove_pot_profile`]):
+    /// Kept profile directories being removed ([`Inner::remove_kept_profile`]):
     /// no browser starts on them meanwhile.
     removing_profiles: HashSet<std::path::PathBuf>,
 }
@@ -699,7 +737,10 @@ impl Inner {
         reserve: Option<&str>,
     ) -> OpResult<(u64, Launch)> {
         let mut state = self.lock();
-        let profile = key.dir(&self.settings.profiles_dir);
+        let profile = match state.profiles.get(key) {
+            Some(running) => running.dir.clone(),
+            None => key.dir(&self.settings.profiles_dir),
+        };
         if state.removing_profiles.contains(&profile) {
             return Err(closing_error().into());
         }
@@ -713,6 +754,8 @@ impl Inner {
                     seq,
                     launch,
                     sessions: HashSet::new(),
+                    dir: profile.clone(),
+                    temporary: key.temporary(),
                 },
             );
             spawn(self.clone().launch(key.clone(), seq, profile, done));
@@ -760,13 +803,20 @@ impl Inner {
                 done.send_replace(Some(Ok(context)));
             }
             Err(reason) => {
-                {
+                let failed = {
                     let mut state = self.lock();
                     if state.profiles.get(&id).is_some_and(|w| w.seq == seq) {
-                        state.profiles.remove(&id);
+                        state.profiles.remove(&id)
+                    } else {
+                        None
                     }
-                }
+                };
                 done.send_replace(Some(Err(reason)));
+                // No browser started on a temporary profile: nothing of it
+                // is to stay.
+                if let Some(failed) = failed.filter(|profile| profile.temporary) {
+                    self.remove_temporary_dir(failed.dir).await;
+                }
             }
         }
     }
@@ -774,21 +824,30 @@ impl Inner {
     /// The context closed (Chromium exited, or we closed it): forget it if
     /// it is still the profile's, and drop the profile's tabs.
     fn context_closed(self: &Arc<Self>, id: &ProfileKey, seq: u64) {
-        let tabs: Vec<Arc<Tab>> = {
+        let (gone, tabs): (Profile, Vec<Arc<Tab>>) = {
             let mut state = self.lock();
             if !state.profiles.get(id).is_some_and(|w| w.seq == seq) {
                 return;
             }
-            state.profiles.remove(id);
-            state
+            let gone = state.profiles.remove(id).expect("checked above");
+            let tabs = state
                 .tabs
                 .values()
                 .filter(|tab| tab.profile == *id)
                 .cloned()
-                .collect()
+                .collect();
+            (gone, tabs)
         };
         for tab in tabs {
             self.drop_tab(&tab);
+        }
+        // A browser that ended on its own (a crash) leaves its temporary
+        // profile like one that was closed.
+        if gone.temporary {
+            let inner = self.clone();
+            spawn(async move {
+                let _ = inner.end_profile(gone).await;
+            });
         }
     }
 
@@ -849,7 +908,7 @@ impl Inner {
                     unused
                 };
                 if let Some(profile) = unused
-                    && close_context(profile.launch).await.is_err()
+                    && self.end_profile(profile).await.is_err()
                 {
                     self.lock()
                         .unconfirmed_sessions
@@ -1187,7 +1246,7 @@ impl Inner {
                 state.profiles.remove(&id)
             };
             if let Some(profile) = unused {
-                confirmed &= close_context(profile.launch).await.is_ok();
+                confirmed &= self.end_profile(profile).await.is_ok();
             }
         }
         if confirmed {
@@ -1268,13 +1327,18 @@ impl Inner {
         }
         futures_util::future::join_all(sessions.iter().map(|session| self.close_session(session)))
             .await;
-        let launches: Vec<Launch> = self
+        let profiles: Vec<Profile> = self
             .lock()
             .profiles
             .drain()
-            .map(|(_, profile)| profile.launch)
+            .map(|(_, profile)| profile)
             .collect();
-        futures_util::future::join_all(launches.into_iter().map(close_context)).await;
+        futures_util::future::join_all(
+            profiles
+                .into_iter()
+                .map(|profile| self.end_profile(profile)),
+        )
+        .await;
     }
 }
 

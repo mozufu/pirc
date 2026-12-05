@@ -2669,6 +2669,17 @@
     }
   },
   "potOutboundEmpty": "No addresses",
+  "potGroupBrowser": "Browser sign-ins",
+  "potBrowserKeep": "Keep browser logins",
+  "potBrowserKeepDetail": "Stay signed in between runs",
+  "potBrowserNote": "Unless this is on, {name}'s browser starts signed out each time: what it signed in to is forgotten when the browser closes. When it is on, the logins stay in one profile for this pot until you turn this off or delete the pot.",
+  "@potBrowserNote": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "potSettingsResetTrust": "Reset trust…",
   "potResetTrustTitle": "Reset {name}'s trust?",
   "@potResetTrustTitle": {

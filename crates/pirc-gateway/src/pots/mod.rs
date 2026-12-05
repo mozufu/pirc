@@ -4,6 +4,7 @@ pub mod activity;
 pub mod api;
 pub mod approvals;
 pub mod autonomy;
+pub mod browser_profiles;
 pub mod budget;
 pub mod combination;
 pub mod delivery;

@@ -7257,6 +7257,30 @@ abstract class AppLocalizations {
   /// **'No addresses'**
   String get potOutboundEmpty;
 
+  /// No description provided for @potGroupBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Browser sign-ins'**
+  String get potGroupBrowser;
+
+  /// No description provided for @potBrowserKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep browser logins'**
+  String get potBrowserKeep;
+
+  /// No description provided for @potBrowserKeepDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Stay signed in between runs'**
+  String get potBrowserKeepDetail;
+
+  /// No description provided for @potBrowserNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Unless this is on, {name}\'s browser starts signed out each time: what it signed in to is forgotten when the browser closes. When it is on, the logins stay in one profile for this pot until you turn this off or delete the pot.'**
+  String potBrowserNote(String name);
+
   /// No description provided for @potSettingsResetTrust.
   ///
   /// In en, this message translates to:

@@ -4222,6 +4222,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get potOutboundEmpty => 'No addresses';
 
   @override
+  String get potGroupBrowser => 'Browser sign-ins';
+
+  @override
+  String get potBrowserKeep => 'Keep browser logins';
+
+  @override
+  String get potBrowserKeepDetail => 'Stay signed in between runs';
+
+  @override
+  String potBrowserNote(String name) {
+    return 'Unless this is on, $name\'s browser starts signed out each time: what it signed in to is forgotten when the browser closes. When it is on, the logins stay in one profile for this pot until you turn this off or delete the pot.';
+  }
+
+  @override
   String get potSettingsResetTrust => 'Reset trust…';
 
   @override

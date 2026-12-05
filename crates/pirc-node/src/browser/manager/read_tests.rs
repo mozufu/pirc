@@ -406,6 +406,7 @@ fn target(session: &str) -> BrowserTarget {
         session_id: session.into(),
         workspace_id: "w".into(),
         root: std::env::temp_dir(),
+        pot: None,
     }
 }
 

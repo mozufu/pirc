@@ -1008,7 +1008,8 @@ class PotReachForm extends ConsumerStatefulWidget {
   /// The pot being edited (left out of the DM pickers); null when new.
   final String? potId;
 
-  /// Shows the outbound allowlist editor (the pot's settings).
+  /// Shows the outbound allowlist editor and Keep browser logins (the pot's
+  /// settings, not the new pot flow).
   final bool allowlist;
 
   @override
@@ -1348,6 +1349,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
         ..._reviewSection(l10n),
         ..._trustSection(l10n, name),
         if (widget.allowlist) ..._outboundSection(l10n, name),
+        if (widget.allowlist) ..._browserSection(l10n, name),
         GroupNote(
           l10n.potReachNote(name),
           padding: const EdgeInsets.fromLTRB(32, 14, 32, 0),
@@ -1473,6 +1475,29 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
       ),
     ),
     GroupNote(l10n.potTrustNote(name)),
+  ];
+
+  /// Keep browser logins (P49): off by default, the pot's browser starts
+  /// signed out each time. It counts as sensitive access in the capability
+  /// combination, so a save may ask for the confirmation.
+  List<Widget> _browserSection(AppLocalizations l10n, String name) => [
+    GroupLabel(l10n.potGroupBrowser),
+    GroupedList(
+      children: [
+        GroupedRow(
+          key: const ValueKey('browser-keep'),
+          title: l10n.potBrowserKeep,
+          subtitle: l10n.potBrowserKeepDetail,
+          trailing: PircSwitch(
+            key: const ValueKey('browser-keep-switch'),
+            value: _draft.keepBrowserLogins,
+            semanticLabel: l10n.potBrowserKeep,
+            onChanged: (on) => _set(_draft.copyWith(keepBrowserLogins: on)),
+          ),
+        ),
+      ],
+    ),
+    GroupNote(l10n.potBrowserNote(name)),
   ];
 
   /// The outbound allowlist (P41): `https://` prefixes, empty by default.

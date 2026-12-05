@@ -259,13 +259,22 @@ pub(crate) async fn prepare(node: Node, request: Request) -> ApiResult<Response>
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct InternalInput {
     workspace_id: String,
+    /// The pot the session is for (its own session, or work it opens): its
+    /// browser never uses the workspace's profile.
+    #[serde(default)]
+    pot_id: Option<String>,
 }
 
 /// An empty session the Gateway itself starts (schedule runs, pot wakes),
 /// with no first-message admission: the Gateway delivers its own message next.
 pub(crate) async fn internal(node: Node, request: Request) -> ApiResult<Response> {
     let input: InternalInput = request.parse_body()?;
-    if input.workspace_id.is_empty() {
+    if input.workspace_id.is_empty()
+        || input
+            .pot_id
+            .as_deref()
+            .is_some_and(|pot| crate::pot_browser::valid_pot_id(pot).is_none())
+    {
         return Err(ApiError::invalid_input());
     }
     crate::checkpoints::continuation::require_workspace_owner(
@@ -281,10 +290,17 @@ pub(crate) async fn internal(node: Node, request: Request) -> ApiResult<Response
         .mode(0o700)
         .create(&storage)
         .map_err(|_| storage_error())?;
-    let session =
-        node.db
-            .lock()
-            .create_session(&workspace.id, &storage.to_string_lossy(), &request.user)?;
+    let session = {
+        let db = node.db.lock();
+        let session =
+            db.create_session(&workspace.id, &storage.to_string_lossy(), &request.user)?;
+        // Marked when it is created: its browser never uses a workspace's
+        // profile, even before the pot's first instruction.
+        if let Some(pot_id) = &input.pot_id {
+            crate::pot_browser::record_session(&db, &session.id, pot_id)?;
+        }
+        session
+    };
     Ok(Response::status(201, json!({ "session": session })))
 }
 

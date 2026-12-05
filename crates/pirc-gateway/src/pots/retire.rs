@@ -189,6 +189,9 @@ pub struct Retired {
     pub session_id: Option<String>,
     /// The sessions it left behind at trust resets, to delete too.
     pub past_sessions: Vec<String>,
+    /// The deleted pot kept its browser logins: its Nodes remove the kept
+    /// profile.
+    pub kept_browser_logins: bool,
 }
 
 /// Apply a retire plan in one transaction.
@@ -350,6 +353,7 @@ pub fn retire(
             Mode::Archive => None,
         },
         past_sessions,
+        kept_browser_logins: input.mode == Mode::Delete && pot.input.trust.keep_browser_logins,
     })
 }
 

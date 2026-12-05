@@ -144,7 +144,7 @@ pub(super) async fn dispatch(app: AppState, schedule: Schedule, run: Run, worksp
     let owner = schedule.owner_user.clone();
     let outcome: Result<(), String> = async {
         with(&app, |ctx| ctx.require_capability(&schedule)).map_err(|error| error.message)?;
-        let session = start_session(&app, &workspace, &owner, &schedule.spec.title)
+        let session = start_session(&app, &workspace, &owner, &schedule.spec.title, None)
             .await
             .map_err(|failure| failure.0)?;
         with(&app, |ctx| {

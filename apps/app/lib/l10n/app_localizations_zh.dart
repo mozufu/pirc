@@ -4008,6 +4008,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get potOutboundEmpty => '沒有網址';
 
   @override
+  String get potGroupBrowser => '瀏覽器登入';
+
+  @override
+  String get potBrowserKeep => '保留瀏覽器登入';
+
+  @override
+  String get potBrowserKeepDetail => '下次執行時仍維持登入';
+
+  @override
+  String potBrowserNote(String name) {
+    return '沒有開啟時，$name的瀏覽器每次都從未登入的狀態開始，關閉瀏覽器後登入過的資料就會清除。開啟後，登入資料會留在這個 pot 專用的一份設定檔裡，直到你關閉此選項或刪除這個 pot。';
+  }
+
+  @override
   String get potSettingsResetTrust => '重設信任…';
 
   @override

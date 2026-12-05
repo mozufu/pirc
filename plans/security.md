@@ -423,7 +423,7 @@ containers-only decisions and verifies them against the same invariants.
 - An outbound allowlist per pot for `web_read`, browser and fetch, edited in the pot's
   settings; empty by default. Required by P41.
 
-**Temporary pot profiles (P49).** Still to build.
+**Temporary pot profiles (P49).** Built. A pot's sessions, including every work session a pot opens, run their browser on a temporary profile that the Node deletes once that browser has exited; **Keep browser logins** keeps one profile per pot instead. Node protocol 20, Gateway schema 1128, Node schema 2104.
 
 - **Which sessions.** Pot sessions (the pots workspace), plus every work session a
   pot opens in a real workspace. The Gateway knows which sessions a pot opened and

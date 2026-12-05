@@ -222,10 +222,11 @@ pub struct Autonomy {
     pub interval_s: Option<u64>,
 }
 
-/// How trust limits the pot (plans/security.md, Step 3): its preset, and the
-/// destinations it may reach at external trust (P41). Changing either is a
-/// permission change: it moves the pot's revision like every update, so
-/// approvals and grants bound to the old revision end.
+/// How trust limits the pot (plans/security.md, Step 3): its preset, the
+/// destinations it may reach at external trust (P41) and whether its browser
+/// keeps its logins (P49). Changing any is a permission change: it moves the
+/// pot's revision like every update, so approvals and grants bound to the
+/// old revision end.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TrustSettings {
@@ -237,6 +238,13 @@ pub struct TrustSettings {
     /// the URL's host (step 3b applies it to `web_read`).
     #[serde(default)]
     pub outbound_allowlist: Vec<String>,
+    /// Keep browser logins (P49): the pot's sessions share one browser
+    /// profile that stays until the pot is deleted or this is turned off.
+    /// Off by default: a pot's browser starts signed out each time. The
+    /// profile holds logins, so the step 5 combination counts it as sensitive
+    /// access.
+    #[serde(default)]
+    pub keep_browser_logins: bool,
 }
 
 /// One outbound allowlist entry, normalized: `https://`, a host without user
@@ -447,11 +455,13 @@ fn write_sections(conn: &Connection, id: &str, input: &PotInput, replace: bool) 
     let perm = &input.permissions;
     conn.execute(
         "INSERT INTO pot_permissions(pot_id,reach,dm_send,dm_receive,max_concurrent_works,
-          budget_money_month_micros,budget_tokens_day,trust_preset) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
+          budget_money_month_micros,budget_tokens_day,trust_preset,keep_browser_logins)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
          ON CONFLICT(pot_id) DO UPDATE SET reach=excluded.reach,dm_send=excluded.dm_send,
           dm_receive=excluded.dm_receive,max_concurrent_works=excluded.max_concurrent_works,
           budget_money_month_micros=excluded.budget_money_month_micros,
-          budget_tokens_day=excluded.budget_tokens_day,trust_preset=excluded.trust_preset",
+          budget_tokens_day=excluded.budget_tokens_day,trust_preset=excluded.trust_preset,
+          keep_browser_logins=excluded.keep_browser_logins",
         params![
             id,
             perm.reach,
@@ -461,6 +471,7 @@ fn write_sections(conn: &Connection, id: &str, input: &PotInput, replace: bool) 
             perm.budget_money_month_micros.map(|v| v as i64),
             perm.budget_tokens_day.map(|v| v as i64),
             input.trust.preset.as_str(),
+            input.trust.keep_browser_logins,
         ],
     )?;
     for entry in &input.trust.outbound_allowlist {
@@ -641,6 +652,7 @@ fn base(row: &Row) -> rusqlite::Result<(Pot, String)> {
                     preset: super::trust::TrustPreset::parse(&row.get::<_, String>(22)?)
                         .unwrap_or(super::trust::TrustPreset::Strict),
                     outbound_allowlist: Vec::new(),
+                    keep_browser_logins: row.get(23)?,
                 },
             },
         },
@@ -651,7 +663,7 @@ fn base(row: &Row) -> rusqlite::Result<(Pot, String)> {
 const SELECT: &str = "SELECT p.id,p.state,p.revision,p.created_at,p.updated_at,r.session_id,
   p.name,p.avatar_color,p.personality,p.intro,p.work_description,
   m.reach,m.dm_send,m.dm_receive,m.max_concurrent_works,m.budget_money_month_micros,m.budget_tokens_day,
-  r.thinking,r.thinking_auto,r.autonomy_interval_s,p.owner_user,p.avatar_upload,m.trust_preset
+  r.thinking,r.thinking_auto,r.autonomy_interval_s,p.owner_user,p.avatar_upload,m.trust_preset,m.keep_browser_logins
   FROM pots p JOIN pot_permissions m ON m.pot_id=p.id JOIN pot_runtime r ON r.pot_id=p.id";
 
 fn fill(conn: &Connection, pot: &mut Pot) -> rusqlite::Result<()> {

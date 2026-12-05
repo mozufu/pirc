@@ -270,7 +270,7 @@ async fn ensure_session(app: &AppState, owner: &str, pot_id: &str) -> Result<Ses
         .lock()
         .get_workspace(&format!("{node}:{}", pirc_config::POTS_WORKSPACE_ID))
         .map_err(|_| "the chat node has no pots workspace".to_owned())?;
-    let session = start_session(app, &workspace, owner, &name)
+    let session = start_session(app, &workspace, owner, &name, Some(pot_id))
         .await
         .map_err(|failure| failure.0)?;
     app.db

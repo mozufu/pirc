@@ -3,6 +3,7 @@ use crate::db::{Db, Store};
 use serde_json::json;
 
 mod admission;
+mod browser_profiles;
 mod effects;
 mod gate;
 mod provenance;
@@ -2085,14 +2086,19 @@ mod runtime {
             runtime::wake(&app.db.lock(), &second).unwrap().state,
             "delivered"
         );
-        let creations = fake
+        let creations: Vec<Option<Value>> = fake
             .requests
             .lock()
             .unwrap()
             .iter()
             .filter(|r| r.url == "/api/session-creations/internal")
-            .count();
-        assert_eq!(creations, 1);
+            .map(|r| r.payload.clone())
+            .collect();
+        // The pot's own session is marked as the pot's when it is created.
+        assert_eq!(
+            creations,
+            [Some(json!({ "workspaceId": "pots", "potId": pot }))]
+        );
         assert_eq!(
             super::read(&app.db.lock(), "alice", &pot)
                 .unwrap()
@@ -4640,6 +4646,8 @@ mod work {
         delivered: Mutex<Vec<Value>>,
         sessions: Mutex<u32>,
         creation_uncertain: Mutex<bool>,
+        /// The bodies of the session creations the Gateway sent.
+        creations: Mutex<Vec<Value>>,
         /// How the next deliveries end: "ok", "refuse" or "lose".
         delivery: Mutex<&'static str>,
         answered: Mutex<bool>,
@@ -4677,6 +4685,10 @@ mod work {
         let url = request.url.as_str();
         match request.method {
             HttpMethod::Post if url == "/api/session-creations/internal" => {
+                fake.creations
+                    .lock()
+                    .unwrap()
+                    .push(request.payload.clone().unwrap_or_default());
                 let mut n = fake.sessions.lock().unwrap();
                 *n += 1;
                 if *fake.creation_uncertain.lock().unwrap() {
@@ -4819,6 +4831,12 @@ mod work {
         );
         assert_eq!(delivered["details"]["potId"], pot.as_str());
         assert_eq!(delivered["details"]["origin"], "pot");
+        // The Node is told whose work it is when the session is created,
+        // so its browser never uses the workspace's profile (P49).
+        assert_eq!(
+            *fake.creations.lock().unwrap(),
+            [json!({ "workspaceId": "repo", "potId": pot })]
+        );
         let session = opened["work"]["sessionId"].as_str().unwrap().to_owned();
         assert_eq!(
             app.db.lock().get_session(&session).unwrap().workspace_id,

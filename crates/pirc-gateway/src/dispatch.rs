@@ -128,12 +128,15 @@ pub async fn node_request(
 }
 
 /// Create a session for `user` in `workspace` on its node, named `title`
-/// (best effort).
+/// (best effort). `pot` is the pot the session is for (its own session, or
+/// work it opens): the Node marks the session when it creates it, so its
+/// browser never uses the workspace's profile (plans/security.md, P49).
 pub async fn start_session(
     app: &App,
     workspace: &Workspace,
     user: &str,
     title: &str,
+    pot: Option<&str>,
 ) -> Result<Session, NodeFailure> {
     app.require_mode(workspace)
         .map_err(|e| NodeFailure(e.message))?;
@@ -145,7 +148,10 @@ pub async fn start_session(
         user,
         HttpMethod::Post,
         "/api/session-creations/internal".into(),
-        Some(json!({ "workspaceId": local })),
+        Some(match pot {
+            Some(pot) => json!({ "workspaceId": local, "potId": pot }),
+            None => json!({ "workspaceId": local }),
+        }),
     )
     .await?;
     let remote_id = match &created["session"]["id"] {

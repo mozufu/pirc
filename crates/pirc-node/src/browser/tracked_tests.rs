@@ -10,7 +10,7 @@ struct Fake {
     closes: AtomicUsize,
     fail_close: AtomicBool,
     close_gate: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
-    profile_removals: Mutex<Vec<(String, String)>>,
+    profile_removals: Mutex<Vec<String>>,
 }
 impl BrowserService for Fake {
     fn enabled(&self) -> bool {
@@ -61,8 +61,8 @@ impl BrowserService for Fake {
             }
         })
     }
-    fn remove_session_profile(&self, workspace: &str, session: &str) -> BoxFuture<'_, ()> {
-        lock(&self.profile_removals).push((workspace.to_owned(), session.to_owned()));
+    fn remove_kept_profile(&self, pot_id: &str) -> BoxFuture<'_, ()> {
+        lock(&self.profile_removals).push(pot_id.to_owned());
         Box::pin(async {})
     }
     fn shutdown(&self) -> BoxFuture<'_, ()> {
@@ -81,6 +81,7 @@ fn target(f: &Fixture) -> BrowserTarget {
             .unwrap()
             .canonical_path
             .into(),
+        pot: None,
     }
 }
 fn setup(f: &Fixture) -> (Arc<Tracked>, Arc<Fake>) {
@@ -537,13 +538,10 @@ async fn missing_authority_never_reserves_a_group_or_calls_the_engine() {
     f.node.close().await;
 }
 #[tokio::test]
-async fn a_profile_removal_reaches_the_manager() {
+async fn a_kept_profile_removal_reaches_the_manager() {
     let f = Fixture::new().await;
     let (b, engine) = setup(&f);
-    b.remove_session_profile("pots", "pot-session").await;
-    assert_eq!(
-        *lock(&engine.profile_removals),
-        [("pots".to_owned(), "pot-session".to_owned())]
-    );
+    b.remove_kept_profile("pot-1").await;
+    assert_eq!(*lock(&engine.profile_removals), ["pot-1".to_owned()]);
     f.node.close().await;
 }

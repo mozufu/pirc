@@ -196,7 +196,11 @@ Map<String, Object?> _defaults({String name = 'Researcher'}) => {
     'workModels': <Object?>[],
   },
   'autonomy': {'intervalS': 172800},
-  'trust': {'preset': 'standard', 'outboundAllowlist': <Object?>[]},
+  'trust': {
+    'preset': 'standard',
+    'outboundAllowlist': <Object?>[],
+    'keepBrowserLogins': false,
+  },
 };
 
 void main() {
@@ -699,7 +703,11 @@ void main() {
           ],
         },
         'autonomy': {'intervalS': 604800},
-        'trust': {'preset': 'strict', 'outboundAllowlist': <Object?>[]},
+        'trust': {
+          'preset': 'strict',
+          'outboundAllowlist': <Object?>[],
+          'keepBrowserLogins': false,
+        },
       });
       expect(_location(container), '/chat?open=pot%3Ap-new');
     });

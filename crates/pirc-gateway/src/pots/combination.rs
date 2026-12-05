@@ -165,7 +165,9 @@ pub struct Combination {
 ///      calendar and schedules are the user's data);
 ///    - a work location, read or write (the user's files);
 ///    - `dm.send` or `dm.receive` other than `off` (another pot can pass
-///      on what it can reach).
+///      on what it can reach);
+///    - Keep browser logins (`trust.keepBrowserLogins`, P49): the pot's
+///      browser profile holds the logins the user or the pot made there.
 /// 3. **Effect or outbound**: the pot can change something beyond its own
 ///    state, or send data out. Held by any of:
 ///    - a tool the effect table classes as a reversible effect or as
@@ -209,7 +211,8 @@ pub fn combination(input: &PotInput, fixed: &Fixed) -> Combination {
             || observes
             || works
             || sends
-            || receives,
+            || receives
+            || input.trust.keep_browser_logins,
         effect_or_outbound: tools.effect_or_outbound
             || sends
             || works
@@ -379,7 +382,7 @@ mod tests {
     #[test]
     fn each_source_holds_exactly_its_legs() {
         type Change = fn(&mut PotInput);
-        let rows: [(&str, Fixed, Change, Combination); 11] = [
+        let rows: [(&str, Fixed, Change, Combination); 12] = [
             ("nothing", bare(), |_| {}, legs(false, false, false, false)),
             (
                 "review on",
@@ -429,6 +432,12 @@ mod tests {
                 bare(),
                 |i| i.trust.outbound_allowlist = vec!["https://docs.example.com/".into()],
                 legs(true, false, true, false),
+            ),
+            (
+                "keep browser logins",
+                bare(),
+                |i| i.trust.keep_browser_logins = true,
+                legs(false, true, false, false),
             ),
             (
                 "trusted preset",
@@ -550,6 +559,38 @@ mod tests {
             assert_eq!(shown["confirmed"], bits == 0b1111);
             assert_eq!(c.json(false)["confirmed"], false);
         }
+    }
+
+    /// Keep browser logins is what makes the sensitive leg of a pot whose
+    /// tools and other settings hold the other two: it needs confirmation
+    /// only with it, and a pot that does not keep them is not changed by it.
+    #[test]
+    fn keeping_browser_logins_counts_as_sensitive_access() {
+        let mut input = quiet();
+        input.trust.outbound_allowlist = vec!["https://e.example/".into()];
+        input.autonomy.interval_s = Some(3_600);
+        let off = combination(&input, &bare());
+        assert_eq!(off, legs(true, false, true, true));
+        assert!(!off.needs_confirmation());
+        input.trust.keep_browser_logins = true;
+        let on = combination(&input, &bare());
+        assert_eq!(on, legs(true, true, true, true));
+        assert!(on.needs_confirmation());
+        // Without unattended action it needs none.
+        input.autonomy.interval_s = None;
+        assert!(!combination(&input, &bare()).needs_confirmation());
+        // The check of a save refuses it until the user confirms.
+        input.autonomy.interval_s = Some(3_600);
+        let fixed = bare();
+        let check = |confirmed| Check {
+            fixed: &fixed,
+            confirmed,
+        };
+        assert_eq!(
+            check(false).needs(&input).unwrap_err().code,
+            "combination_unconfirmed"
+        );
+        assert!(check(true).needs(&input).unwrap());
     }
 
     /// The pot mode as it ships holds every leg, so only unattended action

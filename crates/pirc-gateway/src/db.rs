@@ -39,7 +39,7 @@ pub(crate) use sql_text_enum;
 
 /// `PRAGMA user_version` of the Gateway schema. Databases from releases
 /// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 1127;
+pub const SCHEMA_VERSION: i64 = 1128;
 /// Unreleased M8 builds already used the new state layout.
 const M8_DEV_SCHEMA_VERSION: i64 = 1121;
 /// Unreleased M9 step 2 builds: model approvals bound their scope.
@@ -63,6 +63,10 @@ const PROVENANCE: &str = include_str!("pots/provenance.sql");
 const M9_STEP4_SCHEMA_VERSION: i64 = 1126;
 /// Capability combinations (M9 step 5), on top of 1126.
 const COMBINATION: &str = include_str!("pots/combination.sql");
+/// Unreleased M9 step 5 builds before Keep browser logins.
+const M9_STEP5_SCHEMA_VERSION: i64 = 1127;
+/// Keep browser logins (M9 step 6), on top of 1127.
+const BROWSER_LOGINS: &str = include_str!("pots/browser_logins.sql");
 const SCHEMA: &str = concat!(
     include_str!("schema.sql"),
     include_str!("calendar/schema.sql"),
@@ -265,42 +269,49 @@ fn apply_schema(connection: &Connection, path: &Path) -> Result<(), String> {
     if version == M8_DEV_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_STEP2_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_STEP3_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_STEP3_GATE_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{READER}\n{PROVENANCE}\n{COMBINATION}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_STEP3B_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{PROVENANCE}\n{COMBINATION}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_STEP4_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{COMBINATION}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{COMBINATION}\n{BROWSER_LOGINS}\nPRAGMA user_version = {SCHEMA_VERSION};"
+            ))
+            .map_err(describe);
+    }
+    if version == M9_STEP5_SCHEMA_VERSION {
+        return connection
+            .execute_batch(&format!(
+                "{BROWSER_LOGINS}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
@@ -324,7 +335,7 @@ fn apply_schema(connection: &Connection, path: &Path) -> Result<(), String> {
     }
     connection
         .execute_batch(&format!(
-            "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\nPRAGMA user_version = {SCHEMA_VERSION};"
+            "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\nPRAGMA user_version = {SCHEMA_VERSION};"
         ))
         .map_err(describe)
 }

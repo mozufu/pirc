@@ -210,10 +210,11 @@ On Linux, a host-side atomic replacement of a protected file (for example `git c
 
 ## The agents' browser
 
-A node gives its agents Chromium through its native CDP pipe driver. Each Chromium has its own persistent profile under `$PIRC_STATE_DIR/browser/` (`PIRC_BROWSER_PROFILES_DIR`):
+A node gives its agents Chromium through its native CDP pipe driver. Each Chromium has its own profile under `$PIRC_STATE_DIR/browser/` (`PIRC_BROWSER_PROFILES_DIR`):
 
-- **Workspaces:** one profile, and one Chromium, per workspace. A login made once serves every session in that workspace.
-- **Pots:** one profile, and one Chromium, per pot, under `pots.d/`. Each pot has one persistent session in the `pots` workspace, and that session gets its own profile. A pot cannot use another pot's cookies or logins. When the session is deleted, and so when the pot is deleted, the node stops that Chromium and deletes the profile.
+- **Workspaces:** one persistent profile, and one Chromium, per workspace. A login made once serves every session you open in that workspace.
+- **Pots:** a pot's sessions never use a workspace's profile. That covers the pot's own session and every work session a pot opens, also in a real workspace. Each of these sessions has its own Chromium on a temporary profile, a fresh directory under `pots.d/`. It lasts while that Chromium runs, so a multi-step task, a login you make during a `browser_handoff` and a form in progress survive within it. When the browser closes (idle timeout, the session ends, or the node stops), the node deletes the directory once Chromium has exited. A pot's browser starts signed out each time. When the node starts, it removes any `pots.d/` directory that no running browser uses. A pot cannot use another pot's cookies or logins.
+- **Keep browser logins:** a setting in the pot's settings, off by default. When it is on, all of that pot's sessions share one persistent profile for the pot (under `pots.kept.d/`), so its logins survive between runs. The profile stays until you delete the pot or turn the setting off; then the node closes the pot's browser and deletes it. The setting counts as sensitive access in the pot's capability combination. Turn it on only for a pot that needs a login to do its work, and sign in with an account you can afford to lose to that pot.
 
 A new profile is empty: the node copies no cookies, passwords or keychain entries into it. It holds logins only when someone signs in inside it, for example during a `browser_handoff`. Earlier versions gave all pots one shared profile, `pots/` under the profiles directory. The node no longer uses it, and does not delete it, because it can still hold logins. If you do not need them, stop the node and delete it.
 
@@ -264,7 +265,7 @@ The profile lets only that program create user namespaces. It does not confine C
 - Chromium's browser process is not in a sandbox. It runs with the node account's rights, outside the agent sandbox. A bug that takes over the browser process has those rights.
 - The network. Chromium connects with the node account's network access. The renderer sandbox does not limit where Chromium connects. Private-host filtering (below) is a request filter, not OS network confinement ([S18](../architecture/security-decisions.md#s18-browser-filtering-is-not-network-confinement)).
 - The profile. Its cookies and logins are open to the browser process, to a page that takes over the browser process, and to every program that runs as the node account.
-- Other sessions of a workspace. They share the workspace's profile, and so its logins.
+- Other sessions of a workspace. They share the workspace's profile, and so its logins. A pot's sessions are not among them.
 
 Run the node under a dedicated account that holds nothing else.
 
@@ -278,22 +279,22 @@ Run the node under a dedicated account that holds nothing else.
 
 - Chromium runs outside the agent sandbox, with the node account's rights and network access. Only its renderers are in a sandbox.
 - Private-host filtering is not network confinement (S18).
-- A workspace's profile is shared by every session in that workspace, including work sessions that a pot opens there. A login you make in a workspace's browser is usable by every agent that works in that workspace. To give such sessions their own profiles, the node would need to know which sessions a pot opened. It does not know this now.
+- A workspace's profile is shared by every session you open in that workspace. A login you make in a workspace's browser is usable by every agent that works in that workspace. Work sessions a pot opens there do not use it.
 - Where Chromium cannot start its sandbox, the browser is unavailable until the host is fixed. There is no fallback without the sandbox.
 - Each pot that browses runs its own Chromium, so many browsing pots use more memory than one shared browser did.
-- The old shared pots profile stays on disk until you delete it by hand. A pot's own profile is deleted with its session. After a trust reset, the old session stays readable, so its profile, with its logins, stays until the pot is deleted. If its Chromium does not stop in time, the node logs this and keeps the profile. Profiles of pots deleted by an earlier version also stay. Delete these by hand: each is `pots.d/<the node's session id>`.
+- The old shared pots profile stays on disk until you delete it by hand, because it can still hold logins. A pot's temporary profile is deleted when its Chromium has exited. If a Chromium does not exit in time, the node logs this and keeps the directory until the node next starts. With Keep browser logins on, a pot's profile, with its logins, stays on disk until you delete the pot or turn the setting off.
 - Linux CI covers Ubuntu 22.04 and the NixOS service. Other distributions and WSL 2 are not tested.
 
 ### Settings
 
-| Variable                    | Default                                                     | Meaning                                                      |
-| --------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------ |
-| `PIRC_BROWSER`              | `true`                                                      | Enable the browser (unavailable when none is found).         |
-| `PIRC_BROWSER_EXECUTABLE`   | `chromium`/`google-chrome`… on `PATH`, else `/Applications` | Chromium or Chrome executable.                               |
-| `PIRC_FFMPEG`               | `ffmpeg`                                                    | ffmpeg with libvpx, for recordings.                          |
-| `PIRC_BROWSER_VIEWPORT`     | `1280x800`                                                  | Viewport.                                                    |
-| `PIRC_BROWSER_IDLE_MS`      | 30 min                                                      | Idle time before a session's tabs close (the profile stays). |
-| `PIRC_BROWSER_PROFILES_DIR` | `$PIRC_STATE_DIR/browser`                                   | Profile location.                                            |
+| Variable                    | Default                                                     | Meaning                                                                                    |
+| --------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `PIRC_BROWSER`              | `true`                                                      | Enable the browser (unavailable when none is found).                                       |
+| `PIRC_BROWSER_EXECUTABLE`   | `chromium`/`google-chrome`… on `PATH`, else `/Applications` | Chromium or Chrome executable.                                                             |
+| `PIRC_FFMPEG`               | `ffmpeg`                                                    | ffmpeg with libvpx, for recordings.                                                        |
+| `PIRC_BROWSER_VIEWPORT`     | `1280x800`                                                  | Viewport.                                                                                  |
+| `PIRC_BROWSER_IDLE_MS`      | 30 min                                                      | Idle time before a session's tabs close (a pot's temporary profile goes with its browser). |
+| `PIRC_BROWSER_PROFILES_DIR` | `$PIRC_STATE_DIR/browser`                                   | Profile location.                                                                          |
 
 | `PIRC_BROWSER_ALLOW_PRIVATE` | — | Private/local hosts the browser may reach anyway: host names, `*.suffix`, IPs, CIDR ranges, or `*` for all. |
 | `PIRC_BROWSER_BLOCK_HOSTS` | — | The gateway's public host names (e.g. its `PIRC_ALLOWED_HOSTS`), refused like the `PIRC_DAEMON_URL` host. |

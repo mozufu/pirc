@@ -1148,6 +1148,7 @@ impl LinkSession {
         let node_id = node.id.clone();
         tokio::spawn(async move {
             crate::pots::delivery::tell_pot_works(&app, &node_id).await;
+            crate::pots::browser_profiles::tell_node(&app, &node_id).await;
         });
     }
 

@@ -422,25 +422,37 @@ class PotAutonomy {
 /// The trust presets (plans/security.md, Step 3).
 const potTrustPresets = ['strict', 'standard', 'trusted'];
 
-/// How trust limits a pot: its preset and the `https://` URL prefixes it
-/// may read at external trust without the read counting as an exit (P41).
-/// Changing either moves the pot's revision.
+/// How trust limits a pot: its preset, the `https://` URL prefixes it may
+/// read at external trust without the read counting as an exit (P41), and
+/// whether its browser keeps its logins (P49). Changing any moves the pot's
+/// revision.
 @immutable
 class PotTrust {
-  const PotTrust({this.preset = 'standard', this.outboundAllowlist = const []});
+  const PotTrust({
+    this.preset = 'standard',
+    this.outboundAllowlist = const [],
+    this.keepBrowserLogins = false,
+  });
 
   factory PotTrust.fromJson(Object? json) => PotTrust(
     preset: str(field(json, 'preset')) ?? 'standard',
     outboundAllowlist: _strings(field(json, 'outboundAllowlist')),
+    keepBrowserLogins: field(json, 'keepBrowserLogins') == true,
   );
 
   /// `strict`, `standard` or `trusted`.
   final String preset;
   final List<String> outboundAllowlist;
 
+  /// The pot's browser keeps its logins between runs, in one profile per pot
+  /// that stays until the pot is deleted or this is turned off. Off by
+  /// default: the browser starts signed out each time.
+  final bool keepBrowserLogins;
+
   Map<String, Object?> toJson() => {
     'preset': preset,
     'outboundAllowlist': outboundAllowlist,
+    'keepBrowserLogins': keepBrowserLogins,
   };
 }
 

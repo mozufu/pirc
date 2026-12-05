@@ -258,10 +258,15 @@ async fn create(
         fixed: &fixed,
         confirmed: confirm,
     };
-    let mut conn = app.db.lock();
-    let pot = store::create_checked(&mut conn, &identity.user, input, Some(&check))?;
-    let shown = public(&app, &conn, &identity.user, &pot);
-    drop(conn);
+    let (pot, shown) = {
+        let mut conn = app.db.lock();
+        let pot = store::create_checked(&mut conn, &identity.user, input, Some(&check))?;
+        let shown = public(&app, &conn, &identity.user, &pot);
+        (pot, shown)
+    };
+    if pot.input.trust.keep_browser_logins {
+        super::browser_profiles::kept_changed(&app, &identity.user, &pot.id, true).await;
+    }
     app.pots_changed(&identity.user);
     app.activity_changed(&identity.user);
     Ok((
@@ -290,6 +295,7 @@ async fn update(
     // Check against the current pot without holding the lock (the visibility
     // check takes it); the store's revision check covers a change in between.
     let mut next = store::read(&app.db.lock(), &identity.user, &id)?.input;
+    let kept_before = next.trust.keep_browser_logins;
     if let Some(models) = &patch.models {
         next.models = models.clone();
     }
@@ -303,10 +309,23 @@ async fn update(
     // revision, an archived pot, invalid input or references) and stores
     // or clears the confirmation in the same transaction.
     let fixed = Fixed::pots(&app);
-    let mut conn = app.db.lock();
-    let pot = store::update_checked(&mut conn, &identity.user, &id, patch, Some(&fixed))?;
-    let shown = public(&app, &conn, &identity.user, &pot);
-    drop(conn);
+    let (pot, shown) = {
+        let mut conn = app.db.lock();
+        let pot = store::update_checked(&mut conn, &identity.user, &id, patch, Some(&fixed))?;
+        let shown = public(&app, &conn, &identity.user, &pot);
+        (pot, shown)
+    };
+    // The Nodes learn that the pot keeps its browser logins, or no longer
+    // does (they then remove its kept profile).
+    if pot.input.trust.keep_browser_logins != kept_before {
+        super::browser_profiles::kept_changed(
+            &app,
+            &identity.user,
+            &pot.id,
+            pot.input.trust.keep_browser_logins,
+        )
+        .await;
+    }
     app.pots_changed(&identity.user);
     app.activity_changed(&identity.user);
     Ok(axum::Json(json!({ "pot": shown })))
@@ -905,6 +924,10 @@ async fn retire_pot(
     }
     for session in retired.session_id.iter().chain(&retired.past_sessions) {
         delete_pot_session(&app, &identity.user, session).await;
+    }
+    // A deleted pot's kept browser profile goes with it.
+    if retired.kept_browser_logins {
+        super::browser_profiles::kept_changed(&app, &identity.user, &id, false).await;
     }
     app.pots_changed(&identity.user);
     app.threads_changed(&identity.user);
