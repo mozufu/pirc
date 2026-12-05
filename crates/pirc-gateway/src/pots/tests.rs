@@ -6,6 +6,7 @@ mod admission;
 mod browser_profiles;
 mod effects;
 mod gate;
+mod laundering;
 mod provenance;
 mod tool_gate;
 mod trust;

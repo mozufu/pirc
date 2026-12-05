@@ -11,7 +11,7 @@ use pirc_protocol::effect::{EffectClass, GATE_TOOL_OP};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-fn request(tool: &str, args: Value) -> ToolRequest {
+pub(super) fn request(tool: &str, args: Value) -> ToolRequest {
     ToolRequest {
         tool: tool.to_owned(),
         args: Some(args),
@@ -29,7 +29,7 @@ fn work_mode() -> pirc_protocol::Mode {
 }
 
 /// The pot's own session asks.
-fn ask_pot(w: &Pots, conn: &Connection, request: &ToolRequest) -> Answer {
+pub(super) fn ask_pot(w: &Pots, conn: &Connection, request: &ToolRequest) -> Answer {
     tool_gate::decide(
         conn,
         "alice",
@@ -43,17 +43,17 @@ fn ask_pot(w: &Pots, conn: &Connection, request: &ToolRequest) -> Answer {
 }
 
 /// Its work session `session` asks.
-fn ask_work(conn: &Connection, session: &str, request: &ToolRequest) -> Answer {
+pub(super) fn ask_work(conn: &Connection, session: &str, request: &ToolRequest) -> Answer {
     tool_gate::decide(conn, "alice", session, &work_mode(), &no_models(), request)
         .unwrap()
         .0
 }
 
-fn is_allowed(answer: &Answer) -> bool {
+pub(super) fn is_allowed(answer: &Answer) -> bool {
     matches!(answer, Answer::Allowed { .. })
 }
 
-fn card(answer: Answer) -> gate::EffectApproval {
+pub(super) fn card(answer: Answer) -> gate::EffectApproval {
     match answer {
         Answer::Awaiting(approval) => *approval,
         other => panic!("expected a card, got {other:?}"),
@@ -67,7 +67,7 @@ fn refusal(answer: Answer) -> &'static str {
     }
 }
 
-fn work_trust(conn: &Connection, session: &str) -> String {
+pub(super) fn work_trust(conn: &Connection, session: &str) -> String {
     conn.query_row(
         "SELECT trust FROM pot_works WHERE session_id=?1",
         [session],

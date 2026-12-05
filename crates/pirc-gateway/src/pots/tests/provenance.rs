@@ -41,7 +41,7 @@ fn misled_run(conn: &Connection, pot: &str) -> String {
 }
 
 /// The user resets the pot's trust; the pot's next session is the test's.
-fn reset(w: &Pots) {
+pub(super) fn reset(w: &Pots) {
     settle(&w.app.db.lock(), &w.pot);
     let revision = store::read(&w.app.db.lock(), "alice", &w.pot)
         .unwrap()
@@ -58,7 +58,7 @@ fn reset(w: &Pots) {
 }
 
 /// The pot's session runs a `pot.*` operation.
-async fn op(w: &Pots, name: &str, args: Value) -> Value {
+pub(super) async fn op(w: &Pots, name: &str, args: Value) -> Value {
     let parsed = ops::parse_op(name, &args).unwrap().unwrap();
     ops::run_op(&w.app, &w.context, parsed).await.unwrap()
 }
