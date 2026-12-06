@@ -4,10 +4,17 @@ expression: t.into_value()
 ---
 [
   {
-    "observed": {
-      "closed": 4401,
-      "reason": "invalid node credentials"
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "message": "Invalid node credentials"
+      }
     },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "request": "GET /node/connect (upgrade)",
+    "status": 401,
     "step": "wrong node token"
   },
   {

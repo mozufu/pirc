@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use axum::extract::ws::{WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection};
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, Uri};
-use axum::response::Response;
-use pirc_protocol::{INVALID_NODE_CREDENTIALS_CLOSE, NODE_FRAME_MAX_BYTES};
+use axum::response::{IntoResponse, Response};
+use pirc_protocol::NODE_FRAME_MAX_BYTES;
 use serde_json::{Value, json};
 
 use crate::app::{AppState, query_map};
@@ -678,7 +678,7 @@ fn log_refused_node(node_id: Option<&str>) {
     };
     crate::log::warn(&format!(
         "refused a node connection: no PIRC_NODE_TOKENS entry matches node id {shown} and its token \
-         (closed {INVALID_NODE_CREDENTIALS_CLOSE}; further refusals within a minute are not logged)"
+         (answered 401 before any upgrade; further refusals within a minute are not logged)"
     ));
 }
 
@@ -687,9 +687,6 @@ pub async fn node_connect(
     headers: HeaderMap,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
-    let Ok(upgrade) = upgrade else {
-        return websocket_required();
-    };
     let node_id = auth::header(&headers, "x-pirc-node-id");
     let token = auth::header(&headers, "authorization")
         .and_then(|value| {
@@ -699,25 +696,23 @@ pub async fn node_connect(
                 .map(str::to_owned)
         })
         .unwrap_or_default();
+    // The credentials are decided before the connection is upgraded: a
+    // request that fails them is answered with plain HTTP and never becomes
+    // a WebSocket.
     let valid = node_id
         .as_deref()
         .is_some_and(|node_id| valid_node_token(&app.config.node_tokens, node_id, &token));
-    if !valid {
-        log_refused_node(node_id.as_deref());
-    }
+    let Some(node_id) = node_id.filter(|_| valid) else {
+        log_refused_node(auth::header(&headers, "x-pirc-node-id").as_deref());
+        return ApiError::new(401, "unauthenticated", "Invalid node credentials").into_response();
+    };
+    let Ok(upgrade) = upgrade else {
+        return websocket_required();
+    };
     upgrade
         .max_message_size(NODE_FRAME_MAX_BYTES)
         .max_frame_size(NODE_FRAME_MAX_BYTES)
-        .on_upgrade(move |socket| async move {
-            match node_id.filter(|_| valid) {
-                Some(node_id) => nodes::serve(app, node_id, socket).await,
-                None => {
-                    let (outbox, mut stream) = Outbox::start(socket);
-                    outbox.close(INVALID_NODE_CREDENTIALS_CLOSE, "invalid node credentials");
-                    receive(&outbox, &mut stream, |_| {}).await;
-                }
-            }
-        })
+        .on_upgrade(move |socket| nodes::serve(app, node_id, socket))
 }
 
 #[cfg(test)]
@@ -764,5 +759,101 @@ mod tests {
             relay_verdict(true, BROWSER_SOCKET_BACKLOG_BYTES + 1, 10, max),
             Verdict::Skip
         );
+    }
+
+    mod node_link_credentials {
+        use tokio_tungstenite::tungstenite::{Error, client::IntoClientRequest};
+
+        use crate::test_support::app_with_models;
+
+        const NODE_TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+        /// The status of a handshake with these headers: `101` when the
+        /// connection upgraded, else the HTTP answer.
+        async fn handshake(headers: &[(&str, &str)]) -> u16 {
+            let (app, _dir) = app_with_models(serde_json::json!({}));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let router = crate::app::router(app);
+            tokio::spawn(async move {
+                axum::serve(
+                    listener,
+                    router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+                )
+                .await
+                .unwrap();
+            });
+            let mut request = format!("ws://{address}/node/connect")
+                .into_client_request()
+                .unwrap();
+            for (name, value) in headers {
+                request.headers_mut().insert(
+                    axum::http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                    value.parse().unwrap(),
+                );
+            }
+            match tokio_tungstenite::connect_async(request).await {
+                Ok((_socket, response)) => response.status().as_u16(),
+                Err(Error::Http(response)) => response.status().as_u16(),
+                Err(other) => panic!("unexpected handshake failure: {other}"),
+            }
+        }
+
+        fn bearer(token: &str) -> String {
+            format!("Bearer {token}")
+        }
+
+        #[tokio::test]
+        async fn a_valid_token_connects() {
+            let authorization = bearer(NODE_TOKEN);
+            let status = handshake(&[
+                ("x-pirc-node-id", "node"),
+                ("authorization", authorization.as_str()),
+            ])
+            .await;
+            assert_eq!(status, 101);
+        }
+
+        #[tokio::test]
+        async fn refused_credentials_never_upgrade() {
+            let wrong = bearer("wrong-token-wrong-token-wrong-token");
+            let right = bearer(NODE_TOKEN);
+            let cases: [(&str, Vec<(&str, &str)>); 7] = [
+                ("no credentials", vec![]),
+                ("no token", vec![("x-pirc-node-id", "node")]),
+                ("no node id", vec![("authorization", right.as_str())]),
+                (
+                    "wrong token",
+                    vec![
+                        ("x-pirc-node-id", "node"),
+                        ("authorization", wrong.as_str()),
+                    ],
+                ),
+                (
+                    "malformed token",
+                    vec![
+                        ("x-pirc-node-id", "node"),
+                        ("authorization", "Basic bm9kZTp0b2tlbg=="),
+                    ],
+                ),
+                (
+                    "a node no longer listed",
+                    vec![
+                        ("x-pirc-node-id", "retired"),
+                        ("authorization", right.as_str()),
+                    ],
+                ),
+                (
+                    "another node's token",
+                    vec![
+                        ("x-pirc-node-id", "other"),
+                        ("authorization", right.as_str()),
+                    ],
+                ),
+            ];
+            for (name, headers) in cases {
+                assert_eq!(handshake(&headers).await, 401, "{name}");
+            }
+        }
     }
 }

@@ -8,7 +8,8 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::{WebSocketStream, accept_hdr_async};
 
 use crate::client::TIMEOUT;
@@ -68,6 +69,27 @@ impl FakeGateway {
             headers,
             skipped: Vec::new(),
         }
+    }
+}
+
+impl FakeGateway {
+    /// Refuse the next node connection as the real gateway does: its
+    /// handshake is answered `401` and never upgrades.
+    pub async fn refuse(&self) {
+        let (stream, _) = tokio::time::timeout(TIMEOUT, self.listener.accept())
+            .await
+            .expect("timed out waiting for the node to connect")
+            .expect("accept");
+        let refused = accept_hdr_async(stream, |_: &Request, _: Response| {
+            let mut response = ErrorResponse::new(Some(
+                r#"{"error":{"code":"unauthenticated","message":"Invalid node credentials"}}"#
+                    .to_owned(),
+            ));
+            *response.status_mut() = StatusCode::UNAUTHORIZED;
+            Err(response)
+        })
+        .await;
+        assert!(refused.is_err(), "the handshake must not complete");
     }
 }
 

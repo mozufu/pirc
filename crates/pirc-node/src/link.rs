@@ -44,7 +44,7 @@ use tokio_tungstenite::Connector;
 use tokio_tungstenite::connect_async_tls_with_config;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use url::Url;
@@ -279,10 +279,21 @@ pub async fn run(node: Node) {
         if ended.registered {
             refusal_reported = false;
         }
-        if ended.close_code == Some(INVALID_NODE_CREDENTIALS_CLOSE) && !refusal_reported {
+        // The gateway answers the handshake 401; an older one closes the
+        // link with 4401 instead.
+        let refusal = if ended.refused_handshake {
+            Some("HTTP 401".to_owned())
+        } else if ended.close_code == Some(INVALID_NODE_CREDENTIALS_CLOSE) {
+            Some(format!("closed {INVALID_NODE_CREDENTIALS_CLOSE}"))
+        } else {
+            None
+        };
+        if let Some(refusal) = refusal
+            && !refusal_reported
+        {
             refusal_reported = true;
             crate::log::error(&format!(
-                "the gateway refused this node's credentials (closed {INVALID_NODE_CREDENTIALS_CLOSE}): \
+                "the gateway refused this node's credentials ({refusal}): \
                  PIRC_NODE_ID and PIRC_NODE_TOKEN must match an entry of the gateway's \
                  PIRC_NODE_TOKENS; retrying every {} s without logging this again",
                 RECONNECT_MS / 1000
@@ -336,6 +347,8 @@ struct Ended {
     close_code: Option<u16>,
     /// The gateway accepted the registration on this connection.
     registered: bool,
+    /// The gateway answered the handshake `401`, refusing the credentials.
+    refused_handshake: bool,
 }
 
 /// One connection, from the handshake until the socket closes or the node
@@ -386,6 +399,14 @@ async fn connect(node: &Node, endpoint: &Url, terminated: &mut watch::Receiver<b
     };
     let socket = match opened {
         Ok((socket, _)) => socket,
+        Err(tokio_tungstenite::tungstenite::Error::Http(response))
+            if response.status() == StatusCode::UNAUTHORIZED =>
+        {
+            return Ended {
+                refused_handshake: true,
+                ..Ended::default()
+            };
+        }
         Err(error) => {
             crate::log::warn(&format!("node transport failure: {error}"));
             return Ended::default();
@@ -481,6 +502,7 @@ async fn connect(node: &Node, endpoint: &Url, terminated: &mut watch::Receiver<b
     let ended = Ended {
         close_code,
         registered,
+        refused_handshake: false,
     };
     if !node.link.close(id) {
         return ended;

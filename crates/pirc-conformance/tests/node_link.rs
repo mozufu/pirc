@@ -3,7 +3,7 @@
 //! and publishing a node event (`apps/gateway/src/daemon/nodes.ts`).
 
 use pirc_conformance::{
-    Cluster, FirstSend, GatewayOptions, NODE_ID, NODE_TOKEN, Transcript, WebSocket,
+    Cluster, Connection, FirstSend, GatewayOptions, NODE_ID, NODE_TOKEN, Transcript, WebSocket,
     assert_gateway_frame, assert_node_frame, browser_headers,
 };
 use serde_json::{Value, json};
@@ -68,15 +68,17 @@ async fn node_link() {
     let browser = browser_headers();
     let mut t = Transcript::new(cluster.volatile());
 
-    let mut socket = api
+    // Refused before any upgrade: an HTTP answer, never an open socket.
+    match api
         .connect("/node/connect", &node_headers("wrong-token"))
         .await
-        .open();
-    let (code, reason) = socket.closed().await;
-    t.note(
-        "wrong node token",
-        json!({ "closed": code, "reason": reason }),
-    );
+    {
+        Connection::Refused(response) => {
+            assert_eq!(response.status, 401, "{}", response.body);
+            t.response("wrong node token", "GET /node/connect (upgrade)", &response);
+        }
+        Connection::Open(_) => panic!("a wrong node token must not upgrade"),
+    }
     // The gateway says so, naming the node id and not the token, once a
     // minute at most (`/node/connect` is outside the forward-auth).
     let refusals = |log: &str| {
@@ -93,11 +95,13 @@ async fn node_link() {
         logged[0]
     );
     assert!(!logged[0].contains("wrong-token"), "{}", logged[0]);
-    let mut again = api
+    let Connection::Refused(again) = api
         .connect("/node/connect", &node_headers("wrong-token-2"))
         .await
-        .open();
-    again.closed().await;
+    else {
+        panic!("a wrong node token must not upgrade");
+    };
+    assert_eq!(again.status, 401);
     assert_eq!(refusals(&cluster.gateway_log()).len(), 1);
 
     for (step, frame) in [

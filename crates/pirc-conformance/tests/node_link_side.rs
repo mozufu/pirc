@@ -1185,9 +1185,10 @@ async fn node_link_side_sandbox() {
     insta::assert_json_snapshot!("node_link_side_sandbox", t.into_value());
 }
 
-/// A gateway refusing the node's credentials (close 4401) is reported once,
-/// not on every retry, and again only after the node has registered in
-/// between: a wrong token used to be retried silently forever.
+/// A gateway refusing the node's credentials is reported once, not on every
+/// retry, and again only after the node has registered in between: a wrong
+/// token used to be retried silently forever. The refusal is an HTTP `401`
+/// on the handshake; an older gateway closes the link with 4401 instead.
 #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
 #[tokio::test(flavor = "multi_thread")]
 async fn node_link_side_reports_refused_credentials() {
@@ -1197,17 +1198,12 @@ async fn node_link_side_reports_refused_credentials() {
     };
     let reports = |node: &LoneNode| {
         node.log()
-            .matches("the gateway refused this node's credentials (closed 4401)")
+            .matches("the gateway refused this node's credentials")
             .count()
     };
-    let refuse = async |server: &FakeGateway| {
-        let mut link = server.accept().await;
-        link.recv().await;
-        link.close(4401, "invalid node credentials").await;
-    };
-    refuse(&server).await;
-    refuse(&server).await;
     // Each retry follows the handling of the refusal before it.
+    server.refuse().await;
+    server.refuse().await;
     let mut gw = Gateway::new(server.accept().await);
     assert_eq!(reports(&node), 1, "{}", node.log());
     gw.link.recv().await;
@@ -1217,9 +1213,22 @@ async fn node_link_side_reports_refused_credentials() {
     // A relayed request is answered once the node has registered.
     gw.ask("GET", "/api/workspaces", None).await;
     gw.link.close(1000, "restart").await;
-    refuse(&server).await;
-    let _next = server.accept().await;
+    // An older gateway closes the link with 4401: the same refusal.
+    let mut older = Gateway::new(server.accept().await);
+    older.link.recv().await;
+    older.link.close(4401, "invalid node credentials").await;
+    server.refuse().await;
+    let mut gw = Gateway::new(server.accept().await);
     assert_eq!(reports(&node), 2, "{}", node.log());
+    gw.link.recv().await;
+    gw.link
+        .send(&registered(models("fake", "fake-model", "low"), json!({})))
+        .await;
+    gw.ask("GET", "/api/workspaces", None).await;
+    gw.link.close(1000, "restart").await;
+    server.refuse().await;
+    let _next = server.accept().await;
+    assert_eq!(reports(&node), 3, "{}", node.log());
 }
 
 /// Real Node + Agent/PTC + relayed human confirmation, with a fake gateway/model.
