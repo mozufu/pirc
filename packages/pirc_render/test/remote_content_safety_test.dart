@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_render/pirc_render.dart';
+import 'package:pirc_render/src/public_image_fetch.dart';
 
 import 'support/render_theme.dart';
 
@@ -11,6 +12,15 @@ import 'support/render_theme.dart';
 /// the network by being displayed. Remote images and media wait for a tap;
 /// nothing else in the content may cause a request at all.
 void main() {
+  // The tests name hosts that do not exist: they resolve to a public address
+  // here (the address check itself is tested in public_image_fetch_test).
+  setUp(() {
+    PublicImageFetcher.debugShared = PublicImageFetcher(
+      lookup: (_) async => [InternetAddress('93.184.216.34')],
+    );
+  });
+  tearDown(() => PublicImageFetcher.debugShared = null);
+
   testWidgets('displaying remote references sends no request', (t) async {
     final requests = <String>[];
     await HttpOverrides.runZoned(() async {
@@ -37,6 +47,31 @@ void main() {
       await t.tap(find.text('held html'));
       await t.pumpAndSettle();
       expect(requests, ['https://img.example.test/h.png']);
+    }, createHttpClient: (_) => _CountingHttp(requests));
+  });
+
+  testWidgets('a tap on an image at a non-public address sends no request', (
+    t,
+  ) async {
+    PublicImageFetcher.debugShared = null;
+    final requests = <String>[];
+    await HttpOverrides.runZoned(() async {
+      await _pump(
+        t,
+        '![a](http://127.0.0.1/a.png)\n\n'
+        '![b](https://192.168.0.1/b.png)\n\n'
+        '![c](http://169.254.169.254/latest/meta-data)\n\n'
+        '![d](http://100.64.0.1/d.png)',
+      );
+      await t.pumpAndSettle();
+      for (final alt in ['a', 'b', 'c', 'd']) {
+        await t.tap(find.text(alt));
+        await t.pumpAndSettle();
+      }
+      expect(requests, isEmpty);
+      // Each tap loaded the image through the checked provider, which
+      // refused: the image's own error text (its alt) is what shows.
+      expect(find.byType(Image), findsNWidgets(4));
     }, createHttpClient: (_) => _CountingHttp(requests));
   });
 

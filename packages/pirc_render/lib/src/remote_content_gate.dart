@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'native_raster_images.dart';
+import 'public_image.dart';
 import 'render_l10n.dart';
 import 'render_theme.dart';
 
@@ -258,8 +259,8 @@ Widget nativeHeldMarkdownImage(Uri uri, String? title, String? alt) {
   return NativeRemoteContentGate(
     source: uri.toString(),
     alt: alt,
-    builder: (_) => Image.network(
-      uri.toString(),
+    builder: (_) => Image(
+      image: publicNetworkImage(uri.toString()),
       semanticLabel: alt,
       errorBuilder: (_, _, _) => Text(alt ?? ''),
     ),

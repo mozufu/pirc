@@ -1,4 +1,5 @@
 import 'render_l10n.dart';
+import 'public_image.dart';
 import 'document_object_urls.dart';
 import 'package:csslib/visitor.dart' as css;
 import 'package:csslib/parser.dart' as css_parser;
@@ -6220,9 +6221,8 @@ class _NativeHtmlFactory extends WidgetFactory {
       return NativeRemoteContentGate(
         source: src.url,
         alt: src.image?.alt,
-        builder: (_) => Image.network(
-          src.url,
-          scale: density,
+        builder: (_) => Image(
+          image: publicNetworkImage(src.url, scale: density),
           semanticLabel: src.image?.alt,
           errorBuilder: (_, _, _) => Text(src.image?.alt ?? ''),
         ),
