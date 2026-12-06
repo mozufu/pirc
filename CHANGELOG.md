@@ -18,6 +18,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - Report failed or uncertain initial message admission truthfully, and allow Stop while admission hooks are pending. The complete first-send recovery flow is still in progress.
 - On Linux hosts that pipe kernel core dumps to systemd-coredump or apport, a crashed browser renderer no longer keeps its tab or iframe hanging for minutes while the kernel dumps its memory; Chromium now starts with core dumps disabled and the page fails as a crash.
 - Include the project AGPLv3 license in native/Web release archives and Nix packages, alongside existing third-party notices.
+- Pots and model approvals accept the `max` thinking level that sessions already accept.
 
 ### Security
 
@@ -27,11 +28,15 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - Check RustSec advisories, licenses and crate sources with `cargo deny` in CI; allowed exceptions are listed in `deny.toml` with a reason and an expiry date.
 - Add `SECURITY.md`: report vulnerabilities privately through GitHub.
 - Pots and every work session a pot opens browse with a temporary profile that starts with no logins and is deleted once its browser exits. A pot setting, **Keep browser logins** (off by default), keeps one profile per pot instead; it counts as sensitive access when pirc checks a pot's capability combination. Approval cards for a pot's page and browser calls say which of the two the call uses.
+- When a pot is deleted, work it opened that is still open is handed to the user and stays under the approval gate with the Strict preset at the trust it had; its approval cards name the deleted pot.
+- A pot that changes its own autonomy review or thinking level no longer ends the user's pending approval cards, time-limited approvals or admitted instructions; these changes and reminders show the origin and trust of the run that made them in the pot's activity.
+- A pot reads and notes observed events only while it is active and its reach and observe scopes still cover the event.
+- Pushes about pots carry fixed text: none carries a work title, model, note or other text a pot wrote or chose.
 - A pot's instruction into work is decided again just before it runs, also after it waited in a queue behind a running turn: if the user took the work over, paused, archived or deleted the pot, or narrowed its permissions in the meantime, the instruction is not run, and the session notes that. A first instruction's model and thinking level are applied only then.
 
 ### Upgrade notes
 
-- Back up Gateway, Node and client draft state before the next upgrade. Gateway schema 1130 and Node schema 2104 include durable first-message preparation, attachments, admission, Stop/delete recovery and explicit retries. Web/Android recovery is integrated but remains gated pending full acceptance; private draft formats are version 3. The seven-day expiry applies only to unaccepted Gateway staging. Node protocol 21 requires updating Gateway and all Nodes together. Browser profiles of pots now live under `pots.d/` (temporary) and `pots.kept.d/` (kept); the earlier shared `pots` profile is not removed automatically and may hold logins, so delete it by hand. These changes are not part of the 0.10.0 tracking-only release.
+- Back up Gateway, Node and client draft state before the next upgrade. Gateway schema 1132 and Node schema 2104 include durable first-message preparation, attachments, admission, Stop/delete recovery and explicit retries. Web/Android recovery is integrated but remains gated pending full acceptance; private draft formats are version 3. The seven-day expiry applies only to unaccepted Gateway staging. Node protocol 21 requires updating Gateway and all Nodes together. Browser profiles of pots now live under `pots.d/` (temporary) and `pots.kept.d/` (kept); the earlier shared `pots` profile is not removed automatically and may hold logins, so delete it by hand. These changes are not part of the 0.10.0 tracking-only release.
 
 ## [0.10.0] - 2026-10-25
 

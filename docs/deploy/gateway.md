@@ -35,10 +35,10 @@ The NixOS module generates the secret and wires nginx automatically (`services.p
 
 Phones use device tokens instead of forward auth; the proxy must route those requests past forward auth and strip the identity header (see [Reverse proxy](reverse-proxy.md#device-tokens)).
 
-| Variable                      | Default | Meaning                                                                                  |
-| ----------------------------- | ------- | ---------------------------------------------------------------------------------------- |
-| `PIRC_DEVICE_TOKEN_IDLE_DAYS` | `7`     | A device token dies after this many days without use.                                    |
-| `PIRC_DEVICE_TOKEN_MAX_DAYS`  | `30`    | A device token dies this many days after pairing regardless of use. Must be ≥ idle days. |
+| Variable                      | Default | Meaning                                                                                                                           |
+| ----------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `PIRC_DEVICE_TOKEN_IDLE_DAYS` | `7`     | A device token dies after this many days without use; any request with it counts as use, including the app's background requests. |
+| `PIRC_DEVICE_TOKEN_MAX_DAYS`  | `30`    | A device token dies this many days after pairing regardless of use. Must be ≥ idle days.                                          |
 
 ## Nodes
 

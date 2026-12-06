@@ -20,7 +20,7 @@ acceptance, activation.
 | [M6 Work and settings screens](#m6-work-and-settings-screens)         | complete | complete    |            | finished after review; 12 rewritten; Memory panel removed                                                               |
 | [M7 Pots screens](#m7-pots-screens)                                   | complete | complete    |            | steps 0–14 done; goldens of every E screen at four widths                                                               |
 | [M8 Android cutover](#m8-android-cutover)                             | complete | complete    | passed     | Step 9 merged in `34a49c41`; Client, signed APK and Check passed. Owner passed A–F; optional G1 not recorded as passed. |
-| [M9 Security review and hardening](#m9-security-review-and-hardening) | design   | in progress |            | [security.md](security.md); 1, 2, 3, 3b, 4, 5, 6, 8 done; 0 and 9 in progress                                           |
+| [M9 Security review and hardening](#m9-security-review-and-hardening) | design   | in progress |            | [security.md](security.md); 1, 2, 3, 3b, 4, 5, 6, 8 done; 0, 7 and 9 in progress                                        |
 | [M10 Versions and updates](#m10-versions-and-updates)                 | design   |             |            | [updates.md](updates.md)                                                                                                |
 | [M11 Web and macOS cutover](#m11-web-and-macos-cutover)               | outline  |             |            | P34                                                                                                                     |
 | [M12 Embedded Tailscale](#m12-embedded-tailscale)                     | spike    |             |            |                                                                                                                         |
@@ -1551,7 +1551,7 @@ starting from an installed 0.11.0 (P24).
 
 Outline: Flutter Web build (self-hosted CanvasKit and fonts, CSP with
 `'wasm-unsafe-eval'`, no inline scripts, hand-written service worker with build ID,
-Web Push, cache headers); agent HTML in a sandboxed opaque-origin iframe (P15);
+Web Push, cache headers); agent HTML in a sandboxed opaque-origin iframe (P15); relative URLs in message content never resolve to the Gateway's origin, and media a message names loads only from public addresses;
 web-only screens (management approval, pairing QR, the pairing v2 approval route
 built in M8); the app switches to pairing v2 only
 (`PIRC_PAIRING_V2` removed, v2 always on), the deploy docs gain the router for the two

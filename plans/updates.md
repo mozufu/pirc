@@ -609,6 +609,12 @@ data, and post-commit recovery does not discard new writes.
 - **Advisories and withdrawals** without a new version are index commits
   (`add-advisory`, `retract-advisory`, `withdraw`); they take effect at each
   Gateway's next check.
+- **Advisories for every ecosystem.** CI checks the Dart and Flutter packages, the
+  Bun lockfile and the Android Gradle dependencies against known advisories, as
+  `cargo deny` does for Rust (M9 step 8); allowed exceptions are recorded with a
+  reason and an expiry date. Release builds install Dart packages with
+  `--enforce-lockfile`, and the JavaScript install runs no package scripts the build
+  does not need.
 - `releasing.md` gains: the precondition, enabling immutable releases, when to add
   an advisory, how to withdraw a release, and that a release published by mistake
   is withdrawn, never edited.
