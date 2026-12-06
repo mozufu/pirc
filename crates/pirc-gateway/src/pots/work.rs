@@ -721,6 +721,17 @@ pub async fn send_call(
     .await
 }
 
+/// Whether the pot may read what the work produced now: the pot is active,
+/// the work is not taken over, and its location is still one the pot directs
+/// work in.
+fn may_read(conn: &Connection, owner: &str, pot_id: &str, session_id: &str) -> ApiResult<bool> {
+    let pot = store::read(conn, owner, pot_id)?;
+    let Ok(work) = pot_work(conn, owner, pot_id, session_id) else {
+        return Ok(false);
+    };
+    Ok(effects::may_read_work(&pot, &work))
+}
+
 pub async fn status(app: &App, owner: &str, pot_id: &str, session_id: &str) -> ApiResult<Value> {
     let (work, last) = {
         let conn = app.db.lock();
@@ -761,19 +772,35 @@ pub async fn status(app: &App, owner: &str, pot_id: &str, session_id: &str) -> A
         } => {
             out["run"] = json!("over");
             out["status"] = json!(status);
-            out["failureReason"] = json!(failure_reason);
-            out["answer"] = json!(answer.chars().take(MAX_ANSWER).collect::<String>());
-            // The result inherits the work's trust and enters the pot's context.
+            // The pot's access is decided now, after the Node's answer came
+            // back, not when the request was made.
             let conn = app.db.lock();
             super::trust::drain_observed(app, &conn, session_id)?;
-            let trust = pot_work(&conn, owner, pot_id, session_id)?.trust;
-            out["work"]["trust"] = json!(trust);
-            let why = format!("the result of the work \"{}\"", work.title);
-            if super::trust::admit(&conn, owner, pot_id, trust, &why)? {
-                drop(conn);
-                app.pots_changed(owner);
-                app.activity_changed(owner);
+            if may_read(&conn, owner, pot_id, session_id)? {
+                out["failureReason"] = json!(failure_reason);
+                out["answer"] = json!(answer.chars().take(MAX_ANSWER).collect::<String>());
+                // The result inherits the work's trust and enters the pot's context.
+                let trust = pot_work(&conn, owner, pot_id, session_id)?.trust;
+                out["work"]["trust"] = json!(trust);
+                let why = format!("the result of the work \"{}\"", work.title);
+                if super::trust::admit(&conn, owner, pot_id, trust, &why)? {
+                    drop(conn);
+                    app.pots_changed(owner);
+                    app.activity_changed(owner);
+                }
             }
+        }
+    }
+    // A pot that may no longer read the work gets where its run stands, and
+    // nothing the work produced.
+    let conn = app.db.lock();
+    if !may_read(&conn, owner, pot_id, session_id)? {
+        let state = pot_work(&conn, owner, pot_id, session_id)?.state;
+        out["work"] = json!({ "id": work.id, "sessionId": work.session_id, "state": state });
+        out["contentAvailable"] = json!(false);
+        if let Some(object) = out.as_object_mut() {
+            object.remove("answer");
+            object.remove("failureReason");
         }
     }
     Ok(out)

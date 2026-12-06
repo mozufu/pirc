@@ -66,8 +66,9 @@ pub enum Effect<'a> {
         root: Option<&'a str>,
     },
     /// Deliver a wake that this pot's DM or group mention queued for another
-    /// pot.
-    WakePot { to: &'a str, group: bool },
+    /// pot. For a group mention, `group` is the group's thread: the receiver
+    /// must still be a member of it.
+    WakePot { to: &'a str, group: Option<&'a str> },
     /// Deliver an observed event's wake to this pot.
     ObserveEvent { event_id: &'a str },
     /// The pot reads an observed event's content (`pot.observe.read`). Only
@@ -206,6 +207,13 @@ fn direct_work(pot: &Pot, workspace_id: &str) -> Option<ApiError> {
     work_access(pot, workspace_id)
 }
 
+/// Whether `pot` may read what `work` produced (`pot.work.status`): the pot
+/// is active, the work is not taken over, and its location is still one the
+/// pot directs work in under the same rules as an instruction.
+pub fn may_read_work(pot: &Pot, work: &Work) -> bool {
+    work.state != "taken_over" && direct_work(pot, &work.workspace_id).is_none()
+}
+
 /// Why an active sender may not address a non-archived recipient under both
 /// pots' current rules, if it may not. A paused recipient can still queue
 /// messages.
@@ -293,6 +301,19 @@ fn evaluate(
         }
         Effect::Post { .. } => (pot.state != PotState::Active).then(|| inactive("send messages")),
         // The record names the cause; the caller gets the one DM refusal.
+        Effect::WakePot {
+            to,
+            group: Some(thread_id),
+        } if !super::threads::is_group_member(conn, thread_id, to)? => {
+            return Ok(Some(Refusal {
+                error: ApiError::new(
+                    403,
+                    "not_a_member",
+                    "You are no longer a member of that group",
+                ),
+                why: "the receiver is no longer in the group".to_owned(),
+            }));
+        }
         Effect::Dm { to, .. } | Effect::Mention { to, .. } | Effect::WakePot { to, .. } => {
             return Ok(dm_cause(conn, owner, pot, to)?.map(|why| Refusal {
                 error: dm_refused(),
@@ -384,7 +405,11 @@ fn record(conn: &Connection, effect: &Effect, why: &str) -> Option<Entry> {
             })
             .root(root),
         Effect::WakePot { to, group } => {
-            let what = if group { "Mention of" } else { "Message to" };
+            let what = if group.is_some() {
+                "Mention of"
+            } else {
+                "Message to"
+            };
             entry(format!(
                 "{what} {} not delivered: {why}",
                 pot_name(conn, to)

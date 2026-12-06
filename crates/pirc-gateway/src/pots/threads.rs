@@ -176,6 +176,18 @@ fn members(conn: &Connection, thread: &mut Thread) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Whether `pot` is a member of the group `thread_id` now.
+pub fn is_group_member(conn: &Connection, thread_id: &str, pot_id: &str) -> ApiResult<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM thread_members WHERE thread_id=?1 AND pot_id=?2",
+            [thread_id, pot_id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 pub fn get(conn: &Connection, owner: &str, id: &str) -> ApiResult<Thread> {
     let mut thread = conn
         .query_row(
@@ -1258,6 +1270,25 @@ pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>
         Err(error) if error.status == 404 => return Ok(None),
         Err(error) => return Err(error),
     };
+    // A pot that left the group since its wake was queued posts nothing into
+    // it; the reply stays on the wake and the pot's activity says so.
+    if thread.kind == "group" && !is_group_member(conn, &thread_id, &pot)? {
+        activity::log(
+            conn,
+            &owner,
+            &pot,
+            Entry::new(
+                Kind::Refused,
+                "Reply not posted: you are no longer a member of that group".to_owned(),
+            )
+            .toward(Counterpart::System)
+            .refs(Refs {
+                thread: Some(thread_id.clone()),
+                ..Refs::default()
+            }),
+        )?;
+        return Ok(None);
+    }
     let reply: String = reply.chars().take(MAX_BODY / 4).collect();
     // The run's trust, lowered by anything its context admitted since.
     let sender_trust =

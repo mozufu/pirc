@@ -75,9 +75,11 @@ enum Revoke {
     ReceiverRule,
     /// The peer is archived.
     ReceiverArchived,
+    /// The peer is removed from the group the acting pot is in.
+    ReceiverRemovedFromGroup,
 }
 
-const REVOCATIONS: [Revoke; 8] = [
+const REVOCATIONS: [Revoke; 9] = [
     Revoke::Reach,
     Revoke::Scopes,
     Revoke::Paused,
@@ -86,6 +88,7 @@ const REVOCATIONS: [Revoke; 8] = [
     Revoke::ReadOnly,
     Revoke::ReceiverRule,
     Revoke::ReceiverArchived,
+    Revoke::ReceiverRemovedFromGroup,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +142,8 @@ fn expected(point: Point, revoke: Revoke) -> Outcome {
         Mention => Allowed,
         // An archived receiver takes no wakes: they wait, as for a paused one.
         WakePot | GroupWake if matches!(revoke, Revoke::ReceiverArchived) => Waits,
+        // A pot that left the group gets none of its queued wakes.
+        GroupWake if matches!(revoke, Revoke::ReceiverRemovedFromGroup) => Failed,
         WakePot | GroupWake if dm_refused => Failed,
         WakePot | GroupWake => Allowed,
         ObserveEvent => match revoke {
@@ -203,6 +208,7 @@ fn world() -> World {
     actor.permissions.dm.send_to = vec![peer.clone()];
     actor.permissions.dm.receive = DmRule::All;
     let actor = create(&mut conn, "alice", actor).unwrap().id;
+    let bystander = create(&mut conn, "alice", input("Bystander")).unwrap().id;
 
     let session = conn
         .create_session("node:repo", "node://node/pot", "node", "pot", "alice")
@@ -229,7 +235,7 @@ fn world() -> World {
             avatar_color: None,
             avatar_image: None,
             host_pot_id: actor.clone(),
-            member_pot_ids: vec![peer.clone()],
+            member_pot_ids: vec![peer.clone(), bystander],
             project_id: None,
         },
     )
@@ -303,8 +309,20 @@ fn world() -> World {
     }
 }
 
+/// The user removes `pot_id` from the group.
+fn remove_from_group(conn: &Connection, w: &World, pot_id: &str) {
+    let group = threads::get(conn, "alice", &w.group).unwrap();
+    let patch: threads::GroupPatch = serde_json::from_value(json!({
+        "revision": group.revision,
+        "memberPotIds": group.pots.iter().filter(|p| *p != pot_id).collect::<Vec<_>>(),
+    }))
+    .unwrap();
+    threads::update_group(conn, "alice", &w.group, patch).unwrap();
+}
+
 fn revoke(conn: &mut Connection, w: &World, revoke: Revoke) {
     let pot_id = match revoke {
+        Revoke::ReceiverRemovedFromGroup => return remove_from_group(conn, w, &w.peer),
         Revoke::ReceiverRule | Revoke::ReceiverArchived => &w.peer,
         _ => &w.actor,
     };
@@ -337,6 +355,7 @@ fn revoke(conn: &mut Connection, w: &World, revoke: Revoke) {
             permissions.dm.receive_from.clear();
         }
         Revoke::Paused | Revoke::Archived | Revoke::ReceiverArchived => unreachable!(),
+        Revoke::ReceiverRemovedFromGroup => unreachable!(),
     }
     update(
         conn,
@@ -589,6 +608,11 @@ fn after_refusal(w: &World, point: Point, outcome: Outcome) {
 async fn every_effect_point_is_decided_on_the_current_permissions() {
     for point in POINTS {
         for revocation in REVOCATIONS {
+            // A name that is not in the group is plain text: there is no
+            // mention to decide.
+            if point == Point::Mention && matches!(revocation, Revoke::ReceiverRemovedFromGroup) {
+                continue;
+            }
             let mut w = world();
             let cell = format!("{point:?} after {revocation:?}");
             assert_eq!(
@@ -669,4 +693,159 @@ async fn a_refused_open_does_not_use_its_one_time_approval() {
         .unwrap();
     assert_eq!((state.as_str(), used_at), ("allowed_once", None));
     assert_eq!(*w.fake.sessions_started(), 0, "the Node was never asked");
+}
+
+/// What the user changes about a pot or its work before the pot reads the
+/// work's status.
+#[derive(Clone, Copy, Debug)]
+enum Withdraw {
+    TakeOver,
+    Pause,
+    Archive,
+    ReachLowered,
+    LocationRemoved,
+    LocationReadOnly,
+}
+
+#[tokio::test]
+async fn work_status_returns_only_the_run_state_once_the_pot_may_not_direct_that_work() {
+    for withdrawn in [
+        None,
+        Some(Withdraw::TakeOver),
+        Some(Withdraw::Pause),
+        Some(Withdraw::Archive),
+        Some(Withdraw::ReachLowered),
+        Some(Withdraw::LocationRemoved),
+        Some(Withdraw::LocationReadOnly),
+    ] {
+        let w = world();
+        let opened = work::open(&w.app, "alice", &w.actor, opening(None))
+            .await
+            .unwrap();
+        let session = opened["work"]["sessionId"].as_str().unwrap().to_owned();
+        let work_id = opened["work"]["id"].as_str().unwrap().to_owned();
+        w.fake.answer();
+        if let Some(withdrawn) = withdrawn {
+            let mut conn = w.app.db.lock();
+            match withdrawn {
+                Withdraw::TakeOver => {
+                    work::take_over(&conn, "alice", &work_id).unwrap();
+                }
+                Withdraw::Pause => revoke(&mut conn, &w, Revoke::Paused),
+                Withdraw::Archive => revoke(&mut conn, &w, Revoke::Archived),
+                Withdraw::ReachLowered => revoke(&mut conn, &w, Revoke::Reach),
+                Withdraw::LocationReadOnly => revoke(&mut conn, &w, Revoke::ReadOnly),
+                Withdraw::LocationRemoved => {
+                    let pot = read(&conn, "alice", &w.actor).unwrap();
+                    let mut permissions = pot.input.permissions;
+                    permissions.work_locations.clear();
+                    update(
+                        &mut conn,
+                        "alice",
+                        &w.actor,
+                        PotPatch {
+                            revision: pot.revision,
+                            permissions: Some(permissions),
+                            ..Default::default()
+                        },
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        let status = work::status(&w.app, "alice", &w.actor, &session)
+            .await
+            .unwrap();
+        let cell = format!("status after {withdrawn:?}");
+        assert_eq!(status["run"], "over", "{cell}");
+        assert_eq!(status["status"], "succeeded", "{cell}");
+        if withdrawn.is_none() {
+            assert_eq!(status["answer"], "Fixed the build.", "{cell}");
+            assert_eq!(status["work"]["title"], "Fix CI", "{cell}");
+        } else {
+            assert!(status.get("answer").is_none(), "{cell}: {status}");
+            assert!(status.get("failureReason").is_none(), "{cell}: {status}");
+            assert!(!status.to_string().contains("Fixed the build."), "{cell}");
+            assert!(status["work"].get("title").is_none(), "{cell}: {status}");
+        }
+    }
+}
+
+fn group_messages(w: &World) -> usize {
+    threads::messages(&w.app.db.lock(), "alice", &w.group, None)
+        .unwrap()
+        .len()
+}
+
+#[tokio::test]
+async fn a_pot_removed_from_a_group_posts_no_reply_into_it() {
+    let w = world();
+    let reply_to_mention = |text: &str| {
+        let woken = send(&w, Target::Thread(&w.group), vec![w.peer.clone()])
+            .unwrap()
+            .woken;
+        assert_eq!(woken, std::slice::from_ref(&w.peer));
+        let conn = w.app.db.lock();
+        let wake = newest_wake(&conn, &w.peer);
+        assert_eq!(
+            runtime::claim_next(&conn, "alice", &w.peer, "UTC").unwrap(),
+            Some(wake.clone())
+        );
+        conn.execute(
+            "UPDATE pot_wakes SET state='settled', reply=?2 WHERE id=?1",
+            params![wake, text],
+        )
+        .unwrap();
+        wake
+    };
+    // A member's reply is posted.
+    let wake = reply_to_mention("Done.");
+    let before = group_messages(&w);
+    let posted = threads::post_reply(&w.app.db.lock(), &wake).unwrap();
+    assert!(posted.is_some());
+    assert_eq!(group_messages(&w), before + 1);
+
+    // Claimed while a member, settled after the user removed the pot.
+    let wake = reply_to_mention("Done again.");
+    remove_from_group(&w.app.db.lock(), &w, &w.peer);
+    let before = group_messages(&w);
+    let refused = refusals(&w.app.db.lock(), &w.peer);
+    assert!(
+        threads::post_reply(&w.app.db.lock(), &wake)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(group_messages(&w), before, "nothing is posted");
+    assert_eq!(refusals(&w.app.db.lock(), &w.peer), refused + 1);
+    // The reply stays on the wake for the user to see.
+    let kept: String = w
+        .app
+        .db
+        .lock()
+        .query_row("SELECT reply FROM pot_wakes WHERE id=?1", [&wake], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(kept, "Done again.");
+}
+
+#[tokio::test]
+async fn a_pot_removed_from_a_group_gets_none_of_the_users_queued_group_wakes() {
+    let w = world();
+    {
+        let conn = w.app.db.lock();
+        let posted = threads::post_user(
+            &conn,
+            "alice",
+            &w.group,
+            "Status?",
+            vec![w.peer.clone()],
+            false,
+        )
+        .unwrap();
+        assert_eq!(posted.woken, std::slice::from_ref(&w.peer));
+    }
+    let wake = newest_wake(&w.app.db.lock(), &w.peer);
+    remove_from_group(&w.app.db.lock(), &w, &w.peer);
+    assert_eq!(claim(&w.app.db.lock(), &w.peer, &wake), Outcome::Failed);
 }

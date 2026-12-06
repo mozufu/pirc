@@ -407,13 +407,37 @@ fn refusal(
     pot_id: &str,
     wake: &QueuedWake,
 ) -> ApiResult<Option<ApiError>> {
-    let (_, source, _, details, _, from_pot) = wake;
+    let (wake_id, source, _, details, _, from_pot) = wake;
+    // A group's wake is delivered only to a pot that is still in the group.
+    let group = if source == "group" {
+        let thread: Option<String> = conn
+            .query_row(
+                "SELECT thread_id FROM pot_wakes WHERE id=?1",
+                [wake_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        Some(thread.unwrap_or_default())
+    } else {
+        None
+    };
+    if let (Some(thread_id), None) = (&group, from_pot) {
+        // The user's own message in the group: no sender's rules apply.
+        if !super::threads::is_group_member(conn, thread_id, pot_id)? {
+            return Ok(Some(ApiError::new(
+                403,
+                "not_a_member",
+                "You are no longer a member of that group",
+            )));
+        }
+    }
     let effect = match (source.as_str(), from_pot.as_deref()) {
-        ("dm" | "group", Some(from)) => Some((
+        ("group" | "dm", Some(from)) => Some((
             from,
             Effect::WakePot {
                 to: pot_id,
-                group: source == "group",
+                group: group.as_deref(),
             },
         )),
         ("event", _) => {
