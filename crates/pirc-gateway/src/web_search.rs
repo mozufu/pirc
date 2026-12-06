@@ -179,7 +179,11 @@ impl WebSearch {
     }
 
     /// Another search service URL and clock (tests).
-    fn with(api_key: Option<String>, url: String, now: Box<dyn Fn() -> i64 + Send + Sync>) -> Self {
+    pub(crate) fn with(
+        api_key: Option<String>,
+        url: String,
+        now: Box<dyn Fn() -> i64 + Send + Sync>,
+    ) -> Self {
         // ring, not aws-lc (as pirc-providers).
         let _ = rustls::crypto::ring::default_provider().install_default();
         // Direct connections, as Node's fetch made them (no proxy variables).
@@ -427,7 +431,7 @@ fn shape_result(item: ExaResult<'_>) -> Option<Value> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
     use axum::Router;
@@ -442,7 +446,7 @@ mod tests {
     type Replies = Arc<Mutex<Vec<(u16, Value)>>>;
 
     /// A fake search service answering with `replies` in order.
-    async fn fake_exa(replies: Vec<(u16, Value)>) -> (String, Calls) {
+    pub(crate) async fn fake_exa(replies: Vec<(u16, Value)>) -> (String, Calls) {
         let calls: Calls = Arc::default();
         let replies: Replies = Arc::new(Mutex::new(replies));
         async fn handle(
@@ -466,7 +470,7 @@ mod tests {
         (url, calls)
     }
 
-    fn exa_results() -> Value {
+    pub(crate) fn exa_results() -> Value {
         json!({
             "results": [
                 {
