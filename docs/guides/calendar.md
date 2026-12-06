@@ -80,7 +80,8 @@ True remote UnifiedPush delivery remains an explicit device acceptance step.
 
 ## Storage and API
 
-Gateway schema 1006 adds events, exceptions, permissions, proposals and reminder
+A Gateway schema migration ([`SCHEMA_VERSION`](../../crates/pirc-gateway/src/db.rs)) adds events, exceptions,
+permissions, proposals and reminder
 delivery records. Existing databases migrate in order; back up before starting
 the new Gateway. There is no node database migration or protocol bump. Personal
 events belong to the user, independent of a workspace/project. Deleting a chat
