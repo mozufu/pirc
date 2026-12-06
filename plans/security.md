@@ -506,9 +506,12 @@ decided on the pot's current scope; pot pushes carry fixed text; pots accept the
    entries are never placed in a prompt or recalled by an agent (the session's
    `workspace.recall` and the Node's recall route); they stay in the user's view,
    to be forgotten. A fact the user's own session learns again is recorded again
-   for agents (`workspace_memory` tests). Still open: a commit from a pot's session
-   can retire the user's entries, and the Gateway's mirror ignores `trust`, so the
-   assistant's memory search lists external entries without saying so.
+   for agents (`workspace_memory` tests). A commit from a pot's session retires
+   only external entries; the other entries it names stay active, and the rest of
+   the commit stands (`workspace_memory` tests). The Node's mirror carries `trust`,
+   and the Gateway keeps no copy of an entry that has one, so the assistant's
+   memory search never lists it and its recall has no copy to fall back on
+   (`memory_mirror` and `memory_records` tests).
 4. **No version numbers in prose.** The five documents link to
    `NODE_PROTOCOL_VERSION` and the `SCHEMA_VERSION` constants instead.
 
