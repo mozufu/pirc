@@ -88,6 +88,7 @@
     <string name="push_pot_opened_work_title">%1$s 開了一項工作</string>
     <string name="push_pot_noticed_title">%1$s 注意到一件事</string>
     <string name="push_pot_noticed_unknown_title">有個 pot 注意到一件事</string>
+    <string name="push_pot_noticed_body">開啟查看它注意到的內容。</string>
     <string name="push_schedule_finished_title">%1$s 已完成</string>
     <string name="push_schedule_failed_title">%1$s 失敗了</string>
     <string name="push_schedule_missed_title">%1$s 已錯過</string>

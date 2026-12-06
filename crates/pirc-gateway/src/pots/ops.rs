@@ -759,8 +759,8 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
         Op::ObserveNote(note) => {
             let conn = app.db.lock();
             let pot = pot_of_session(&conn, owner, &context.session.id)?;
-            let what = Effect::Internal {
-                what: "note an observation",
+            let what = Effect::ObserveNote {
+                event_id: &note.event_id,
             };
             if let Err(waiting) = attempt(
                 app,
@@ -887,7 +887,24 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
             Ok(json!({ "hits": hits }))
         }
         Op::ObserveRead(read) => {
-            let pot = pot_of_session(&app.db.lock(), owner, &context.session.id)?;
+            // Decided on the pot's state, reach and observe scopes now.
+            let pot = {
+                let conn = app.db.lock();
+                let pot = pot_of_session(&conn, owner, &context.session.id)?;
+                let decision = super::effects::decide(
+                    &conn,
+                    owner,
+                    &pot.id,
+                    &Effect::ObserveRead {
+                        event_id: &read.event_id,
+                    },
+                )?;
+                if matches!(decision, Decision::Refused(_)) {
+                    app.activity_changed(owner);
+                }
+                decision.into_result()?;
+                pot
+            };
             let result = super::observe::read(app, owner, &pot.id, &read.event_id).await?;
             // An observed source's own text is outside content.
             admit(

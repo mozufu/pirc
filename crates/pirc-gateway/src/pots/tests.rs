@@ -8,6 +8,7 @@ mod effects;
 mod gate;
 mod instruction_claims;
 mod laundering;
+mod observe_reads;
 mod provenance;
 mod self_settings;
 mod tombstones;

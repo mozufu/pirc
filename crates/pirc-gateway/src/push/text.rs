@@ -42,7 +42,7 @@ pub const POT_HANDOVER: &str = "potHandover";
 pub const POT_REPLIED: &str = "potReplied";
 /// `{pot}`: "<pot> opened work"; the body is the work's title.
 pub const POT_OPENED_WORK: &str = "potOpenedWork";
-/// `{pot}`: "<pot> noticed something"; the body is the pot's note.
+/// `{pot}`: "<pot> noticed something".
 pub const POT_NOTICED: &str = "potNoticed";
 /// `{schedule}`: "<schedule> finished", "… failed", "… was missed",
 /// "… is waiting for you".
@@ -65,6 +65,7 @@ pub const HANDOVER_BODY: &str = "Open the thread to review it.";
 pub const EFFECT_APPROVAL_BODY: &str = "Review the exact action it wants to take.";
 pub const REPLIED_BODY: &str = "Open the thread to read it.";
 pub const NOTICED_TITLE: &str = "A pot noticed something";
+pub const NOTICED_BODY: &str = "Open it to read what it noticed.";
 pub const SCHEDULE_MISSED_BODY: &str = "Allow it to run it now, or dismiss it.";
 pub const SCHEDULE_WAITING_BODY: &str = "The scheduled run needs your answer to go on.";
 pub const SCHEDULE_RESULT_BODY: &str = "Scheduled run: open it to read the result.";

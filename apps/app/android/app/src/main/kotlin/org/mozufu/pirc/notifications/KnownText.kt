@@ -78,6 +78,7 @@ object KnownText {
         "Open the thread to review it." to R.string.push_pot_handover_body,
         "Open the thread to read it." to R.string.push_pot_replied_body,
         "A pot noticed something" to R.string.push_pot_noticed_unknown_title,
+        "Open it to read what it noticed." to R.string.push_pot_noticed_body,
         "Allow it to run it now, or dismiss it." to R.string.push_schedule_missed_body,
         "The scheduled run needs your answer to go on." to R.string.push_schedule_waiting_body,
         "Scheduled run: open it to read the result." to R.string.push_schedule_result_body,

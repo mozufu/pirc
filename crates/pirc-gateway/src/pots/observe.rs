@@ -858,7 +858,8 @@ pub fn mark_read(conn: &Connection, owner: &str, id: &str) -> ApiResult<Notifica
     notification(conn, row)
 }
 
-/// What a notification shows as a push.
+/// What a notification shows as a push: the pot that noticed and a fixed
+/// line. The note itself stays in the notification the push opens.
 pub fn push_message(
     conn: &Connection,
     notification_id: &str,
@@ -875,9 +876,7 @@ pub fn push_message(
             || crate::push::text::NOTICED_TITLE.to_owned(),
             |o| format!("{} noticed something", o.pot_name),
         ),
-        body: first
-            .map(|o| o.note.chars().take(200).collect())
-            .unwrap_or_default(),
+        body: crate::push::text::NOTICED_BODY.to_owned(),
         tag: format!("pot-notification:{}", shown.id),
         target: json!({ "activityNotificationId": shown.id }),
         category: Some(crate::push::Category::Done),

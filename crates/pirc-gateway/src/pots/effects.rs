@@ -70,6 +70,12 @@ pub enum Effect<'a> {
     WakePot { to: &'a str, group: bool },
     /// Deliver an observed event's wake to this pot.
     ObserveEvent { event_id: &'a str },
+    /// The pot reads an observed event's content (`pot.observe.read`). Only
+    /// an active pot whose reach and observe scopes cover the event now may.
+    ObserveRead { event_id: &'a str },
+    /// The pot writes a note on an observed event, and may tell the user
+    /// (`pot.observe.note`). Decided like [`Effect::ObserveRead`].
+    ObserveNote { event_id: &'a str },
     /// The pot proposes a handover to another pot or the user.
     ProposeHandover { to: Option<&'a str> },
     /// This pot receives a handover the user confirmed.
@@ -141,6 +147,30 @@ fn inactive(what: &str) -> ApiError {
         "pot_inactive",
         format!("A paused or archived pot cannot {what}"),
     )
+}
+
+fn out_of_scope() -> ApiError {
+    ApiError::new(
+        403,
+        "forbidden",
+        "That event is no longer in your observe scopes",
+    )
+}
+
+/// Why the pot may not use an event that reached it (`what` it does with
+/// it), if it may not: the pot is active, and its reach and observe scopes
+/// cover the event now.
+fn observed_now(
+    conn: &Connection,
+    owner: &str,
+    pot: &Pot,
+    event_id: &str,
+    what: &str,
+) -> ApiResult<Option<ApiError>> {
+    if pot.state != PotState::Active {
+        return Ok(Some(inactive(what)));
+    }
+    Ok((!super::observe::observes(conn, owner, &pot.id, event_id)?).then(out_of_scope))
 }
 
 /// The rules of a pot's work access, apart from its state.
@@ -238,11 +268,7 @@ fn evaluate(
             Some(refusal) => Some(refusal),
             None => match event_id {
                 Some(event) if !super::observe::observes(conn, owner, &pot.id, event)? => {
-                    Some(ApiError::new(
-                        403,
-                        "forbidden",
-                        "That event is no longer in your observe scopes",
-                    ))
+                    Some(out_of_scope())
                 }
                 _ => None,
             },
@@ -274,13 +300,13 @@ fn evaluate(
             }));
         }
         Effect::ObserveEvent { event_id } => {
-            (!super::observe::observes(conn, owner, &pot.id, event_id)?).then(|| {
-                ApiError::new(
-                    403,
-                    "forbidden",
-                    "That event is no longer in your observe scopes",
-                )
-            })
+            (!super::observe::observes(conn, owner, &pot.id, event_id)?).then(out_of_scope)
+        }
+        Effect::ObserveRead { event_id } => {
+            observed_now(conn, owner, pot, event_id, "read an observed event")?
+        }
+        Effect::ObserveNote { event_id } => {
+            observed_now(conn, owner, pot, event_id, "note an observation")?
         }
         Effect::ProposeHandover { .. } => {
             (pot.state != PotState::Active).then(|| inactive("propose a handover"))
@@ -386,6 +412,12 @@ fn record(conn: &Connection, effect: &Effect, why: &str) -> Option<Entry> {
         }
         Effect::UseTool { tool } => {
             entry(format!("Could not use {tool}: {why}")).toward(Counterpart::System)
+        }
+        Effect::ObserveRead { .. } => {
+            entry(format!("Could not read an observed event: {why}")).toward(Counterpart::System)
+        }
+        Effect::ObserveNote { .. } => {
+            entry(format!("Could not note an observation: {why}")).toward(Counterpart::System)
         }
         Effect::Fallback | Effect::WorkCall => return None,
         Effect::BudgetRequest => {

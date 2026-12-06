@@ -91,6 +91,7 @@
     <string name="push_pot_opened_work_title">%1$s opened work</string>
     <string name="push_pot_noticed_title">%1$s noticed something</string>
     <string name="push_pot_noticed_unknown_title">A pot noticed something</string>
+    <string name="push_pot_noticed_body">Open it to read what it noticed.</string>
     <string name="push_schedule_finished_title">%1$s finished</string>
     <string name="push_schedule_failed_title">%1$s failed</string>
     <string name="push_schedule_missed_title">%1$s was missed</string>
