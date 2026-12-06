@@ -4303,8 +4303,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get effectFromWorkSession => 'A work session it opened';
 
   @override
-  String get effectBrowserProfile =>
-      'Uses the pot\'s browser profile and any sites logged in there.';
+  String get effectBrowserProfileKept =>
+      'Uses the pot\'s kept browser profile and any sites logged in there.';
+
+  @override
+  String get effectBrowserProfileTemporary =>
+      'Uses a temporary browser profile with no logins, deleted afterwards.';
 
   @override
   String get effectUserAsked =>

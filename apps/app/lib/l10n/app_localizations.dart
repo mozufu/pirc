@@ -7395,11 +7395,17 @@ abstract class AppLocalizations {
   /// **'A work session it opened'**
   String get effectFromWorkSession;
 
-  /// No description provided for @effectBrowserProfile.
+  /// No description provided for @effectBrowserProfileKept.
   ///
   /// In en, this message translates to:
-  /// **'Uses the pot\'s browser profile and any sites logged in there.'**
-  String get effectBrowserProfile;
+  /// **'Uses the pot\'s kept browser profile and any sites logged in there.'**
+  String get effectBrowserProfileKept;
+
+  /// No description provided for @effectBrowserProfileTemporary.
+  ///
+  /// In en, this message translates to:
+  /// **'Uses a temporary browser profile with no logins, deleted afterwards.'**
+  String get effectBrowserProfileTemporary;
 
   /// No description provided for @effectUserAsked.
   ///

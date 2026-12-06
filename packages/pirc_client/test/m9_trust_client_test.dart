@@ -50,6 +50,7 @@ Map<String, Object?> _approval({Map<String, Object?> extra = const {}}) => {
   'causalRoot': 'root1',
   'reason': null,
   'usesBrowserProfile': false,
+  'keepsBrowserLogins': false,
   'state': 'pending',
   'denyReason': null,
   'grant': null,
@@ -418,6 +419,7 @@ void main() {
             'effectClass': 'raw_page_access',
             'reason': 'The digest leaves out the table',
             'usesBrowserProfile': true,
+            'keepsBrowserLogins': true,
             'userAsked': false,
             'grantDurationsS': <Object?>[],
             'state': 'allowed_for',
@@ -436,6 +438,7 @@ void main() {
       );
       expect(approval.reason, 'The digest leaves out the table');
       expect(approval.usesBrowserProfile, isTrue);
+      expect(approval.keepsBrowserLogins, isTrue);
       expect(approval.grantDurationsS, isEmpty);
       expect(approval.grant?.expiresAt, 9000);
       expect(approval.grant?.scopeKind, 'pot');

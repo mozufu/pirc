@@ -7,12 +7,15 @@
 //!   the Node registers ([`tell_node`]);
 //! - which pots keep their browser logins (`trust.keepBrowserLogins`): sent
 //!   to every connected Node when the setting changes or the pot is deleted
-//!   ([`kept_changed`]), and as the owner's whole list when a Node registers,
-//!   which also catches a change made while it was away.
+//!   ([`kept_changed`]), and, when a Node registers, as the whole list of
+//!   every allowed user (empty for one with no pot that keeps logins), which
+//!   also catches a change or a deletion made while it was away.
 //!
 //! A failure is logged: the next registration tells the Node again. A Node
 //! that does not know a pot keeps its logins gives its sessions a temporary
 //! profile, never a workspace's.
+
+use std::collections::BTreeMap;
 
 use pirc_protocol::HttpMethod;
 use rusqlite::Connection;
@@ -52,10 +55,15 @@ pub fn sessions_on(conn: &Connection, node_id: &str) -> rusqlite::Result<Vec<Pot
     .collect()
 }
 
-/// The owners' pots that keep their browser logins: `(owner, pot ids)` for
-/// every owner with a pot, pot ids sorted.
-pub fn kept_by_owner(conn: &Connection) -> rusqlite::Result<Vec<(String, Vec<String>)>> {
-    let mut owners: Vec<(String, Vec<String>)> = Vec::new();
+/// The pots that keep their browser logins, for each of `users` and for every
+/// owner of a pot: `(user, pot ids)`, users and pot ids sorted. A user with
+/// no pot, or none that keeps logins, has an empty list.
+pub fn kept_by_owner(
+    conn: &Connection,
+    users: impl IntoIterator<Item = String>,
+) -> rusqlite::Result<Vec<(String, Vec<String>)>> {
+    let mut kept: BTreeMap<String, Vec<String>> =
+        users.into_iter().map(|user| (user, Vec::new())).collect();
     let rows = conn
         .prepare(
             "SELECT p.owner_user,p.id,m.keep_browser_logins
@@ -70,14 +78,12 @@ pub fn kept_by_owner(conn: &Connection) -> rusqlite::Result<Vec<(String, Vec<Str
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (owner, pot, keep) in rows {
-        if owners.last().is_none_or(|(last, _)| *last != owner) {
-            owners.push((owner, Vec::new()));
-        }
-        if keep && let Some((_, kept)) = owners.last_mut() {
-            kept.push(pot);
+        let pots = kept.entry(owner).or_default();
+        if keep {
+            pots.push(pot);
         }
     }
-    Ok(owners)
+    Ok(kept.into_iter().collect())
 }
 
 fn warn(what: &str, node_id: &str, reason: &str) {
@@ -89,7 +95,10 @@ fn warn(what: &str, node_id: &str, reason: &str) {
 pub async fn tell_node(app: &App, node_id: &str) {
     let (sessions, owners) = {
         let conn = app.db.lock();
-        match (sessions_on(&conn, node_id), kept_by_owner(&conn)) {
+        match (
+            sessions_on(&conn, node_id),
+            kept_by_owner(&conn, app.config.auth.allowed_users.iter().cloned()),
+        ) {
             (Ok(sessions), Ok(owners)) => (sessions, owners),
             (Err(error), _) | (_, Err(error)) => {
                 warn("pot browser profiles", node_id, &error.to_string());

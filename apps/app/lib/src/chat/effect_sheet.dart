@@ -41,6 +41,15 @@ String effectClassWords(AppLocalizations l10n, String effectClass) =>
       _ => effectClass,
     };
 
+/// Which browser profile a call uses: the pot's kept one with its logins, or
+/// a temporary one with none.
+String effectBrowserProfileWords(
+  AppLocalizations l10n,
+  EffectApproval approval,
+) => approval.keepsBrowserLogins
+    ? l10n.effectBrowserProfileKept
+    : l10n.effectBrowserProfileTemporary;
+
 /// A grant duration: "30 minutes", "2 hours".
 String durationWords(AppLocalizations l10n, int seconds) => seconds % 3600 == 0
     ? l10n.effectHours(seconds ~/ 3600)
@@ -659,7 +668,8 @@ class _Card extends ConsumerWidget {
     final now = ref.read(clockProvider)();
     final grant = approval.grant;
     final notes = <String>[
-      if (approval.usesBrowserProfile) l10n.effectBrowserProfile,
+      if (approval.usesBrowserProfile)
+        effectBrowserProfileWords(l10n, approval),
       if (approval.userAsked) l10n.effectUserAsked,
       if (approval.external) l10n.trustExternalNote,
       if (grant != null && approval.state == 'allowed_for')

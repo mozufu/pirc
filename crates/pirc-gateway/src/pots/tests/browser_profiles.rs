@@ -311,3 +311,88 @@ async fn a_registering_node_is_told_its_pot_sessions_and_the_pots_that_keep_logi
         ]
     );
 }
+
+/// A user whose last pot was deleted while a Node was unreachable is still
+/// told that Node's list, now empty, when it registers; so is a user who never
+/// had a pot.
+#[tokio::test]
+async fn a_registering_node_is_told_an_empty_list_for_a_user_whose_pots_are_all_gone() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let (app, _dir, seen) = app();
+    let unreachable = Arc::new(AtomicBool::new(false));
+    let (record, down) = (seen.clone(), unreachable.clone());
+    app.nodes
+        .set_test_node(node(), move |request: NodeHttpRequest| {
+            record.lock().unwrap().push((
+                request.method,
+                request.url.clone(),
+                request.user.clone(),
+                request.payload.clone(),
+            ));
+            if down.load(Ordering::SeqCst) {
+                return Err(crate::error::ApiError::new(
+                    502,
+                    "node_unreachable",
+                    "Node unreachable",
+                ));
+            }
+            Ok(NodeHttpResponse {
+                status: 200,
+                body: Some(json!({})),
+            })
+        });
+    let mut keeper = body();
+    keeper["trust"] = json!({ "keepBrowserLogins": true });
+    let (status, created) =
+        call(&app, "POST", "/api/pots", Some("alice"), None, Some(keeper)).await;
+    assert_eq!(status, 201, "{created}");
+    let pot = created["pot"]["id"].as_str().unwrap().to_owned();
+    let revision = created["pot"]["revision"].as_i64().unwrap();
+
+    // The pot is deleted while the Node cannot be told.
+    unreachable.store(true, Ordering::SeqCst);
+    seen.lock().unwrap().clear();
+    let (status, deleted) = call(
+        &app,
+        "POST",
+        &format!("/api/pots/{pot}/retire"),
+        Some("alice"),
+        None,
+        Some(json!({ "mode": "delete", "revision": revision })),
+    )
+    .await;
+    assert_eq!(status, 200, "{deleted}");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [(
+            HttpMethod::Put,
+            format!("/api/pot-browser-profiles/{pot}"),
+            "alice".to_owned(),
+            Some(json!({ "keep": false }))
+        )]
+    );
+    {
+        let conn = app.db.lock();
+        assert!(
+            browser_profiles::kept_by_owner(&conn, Vec::new())
+                .unwrap()
+                .is_empty(),
+            "no pot is left to name its owner"
+        );
+    }
+
+    // The Node registers: every allowed user gets a list, alice's empty.
+    unreachable.store(false, Ordering::SeqCst);
+    seen.lock().unwrap().clear();
+    browser_profiles::tell_node(&app, "node").await;
+    let post = |user: &str| {
+        (
+            HttpMethod::Post,
+            "/api/pot-browser-profiles".to_owned(),
+            user.to_owned(),
+            Some(json!({ "potIds": [] })),
+        )
+    };
+    assert_eq!(*seen.lock().unwrap(), [post("alice"), post("bob")]);
+}

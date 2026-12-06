@@ -466,7 +466,8 @@ class EffectApprovalCardView extends ConsumerWidget {
       ].join(' · '),
       meta: [
         effectClassWords(l10n, approval.effectClass),
-        if (approval.usesBrowserProfile) l10n.effectBrowserProfile,
+        if (approval.usesBrowserProfile)
+          effectBrowserProfileWords(l10n, approval),
         if (approval.userAsked) l10n.effectUserAsked,
         if (approval.external) l10n.trustExternalNote,
       ].join('\n'),

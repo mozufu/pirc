@@ -2734,7 +2734,8 @@
     }
   },
   "effectFromWorkSession": "A work session it opened",
-  "effectBrowserProfile": "Uses the pot's browser profile and any sites logged in there.",
+  "effectBrowserProfileKept": "Uses the pot's kept browser profile and any sites logged in there.",
+  "effectBrowserProfileTemporary": "Uses a temporary browser profile with no logins, deleted afterwards.",
   "effectUserAsked": "You asked for this in this message. What the pot has read may still have changed the action.",
   "effectExpandArgs": "Open the arguments to review them before you allow this.",
   "effectAllowFor": "Allow for {duration}",

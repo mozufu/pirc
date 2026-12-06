@@ -190,6 +190,12 @@ fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
                 "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}"
             ),
         ),
+        (
+            M9_CLAIMS_SCHEMA_VERSION,
+            format!(
+                "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}"
+            ),
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gateway.sqlite");
@@ -206,6 +212,46 @@ fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
             .unwrap();
         assert_eq!(check, "ok");
     }
+}
+
+/// An approval card made before cards recorded the kept profile reads as not
+/// keeping browser logins; a new one may record either.
+#[test]
+fn upgrades_cards_made_before_they_recorded_the_kept_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gateway.sqlite");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(&format!(
+        "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}
+         PRAGMA user_version = {M9_CLAIMS_SCHEMA_VERSION};
+         INSERT INTO pots (id,owner_user,name,created_at,updated_at)
+         VALUES ('p','alice','Pot',1,1);
+         INSERT INTO effect_approvals (id,owner_user,pot_id,op,args_digest,args_preview,args_json,
+          target,effect_class,trust,origin,pot_revision,created_at)
+         VALUES ('old','alice','p','web_fetch','{digest}','{{}}','{{}}','example.com','read',
+          'clean','user',1,1);",
+        digest = "0".repeat(64)
+    ))
+    .unwrap();
+    drop(old);
+    let db = Db::open(&path).unwrap();
+    let conn = db.lock();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    let kept: i64 = conn
+        .query_row(
+            "SELECT keeps_browser_logins FROM effect_approval_states WHERE id='old'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 0);
+    assert!(
+        conn.execute("UPDATE effect_approvals SET keeps_browser_logins=2", [])
+            .is_err()
+    );
 }
 
 /// A step-up runs in the opening transaction: when one of its statements

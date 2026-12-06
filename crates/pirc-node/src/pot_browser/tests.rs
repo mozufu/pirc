@@ -260,3 +260,118 @@ async fn the_gateway_tells_which_pots_keep_their_browser_logins() {
     assert!(!keeps("pot-3"));
     assert!(!kept.join("pot-3").exists());
 }
+
+/// Another user's record of a pot id keeps its profile: a request that
+/// drops nothing of the requesting user's removes nothing, and a profile
+/// with no record at all (a leftover) goes.
+#[tokio::test]
+async fn one_users_request_removes_only_a_profile_nobody_else_keeps() {
+    let (_dir, node) = crate::app::tests::workspace_test_node().await;
+    let kept = node
+        .config
+        .browser
+        .profiles_dir
+        .join(crate::browser::manager::POT_KEPT_PROFILES_DIR);
+    for pot in ["theirs", "mine", "leftover"] {
+        std::fs::create_dir_all(kept.join(pot)).unwrap();
+        std::fs::write(kept.join(pot).join("Cookies"), b"login").unwrap();
+    }
+    {
+        let db = node.db.lock();
+        for (pot, user) in [("theirs", "other-user"), ("mine", "test-user")] {
+            db.execute(
+                "INSERT INTO kept_browser_pots(pot_id,user) VALUES(?1,?2)",
+                params![pot, user],
+            )
+            .unwrap();
+        }
+    }
+    let recorded = |pot: &str| -> Option<String> {
+        node.db
+            .lock()
+            .query_row(
+                "SELECT user FROM kept_browser_pots WHERE pot_id=?1",
+                [pot],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap()
+    };
+    let put_off = |pot: &str| {
+        keep_route(
+            node.clone(),
+            call(
+                "test-user",
+                vec![("id".into(), pot.into())],
+                json!({ "keep": false }),
+            ),
+        )
+    };
+    // Another user's pot id: nothing of this user's, so the profile stays.
+    put_off("theirs").await.unwrap();
+    assert_eq!(recorded("theirs").as_deref(), Some("other-user"));
+    assert!(kept.join("theirs/Cookies").exists());
+    // This user's own record: the profile goes with it.
+    put_off("mine").await.unwrap();
+    assert_eq!(recorded("mine"), None);
+    assert!(!kept.join("mine").exists());
+    // No user records it: a leftover goes.
+    put_off("leftover").await.unwrap();
+    assert!(!kept.join("leftover").exists());
+    assert!(kept.join("theirs/Cookies").exists());
+}
+
+/// A whole list drops only the requesting user's records, and a profile
+/// that is still recorded for another user stays.
+#[tokio::test]
+async fn a_whole_list_removes_only_profiles_it_dropped_for_its_own_user() {
+    let (_dir, node) = crate::app::tests::workspace_test_node().await;
+    let kept = node
+        .config
+        .browser
+        .profiles_dir
+        .join(crate::browser::manager::POT_KEPT_PROFILES_DIR);
+    for pot in ["theirs", "mine"] {
+        std::fs::create_dir_all(kept.join(pot)).unwrap();
+        std::fs::write(kept.join(pot).join("Cookies"), b"login").unwrap();
+    }
+    {
+        let db = node.db.lock();
+        for (pot, user) in [("theirs", "other-user"), ("mine", "test-user")] {
+            db.execute(
+                "INSERT INTO kept_browser_pots(pot_id,user) VALUES(?1,?2)",
+                params![pot, user],
+            )
+            .unwrap();
+        }
+    }
+    // The list leaves out both pots; only this user's own is dropped.
+    let answer = sync_route(
+        node.clone(),
+        call("test-user", Vec::new(), json!({ "potIds": [] })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(answer.body.unwrap(), json!({ "kept": 0, "removed": 1 }));
+    assert!(!kept.join("mine").exists());
+    assert!(kept.join("theirs/Cookies").exists());
+    let theirs: i64 = node
+        .db
+        .lock()
+        .query_row(
+            "SELECT COUNT(*) FROM kept_browser_pots WHERE pot_id='theirs' AND user='other-user'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(theirs, 1);
+    // Listing another user's pot id is refused and removes nothing.
+    let error = sync_route(
+        node.clone(),
+        call("test-user", Vec::new(), json!({ "potIds": ["theirs"] })),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.status, 403);
+    assert!(kept.join("theirs/Cookies").exists());
+}

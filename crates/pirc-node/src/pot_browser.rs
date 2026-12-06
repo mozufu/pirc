@@ -139,8 +139,23 @@ fn forget(conn: &Connection, user: &str, pot_id: &str) -> ApiResult<bool> {
     )? > 0)
 }
 
+/// Remove `pot_id`'s kept profile unless some user still has it recorded as
+/// kept: a profile another user keeps stays.
+async fn remove_unless_recorded(node: &Node, pot_id: &str) -> ApiResult<()> {
+    let recorded = node.db.lock().query_row(
+        "SELECT EXISTS(SELECT 1 FROM kept_browser_pots WHERE pot_id=?1)",
+        [pot_id],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !recorded {
+        node.browser.remove_kept_profile(pot_id).await;
+    }
+    Ok(())
+}
+
 /// `PUT /api/pot-browser-profiles/:id` `{ keep }`: the pot keeps its browser
-/// logins (or no longer does, or is deleted: the kept profile goes).
+/// logins (or no longer does, or is deleted: the kept profile goes, unless
+/// another user has it recorded as kept).
 pub async fn keep_route(node: Node, request: Request) -> ApiResult<Response> {
     require_user(&node, &request)?;
     let pot_id = request
@@ -157,8 +172,9 @@ pub async fn keep_route(node: Node, request: Request) -> ApiResult<Response> {
         keep(&node.db.lock(), &request.user, &pot_id)?;
     } else {
         forget(&node.db.lock(), &request.user, &pot_id)?;
-        // Also when no record was left: the profile may be.
-        node.browser.remove_kept_profile(&pot_id).await;
+        // Also when no record was left: the profile may be. Another user's
+        // record of the same pot id keeps it.
+        remove_unless_recorded(&node, &pot_id).await?;
     }
     Ok(Response::status(200, json!({ "keep": wanted })))
 }
@@ -197,7 +213,7 @@ pub async fn sync_route(node: Node, request: Request) -> ApiResult<Response> {
         dropped
     };
     for pot_id in &dropped {
-        node.browser.remove_kept_profile(pot_id).await;
+        remove_unless_recorded(&node, pot_id).await?;
     }
     Ok(Response::status(
         200,

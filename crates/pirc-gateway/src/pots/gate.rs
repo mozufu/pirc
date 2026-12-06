@@ -292,9 +292,14 @@ pub struct EffectApproval {
     pub causal_root: Option<String>,
     /// The reason the pot stated for raw page access (P40).
     pub reason: Option<String>,
-    /// The call uses the pot's own browser profile, with any site logged in
-    /// there (`web_fetch` and the `browser_*` tools).
+    /// The call uses a browser profile (`web_fetch` and the `browser_*`
+    /// tools): the pot's kept one, with any site logged in there, or a
+    /// temporary one.
     pub uses_browser_profile: bool,
+    /// The pot kept its browser logins when the card was made, so the call
+    /// would use its one kept profile (only when `uses_browser_profile`;
+    /// otherwise false). A card made before this was recorded reads false.
+    pub keeps_browser_logins: bool,
     pub state: ApprovalState,
     pub deny_reason: Option<String>,
     pub grant: Option<Grant>,
@@ -327,7 +332,7 @@ pub struct Grant {
 
 const SELECT: &str = "SELECT id,pot_id,session_id,op,args_preview,args_digest,target,effect_class,
   trust,origin,user_asked,causal_root,effective_state,deny_reason,grant_id,created_at,answered_at,
-  used_at,pot_revision,depth,reason FROM effect_approval_states";
+  used_at,pot_revision,depth,reason,keeps_browser_logins FROM effect_approval_states";
 
 /// Whether a tool call uses the pot's browser and its profile.
 fn uses_browser(op: &str) -> bool {
@@ -342,6 +347,7 @@ fn row(r: &Row) -> rusqlite::Result<(EffectApproval, Option<String>)> {
             pot_id: r.get(1)?,
             session_id: r.get(2)?,
             uses_browser_profile: uses_browser(&op),
+            keeps_browser_logins: r.get::<_, bool>(21)? && uses_browser(&op),
             op,
             args_preview: r.get(4)?,
             args_digest: r.get(5)?,
@@ -647,12 +653,14 @@ pub(super) fn request(
         && trust == Trust::External
         && attempt.class == EffectClass::IrreversibleOrOutbound;
     let id = new_id("eappr");
+    // The pot's setting now; a call that uses no browser profile records false.
+    let keeps_logins = uses_browser(&attempt.call.op) && pot.input.trust.keep_browser_logins;
     // The limit is part of the one insert: no count-then-insert race.
     let inserted = conn.execute(
         "INSERT INTO effect_approvals(id,owner_user,pot_id,session_id,op,args_digest,args_preview,
           target,effect_class,trust,origin,user_asked,causal_root,depth,pot_revision,created_at,
-          args_json,reason)
-         SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?18,?19
+          args_json,reason,keeps_browser_logins)
+         SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?18,?19,?20
          WHERE (SELECT count(*) FROM effect_approval_states
                 WHERE pot_id=?3 AND effective_state='pending') < ?17",
         params![
@@ -675,6 +683,7 @@ pub(super) fn request(
             MAX_PENDING,
             args,
             attempt.reason,
+            keeps_logins,
         ],
     )?;
     if inserted != 1 {
@@ -699,9 +708,12 @@ pub(super) fn request(
         body.push_str(&format!("\n\nIts reason: {reason}"));
     }
     if uses_browser(&attempt.call.op) {
-        body.push_str(
-            "\n\nThis uses the pot's own browser profile and any site that is logged in there.",
-        );
+        body.push_str(if keeps_logins {
+            "\n\nThis uses the pot's kept browser profile and any site that is logged in there."
+        } else {
+            "\n\nThis uses a temporary browser profile that starts with no logins and is \
+             deleted afterwards."
+        });
     }
     if user_asked {
         body.push_str(

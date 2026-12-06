@@ -80,6 +80,90 @@ fn page(url: &str, reason: &str) -> ToolRequest {
     request("web_fetch", json!({ "url": url, "reason": reason }))
 }
 
+/// A pot that keeps its browser logins says the call uses its kept profile and
+/// the sites logged in there.
+#[test]
+fn a_page_card_of_a_pot_that_keeps_logins_names_its_kept_profile() {
+    let w = pots(TrustPreset::Trusted);
+    let conn = w.app.db.lock();
+    user_run(&conn, &w.pot);
+    conn.execute(
+        "UPDATE pot_permissions SET keep_browser_logins=1 WHERE pot_id=?1",
+        [&w.pot],
+    )
+    .unwrap();
+    let kept = card(ask_pot(
+        &w,
+        &conn,
+        &page(
+            "https://docs.example.com/a",
+            "The digest leaves out a table",
+        ),
+    ));
+    assert!(kept.uses_browser_profile);
+    assert!(kept.keeps_browser_logins);
+    assert_eq!(
+        serde_json::to_value(&kept).unwrap()["keepsBrowserLogins"],
+        json!(true)
+    );
+    // The card records the setting it was made under: turning it off later
+    // does not change what an open card says.
+    conn.execute(
+        "UPDATE pot_permissions SET keep_browser_logins=0 WHERE pot_id=?1",
+        [&w.pot],
+    )
+    .unwrap();
+    let again = gate::read(&conn, "alice", &kept.id).unwrap();
+    assert!(again.keeps_browser_logins);
+    let body: String = conn
+        .query_row(
+            "SELECT body FROM messages WHERE card_json LIKE '%' || ?1 || '%'",
+            [&kept.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        body.contains(
+            "This uses the pot's kept browser profile and any site that is logged in there."
+        ),
+        "{body}"
+    );
+    assert!(!body.contains("temporary"), "{body}");
+}
+
+/// A call that uses no browser profile records no kept profile, whatever the
+/// pot's setting.
+#[test]
+fn a_card_for_a_call_without_a_browser_profile_does_not_keep_logins() {
+    let w = pots(TrustPreset::Strict);
+    let conn = w.app.db.lock();
+    user_run(&conn, &w.pot);
+    conn.execute(
+        "UPDATE pot_permissions SET keep_browser_logins=1 WHERE pot_id=?1",
+        [&w.pot],
+    )
+    .unwrap();
+    make_external(&conn, &w.pot);
+    let approval = card(ask_pot(
+        &w,
+        &conn,
+        &request(
+            "unsandboxed_bash",
+            json!({ "command": "make", "reason": "build" }),
+        ),
+    ));
+    assert!(!approval.uses_browser_profile);
+    assert!(!approval.keeps_browser_logins);
+    let body: String = conn
+        .query_row(
+            "SELECT body FROM messages WHERE card_json LIKE '%' || ?1 || '%'",
+            [&approval.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!body.contains("browser profile"), "{body}");
+}
+
 /// Every preset, at both levels, for each Node-side class: a pot's own
 /// call and its work's call run or become a card exactly as the preset
 /// table says. A pot's raw page access is a card everywhere.
@@ -187,8 +271,9 @@ fn reads_run_and_gateway_operations_are_not_decided_twice() {
 
 /// P40: a pot states why it reads a page itself; the approval binds the
 /// page and the reason; an "allow for" answer is a 30-minute task grant for
-/// that page and reason only, and it expires. The card says the pot's
-/// browser profile is used, and the context is external once allowed.
+/// that page and reason only, and it expires. The card says the browser
+/// profile is used (a temporary one unless the pot keeps its logins), and the
+/// context is external once allowed.
 #[test]
 fn raw_page_access_states_a_reason_bound_to_the_page() {
     let w = pots(TrustPreset::Trusted);
@@ -215,6 +300,11 @@ fn raw_page_access_states_a_reason_bound_to_the_page() {
     assert_eq!(first.target, "page:https://docs.example.com");
     assert_eq!(first.reason.as_deref(), Some(reason));
     assert!(first.uses_browser_profile);
+    assert!(!first.keeps_browser_logins);
+    assert_eq!(
+        serde_json::to_value(&first).unwrap()["keepsBrowserLogins"],
+        json!(false)
+    );
     let body: String = conn
         .query_row(
             "SELECT body FROM messages WHERE card_json LIKE '%' || ?1 || '%'",
@@ -223,7 +313,14 @@ fn raw_page_access_states_a_reason_bound_to_the_page() {
         )
         .unwrap();
     assert!(body.contains(reason), "{body}");
-    assert!(body.contains("browser profile"), "{body}");
+    assert!(
+        body.contains(
+            "This uses a temporary browser profile that starts with no logins and is deleted \
+             afterwards."
+        ),
+        "{body}"
+    );
+    assert!(!body.contains("logged in there"), "{body}");
     // Still clean: nothing was read yet.
     assert_eq!(trust::context(&conn, &w.pot).unwrap().trust, Trust::Clean);
     // A raw page grant is a short task grant only.

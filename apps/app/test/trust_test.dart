@@ -47,6 +47,7 @@ Map<String, Object?> effectJson(
   String? causalRoot,
   String? reason,
   bool browser = false,
+  bool keepsLogins = false,
   String state = 'pending',
   String args = _shortArgs,
   List<int> durations = const [1800, 7200, 28800],
@@ -72,19 +73,21 @@ Map<String, Object?> effectJson(
   'causalRoot': ?causalRoot,
   'reason': ?reason,
   'usesBrowserProfile': browser,
+  'keepsBrowserLogins': keepsLogins,
   'state': state,
   'grant': ?grant,
   'createdAt': createdAt ?? at(10, 50),
 };
 
 /// The P40 case: a raw page read with its reason, in the browser profile.
-Map<String, Object?> _p40() => effectJson(
+Map<String, Object?> _p40({bool keepsLogins = false}) => effectJson(
   'e-page',
   op: 'browser.open',
   target: 'https://www.example-hotels.com/booking',
   effectClass: 'raw_page_access',
   reason: 'The booking page shows prices only after you log in',
   browser: true,
+  keepsLogins: keepsLogins,
   args: '{"url":"https://www.example-hotels.com/booking?id=88"}',
   durations: const [1800],
 );
@@ -345,11 +348,42 @@ void main() {
       );
       expect(find.text('Reads a web page itself'), findsOneWidget);
       expect(
-        find.textContaining("Uses the pot's browser profile"),
+        find.textContaining(
+          'Uses a temporary browser profile with no logins, deleted afterwards.',
+        ),
         findsOneWidget,
       );
+      expect(find.textContaining("Uses the pot's kept"), findsNothing);
       expect(find.text('Allow for 30 minutes'), findsOneWidget);
       expect(find.text('Allow for 2 hours'), findsNothing);
+    });
+
+    appTest('a pot that keeps its browser logins says it uses that profile', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _Effects([_p40(keepsLogins: true)]),
+        location: '/chat?effectApproval=e-page',
+      );
+      expect(
+        find.textContaining(
+          "Uses the pot's kept browser profile and any sites logged in there.",
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('temporary browser profile'), findsNothing);
+    });
+
+    appTest('a call without a browser profile says nothing about one', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _Effects([effectJson('e1', keepsLogins: true)]),
+        location: '/chat?effectApproval=e1',
+      );
+      expect(find.textContaining('browser profile'), findsNothing);
     });
 
     appTest('the user asked: says so; allowed once only', (tester) async {
@@ -590,8 +624,37 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        _in(
+          'card-effect-e-page',
+          find.textContaining('Uses a temporary browser profile'),
+        ),
+        findsOneWidget,
+      );
       await _tap(tester, _in('card-effect-e-page', find.text('Review')));
       expect(find.text('Why'), findsOneWidget);
+    });
+
+    appTest('the thread card of a pot that keeps logins says so', (
+      tester,
+    ) async {
+      final fixture = _Effects([_p40(keepsLogins: true)]);
+      fixture.messages.add(
+        messageJson(
+          6,
+          '',
+          authorKind: 'system',
+          card: {'kind': 'effect_approval', 'approvalId': 'e-page'},
+        ),
+      );
+      await _pump(tester, fixture, location: '/chat?open=pot:p-butler');
+      expect(
+        _in(
+          'card-effect-e-page',
+          find.textContaining("Uses the pot's kept browser profile"),
+        ),
+        findsOneWidget,
+      );
     });
 
     appTest('an answered thread card is one line', (tester) async {

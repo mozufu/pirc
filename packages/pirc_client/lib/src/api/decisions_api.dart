@@ -240,6 +240,7 @@ class EffectApproval {
     this.causalRoot,
     this.reason,
     this.usesBrowserProfile = false,
+    this.keepsBrowserLogins = false,
     this.state = 'pending',
     this.denyReason,
     this.grant,
@@ -268,6 +269,7 @@ class EffectApproval {
     causalRoot: text(field(json, 'causalRoot')),
     reason: str(field(json, 'reason')),
     usesBrowserProfile: field(json, 'usesBrowserProfile') == true,
+    keepsBrowserLogins: field(json, 'keepsBrowserLogins') == true,
     state: str(field(json, 'state')) ?? 'pending',
     denyReason: str(field(json, 'denyReason')),
     grant: EffectGrant.fromJson(field(json, 'grant')),
@@ -318,8 +320,14 @@ class EffectApproval {
   /// Why the pot needs the page itself (P40).
   final String? reason;
 
-  /// The call uses the pot's browser profile and any site logged in there.
+  /// The call uses a browser profile: the pot's kept one, with any site logged
+  /// in there ([keepsBrowserLogins]), or a temporary one.
   final bool usesBrowserProfile;
+
+  /// The pot kept its browser logins when the card was made, so the call uses
+  /// its kept profile. Only meaningful when [usesBrowserProfile]; false when
+  /// the server does not send it.
+  final bool keepsBrowserLogins;
 
   /// `pending`, `allowed_once`, `allowed_for`, `denied`, `used` or
   /// `expired`.

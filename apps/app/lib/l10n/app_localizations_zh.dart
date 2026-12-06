@@ -4089,7 +4089,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get effectFromWorkSession => '它開的工作';
 
   @override
-  String get effectBrowserProfile => '會使用這個 pot 的瀏覽器設定檔，以及在那裡登入的網站。';
+  String get effectBrowserProfileKept => '會使用這個 pot 保留的瀏覽器設定檔，以及在那裡登入的網站。';
+
+  @override
+  String get effectBrowserProfileTemporary => '會使用沒有登入的暫時瀏覽器設定檔，用完即刪除。';
 
   @override
   String get effectUserAsked => '這是你在這則訊息裡要求的。不過它讀過的內容仍可能改變了這個動作。';
