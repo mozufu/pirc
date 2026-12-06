@@ -748,6 +748,26 @@ void main() {
     expect(takeover['generation'], 1);
   });
 
+  appTest('browser: the typing field neither changes nor learns the text', (
+    tester,
+  ) async {
+    final s = await _open(tester, PanelSection.browser);
+    final stream = s.gateway!.socket('$_base/browser/stream')!;
+    stream.push({
+      'type': 'state',
+      'state': {'active': true, 'url': 'https://example.test/', 'mode': 'user'},
+    });
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('browser-text')),
+    );
+    expect(field.autocorrect, isFalse);
+    expect(field.enableSuggestions, isFalse);
+    expect(field.enableIMEPersonalizedLearning, isFalse);
+    expect(field.smartDashesType, SmartDashesType.disabled);
+    expect(field.smartQuotesType, SmartQuotesType.disabled);
+  });
+
   appTest('browser: a saved recording loads from the recording route', (
     tester,
   ) async {

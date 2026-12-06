@@ -32,6 +32,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - A pot that changes its own autonomy review or thinking level no longer ends the user's pending approval cards, time-limited approvals or admitted instructions; these changes and reminders show the origin and trust of the run that made them in the pot's activity.
 - A pot reads and notes observed events only while it is active and its reach and observe scopes still cover the event.
 - Pushes about pots carry fixed text: none carries a work title, model, note or other text a pot wrote or chose.
+- The field that sends typing to a browser you took over (Web and Android) no longer autocorrects, suggests words, changes quotes or dashes, or lets the keyboard learn what you type, since it can carry passwords.
 - A pot's instruction into work is decided again just before it runs, also after it waited in a queue behind a running turn: if the user took the work over, paused, archived or deleted the pot, or narrowed its permissions in the meantime, the instruction is not run, and the session notes that. A first instruction's model and thinking level are applied only then.
 
 ### Upgrade notes

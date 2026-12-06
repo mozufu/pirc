@@ -265,6 +265,13 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
               child: TextField(
                 key: const Key('browser-text'),
                 controller: _text,
+                // Typing handed to the browser can be a password: the
+                // keyboard neither changes it nor learns it.
+                autocorrect: false,
+                enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
+                smartDashesType: SmartDashesType.disabled,
+                smartQuotesType: SmartQuotesType.disabled,
                 decoration: InputDecoration(
                   isDense: true,
                   hintText: l10n.browserType,
