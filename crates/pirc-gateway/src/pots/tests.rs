@@ -12,6 +12,7 @@ mod observe_reads;
 mod provenance;
 mod quoted_text;
 mod self_settings;
+mod session_ops;
 mod tombstones;
 mod tool_gate;
 mod trust;

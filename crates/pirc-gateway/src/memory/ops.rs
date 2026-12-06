@@ -175,9 +175,16 @@ pub fn parse_op(op: &str, args: &Value) -> Option<Result<Op, ()>> {
     })
 }
 
+/// Whether the session has the assistant's memory: its mode gives full
+/// assistant access, and it is not a pot's own session. A pot reads the
+/// user's approved USER entries and never the rest, whatever its mode says.
+fn full_assistant(context: &OpContext) -> bool {
+    context.mode.full_assistant() && !context.mode.pot
+}
+
 /// Memory belongs to the assistant: a mode with full assistant access.
 fn require_assistant(context: &OpContext) -> ApiResult<()> {
-    if !context.mode.full_assistant() {
+    if !full_assistant(context) {
         return Err(ApiError::new(
             403,
             "forbidden",
@@ -237,7 +244,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
         // the approved USER entries and nothing else: no notes, no
         // workspaces, and its memory operations stay refused.
         Op::Context => {
-            if !context.mode.full_assistant() {
+            if !full_assistant(context) {
                 let user = {
                     let conn = app.db.lock();
                     super::store(app, &conn).user_context(user)?
