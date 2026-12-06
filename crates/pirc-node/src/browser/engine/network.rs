@@ -181,7 +181,7 @@ use futures_util::future::{BoxFuture, join_all};
 
 use super::Result;
 use super::cdp::{CdpError, Event, Session};
-use crate::browser::hosts::HostGuard;
+use crate::browser::hosts::{HostGuard, local_document};
 use crate::browser::{assets, effects};
 
 /// What kind of target a session is (`targetInfo.type`).
@@ -549,6 +549,7 @@ async fn on_request_paused(
                 "body": "",
             }),
         ),
+        Verdict::Check(url) if local_document(&url) => proceed(),
         Verdict::Check(url) => match guard.blocked_reason(&url).await {
             Some(reason) => {
                 if let Some(frame) = frame

@@ -13,6 +13,11 @@
 //! DNS-rebinding host could still answer a private address after passing
 //! this check. The short cache narrows, but does not close, that window.
 //!
+//! Unlike TS, a URL of any scheme but `http`, `https`, `ws` and `wss` is
+//! refused (TS let every other scheme through); the frame check and the
+//! request interception let a document a page made itself through
+//! ([`local_document`]).
+//!
 //! Also kept from TS as they are (parity):
 //!
 //! - IPv6 ranges that reach other addresses are not classified:
@@ -302,9 +307,13 @@ impl HostGuard {
         let Ok(parsed) = url::Url::parse(url) else {
             return Some("not a valid URL".into());
         };
-        // Only network schemes reach a host; data:, blob:, about: never do.
+        // Only network schemes may be opened. Others are refused here too,
+        // not only by each caller's URL check: `file:` reads the node's own
+        // files, and Chromium's own schemes are not web pages. A frame on a
+        // document the page made itself is let through by the frame check
+        // ([`local_document`]), not here.
         if !matches!(parsed.scheme(), "http" | "https" | "ws" | "wss") {
-            return None;
+            return Some(format!("{}: is not a web address", parsed.scheme()));
         }
         let host = normalize_host(parsed.host_str().unwrap_or(""));
         if let Some((until, reason)) = self.cache.lock().unwrap().get(&host)
@@ -369,6 +378,21 @@ impl HostGuard {
             private_address_kind(address)
                 .map(|kind| format!("{host} resolves to a {kind} address ({address})"))
         })
+    }
+}
+
+/// Whether a frame at `url` shows a document its page made itself
+/// (`about:blank`, `about:srcdoc`, `data:` and `blob:`): it was not loaded
+/// from a host, so the frame check and the request interception let it
+/// through without the host check.
+pub fn local_document(url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
+    };
+    match parsed.scheme() {
+        "data" | "blob" => true,
+        "about" => matches!(parsed.path(), "blank" | "srcdoc"),
+        _ => false,
     }
 }
 
@@ -589,9 +613,18 @@ mod tests {
         contains(&guard, "https://pirc.example/", "gateway").await;
         contains(&guard, "wss://pirc.example/node/connect", "gateway").await;
         contains(&guard, "https://nowhere.example/", "could not be resolved").await;
-        // Never a network host.
-        assert_eq!(guard.blocked_reason("about:blank").await, None);
-        assert_eq!(guard.blocked_reason("data:text/html,hi").await, None);
+        // Not a web address: refused here too, not only by the callers.
+        for url in [
+            "about:blank",
+            "data:text/html,hi",
+            "blob:https://example.test/1",
+            "file:///etc/passwd",
+            "chrome://settings/",
+            "javascript:alert(1)",
+            "ftp://example.test/",
+        ] {
+            contains(&guard, url, "is not a web address").await;
+        }
         let error = guard.check("http://10.0.0.1/").await.unwrap_err();
         assert_eq!(error.status, 403);
         assert_eq!(error.code, "forbidden");
@@ -646,7 +679,10 @@ mod tests {
             guard.blocked_reason("not a url").await.as_deref(),
             Some("not a valid URL")
         );
-        assert_eq!(guard.blocked_reason("file:///etc/passwd").await, None);
+        assert_eq!(
+            guard.blocked_reason("file:///etc/passwd").await.as_deref(),
+            Some("file: is not a web address")
+        );
         let error = blocked_error(&format!("http://a/{}", "é".repeat(300)), "why");
         assert_eq!(
             error.body(),
@@ -690,5 +726,27 @@ mod tests {
             guard.note_refused_hop(&format!("F{index}"), String::new(), String::new());
         }
         assert!(guard.refused_hops.lock().unwrap().len() <= REFUSED_HOPS_MAX);
+    }
+
+    #[test]
+    fn only_a_document_its_page_made_is_local() {
+        for url in [
+            "about:blank",
+            "about:srcdoc",
+            "data:text/html,hi",
+            "blob:https://example.test/1",
+        ] {
+            assert!(local_document(url), "{url}");
+        }
+        for url in [
+            "about:settings",
+            "file:///etc/passwd",
+            "chrome://settings/",
+            "chrome-error://chromewebdata/",
+            "https://example.test/",
+            "",
+        ] {
+            assert!(!local_document(url), "{url}");
+        }
     }
 }

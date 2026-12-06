@@ -20,7 +20,7 @@ use crate::browser::engine::LoadState;
 use crate::browser::engine::MouseButton;
 use crate::browser::engine::locator::WaitState;
 use crate::browser::engine::screenshot::ScreenshotOptions;
-use crate::browser::hosts::blocked_error;
+use crate::browser::hosts::{blocked_error, local_document};
 use crate::browser::recording::{FrameSource, RECORD_MAX, Recording, StillCurrent};
 use crate::browser::util::{
     arg, check_url, clean_error, clip, describe, file_stamp, int_arg, js_string, mask_passwords,
@@ -585,10 +585,15 @@ impl Inner {
     pub(super) async fn assert_allowed(self: &Arc<Self>, page: &PageRef) -> OpResult<()> {
         for frame in page.frames() {
             let url = frame.url();
-            let refused = match self.hosts().blocked_reason(&url).await {
-                Some(reason) => Some((url, reason)),
-                None if url.starts_with("chrome-error:") => self.hosts().refused_hop(&frame.id()),
-                None => None,
+            let refused = if url.starts_with("chrome-error:") {
+                self.hosts().refused_hop(&frame.id())
+            } else if local_document(&url) {
+                None
+            } else {
+                self.hosts()
+                    .blocked_reason(&url)
+                    .await
+                    .map(|reason| (url, reason))
             };
             if let Some((url, reason)) = refused {
                 let _ = page.goto("about:blank", LoadState::Load, ms(10_000)).await;
