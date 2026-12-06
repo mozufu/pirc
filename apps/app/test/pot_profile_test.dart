@@ -861,6 +861,32 @@ void main() {
       expect(fixture.patches.last['revision'], 8);
     });
 
+    appTest('a section the pot changed under its own settings, at the same '
+        'revision, shows the pot\'s value before the user saves over it', (
+      tester,
+    ) async {
+      final fixture = PotProfileFixture();
+      final (gateway, _) = await _pump(tester, fixture, location: _settings);
+      await _tapKey(tester, 'thinking-auto');
+      // The pot chose its own thinking level; its revision stays.
+      fixture.pot = {
+        ...fixture.pot,
+        'models': {
+          ...fixture.pot['models']! as Map<String, Object?>,
+          'thinking': 'high',
+        },
+      };
+      _hint(gateway, 'pots_changed');
+      await tester.pumpAndSettle();
+      await _tapKey(tester, 'save-models');
+      expect(fixture.patches, isEmpty);
+      expect(find.byKey(const ValueKey('conflict-models')), findsOneWidget);
+      // Saving again sends the edit at the pot's revision.
+      await _tapKey(tester, 'save-models');
+      expect(fixture.patches.single['revision'], 7);
+      expect(find.byKey(const ValueKey('saved-models')), findsOneWidget);
+    });
+
     appTest('a refused save shows the message on its section', (tester) async {
       final fixture = PotProfileFixture();
       final gateway = fixture.install();

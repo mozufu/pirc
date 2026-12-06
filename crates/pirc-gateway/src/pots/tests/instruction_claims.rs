@@ -279,6 +279,43 @@ async fn a_claim_after_each_kind_of_revocation_is_refused_and_recorded() {
     }
 }
 
+/// The pot's own thinking level and review interval are settings of its
+/// runtime, not of its permissions: an instruction admitted before the pot
+/// changed them is still claimed, and a settings update by the user ends it.
+#[tokio::test]
+async fn an_admitted_instruction_is_claimed_after_the_pot_changes_its_own_settings() {
+    let w = world().await;
+    let revision = read(&w.app.db.lock(), "alice", &w.pot).unwrap().revision;
+    {
+        let conn = w.app.db.lock();
+        super::super::autonomy::set_thinking(&conn, "alice", &w.pot, "low", "a quick task")
+            .unwrap();
+        super::super::autonomy::set_autonomy(
+            &conn,
+            "alice",
+            &w.pot,
+            None,
+            "quiet",
+            &super::super::combination::Fixed::of(None),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        read(&w.app.db.lock(), "alice", &w.pot).unwrap().revision,
+        revision
+    );
+    let (status, answer) = w.claim(&w.first).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["result"]["claimed"], true);
+    assert_eq!(w.claim(&w.later).await.0, 200);
+
+    // The same instructions, with a settings update by the user instead.
+    let w = world().await;
+    w.apply(Change::SettingsUpdate);
+    assert!(refused(&w.claim(&w.first).await));
+    assert!(refused(&w.claim(&w.later).await));
+}
+
 /// The work of a deleted pot stays open and under the gate, but nothing the
 /// pot sent into it can be claimed any more: its instructions left with it.
 #[tokio::test]

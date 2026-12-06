@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 /// A run woken by an observed event whose free text is outside content: the
 /// pot's context becomes external. Returns the wake.
-fn misled_run(conn: &Connection, pot: &str) -> String {
+pub(super) fn misled_run(conn: &Connection, pot: &str) -> String {
     runtime::enqueue(
         conn,
         "alice",

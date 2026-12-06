@@ -19,8 +19,9 @@
 //!   needs no confirmation.
 //! - A save of only `profile`, `work` or `models`, and the other changes
 //!   that move the revision (pause, resume, a reset of trust, an approved
-//!   budget request, a handover, the pot's own review interval), keep the
-//!   stored confirmation and need none.
+//!   budget request, a handover), keep the stored confirmation and need
+//!   none. The pot's own review interval is not a permission change: it
+//!   leaves the revision and the stored confirmation as they are.
 //! - Under the definition of unattended below, the pot's own `set_autonomy`
 //!   is the only change a pot makes that can make it unattended. A call
 //!   that leaves reviews on is refused with `409 combination_unconfirmed`

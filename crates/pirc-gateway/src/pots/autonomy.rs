@@ -187,7 +187,10 @@ pub fn check_combination(
 }
 
 /// `pot.autonomy.set`: the pot changes its own review interval, `None` turns
-/// reviews off. The pot's revision goes up and the change is logged.
+/// reviews off. The change is a setting of the pot's runtime, not a change of
+/// its permissions: the pot's revision stays, so the user's pending cards,
+/// time-limited grants and admitted instructions stay valid. The activity row
+/// records the origin and trust of the run that made it.
 pub fn set_autonomy(
     conn: &Connection,
     owner: &str,
@@ -213,10 +216,8 @@ pub fn set_autonomy(
         "UPDATE pot_runtime SET autonomy_interval_s=?2,next_review_at=?3 WHERE pot_id=?1",
         params![pot_id, interval_s, next],
     )?;
-    tx.execute(
-        "UPDATE pots SET revision=revision+1,updated_at=?2 WHERE id=?1 AND owner_user=?3",
-        params![pot_id, now_ms(), owner],
-    )?;
+    touch(&tx, owner, pot_id)?;
+    let (trust, run) = super::trust::effective(&tx, owner, pot_id)?;
     let summary = match interval_s {
         Some(interval) => format!(
             "{} set its autonomy review interval to {}",
@@ -230,14 +231,27 @@ pub fn set_autonomy(
         owner,
         pot_id,
         Entry::new(Kind::AutonomyChanged, with_reason(summary, &reason))
-            .toward(Counterpart::System),
+            .toward(Counterpart::System)
+            .provenance(Some(run.origin), Some(trust)),
     )?;
     tx.commit()?;
     Ok(json!({ "intervalS": interval_s, "nextReviewAt": next }))
 }
 
+/// Marks the pot as changed for readers that order or refresh by its update
+/// time, without moving its permission revision.
+fn touch(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<()> {
+    conn.execute(
+        "UPDATE pots SET updated_at=?2 WHERE id=?1 AND owner_user=?3",
+        params![pot_id, now_ms(), owner],
+    )?;
+    Ok(())
+}
+
 /// `pot.thinking.set`: only a pot whose thinking is automatic may choose,
-/// and the level applies from its next wake.
+/// and the level applies from its next wake. Like [`set_autonomy`] it keeps
+/// the pot's revision and records the origin and trust of the run in its
+/// activity row.
 pub fn set_thinking(
     conn: &Connection,
     owner: &str,
@@ -264,10 +278,8 @@ pub fn set_thinking(
         "UPDATE pot_runtime SET thinking=?2 WHERE pot_id=?1",
         params![pot_id, level],
     )?;
-    tx.execute(
-        "UPDATE pots SET revision=revision+1,updated_at=?2 WHERE id=?1 AND owner_user=?3",
-        params![pot_id, now_ms(), owner],
-    )?;
+    touch(&tx, owner, pot_id)?;
+    let (trust, run) = super::trust::effective(&tx, owner, pot_id)?;
     super::activity::log(
         &tx,
         owner,
@@ -282,7 +294,8 @@ pub fn set_thinking(
                 &reason,
             ),
         )
-        .toward(Counterpart::System),
+        .toward(Counterpart::System)
+        .provenance(Some(run.origin), Some(trust)),
     )?;
     tx.commit()?;
     Ok(json!({ "level": level, "appliesFrom": "next_wake" }))
@@ -325,7 +338,7 @@ pub fn create_reminder(
     let id = new_id("rem");
     // The note is written by the run being handled: it keeps that run's
     // effective trust, and wakes the pot with it when due.
-    let (trust, _) = super::trust::effective(&tx, owner, pot_id)?;
+    let (trust, run) = super::trust::effective(&tx, owner, pot_id)?;
     tx.execute(
         "INSERT INTO pot_reminders(id,pot_id,owner_user,note,due_at,created_at,trust)
          VALUES(?1,?2,?3,?4,?5,?6,?7)",
@@ -343,7 +356,8 @@ pub fn create_reminder(
                 utc(at)
             ),
         )
-        .toward(Counterpart::System),
+        .toward(Counterpart::System)
+        .provenance(Some(run.origin), Some(trust)),
     )?;
     tx.commit()?;
     Ok(json!({ "id": id, "at": at, "note": note, "trust": trust }))

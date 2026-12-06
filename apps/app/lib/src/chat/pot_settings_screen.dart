@@ -164,6 +164,13 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
       _conflicts.remove(step);
     });
     final pots = PotsApi(api);
+    // The pot changed this section under the edit (its own review interval
+    // and thinking level do not move the revision): the user sees the
+    // pot's value first, and saves again to replace it.
+    if (_stale.contains(step)) {
+      await _reload(pots, step);
+      return;
+    }
     try {
       final pot = await pots.update(
         widget.potId,

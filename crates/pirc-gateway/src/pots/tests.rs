@@ -9,6 +9,7 @@ mod gate;
 mod instruction_claims;
 mod laundering;
 mod provenance;
+mod self_settings;
 mod tombstones;
 mod tool_gate;
 mod trust;
@@ -2818,6 +2819,10 @@ mod autonomy {
         .await
         .unwrap();
         assert!(off["intervalS"].is_null());
+        assert_eq!(
+            super::read(&app.db.lock(), "alice", &pot).unwrap().revision,
+            1
+        );
 
         // With a stored confirmation: allowed.
         let revision = super::read(&app.db.lock(), "alice", &pot).unwrap().revision;
@@ -2872,9 +2877,10 @@ mod autonomy {
         .unwrap();
         assert_eq!(saved["intervalS"], 7200);
         let read = super::read(&app.db.lock(), "alice", &pot).unwrap();
+        // The pot's own setting is not a permission change: its revision stays.
         assert_eq!(
             (read.revision, read.input.autonomy.interval_s),
-            (2, Some(7200))
+            (1, Some(7200))
         );
         let log = activities(&app.db.lock(), &pot);
         assert!(
