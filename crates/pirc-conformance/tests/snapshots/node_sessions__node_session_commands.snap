@@ -515,7 +515,7 @@ expression: t.into_value()
         "role": "user"
       },
       {
-        "content": "[Your previous response was interrupted by the user.] Partial output:\n\nFirst a",
+        "content": "<pirc-context-<uuid:10>>\n{\"origin\":\"unknown\",\"trust\":\"external\",\"kind\":\"interrupted\",\"text\":\"[Your previous response was interrupted by the user.] Partial output:\\n\\nFirst a\"}\n</pirc-context-<uuid:10>>",
         "role": "user"
       },
       {
@@ -669,7 +669,7 @@ expression: t.into_value()
               "steering": []
             }
           },
-          "id": "rpc_<uuid:10>",
+          "id": "rpc_<uuid:11>",
           "success": true,
           "type": "response"
         },
@@ -845,7 +845,7 @@ expression: t.into_value()
               "steering": []
             }
           },
-          "id": "rpc_<uuid:11>",
+          "id": "rpc_<uuid:12>",
           "success": true,
           "type": "response"
         },
@@ -876,7 +876,7 @@ expression: t.into_value()
             "followUp": [],
             "steering": []
           },
-          "id": "rpc_<uuid:12>",
+          "id": "rpc_<uuid:13>",
           "success": true,
           "type": "response"
         },
@@ -907,7 +907,7 @@ expression: t.into_value()
         "result": {
           "command": "send_now",
           "error": "That message is no longer queued",
-          "id": "rpc_<uuid:13>",
+          "id": "rpc_<uuid:14>",
           "success": false,
           "type": "response"
         },
@@ -981,7 +981,7 @@ expression: t.into_value()
           "role": "user"
         },
         {
-          "content": "[Your previous response was interrupted by the user.] Partial output:\n\nFirst a",
+          "content": "<pirc-context-<uuid:15>>\n{\"origin\":\"unknown\",\"trust\":\"external\",\"kind\":\"interrupted\",\"text\":\"[Your previous response was interrupted by the user.] Partial output:\\n\\nFirst a\"}\n</pirc-context-<uuid:15>>",
           "role": "user"
         },
         {
@@ -1003,7 +1003,7 @@ expression: t.into_value()
           "role": "user"
         },
         {
-          "content": "[Your previous response was interrupted by the user.] Partial output:\n\nFirst a",
+          "content": "<pirc-context-<uuid:16>>\n{\"origin\":\"unknown\",\"trust\":\"external\",\"kind\":\"interrupted\",\"text\":\"[Your previous response was interrupted by the user.] Partial output:\\n\\nFirst a\"}\n</pirc-context-<uuid:16>>",
           "role": "user"
         },
         {
@@ -1033,7 +1033,7 @@ expression: t.into_value()
           "role": "user"
         },
         {
-          "content": "[Your previous response was interrupted by the user.] Partial output:\n\nFirst a",
+          "content": "<pirc-context-<uuid:17>>\n{\"origin\":\"unknown\",\"trust\":\"external\",\"kind\":\"interrupted\",\"text\":\"[Your previous response was interrupted by the user.] Partial output:\\n\\nFirst a\"}\n</pirc-context-<uuid:17>>",
           "role": "user"
         },
         {
@@ -1082,7 +1082,7 @@ expression: t.into_value()
         "result": {
           "command": "set_model",
           "error": "Unknown model fake/missing",
-          "id": "rpc_<uuid:14>",
+          "id": "rpc_<uuid:18>",
           "success": false,
           "type": "response"
         },
@@ -1112,7 +1112,7 @@ expression: t.into_value()
         "result": {
           "command": "set_model",
           "error": "Unknown model nobody/fake-model",
-          "id": "rpc_<uuid:15>",
+          "id": "rpc_<uuid:19>",
           "success": false,
           "type": "response"
         },
@@ -1155,7 +1155,7 @@ expression: t.into_value()
         "payloadHash": "<sha256:13>",
         "result": {
           "command": "set_model",
-          "id": "rpc_<uuid:16>",
+          "id": "rpc_<uuid:20>",
           "success": true,
           "type": "response"
         },
@@ -1197,7 +1197,7 @@ expression: t.into_value()
         "payloadHash": "<sha256:14>",
         "result": {
           "command": "set_thinking_level",
-          "id": "rpc_<uuid:17>",
+          "id": "rpc_<uuid:21>",
           "success": true,
           "type": "response"
         },
@@ -1237,7 +1237,7 @@ expression: t.into_value()
         "payloadHash": "<sha256:15>",
         "result": {
           "command": "set_thinking_level",
-          "id": "rpc_<uuid:18>",
+          "id": "rpc_<uuid:22>",
           "success": true,
           "type": "response"
         },
@@ -1265,7 +1265,7 @@ expression: t.into_value()
         "payloadHash": "<sha256:15>",
         "result": {
           "command": "set_thinking_level",
-          "id": "rpc_<uuid:18>",
+          "id": "rpc_<uuid:22>",
           "success": true,
           "type": "response"
         },
@@ -1307,7 +1307,7 @@ expression: t.into_value()
         "payloadHash": "<sha256:15>",
         "result": {
           "command": "set_thinking_level",
-          "id": "rpc_<uuid:18>",
+          "id": "rpc_<uuid:22>",
           "success": true,
           "type": "response"
         },
@@ -1608,7 +1608,7 @@ expression: t.into_value()
         "createdAt": "<epoch-ms>",
         "endedAt": "<epoch-ms>",
         "failureReason": "Runner exited (SIGKILL)",
-        "id": "run_<uuid:19>",
+        "id": "run_<uuid:23>",
         "startedAt": "<epoch-ms>",
         "status": "interrupted"
       },
@@ -1629,7 +1629,7 @@ expression: t.into_value()
         "payloadHash": "<sha256:16>",
         "result": {
           "command": "prompt",
-          "id": "rpc_<uuid:20>",
+          "id": "rpc_<uuid:24>",
           "success": true,
           "type": "response"
         },
@@ -1680,7 +1680,7 @@ expression: t.into_value()
         "role": "user"
       },
       {
-        "content": "[Your previous response was interrupted by the user.] Partial output:\n\nFirst a",
+        "content": "<pirc-context-<uuid:25>>\n{\"origin\":\"unknown\",\"trust\":\"external\",\"kind\":\"interrupted\",\"text\":\"[Your previous response was interrupted by the user.] Partial output:\\n\\nFirst a\"}\n</pirc-context-<uuid:25>>",
         "role": "user"
       },
       {
@@ -2008,7 +2008,7 @@ expression: t.into_value()
           "createdAt": "<epoch-ms>",
           "endedAt": "<epoch-ms>",
           "failureReason": null,
-          "id": "run_<uuid:21>",
+          "id": "run_<uuid:26>",
           "startedAt": "<epoch-ms>",
           "status": "succeeded"
         },
