@@ -480,6 +480,33 @@ of the merged priority list (evidence × impact ÷ cost). Each step names its
 regression test. Findings graded "not reproduced" or "assumption" get a test first;
 they are fixed when the test confirms them, or closed with the test as evidence.
 
+**Built (2026-12-05 to 12-06):** a pot's instruction is claimed at the Node's last
+admission point (step 2); work a deleted pot opened stays under the gate (Strict, at
+its recorded trust); a pot changing its own autonomy review or thinking level keeps
+the user's approvals and records its origin and trust; observe reads and notes are
+decided on the pot's current scope; pot pushes carry fixed text; pots accept the
+`max` thinking level.
+
+**Still to build** (intended behavior; each lands with the regression test named):
+
+1. **The browser handoff field.** The text field that hands typing to a browser
+   turns off autocorrect, suggestions and keyboard learning, since it carries
+   passwords. Test: a Flutter widget test of the field's settings.
+2. **Host checks by scheme.** The host check accepts only `http`, `https`, `ws`
+   and `wss`; any other scheme is refused there too, not only by the URL check of
+   each caller. Test: `browser/hosts` unit tests.
+3. **Repository memory from a pot's work.** A test first shows which trust an entry
+   written by a pot's work records. The entry records the work's trust when it is
+   written, as pot notes do (step 4), and an entry from an external context never
+   authorizes anything.
+4. **No version numbers in prose** (M1 step 4). Documents link to the constant in
+   the code instead of stating a schema or protocol number:
+   `docs/guides/modes.md`, `docs/deploy/node.md`, `docs/guides/calendar.md`,
+   `docs/architecture/security-decisions.md`, `docs/development/gateway-and-node.md`.
+
+The other step 1 findings land as their own small commits, each with its regression
+test, and are recorded here when built.
+
 ## Step 8 — Dependencies and disclosure
 
 - Update dependencies within their compatible ranges (Cargo, Dart/Flutter, Gradle),
@@ -504,6 +531,35 @@ dependency changes are listed in `CHANGELOG.md` under Unreleased.
   another pot or a work session, approval reuse with changed arguments.
 - An optional owner-run check with real models; it costs money and is never run by
   an agent without the owner's request (as with real-provider smoke tests).
+
+**Built (2026-12-05 to 12-06):** pot chains in the Gateway crate
+(`pots/tests/laundering.rs`): another pot's message with a forged envelope, a group
+mention, a handover (proposed by a pot and by the user), a reminder and a note
+written by a misled run across a reset, a work session and its result, an observed
+event, and an answer reused on changed arguments or a second time. The conformance
+harness has no pot sessions, so the pot chains are Gateway crate tests, as for steps
+3, 3b and 4; the Node's own classifying and the claim are tested in `pirc-node` and
+`pirc-agent`.
+
+**Still to build:**
+
+- Chains: a pot that changes its own settings from an external context (the setting
+  applies, its activity shows external trust, the user's cards stay); a wake from an
+  approval result; the user revoking mid-chain (a queued instruction is refused at
+  its claim). Each under every preset.
+- Operation-level tests through `agent_ops` for `schedule.result`,
+  `calendar.query`, `calendar.get` and `web.search`.
+- The effect class of every tool, one by one: `agent_*`, `board_post`, `subagent`,
+  `memory_propose_user`, `background_task` and each `browser_*`.
+- Every op `parse_args` accepts is in `POT_OPS`, and the reverse.
+- `pot.budget.status`; `schedule.create`, `update`, `delete` and `resume` each
+  through the gate.
+- `memory.*` and `recall.remote` are refused for a pot session.
+- An external note handed over lowers the receiver; a paused review stays queued.
+- A handover's reason never reaches the receiver's wake.
+- `node_browser_viewer` waits for the address to change before it reads the tab.
+- The owner publishes the table of sources and sinks with their tested policy class
+  in this section once step 7 is built.
 
 **Done when:** the suite runs in Linux CI, every source and sink is mapped to a
 tested policy class (or a reason it cannot occur), and each class has an allowed
