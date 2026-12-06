@@ -696,6 +696,9 @@ pub async fn node_connect(
                 .map(str::to_owned)
         })
         .unwrap_or_default();
+    let Ok(upgrade) = upgrade else {
+        return websocket_required();
+    };
     // The credentials are decided before the connection is upgraded: a
     // request that fails them is answered with plain HTTP and never becomes
     // a WebSocket.
@@ -705,9 +708,6 @@ pub async fn node_connect(
     let Some(node_id) = node_id.filter(|_| valid) else {
         log_refused_node(auth::header(&headers, "x-pirc-node-id").as_deref());
         return ApiError::new(401, "unauthenticated", "Invalid node credentials").into_response();
-    };
-    let Ok(upgrade) = upgrade else {
-        return websocket_required();
     };
     upgrade
         .max_message_size(NODE_FRAME_MAX_BYTES)
