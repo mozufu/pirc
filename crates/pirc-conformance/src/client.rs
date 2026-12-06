@@ -190,6 +190,20 @@ impl Connection {
     }
 }
 
+/// The node's answer (`data` of a `response` frame) when the relayed request
+/// `data` is the Gateway telling a registering node which of a user's pots
+/// keep their browser logins (`POST /api/pot-browser-profiles`, sent once per
+/// allowed user after every registration); `None` for any other request. It
+/// answers like the real Node's `sync_route`: every listed pot is kept and
+/// none is dropped, since a fake node holds no recorded pots.
+pub fn kept_browser_logins_answer(data: &Value) -> Option<Value> {
+    if data["method"] != "POST" || data["url"] != "/api/pot-browser-profiles" {
+        return None;
+    }
+    let kept = data["payload"]["potIds"].as_array().map_or(0, Vec::len);
+    Some(serde_json::json!({ "status": 200, "body": { "kept": kept, "removed": 0 } }))
+}
+
 pub struct WebSocket {
     stream: WebSocketStream<MaybeTlsStream<TcpStream>>,
 }

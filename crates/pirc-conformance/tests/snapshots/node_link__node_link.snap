@@ -72,6 +72,21 @@ expression: t.into_value()
   },
   {
     "observed": {
+      "data": {
+        "method": "POST",
+        "payload": {
+          "potIds": []
+        },
+        "url": "/api/pot-browser-profiles",
+        "user": "test@example.com"
+      },
+      "requestId": "<uuid:1>",
+      "type": "request"
+    },
+    "step": "the gateway sends the kept browser logins"
+  },
+  {
+    "observed": {
       "type": "heartbeat_ack"
     },
     "step": "heartbeat"
@@ -133,7 +148,7 @@ expression: t.into_value()
       },
       "epoch": 0,
       "sequence": 3,
-      "sessionId": "session_<uuid:1>",
+      "sessionId": "session_<uuid:2>",
       "timestamp": "<epoch-ms>",
       "type": "pi_event"
     },

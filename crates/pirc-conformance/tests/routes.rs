@@ -32,6 +32,9 @@ fn answer(request: &Value) -> Value {
     let method = request["method"].as_str().unwrap_or_default();
     let url = request["url"].as_str().unwrap_or_default();
     let ok = |body: Value| json!({ "status": 200, "body": body });
+    if let Some(kept) = pirc_conformance::kept_browser_logins_answer(request) {
+        return kept;
+    }
     match (method, url) {
         ("POST", "/api/workspaces") => json!({ "status": 201, "body": { "workspace": {
             "id": "added", "displayName": request["payload"]["displayName"], "mode": "directory", "kind": "directory" } } }),

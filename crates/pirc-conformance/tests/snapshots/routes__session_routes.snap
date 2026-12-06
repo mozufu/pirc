@@ -27,6 +27,14 @@ expression: t.into_value()
       {
         "method": "POST",
         "payload": {
+          "potIds": []
+        },
+        "url": "/api/pot-browser-profiles",
+        "user": "test@example.com"
+      },
+      {
+        "method": "POST",
+        "payload": {
           "displayName": "Project",
           "mode": "directory",
           "path": "/srv/project",

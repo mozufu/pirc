@@ -80,6 +80,18 @@ impl FakeNode {
                         socket.close().await;
                         return;
                     }
+                    Step::In(Ok(frame))
+                        if frame["type"] == "request"
+                            && pirc_conformance::kept_browser_logins_answer(&frame["data"])
+                                .is_some() =>
+                    {
+                        // Not a relayed request: the kept browser logins the
+                        // Gateway sends after every registration.
+                        let data = pirc_conformance::kept_browser_logins_answer(&frame["data"]);
+                        let reply = json!({ "type": "response", "requestId": frame["requestId"],
+                            "data": data });
+                        socket.send_json(&reply).await;
+                    }
                     Step::In(Ok(frame)) if frame["type"] == "request" => {
                         log.lock().unwrap().push(frame["data"].clone());
                         let reply = json!({ "type": "response", "requestId": frame["requestId"],

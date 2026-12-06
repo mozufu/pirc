@@ -319,9 +319,16 @@ impl FakeNode {
                 tokio::select! {
                     frame = socket.next_json() => {
                         let Ok(frame) = frame else { return };
+                        let kept = pirc_conformance::kept_browser_logins_answer(&frame["data"]);
                         let answer = {
                             let mut state = state.lock().unwrap();
                             match frame["type"].as_str() {
+                                // The kept browser logins the Gateway sends after
+                                // every registration are not a relayed request.
+                                Some("request") if kept.is_some() => kept.map(|data| {
+                                    json!({ "type": "response", "requestId": frame["requestId"],
+                                        "data": data })
+                                }),
                                 Some("request") => {
                                     state.relayed.push(frame["data"].clone());
                                     Some(json!({ "type": "response", "requestId": frame["requestId"],

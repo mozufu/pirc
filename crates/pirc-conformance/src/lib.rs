@@ -21,7 +21,7 @@ mod normalize;
 pub use agent::{
     AgentOptions, AgentRun, Answers, Gate, ModelReply, Recorder, Responder, fake_models,
 };
-pub use client::{Api, Connection, Response, WebSocket};
+pub use client::{Api, Connection, Response, WebSocket, kept_browser_logins_answer};
 pub use cluster::{
     CHATS_WORKSPACE_ID, Cluster, FAKE_SRT_CONTROL_LOG, GatewayOptions, HOST, LoneNode, NODE_ID,
     NODE_TOKEN, NodeOptions, ORIGIN, TARGET_WORKSPACE_ID, USER, WORKSPACE_ID, bin_dir,

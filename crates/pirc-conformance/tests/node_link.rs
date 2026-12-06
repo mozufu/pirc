@@ -28,6 +28,21 @@ async fn receive(socket: &mut WebSocket, what: &str) -> Value {
     frame
 }
 
+/// The request every registration brings (`POST /api/pot-browser-profiles`,
+/// once per allowed user): received, then answered as the real node does.
+async fn kept_browser_logins(socket: &mut WebSocket) -> Value {
+    let request = receive(socket, "the kept browser logins request").await;
+    assert_eq!(request["type"], "request", "{request}");
+    let data = pirc_conformance::kept_browser_logins_answer(&request["data"])
+        .unwrap_or_else(|| panic!("not the kept browser logins request: {request}"));
+    send(
+        socket,
+        &json!({ "type": "response", "requestId": request["requestId"], "data": data }),
+    )
+    .await;
+    request
+}
+
 fn register(protocol: Value) -> Value {
     json!({
         "type": "register",
@@ -132,6 +147,10 @@ async fn node_link() {
     let registered = receive(&mut node, "registered").await;
     t.note("register", registered);
     assert_eq!(receive(&mut node, "modes").await["type"], "modes");
+    t.note(
+        "the gateway sends the kept browser logins",
+        kept_browser_logins(&mut node).await,
+    );
 
     send(&mut node, &json!({ "type": "heartbeat" })).await;
     t.note("heartbeat", receive(&mut node, "heartbeat_ack").await);
@@ -187,6 +206,9 @@ async fn node_link() {
     );
     let registered = receive(&mut replacement, "registered").await;
     t.note("the replacement registers", registered);
+    // The modes catalog, then the request every registration brings.
+    assert_eq!(receive(&mut replacement, "modes").await["type"], "modes");
+    kept_browser_logins(&mut replacement).await;
 
     replacement
         .send_json(&json!({ "type": "something_else" }))
