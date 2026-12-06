@@ -438,6 +438,78 @@ async fn a_model_the_pot_no_longer_has_is_refused_at_the_same_revision() {
     assert!(refused(&w.claim(&w.first).await));
 }
 
+/// The model of a first instruction is checked at its claim against what the
+/// pot holds then, even at the revision it was admitted at.
+#[tokio::test]
+async fn a_first_instruction_runs_only_on_a_model_the_pot_still_starts_directly() {
+    for (cell, edit) in [
+        (
+            "removed",
+            "DELETE FROM pot_work_models WHERE pot_id=?1 AND model='claude-fable-5'",
+        ),
+        (
+            "changed to ask",
+            "UPDATE pot_work_models SET mode='ask' WHERE pot_id=?1 AND model='claude-fable-5'",
+        ),
+    ] {
+        let w = world().await;
+        let revision = read(&w.app.db.lock(), "alice", &w.pot).unwrap().revision;
+        let changed = w.app.db.lock().execute(edit, params![w.pot]).unwrap();
+        assert_eq!(changed, 1, "{cell}");
+        assert_eq!(
+            read(&w.app.db.lock(), "alice", &w.pot).unwrap().revision,
+            revision
+        );
+        let answer = w.claim(&w.first).await;
+        assert!(refused(&answer), "{cell}: {answer:?}");
+        assert!(answer.1.to_string().contains("starts directly"), "{cell}");
+        assert!(w.row(&w.first).0.is_none(), "{cell}");
+        assert_eq!(w.refusals(), 1, "{cell}: the pot is told");
+        // A later instruction brings no model: it is decided on the pot's
+        // permissions as before.
+        assert_eq!(w.claim(&w.later).await.0, 200, "{cell}");
+    }
+}
+
+#[tokio::test]
+async fn a_first_instruction_of_an_approved_ask_start_is_claimed_and_ends_with_the_model() {
+    use super::super::approvals;
+    let (app, _dir, _fake) = super::work::setup_for_dispatch();
+    let pot = super::work::pot_for_dispatch(&app, "Tester");
+    let mut ask = opening(None);
+    ask.provider = Some("oauth:anthropic".into());
+    ask.model = Some("claude-opus-5".into());
+    let asked = work::open(&app, "alice", &pot, ask.clone()).await.unwrap();
+    let approval = asked["approvalId"].as_str().unwrap().to_owned();
+    approvals::answer(
+        &mut app.db.lock(),
+        "alice",
+        &approval,
+        approvals::Answer {
+            answer: approvals::Decision::AllowOnce,
+            reason: None,
+            instruction_digest: Some(crate::util::sha256_hex("Make the build green.")),
+        },
+    )
+    .unwrap();
+    ask.approval_id = Some(approval);
+    let opened = work::open(&app, "alice", &pot, ask).await.unwrap();
+    assert_eq!(opened["instruction"]["delivery"], "delivered");
+    let first = opened["instruction"]["instructionId"].as_str().unwrap();
+    let claim = |instruction: &str| {
+        crate::agent_ops::run(
+            &app,
+            "node",
+            "remote-1",
+            CLAIM_INSTRUCTION_OP,
+            json!({ "instructionId": instruction }),
+        )
+    };
+    let (status, answer) = claim(first).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["result"]["model"]["id"], "claude-opus-5");
+}
+
 #[tokio::test]
 async fn an_instruction_the_node_never_accepted_is_not_claimed() {
     let w = world().await;

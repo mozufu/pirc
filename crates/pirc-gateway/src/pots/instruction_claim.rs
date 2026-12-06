@@ -12,8 +12,9 @@
 //! the asking session, is not claimed or refused already, and its work is not
 //! taken over; the pot still exists, is active, and is at the revision the
 //! instruction was admitted at; the pot's reach, the work's location and its
-//! write access, and the model of a first instruction are checked as
-//! [`effects::check`] does for an instruction. No new approval is asked: the
+//! write access are checked as [`effects::check`] does for an instruction,
+//! and a first instruction's model must still be one the pot starts directly
+//! (or one the user approved for this start). No new approval is asked: the
 //! admission spent the one the start needed. A refusal is recorded on the
 //! instruction and in the pot's activity, and is final; a second claim of
 //! the same instruction is refused, so a lost answer is never retried as a
@@ -31,6 +32,7 @@ use pirc_protocol::effect::{CLAIM_INSTRUCTION_OP, INSTRUCTION_REFUSED};
 
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
 use super::effects::{self, Effect};
+use super::store::ModelMode;
 use super::work::{self, Work};
 use crate::agent_ops::OpContext;
 use crate::app::AppState;
@@ -106,6 +108,36 @@ fn recorded(conn: &Connection, id: &str) -> ApiResult<Option<Recorded>> {
         .optional()?)
 }
 
+/// Whether the user's one-time approval of this work's start, at the pot
+/// revision the instruction was admitted at, was used for the model the
+/// instruction names.
+fn approved_start(
+    conn: &Connection,
+    owner: &str,
+    work: &Work,
+    instruction: &Recorded,
+    revision: i64,
+) -> ApiResult<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM model_approvals
+             WHERE owner_user=?1 AND pot_id=?2 AND state='used' AND pot_revision=?3
+               AND workspace_id=?4 AND work_title=?5 AND provider=?6 AND model=?7",
+            params![
+                owner,
+                work.pot_id,
+                revision,
+                work.workspace_id,
+                work.title,
+                instruction.provider,
+                instruction.model
+            ],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 /// Why `instruction` of `work` may not run now, if it may not.
 fn refused_because(
     conn: &Connection,
@@ -140,15 +172,26 @@ fn refused_because(
             "the pot's settings changed after it was admitted".to_owned(),
         ));
     }
-    if let (Some(provider), Some(model)) = (&instruction.provider, &instruction.model)
-        && !pot
+    if let (Some(provider), Some(model)) = (&instruction.provider, &instruction.model) {
+        let listed = pot
             .input
             .models
             .work_models
             .iter()
-            .any(|m| &m.provider == provider && &m.model == model)
-    {
-        return Ok(Some("its model is no longer one of the pot's".to_owned()));
+            .find(|m| &m.provider == provider && &m.model == model);
+        // A first instruction starts a model: it still needs the pot to hold
+        // that model as one it starts directly, or, for an `ask` model, the
+        // user's approval of this very start.
+        let runs = match listed.map(|m| m.mode) {
+            Some(ModelMode::Direct) => true,
+            Some(ModelMode::Ask) => approved_start(conn, owner, work, instruction, revision)?,
+            None => false,
+        };
+        if !runs {
+            return Ok(Some(
+                "its model is no longer one the pot starts directly".to_owned(),
+            ));
+        }
     }
     Ok(None)
 }
