@@ -86,7 +86,9 @@ async fn runs_a_command_read_only_without_network() {
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
     assert_eq!(args[args.len() - 3..], ["--", "/bin/true", "x"]);
-    assert!(args.contains(&"--unshare-net".to_owned()));
+    for flag in ["--unshare-net", "--unshare-ipc", "--unshare-uts"] {
+        assert!(args.contains(&flag.to_owned()), "{flag}");
+    }
     assert!(
         !args
             .iter()
@@ -94,7 +96,21 @@ async fn runs_a_command_read_only_without_network() {
     );
     prepared.cleanup();
 
+    let host_namespace = |kind: &str| {
+        std::fs::read_link(format!("/proc/self/ns/{kind}"))
+            .unwrap()
+            .display()
+            .to_string()
+    };
+    let own_namespace = |kind: &str| {
+        format!(
+            "[ \"$(readlink /proc/self/ns/{kind})\" != '{}' ]",
+            host_namespace(kind)
+        )
+    };
     let cases = [
+        ("have its own IPC namespace", own_namespace("ipc"), true),
+        ("have its own UTS namespace", own_namespace("uts"), true),
         ("read the workspace", format!("cat {w}/README"), true),
         ("write the workspace", format!("echo x > {w}/new"), false),
         (

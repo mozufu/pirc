@@ -64,7 +64,8 @@ fn proxy_from_env() -> Option<(Option<String>, String)> {
 /// stdout. `direct:<port>` connects to the host's port without the proxy;
 /// `bind` listens on a loopback port and connects to it; `unix:<path>`
 /// sends `ping` to a Unix socket and prints the answer; `read:<path>` says
-/// whether the file can be read; a URL is fetched through `HTTP_PROXY`.
+/// whether the file can be read; `shm:<name>` opens an existing POSIX shared
+/// memory segment and `shmnew:<name>` creates one (and removes it); a URL is fetched through `HTTP_PROXY`.
 /// Every target after the first waits for a line on stdin first.
 #[test]
 fn sandbox_client() {
@@ -92,6 +93,29 @@ fn sandbox_client() {
             match fs::read(file) {
                 Ok(_) => "read".to_owned(),
                 Err(error) => format!("unreadable: {:?}", error.kind()),
+            }
+        } else if let Some(name) = target.strip_prefix("shm:") {
+            use nix::fcntl::OFlag;
+            use nix::sys::mman::shm_open;
+            use nix::sys::stat::Mode;
+            match shm_open(name, OFlag::O_RDWR, Mode::empty()) {
+                Ok(_) => "opened".to_owned(),
+                Err(error) => format!("refused: {error}"),
+            }
+        } else if let Some(name) = target.strip_prefix("shmnew:") {
+            use nix::fcntl::OFlag;
+            use nix::sys::mman::{shm_open, shm_unlink};
+            use nix::sys::stat::Mode;
+            match shm_open(
+                name,
+                OFlag::O_RDWR | OFlag::O_CREAT | OFlag::O_EXCL,
+                Mode::S_IRUSR | Mode::S_IWUSR,
+            ) {
+                Ok(_) => {
+                    let _ = shm_unlink(name);
+                    "created".to_owned()
+                }
+                Err(error) => format!("refused: {error}"),
             }
         } else if target == "bind" {
             match std::net::TcpListener::bind("127.0.0.1:0") {
@@ -685,6 +709,49 @@ async fn local_binding_opens_loopback_but_not_the_network() {
     // srt's `(remote ip "localhost:*")`: every loopback port, the host's too.
     assert_eq!(results[1], "connected");
     assert_eq!(results[2], "HTTP/1.1 403 Forbidden", "the allowlist holds");
+    prepared.cleanup();
+}
+
+/// A command in the sandbox cannot open a POSIX shared memory segment of
+/// the host, nor create one; the same client outside the sandbox can.
+#[tokio::test]
+async fn a_sandboxed_command_cannot_open_host_posix_shared_memory() {
+    use nix::fcntl::OFlag;
+    use nix::sys::mman::{shm_open, shm_unlink};
+    use nix::sys::stat::Mode;
+
+    let f = fixture("shm");
+    let name = format!("/pircshm{}", std::process::id());
+    let own = format!("/pircshn{}", std::process::id());
+    let _segment = shm_open(
+        name.as_str(),
+        OFlag::O_RDWR | OFlag::O_CREAT | OFlag::O_EXCL,
+        Mode::S_IRUSR | Mode::S_IWUSR,
+    )
+    .unwrap();
+    let targets = format!("shm:{name} shmnew:{own}");
+    // Without the sandbox the client opens it: the refusal below is the
+    // profile's, not the client's.
+    let exe = std::env::current_exe().unwrap();
+    let outside = std::process::Command::new(&exe)
+        .args([
+            "--exact",
+            "sandbox_client",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(CLIENT, &targets)
+        .stdin(Stdio::piped())
+        .output()
+        .unwrap();
+    let outside = String::from_utf8_lossy(&outside.stdout);
+    assert!(outside.contains("@@ opened"), "{outside}");
+    let prepared = f.prepare("pi_shm").await;
+    let results = run_client(&prepared, &targets).await;
+    let _ = shm_unlink(name.as_str());
+    let _ = shm_unlink(own.as_str());
+    assert!(results[0].starts_with("refused"), "{results:?}");
+    assert!(results[1].starts_with("refused"), "{results:?}");
     prepared.cleanup();
 }
 

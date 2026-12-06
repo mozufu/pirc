@@ -31,9 +31,6 @@
 )
 
 
-; POSIX IPC - shared memory
-(allow ipc-posix-shm)
-
 ; POSIX IPC - semaphores for Python multiprocessing
 (allow ipc-posix-sem)
 

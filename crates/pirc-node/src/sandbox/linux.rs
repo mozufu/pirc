@@ -141,10 +141,23 @@ pub struct BwrapArgs {
     pub mounts: Range<usize>,
 }
 
+/// The namespaces a command gets of its own besides the network's: PID,
+/// user, IPC (no host System V or POSIX IPC objects), UTS (its own host
+/// name) and cgroup (its own view of the hierarchy; `-try` so a kernel
+/// without cgroup namespaces still starts it).
+const NAMESPACE_ARGS: [&str; 5] = [
+    "--unshare-pid",
+    "--unshare-user",
+    "--unshare-ipc",
+    "--unshare-uts",
+    "--unshare-cgroup-try",
+];
+
 /// The namespaces, `/dev`, capabilities and `/proc` after the filesystem,
 /// in srt's order.
 fn finish(options: &mut Vec<String>) {
-    options.extend(["--dev", "/dev", "--unshare-pid", "--unshare-user"].map(String::from));
+    options.extend(["--dev", "/dev"].map(String::from));
+    options.extend(NAMESPACE_ARGS.map(String::from));
     // What keeps a command running as uid 0 from unmounting a denial,
     // without srt's seccomp helper (pirc's case).
     options.extend(caps::capability_args().map(String::from));
@@ -774,6 +787,9 @@ mod tests {
                 "/dev",
                 "--unshare-pid",
                 "--unshare-user",
+                "--unshare-ipc",
+                "--unshare-uts",
+                "--unshare-cgroup-try",
                 "--cap-drop",
                 "ALL",
                 "--proc",
@@ -820,6 +836,9 @@ mod tests {
                 "/dev",
                 "--unshare-pid",
                 "--unshare-user",
+                "--unshare-ipc",
+                "--unshare-uts",
+                "--unshare-cgroup-try",
                 "--cap-drop",
                 "ALL",
                 "--proc",

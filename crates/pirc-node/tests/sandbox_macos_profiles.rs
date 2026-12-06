@@ -111,10 +111,13 @@ fn tmp_claude(expected: &str) -> String {
     expected.replace(&pair, &resolved.into_iter().collect::<String>())
 }
 
-/// The case's recording with its placeholders filled in.
+/// The case's recording with its placeholders filled in. srt's recordings
+/// grant POSIX shared memory; pirc's profile does not (see
+/// `profile::BASE`), so that rule is left out of what they are compared to.
 fn expected(file: &str, root: &str) -> String {
     let text = fs::read_to_string(file)
         .unwrap()
+        .replace("; POSIX IPC - shared memory\n(allow ipc-posix-shm)\n\n", "")
         .replace("  {ROOT_ANCESTORS}\n", &ancestors(root))
         .replace("{ROOT}", root)
         .replace("{TAG}", TAG)
@@ -428,7 +431,8 @@ fn production_profiles_hold_pircs_deviations() {
     );
     let readonly = production_profile(case("readonly"));
     assert!(!readonly.contains("tmp/claude"));
-    assert!(!readonly.contains("(allow ipc-posix-shm)"));
+    assert!(!readonly.contains("ipc-posix-shm"));
+    assert!(!production_profile(case("session")).contains("ipc-posix-shm"));
 }
 
 /// Paths are spelled into the profile as SBPL string literals: `"` and `\`

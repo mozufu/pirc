@@ -65,6 +65,8 @@ pirc-ptc = { path = "../pirc-ptc" }
 seccompiler = "0.5"
 
 [dev-dependencies]
+# POSIX shared memory in the macOS sandbox test.
+nix = { version = "0.31", features = ["fs", "mman"] }
 pirc-conformance = { path = "../pirc-conformance" }
 tempfile = "3"
 tokio = { version = "1", features = ["full", "test-util"] }

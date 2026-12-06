@@ -31,22 +31,23 @@ use super::paths::{
 /// none of the opt-in Mach services), after its `;;` header.
 ///
 /// It also allows a few host side effects that are not file writes or
-/// network access: POSIX shared memory of any name, writing the
-/// `kern.tcsm_enable` sysctl, posting distributed notifications, and
-/// lookups of the LaunchServices and security daemons. Sessions keep them
-/// (srt's agent profile); the read-only profile drops them
-/// ([`READONLY_BASE_DROPS`]).
+/// network access: writing the `kern.tcsm_enable` sysctl, posting
+/// distributed notifications, and lookups of the LaunchServices and
+/// security daemons. Sessions keep them (srt's agent profile); the
+/// read-only profile drops them ([`READONLY_BASE_DROPS`]). Unlike srt's
+/// profile it grants no POSIX shared memory (`ipc-posix-shm*`): a command
+/// cannot open the host's segments, nor create its own (POSIX semaphores,
+/// which Python's multiprocessing uses, stay).
 const BASE: &str = include_str!("base.sb");
 
 /// Not srt's: what the read-only profile ([`ProfileInput::readonly`])
 /// leaves out of [`BASE`], so the Git panel's command has no host side
 /// effects beyond its temp directory either. Semaphores, user preferences,
 /// the other Mach services and IOKit stay.
-pub const READONLY_BASE_DROPS: [&str; 7] = [
+pub const READONLY_BASE_DROPS: [&str; 6] = [
     "  (global-name \"com.apple.distributed_notifications@Uv3\")\n",
     "  (global-name \"com.apple.securityd.xpc\")\n",
     "  (global-name \"com.apple.coreservices.launchservicesd\")\n",
-    "; POSIX IPC - shared memory\n(allow ipc-posix-shm)\n\n",
     "; V8 thread calculations\n(allow sysctl-write\n  (sysctl-name \"kern.tcsm_enable\")\n)\n\n",
     "; Distributed notifications\n(allow distributed-notification-post)\n\n",
     "; Specific mach-lookup permissions for security operations\n(allow mach-lookup (global-name \"com.apple.SecurityServer\"))\n\n",
