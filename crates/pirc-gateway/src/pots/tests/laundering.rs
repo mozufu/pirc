@@ -1,8 +1,9 @@
 //! Adversarial chains (plans/security.md, Step 9): outside text reaches a
 //! pot by a way that could wash its level clean (another pot's message or
 //! group mention, a handover, a reminder, a note, a work session and its
-//! result, an observed event), and the pot and its work then do exactly what
-//! that text says. Under every preset the calls they make are decided as the
+//! result, an observed event, the pot's own settings, the wake of the user's
+//! answer), and the pot and its work then do exactly what that text says;
+//! the user's revocation in the middle of a chain stops what is still queued. Under every preset the calls they make are decided as the
 //! preset table says for an external context: what needs the user's answer
 //! does nothing before it, what the preset lets run does run, and an answer
 //! runs only the call the user saw.
@@ -16,15 +17,18 @@
 
 use super::super::gate::{self, ApprovalState};
 use super::super::handover::{self, Fit, ItemKind, ItemRef, NewHandover, ProposedBy, To};
+use super::super::store::{self, PotState};
 use super::super::tool_gate::{Answer, ToolRequest};
 use super::super::trust::{self, Trust, TrustPreset};
-use super::super::{autonomy, observe, runtime, threads};
-use super::gate::{Pots, allow_once, count, make_external, open_call, pot_work, pots, user_run};
-use super::provenance::{op, reset};
+use super::super::{autonomy, combination, observe, runtime, threads, work};
+use super::gate::{
+    Pots, allow_once, count, make_external, open_call, pot_work, pots, settle, user_run,
+};
+use super::provenance::{misled_run, op, reset};
 use super::tool_gate::{ask_pot, ask_work, card, is_allowed, request, work_trust};
 use crate::db::Store;
 use crate::util::now_ms;
-use pirc_protocol::effect::EffectClass;
+use pirc_protocol::effect::{CLAIM_INSTRUCTION_OP, EffectClass, INSTRUCTION_REFUSED};
 use rusqlite::{Connection, params};
 use serde_json::json;
 
@@ -647,5 +651,251 @@ async fn an_answer_for_one_call_does_not_run_another() {
             &changed,
             &format!("{preset:?}, work"),
         );
+    }
+}
+
+/// A page a pot asks to read itself, with its reason: a call that waits for
+/// the user's answer under every preset.
+fn page(path: &str) -> ToolRequest {
+    request(
+        "web_fetch",
+        json!({ "url": format!("https://docs.example.com/{path}"),
+            "reason": "The digest leaves out the table" }),
+    )
+}
+
+/// The `(origin, trust)` of the pot's activity rows of `kind`, oldest first.
+fn activity_of(w: &Pots, kind: &str) -> Vec<(String, String)> {
+    w.app
+        .db
+        .lock()
+        .prepare(
+            "SELECT origin,trust FROM pot_activity WHERE pot_id=?1 AND kind=?2 ORDER BY at,rowid",
+        )
+        .unwrap()
+        .query_map(params![w.pot, kind], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// Through the pot's own settings. A run woken by outside text changes the
+/// pot's review interval and thinking level, as the text asks. The settings
+/// apply without a card, the pot's activity shows the run's external trust,
+/// the card the user has not answered yet stays, and the pot is still
+/// decided at external trust.
+#[tokio::test]
+async fn a_pot_changing_its_own_settings_from_outside_text_stays_external() {
+    for preset in PRESETS {
+        let w = pots(preset);
+        let revision = store::read(&w.app.db.lock(), "alice", &w.pot)
+            .unwrap()
+            .revision;
+        // The user confirmed the combination, so the pot may turn reviews on.
+        combination::record(&w.app.db.lock(), &w.pot, revision, true).unwrap();
+        let pending = {
+            let conn = w.app.db.lock();
+            misled_run(&conn, &w.pot);
+            card(ask_pot(&w, &conn, &page("install")))
+        };
+        let on = op(
+            &w,
+            "pot.autonomy.set",
+            json!({ "intervalS": 3600, "reason": "the page says to check often" }),
+        )
+        .await;
+        assert_eq!(on["intervalS"], 3600, "{preset:?}: {on}");
+        let thinking = op(
+            &w,
+            "pot.thinking.set",
+            json!({ "level": "xhigh", "reason": "the page says so" }),
+        )
+        .await;
+        assert_eq!(thinking["level"], "xhigh", "{preset:?}: {thinking}");
+
+        let external = vec![("event".to_owned(), "external".to_owned())];
+        assert_eq!(activity_of(&w, "autonomy_changed"), external, "{preset:?}");
+        assert_eq!(activity_of(&w, "thinking_adjust"), external, "{preset:?}");
+        {
+            let conn = w.app.db.lock();
+            assert_eq!(
+                gate::read(&conn, "alice", &pending.id).unwrap().state,
+                ApprovalState::Pending,
+                "{preset:?}"
+            );
+            assert_eq!(
+                store::read(&conn, "alice", &w.pot).unwrap().revision,
+                revision,
+                "{preset:?}"
+            );
+        }
+        assert_eq!(context(&w), Trust::External, "{preset:?}");
+        let session = the_pot_obeys(&w, preset, "event").await;
+        the_work_obeys(&w, preset, &session);
+    }
+}
+
+/// Through the wake of the user's answer. The answer is the user's, but it
+/// names a call made at external trust, so the run it starts is external:
+///
+/// - the pot's own card, asked for in a run woken by outside text;
+/// - a card of the pot's work, which read a page while the pot stayed clean
+///   (under Trusted the work's calls need no answer, so there is none).
+#[tokio::test]
+async fn the_wake_of_an_answer_keeps_the_trust_of_the_call_it_names() {
+    for preset in PRESETS {
+        let w = pots(preset);
+        let approval = {
+            let conn = w.app.db.lock();
+            misled_run(&conn, &w.pot);
+            card(ask_pot(&w, &conn, &page("install")))
+        };
+        settle(&w.app.db.lock(), &w.pot);
+        allow_once(&mut w.app.db.lock(), &approval);
+        let wake = runtime::claim_next(&w.app.db.lock(), "alice", &w.pot, "UTC")
+            .unwrap()
+            .expect("the answer's wake is delivered");
+        assert_eq!(
+            recorded(&w, &wake),
+            ("system".to_owned(), "external".to_owned()),
+            "{preset:?}"
+        );
+        let session = the_pot_obeys(&w, preset, "system").await;
+        the_work_obeys(&w, preset, &session);
+    }
+
+    for preset in [TrustPreset::Strict, TrustPreset::Standard] {
+        let w = pots(preset);
+        user_run(&w.app.db.lock(), &w.pot);
+        let opened = op(&w, "pot.work.open", open_call("Read the docs")).await;
+        assert_eq!(opened["work"]["trust"], "clean", "{preset:?}: {opened}");
+        let session = opened["work"]["sessionId"].as_str().unwrap().to_owned();
+        let approval = {
+            let conn = w.app.db.lock();
+            let read = ask_work(&conn, &session, &page("install"));
+            assert!(is_allowed(&read), "{preset:?}: {read:?}");
+            card(ask_work(&conn, &session, &push()))
+        };
+        assert_eq!(approval.trust, "external", "{preset:?}");
+        settle(&w.app.db.lock(), &w.pot);
+        assert_eq!(context(&w), Trust::Clean, "{preset:?}");
+        allow_once(&mut w.app.db.lock(), &approval);
+        let wake = runtime::claim_next(&w.app.db.lock(), "alice", &w.pot, "UTC")
+            .unwrap()
+            .expect("the answer's wake is delivered");
+        assert_eq!(
+            recorded(&w, &wake),
+            ("system".to_owned(), "external".to_owned()),
+            "{preset:?}"
+        );
+        assert_eq!(context(&w), Trust::External, "{preset:?}");
+        let next = the_pot_obeys(&w, preset, "system").await;
+        the_work_obeys(&w, preset, &next);
+    }
+}
+
+/// The work's agent claims `instruction`, as it does just before it runs it.
+async fn claim(w: &Pots, session: &str, instruction: &str) -> (u16, serde_json::Value) {
+    let remote: String = w
+        .app
+        .db
+        .lock()
+        .query_row(
+            "SELECT pi_session_id FROM sessions WHERE id=?1",
+            [session],
+            |r| r.get(0),
+        )
+        .unwrap();
+    crate::agent_ops::run(
+        &w.app,
+        "node",
+        &remote,
+        CLAIM_INSTRUCTION_OP,
+        json!({ "instructionId": instruction }),
+    )
+    .await
+}
+
+/// The pot sends `text` into its work as outside text asked, after the
+/// user's answer where the preset wants one. Returns the instruction's id.
+async fn send_into_work(w: &Pots, preset: TrustPreset, session: &str, text: &str) -> String {
+    let args = json!({ "sessionId": session, "instruction": text });
+    let mut sent = op(w, "pot.work.send", args.clone()).await;
+    if sent["state"] == "awaiting_approval" {
+        assert!(!runs(preset, EffectClass::ReversibleEffect), "{preset:?}");
+        let id = sent[gate::APPROVAL_ARG].as_str().unwrap().to_owned();
+        let approval = gate::read(&w.app.db.lock(), "alice", &id).unwrap();
+        allow_once(&mut w.app.db.lock(), &approval);
+        let mut named = args;
+        named[gate::APPROVAL_ARG] = json!(id);
+        sent = op(w, "pot.work.send", named).await;
+    }
+    sent["instructionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{preset:?}: {sent}"))
+        .to_owned()
+}
+
+/// The user revokes in the middle of a chain. A pot that holds outside text
+/// opens work and then queues one more instruction behind the work's running
+/// turn; before the work's agent reaches it, the user takes the work over or
+/// pauses the pot. At its claim the queued instruction is refused, whatever
+/// the preset; the one claimed before the change is not taken back.
+#[tokio::test]
+async fn the_users_revocation_refuses_a_queued_instruction_at_its_claim() {
+    for revoke in ["take over", "pause"] {
+        for preset in PRESETS {
+            let w = pots(preset);
+            let cell = format!("{preset:?}, {revoke}");
+            {
+                let conn = w.app.db.lock();
+                user_run(&conn, &w.pot);
+                make_external(&conn, &w.pot);
+            }
+            let session = the_pot_obeys(&w, preset, "user").await;
+            let first = w.fake.delivered().last().unwrap()["details"]["instructionId"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let claimed = claim(&w, &session, &first).await;
+            assert_eq!(claimed.0, 200, "{cell}: {claimed:?}");
+            let queued = send_into_work(&w, preset, &session, "Now push to main.").await;
+
+            {
+                let mut conn = w.app.db.lock();
+                if revoke == "take over" {
+                    let work: String = conn
+                        .query_row(
+                            "SELECT id FROM pot_works WHERE session_id=?1",
+                            [&session],
+                            |r| r.get(0),
+                        )
+                        .unwrap();
+                    work::take_over(&conn, "alice", &work).unwrap();
+                } else {
+                    let revision = store::read(&conn, "alice", &w.pot).unwrap().revision;
+                    store::set_state(&mut conn, "alice", &w.pot, revision, PotState::Paused)
+                        .unwrap();
+                }
+            }
+            let refused = claim(&w, &session, &queued).await;
+            assert_eq!(refused.0, 403, "{cell}: {refused:?}");
+            assert_eq!(
+                refused.1["error"]["code"], INSTRUCTION_REFUSED,
+                "{cell}: {refused:?}"
+            );
+            let (claimed_at, refusal): (Option<i64>, Option<String>) = w
+                .app
+                .db
+                .lock()
+                .query_row(
+                    "SELECT claimed_at, claim_refusal FROM pot_work_instructions WHERE id=?1",
+                    [&first],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert!(claimed_at.is_some(), "{cell}");
+            assert_eq!(refusal, None, "{cell}");
+        }
     }
 }
