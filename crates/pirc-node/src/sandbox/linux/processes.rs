@@ -12,6 +12,7 @@ use command_fds::{CommandFdExt as _, FdMapping};
 use serde::Deserialize;
 use tokio::task::AbortHandle;
 
+use super::args::Profile;
 use crate::sandbox::processes::{Identity, ProcessScope, Snapshot, State};
 
 mod kernel;
@@ -56,6 +57,9 @@ struct Inner {
     state: State,
     retiring: bool,
     spawned: bool,
+    /// bubblewrap's mount words, when they are in an unnamed file
+    /// (`args::render`): mapped onto every spawn with the other descriptors.
+    profile: Option<Arc<Profile>>,
 }
 impl Default for Inner {
     fn default() -> Self {
@@ -68,6 +72,7 @@ impl Default for Inner {
             state: State::Observing,
             retiring: false,
             spawned: false,
+            profile: None,
         }
     }
 }
@@ -87,6 +92,12 @@ impl Default for Scope {
     }
 }
 impl Scope {
+    /// The mount words' unnamed file, to be mapped by every
+    /// [`Scope::prepare_command`].
+    pub fn set_profile(&self, profile: Option<Arc<Profile>>) {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner()).profile = profile;
+    }
+
     /// All inherited FD mappings must be applied together (command-fds mappings
     /// in separate calls can collide). The pipe is never agent stdout or an RPC.
     pub fn prepare_command(&self, command: &mut tokio::process::Command) -> io::Result<()> {
@@ -111,6 +122,9 @@ impl Scope {
             child_fd: STATUS_FD,
         }];
         mappings.extend(super::seccomp::mapping()?);
+        if let Some(profile) = &inner.profile {
+            mappings.push(profile.mapping()?);
+        }
         if let Some(gate) = gate {
             mappings.push(FdMapping {
                 parent_fd: gate,

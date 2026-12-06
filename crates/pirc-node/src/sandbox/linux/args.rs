@@ -17,14 +17,19 @@
 //! refused; past half of `ARG_MAX` (the other half is left to the
 //! environment, which carries the policy too, and the runner's flags) the
 //! mount words go to an unnamed file (`O_TMPFILE`) this process holds
-//! open, which `/bin/sh` opens again through `/proc/<pid>/fd/<n>` on fd 9
-//! for bubblewrap's `--args 9`.
+//! open and hands to bubblewrap on fd 9 for its `--args 9`: a fresh
+//! read-only descriptor of it for each spawn, opened through this
+//! process's own `/proc/self/fd/<n>` (never another process's `/proc`
+//! entry: the node does not allow those, being non-dumpable).
 
 use std::ffi::OsString;
 use std::io::Write;
 use std::ops::Range;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use command_fds::FdMapping;
 
 use nix::fcntl::OFlag;
 use nix::sys::stat::Mode;
@@ -33,19 +38,36 @@ use nix::sys::stat::Mode;
 /// `--args` file together.
 pub const BWRAP_MAX_ARGS: usize = 9000;
 
-/// `BWRAP_ARGS_FD`: one digit (dash takes no more in a redirection), high
-/// enough to stay clear of the embedder's.
-pub const BWRAP_ARGS_FD: u32 = 9;
+/// `BWRAP_ARGS_FD`: bubblewrap's `--args` descriptor, clear of the status
+/// (3), seccomp (4) and terminal gate (5) descriptors.
+pub const BWRAP_ARGS_FD: i32 = 9;
 
-/// How bubblewrap is started: directly, or through `/bin/sh` with the
-/// mount words held on `profile`.
+/// How bubblewrap is started: with every option on its command line, or
+/// with the mount words on [`BWRAP_ARGS_FD`], read from `profile`.
 #[derive(Debug)]
 pub struct Invocation {
     pub program: PathBuf,
     pub args: Vec<OsString>,
-    /// The unnamed profile file; must stay open until bubblewrap has read
-    /// it (the session's cleanup closes it).
-    pub profile: Option<OwnedFd>,
+    /// The unnamed profile file, when the mount words are in it: map
+    /// [`Profile::mapping`] into every spawn, and keep it until the
+    /// session's cleanup.
+    pub profile: Option<Arc<Profile>>,
+}
+
+/// The unnamed file holding bubblewrap's mount words. It has no name, so
+/// nothing can be substituted for it between now and bubblewrap's read.
+#[derive(Debug)]
+pub struct Profile(OwnedFd);
+
+impl Profile {
+    /// A new read-only descriptor of the file, at its start, for
+    /// [`BWRAP_ARGS_FD`] of one spawn.
+    pub fn mapping(&self) -> std::io::Result<FdMapping> {
+        Ok(FdMapping {
+            parent_fd: std::fs::File::open(profile_path(&self.0))?.into(),
+            child_fd: BWRAP_ARGS_FD,
+        })
+    }
 }
 
 /// The byte budget of bubblewrap's argument list: half of `ARG_MAX`.
@@ -110,27 +132,20 @@ pub fn render(
     }
     let profile = open_profile(&options[mounts.clone()], tmpdir)
         .map_err(|error| format!("{too_long} and cannot be passed through a file: {error}"))?;
-    let mut args: Vec<OsString> = vec![
-        "-c".into(),
-        format!("exec {BWRAP_ARGS_FD}<\"$1\" && shift && exec \"$@\"").into(),
-        "pirc-args".into(),
-        profile_path(&profile).into(),
-        bwrap.into(),
-    ];
-    args.extend(options[..mounts.start].iter().map(OsString::from));
+    let mut args: Vec<OsString> = options[..mounts.start].iter().map(OsString::from).collect();
     args.extend(["--args".into(), BWRAP_ARGS_FD.to_string().into()]);
     args.extend(options[mounts.end..].iter().map(OsString::from));
     args.extend(command);
-    let total = "/bin/sh".len() + 1 + bytes(&args);
+    let total = bwrap.as_os_str().len() + 1 + bytes(&args);
     if total > budget {
         return Err(format!(
             "the sandboxed command is too long even with the mounts passed through a file ({total} bytes; the limit here is {budget})"
         ));
     }
     Ok(Invocation {
-        program: PathBuf::from("/bin/sh"),
+        program: bwrap.to_path_buf(),
         args,
-        profile: Some(profile),
+        profile: Some(Arc::new(Profile(profile))),
     })
 }
 
@@ -141,9 +156,9 @@ const TMPFILE: Option<OFlag> = Some(OFlag::O_TMPFILE);
 #[cfg(not(target_os = "linux"))]
 const TMPFILE: Option<OFlag> = None;
 
-/// Where the shell opens the profile held on `fd`.
+/// Where this process opens the profile held on `fd` again.
 fn profile_path(fd: &OwnedFd) -> String {
-    format!("/proc/{}/fd/{}", std::process::id(), fd.as_raw_fd())
+    format!("/proc/self/fd/{}", fd.as_raw_fd())
 }
 
 /// `openBwrapArgsProfile`: `words` NUL-separated in an unnamed file, made
@@ -244,16 +259,14 @@ mod tests {
             dir.path(),
         )
         .unwrap();
-        assert_eq!(run.program, PathBuf::from("/bin/sh"));
+        assert_eq!(run.program, PathBuf::from("/bin/bwrap"));
         let args: Vec<String> = run
             .args
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
-        assert_eq!(args[0], "-c");
-        assert_eq!(args[4], "/bin/bwrap");
         assert_eq!(
-            args[5..],
+            args,
             [
                 "--new-session",
                 "--unshare-net",
@@ -265,27 +278,20 @@ mod tests {
                 "agent"
             ]
         );
-        let profile = std::fs::read(&args[3]).unwrap();
-        let expected: String = words[mounts].iter().map(|w| format!("{w}\0")).collect();
-        assert_eq!(profile, expected.as_bytes());
         // Nothing was named in the directory.
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
-        // The shell gives bubblewrap the same words.
-        let out = std::process::Command::new("/bin/sh")
-            .args([
-                "-c",
-                "exec 9<\"$1\" && shift && exec \"$@\"",
-                "pirc-args",
-                &args[3],
-                "/bin/sh",
-                "-c",
-                "tr '\\0' ' ' <&9",
-            ])
-            .output()
-            .unwrap();
-        assert!(
-            String::from_utf8_lossy(&out.stdout).starts_with("--ro-bind /p/0 /p/0 --ro-bind /p/1")
-        );
+        // Every spawn reads the same words from the start, on fd 9, through
+        // a descriptor of its own.
+        let profile = run.profile.unwrap();
+        let expected: String = words[mounts].iter().map(|w| format!("{w}\0")).collect();
+        for _ in 0..2 {
+            let mut command = std::process::Command::new("/bin/sh");
+            command.args(["-c", "cat <&9"]);
+            command_fds::CommandFdExt::fd_mappings(&mut command, vec![profile.mapping().unwrap()])
+                .unwrap();
+            let out = command.output().unwrap();
+            assert_eq!(out.stdout, expected.as_bytes());
+        }
     }
 
     #[test]

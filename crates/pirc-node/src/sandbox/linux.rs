@@ -505,6 +505,7 @@ impl NativeSandbox {
         };
         caps::warn_if_setfcap_missing();
         let profile = invocation.profile;
+        let status = status::JsonStatus::new(profile.clone());
         let temp_dir = tmp.to_path_buf();
         Ok(Prepared::new(
             invocation.program,
@@ -520,7 +521,7 @@ impl NativeSandbox {
             },
         )
         .with_temp_dir(temp_dir)
-        .with_wrapper_status(Box::new(status::JsonStatus::default())))
+        .with_wrapper_status(Box::new(status)))
     }
 
     /// [`Sandbox::prepare_readonly`] for `policy` built by the caller
@@ -641,6 +642,7 @@ impl NativeSandbox {
         };
         caps::warn_if_setfcap_missing();
         let profile = invocation.profile;
+        processes.set_profile(profile.clone());
         let prepared = Prepared::new(
             invocation.program,
             invocation.args,

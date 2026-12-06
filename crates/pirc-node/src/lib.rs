@@ -68,6 +68,7 @@ pub mod persistence;
 pub mod pot_browser;
 pub mod pot_gate;
 pub mod private_dir;
+pub mod process_hardening;
 mod process_journal;
 pub mod reader;
 pub mod recap;
@@ -94,6 +95,11 @@ use pirc_protocol::NodeRole;
 /// Run the node in `role` until it is told to stop: load the configuration
 /// (a bad one is printed and exits 1), then [`node::run`].
 pub fn run_role(role: NodeRole) -> ExitCode {
+    // First: no core dump of the node, and every child inherits the limit
+    // ([`process_hardening`]).
+    if let Err(error) = process_hardening::apply() {
+        log::warn(&format!("cannot harden the node process: {error}"));
+    }
     // Before any thread or child: nothing the node was started with (a
     // terminal's PTY, say) reaches what it spawns (`sandbox::fds`).
     sandbox::fds::close_inherited();

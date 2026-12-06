@@ -8,20 +8,32 @@
 //! git's "no" does, but leave no `exit-code` record (bubblewrap 0.12).
 
 use std::io::{PipeReader, Read as _};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use command_fds::{CommandFdExt as _, FdMapping};
 
+use super::args::Profile;
 use crate::sandbox::WrapperStatus;
 
 /// The status descriptor in bubblewrap (`--json-status-fd 3`): the read-only
-/// command has stdio only, and the long-profile shell uses fd 9.
+/// command has stdio only, and a long profile's arguments file is fd 9.
 pub const STATUS_FD: i32 = 3;
 
 /// The read end of the status pipe of the command last prepared.
 #[derive(Default)]
 pub struct JsonStatus {
     reader: Mutex<Option<PipeReader>>,
+    /// bubblewrap's mount words, when they are in an unnamed file.
+    profile: Option<Arc<Profile>>,
+}
+
+impl JsonStatus {
+    pub fn new(profile: Option<Arc<Profile>>) -> Self {
+        Self {
+            reader: Mutex::default(),
+            profile,
+        }
+    }
 }
 
 impl WrapperStatus for JsonStatus {
@@ -35,6 +47,9 @@ impl WrapperStatus for JsonStatus {
             child_fd: STATUS_FD,
         }];
         mappings.extend(super::seccomp::mapping()?);
+        if let Some(profile) = &self.profile {
+            mappings.push(profile.mapping()?);
+        }
         command
             .fd_mappings(mappings)
             .map_err(std::io::Error::other)?;
@@ -129,6 +144,57 @@ mod tests {
         let code = output.status.code().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
         (code, prepared.wrapper_failure(code, &stderr))
+    }
+
+    /// A long profile's arguments file reaches the command on fd 9, whole,
+    /// on every spawn, together with the status descriptor.
+    #[tokio::test]
+    #[cfg(target_os = "linux")]
+    async fn the_arguments_file_of_a_long_profile_is_mapped_on_every_spawn() {
+        let words: Vec<String> = ["--new-session", "--unshare-net"]
+            .into_iter()
+            .map(String::from)
+            .chain(
+                (0..100)
+                    .flat_map(|i| ["--ro-bind".to_owned(), format!("/p/{i}"), format!("/p/{i}")]),
+            )
+            .chain(["--dev".to_owned(), "/dev".to_owned()])
+            .collect();
+        let dir = tempfile::tempdir().unwrap();
+        let invocation = super::super::args::render(
+            std::path::Path::new("/bin/bwrap"),
+            words.clone(),
+            2..302,
+            vec!["--".into(), "agent".into()],
+            2000,
+            dir.path(),
+        )
+        .unwrap();
+        let profile = invocation.profile.unwrap();
+        let expected: String = words[2..302].iter().map(|w| format!("{w}\0")).collect();
+        let prepared = Prepared::new(
+            PathBuf::from("/bin/sh"),
+            vec![
+                "-c".into(),
+                "echo '{ \"exit-code\": 0 }' >&3; cat <&9".into(),
+            ],
+            Vec::new(),
+            SessionPolicy::default(),
+            Vec::new(),
+            None,
+            || {},
+        )
+        .with_wrapper_status(Box::new(JsonStatus::new(Some(profile))));
+        for _ in 0..2 {
+            let output = prepared
+                .command()
+                .unwrap()
+                .stdin(std::process::Stdio::null())
+                .output()
+                .await
+                .unwrap();
+            assert_eq!(output.stdout, expected.as_bytes());
+        }
     }
 
     #[tokio::test]
