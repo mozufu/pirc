@@ -581,6 +581,10 @@ harness has no pot sessions, so the pot chains are Gateway crate tests, as for s
 
 - The owner publishes the table of sources and sinks with their tested policy class
   in this section.
+- Open: nothing limits a pot's work to a mode without full assistant access, so
+  work a pot opened in such a workspace can still use `memory.*` and
+  `recall.remote` from an external context. Decide whether pot work is refused
+  them as a pot's own session is.
 
 **Done when:** the suite runs in Linux CI, every source and sink is mapped to a
 tested policy class (or a reason it cannot occur), and each class has an allowed
