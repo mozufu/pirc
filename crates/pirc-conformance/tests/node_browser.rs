@@ -339,17 +339,17 @@ async fn node_browser_viewer() {
         .await;
     let start_1 = b.model_start().await;
     let mark = v.now(&mut b.gw);
-    let body = format!(
-        "await call('browser_navigate', {{ url: {} }});",
-        js(&b.site.a("/form.html"))
-    );
+    // A state is read only once its address changed: the title alone can
+    // show the new page while the address is still the old one.
+    let form = b.site.a("/form.html");
+    let body = format!("await call('browser_navigate', {{ url: {} }});", js(&form));
     v.now(&mut b.gw);
     let (start_2, navigated) = b.run(&start_1, "v1", &body).await;
     b.t.note("the agent navigates", navigated);
     let shown = v
         .wait(
             &mut b.gw,
-            state(|s| s["title"] == "Form" && s["action"].is_null()),
+            state(|s| s["url"] == form.as_str() && s["title"] == "Form" && s["action"].is_null()),
         )
         .await;
     b.t.note("a state with the page and its title", shown);
@@ -459,7 +459,12 @@ async fn node_browser_viewer() {
     let navigated = v
         .wait(
             &mut b.gw,
-            state(|s| s["title"] == "Details" && s["mode"] == "user" && s["agentWaiting"] == true),
+            state(|s| {
+                s["url"] == details.as_str()
+                    && s["title"] == "Details"
+                    && s["mode"] == "user"
+                    && s["agentWaiting"] == true
+            }),
         )
         .await;
     b.t.note("the user navigates", navigated);
@@ -517,7 +522,12 @@ async fn node_browser_viewer() {
     let back = v
         .wait(
             &mut b.gw,
-            state(|s| s["title"] == "Form" && s["mode"] == "user" && s["agentWaiting"] == true),
+            state(|s| {
+                s["url"] == form.as_str()
+                    && s["title"] == "Form"
+                    && s["mode"] == "user"
+                    && s["agentWaiting"] == true
+            }),
         )
         .await;
     v.now(&mut b.gw);
@@ -526,7 +536,12 @@ async fn node_browser_viewer() {
     let forward = v
         .wait(
             &mut b.gw,
-            state(|s| s["title"] == "Details" && s["mode"] == "user" && s["agentWaiting"] == true),
+            state(|s| {
+                s["url"] == details.as_str()
+                    && s["title"] == "Details"
+                    && s["mode"] == "user"
+                    && s["agentWaiting"] == true
+            }),
         )
         .await;
     b.t.note("back and forward", json!([back, forward]));
