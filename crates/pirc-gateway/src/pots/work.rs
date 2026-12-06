@@ -659,11 +659,7 @@ pub async fn open_call(
                 session_id: session.id.clone(),
             },
         )?;
-        crate::push::notify(
-            app,
-            owner,
-            super::notify::work_opened(&conn, pot_id, title, &card),
-        );
+        crate::push::notify(app, owner, super::notify::work_opened(&conn, pot_id, &card));
         conn.query_row(&format!("{SELECT} WHERE id=?1"), [&id], work_row)?
     };
     app.pots_changed(owner);

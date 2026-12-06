@@ -26,8 +26,8 @@ impl PushText {
     }
 }
 
-/// `{pot, provider, model, work}`: "<pot> asks to use a model",
-/// "<provider>/<model> for "<work>"".
+/// `{pot}`: "<pot> asks to use a model"; the body is fixed (the model and the
+/// work are the pot's request, shown on the approval card).
 pub const POT_APPROVAL: &str = "potApproval";
 /// `{pot}`: "<pot> needs your approval": an effect approval (the gate asks
 /// before one of its actions).
@@ -40,7 +40,8 @@ pub const POT_BUDGET_REQUEST: &str = "potBudgetRequest";
 pub const POT_HANDOVER: &str = "potHandover";
 /// `{pot}`: "<pot> replied".
 pub const POT_REPLIED: &str = "potReplied";
-/// `{pot}`: "<pot> opened work"; the body is the work's title.
+/// `{pot}`: "<pot> opened work"; the body is fixed (the work's title is the
+/// pot's, shown in the thread).
 pub const POT_OPENED_WORK: &str = "potOpenedWork";
 /// `{pot}`: "<pot> noticed something".
 pub const POT_NOTICED: &str = "potNoticed";
@@ -62,6 +63,8 @@ pub const BUDGET_BLOCKED_BODY: &str =
     "A budget limit is used up. Open the thread to review its limits.";
 pub const BUDGET_REQUEST_BODY: &str = "Open it to approve or deny.";
 pub const HANDOVER_BODY: &str = "Open the thread to review it.";
+pub const APPROVAL_BODY: &str = "Open it to review the model and the work it asks for.";
+pub const OPENED_WORK_BODY: &str = "Open the thread to see it.";
 pub const EFFECT_APPROVAL_BODY: &str = "Review the exact action it wants to take.";
 pub const REPLIED_BODY: &str = "Open the thread to read it.";
 pub const NOTICED_TITLE: &str = "A pot noticed something";

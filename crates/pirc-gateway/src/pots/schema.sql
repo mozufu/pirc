@@ -73,7 +73,7 @@ CREATE TABLE pot_work_models (
 );
 CREATE TABLE pot_runtime (
  pot_id TEXT PRIMARY KEY REFERENCES pots(id) ON DELETE CASCADE,
- thinking TEXT NOT NULL DEFAULT 'medium' CHECK(thinking IN ('off','minimal','low','medium','high','xhigh')),
+ thinking TEXT NOT NULL DEFAULT 'medium' CHECK(thinking IN ('off','minimal','low','medium','high','xhigh','max')),
  thinking_auto INTEGER NOT NULL DEFAULT 0 CHECK(thinking_auto IN (0,1)),
  -- Its persistent session on the chat node, once allocated.
  session_id TEXT UNIQUE,
@@ -194,7 +194,7 @@ CREATE TABLE model_approvals (
  workspace_id TEXT NOT NULL CHECK(length(workspace_id) BETWEEN 1 AND 256),
  provider TEXT NOT NULL CHECK(length(provider) BETWEEN 1 AND 100),
  model TEXT NOT NULL CHECK(length(model) BETWEEN 1 AND 200),
- thinking TEXT CHECK(thinking IS NULL OR thinking IN ('off','minimal','low','medium','high','xhigh')),
+ thinking TEXT CHECK(thinking IS NULL OR thinking IN ('off','minimal','low','medium','high','xhigh','max')),
  -- The causal root of the wake that asked, so the answer continues it.
  causal_root TEXT,
  depth INTEGER NOT NULL DEFAULT 0 CHECK(depth>=0),

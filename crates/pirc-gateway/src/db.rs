@@ -39,7 +39,7 @@ pub(crate) use sql_text_enum;
 
 /// `PRAGMA user_version` of the Gateway schema. Databases from releases
 /// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 1131;
+pub const SCHEMA_VERSION: i64 = 1132;
 /// Unreleased M8 builds already used the new state layout.
 const M8_DEV_SCHEMA_VERSION: i64 = 1121;
 /// Unreleased M9 step 2 builds: model approvals bound their scope.
@@ -80,6 +80,10 @@ const APPROVAL_BROWSER_LOGINS: &str = include_str!("pots/approval_browser_logins
 const M9_APPROVAL_LOGINS_SCHEMA_VERSION: i64 = 1130;
 /// A deleted pot's work stays under the gate, on top of 1130.
 const WORK_TOMBSTONES: &str = include_str!("pots/work_tombstones.sql");
+/// Unreleased builds before a pot's thinking level could be `max`.
+const M9_TOMBSTONES_SCHEMA_VERSION: i64 = 1131;
+/// A pot's thinking level may be `max`, on top of 1131.
+const THINKING_MAX: &str = include_str!("pots/thinking_max.sql");
 const SCHEMA: &str = concat!(
     include_str!("schema.sql"),
     include_str!("calendar/schema.sql"),
@@ -282,70 +286,77 @@ fn apply_schema(connection: &Connection, path: &Path) -> Result<(), String> {
     if version == M8_DEV_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_STEP2_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_STEP3_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_STEP3_GATE_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_STEP3B_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_STEP4_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_STEP5_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_STEP6_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_CLAIMS_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
     if version == M9_APPROVAL_LOGINS_SCHEMA_VERSION {
         return connection
             .execute_batch(&format!(
-                "{WORK_TOMBSTONES}\nPRAGMA user_version = {SCHEMA_VERSION};"
+                "{WORK_TOMBSTONES}\n{THINKING_MAX}\nPRAGMA user_version = {SCHEMA_VERSION};"
+            ))
+            .map_err(describe);
+    }
+    if version == M9_TOMBSTONES_SCHEMA_VERSION {
+        return connection
+            .execute_batch(&format!(
+                "{THINKING_MAX}\nPRAGMA user_version = {SCHEMA_VERSION};"
             ))
             .map_err(describe);
     }
@@ -369,7 +380,7 @@ fn apply_schema(connection: &Connection, path: &Path) -> Result<(), String> {
     }
     connection
         .execute_batch(&format!(
-            "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\nPRAGMA user_version = {SCHEMA_VERSION};"
+            "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\nPRAGMA user_version = {SCHEMA_VERSION};"
         ))
         .map_err(describe)
 }

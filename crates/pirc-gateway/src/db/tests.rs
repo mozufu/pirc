@@ -202,6 +202,12 @@ fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
                 "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}"
             ),
         ),
+        (
+            M9_TOMBSTONES_SCHEMA_VERSION,
+            format!(
+                "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}"
+            ),
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gateway.sqlite");
@@ -356,6 +362,152 @@ fn the_step_to_1131_keeps_cards_and_grants_and_allows_cards_without_a_pot() {
         .query_row("PRAGMA integrity_check", [], |row| row.get(0))
         .unwrap();
     assert_eq!(check, "ok");
+}
+
+/// A pot's thinking level may be `max` from 1132. The step keeps every row of
+/// the two tables that hold a level, in the same order, and what hangs on
+/// them: the indexes, the view over the approvals, the cascade from the pot.
+#[test]
+fn the_step_to_1132_keeps_pot_runtime_and_approvals_and_allows_max() {
+    // The 1131 tables did not allow `max`.
+    let before_max = SCHEMA.replace("'xhigh','max'", "'xhigh'");
+    assert_ne!(before_max, SCHEMA);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gateway.sqlite");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(&format!(
+        "{before_max}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}
+         PRAGMA user_version = {M9_TOMBSTONES_SCHEMA_VERSION};
+         INSERT INTO pots (id,owner_user,name,created_at,updated_at)
+         VALUES ('p1','alice','One',1,1), ('p2','alice','Two',2,2);
+         INSERT INTO pot_runtime (pot_id,thinking,thinking_auto,session_id,autonomy_interval_s,
+          next_review_at,last_engaged_at,active_fallback,context_trust,context_external_since,
+          context_started_at)
+         VALUES ('p1','xhigh',1,'s1',7200,50,40,1,'clean',NULL,30),
+                ('p2','off',0,NULL,NULL,NULL,NULL,0,'external',20,10);
+         INSERT INTO model_approvals (id,owner_user,pot_id,work_title,workspace_id,provider,model,
+          thinking,causal_root,depth,reason,estimate_micros,remaining_micros,state,deny_reason,
+          created_at,answered_at,used_at,instruction,instruction_digest,pot_revision,context_trust)
+         VALUES ('a1','alice','p1','Work','node:repo','oauth:anthropic','m','xhigh','root',2,'why',5,9,
+          'pending',NULL,100,NULL,NULL,'Do it.','{digest}',1,'clean'),
+                ('a2','alice','p2','Other','node:repo','oauth:anthropic','m',NULL,NULL,0,'',0,NULL,
+          'denied','no',90,95,NULL,NULL,NULL,NULL,'external'),
+                ('a3','alice','p1','Third','node:repo','oauth:anthropic','m','low',NULL,0,'',0,NULL,
+          'pending',NULL,110,NULL,NULL,'Do.','{digest}',1,'external');
+         DELETE FROM model_approvals WHERE id='a3';",
+        digest = "0".repeat(64)
+    ))
+    .unwrap();
+    let rows = |conn: &Connection, table: &str| -> Vec<Vec<rusqlite::types::Value>> {
+        let mut statement = conn
+            .prepare(&format!("SELECT rowid, * FROM {table} ORDER BY rowid"))
+            .unwrap();
+        let columns = statement.column_count();
+        statement
+            .query_map([], |row| {
+                (0..columns).map(|i| row.get(i)).collect::<Result<_, _>>()
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let names = |conn: &Connection, table: &str| -> Vec<String> {
+        conn.prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert!(
+        old.execute(
+            "UPDATE pot_runtime SET thinking='max' WHERE pot_id='p1'",
+            []
+        )
+        .is_err(),
+        "1131 does not allow max"
+    );
+    let runtime_before = rows(&old, "pot_runtime");
+    let approvals_before = rows(&old, "model_approvals");
+    let runtime_columns = names(&old, "pot_runtime");
+    let approval_columns = names(&old, "model_approvals");
+    drop(old);
+
+    let db = Db::open(&path).unwrap();
+    let conn = db.lock();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    assert_eq!(rows(&conn, "pot_runtime"), runtime_before);
+    assert_eq!(rows(&conn, "model_approvals"), approvals_before);
+    assert_eq!(names(&conn, "pot_runtime"), runtime_columns);
+    assert_eq!(names(&conn, "model_approvals"), approval_columns);
+    assert_eq!(runtime_before.len(), 2);
+    assert_eq!(approvals_before.len(), 2);
+    let fresh = Db::memory();
+    assert_eq!(schema_objects(&conn), schema_objects(&fresh.lock()));
+
+    // The view over the approvals still reads them; the first is past its day.
+    let states: Vec<(String, String)> = conn
+        .prepare("SELECT id,effective_state FROM model_approval_states ORDER BY approval_order")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        states,
+        [
+            ("a1".to_owned(), "expired".to_owned()),
+            ("a2".to_owned(), "denied".to_owned())
+        ]
+    );
+    // `max` is allowed now, and the other levels and bounds still hold.
+    conn.execute(
+        "UPDATE pot_runtime SET thinking='max' WHERE pot_id='p1'",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE model_approvals SET thinking='max' WHERE id='a1'",
+        [],
+    )
+    .unwrap();
+    assert!(
+        conn.execute(
+            "UPDATE pot_runtime SET thinking='beyond' WHERE pot_id='p1'",
+            []
+        )
+        .is_err()
+    );
+    assert!(
+        conn.execute(
+            "UPDATE model_approvals SET thinking='beyond' WHERE id='a1'",
+            []
+        )
+        .is_err()
+    );
+    // The pot still owns both: deleting it deletes them.
+    conn.execute("DELETE FROM pots WHERE id='p1'", []).unwrap();
+    let left: (i64, i64) = conn
+        .query_row(
+            "SELECT (SELECT count(*) FROM pot_runtime),(SELECT count(*) FROM model_approvals)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(left, (1, 1));
+    let check: String = conn
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+    let keys: i64 = conn
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(keys, 0);
 }
 
 /// A step-up runs in the opening transaction: when one of its statements

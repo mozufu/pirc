@@ -223,9 +223,9 @@ class NotificationRendererTest {
         fun shown(title: String, body: String, key: String? = null, vararg args: Pair<String, String>) =
             renderer.build(plain(title, body, key?.let { PushText(it, args.toMap()) })).let { it.title() to it.text() }
         assertEquals(
-            "Butler 想使用模型" to "openai/gpt-5，用於「iPad tests」",
-            shown("Butler asks to use a model", "openai/gpt-5 for \"iPad tests\"", "potApproval",
-                "pot" to "Butler", "provider" to "openai", "model" to "gpt-5", "work" to "iPad tests"),
+            "Butler 想使用模型" to "開啟查看它要用的模型和工作。",
+            shown("Butler asks to use a model", "Open it to review the model and the work it asks for.", "potApproval",
+                "pot" to "Butler"),
         )
         assertEquals(
             "Butler 的預算已用完" to "有一項預算上限已用完。開啟對話查看它的上限。",
@@ -233,8 +233,8 @@ class NotificationRendererTest {
                 "potBudgetBlocked", "pot" to "Butler"),
         )
         assertEquals(
-            "Butler 開了一項工作" to "iPad tests",
-            shown("Butler opened work", "iPad tests", "potOpenedWork", "pot" to "Butler"),
+            "Butler 開了一項工作" to "開啟對話來查看。",
+            shown("Butler opened work", "Open the thread to see it.", "potOpenedWork", "pot" to "Butler"),
         )
         assertEquals(
             "Daily digest 已錯過" to "現在執行，或略過這次。",

@@ -74,7 +74,7 @@
     <!-- 推播文字（crates/pirc-gateway/src/push/text.rs；notifications/KnownText.kt）。 -->
     <string name="push_question_body">需要你的回答才能繼續。</string>
     <string name="push_pot_approval_title">%1$s 想使用模型</string>
-    <string name="push_pot_approval_body">%1$s/%2$s，用於「%3$s」</string>
+    <string name="push_pot_approval_body">開啟查看它要用的模型和工作。</string>
     <string name="push_pot_budget_blocked_title">%1$s 的預算已用完</string>
     <string name="push_pot_budget_blocked_body">有一項預算上限已用完。開啟對話查看它的上限。</string>
     <string name="push_pot_budget_request_title">%1$s 申請更多預算</string>
@@ -86,6 +86,7 @@
     <string name="push_pot_replied_title">%1$s 回覆了</string>
     <string name="push_pot_replied_body">開啟對話閱讀。</string>
     <string name="push_pot_opened_work_title">%1$s 開了一項工作</string>
+    <string name="push_pot_opened_work_body">開啟對話來查看。</string>
     <string name="push_pot_noticed_title">%1$s 注意到一件事</string>
     <string name="push_pot_noticed_unknown_title">有個 pot 注意到一件事</string>
     <string name="push_pot_noticed_body">開啟查看它注意到的內容。</string>

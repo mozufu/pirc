@@ -1,6 +1,8 @@
 //! Pushes about pots (plans/roadmap.md M8 step 0.3–0.4). Each names its
 //! category and what it opens; none carries a pot's reply or other content
-//! the app must read from the Gateway.
+//! the app must read from the Gateway. A pot's name is the user's and may be
+//! in a title; what a pot wrote or chose (a work's title, a reply, a note, a
+//! model it asks for) is not in a title or a body.
 
 use rusqlite::Connection;
 use serde_json::json;
@@ -12,28 +14,19 @@ fn pot_name(conn: &Connection, pot_id: &str) -> String {
     super::threads::pot_name(conn, pot_id)
 }
 
-/// A pot asks to use a model for work (E25): it needs the user.
+/// A pot asks to use a model for work (E25): it needs the user. The request
+/// names the provider, the model and the work, all of which the pot chose;
+/// the approval card shows them, the push does not.
 pub fn approval(conn: &Connection, approval: &super::approvals::Approval) -> PushMessage {
     let pot = pot_name(conn, &approval.pot_id);
     PushMessage {
         title: format!("{pot} asks to use a model"),
-        body: format!(
-            "{}/{} for \"{}\"",
-            approval.provider, approval.model, approval.work_title
-        ),
+        body: text::APPROVAL_BODY.to_owned(),
         tag: format!("approval:{}", approval.id),
         target: json!({ "approvalId": approval.id }),
         category: Some(Category::NeedsYou),
         interaction: None,
-        text: Some(PushText::new(
-            text::POT_APPROVAL,
-            &[
-                ("pot", &pot),
-                ("provider", &approval.provider),
-                ("model", &approval.model),
-                ("work", &approval.work_title),
-            ],
-        )),
+        text: Some(PushText::new(text::POT_APPROVAL, &[("pot", &pot)])),
     }
 }
 
@@ -128,17 +121,13 @@ pub fn reply(conn: &Connection, pot_id: &str, message: &super::threads::Message)
     }
 }
 
-/// A pot opened work: progress (off by default).
-pub fn work_opened(
-    conn: &Connection,
-    pot_id: &str,
-    title: &str,
-    card: &super::threads::Message,
-) -> PushMessage {
+/// A pot opened work: progress (off by default). The work's title is the
+/// pot's; it stays in the thread.
+pub fn work_opened(conn: &Connection, pot_id: &str, card: &super::threads::Message) -> PushMessage {
     let pot = pot_name(conn, pot_id);
     PushMessage {
         title: format!("{pot} opened work"),
-        body: title.to_owned(),
+        body: text::OPENED_WORK_BODY.to_owned(),
         tag: format!("thread-message:{}", card.id),
         target: json!({ "potId": pot_id, "threadId": card.thread_id }),
         category: Some(Category::Progress),

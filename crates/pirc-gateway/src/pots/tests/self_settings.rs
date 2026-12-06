@@ -59,6 +59,69 @@ fn user_saves(conn: &mut rusqlite::Connection, pot: &str) {
     .unwrap();
 }
 
+/// `max` is a thinking level of a pot as it is of a session: the pot may
+/// choose it while its thinking is automatic, the user may save it, and a
+/// model approval may name it.
+#[tokio::test]
+async fn a_pot_stores_the_max_thinking_level() {
+    let w = pots(TrustPreset::Strict);
+    let stored = |conn: &rusqlite::Connection| -> String {
+        conn.query_row(
+            "SELECT thinking FROM pot_runtime WHERE pot_id=?1",
+            [&w.pot],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let chosen = op(
+        &w,
+        "pot.thinking.set",
+        json!({ "level": "max", "reason": "the hardest task" }),
+    )
+    .await;
+    assert_eq!(chosen["level"], "max");
+    assert_eq!(stored(&w.app.db.lock()), "max");
+
+    // The user saves the pot with another level, then with `max`.
+    let mut conn = w.app.db.lock();
+    for level in ["xhigh", "max"] {
+        let current = read(&conn, "alice", &w.pot).unwrap();
+        let mut models = current.input.models;
+        models.thinking = level.into();
+        update(
+            &mut conn,
+            "alice",
+            &w.pot,
+            PotPatch {
+                revision: current.revision,
+                models: Some(models),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(stored(&conn), level);
+        assert_eq!(
+            read(&conn, "alice", &w.pot).unwrap().input.models.thinking,
+            level
+        );
+    }
+    let mut ask = super::super::approvals::NewApproval {
+        work_title: "Hard work".into(),
+        workspace_id: "node:repo".into(),
+        instruction: "Think hard.".into(),
+        provider: "oauth:anthropic".into(),
+        model: "claude-opus-5".into(),
+        thinking: Some("max".into()),
+        reason: "It needs it".into(),
+        estimate_micros: 1,
+        remaining_micros: None,
+    };
+    let approval = super::super::approvals::request(&conn, "alice", &w.pot, ask.clone()).unwrap();
+    assert_eq!(approval.thinking.as_deref(), Some("max"));
+    ask.thinking = Some("beyond".into());
+    assert!(super::super::approvals::request(&conn, "alice", &w.pot, ask).is_err());
+}
+
 /// A pending card and a time-limited grant of the user stay valid when the pot
 /// changes its own autonomy review or thinking level, and end when the user
 /// saves the pot's settings.

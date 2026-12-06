@@ -360,14 +360,24 @@ mod budget {
             json!({ "potId": pot.id, "threadId": direct.id })
         );
         assert_eq!(handover.category, Some(Category::NeedsYou));
-        let work = super::super::notify::work_opened(&conn, &pot.id, "Fix CI", &card);
+        let work = super::super::notify::work_opened(&conn, &pot.id, &card);
         assert_eq!(
             work.target,
             json!({ "potId": pot.id, "threadId": direct.id })
         );
         assert_eq!(
             (work.category, work.body.as_str()),
-            (Some(Category::Progress), "Fix CI")
+            (
+                Some(Category::Progress),
+                crate::push::text::OPENED_WORK_BODY
+            )
+        );
+        assert_eq!(
+            work.text,
+            Some(crate::push::text::PushText::new(
+                "potOpenedWork",
+                &[("pot", "Tester")]
+            ))
         );
 
         // A pot's reply is pushed only in a thread the user reads, and
@@ -4147,6 +4157,15 @@ mod approvals {
             assert_eq!(pushed["category"], "needs_you");
             assert_eq!(pushed["target"], json!({ "approvalId": approval.id }));
             assert_eq!(pushed["title"], "Tester asks to use a model");
+            // The model and the work are the pot's request: the card shows
+            // them, the push does not.
+            assert_eq!(pushed["body"], crate::push::text::APPROVAL_BODY);
+            let wire = pushed.to_string();
+            assert!(!wire.contains("Nightly release") && !wire.contains("claude-opus-5"));
+            assert_eq!(
+                pushed["text"],
+                json!({ "key": "potApproval", "args": { "pot": "Tester" } })
+            );
         }
 
         #[tokio::test]

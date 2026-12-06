@@ -74,6 +74,8 @@ object KnownText {
         "It needs your answer to go on." to R.string.push_question_body,
         "A budget limit is used up. Open the thread to review its limits." to R.string.push_pot_budget_blocked_body,
         "Open it to approve or deny." to R.string.push_pot_budget_request_body,
+        "Open it to review the model and the work it asks for." to R.string.push_pot_approval_body,
+        "Open the thread to see it." to R.string.push_pot_opened_work_body,
         "Review the exact action it wants to take." to R.string.push_pot_effect_approval_body,
         "Open the thread to review it." to R.string.push_pot_handover_body,
         "Open the thread to read it." to R.string.push_pot_replied_body,
@@ -115,12 +117,6 @@ object KnownText {
     fun pushBody(context: Context, text: PushText): String? {
         val a = text.args
         return when (text.key) {
-            "potApproval" -> {
-                val provider = a["provider"] ?: return null
-                val model = a["model"] ?: return null
-                val work = a["work"] ?: return null
-                context.getString(R.string.push_pot_approval_body, provider, model, work)
-            }
             "calendarNow", "calendarStarts" -> {
                 val whenText = a["when"] ?: return null
                 val zone = a["timezone"] ?: return null
