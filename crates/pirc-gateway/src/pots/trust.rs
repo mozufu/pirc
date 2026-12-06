@@ -353,7 +353,8 @@ pub fn admit_session_tool(
 }
 
 /// External input reached `session_id`: a pot's own session lowers the
-/// pot's context, a pot's work session the work's trust. Other sessions
+/// pot's context, a pot's work session (also one whose pot was deleted) the
+/// work's trust. Other sessions
 /// have no level here. Returns the owner when a level changed.
 pub fn admit_session(conn: &Connection, session_id: &str, why: &str) -> ApiResult<Option<String>> {
     if let Some((owner, pot_id)) = super::runtime::pot_of(conn, session_id) {
@@ -374,7 +375,8 @@ pub fn admit_session(conn: &Connection, session_id: &str, why: &str) -> ApiResul
         )?;
         return Ok(Some(owner.clone()));
     }
-    Ok(None)
+    // Work whose pot was deleted keeps its own level.
+    super::tombstone::admit(conn, session_id)
 }
 
 /// Mark `sessions` external with `why`; the owners whose levels changed.
@@ -406,7 +408,8 @@ fn pot_sessions_in_flight(conn: &Connection, node_id: Option<&str>) -> ApiResult
         .collect::<Result<_, _>>()?)
 }
 
-/// Every pot work session, on `node_id` or on any node. A run in work can
+/// Every pot work session, also of a deleted pot, on `node_id` or on any
+/// node. A run in work can
 /// start at any time (the user's own message, a queued instruction), and
 /// the Gateway's record of live runs may be behind, so every one of them
 /// may be running.
@@ -415,6 +418,10 @@ fn pot_work_sessions(conn: &Connection, node_id: Option<&str>) -> ApiResult<Vec<
         .prepare(
             "SELECT w.session_id FROM pot_works w
              JOIN sessions s ON s.id=w.session_id
+             WHERE ?1 IS NULL OR s.node_id=?1
+             UNION
+             SELECT t.session_id FROM pot_work_tombstones t
+             JOIN sessions s ON s.id=t.session_id
              WHERE ?1 IS NULL OR s.node_id=?1",
         )?
         .query_map([node_id], |r| r.get(0))?

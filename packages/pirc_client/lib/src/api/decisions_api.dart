@@ -226,6 +226,7 @@ class EffectApproval {
   const EffectApproval({
     required this.id,
     required this.potId,
+    this.potName,
     this.sessionId,
     this.op = '',
     this.argsPreview = '',
@@ -252,6 +253,7 @@ class EffectApproval {
   factory EffectApproval.fromJson(Object? json) => EffectApproval(
     id: text(field(json, 'id')) ?? '',
     potId: text(field(json, 'potId')) ?? '',
+    potName: text(field(json, 'potName')),
     sessionId: text(field(json, 'sessionId')),
     op: str(field(json, 'op')) ?? '',
     argsPreview: str(field(json, 'argsPreview')) ?? '',
@@ -279,7 +281,13 @@ class EffectApproval {
   );
 
   final String id;
+
+  /// Empty for work whose pot was deleted: its card has no pot.
   final String potId;
+
+  /// What the deleted pot was called (`Butler (deleted)`), for the card of
+  /// its work; null for every other card.
+  final String? potName;
 
   /// The work session the call came from; null for the pot's own session.
   final String? sessionId;

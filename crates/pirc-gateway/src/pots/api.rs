@@ -417,7 +417,9 @@ async fn answer_effect_approval(
     app.threads_changed(&identity.user);
     app.activity_changed(&identity.user);
     app.causal_roots_changed(&identity.user);
-    super::runtime::kick(&app, &identity.user, &approval.pot_id);
+    if let Some(pot_id) = &approval.pot_id {
+        super::runtime::kick(&app, &identity.user, pot_id);
+    }
     // A work session's call: the work session is told too.
     super::tool_gate::tell_work(&app, &identity.user, &approval).await;
     Ok(axum::Json(json!({ "effectApproval": approval })))

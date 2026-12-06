@@ -411,6 +411,16 @@ void main() {
       expect(one.pending, isTrue);
     });
 
+    test('the card of the work of a deleted pot has no pot and names it', () {
+      final approval = EffectApproval.fromJson(
+        _approval(extra: {'potId': null, 'potName': 'Butler (deleted)'}),
+      );
+      expect(approval.potId, '');
+      expect(approval.potName, 'Butler (deleted)');
+      expect(approval.sessionId, 'sess9');
+      expect(EffectApproval.fromJson(_approval()).potName, isNull);
+    });
+
     test('a raw page read carries its reason and the browser profile', () {
       final approval = EffectApproval.fromJson(
         _approval(

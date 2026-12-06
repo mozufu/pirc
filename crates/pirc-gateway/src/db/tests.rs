@@ -196,6 +196,12 @@ fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
                 "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}"
             ),
         ),
+        (
+            M9_APPROVAL_LOGINS_SCHEMA_VERSION,
+            format!(
+                "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}"
+            ),
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gateway.sqlite");
@@ -252,6 +258,104 @@ fn upgrades_cards_made_before_they_recorded_the_kept_profile() {
         conn.execute("UPDATE effect_approvals SET keeps_browser_logins=2", [])
             .is_err()
     );
+}
+
+/// Approval cards and grants made before a deleted pot's work kept a record
+/// survive the step to 1131 as they were, and the tables then allow a card
+/// that has no pot.
+#[test]
+fn the_step_to_1131_keeps_cards_and_grants_and_allows_cards_without_a_pot() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gateway.sqlite");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(&format!(
+        "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}
+         PRAGMA user_version = {M9_APPROVAL_LOGINS_SCHEMA_VERSION};
+         INSERT INTO pots (id,owner_user,name,created_at,updated_at)
+         VALUES ('p','alice','Pot',1,1);
+         INSERT INTO effect_approvals (id,owner_user,pot_id,session_id,op,args_digest,args_preview,
+          args_json,target,effect_class,trust,origin,pot_revision,created_at,reason,
+          keeps_browser_logins)
+         VALUES ('old','alice','p','s1','web_fetch','{digest}','{{}}','{{}}','page:https://a.test',
+          'raw_page_access','external','pot',1,1,'why',1);
+         INSERT INTO effect_grants (id,owner_user,pot_id,scope_kind,scope_id,effect_class,target,
+          pot_revision,approval_id,created_at,expires_at,reason)
+         VALUES ('g1','alice','p','work_session','s1','raw_page_access','page:https://a.test',1,
+          'old',1,9,'why');",
+        digest = "0".repeat(64)
+    ))
+    .unwrap();
+    drop(old);
+    let db = Db::open(&path).unwrap();
+    let conn = db.lock();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    let card: (String, String, i64, String) = conn
+        .query_row(
+            "SELECT pot_id,reason,keeps_browser_logins,effective_state
+             FROM effect_approval_states WHERE id='old'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        card,
+        ("p".to_owned(), "why".to_owned(), 1, "expired".to_owned())
+    );
+    let grants: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM effect_grants WHERE pot_id='p'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(grants, 1);
+    // (Made at time 1, so the view reads it as past its 24 hours.)
+    // A card of a deleted pot's work has no pot, and still belongs to its
+    // work session.
+    conn.execute(
+        "INSERT INTO pot_work_tombstones (session_id,owner_user,trust,title,deleted_pot_name,created_at)
+         VALUES ('s2','alice','external','Fix','Gone',1)",
+        [],
+    )
+    .unwrap();
+    let insert = |session: Option<&str>| {
+        conn.execute(
+            "INSERT INTO effect_approvals (id,owner_user,pot_id,session_id,op,args_digest,
+              args_preview,args_json,target,effect_class,trust,origin,pot_revision,created_at)
+             VALUES (?1,'alice',NULL,?2,'write','0000000000000000000000000000000000000000000000000000000000000000',
+              '{}','{}','tool:write','reversible_effect','external','user',0,?3)",
+            rusqlite::params![format!("c-{session:?}"), session, crate::util::now_ms()],
+        )
+    };
+    insert(Some("s2")).unwrap();
+    assert!(
+        insert(None).is_err(),
+        "a card names a pot or a work session"
+    );
+    let (name, state): (String, String) = conn
+        .query_row(
+            "SELECT deleted_pot_name,effective_state FROM effect_approval_states
+             WHERE pot_id IS NULL",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((name.as_str(), state.as_str()), ("Gone", "pending"));
+    // A pot's card still ends with the pot.
+    conn.execute("DELETE FROM pots WHERE id='p'", []).unwrap();
+    let left: i64 = conn
+        .query_row("SELECT count(*) FROM effect_approvals", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(left, 1);
+    let check: String = conn
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
 }
 
 /// A step-up runs in the opening transaction: when one of its statements

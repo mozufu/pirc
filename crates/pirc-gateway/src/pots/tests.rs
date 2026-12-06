@@ -9,6 +9,7 @@ mod gate;
 mod instruction_claims;
 mod laundering;
 mod provenance;
+mod tombstones;
 mod tool_gate;
 mod trust;
 

@@ -31,6 +31,7 @@ pub mod roots;
 pub mod runtime;
 pub mod store;
 pub mod threads;
+pub mod tombstone;
 pub mod tool_gate;
 pub mod trust;
 pub mod view;

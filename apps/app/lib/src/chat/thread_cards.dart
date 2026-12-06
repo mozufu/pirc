@@ -459,7 +459,9 @@ class EffectApprovalCardView extends ConsumerWidget {
     }
     return DecisionCard(
       key: ValueKey('card-effect-$id'),
-      title: l10n.effectSheetTitle(potById(ref, approval.potId)?.name ?? ''),
+      title: l10n.effectSheetTitle(
+        potById(ref, approval.potId)?.name ?? approval.potName ?? '',
+      ),
       body: [
         action,
         if ((approval.reason ?? '').isNotEmpty) approval.reason!,

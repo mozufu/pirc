@@ -480,6 +480,7 @@ pub fn decide_attempt(
         )?;
         Ok(Decision::Allowed(Box::new(pot.clone())))
     };
+    let holder = gate::Holder::from(&pot);
     let decision =
         match pirc_protocol::effect::gate(pot.input.trust.preset, trust, attempt.class, caller) {
             Gate::Run => Decision::Allowed(Box::new(pot.clone())),
@@ -489,7 +490,7 @@ pub fn decide_attempt(
                 if attempt.call.args.is_null() {
                     // Arguments the Node could not send: a grant may cover the
                     // call, but it is never a card the user could not review.
-                    if gate::covering_grant(conn, &pot, attempt)?.is_some() {
+                    if gate::covering_grant(conn, &holder, attempt)?.is_some() {
                         allowed_by("allowed by a time-limited grant".to_owned(), None)?
                     } else {
                         return refuse(ApiError::new(
@@ -506,12 +507,12 @@ pub fn decide_attempt(
                         }
                         Err(error) => return refuse(error),
                     }
-                } else if let Some(id) = gate::consume_matching(conn, &pot, attempt)? {
+                } else if let Some(id) = gate::consume_matching(conn, &holder, attempt)? {
                     allowed_by("allowed by the user's approval".to_owned(), Some(id))?
-                } else if gate::covering_grant(conn, &pot, attempt)?.is_some() {
+                } else if gate::covering_grant(conn, &holder, attempt)?.is_some() {
                     allowed_by("allowed by a time-limited grant".to_owned(), None)?
                 } else {
-                    let approval = gate::request(conn, owner, &pot, attempt, trust, &run)?;
+                    let approval = gate::request(conn, owner, &holder, attempt, trust, &run)?;
                     return Ok(Decision::AwaitingApproval(Box::new(approval)));
                 }
             }

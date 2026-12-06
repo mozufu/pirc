@@ -270,7 +270,13 @@ crate::db::sql_text_enum!(ApprovalState);
 #[serde(rename_all = "camelCase")]
 pub struct EffectApproval {
     pub id: String,
-    pub pot_id: String,
+    /// The pot whose call it is. Absent for work whose pot was deleted
+    /// ([`super::tombstone`]): its card names that pot in [`Self::pot_name`].
+    pub pot_id: Option<String>,
+    /// What the deleted pot was called, as the card of its work shows it
+    /// (`Butler (deleted)`); absent for a pot's own and its work's cards.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pot_name: Option<String>,
     /// The work session the call came from; absent for the pot's own.
     pub session_id: Option<String>,
     pub op: String,
@@ -332,7 +338,7 @@ pub struct Grant {
 
 const SELECT: &str = "SELECT id,pot_id,session_id,op,args_preview,args_digest,target,effect_class,
   trust,origin,user_asked,causal_root,effective_state,deny_reason,grant_id,created_at,answered_at,
-  used_at,pot_revision,depth,reason,keeps_browser_logins FROM effect_approval_states";
+  used_at,pot_revision,depth,reason,keeps_browser_logins,deleted_pot_name FROM effect_approval_states";
 
 /// Whether a tool call uses the pot's browser and its profile.
 fn uses_browser(op: &str) -> bool {
@@ -345,6 +351,9 @@ fn row(r: &Row) -> rusqlite::Result<(EffectApproval, Option<String>)> {
         EffectApproval {
             id: r.get(0)?,
             pot_id: r.get(1)?,
+            pot_name: r
+                .get::<_, Option<String>>(22)?
+                .map(|name| format!("{name} (deleted)")),
             session_id: r.get(2)?,
             uses_browser_profile: uses_browser(&op),
             keeps_browser_logins: r.get::<_, bool>(21)? && uses_browser(&op),
@@ -375,8 +384,8 @@ fn grant(conn: &Connection, id: &str) -> ApiResult<Option<Grant>> {
     Ok(conn
         .query_row(
             "SELECT g.id,g.scope_kind,g.scope_id,g.effect_class,g.target,g.expires_at,
-              g.expires_at>?2 AND g.pot_revision=p.revision,g.reason
-             FROM effect_grants g JOIN pots p ON p.id=g.pot_id WHERE g.id=?1",
+              g.expires_at>?2 AND (p.id IS NULL OR g.pot_revision=p.revision),g.reason
+             FROM effect_grants g LEFT JOIN pots p ON p.id=g.pot_id WHERE g.id=?1",
             params![id, now_ms()],
             |r| {
                 Ok(Grant {
@@ -476,7 +485,7 @@ pub(super) fn consume_named(
         Err(error) if error.status == 404 => return Err(super::approvals::mismatch()),
         Err(error) => return Err(error),
     };
-    if approval.pot_id != pot.id
+    if approval.pot_id.as_deref() != Some(pot.id.as_str())
         || approval.op != attempt.call.op
         || approval.args_digest != attempt.call.digest()
         || approval.target != attempt.target
@@ -505,27 +514,55 @@ pub(super) fn consume_named(
     Ok(approval.id)
 }
 
+/// Whom an approval or a grant is held for: a pot, or work whose pot was
+/// deleted ([`super::tombstone`]), which has none and no revision.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Holder<'a> {
+    pub pot_id: Option<&'a str>,
+    pub revision: i64,
+    pub keeps_browser_logins: bool,
+}
+
+impl<'a> From<&'a Pot> for Holder<'a> {
+    fn from(pot: &'a Pot) -> Self {
+        Self {
+            pot_id: Some(&pot.id),
+            revision: pot.revision,
+            keeps_browser_logins: pot.input.trust.keep_browser_logins,
+        }
+    }
+}
+
+impl Holder<'static> {
+    /// Work of a deleted pot: its kept browser profile is gone with it.
+    pub const TOMBSTONED: Self = Self {
+        pot_id: None,
+        revision: 0,
+        keeps_browser_logins: false,
+    };
+}
+
 /// An allowed approval with exactly this binding, used up by the call.
 pub(super) fn consume_matching(
     conn: &Connection,
-    pot: &Pot,
+    holder: &Holder,
     attempt: &Attempt,
 ) -> ApiResult<Option<String>> {
     let found: Option<String> = conn
         .query_row(
             "SELECT id FROM effect_approval_states
-             WHERE pot_id=?1 AND op=?2 AND args_digest=?3 AND target=?4 AND effect_class=?5
+             WHERE pot_id IS ?1 AND op=?2 AND args_digest=?3 AND target=?4 AND effect_class=?5
                AND session_id IS ?6 AND pot_revision=?7 AND reason IS ?8
                AND effective_state IN ('allowed_once','allowed_for')
              ORDER BY created_at, approval_order LIMIT 1",
             params![
-                pot.id,
+                holder.pot_id,
                 attempt.call.op,
                 attempt.call.digest(),
                 attempt.target,
                 attempt.class.as_str(),
                 session_of(&attempt.scope),
-                pot.revision,
+                holder.revision,
                 attempt.reason
             ],
             |r| r.get(0),
@@ -541,26 +578,26 @@ pub(super) fn consume_matching(
 /// stated reason, not expired, given at the pot's current revision.
 pub(super) fn covering_grant(
     conn: &Connection,
-    pot: &Pot,
+    holder: &Holder,
     attempt: &Attempt,
 ) -> ApiResult<Option<String>> {
     let (kind, scope_id) = match &attempt.scope {
-        Scope::Pot => ("pot", pot.id.as_str()),
+        Scope::Pot => ("pot", holder.pot_id.unwrap_or_default()),
         Scope::WorkSession(id) => ("work_session", id.as_str()),
     };
     Ok(conn
         .query_row(
             "SELECT id FROM effect_grants
-             WHERE pot_id=?1 AND scope_kind=?2 AND scope_id=?3 AND effect_class=?4
+             WHERE pot_id IS ?1 AND scope_kind=?2 AND scope_id=?3 AND effect_class=?4
                AND target=?5 AND pot_revision=?6 AND expires_at>?7 AND reason IS ?8
              ORDER BY expires_at DESC LIMIT 1",
             params![
-                pot.id,
+                holder.pot_id,
                 kind,
                 scope_id,
                 attempt.class.as_str(),
                 attempt.target,
-                pot.revision,
+                holder.revision,
                 now_ms(),
                 attempt.reason
             ],
@@ -611,7 +648,7 @@ fn class_words(class: &str) -> &'static str {
 pub(super) fn request(
     conn: &Connection,
     owner: &str,
-    pot: &Pot,
+    holder: &Holder,
     attempt: &Attempt,
     trust: Trust,
     run: &trust::Run,
@@ -621,10 +658,10 @@ pub(super) fn request(
     let pending: Option<String> = conn
         .query_row(
             "SELECT id FROM effect_approval_states
-             WHERE pot_id=?1 AND op=?2 AND args_digest=?3 AND target=?4 AND effect_class=?5
+             WHERE pot_id IS ?1 AND op=?2 AND args_digest=?3 AND target=?4 AND effect_class=?5
                AND session_id IS ?6 AND reason IS ?7 AND effective_state='pending' LIMIT 1",
             params![
-                pot.id,
+                holder.pot_id,
                 attempt.call.op,
                 digest,
                 attempt.target,
@@ -654,7 +691,7 @@ pub(super) fn request(
         && attempt.class == EffectClass::IrreversibleOrOutbound;
     let id = new_id("eappr");
     // The pot's setting now; a call that uses no browser profile records false.
-    let keeps_logins = uses_browser(&attempt.call.op) && pot.input.trust.keep_browser_logins;
+    let keeps_logins = uses_browser(&attempt.call.op) && holder.keeps_browser_logins;
     // The limit is part of the one insert: no count-then-insert race.
     let inserted = conn.execute(
         "INSERT INTO effect_approvals(id,owner_user,pot_id,session_id,op,args_digest,args_preview,
@@ -662,11 +699,12 @@ pub(super) fn request(
           args_json,reason,keeps_browser_logins)
          SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?18,?19,?20
          WHERE (SELECT count(*) FROM effect_approval_states
-                WHERE pot_id=?3 AND effective_state='pending') < ?17",
+                WHERE pot_id IS ?3 AND (?3 IS NOT NULL OR session_id IS ?4)
+                  AND effective_state='pending') < ?17",
         params![
             id,
             owner,
-            pot.id,
+            holder.pot_id,
             session,
             attempt.call.op,
             digest,
@@ -678,7 +716,7 @@ pub(super) fn request(
             user_asked,
             run.causal_root,
             run.depth,
-            pot.revision,
+            holder.revision,
             now_ms(),
             MAX_PENDING,
             args,
@@ -721,35 +759,39 @@ pub(super) fn request(
              the action.",
         );
     }
-    threads::post_card(
-        conn,
-        owner,
-        &pot.id,
-        &body,
-        threads::Card::EffectApproval {
-            approval_id: id.clone(),
-        },
-    )?;
-    activity::log(
-        conn,
-        owner,
-        &pot.id,
-        Entry::new(
-            Kind::EffectApproval,
-            match &attempt.reason {
-                Some(reason) => format!("Asks before {what}, because: {reason}"),
-                None => format!("Asks before {what}"),
+    // The card of work whose pot was deleted is the user's own: the approval
+    // list and the push show it; no pot has a conversation or an activity.
+    if let Some(pot_id) = holder.pot_id {
+        threads::post_card(
+            conn,
+            owner,
+            pot_id,
+            &body,
+            threads::Card::EffectApproval {
+                approval_id: id.clone(),
             },
-        )
-        .toward(Counterpart::User)
-        .refs(Refs {
-            effect_approval: Some(id.clone()),
-            root: run.causal_root.clone(),
-            ..Refs::default()
-        })
-        .root(run.causal_root.as_deref())
-        .provenance(Some(run.origin), Some(trust)),
-    )?;
+        )?;
+        activity::log(
+            conn,
+            owner,
+            pot_id,
+            Entry::new(
+                Kind::EffectApproval,
+                match &attempt.reason {
+                    Some(reason) => format!("Asks before {what}, because: {reason}"),
+                    None => format!("Asks before {what}"),
+                },
+            )
+            .toward(Counterpart::User)
+            .refs(Refs {
+                effect_approval: Some(id.clone()),
+                root: run.causal_root.clone(),
+                ..Refs::default()
+            })
+            .root(run.causal_root.as_deref())
+            .provenance(Some(run.origin), Some(trust)),
+        )?;
+    }
     read(conn, owner, &id)
 }
 
@@ -895,7 +937,7 @@ pub fn answer(
             let grant = new_id("egrant");
             let (kind, scope_id) = match &current.session_id {
                 Some(session) => ("work_session", session.as_str()),
-                None => ("pot", current.pot_id.as_str()),
+                None => ("pot", current.pot_id.as_deref().unwrap_or_default()),
             };
             tx.execute(
                 "INSERT INTO effect_grants(id,owner_user,pot_id,scope_kind,scope_id,effect_class,
@@ -943,77 +985,81 @@ pub fn answer(
         return Err(super::approvals::expired());
     }
     let approval = read(&tx, owner, id)?;
-    if let Some(reason) = &approval.deny_reason {
-        threads::post_system(
+    // The answer to a call of work whose pot was deleted goes to the work
+    // session alone ([`super::tool_gate::tell_work`]): no pot is woken.
+    if let Some(pot_id) = approval.pot_id.as_deref() {
+        if let Some(reason) = &approval.deny_reason {
+            threads::post_system(
+                &tx,
+                owner,
+                pot_id,
+                &format!(
+                    "Denied {} toward {}: {reason}",
+                    approval.op, approval.target
+                ),
+            )?;
+        }
+        if let Some(root_id) = &approval.causal_root {
+            super::guard::progress(&tx, root_id, pot_id, "approval_answered")?;
+        }
+        let thread = threads::direct(&tx, owner, pot_id)?;
+        let woken = runtime::enqueue(
             &tx,
             owner,
-            &approval.pot_id,
-            &format!(
-                "Denied {} toward {}: {reason}",
-                approval.op, approval.target
-            ),
+            pot_id,
+            NewWake {
+                source: Source::Approval,
+                thread_id: Some(&thread.id),
+                causal_root: approval.causal_root.as_deref(),
+                depth: approval.depth,
+                from_pot: None,
+                caused_by: None,
+                purpose: super::guard::purpose(
+                    &format!("pot:{pot_id}"),
+                    "approval_answer",
+                    &format!("effect_approval:{}", approval.id),
+                ),
+                content: &answer_text(&approval),
+                details: json!({
+                    "effectApprovalId": approval.id,
+                    "potId": pot_id,
+                    "sessionId": approval.session_id,
+                    "state": approval.state,
+                    "op": approval.op,
+                    "target": approval.target,
+                }),
+                // The answer is the Gateway's typed fact, but it names the call
+                // the pot made: that material keeps the trust it was made at.
+                trust: Trust::parse_or_external(Some(&approval.trust)),
+            },
+        );
+        runtime::unless_stopped(woken)?;
+        let verdict = match approval.state {
+            ApprovalState::AllowedOnce => "allowed once".to_owned(),
+            ApprovalState::AllowedFor => {
+                format!("allowed for {} minutes", duration.unwrap_or_default() / 60)
+            }
+            _ => "denied".to_owned(),
+        };
+        activity::log(
+            &tx,
+            owner,
+            pot_id,
+            Entry::new(
+                Kind::ApprovalAnswered,
+                format!(
+                    "The user {verdict} {} toward {}",
+                    approval.op, approval.target
+                ),
+            )
+            .toward(Counterpart::User)
+            .refs(Refs {
+                effect_approval: Some(approval.id.clone()),
+                ..Refs::default()
+            })
+            .provenance(Some(InputOrigin::User), None),
         )?;
     }
-    if let Some(root_id) = &approval.causal_root {
-        super::guard::progress(&tx, root_id, &approval.pot_id, "approval_answered")?;
-    }
-    let thread = threads::direct(&tx, owner, &approval.pot_id)?;
-    let woken = runtime::enqueue(
-        &tx,
-        owner,
-        &approval.pot_id,
-        NewWake {
-            source: Source::Approval,
-            thread_id: Some(&thread.id),
-            causal_root: approval.causal_root.as_deref(),
-            depth: approval.depth,
-            from_pot: None,
-            caused_by: None,
-            purpose: super::guard::purpose(
-                &format!("pot:{}", approval.pot_id),
-                "approval_answer",
-                &format!("effect_approval:{}", approval.id),
-            ),
-            content: &answer_text(&approval),
-            details: json!({
-                "effectApprovalId": approval.id,
-                "potId": approval.pot_id,
-                "sessionId": approval.session_id,
-                "state": approval.state,
-                "op": approval.op,
-                "target": approval.target,
-            }),
-            // The answer is the Gateway's typed fact, but it names the call
-            // the pot made: that material keeps the trust it was made at.
-            trust: Trust::parse_or_external(Some(&approval.trust)),
-        },
-    );
-    runtime::unless_stopped(woken)?;
-    let verdict = match approval.state {
-        ApprovalState::AllowedOnce => "allowed once".to_owned(),
-        ApprovalState::AllowedFor => {
-            format!("allowed for {} minutes", duration.unwrap_or_default() / 60)
-        }
-        _ => "denied".to_owned(),
-    };
-    activity::log(
-        &tx,
-        owner,
-        &approval.pot_id,
-        Entry::new(
-            Kind::ApprovalAnswered,
-            format!(
-                "The user {verdict} {} toward {}",
-                approval.op, approval.target
-            ),
-        )
-        .toward(Counterpart::User)
-        .refs(Refs {
-            effect_approval: Some(approval.id.clone()),
-            ..Refs::default()
-        })
-        .provenance(Some(InputOrigin::User), None),
-    )?;
     tx.commit()?;
     Ok(approval)
 }

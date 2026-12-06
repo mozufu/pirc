@@ -41,19 +41,25 @@ pub fn approval(conn: &Connection, approval: &super::approvals::Approval) -> Pus
 /// Step 3). Like every push it names no content: the card shows the exact
 /// action.
 pub fn effect_approval(conn: &Connection, approval: &super::gate::EffectApproval) -> PushMessage {
-    effect_approval_push(
-        &pot_name(conn, &approval.pot_id),
-        &approval.id,
-        &approval.pot_id,
-    )
+    // The work of a deleted pot has no pot: its card names the pot it had.
+    let name = match (&approval.pot_id, &approval.pot_name) {
+        (Some(pot_id), _) => pot_name(conn, pot_id),
+        (None, Some(name)) => name.clone(),
+        (None, None) => String::new(),
+    };
+    effect_approval_push(&name, &approval.id, approval.pot_id.as_deref())
 }
 
-fn effect_approval_push(pot: &str, approval_id: &str, pot_id: &str) -> PushMessage {
+fn effect_approval_push(pot: &str, approval_id: &str, pot_id: Option<&str>) -> PushMessage {
+    let mut target = json!({ "effectApprovalId": approval_id });
+    if let Some(pot_id) = pot_id {
+        target["potId"] = json!(pot_id);
+    }
     PushMessage {
         title: format!("{pot} needs your approval"),
         body: text::EFFECT_APPROVAL_BODY.to_owned(),
         tag: format!("effect-approval:{approval_id}"),
-        target: json!({ "effectApprovalId": approval_id, "potId": pot_id }),
+        target,
         category: Some(Category::NeedsYou),
         interaction: None,
         text: Some(PushText::new(text::POT_EFFECT_APPROVAL, &[("pot", pot)])),
@@ -149,7 +155,7 @@ mod tests {
     /// fixed body and opens the card; it names nothing of the action.
     #[test]
     fn an_effect_approval_push_carries_its_text() {
-        let message = effect_approval_push("Butler", "eappr1", "p-butler");
+        let message = effect_approval_push("Butler", "eappr1", Some("p-butler"));
         assert_eq!(message.title, "Butler needs your approval");
         assert_eq!(message.body, text::EFFECT_APPROVAL_BODY);
         assert_eq!(message.tag, "effect-approval:eappr1");

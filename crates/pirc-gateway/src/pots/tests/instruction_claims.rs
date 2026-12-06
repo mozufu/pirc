@@ -279,6 +279,33 @@ async fn a_claim_after_each_kind_of_revocation_is_refused_and_recorded() {
     }
 }
 
+/// The work of a deleted pot stays open and under the gate, but nothing the
+/// pot sent into it can be claimed any more: its instructions left with it.
+#[tokio::test]
+async fn a_deleted_pots_work_is_kept_under_the_gate_and_its_instructions_are_not_claimed() {
+    let w = world().await;
+    w.apply(Change::DeletePot);
+    for instruction in [&w.first, &w.later] {
+        let answer = w.claim(instruction).await;
+        assert!(refused(&answer), "{answer:?}");
+    }
+    let conn = w.app.db.lock();
+    let kept: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM pot_work_tombstones WHERE session_id=?1",
+            [&w.session],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 1);
+    let instructions: i64 = conn
+        .query_row("SELECT count(*) FROM pot_work_instructions", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(instructions, 0);
+}
+
 #[tokio::test]
 async fn a_refusal_names_why_in_the_pots_activity() {
     let w = world().await;

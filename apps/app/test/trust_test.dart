@@ -55,10 +55,12 @@ Map<String, Object?> effectJson(
   int? createdAt,
   Map<String, Object?>? grant,
   String? digest,
-  String potId = 'p-butler',
+  String? potId = 'p-butler',
+  String? potName,
 }) => {
   'id': id,
   'potId': potId,
+  'potName': ?potName,
   'sessionId': ?sessionId,
   'op': op,
   'argsPreview': args,
@@ -261,6 +263,29 @@ void main() {
       ]) {
         expect(find.text(label), findsOneWidget, reason: label);
       }
+    });
+
+    appTest('a card of the work of a deleted pot names that pot', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _Effects([
+          effectJson(
+            'e1',
+            potId: null,
+            potName: 'Butler (deleted)',
+            sessionId: 's1',
+          ),
+        ]),
+      );
+      expect(
+        find.text('Butler (deleted) asks before an action'),
+        findsOneWidget,
+      );
+      expect(find.text('Butler asks before an action'), findsNothing);
+      expect(find.text('bash'), findsOneWidget);
+      expect(find.text('Allow once'), findsOneWidget);
     });
 
     appTest('Allow once sends the digest of the arguments shown', (

@@ -204,7 +204,7 @@ WorkList buildWorkList({
       if (approval.pending)
         EffectApprovalItem(
           approval,
-          potNames[approval.potId] ?? '',
+          potNames[approval.potId] ?? approval.potName ?? '',
           workTitle: workBySessionTitle(works, approval.sessionId),
           workspace: _sessionWorkspace(sessions, approval.sessionId),
         ),

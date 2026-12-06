@@ -412,7 +412,9 @@ class _EffectApprovalSheetState extends ConsumerState<EffectApprovalSheet> {
       return _card(
         focus,
         single: true,
-        title: l10n.effectSheetTitle(_pot(ref, focus.potId)?.name ?? ''),
+        title: l10n.effectSheetTitle(
+          _pot(ref, focus.potId)?.name ?? focus.potName ?? '',
+        ),
       );
     }
     final loaded = [
@@ -429,7 +431,15 @@ class _EffectApprovalSheetState extends ConsumerState<EffectApprovalSheet> {
     // While "allow all" runs the sheet stays open (Close is off too).
     return PopScope(
       canPop: !_all,
-      child: _group(context, l10n, ids, pending, allReviewed, pot),
+      child: _group(
+        context,
+        l10n,
+        ids,
+        pending,
+        allReviewed,
+        pot,
+        pot?.name ?? focus.potName ?? '',
+      ),
     );
   }
 
@@ -440,6 +450,7 @@ class _EffectApprovalSheetState extends ConsumerState<EffectApprovalSheet> {
     List<EffectApproval> pending,
     bool allReviewed,
     PotSummary? pot,
+    String potName,
   ) {
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
@@ -459,7 +470,7 @@ class _EffectApprovalSheetState extends ConsumerState<EffectApprovalSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      l10n.effectSheetTitle(pot?.name ?? ''),
+                      l10n.effectSheetTitle(potName),
                       style: text.titleLarge,
                     ),
                     Text(
@@ -651,7 +662,7 @@ class _Card extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
     final pot = _pot(ref, approval.potId);
-    final potName = pot?.name ?? '';
+    final potName = pot?.name ?? approval.potName ?? '';
     final args = approval.args;
     final pretty = args == null ? null : prettyArgs(args);
     final long = pretty != null && longArgs(pretty);

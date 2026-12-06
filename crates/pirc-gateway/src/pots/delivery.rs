@@ -59,13 +59,21 @@ pub struct KnownWork {
     pub preset: String,
 }
 
-/// Every pot work whose session is on `node_id`.
+/// Every pot work whose session is on `node_id`, and every work of a deleted
+/// pot ([`super::tombstone`]), which is told with the Strict preset.
 pub fn works_on(conn: &rusqlite::Connection, node_id: &str) -> rusqlite::Result<Vec<KnownWork>> {
     conn.prepare(
-        "SELECT w.session_id,s.pi_session_id,w.owner_user,w.trust,COALESCE(p.trust_preset,'strict')
-         FROM pot_works w JOIN sessions s ON s.id=w.session_id
-         LEFT JOIN pot_permissions p ON p.pot_id=w.pot_id
-         WHERE s.node_id=?1 AND s.pi_session_id IS NOT NULL ORDER BY w.created_at",
+        "SELECT session_id,pi_session_id,owner_user,trust,preset FROM (
+           SELECT w.session_id,s.pi_session_id,w.owner_user,w.trust,
+             COALESCE(p.trust_preset,'strict') AS preset,w.created_at
+           FROM pot_works w JOIN sessions s ON s.id=w.session_id
+           LEFT JOIN pot_permissions p ON p.pot_id=w.pot_id
+           WHERE s.node_id=?1 AND s.pi_session_id IS NOT NULL
+           UNION ALL
+           SELECT t.session_id,s.pi_session_id,t.owner_user,t.trust,'strict',t.created_at
+           FROM pot_work_tombstones t JOIN sessions s ON s.id=t.session_id
+           WHERE s.node_id=?1 AND s.pi_session_id IS NOT NULL
+         ) ORDER BY created_at",
     )?
     .query_map([node_id], |r| {
         Ok(KnownWork {

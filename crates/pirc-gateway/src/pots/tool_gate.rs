@@ -17,7 +17,9 @@
 //!
 //! The Node runs the tool only on `allowed`. On an error or no answer it does
 //! not run it. A session that is neither a pot's nor a pot's work is answered
-//! `allowed` with scope `none`: the gate does not cover it.
+//! `allowed` with scope `none`: the gate does not cover it. Work whose pot
+//! was deleted stays open for the user and is decided under the Strict
+//! preset at its recorded trust ([`super::tombstone`]).
 //!
 //! What the Node adds to a request can only make the decision stricter: a
 //! class for a shell command that its rules found to write to the network
@@ -149,6 +151,9 @@ enum Asking {
     Pot(String),
     /// Work the pot opened or instructed.
     Work(String),
+    /// Work whose pot was deleted: it stays open for the user and is decided
+    /// under Strict at its recorded trust ([`super::tombstone`]).
+    Tombstoned,
     /// Not covered by the gate.
     Other,
 }
@@ -168,7 +173,16 @@ fn asking(conn: &Connection, owner: &str, session_id: &str) -> ApiResult<Asking>
             |r| r.get(0),
         )
         .optional()?;
-    Ok(work.map_or(Asking::Other, Asking::Work))
+    if let Some(pot_id) = work {
+        return Ok(Asking::Work(pot_id));
+    }
+    Ok(
+        if super::tombstone::find(conn, owner, session_id)?.is_some() {
+            Asking::Tombstoned
+        } else {
+            Asking::Other
+        },
+    )
 }
 
 /// What the gate answered.
@@ -290,26 +304,29 @@ fn page_reason(args: &Value) -> Result<String, ApiError> {
     Ok(reason.to_owned())
 }
 
-/// Record a refusal made before the gate in the pot's activity.
+/// Record a refusal made before the gate in the pot's activity. Work whose
+/// pot was deleted has none: the Node gets the refusal.
 fn refused(
     conn: &Connection,
     owner: &str,
-    pot_id: &str,
+    pot_id: Option<&str>,
     session: Option<&str>,
     tool: &str,
     error: ApiError,
 ) -> ApiResult<Answer> {
-    activity::log(
-        conn,
-        owner,
-        pot_id,
-        Entry::new(Kind::Refused, format!("{tool} refused: {}", error.message))
-            .toward(Counterpart::System)
-            .refs(Refs {
-                session: session.map(str::to_owned),
-                ..Refs::default()
-            }),
-    )?;
+    if let Some(pot_id) = pot_id {
+        activity::log(
+            conn,
+            owner,
+            pot_id,
+            Entry::new(Kind::Refused, format!("{tool} refused: {}", error.message))
+                .toward(Counterpart::System)
+                .refs(Refs {
+                    session: session.map(str::to_owned),
+                    ..Refs::default()
+                }),
+        )?;
+    }
     Ok(Answer::Refused(error))
 }
 
@@ -325,6 +342,7 @@ fn level(conn: &Connection, asking: &Asking, session_id: &str) -> ApiResult<Trus
             )
             .optional()?,
         ),
+        Asking::Tombstoned => super::tombstone::level(conn, session_id)?,
         Asking::Other => Trust::Clean,
     })
 }
@@ -344,9 +362,14 @@ pub fn decide(
 ) -> ApiResult<(Answer, bool)> {
     let asking = asking(conn, owner, session_id)?;
     let (pot_id, caller, scope) = match &asking {
-        Asking::Pot(pot_id) => (pot_id.clone(), Caller::Pot, Scope::Pot),
+        Asking::Pot(pot_id) => (Some(pot_id.clone()), Caller::Pot, Scope::Pot),
         Asking::Work(pot_id) => (
-            pot_id.clone(),
+            Some(pot_id.clone()),
+            Caller::Work,
+            Scope::WorkSession(session_id.to_owned()),
+        ),
+        Asking::Tombstoned => (
+            None,
             Caller::Work,
             Scope::WorkSession(session_id.to_owned()),
         ),
@@ -377,14 +400,15 @@ pub fn decide(
     for tool in &request.observed {
         trust::admit_session_tool(conn, session_id, tool)?;
     }
-    let session = matches!(asking, Asking::Work(_)).then_some(session_id);
+    let session = matches!(asking, Asking::Work(_) | Asking::Tombstoned).then_some(session_id);
+    let pot = pot_id.as_deref();
     let tool = request.tool.as_str();
     let answer = 'decided: {
         let Some(table) = effect::tool_call_class(tool, caller, request.args.as_ref()) else {
             break 'decided refused(
                 conn,
                 owner,
-                &pot_id,
+                pot,
                 session,
                 tool,
                 ApiError::new(
@@ -398,7 +422,7 @@ pub fn decide(
             break 'decided refused(
                 conn,
                 owner,
-                &pot_id,
+                pot,
                 session,
                 tool,
                 ApiError::new(403, "tool_disabled", format!("{tool} is not a pot's tool")),
@@ -416,7 +440,7 @@ pub fn decide(
             break 'decided refused(
                 conn,
                 owner,
-                &pot_id,
+                pot,
                 session,
                 tool,
                 ApiError::new(
@@ -441,7 +465,7 @@ pub fn decide(
                 break 'decided refused(
                     conn,
                     owner,
-                    &pot_id,
+                    pot,
                     session,
                     tool,
                     ApiError::new(
@@ -456,7 +480,7 @@ pub fn decide(
                 break 'decided refused(
                     conn,
                     owner,
-                    &pot_id,
+                    pot,
                     session,
                     tool,
                     ApiError::new(
@@ -471,7 +495,7 @@ pub fn decide(
                     break 'decided refused(
                         conn,
                         owner,
-                        &pot_id,
+                        pot,
                         session,
                         tool,
                         ApiError::new(
@@ -481,12 +505,19 @@ pub fn decide(
                         ),
                     )?;
                 }
-                let allowlist = super::store::read(conn, owner, &pot_id)?
-                    .input
-                    .trust
-                    .outbound_allowlist;
-                let given = super::store::known_url(conn, &pot_id, url)?
-                    || super::store::outbound_allows(&allowlist, url);
+                // Work whose pot was deleted has no allowlist and was given
+                // no address: such a read is an exit.
+                let given = match pot {
+                    Some(pot_id) => {
+                        let allowlist = super::store::read(conn, owner, pot_id)?
+                            .input
+                            .trust
+                            .outbound_allowlist;
+                        super::store::known_url(conn, pot_id, url)?
+                            || super::store::outbound_allows(&allowlist, url)
+                    }
+                    None => false,
+                };
                 if !given {
                     class = effect::stricter(class, EffectClass::IrreversibleOrOutbound);
                 }
@@ -499,7 +530,7 @@ pub fn decide(
                 break 'decided refused(
                     conn,
                     owner,
-                    &pot_id,
+                    pot,
                     session,
                     tool,
                     ApiError::new(
@@ -511,7 +542,7 @@ pub fn decide(
             }
             match page_reason(&args) {
                 Ok(reason) => Some(reason),
-                Err(error) => break 'decided refused(conn, owner, &pot_id, session, tool, error)?,
+                Err(error) => break 'decided refused(conn, owner, pot, session, tool, error)?,
             }
         } else {
             None
@@ -547,14 +578,26 @@ pub fn decide(
             _ => Effect::WorkCall,
         };
         let scope_name = if caller == Caller::Pot { "pot" } else { "work" };
-        match effects::decide_attempt(conn, owner, &pot_id, &effect, &attempt)? {
-            Decision::Allowed(_) => Answer::Allowed {
+        let allowed = |conn: &Connection| -> ApiResult<Answer> {
+            Ok(Answer::Allowed {
                 scope: scope_name,
                 trust: Some(level(conn, &asking, session_id)?),
                 class: Some(class),
+            })
+        };
+        match pot {
+            Some(pot_id) => {
+                match effects::decide_attempt(conn, owner, pot_id, &effect, &attempt)? {
+                    Decision::Allowed(_) => allowed(conn)?,
+                    Decision::Refused(error) => Answer::Refused(error),
+                    Decision::AwaitingApproval(approval) => Answer::Awaiting(approval),
+                }
+            }
+            None => match super::tombstone::decide_attempt(conn, owner, &attempt)? {
+                super::tombstone::Verdict::Allowed => allowed(conn)?,
+                super::tombstone::Verdict::Refused(error) => Answer::Refused(error),
+                super::tombstone::Verdict::Awaiting(approval) => Answer::Awaiting(approval),
             },
-            Decision::Refused(error) => Answer::Refused(error),
-            Decision::AwaitingApproval(approval) => Answer::Awaiting(approval),
         }
     };
     let changed = level(conn, &asking, session_id)? != before;
@@ -746,7 +789,29 @@ pub fn ended_unasked(
                 .optional()?;
             match work {
                 Some(found) => found,
-                None => return Ok(None),
+                None => {
+                    // Work whose pot was deleted: it has no pot to tell, and
+                    // its trust goes down all the same.
+                    let tombstoned: Option<String> = conn
+                        .query_row(
+                            "SELECT owner_user FROM pot_work_tombstones WHERE session_id=?1",
+                            [session_id],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    let Some(owner) = tombstoned else {
+                        return Ok(None);
+                    };
+                    trust::admit_session(
+                        conn,
+                        session_id,
+                        &format!("{tool} ran without the gate's answer"),
+                    )?;
+                    crate::log::warn(&format!(
+                        "session {session_id}: {tool} ({call_id}) ran without the gate's answer"
+                    ));
+                    return Ok(Some(owner));
+                }
             }
         }
     };

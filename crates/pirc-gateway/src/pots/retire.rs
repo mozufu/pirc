@@ -337,6 +337,9 @@ pub fn retire(
                 "UPDATE threads SET name=COALESCE(NULLIF(name,''), ?2) WHERE kind='pot_dm' AND (pot_a=?1 OR pot_b=?1)",
                 params![pot_id, format!("{name} (deleted)")],
             )?;
+            // Work that is still open stays open for the user (P25), under
+            // the gate: its record outlives the pot's rows.
+            super::tombstone::keep_works_of(&tx, owner, pot_id, &name)?;
             tx.execute(
                 "DELETE FROM pots WHERE id=?1 AND owner_user=?2",
                 params![pot_id, owner],

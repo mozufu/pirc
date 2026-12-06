@@ -484,6 +484,9 @@ pub fn admit_feature_op<T>(
         )
         .optional()?
     };
+    let tombstoned = !context.mode.pot
+        && work_pot.is_none()
+        && super::tombstone::find(conn, owner, session_id)?.is_some();
     if !context.mode.pot && (work_pot.is_none() || call.approval_id.is_some()) {
         if call.approval_id.is_some() {
             return Err(ApiError::new(
@@ -491,6 +494,29 @@ pub fn admit_feature_op<T>(
                 "invalid_input",
                 format!("Invalid arguments for {}", call.op),
             ));
+        }
+        if tombstoned {
+            // Work whose pot was deleted: decided under Strict at its trust.
+            trust::drain_observed(app, conn, session_id)?;
+            let attempt = Attempt {
+                scope: Scope::WorkSession(session_id.to_owned()),
+                ..of(call, target, own_card)?
+            };
+            let admitted =
+                crate::db::atomic(conn, |conn| {
+                    match super::tombstone::decide_attempt(conn, owner, &attempt)? {
+                        super::tombstone::Verdict::Allowed => {
+                            let (trust, _) = super::tombstone::effective(conn, owner, session_id)?;
+                            Ok(Ok(admit(conn, Some(trust))?))
+                        }
+                        super::tombstone::Verdict::Refused(error) => Err(error),
+                        super::tombstone::Verdict::Awaiting(approval) => Ok(Err(approval)),
+                    }
+                })?;
+            return Ok(match admitted {
+                Ok(value) => Ok(value),
+                Err(approval) => Err(gate::announce(app, conn, owner, &approval)),
+            });
         }
         return crate::db::atomic(conn, |conn| admit(conn, None)).map(Ok);
     }
