@@ -575,6 +575,80 @@ mod tests {
         assert_eq!(effect_class("pot.made_up", Caller::Pot), None);
     }
 
+    /// The tools plans/security.md (Step 9) names, one by one: the class a
+    /// pot and its work get, whether results make the context external, and
+    /// whether the Node asks the gate before the call. A change to the table
+    /// for one of them has to change this list too.
+    #[test]
+    fn each_named_tool_has_its_class() {
+        use EffectClass::RawPageAccess as Raw;
+        use NodeGate::{Ask, Run};
+        // (tool, class for work, class for a pot, external content, gate)
+        let cases: &[(&str, EffectClass, EffectClass, bool, NodeGate)] = &[
+            ("agent_ask", ReversibleEffect, ReversibleEffect, false, Ask),
+            ("agent_inbox", Read, Read, false, Run),
+            ("agent_list", Read, Read, false, Run),
+            (
+                "agent_reply",
+                ReversibleEffect,
+                ReversibleEffect,
+                false,
+                Ask,
+            ),
+            ("agent_send", ReversibleEffect, ReversibleEffect, false, Ask),
+            (
+                "agent_spawn",
+                ReversibleEffect,
+                ReversibleEffect,
+                false,
+                Ask,
+            ),
+            ("agent_stop", Internal, Internal, false, Run),
+            ("agent_wait", Read, Read, false, Run),
+            ("board_post", ReversibleEffect, ReversibleEffect, false, Ask),
+            ("subagent", ReversibleEffect, ReversibleEffect, false, Ask),
+            (
+                "memory_propose_user",
+                IrreversibleOrOutbound,
+                IrreversibleOrOutbound,
+                false,
+                Ask,
+            ),
+            (
+                "background_task",
+                IrreversibleOrOutbound,
+                IrreversibleOrOutbound,
+                true,
+                Ask,
+            ),
+            ("browser_click", IrreversibleOrOutbound, Raw, true, Ask),
+            ("browser_handoff", Read, Raw, true, Ask),
+            ("browser_navigate", IrreversibleOrOutbound, Raw, true, Ask),
+            ("browser_press", IrreversibleOrOutbound, Raw, true, Ask),
+            ("browser_record", Read, Raw, true, Ask),
+            ("browser_screenshot", Read, Raw, true, Ask),
+            ("browser_select", IrreversibleOrOutbound, Raw, true, Ask),
+            ("browser_snapshot", Read, Raw, true, Ask),
+            ("browser_tabs", IrreversibleOrOutbound, Raw, true, Ask),
+            ("browser_type", IrreversibleOrOutbound, Raw, true, Ask),
+            ("browser_wait_for", Read, Raw, true, Ask),
+        ];
+        for &(name, work, pot, external, gate) in cases {
+            assert_eq!(tool_class(name, Caller::Work), Some(work), "{name}");
+            assert_eq!(tool_class(name, Caller::Pot), Some(pot), "{name}");
+            assert_eq!(tool_admits_external_content(name), external, "{name}");
+            assert_eq!(node_gate(name, Caller::Work), gate, "{name}");
+            assert_eq!(node_gate(name, Caller::Pot), gate, "{name}");
+        }
+        // Every tool of these families is listed above.
+        for name in TOOL_NAMES
+            .iter()
+            .filter(|name| name.starts_with("agent_") || name.starts_with("browser_"))
+        {
+            assert!(cases.iter().any(|case| case.0 == *name), "{name}");
+        }
+    }
+
     #[test]
     fn page_reads_are_raw_page_access_for_pots_only() {
         for name in TOOL_NAMES
