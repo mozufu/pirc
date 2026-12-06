@@ -909,11 +909,40 @@ async fn existing_confirmations_count_and_show_an_external_context() {
     assert_eq!(by_user.context_trust, Trust::Clean);
 }
 
-/// Every pot operation the agent can call is in the shared table, so none
-/// is decided as harmless by omission.
+/// The operation names the `match` of `function` in `source` accepts: the
+/// string patterns of its arms.
+fn arms(source: &str, function: &str) -> std::collections::BTreeSet<String> {
+    let body = &source[source.find(function).expect(function)..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    body.lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with('"') && line.contains("=>"))
+        .flat_map(|line| line[..line.find("=>").unwrap()].split('|'))
+        .map(|pattern| pattern.trim().trim_matches('"').to_owned())
+        .collect()
+}
+
+/// Every operation of a pot's session the Gateway parses is in the shared
+/// table, and every one in the table is parsed, so none is decided as
+/// harmless by omission. The parsed names are read from the parsers' own
+/// arms, so a new arm fails here until the table names it.
 #[test]
 fn every_pot_operation_has_an_effect_class() {
-    for (op, _, _) in pirc_protocol::effect::POT_OPS {
+    let mut parsed = arms(include_str!("../ops.rs"), "fn parse_args(");
+    parsed.extend(arms(
+        include_str!("../../schedules/ops.rs"),
+        "pub fn parse_op(",
+    ));
+    parsed.extend(arms(
+        include_str!("../../calendar/agent.rs"),
+        "pub fn parse_op(",
+    ));
+    let table: std::collections::BTreeSet<String> = pirc_protocol::effect::POT_OPS
+        .iter()
+        .map(|(op, _, _)| (*op).to_owned())
+        .collect();
+    assert_eq!(parsed, table);
+    for op in &table {
         let known = if op.starts_with("pot.") {
             ops::parse_op(op, &json!({})).is_some()
         } else {
@@ -921,40 +950,6 @@ fn every_pot_operation_has_an_effect_class() {
                 || crate::calendar::agent::parse_op(op, &json!({})).is_some()
         };
         assert!(known, "{op} is not an operation of a pot's session");
-    }
-    for op in [
-        "pot.context",
-        "pot.message.send",
-        "pot.work.open",
-        "pot.work.send",
-        "pot.work.status",
-        "pot.autonomy.set",
-        "pot.reminder.create",
-        "pot.thinking.set",
-        "pot.fallback",
-        "pot.budget.status",
-        "pot.budget.request",
-        "pot.observe.note",
-        "pot.observe.read",
-        "pot.memory.note",
-        "pot.memory.search",
-        "pot.handover.propose",
-        "schedule.list",
-        "schedule.result",
-        "schedule.create",
-        "schedule.update",
-        "schedule.delete",
-        "schedule.pause",
-        "schedule.resume",
-        "schedule.run",
-        "calendar.query",
-        "calendar.get",
-        "calendar.proposeCreate",
-        "calendar.proposeUpdate",
-        "calendar.proposeDelete",
-        "calendar.proposalResult",
-    ] {
-        assert!(pirc_protocol::effect::op_class(op).is_some(), "{op}");
     }
 }
 
