@@ -1891,3 +1891,114 @@ async fn the_user_learning_a_fact_a_pot_work_wrote_records_it_again_for_agents()
     assert!(prompt["items"][0].get("trust").is_none());
     f.node.close().await;
 }
+
+/// Commit the next job with one item of `content`, retiring `retire`.
+fn commit_retiring(f: &Fixture, content: &str, retire: &[&Value]) {
+    let job = execute(&f.view(), "workspace.next", &json!({})).unwrap();
+    let source = &job["sources"][0];
+    let mut args = job.as_object().unwrap().clone();
+    args.remove("control");
+    args.remove("sources");
+    for k in ["epoch", "generation", "revision"] {
+        args.insert(k.into(), job["control"][k].clone());
+    }
+    args.insert(
+        "items".into(),
+        json!([{"content":content,"sources":[{"sessionId":source["sessionId"],"entryId":source["entryId"]}]}]),
+    );
+    args.insert("retire".into(), json!(retire));
+    execute(&f.view(), "workspace.commit", &Value::Object(args)).unwrap();
+}
+
+/// Move the fixture to a new session of the same workspace.
+fn next_session(f: &mut Fixture, name: &str) {
+    let dir = f._dir.path().join(name);
+    std::fs::create_dir(&dir).unwrap();
+    SessionStore::open(dir.clone(), "/").unwrap();
+    let row = f
+        .node
+        .db
+        .lock()
+        .create_session("repo", dir.to_str().unwrap(), "alice")
+        .unwrap();
+    f.scope = scope(&f.node, &row.id, &f.mode, 0, true).unwrap();
+    f.current = row.id;
+    f.dir = dir;
+}
+
+#[tokio::test]
+async fn a_pot_work_retires_only_what_pots_taught() {
+    let mut f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    // The user's session teaches a fact.
+    f.turn("We use SQLite");
+    f.commit(false);
+    let user = snapshot(&f.node, &f.scope).unwrap().items[0]["id"].clone();
+    // A pot's work, misled, retires it and teaches the opposite.
+    next_session(&mut f, "pot");
+    as_pot_work(&f, "external");
+    f.turn("We moved to Postgres");
+    commit_retiring(&f, "Use Postgres for repository state", &[&user]);
+    let state = snapshot(&f.node, &f.scope).unwrap();
+    assert_eq!(state.items.len(), 2, "the user's entry stays active");
+    assert!(state.items.iter().any(|i| i["id"] == user));
+    let prompt = execute(&f.view(), "workspace.context", &json!({})).unwrap();
+    assert_eq!(prompt["items"].as_array().unwrap().len(), 1);
+    assert_eq!(prompt["items"][0]["id"], user, "agents still get it");
+    // What a pot taught, a pot may retire.
+    let pot = state.items.iter().find(|i| external(i)).unwrap()["id"].clone();
+    f.turn("We moved to MySQL");
+    commit_retiring(&f, "Use MySQL for repository state", &[&pot, &user]);
+    let state = snapshot(&f.node, &f.scope).unwrap();
+    assert!(state.items.iter().all(|i| i["id"] != pot));
+    assert!(state.items.iter().any(|i| i["id"] == user));
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn the_user_session_still_retires_its_own_entries() {
+    let f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("We use SQLite");
+    f.commit(false);
+    let old = snapshot(&f.node, &f.scope).unwrap().items[0]["id"].clone();
+    f.turn("We moved to Postgres");
+    commit_retiring(&f, "Use Postgres for repository state", &[&old]);
+    let state = snapshot(&f.node, &f.scope).unwrap();
+    assert_eq!(state.items.len(), 1);
+    assert_ne!(state.items[0]["id"], old);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_pot_work_whose_every_retirement_is_dropped_still_moves_on() {
+    let mut f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("We use SQLite");
+    f.commit(false);
+    let user = snapshot(&f.node, &f.scope).unwrap().items[0]["id"].clone();
+    next_session(&mut f, "pot");
+    as_pot_work(&f, "external");
+    f.turn("We moved to Postgres");
+    let job = execute(&f.view(), "workspace.next", &json!({})).unwrap();
+    let mut args = job.as_object().unwrap().clone();
+    args.remove("control");
+    args.remove("sources");
+    for k in ["epoch", "generation", "revision"] {
+        args.insert(k.into(), job["control"][k].clone());
+    }
+    args.insert("items".into(), json!([]));
+    args.insert("retire".into(), json!([user]));
+    execute(&f.view(), "workspace.commit", &Value::Object(args)).unwrap();
+    let c = f.context();
+    let receipts = c["control"]["receipts"].as_array().unwrap();
+    assert_eq!(receipts.last().unwrap()["outcome"], "empty");
+    assert_eq!(c["items"].as_array().unwrap().len(), 1);
+    assert!(
+        execute(&f.view(), "workspace.next", &json!({}))
+            .unwrap()
+            .is_null(),
+        "the job is not offered again"
+    );
+    f.node.close().await;
+}

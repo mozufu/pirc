@@ -832,21 +832,6 @@ fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiRes
             if retired.len() > 100 {
                 return Err(ApiError::invalid_input());
             }
-            for id in &retired {
-                let note = state
-                    .items
-                    .iter()
-                    .find(|i| i["id"] == *id)
-                    .ok_or_else(|| unavailable("workspace_invalid_retirement"))?;
-                if !owned(view, note)? {
-                    return Err(ApiError::forbidden("Memory is not accessible"));
-                }
-            }
-            frame.retire = retired;
-            let candidates = args["items"]
-                .as_array()
-                .filter(|a| a.len() <= 20)
-                .ok_or_else(ApiError::invalid_input)?;
             let sid = fresh["sessionId"].as_str().unwrap();
             let row = view
                 .rows
@@ -864,6 +849,25 @@ fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiRes
             // outside text without telling the node, so the trust the node
             // last heard may be stale by the end of the turn.
             let from_pot = crate::pot_gate::network_confined(&node.db.lock(), &row.id, &s.mode);
+            for id in &retired {
+                let note = state
+                    .items
+                    .iter()
+                    .find(|i| i["id"] == *id)
+                    .ok_or_else(|| unavailable("workspace_invalid_retirement"))?;
+                if !owned(view, note)? {
+                    return Err(ApiError::forbidden("Memory is not accessible"));
+                }
+                // A pot's session retires only what pots taught. The rest of
+                // its commit stands, so the job is not retried for this.
+                if !from_pot || external(note) {
+                    frame.retire.push(id.clone());
+                }
+            }
+            let candidates = args["items"]
+                .as_array()
+                .filter(|a| a.len() <= 20)
+                .ok_or_else(ApiError::invalid_input)?;
             let allowed: HashSet<SourceRef> = fresh["sources"]
                 .as_array()
                 .unwrap()
