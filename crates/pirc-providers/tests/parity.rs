@@ -148,6 +148,39 @@ fn object_arguments(value: &mut Value) {
     }
 }
 
+/// The recordings are of the TS gateway, which sent a custom message and a
+/// compaction summary as plain user text. Here every one of them is in the
+/// source envelope (`provenance`, whose own tests and `inference.rs` pin the
+/// envelope itself, boundary and all), so the request body is compared with
+/// each envelope taken out: its text where the recording has the plain
+/// message, the summary in its `<summary>` wrapper where it has a summary.
+fn without_envelopes(value: &mut Value) {
+    match value {
+        Value::String(text) => {
+            let Some(rest) = text.strip_prefix("<pirc-context-") else {
+                return;
+            };
+            let Some((boundary, rest)) = rest.split_once(">\n") else {
+                return;
+            };
+            let Some((data, close)) = rest.rsplit_once('\n') else {
+                return;
+            };
+            assert_eq!(close, format!("</pirc-context-{boundary}>"), "{text}");
+            let data: Value = serde_json::from_str(data).unwrap();
+            let body = data["text"].as_str().unwrap();
+            *text = if data["kind"] == "compaction-summary" {
+                format!("<summary>\n{body}\n</summary>")
+            } else {
+                body.to_owned()
+            };
+        }
+        Value::Object(map) => map.values_mut().for_each(without_envelopes),
+        Value::Array(items) => items.iter_mut().for_each(without_envelopes),
+        _ => {}
+    }
+}
+
 async fn run_scenario(scenario: &Value) -> Result<(), String> {
     let name = scenario["name"].as_str().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -245,7 +278,9 @@ async fn run_scenario(scenario: &Value) -> Result<(), String> {
             }
         }
         // String comparison: key order is part of what models see.
-        let body = actual["body"].to_string();
+        let mut actual_body = actual["body"].clone();
+        without_envelopes(&mut actual_body);
+        let body = actual_body.to_string();
         let expected_body = expected["body"].to_string();
         if body != expected_body {
             problems.push(format!(

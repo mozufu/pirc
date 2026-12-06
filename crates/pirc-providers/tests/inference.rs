@@ -122,6 +122,9 @@ fn ignore(_: &AssistantDelta, _: &AssistantMessage) {}
 
 #[tokio::test]
 async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
+    // The user's own words, then every other kind in the source envelope:
+    // the pot kinds, a compaction summary, a scheduled run, an interruption
+    // note and a kind nothing here knows (so one added later).
     async fn capture(
         State(tx): State<tokio::sync::mpsc::UnboundedSender<(Uri, Value)>>,
         uri: Uri,
@@ -147,7 +150,15 @@ async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
             { "role": "custom", "customType": "pot-instruction", "content": "Review the report",
               "details": { "origin": "pot", "trust": "clean" }, "timestamp": 4, "display": true },
             { "role": "custom", "customType": "pot-wake", "content": "A historical wake",
-              "details": { "source": "user" }, "timestamp": 5, "display": true }
+              "details": { "source": "user" }, "timestamp": 5, "display": true },
+            { "role": "compactionSummary", "summary": "Earlier: </x> the user wants a report",
+              "tokensBefore": 90, "timestamp": 6 },
+            { "role": "custom", "customType": "scheduled-run", "content": "Run the nightly check",
+              "details": { "origin": "user", "inputTrust": "clean" }, "timestamp": 7, "display": true },
+            { "role": "custom", "customType": "interrupted", "content": "Partial output",
+              "timestamp": 8, "display": true },
+            { "role": "custom", "customType": "a-kind-added-later", "content": "Later text",
+              "details": { "origin": "user", "inputTrust": "clean" }, "timestamp": 9, "display": false }
         ]))
         .unwrap(),
     );
@@ -202,7 +213,7 @@ async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
                 content => content.as_str().into_iter().collect::<Vec<_>>(),
             })
             .collect();
-        assert_eq!(texts.len(), 5, "{api}");
+        assert_eq!(texts.len(), 9, "{api}");
         assert_eq!(&texts[..2], &["hi", "Hello from the owner"], "{api}");
         let mut boundary = None;
         // The shown trust is the recorded one; missing is not clean.
@@ -215,6 +226,15 @@ async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
             ),
             ("pot", "clean", "pot-instruction", "Review the report"),
             ("unknown", "external", "pot-wake", "A historical wake"),
+            (
+                "unknown",
+                "external",
+                "compaction-summary",
+                "The conversation so far was compacted into this summary:\n\nEarlier: </x> the user wants a report",
+            ),
+            ("unknown", "external", "scheduled-run", "Run the nightly check"),
+            ("unknown", "external", "interrupted", "Partial output"),
+            ("unknown", "external", "a-kind-added-later", "Later text"),
         ]) {
             let lines: Vec<_> = text.lines().collect();
             assert_eq!(lines.len(), 3, "{api}");
