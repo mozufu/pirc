@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use super::quote::quoted;
 use super::runtime::{self, NewWake, Source};
 use crate::app::App;
 use crate::db::Store;
@@ -209,8 +210,8 @@ pub fn emit_session(
         targets,
         |id| {
             format!(
-                "Observed (eventId {id}): the session \"{}\" in {} {}. {NOT_A_REQUEST}",
-                session.name,
+                "Observed (eventId {id}): the session named {} in {} {}. {NOT_A_REQUEST}",
+                quoted(&session.name),
                 session.workspace_id,
                 condition.phrase()
             )
@@ -271,7 +272,10 @@ fn poll_schedules(conn: &Connection, now: i64) -> ApiResult<Vec<(String, String)
             },
             targets,
             |id| {
-                format!("Observed (eventId {id}): a run of the schedule \"{title}\" ended: {status}. {NOT_A_REQUEST}")
+                format!(
+                    "Observed (eventId {id}): a run of the schedule titled {} ended: {status}. {NOT_A_REQUEST}",
+                    quoted(&title)
+                )
             },
             json!({ "scheduleId": schedule, "runId": run }),
         )?);
@@ -312,8 +316,8 @@ fn poll_calendar(conn: &Connection, now: i64) -> ApiResult<Vec<(String, String)>
                     targets,
                     |id| {
                         format!(
-                            "Observed (eventId {id}): the calendar event \"{}\" starts in about {minutes} minutes. {NOT_A_REQUEST}",
-                            spec.title
+                            "Observed (eventId {id}): the calendar event titled {} starts in about {minutes} minutes. {NOT_A_REQUEST}",
+                            quoted(&spec.title)
                         )
                     },
                     json!({ "calendarEventId": event.id, "startAt": occurrence.start_at }),

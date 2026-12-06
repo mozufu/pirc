@@ -37,6 +37,7 @@ use super::approvals::{self, NewApproval, WorkStart};
 use super::delivery::{self, Sent};
 use super::effects::{self, Decision, Effect};
 use super::gate::{self, Attempt, Call, Scope};
+use super::quote::quoted;
 use super::runtime::{self, NewWake, Source};
 use super::store::{self, ModelMode, THINKING};
 use super::trust::Trust;
@@ -818,9 +819,9 @@ pub fn take_over(conn: &Connection, owner: &str, work_id: &str) -> ApiResult<Wor
                 &format!("work:{}", work.id),
             ),
             content: &format!(
-                "The user took over the work \"{}\". Do not send into it any more; \
-                 its session stays readable with work_status.",
-                work.title
+                "The user took over the work titled {}. Do not send into it any more; \
+                 work_status reports only where its run stands.",
+                quoted(&work.title)
             ),
             details: json!({ "workId": work.id, "sessionId": work.session_id }),
             // Gateway text quoting the title the pot gave the work.

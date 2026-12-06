@@ -529,7 +529,10 @@ async fn an_observed_events_text_starts_an_external_run() {
                 .unwrap()
                 .expect("the event's wake is delivered")
         };
-        assert!(wake_text(&w, &wake).contains(FORGED), "{preset:?}");
+        assert!(
+            wake_text(&w, &wake).contains(&super::super::quote::quoted(FORGED)),
+            "{preset:?}"
+        );
         assert_eq!(
             recorded(&w, &wake),
             ("event".to_owned(), "external".to_owned()),

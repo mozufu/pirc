@@ -10,6 +10,7 @@ mod instruction_claims;
 mod laundering;
 mod observe_reads;
 mod provenance;
+mod quoted_text;
 mod self_settings;
 mod tombstones;
 mod tool_gate;
@@ -4009,7 +4010,7 @@ mod approvals {
         assert!(content.contains("Nightly release"), "{content}");
         assert!(content.contains("claude-opus-5"), "{content}");
         assert!(
-            content.contains("denied with the reason: Too expensive this month"),
+            content.contains("denied, reason \"Too expensive this month\""),
             "{content}"
         );
         assert_eq!(details["approvalId"], approval.id.as_str());

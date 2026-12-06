@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
+use super::quote::quoted;
 use super::runtime::{self, NewWake, Source};
 use super::store::Pot;
 use super::threads;
@@ -830,20 +831,21 @@ fn answer_text(approval: &EffectApproval) -> String {
             grant.expires_at
         ),
         (ApprovalState::Denied, _) => match &approval.deny_reason {
-            Some(reason) => format!("denied with the reason: {reason}"),
+            Some(reason) => format!("denied, reason {}", quoted(reason)),
             None => "denied".to_owned(),
         },
         _ => "answered".to_owned(),
     };
+    let target = quoted(&approval.target);
     match &approval.session_id {
         Some(session) => format!(
-            "The user answered the call {} toward {} of your work session {session}: {result}. \
+            "The user answered the call {} toward the target {target} of your work session {session}: {result}. \
              The work session is told too.",
-            approval.op, approval.target
+            approval.op
         ),
         None => format!(
-            "The user answered your call {} toward {}: {result}.",
-            approval.op, approval.target
+            "The user answered your call {} toward the target {target}: {result}.",
+            approval.op
         ),
     }
 }
@@ -855,14 +857,15 @@ pub fn work_answer_text(approval: &EffectApproval) -> String {
             "allowed: make exactly the same call again with the same arguments".to_owned()
         }
         ApprovalState::Denied => match &approval.deny_reason {
-            Some(reason) => format!("denied with the reason: {reason}. Do not make it again"),
+            Some(reason) => format!("denied, reason {}. Do not make it again", quoted(reason)),
             None => "denied. Do not make it again".to_owned(),
         },
         _ => "answered".to_owned(),
     };
     format!(
-        "The user answered this session's call {} toward {}: {result}.",
-        approval.op, approval.target
+        "The user answered this session's call {} toward the target {}: {result}.",
+        approval.op,
+        quoted(&approval.target)
     )
 }
 
@@ -994,8 +997,10 @@ pub fn answer(
                 owner,
                 pot_id,
                 &format!(
-                    "Denied {} toward {}: {reason}",
-                    approval.op, approval.target
+                    "Denied {} toward the target {}, reason {}",
+                    approval.op,
+                    quoted(&approval.target),
+                    quoted(reason)
                 ),
             )?;
         }

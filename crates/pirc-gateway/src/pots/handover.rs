@@ -14,6 +14,7 @@ use serde_json::json;
 
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
 use super::effects::{self, Decision, Effect};
+use super::quote::quoted;
 use super::runtime::{self, NewWake, Source};
 use super::store::{self, Pot, Reach};
 use crate::error::{ApiError, ApiResult};
@@ -680,7 +681,7 @@ pub fn apply(
     if let (To::Pot { pot_id }, false) = (&handover.to, moved.is_empty()) {
         let list: Vec<String> = moved
             .iter()
-            .map(|item| format!("- {} ({})", item.label, item.kind.as_str()))
+            .map(|item| format!("- {} ({})", quoted(&item.label), item.kind.as_str()))
             .collect();
         let thread = super::threads::direct(conn, owner, pot_id)?;
         // The receiver reads the proposer's text and the moved items' labels:

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
+use super::quote::quoted;
 use super::runtime::{self, NewWake, Source};
 use super::store::{self, ModelMode, PotState, THINKING};
 use super::threads;
@@ -412,16 +413,17 @@ fn answer_text(approval: &Approval) -> String {
                 .to_owned()
         }
         ApprovalState::Denied => match &approval.deny_reason {
-            Some(reason) => format!("denied with the reason: {reason}"),
+            Some(reason) => format!("denied, reason {}", quoted(reason)),
             None => "denied".to_owned(),
         },
         _ => "answered".to_owned(),
     };
     format!(
-        "The user answered your model approval for the work \"{}\" in {}: {result}.\n\
+        "The user answered your model approval for the work titled {} in {}: {result}.\n\
          Model: {model}.\n\n\
          Your final answer is posted in your direct conversation with the user.",
-        approval.work_title, approval.workspace_id,
+        quoted(&approval.work_title),
+        approval.workspace_id,
     )
 }
 
@@ -478,8 +480,9 @@ pub fn answer(conn: &mut Connection, owner: &str, id: &str, answer: Answer) -> A
             owner,
             &approval.pot_id,
             &format!(
-                "Model approval denied for \"{}\": {reason}",
-                approval.work_title
+                "Model approval denied for the work titled {}, reason {}",
+                quoted(&approval.work_title),
+                quoted(reason)
             ),
         )?;
     }
