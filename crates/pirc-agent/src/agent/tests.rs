@@ -1086,6 +1086,7 @@ fn parses_slash_commands() {
 }
 
 mod admission;
+mod pot_claim;
 mod pot_gate;
 
 #[test]

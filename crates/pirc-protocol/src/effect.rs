@@ -451,6 +451,15 @@ pub fn stricter(a: EffectClass, b: EffectClass) -> EffectClass {
 /// The agent operation a Node asks the gate with before a tool call
 /// (`agent_request`).
 pub const GATE_TOOL_OP: &str = "gate.tool";
+/// The agent operation that claims a pot's instruction at the last point
+/// before it enters the session's history or a model request
+/// (`agent_request`). Its argument is `{ "instructionId": string }`; the
+/// Gateway answers `{ "claimed": true }` (with the model and thinking level
+/// the first instruction of a start was admitted with) or refuses with
+/// [`INSTRUCTION_REFUSED`].
+pub const CLAIM_INSTRUCTION_OP: &str = "gate.instruction";
+/// The error code of a refused instruction claim.
+pub const INSTRUCTION_REFUSED: &str = "instruction_refused";
 /// The argument a pot's raw page call states its reason in (P40). Pot
 /// sessions only: work sessions' tool schemas do not have it.
 pub const PAGE_REASON_ARG: &str = "reason";

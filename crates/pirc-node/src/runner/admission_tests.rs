@@ -1,6 +1,6 @@
 //! Exercise command locking and persisted outcomes through the real manager.
 //! The fake process answers RPC lines; no sandbox or external provider runs.
-use super::super::{CommandPayload, InitialSettings};
+use super::super::{CommandPayload, Delivery, DeliveryModel, InitialSettings};
 use super::*;
 use crate::store::{CommandStatus, Store};
 use crate::workspace_memory::tests::Fixture;
@@ -826,5 +826,80 @@ async fn disconnected_drain_caller_does_not_abandon_or_duplicate_supervisor_shut
     assert_eq!(receipt.state, "supervisor_drained");
     assert!(!receipt.revocation_confirmed && !receipt.target_installed);
     assert!(crate::execution_fences::require_open(&f.node.db.lock(), &f.current).is_err());
+    f.node.close().await;
+}
+
+/// What the agent is sent for `delivery`, until the message itself.
+async fn delivery_lines(f: &Fixture, delivery: Delivery) -> Vec<Value> {
+    let (runner, mut lines) = register(f);
+    let node = f.node.clone();
+    let session = f.current.clone();
+    let send = tokio::spawn(async move {
+        node.runners
+            .deliver_checked(&session, &delivery, || Ok(true))
+            .await
+    });
+    let mut seen = Vec::new();
+    loop {
+        let line = next(&mut lines).await;
+        let done = line["type"] == "deliver";
+        answer(&runner, &line, json!({"success":true}));
+        seen.push(line);
+        if done {
+            break;
+        }
+    }
+    assert!(send.await.unwrap().unwrap());
+    assert!(lines.try_recv().is_err());
+    runner.exit(Some(0), None);
+    seen
+}
+
+fn settings_delivery(custom_type: &str) -> Delivery {
+    Delivery {
+        custom_type: custom_type.into(),
+        content: "Do it".into(),
+        details: json!({ "instructionId": "instr_1" }).as_object().cloned(),
+        role: Some("reviewer".into()),
+        model: Some(DeliveryModel {
+            provider: "fake".into(),
+            id: "frozen-model".into(),
+        }),
+        thinking: Some("low".into()),
+    }
+}
+
+/// A pot's instruction changes none of the session's settings on its way:
+/// the agent applies what the Gateway returns when it claims it.
+#[tokio::test]
+async fn a_pots_instruction_sets_no_role_model_or_thinking_before_the_agent_claims_it() {
+    let f = Fixture::new().await;
+    let seen = delivery_lines(&f, settings_delivery("pot-instruction")).await;
+    let kinds: Vec<_> = seen.iter().map(|line| line["type"].clone()).collect();
+    assert!(
+        kinds
+            .iter()
+            .all(|kind| !kind.as_str().unwrap().starts_with("set_")),
+        "{kinds:?}"
+    );
+    let deliver = seen.last().unwrap();
+    assert_eq!(deliver["message"]["customType"], "pot-instruction");
+    assert_eq!(deliver["message"]["details"]["instructionId"], "instr_1");
+    f.node.close().await;
+}
+
+/// Other deliveries keep applying their settings first.
+#[tokio::test]
+async fn other_deliveries_still_set_their_role_model_and_thinking_first() {
+    let f = Fixture::new().await;
+    let seen = delivery_lines(&f, settings_delivery("scheduled-run")).await;
+    let kinds: Vec<_> = seen
+        .iter()
+        .filter_map(|line| line["type"].as_str())
+        .collect();
+    let at = |kind: &str| kinds.iter().position(|k| *k == kind).unwrap();
+    assert!(at("set_role") < at("set_model"));
+    assert!(at("set_model") < at("set_thinking_level"));
+    assert!(at("set_thinking_level") < at("deliver"));
     f.node.close().await;
 }

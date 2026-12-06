@@ -21,6 +21,11 @@
 //! Instructions go out at most once: one whose delivery outcome is unknown is
 //! `uncertain` and never re-sent. The user can take any such work over; the pot
 //! is told and can no longer send into it.
+//!
+//! Admission is not the point of effect: each instruction is recorded with the
+//! pot's revision, and the work's agent claims it ([`super::instruction_claim`])
+//! before it runs, so a revocation after admission refuses an instruction that
+//! still waits in the Node's queue.
 
 use pirc_protocol::InputOrigin;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -313,10 +318,30 @@ async fn instruct(
             // The instruction carries the pot's effective trust; the work
             // keeps the lowest of what went into it.
             let (sent, _) = super::trust::effective(conn, owner, pot_id)?;
+            // The pot's revision and the first instruction's model are
+            // bound here; the work session claims them before it runs it.
+            let first = initial.as_ref().map(|initial| {
+                (
+                    initial.plan.provider.as_str(),
+                    initial.plan.model.as_str(),
+                    work.thinking.as_deref(),
+                )
+            });
             conn.execute(
-                "INSERT INTO pot_work_instructions(id,work_id,causal_root,body,state,created_at,trust)
-                 VALUES(?1,?2,?3,?4,'sending',?5,?6)",
-                params![instruction_id, work.id, root, text, now_ms(), sent.as_str()],
+                "INSERT INTO pot_work_instructions(id,work_id,causal_root,body,state,created_at,trust,pot_revision,provider,model,thinking)
+                 VALUES(?1,?2,?3,?4,'sending',?5,?6,?7,?8,?9,?10)",
+                params![
+                    instruction_id,
+                    work.id,
+                    root,
+                    text,
+                    now_ms(),
+                    sent.as_str(),
+                    pot.revision,
+                    first.map(|f| f.0),
+                    first.map(|f| f.1),
+                    first.and_then(|f| f.2),
+                ],
             )?;
             let trust = work.trust.and(sent);
             if trust != work.trust {
@@ -364,7 +389,10 @@ async fn instruct(
         };
         (work, pot, root, session, trust)
     };
-    let mut message = instruction_message(Instruction {
+    // The model and thinking level of a first instruction are not sent with
+    // it: the work's agent gets them from the claim it makes before it runs
+    // the instruction (`instruction_claim`).
+    let message = instruction_message(Instruction {
         pot_id,
         pot_name: &pot.input.profile.name,
         work_id: &work.id,
@@ -373,12 +401,6 @@ async fn instruct(
         trust,
         preset: pot.input.trust.preset,
     });
-    if let Some(initial) = initial {
-        message["model"] = json!({ "provider": initial.plan.provider, "id": initial.plan.model });
-        if let Some(thinking) = &work.thinking {
-            message["thinking"] = json!(thinking);
-        }
-    }
     let sent = delivery::send(app, &session, owner, message).await;
     let (state, error) = match &sent {
         Sent::Delivered => ("delivered", None),

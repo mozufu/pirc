@@ -7,7 +7,7 @@
 //!
 //! Each area parses and runs its own operations (`memory`, `schedules`,
 //! `calendar`, `web_search`, `pots`, and the gate on the Node's tool path,
-//! `gate.tool`); this module does the common checks in the TS order: unknown
+//! `gate.tool`, and the claim of a pot's instruction, `gate.instruction`); this module does the common checks in the TS order: unknown
 //! session, foreign session, unknown op, invalid arguments, capability, then
 //! the op.
 
@@ -45,6 +45,8 @@ enum Parsed {
     Pot(crate::pots::ops::PotOp),
     /// The Node asks the gate before a pot or pot work session's tool call.
     Gate(crate::pots::tool_gate::ToolRequest),
+    /// The work's agent claims a pot's instruction before it runs it.
+    ClaimInstruction(crate::pots::instruction_claim::ClaimRequest),
     WorkspaceMirror(String),
     HistoryAuthority,
     CommandAuthority(CommandAuthority),
@@ -63,6 +65,9 @@ struct CommandAuthority {
 fn parse(op: &str, args: &Value) -> Option<Result<Parsed, ()>> {
     if let Some(parsed) = crate::pots::tool_gate::parse_op(op, args) {
         return Some(parsed.map(Parsed::Gate));
+    }
+    if let Some(parsed) = crate::pots::instruction_claim::parse_op(op, args) {
+        return Some(parsed.map(Parsed::ClaimInstruction));
     }
     if op == "command.authority" {
         return Some(
@@ -284,6 +289,9 @@ pub async fn run(
             }
             Parsed::Pot(op) => crate::pots::ops::run_op(app, &context, op).await,
             Parsed::Gate(request) => crate::pots::tool_gate::run_op(app, &context, request).await,
+            Parsed::ClaimInstruction(request) => {
+                crate::pots::instruction_claim::run_op(app, &context, request).await
+            }
         }
     }
     .await;

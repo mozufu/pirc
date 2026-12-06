@@ -6,6 +6,7 @@ mod admission;
 mod browser_profiles;
 mod effects;
 mod gate;
+mod instruction_claims;
 mod laundering;
 mod provenance;
 mod tool_gate;
@@ -4820,8 +4821,22 @@ mod work {
         assert_eq!(opened["instruction"]["delivery"], "delivered");
         let delivered = fake.delivered.lock().unwrap()[0].clone();
         assert_eq!(delivered["customType"], "pot-instruction");
+        // The model is not sent with the instruction: the work's agent
+        // gets it from its claim, and runs the instruction only then.
+        assert!(delivered.get("model").is_none() && delivered.get("thinking").is_none());
+        let instruction = delivered["details"]["instructionId"].as_str().unwrap();
+        assert_eq!(opened["instruction"]["instructionId"], instruction);
+        let (status, claimed) = crate::agent_ops::run(
+            &app,
+            "node",
+            "remote-1",
+            "gate.instruction",
+            json!({ "instructionId": instruction }),
+        )
+        .await;
+        assert_eq!(status, 200, "{claimed}");
         assert_eq!(
-            delivered["model"],
+            claimed["result"]["model"],
             json!({ "provider": "oauth:anthropic", "id": "claude-fable-5" })
         );
         assert!(
@@ -4941,10 +4956,18 @@ mod work {
         .await
         .unwrap();
         assert_eq!(started["state"], "started");
-        assert_eq!(
-            fake.delivered.lock().unwrap()[0]["model"]["id"],
-            "claude-opus-5"
-        );
+        assert!(fake.delivered.lock().unwrap()[0].get("model").is_none());
+        let instruction = started["instruction"]["instructionId"].as_str().unwrap();
+        let (status, claimed) = crate::agent_ops::run(
+            &app,
+            "node",
+            "remote-1",
+            "gate.instruction",
+            json!({ "instructionId": instruction }),
+        )
+        .await;
+        assert_eq!(status, 200, "{claimed}");
+        assert_eq!(claimed["result"]["model"]["id"], "claude-opus-5");
         let again = work::open(
             &app,
             "alice",

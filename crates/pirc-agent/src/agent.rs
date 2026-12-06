@@ -112,6 +112,23 @@ enum QueueItem {
     Custom(Box<Message>),
 }
 
+impl QueueItem {
+    /// A pot's instruction: it enters the session only once the Gateway
+    /// has claimed it ([`Agent::claim_instruction`]).
+    fn needs_claim(&self) -> bool {
+        matches!(self, Self::Custom(message) if is_pot_instruction(message))
+    }
+}
+
+fn is_pot_instruction(message: &Message) -> bool {
+    matches!(message, Message::Custom { custom_type, .. }
+        if custom_type == crate::effect_gate::POT_INSTRUCTION)
+}
+
+/// What the session records, apart from its messages, for a pot's
+/// instruction that was not run.
+const INSTRUCTION_NOT_RUN_ENTRY: &str = "pot-instruction.not-run";
+
 /// `ResolvedModel`.
 #[derive(Clone)]
 pub struct ResolvedModel {
@@ -229,7 +246,12 @@ pub struct Agent {
 
 /// The features' start of a run: `start_features`' outcome and the
 /// prompt sections they added.
-type StartResult = (Result<(), String>, Vec<PromptSection>);
+type StartResult = (Admission, Vec<PromptSection>);
+
+/// How a run's initial admission ended: `Ok(true)` when every item the run
+/// started with was a pot's instruction that was not run, so there is
+/// nothing new for the model to answer.
+type Admission = Result<bool, String>;
 type AdmissionReceipt = oneshot::Sender<Result<(), String>>;
 
 /// A journal append may have reached disk before returning an error. Neither
@@ -241,8 +263,9 @@ pub(crate) const ADMISSION_OUTCOME_UNKNOWN: &str =
 enum Start {
     Failed(String),
     /// No features: the queued items still to admit when `beforePrompt`
-    /// hooks made admitting wait.
-    Admit(Option<Vec<QueueItem>>),
+    /// hooks made admitting wait, or a pot's instruction has to be claimed
+    /// first, and how many items of the run's start were admitted already.
+    Admit(Option<(Vec<QueueItem>, usize)>),
     /// The features' start, under way.
     Starting(LocalBoxFuture<'static, StartResult>),
 }
@@ -1837,6 +1860,10 @@ impl Agent {
                 return Ok(());
             }
         }
+        // A pot's instruction always starts a run when the agent is idle: it
+        // is claimed where that run admits it, never recorded on its own.
+        let trigger_turn =
+            trigger_turn || delivery.custom_type == crate::effect_gate::POT_INSTRUCTION;
         let message = Message::Custom {
             custom_type: delivery.custom_type,
             content: delivery.content,
@@ -1923,20 +1950,23 @@ impl Agent {
         if with_features {
             self.flush_panel();
         }
-        // Only a user item awaits (`beforePrompt` hooks run before it), so
-        // the items before the first one are admitted at once either way.
+        // Only a user item awaits (`beforePrompt` hooks run before it) and a
+        // pot's instruction (the Gateway claims it first), so the items
+        // before the first one are admitted at once either way.
         let mut now = initial;
         let later = if with_features {
             std::mem::take(&mut now)
-        } else if self.hooks.has(HookName::BeforePrompt) {
-            let first_user = now
-                .iter()
-                .position(|item| matches!(item, QueueItem::User { .. }))
-                .unwrap_or(now.len());
-            now.split_off(first_user)
         } else {
-            Vec::new()
+            let hooked = self.hooks.has(HookName::BeforePrompt);
+            let first = now
+                .iter()
+                .position(|item| {
+                    item.needs_claim() || (hooked && matches!(item, QueueItem::User { .. }))
+                })
+                .unwrap_or(now.len());
+            now.split_off(first)
         };
+        let entered = now.len();
         let admitted = self.admit_now(now);
         // Keep synchronous admission/response ordering when no feature or hook
         // deferred it. On failure the spawned task only settles; it cannot infer
@@ -1959,7 +1989,7 @@ impl Agent {
                     (result, extra_prompt)
                 }))
             }
-            Ok(()) => Start::Admit((!later.is_empty()).then_some(later)),
+            Ok(()) => Start::Admit((!later.is_empty()).then_some((later, entered))),
         };
         let agent = self.clone();
         tokio::task::spawn_local(async move {
@@ -1997,7 +2027,8 @@ impl Agent {
         self: &Rc<Self>,
         mut items: Vec<QueueItem>,
         extra_prompt: &mut Vec<PromptSection>,
-    ) -> Result<(), String> {
+    ) -> Admission {
+        let own = items.len();
         let mut hidden = Vec::new();
         let signal = self
             .controller
@@ -2046,7 +2077,8 @@ impl Agent {
                 .map(|message| QueueItem::Custom(Box::new(message))),
         );
         items.extend(rest);
-        self.admit(items).await
+        let dropped = self.admit(items).await?;
+        Ok(own > 0 && dropped >= own)
     }
 
     /// Report a failed start; the caller ends the run before inference.
@@ -2122,9 +2154,20 @@ impl Agent {
         items.into_iter().try_for_each(|item| self.admit_item(item))
     }
 
-    /// `admit`: `beforePrompt` hooks add hidden context before each prompt.
-    async fn admit(&self, items: Vec<QueueItem>) -> Result<(), String> {
+    /// `admit`: a pot's instruction is claimed first, and dropped when the
+    /// Gateway does not confirm it; `beforePrompt` hooks add hidden context
+    /// before each prompt. How many instructions were dropped.
+    async fn admit(&self, items: Vec<QueueItem>) -> Result<usize, String> {
+        let mut dropped = 0;
         for item in items {
+            if let QueueItem::Custom(message) = &item
+                && item.needs_claim()
+                && let Err(reason) = self.claim_instruction(message).await
+            {
+                self.instruction_not_run(message, &reason)?;
+                dropped += 1;
+                continue;
+            }
             if let QueueItem::User { text, .. } = &item
                 && self.hooks.has(HookName::BeforePrompt)
             {
@@ -2143,6 +2186,67 @@ impl Agent {
             }
             self.admit_item(item)?;
         }
+        Ok(dropped)
+    }
+
+    /// The signal of the run in progress, else one that never fires.
+    fn run_signal(&self) -> AbortSignal {
+        self.controller
+            .borrow()
+            .as_ref()
+            .map(|controller| controller.signal())
+            .unwrap_or_else(AbortSignal::never)
+    }
+
+    /// The last point before a pot's instruction enters the history or a
+    /// model request: ask the Gateway to claim it (`gate.instruction`).
+    /// Only `claimed` lets it through; the model and thinking level it was
+    /// admitted with are applied first. A refusal, no Gateway, an error, a
+    /// timeout, an abort, no instruction id or any other answer is an `Err`
+    /// with the reason: the instruction is not run and nothing is applied.
+    async fn claim_instruction(&self, message: &Message) -> Result<(), String> {
+        let Message::Custom { details, .. } = message else {
+            return Err("it is not a pot's instruction".to_owned());
+        };
+        let id = crate::effect_gate::instruction_id(details.as_ref())
+            .ok_or_else(|| "it carries no instruction id".to_owned())?;
+        let transport = self
+            .effect_gate
+            .claim_transport()
+            .ok_or_else(|| "this session has no way to the gateway".to_owned())?;
+        let signal = self.run_signal();
+        let answer = transport(crate::effect_gate::claim_request(&id), signal.clone()).await;
+        let claim = crate::effect_gate::read_claim(answer)?;
+        if signal.aborted() {
+            return Err("the run was stopped".to_owned());
+        }
+        if let Some((provider, model)) = &claim.model {
+            self.refresh_models().await;
+            self.set_model(provider, model)
+                .map_err(|error| format!("its model could not be set: {error}"))?;
+        }
+        if let Some(thinking) = &claim.thinking {
+            self.set_thinking(thinking)
+                .map_err(|error| format!("its thinking level could not be set: {error}"))?;
+        }
+        Ok(())
+    }
+
+    /// Record that a pot's instruction was not run: a session entry the model
+    /// never sees, and a notice for the user. Its text is not kept.
+    fn instruction_not_run(&self, message: &Message, reason: &str) -> Result<(), String> {
+        let id = match message {
+            Message::Custom { details, .. } => crate::effect_gate::instruction_id(details.as_ref()),
+            _ => None,
+        };
+        self.append(EntryData::Custom {
+            custom_type: INSTRUCTION_NOT_RUN_ENTRY.to_owned(),
+            data: json!({ "instructionId": id, "reason": reason, "timestamp": now_ms() }),
+        })?;
+        self.ui.notify(
+            &format!("A pot's instruction was not run: {reason}."),
+            NotifyLevel::Warning,
+        );
         Ok(())
     }
 
@@ -2676,15 +2780,18 @@ impl Agent {
         start: Start,
         receipt: Option<AdmissionReceipt>,
     ) -> Result<(), String> {
-        let initial = match start {
+        let initial: Admission = match start {
             Start::Failed(error) => Err(error),
-            Start::Admit(None) => Ok(()),
-            Start::Admit(Some(items)) => tokio::select! {
-                biased;
-                _ = signal.cancelled() => Err("Run interrupted before admission".to_owned()),
-                result = self.admit(items) => result,
+            Start::Admit(None) => Ok(false),
+            Start::Admit(Some((items, entered))) => {
+                let own = items.len();
+                tokio::select! {
+                    biased;
+                    _ = signal.cancelled() => Err("Run interrupted before admission".to_owned()),
+                    result = self.admit(items) => result.map(|dropped| entered == 0 && dropped == own),
+                }
+                .inspect_err(|e| self.start_failed(e))
             }
-            .inspect_err(|e| self.start_failed(e)),
             Start::Starting(started) => tokio::select! {
                 biased;
                 _ = signal.cancelled() => Err("Run interrupted before admission".to_owned()),
@@ -2693,12 +2800,14 @@ impl Agent {
             .inspect_err(|e| self.start_failed(e)),
         };
         if let Some(receipt) = receipt {
-            let _ = receipt.send(initial.clone());
+            let _ = receipt.send(initial.clone().map(|_| ()));
         }
         // Any failed initial admission stops this run. Some refusals (such as a
         // stale writer) occur before SessionStore marks a write as uncertain.
-        // Those must not run the model on the previous conversation either.
-        if initial.is_err() || self.store.borrow().write_failed() {
+        // Those must not run the model on the previous conversation either;
+        // nor does a start whose instruction was not run: there is nothing new
+        // for the model to answer.
+        if initial != Ok(false) || self.store.borrow().write_failed() {
             *self.turn.borrow_mut() = None;
             self.interrupt_pending.set(false);
             self.emit(json!({ "type": "agent_end", "willRetry": false }));
@@ -2711,7 +2820,7 @@ impl Agent {
         let mut produced: Vec<Message> = Vec::new();
         *self.run_loop.borrow_mut() = Some(RunLoop::new());
         let _run_loop = RunLoopGuard(&self.run_loop);
-        while !signal.aborted() {
+        'run: while !signal.aborted() {
             turns += 1;
             if turns > max_turns {
                 self.ui.notify(
@@ -2844,8 +2953,13 @@ impl Agent {
                 if message.stop_reason == StopReason::Aborted {
                     items.insert(0, interrupted_note(&message));
                 }
-                self.admit(items).await?;
-                continue;
+                let total = items.len();
+                let dropped = self.admit(items).await?;
+                // Instructions that were not run leave nothing to answer,
+                // unless the model still owes an answer to its tool results.
+                if dropped < total || message.stop_reason == StopReason::ToolUse {
+                    continue;
+                }
             }
             if message.stop_reason == StopReason::ToolUse {
                 continue;
@@ -2870,18 +2984,21 @@ impl Agent {
                     feature.agent_end(self, &produced).await?;
                 }
             }
-            if self.pending_count() > 0 {
+            while self.pending_count() > 0 {
                 let count = self.team_batch_size().max(1);
                 let mut items = std::mem::take(&mut *self.steering.borrow_mut());
                 let take = count.min(self.follow_ups.borrow().len());
                 items.extend(self.follow_ups.borrow_mut().drain(..take));
                 self.emit_queue();
-                self.admit(items).await?;
-                if self.completion_waited.replace(false) {
-                    // What the woken features spawned meanwhile runs first.
-                    crate::yield_once().await;
+                let total = items.len();
+                let dropped = self.admit(items).await?;
+                if dropped < total {
+                    if self.completion_waited.replace(false) {
+                        // What the woken features spawned meanwhile runs first.
+                        crate::yield_once().await;
+                    }
+                    continue 'run;
                 }
-                continue;
             }
             break;
         }

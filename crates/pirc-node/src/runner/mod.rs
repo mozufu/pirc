@@ -865,7 +865,8 @@ impl RunnerManager {
     }
 
     /// `deliver`: start the agent if needed; `set_role`, `set_model`,
-    /// `set_thinking_level` (each must succeed, else 503), then `deliver`.
+    /// `set_thinking_level` (each must succeed, else 503; none for a pot's
+    /// instruction, whose settings come with its claim), then `deliver`.
     /// The message runs next, after any run in progress.
     pub async fn deliver(&self, session_id: &str, delivery: &Delivery) -> ApiResult<()> {
         let node = self.node()?;
@@ -894,21 +895,26 @@ impl RunnerManager {
                 .map_err(ApiError::runner_unavailable)?;
         }
         // The role first: the user's model and thinking level override the role's.
+        // A pot's instruction changes none of the session's settings here: the
+        // agent applies the model and thinking level the Gateway returns when
+        // it claims the instruction, once it is about to run it.
         let mut commands = Vec::new();
-        if let Some(role) = delivery.role.as_deref().filter(|role| !role.is_empty()) {
-            commands.push(json!({ "type": "set_role", "role": role }));
-        }
-        if let Some(model) = &delivery.model {
-            commands.push(
-                json!({ "type": "set_model", "provider": model.provider, "modelId": model.id }),
-            );
-        }
-        if let Some(thinking) = delivery
-            .thinking
-            .as_deref()
-            .filter(|level| !level.is_empty())
-        {
-            commands.push(json!({ "type": "set_thinking_level", "level": thinking }));
+        if delivery.custom_type != crate::pot_gate::POT_INSTRUCTION {
+            if let Some(role) = delivery.role.as_deref().filter(|role| !role.is_empty()) {
+                commands.push(json!({ "type": "set_role", "role": role }));
+            }
+            if let Some(model) = &delivery.model {
+                commands.push(
+                    json!({ "type": "set_model", "provider": model.provider, "modelId": model.id }),
+                );
+            }
+            if let Some(thinking) = delivery
+                .thinking
+                .as_deref()
+                .filter(|level| !level.is_empty())
+            {
+                commands.push(json!({ "type": "set_thinking_level", "level": thinking }));
+            }
         }
         for command in commands {
             let Value::Object(command) = command else {

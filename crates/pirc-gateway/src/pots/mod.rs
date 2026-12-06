@@ -12,6 +12,7 @@ pub mod effects;
 pub mod gate;
 pub mod guard;
 pub mod handover;
+pub mod instruction_claim;
 
 /// `images::require_owned` and `images::release`, re-exported for threads.
 fn images_owned(conn: &rusqlite::Connection, owner: &str, id: &str) -> crate::error::ApiResult<()> {

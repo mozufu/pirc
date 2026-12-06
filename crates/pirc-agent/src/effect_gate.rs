@@ -12,7 +12,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use pirc_protocol::effect::{self, Caller, EffectClass, GATE_TOOL_OP, NodeGate};
+use pirc_protocol::effect::{
+    self, CLAIM_INSTRUCTION_OP, Caller, EffectClass, GATE_TOOL_OP, INSTRUCTION_REFUSED, NodeGate,
+};
 use serde_json::{Map, Value, json};
 
 use crate::LocalBoxFuture;
@@ -48,6 +50,8 @@ pub struct EffectGate {
     scanned: Cell<bool>,
     /// Replaces the process's own way to the Gateway (tests).
     transport: RefCell<Option<GateTransport>>,
+    /// The same for claiming a pot's instruction (tests).
+    claim_transport: RefCell<Option<GateTransport>>,
 }
 
 impl EffectGate {
@@ -63,6 +67,20 @@ impl EffectGate {
 
     pub fn set_transport(&self, transport: GateTransport) {
         *self.transport.borrow_mut() = Some(transport);
+    }
+
+    pub fn set_claim_transport(&self, transport: GateTransport) {
+        *self.claim_transport.borrow_mut() = Some(transport);
+    }
+
+    /// The way to the Gateway for claiming a pot's instruction: the test
+    /// transport, or the node's Gateway channel for a node's main agent.
+    /// A team child is never delivered an instruction, so it has none.
+    pub fn claim_transport(&self) -> Option<GateTransport> {
+        self.claim_transport
+            .borrow()
+            .clone()
+            .or_else(process_claim_transport)
     }
 
     /// Whose session asks: a pot's own (`pot`, from the mode), work a pot
@@ -133,6 +151,81 @@ fn process_transport() -> Option<GateTransport> {
             .request(GATE_TOOL_OP, args, Some(&signal));
         Box::pin(call)
     }))
+}
+
+fn process_claim_transport() -> Option<GateTransport> {
+    let env = |name: &str| std::env::var(name).ok();
+    if team_child_name(&env).is_some() || !gateway_enabled(&env) {
+        return None;
+    }
+    Some(Rc::new(|args, signal| {
+        let call = node_channels()
+            .gateway
+            .request(CLAIM_INSTRUCTION_OP, args, Some(&signal));
+        Box::pin(call)
+    }))
+}
+
+/// What the Gateway let a claimed instruction bring with it: the model and
+/// thinking level its first instruction was admitted with.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Claim {
+    pub model: Option<(String, String)>,
+    pub thinking: Option<String>,
+}
+
+/// The id of the instruction a pot-instruction message carries.
+pub fn instruction_id(details: Option<&Value>) -> Option<String> {
+    details?
+        .get("instructionId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+}
+
+/// The `gate.instruction` arguments for one instruction.
+pub fn claim_request(instruction_id: &str) -> Map<String, Value> {
+    let mut request = Map::new();
+    request.insert("instructionId".to_owned(), json!(instruction_id));
+    request
+}
+
+/// Read the Gateway's answer to a claim: `Ok` only for `claimed: true`.
+/// Anything else is the reason the instruction does not run.
+pub fn read_claim(result: Result<Value, ChannelError>) -> Result<Claim, String> {
+    let value = match result {
+        Ok(value) => value,
+        Err(error) if error.code() == Some(INSTRUCTION_REFUSED) => {
+            return Err(error.message().trim_end_matches('.').to_owned());
+        }
+        Err(error) => {
+            return Err(format!(
+                "the gateway could not confirm it ({})",
+                error.message().trim_end_matches('.')
+            ));
+        }
+    };
+    if value.get("claimed") != Some(&Value::Bool(true)) {
+        return Err("the gateway gave no usable answer".to_owned());
+    }
+    let model = match value.get("model") {
+        None | Some(Value::Null) => None,
+        Some(model) => {
+            let field = |name: &str| model.get(name).and_then(Value::as_str);
+            match (field("provider"), field("id")) {
+                (Some(provider), Some(id)) if !provider.is_empty() && !id.is_empty() => {
+                    Some((provider.to_owned(), id.to_owned()))
+                }
+                _ => return Err("the gateway gave no usable model".to_owned()),
+            }
+        }
+    };
+    let thinking = match value.get("thinking") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(level)) if !level.is_empty() => Some(level.clone()),
+        Some(_) => return Err("the gateway gave no usable thinking level".to_owned()),
+    };
+    Ok(Claim { model, thinking })
 }
 
 /// A parent's answer to a child's `gate_request`: `{result}` or `{error}`.

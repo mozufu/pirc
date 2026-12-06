@@ -116,19 +116,34 @@ async fn work_a_pot_instructed_is_gated_and_other_sessions_never_ask() {
             // Not a pot's session: no round trip, the tool ran.
             assert!(asked.borrow().is_empty());
             assert_eq!(ran(&shell), ["echo refused"]);
-            // A pot's instruction arrives: from now on every call asks.
+            // A pot's instruction arrives and the Gateway claims it: from
+            // now on every call asks.
+            run.stream
+                .replies
+                .borrow_mut()
+                .push_back((vec![reply_text("Noted.")], StopReason::Stop));
+            agent
+                .effect_gate()
+                .set_claim_transport(Rc::new(|_request, _signal| {
+                    Box::pin(async { Ok(json!({ "claimed": true })) })
+                }));
             agent
                 .deliver(
                     Delivery {
                         custom_type: "pot-instruction".into(),
                         content: "Instruction from Tester".into(),
                         display: true,
-                        details: Some(json!({ "origin": "pot", "trust": "external" })),
+                        details: Some(json!({
+                            "origin": "pot", "trust": "external", "instructionId": "instr_1"
+                        })),
                     },
-                    false,
+                    true,
                     true,
                 )
                 .unwrap();
+            while agent.is_running() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
             assert_eq!(
                 agent.effect_gate().caller(false, Vec::new),
                 Some(pirc_protocol::effect::Caller::Work)
