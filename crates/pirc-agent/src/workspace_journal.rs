@@ -99,6 +99,7 @@ fn item(v: &Value) -> bool {
         "origins",
         "git",
         "tokenCount",
+        "trust",
     ];
     o.keys().all(|k| keys.contains(&k.as_str()))
         && v["id"].as_str().is_some_and(id)
@@ -127,6 +128,8 @@ fn item(v: &Value) -> bool {
         && v["tokenCount"]
             .as_f64()
             .is_some_and(|n| n.is_finite() && n >= 0.0 && n.fract() == 0.0)
+        // Written from a pot's session (`pirc-node`'s workspace memory).
+        && (v.get("trust").is_none() || v["trust"] == "external")
 }
 fn boundaries(a: &[Boundary]) -> bool {
     let mut seen = HashSet::new();

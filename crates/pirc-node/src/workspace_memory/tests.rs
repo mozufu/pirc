@@ -1781,3 +1781,113 @@ async fn cold_writer_open_cannot_repair_a_tail_while_a_known_host_is_pending() {
     f.mutate("workspace.cold", json!({})).unwrap();
     f.node.close().await;
 }
+
+/// Make the fixture's first session a pot's work, at the trust the Gateway
+/// gave with its last instruction.
+fn as_pot_work(f: &Fixture, trust: &str) {
+    let details = json!({ "trust": trust, "trustPreset": "balanced" });
+    crate::pot_gate::record_instruction(&f.node.db.lock(), &f.current, details.as_object())
+        .unwrap();
+}
+
+/// What agents are given (the prompt block, recall) and what the user's view
+/// lists, for the ledger's only item.
+fn agents_and_user(f: &Fixture) -> (usize, ApiResult<Value>, usize) {
+    let state = snapshot(&f.node, &f.scope).unwrap();
+    let prompt = execute(&f.view(), "workspace.context", &json!({})).unwrap();
+    let recall = execute(
+        &f.view(),
+        "workspace.recall",
+        &json!({ "id": state.items[0]["id"] }),
+    );
+    let view = execute(&f.view(), "workspace.context", &json!({ "view": true })).unwrap();
+    (
+        prompt["items"].as_array().unwrap().len(),
+        recall,
+        view["items"].as_array().unwrap().len(),
+    )
+}
+
+#[tokio::test]
+async fn a_pot_work_the_node_last_knew_clean_writes_external_repository_memory() {
+    let f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    // The Gateway lowers a work's trust when it reads a page without telling
+    // the node, so "clean" here may be stale by the end of the turn.
+    as_pot_work(&f, "clean");
+    f.turn("We use SQLite");
+    f.commit(false);
+    let state = snapshot(&f.node, &f.scope).unwrap();
+    assert_eq!(state.items[0]["trust"], "external");
+    let (prompt, recall, view) = agents_and_user(&f);
+    assert_eq!(prompt, 0, "an external entry is not placed in a prompt");
+    assert_eq!(recall.unwrap_err().status, 404, "nor recalled by an agent");
+    assert_eq!(view, 1, "the user still sees it, to forget it");
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_user_session_catching_up_on_a_pot_work_writes_external_repository_memory() {
+    let mut f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    as_pot_work(&f, "external");
+    let second = f._dir.path().join("second");
+    std::fs::create_dir(&second).unwrap();
+    SessionStore::open(second.clone(), "/").unwrap();
+    let row = f
+        .node
+        .db
+        .lock()
+        .create_session("repo", second.to_str().unwrap(), "alice")
+        .unwrap();
+    f.scope = scope(&f.node, &row.id, &f.mode, 0, true).unwrap();
+    // The user's session extracts the pot work's interaction.
+    f.turn("We use SQLite");
+    f.commit(false);
+    let state = snapshot(&f.node, &f.scope).unwrap();
+    assert_eq!(state.items[0]["trust"], "external");
+    assert_eq!(agents_and_user(&f).0, 0);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_user_session_writes_repository_memory_without_a_trust() {
+    let f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    f.turn("We use SQLite");
+    f.commit(false);
+    let state = snapshot(&f.node, &f.scope).unwrap();
+    assert!(state.items[0].get("trust").is_none());
+    let (prompt, recall, view) = agents_and_user(&f);
+    assert_eq!((prompt, view), (1, 1));
+    assert!(recall.is_ok());
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn the_user_learning_a_fact_a_pot_work_wrote_records_it_again_for_agents() {
+    let mut f = Fixture::new().await;
+    f.mutate("workspace.cold", json!({})).unwrap();
+    as_pot_work(&f, "external");
+    f.turn("We use SQLite");
+    f.commit(false);
+    let second = f._dir.path().join("second");
+    std::fs::create_dir(&second).unwrap();
+    SessionStore::open(second.clone(), "/").unwrap();
+    let row = f
+        .node
+        .db
+        .lock()
+        .create_session("repo", second.to_str().unwrap(), "alice")
+        .unwrap();
+    f.scope = scope(&f.node, &row.id, &f.mode, 0, true).unwrap();
+    f.dir = second;
+    f.turn("We use SQLite");
+    f.commit(false);
+    let state = snapshot(&f.node, &f.scope).unwrap();
+    assert_eq!(state.items.len(), 2);
+    let prompt = execute(&f.view(), "workspace.context", &json!({})).unwrap();
+    assert_eq!(prompt["items"].as_array().unwrap().len(), 1);
+    assert!(prompt["items"][0].get("trust").is_none());
+    f.node.close().await;
+}

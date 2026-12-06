@@ -34,6 +34,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - Pushes about pots carry fixed text: none carries a work title, model, note or other text a pot wrote or chose.
 - The field that sends typing to a browser you took over (Web and Android) no longer autocorrects, suggests words, changes quotes or dashes, or lets the keyboard learn what you type, since it can carry passwords.
 - The agent's browser refuses every address that is not `http`, `https`, `ws` or `wss` at its host check, also for frames and requests a page starts (for example `file:` and Chromium's own pages); documents a page makes itself (`about:blank`, `data:`, `blob:`) still load.
+- Repository memory learned from a pot's session or its work is recorded as external. It is never placed in a session's prompt or recalled by an agent; it stays listed in the repository memory view so you can forget it. A Node of an earlier version does not read a repository memory ledger that holds such an entry.
 - A pot's instruction into work is decided again just before it runs, also after it waited in a queue behind a running turn: if the user took the work over, paused, archived or deleted the pot, or narrowed its permissions in the meantime, the instruction is not run, and the session notes that. A first instruction's model and thinking level are applied only then.
 
 ### Upgrade notes

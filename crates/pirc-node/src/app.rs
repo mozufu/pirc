@@ -1106,6 +1106,12 @@ async fn recall_workspace_memory(node: Node, request: Request) -> ApiResult<Resp
     })?;
     let mut readable = true;
     if let Some(item) = fold.items.get(id) {
+        // Not for an agent, as in the session's own recall.
+        if crate::workspace_memory::external(&item.raw) {
+            return Err(ApiError::not_found(format!(
+                "No workspace memory note {id}"
+            )));
+        }
         let owner: Option<String> = node
             .db
             .lock()

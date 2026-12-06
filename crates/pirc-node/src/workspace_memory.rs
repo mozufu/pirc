@@ -464,10 +464,14 @@ fn context(view: &View, args: &Value, state: &Snapshot) -> ApiResult<Value> {
         .min(32000) as usize
         * 4;
     let mut items = Vec::new();
+    // The user's view lists external entries, so they can be forgotten;
+    // agents (the prompt block, extraction) are not given them.
+    let paged = args["view"] == true;
     for item in state
         .items
         .iter()
         .filter(|_| args["preparingCutover"] != true)
+        .filter(|item| paged || !external(item))
     {
         if owned(view, item)? {
             items.push(item.clone())
@@ -485,7 +489,6 @@ fn context(view: &View, args: &Value, state: &Snapshot) -> ApiResult<Value> {
             .filter(|x| *x <= items.len())
             .ok_or_else(ApiError::invalid_input)?;
     }
-    let paged = args["view"] == true;
     let mut result = Vec::new();
     let mut chars = 0;
     for item in items.iter().skip(start) {
@@ -856,6 +859,11 @@ fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiRes
                         == Some(sid)
                 })
                 .ok_or_else(|| unavailable("workspace_source_unavailable"))?;
+            // What a pot's session (its own or its work) teaches is recorded
+            // as external: the Gateway lowers a work's trust when it reads
+            // outside text without telling the node, so the trust the node
+            // last heard may be stale by the end of the turn.
+            let from_pot = crate::pot_gate::network_confined(&node.db.lock(), &row.id, &s.mode);
             let allowed: HashSet<SourceRef> = fresh["sources"]
                 .as_array()
                 .unwrap()
@@ -885,8 +893,12 @@ fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiRes
                 let content = pirc_agent::features::memory::text::neutralize_headers(
                     &pirc_agent::redact::redact_secrets(text),
                 );
+                // An external entry does not stand in for the same fact
+                // learned outside a pot.
                 if state.items.iter().any(|i| {
-                    i["content"] == content && !frame.retire.iter().any(|id| i["id"] == *id)
+                    i["content"] == content
+                        && (from_pot || !external(i))
+                        && !frame.retire.iter().any(|id| i["id"] == *id)
                 }) {
                     continue;
                 }
@@ -897,7 +909,11 @@ fn mutation(view: &View, args: &Value, state: &Snapshot, action: &str) -> ApiRes
                 if !used.insert(id.clone()) {
                     return Err(ApiError::invalid_input());
                 }
-                frame.add.push(json!({"id":id,"content":content,"relevance":"high","timestamp":pirc_agent::features::memory::time::local_stamp_now(),"sessionId":sid,"sessionDir":row.private_session_path,"sourceMemoryIds":[],"sources":refs,"tokenCount":content.len().div_ceil(4)}));
+                let mut item = json!({"id":id,"content":content,"relevance":"high","timestamp":pirc_agent::features::memory::time::local_stamp_now(),"sessionId":sid,"sessionDir":row.private_session_path,"sourceMemoryIds":[],"sources":refs,"tokenCount":content.len().div_ceil(4)});
+                if from_pot {
+                    item["trust"] = json!("external");
+                }
+                frame.add.push(item);
             }
             frame.receipt = Some(Receipt {
                 job_id: job.into(),
@@ -962,7 +978,7 @@ pub fn execute(view: &View, op: &str, args: &Value) -> ApiResult<Value> {
             let item = state
                 .items
                 .iter()
-                .find(|v| v["id"] == args["id"])
+                .find(|v| v["id"] == args["id"] && !external(v))
                 .ok_or_else(|| ApiError::not_found("Memory not found"))?;
             if !owned(view, item)? {
                 return Err(ApiError::forbidden("Memory is not accessible"));
@@ -991,6 +1007,12 @@ pub fn execute(view: &View, op: &str, args: &Value) -> ApiResult<Value> {
         }
         _ => Err(ApiError::invalid_input()),
     }
+}
+/// Whether a repository memory entry was written from a pot's session: it
+/// never reaches an agent, so it never stands for the user or authorizes
+/// anything.
+pub fn external(item: &Value) -> bool {
+    item["trust"] == "external"
 }
 pub fn path(node: &Node, s: &Scope) -> PathBuf {
     ledger(node, s)
