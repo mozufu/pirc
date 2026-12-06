@@ -26,10 +26,12 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - Update the Android app's libraries within their compatible versions: OkHttp 5.4.0 and the UnifiedPush connector 3.3.6; build with Gradle 9.3.1, the newest version the Flutter SDK supports.
 - Check RustSec advisories, licenses and crate sources with `cargo deny` in CI; allowed exceptions are listed in `deny.toml` with a reason and an expiry date.
 - Add `SECURITY.md`: report vulnerabilities privately through GitHub.
+- Pots and every work session a pot opens browse with a temporary profile that starts with no logins and is deleted once its browser exits. A pot setting, **Keep browser logins** (off by default), keeps one profile per pot instead; it counts as sensitive access when pirc checks a pot's capability combination. Approval cards for a pot's page and browser calls say which of the two the call uses.
+- A pot's instruction into work is decided again just before it runs, also after it waited in a queue behind a running turn: if the user took the work over, paused, archived or deleted the pot, or narrowed its permissions in the meantime, the instruction is not run, and the session notes that. A first instruction's model and thinking level are applied only then.
 
 ### Upgrade notes
 
-- Back up Gateway, Node and client draft state before the next upgrade. Gateway schema 1019 and Node schema 2009 add durable first-message preparation, attachments, admission, Stop/delete recovery and explicit retries. Web/Android recovery is integrated but remains gated pending full acceptance; private draft formats are version 3. The seven-day expiry applies only to unaccepted Gateway staging. Node protocol 15 requires updating Gateway and all Nodes together. These changes are not part of the 0.10.0 tracking-only release.
+- Back up Gateway, Node and client draft state before the next upgrade. Gateway schema 1130 and Node schema 2104 include durable first-message preparation, attachments, admission, Stop/delete recovery and explicit retries. Web/Android recovery is integrated but remains gated pending full acceptance; private draft formats are version 3. The seven-day expiry applies only to unaccepted Gateway staging. Node protocol 21 requires updating Gateway and all Nodes together. Browser profiles of pots now live under `pots.d/` (temporary) and `pots.kept.d/` (kept); the earlier shared `pots` profile is not removed automatically and may hold logins, so delete it by hand. These changes are not part of the 0.10.0 tracking-only release.
 
 ## [0.10.0] - 2026-10-25
 
