@@ -487,22 +487,30 @@ the user's approvals and records its origin and trust; observe reads and notes a
 decided on the pot's current scope; pot pushes carry fixed text; pots accept the
 `max` thinking level.
 
-**Still to build** (intended behavior; each lands with the regression test named):
+**Built (2026-12-06), the four items listed for M9:**
 
-1. **The browser handoff field.** The text field that hands typing to a browser
-   turns off autocorrect, suggestions and keyboard learning, since it carries
-   passwords. Test: a Flutter widget test of the field's settings.
-2. **Host checks by scheme.** The host check accepts only `http`, `https`, `ws`
-   and `wss`; any other scheme is refused there too, not only by the URL check of
-   each caller. Test: `browser/hosts` unit tests.
-3. **Repository memory from a pot's work.** A test first shows which trust an entry
-   written by a pot's work records. The entry records the work's trust when it is
-   written, as pot notes do (step 4), and an entry from an external context never
-   authorizes anything.
-4. **No version numbers in prose** (M1 step 4). Documents link to the constant in
-   the code instead of stating a schema or protocol number:
-   `docs/guides/modes.md`, `docs/deploy/node.md`, `docs/guides/calendar.md`,
-   `docs/architecture/security-decisions.md`, `docs/development/gateway-and-node.md`.
+1. **The browser handoff field** turns off autocorrect, suggestions, smart quotes
+   and dashes, and keyboard learning (`panels_test.dart`).
+2. **Host checks by scheme.** `HostGuard::blocked_reason` refuses every scheme but
+   `http`, `https`, `ws` and `wss`. The frame check and the request interception
+   let a document the page made itself (`about:blank`, `about:srcdoc`, `data:`,
+   `blob:`) through by name; `chrome-error:` frames keep their refused-hop check
+   (`browser/hosts` unit tests).
+3. **Repository memory from a pot's session.** The test showed that an entry
+   recorded no trust. An entry whose source is a pot's own session or its work now
+   records `trust: "external"`, whatever trust the Node last heard. The Gateway
+   lowers a work's trust when it reads outside text without telling the Node, so
+   the Node's value can be stale by the end of the turn, when the entry is written.
+   This is a safe lower bound, not the work's exact trust; recording the exact
+   trust needs the Gateway to tell the Node when a work's trust drops. External
+   entries are never placed in a prompt or recalled by an agent (the session's
+   `workspace.recall` and the Node's recall route); they stay in the user's view,
+   to be forgotten. A fact the user's own session learns again is recorded again
+   for agents (`workspace_memory` tests). Still open: a commit from a pot's session
+   can retire the user's entries, and the Gateway's mirror ignores `trust`, so the
+   assistant's memory search lists external entries without saying so.
+4. **No version numbers in prose.** The five documents link to
+   `NODE_PROTOCOL_VERSION` and the `SCHEMA_VERSION` constants instead.
 
 The other step 1 findings land as their own small commits, each with its regression
 test, and are recorded here when built.
@@ -541,25 +549,38 @@ harness has no pot sessions, so the pot chains are Gateway crate tests, as for s
 3, 3b and 4; the Node's own classifying and the claim are tested in `pirc-node` and
 `pirc-agent`.
 
+**Built (2026-12-06):**
+
+- Chains in `pots/tests/laundering.rs`, each under every preset: a pot that
+  changes its own settings from an external context (the settings apply, its
+  activity shows external trust, the user's card stays); the wake of an answer,
+  for the pot's own card and for a card of its work while the pot is clean; the
+  user taking work over or pausing the pot after an instruction was queued (its
+  claim is refused; the one claimed before stays claimed).
+- `schedule.result`, `calendar.query`, `calendar.get` and `web.search` through
+  `agent_ops::run`, from the pot and from its work: each answer makes the asker
+  external (`pots/tests/session_ops.rs`).
+- The class, outside-content flag and Node gate of each `agent_*` and `browser_*`
+  tool, `board_post`, `subagent`, `memory_propose_user` and `background_task`
+  (`pirc-protocol` `effect` tests).
+- The operations the pot, schedule and calendar parsers accept, read from their
+  `match` arms, equal `POT_OPS`.
+- `pot.budget.status` runs without a card; `schedule.create`, `update` and
+  `delete` are the user's own card with the pot's trust; `schedule.resume` waits
+  for an effect card.
+- `memory.*` and `recall.remote` are refused for a pot's own session. The test
+  found that a mode with both `pot` and full assistant access let a pot write the
+  user's assistant memory; a pot's session now never has it.
+- A reminder written at external trust and handed over lowers the receiver; a
+  review due while the pot is paused stays queued until the resume.
+- A handover's reason never reaches the receiver's wake.
+- `node_browser_viewer` waits for the state's address, not only its title, after
+  each navigation.
+
 **Still to build:**
 
-- Chains: a pot that changes its own settings from an external context (the setting
-  applies, its activity shows external trust, the user's cards stay); a wake from an
-  approval result; the user revoking mid-chain (a queued instruction is refused at
-  its claim). Each under every preset.
-- Operation-level tests through `agent_ops` for `schedule.result`,
-  `calendar.query`, `calendar.get` and `web.search`.
-- The effect class of every tool, one by one: `agent_*`, `board_post`, `subagent`,
-  `memory_propose_user`, `background_task` and each `browser_*`.
-- Every op `parse_args` accepts is in `POT_OPS`, and the reverse.
-- `pot.budget.status`; `schedule.create`, `update`, `delete` and `resume` each
-  through the gate.
-- `memory.*` and `recall.remote` are refused for a pot session.
-- An external note handed over lowers the receiver; a paused review stays queued.
-- A handover's reason never reaches the receiver's wake.
-- `node_browser_viewer` waits for the address to change before it reads the tab.
 - The owner publishes the table of sources and sinks with their tested policy class
-  in this section once step 7 is built.
+  in this section.
 
 **Done when:** the suite runs in Linux CI, every source and sink is mapped to a
 tested policy class (or a reason it cannot occur), and each class has an allowed
