@@ -718,3 +718,16 @@ fn reconnect_revalidates_quota_retreat_against_the_original_bytes() {
     assert_eq!(s.frames()[1]["end"], end);
     assert!(s.state.borrow().sent[KEY].retry_before.is_none());
 }
+#[test]
+fn an_external_entry_reaches_the_gateway_marked_external() {
+    let s = setup();
+    let mut external = item("Knowledge", &s.session_dir);
+    external["trust"] = json!("external");
+    let first =
+        line(json!({"type":"recorded","at":1,"items":[external, item("Other", &s.session_dir)]}));
+    std::fs::write(&s.file, &first).unwrap();
+    s.connect(&[]);
+    let items = &s.frames()[0]["lines"][0]["items"];
+    assert_eq!(items[0]["trust"], "external");
+    assert!(items[1].get("trust").is_none());
+}

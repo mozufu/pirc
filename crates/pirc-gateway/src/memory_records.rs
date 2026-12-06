@@ -287,6 +287,9 @@ struct Item {
     git: Option<Value>,
     source_ids: Vec<String>,
     origins: Option<Vec<String>>,
+    /// Learned from a pot's session (`trust: "external"` on the node). Any
+    /// trust the node sets keeps the item out of agents' reach.
+    external: bool,
 }
 
 impl Item {
@@ -330,6 +333,7 @@ impl Item {
             git,
             source_ids,
             origins,
+            external: object.contains_key("trust"),
         })
     }
 }
@@ -389,6 +393,12 @@ fn apply(
                 let Some(item) = Item::parse(raw) else {
                     continue;
                 };
+                // Search and recall are the assistant's, and an external
+                // entry never reaches an agent (the node's own recall and
+                // prompt leave it out too). The user forgets it on the node.
+                if item.external {
+                    continue;
+                }
                 // First record wins, and a forgotten id stays forgotten.
                 let exists = conn
                     .query_row(
@@ -733,6 +743,10 @@ pub fn find(app: &App, user: &str, id: &str) -> ApiResult<Vec<Found>> {
 #[cfg(test)]
 mod tests;
 
+/// The legacy check of a mirror without a digest. It leaves out the external
+/// entries this mirror never keeps, which the node's projection counts; both
+/// are compared only for mirrors made before integrity markers, which
+/// predate external entries.
 fn projection(conn: &Connection, node: &str, key: &str) -> ApiResult<String> {
     use sha2::{Digest, Sha256};
     let mut statement = conn.prepare(

@@ -418,6 +418,10 @@ impl State {
         if let Some(origins) = raw.get("origins").filter(|origins| truthy(Some(origins))) {
             out.insert("origins".into(), origins.clone());
         }
+        // The gateway keeps external entries out of agents' search and recall.
+        if let Some(trust) = raw.get("trust") {
+            out.insert("trust".into(), trust.clone());
+        }
         Value::Object(out)
     }
 

@@ -688,3 +688,36 @@ fn quota_rejected_later_recovery_can_ack_an_earlier_clear_then_resume() {
     );
     assert!(all(&app).iter().any(|s| s.starts_with("new1:active:")));
 }
+
+#[test]
+fn external_notes_are_never_found_or_recalled() {
+    let (app, _dir) = setup();
+    let mut feed = Feeder {
+        app: &app,
+        key: KEY,
+        offset: 0,
+    };
+    let external = item(
+        "Deploy from the staging branch",
+        json!({"trust": "external"}),
+    );
+    let id = external["id"].as_str().unwrap().to_owned();
+    let user = item("Deploy from main", json!({}));
+    feed.feed(json!([{ "type": "recorded", "items": [external, user] }]));
+    assert_eq!(all(&app), ["Deploy from main:active:me@example.com"]);
+    assert_eq!(
+        ids(&search(&app, ME, "deploy", None, None).unwrap()),
+        [hash_id("Deploy from main")]
+    );
+    // No gateway copy to fall back on when the node refuses to recall it.
+    assert!(find(&app, ME, &id).unwrap().is_empty());
+    // Forgetting it on the node still fences its id.
+    feed.feed(json!([{ "type": "retired", "ids": [id], "reason": "forgotten" }]));
+    assert_eq!(
+        all(&app),
+        [
+            "Deploy from main:active:me@example.com".to_owned(),
+            format!("{id}:forgotten:-"),
+        ]
+    );
+}
