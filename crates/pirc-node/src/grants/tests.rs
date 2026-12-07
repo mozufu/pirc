@@ -159,6 +159,7 @@ async fn deny_overrides_grants_revocation_fences_and_host_execution_is_refused()
         &json!({"requestId":"h1","action":"review","executionPath":"host_management"}),
         ("phone", f.generation),
         (None, None),
+        None,
     );
     assert_eq!(host.unwrap_err().code, "folder_deny_unenforceable_on_host");
     // Revoking the deny lifts the refusal and fences again.

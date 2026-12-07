@@ -1,0 +1,440 @@
+//! A revoked device's terminals and control end with it (plans/security.md,
+//! Step 10). Revoking a device records, in the same transaction that deletes
+//! its token, every node that hosts a session of its owner. Each of those
+//! nodes is told the device id and the leases the device's clients hold
+//! there: it ends the terminals that device opened and releases those
+//! leases. A node that is offline is told when it registers again; a row
+//! goes only after its node answered. The owner can then take control again
+//! from another device.
+
+use rusqlite::{Connection, OptionalExtension as _, params};
+use serde_json::{Value, json};
+
+use crate::app::AppState;
+use crate::auth::Identity;
+use crate::error::ApiResult;
+use crate::util::now_ms;
+use pirc_protocol::HttpMethod;
+
+/// The node route that ends a device's terminals and releases its leases.
+const NODE_ROUTE: &str = "/api/devices/revoke";
+
+/// Record the nodes to tell, inside the transaction that deletes the
+/// device's token.
+pub fn record(conn: &Connection, user: &str, device_id: &str) -> ApiResult<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO device_revocations(device_id,owner_user,node_id,created_at)
+         SELECT DISTINCT ?1, ?2, node_id, ?3 FROM sessions
+         WHERE owner_user=?2 AND node_id IS NOT NULL",
+        params![device_id, user, now_ms()],
+    )?;
+    Ok(())
+}
+
+/// Which paired device's client holds the session's lease (`None`: a
+/// browser), set each time the Gateway mirrors the node's lease.
+pub fn set_lease_device(conn: &Connection, session: &str, device: Option<&str>) -> ApiResult<()> {
+    conn.execute(
+        "UPDATE leases SET device_id=?2 WHERE session_id=?1",
+        params![session, device],
+    )?;
+    Ok(())
+}
+
+/// A lease a revoked device's client holds: the Gateway's session, the
+/// node's, the client and its generation.
+struct Held {
+    session: String,
+    remote: String,
+    client: String,
+    generation: i64,
+}
+
+/// How often the Gateway tries again the nodes it could not tell.
+const RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Try again, in the background, every node not yet told.
+pub fn start_retry(app: &AppState) {
+    let app = app.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(RETRY_INTERVAL);
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            drain(&app, None, None).await;
+        }
+    });
+}
+
+/// Tell the connected nodes still to be told (only `node`, only `device`,
+/// when given); a node that does not answer keeps its row for the next try.
+pub async fn drain(app: &AppState, node: Option<&str>, device: Option<&str>) {
+    let pending: Vec<(String, String, String)> = {
+        let conn = app.db.lock();
+        let rows = conn
+            .prepare(
+                "SELECT device_id, owner_user, node_id FROM device_revocations
+                 WHERE (?1 IS NULL OR node_id=?1) AND (?2 IS NULL OR device_id=?2)
+                 ORDER BY created_at",
+            )
+            .and_then(|mut statement| {
+                statement
+                    .query_map(params![node, device], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                    })?
+                    .collect::<Result<Vec<_>, _>>()
+            });
+        match rows {
+            Ok(rows) => rows,
+            Err(error) => {
+                crate::log::error(&format!("device revocations: {error}"));
+                return;
+            }
+        }
+    };
+    for (device, user, node_id) in pending {
+        if app.nodes.get(&node_id).is_none() {
+            continue;
+        }
+        if let Err(error) = tell(app, &device, &user, &node_id).await {
+            crate::log::warn(&format!(
+                "device revocation on node {node_id}: {}",
+                error.message
+            ));
+        }
+    }
+}
+
+/// Tell one node; on its answer, clear the Gateway's copies of the leases it
+/// released and say so to every device of the session.
+async fn tell(app: &AppState, device: &str, user: &str, node_id: &str) -> ApiResult<()> {
+    let held = held(&app.db.lock(), device, user, node_id)?;
+    let leases: Vec<Value> = held
+        .iter()
+        .map(|lease| {
+            json!({ "sessionId": lease.remote, "clientId": lease.client,
+                "generation": lease.generation })
+        })
+        .collect();
+    let identity = Identity {
+        user: user.to_owned(),
+        device_id: None,
+        management_authorized: false,
+    };
+    let response = app
+        .relay(
+            node_id,
+            &identity,
+            HttpMethod::Post,
+            NODE_ROUTE.to_owned(),
+            Some(json!({ "deviceId": device, "leases": leases })),
+        )
+        .await?;
+    if response.status != 200 {
+        return Err(crate::error::ApiError::new(
+            502,
+            "node_error",
+            format!("Node answered {}", response.status),
+        ));
+    }
+    let mut released = Vec::new();
+    {
+        let conn = app.db.lock();
+        for lease in &held {
+            // Only the device's own lease: another client may have taken
+            // control since.
+            let cleared = conn.execute(
+                "DELETE FROM leases WHERE session_id=?1 AND client_id=?2 AND generation=?3
+                 AND device_id=?4",
+                params![lease.session, lease.client, lease.generation, device],
+            )?;
+            if cleared > 0 {
+                let epoch: Option<i64> = conn
+                    .query_row(
+                        "SELECT runner_epoch FROM sessions WHERE id=?",
+                        [&lease.session],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                released.push((lease.session.clone(), epoch.unwrap_or(0)));
+            }
+        }
+        conn.execute(
+            "DELETE FROM device_revocations WHERE device_id=?1 AND node_id=?2",
+            params![device, node_id],
+        )?;
+    }
+    for (session, epoch) in released {
+        app.events.publish(
+            &session,
+            epoch,
+            "control_changed",
+            json!({ "clientId": null, "holder": null }),
+        );
+    }
+    Ok(())
+}
+
+/// The leases the device's clients hold on sessions of `node_id`.
+fn held(conn: &Connection, device: &str, user: &str, node_id: &str) -> ApiResult<Vec<Held>> {
+    let mut statement = conn.prepare(
+        "SELECT l.session_id, s.pi_session_id, l.client_id, l.generation
+         FROM leases l JOIN sessions s ON s.id=l.session_id
+         WHERE l.device_id=?1 AND l.owner_user=?2 AND s.node_id=?3
+           AND s.pi_session_id IS NOT NULL
+         LIMIT 1000",
+    )?;
+    let rows = statement
+        .query_map(params![device, user, node_id], |row| {
+            Ok(Held {
+                session: row.get(0)?,
+                remote: row.get(1)?,
+                client: row.get(2)?,
+                generation: row.get(3)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use serde_json::{Value, json};
+
+    use crate::db::Store as _;
+    use crate::nodes::ConnectedNode;
+    use crate::test_support::{app_with_models, call};
+    use crate::util::now_ms;
+
+    fn node(id: &str) -> ConnectedNode {
+        ConnectedNode {
+            id: id.into(),
+            role: pirc_protocol::NodeRole::Node,
+            modes: vec![pirc_protocol::ModeId::new("directory").unwrap()],
+            workspaces: vec![pirc_protocol::RegisteredWorkspace {
+                checkpoint_private: false,
+                id: "repo".into(),
+                display_name: "Repo".into(),
+                mode: pirc_protocol::ModeId::new("directory").unwrap(),
+                roles: None,
+                repo: None,
+                ledger_key: None,
+            }],
+            connected_at: now_ms(),
+            last_seen_at: now_ms(),
+            added: Default::default(),
+        }
+    }
+
+    /// Revoking a paired device tells each node that hosts its owner's
+    /// sessions to end the terminals the device opened and to release the
+    /// control its client holds; the same user's other device keeps its
+    /// control. A node that is offline is told when it registers again.
+    #[tokio::test]
+    async fn revoking_a_device_ends_its_terminals_and_control_on_every_node() {
+        let (app, _dir) = app_with_models(json!({}));
+        let session = |node: &str, remote: &str| {
+            let conn = app.db.lock();
+            conn.sync_remote_workspaces(
+                node,
+                &[(
+                    "repo".into(),
+                    "Repo".into(),
+                    pirc_protocol::ModeId::new("directory").unwrap(),
+                )],
+            )
+            .unwrap();
+            conn.create_session(
+                &format!("{node}:repo"),
+                &format!("node://{node}/{remote}"),
+                node,
+                remote,
+                "alice",
+            )
+            .unwrap()
+            .id
+        };
+        let first = session("node", "r1");
+        let second = session("node", "r2");
+        session("away", "r3");
+        let requests: Arc<Mutex<Vec<pirc_protocol::NodeHttpRequest>>> = Arc::default();
+        let recorded = requests.clone();
+        app.nodes.set_test_node(node("node"), move |request| {
+            recorded.lock().unwrap().push(request.clone());
+            let body = match request.url.as_str() {
+                url if url.ends_with("/control/acquire") => json!({ "lease": {
+                        "clientId": request.payload.as_ref().unwrap()["clientId"],
+                        "generation": 1, "expiresAt": now_ms() + 60_000 } }),
+                _ => json!({}),
+            };
+            Ok(pirc_protocol::NodeHttpResponse {
+                status: 200,
+                body: Some(body),
+            })
+        });
+        let (a, a_token) = app.devices.create("alice", "Phone A").unwrap();
+        let (_, b_token) = app.devices.create("alice", "Phone B").unwrap();
+        for (session, token, client) in [
+            (&first, &a_token, "phone-a"),
+            (&second, &b_token, "phone-b"),
+        ] {
+            let (status, body) = call(
+                &app,
+                "POST",
+                &format!("/api/sessions/{session}/control/acquire"),
+                None,
+                Some(token),
+                Some(json!({ "clientId": client })),
+            )
+            .await;
+            assert_eq!(status, 200, "{body}");
+        }
+        // The node is told which device opened a terminal; a client's own
+        // claim is replaced, and a browser has none.
+        let open = |session: String, token: Option<String>, client: &'static str| {
+            let app = app.clone();
+            async move {
+                call(
+                    &app,
+                    "POST",
+                    &format!("/api/sessions/{session}/terminals"),
+                    token.is_none().then_some("alice"),
+                    token.as_deref(),
+                    Some(json!({ "clientId": client, "generation": 1,
+                        "executionPath": "isolated_work", "requestId": "request-1",
+                        "openedBy": "someone-else" })),
+                )
+                .await
+            }
+        };
+        assert_eq!(
+            open(first.clone(), Some(a_token.clone()), "phone-a")
+                .await
+                .0,
+            200
+        );
+        assert_eq!(open(second.clone(), None, "web-1").await.0, 200);
+        let opened: Vec<Value> = requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|request| request.url.ends_with("/terminals"))
+            .map(|request| request.payload.clone().unwrap()["openedBy"].clone())
+            .collect();
+        assert_eq!(opened, [json!(a.id), Value::Null]);
+        // Acknowledging an earlier request opens nothing and carries no device.
+        let (status, body) = call(
+            &app,
+            "POST",
+            &format!("/api/sessions/{first}/terminals"),
+            None,
+            Some(&a_token),
+            Some(
+                json!({ "action": "acknowledge", "clientId": "phone-a", "generation": 1,
+                "workRequestId": "request-1", "openedBy": "someone-else" }),
+            ),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        let acknowledged = requests
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .payload
+            .clone()
+            .unwrap();
+        assert_eq!(acknowledged["action"], "acknowledge");
+        assert!(acknowledged.get("openedBy").is_none(), "{acknowledged}");
+
+        let seen: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+        let sink = seen.clone();
+        let _listening = app.events.subscribe_all(Arc::new(move |event| {
+            if event.kind == "control_changed" {
+                sink.lock()
+                    .unwrap()
+                    .push((event.session_id.clone(), event.data.clone().unwrap()));
+            }
+        }));
+        requests.lock().unwrap().clear();
+        let (status, body) = call(
+            &app,
+            "DELETE",
+            &format!("/api/devices/{}", a.id),
+            Some("alice"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, 204, "{body}");
+
+        let told: Vec<_> = requests.lock().unwrap().clone();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0].url, super::NODE_ROUTE);
+        assert_eq!(told[0].user, "alice");
+        assert_eq!(
+            told[0].payload,
+            Some(json!({ "deviceId": a.id, "leases": [
+                { "sessionId": "r1", "clientId": "phone-a", "generation": 1 }] }))
+        );
+        // The device's control is released; the other device keeps its own.
+        let holders = |session: &str| {
+            app.db
+                .lock()
+                .query_row(
+                    "SELECT client_id FROM leases WHERE session_id=?",
+                    [session],
+                    |row| row.get::<_, String>(0),
+                )
+                .ok()
+        };
+        assert_eq!(holders(&first), None);
+        assert_eq!(holders(&second).as_deref(), Some("phone-b"));
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [(first.clone(), json!({ "clientId": null, "holder": null }))]
+        );
+        // The node that is away is still to be told.
+        let pending = || {
+            app.db
+                .lock()
+                .prepare("SELECT node_id FROM device_revocations ORDER BY node_id")
+                .unwrap()
+                .query_map([], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        assert_eq!(pending(), ["away"]);
+
+        // A node that does not answer keeps its row; it registers again and
+        // is told.
+        app.nodes.set_test_node(node("away"), |_| {
+            Ok(pirc_protocol::NodeHttpResponse {
+                status: 404,
+                body: Some(json!({ "error": { "code": "not_found" } })),
+            })
+        });
+        super::drain(&app, Some("away"), None).await;
+        assert_eq!(pending(), ["away"]);
+        let away: Arc<Mutex<Vec<pirc_protocol::NodeHttpRequest>>> = Arc::default();
+        let recorded = away.clone();
+        app.nodes.set_test_node(node("away"), move |request| {
+            recorded.lock().unwrap().push(request.clone());
+            Ok(pirc_protocol::NodeHttpResponse {
+                status: 200,
+                body: Some(json!({})),
+            })
+        });
+        super::drain(&app, Some("away"), None).await;
+        assert!(pending().is_empty());
+        let away = away.lock().unwrap().clone();
+        assert_eq!(away.len(), 1);
+        assert_eq!(
+            away[0].payload,
+            Some(json!({ "deviceId": a.id, "leases": [] }))
+        );
+    }
+}

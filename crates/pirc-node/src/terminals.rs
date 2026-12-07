@@ -29,7 +29,7 @@
 //! either in its replay or as output, never both nor neither; exits reach
 //! them without it, so a listener may detach then.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
@@ -108,12 +108,19 @@ struct Registry {
     /// By id, in creation order (`list`).
     terminals: IndexMap<String, Arc<Entry>>,
     closing: bool,
+    /// Paired devices the Gateway revoked: none of them opens a terminal
+    /// again (a request already on its way is refused at spawn).
+    revoked_devices: HashSet<String>,
     next_listener: u64,
 }
 
 struct Entry {
     // Immutable execution provenance; display metadata is not closure authority.
     host_management: bool,
+    /// The paired device that opened it, as the Gateway said; `None` for a
+    /// browser. Kept in memory only: after a restart the node has no handle
+    /// on an earlier shell at all (`journal` records, never signals).
+    opened_by: Option<String>,
     record: Option<journal::Record>,
     binding: Option<Binding>,
     stopping: watch::Sender<bool>,
@@ -144,6 +151,8 @@ enum Action {
 }
 
 struct Environment<'a> {
+    /// The paired device that opened it ([`Entry::opened_by`]).
+    opened_by: Option<String>,
     work: Option<isolated::Work>,
     host: Option<host::Grant>,
     vars: BTreeMap<String, String>,
@@ -232,9 +241,10 @@ impl Terminals {
         rows: Option<i64>,
         control: (&str, i64),
     ) -> ApiResult<TerminalInfo> {
-        self.create_selected(session_id, cwd, cols, rows, control, None)
+        self.create_selected(session_id, cwd, cols, rows, control, None, None)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn create_selected(
         &self,
         session_id: &str,
@@ -243,6 +253,7 @@ impl Terminals {
         rows: Option<i64>,
         control: (&str, i64),
         host: Option<host::Grant>,
+        opened_by: Option<String>,
     ) -> ApiResult<TerminalInfo> {
         let node = self.node.upgrade().ok_or_else(ApiError::internal)?;
         let shell = default_shell(node.config.terminal_shell.as_deref(), node.env.get("SHELL"));
@@ -269,6 +280,7 @@ impl Terminals {
             rows.map_or(f64::NAN, |rows| rows as f64),
             &shell,
             Environment {
+                opened_by,
                 work: None,
                 host,
                 vars: env,
@@ -289,6 +301,7 @@ impl Terminals {
         environment: Environment<'_>,
     ) -> ApiResult<TerminalInfo> {
         let Environment {
+            opened_by,
             mut work,
             host,
             vars: mut env,
@@ -301,6 +314,12 @@ impl Terminals {
         let mut registry = self.registry();
         if registry.closing {
             return Err(ApiError::runner_unavailable("Gateway is shutting down"));
+        }
+        if opened_by
+            .as_ref()
+            .is_some_and(|device| registry.revoked_devices.contains(device))
+        {
+            return Err(ApiError::forbidden("This device was revoked"));
         }
         let live: Vec<String> = registry
             .terminals
@@ -465,6 +484,7 @@ impl Terminals {
         let (commands, receiver) = mpsc::unbounded_channel();
         let entry = Arc::new(Entry {
             host_management: host.is_some(),
+            opened_by,
             record,
             binding,
             stopping: watch::channel(false).0,
@@ -655,6 +675,39 @@ impl Terminals {
             kill(entry);
         }
         entries
+    }
+
+    /// A paired device was revoked: refuse it new terminals, close every
+    /// terminal it opened in a session `owns` accepts, and wait for their
+    /// processes to exit. Repeating it is harmless.
+    pub(crate) async fn end_device(
+        &self,
+        device: &str,
+        owns: impl Fn(&str) -> bool,
+    ) -> ApiResult<()> {
+        let entries: Vec<Arc<Entry>> = {
+            let mut registry = self.registry();
+            registry.revoked_devices.insert(device.to_owned());
+            registry
+                .terminals
+                .values()
+                .filter(|entry| entry.opened_by.as_deref() == Some(device))
+                .cloned()
+                .collect()
+        };
+        // Read each session id before `owns` locks the database: creating a
+        // terminal holds the database while it locks the entries.
+        let entries: Vec<Arc<Entry>> = entries
+            .into_iter()
+            .filter(|entry| {
+                let session = entry.state().info.session_id.clone();
+                owns(&session)
+            })
+            .collect();
+        for entry in &entries {
+            kill(entry);
+        }
+        supervision::settle(entries).await
     }
 
     /// Close a session's terminals and wait for their processes to exit

@@ -152,6 +152,7 @@ fn insert(
     Ok(())
 }
 /// Called only through authenticated human panel routes, never agent-side RPC.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn handle(
     node: &Node,
     owner: &str,
@@ -160,6 +161,7 @@ pub(crate) fn handle(
     body: &Value,
     control: (&str, i64),
     size: (Option<i64>, Option<i64>),
+    opened_by: Option<String>,
 ) -> ApiResult<Response> {
     let request = text(body, "requestId")?;
     let action = text(body, "action")?;
@@ -213,6 +215,7 @@ pub(crate) fn handle(
         Some(i64::from(size.1)),
         control,
         Some(grant),
+        opened_by,
     );
     if let Err(error) = launched {
         // Another confirmation may have consumed the review while this caller

@@ -394,14 +394,20 @@ impl DeviceTokens {
         Ok((self.summary(&rotated), token))
     }
 
+    /// Delete the device's token and close its sockets. In the same
+    /// transaction, record the nodes that must end its terminals and release
+    /// its control ([`crate::device_revocations`]); the caller tells them.
     pub fn revoke(&self, user: &str, device_id: &str) -> ApiResult<()> {
-        let removed = self.db.lock().execute(
-            "DELETE FROM device_tokens WHERE id=? AND owner_user=?",
-            [device_id, user],
-        )?;
-        if removed == 0 {
-            return Err(ApiError::not_found("Device not found"));
-        }
+        crate::db::atomic(&self.db.lock(), |conn| {
+            let removed = conn.execute(
+                "DELETE FROM device_tokens WHERE id=? AND owner_user=?",
+                [device_id, user],
+            )?;
+            if removed == 0 {
+                return Err(ApiError::not_found("Device not found"));
+            }
+            crate::device_revocations::record(conn, user, device_id)
+        })?;
         self.disconnect(device_id);
         Ok(())
     }

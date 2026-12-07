@@ -15,6 +15,7 @@ mod clients;
 mod conversation_bindings;
 mod conversation_submissions;
 mod db;
+mod device_revocations;
 mod devices;
 mod dispatch;
 mod error;
@@ -153,6 +154,7 @@ async fn run(config: GatewayConfig) -> Result<(), String> {
     // Everything that can refuse to start does so before the port is bound.
     features::start(&app)?;
     app.devices.start_sweeper();
+    device_revocations::start_retry(&app);
     conversation_submissions::start_cleanup(&app);
     conversation_bindings::transitions::start_recovery(&app);
     let listener = tokio::net::TcpListener::bind((host.as_str(), port))

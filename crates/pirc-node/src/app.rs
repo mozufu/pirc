@@ -193,6 +193,7 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
         post("/api/sessions/:id/control/acquire", acquire),
         post("/api/sessions/:id/control/heartbeat", heartbeat),
         post("/api/sessions/:id/control/release", release),
+        post("/api/devices/revoke", revoke_device),
         get(
             "/api/sessions/:id/interactions/:interactionId",
             interaction_route,
@@ -1433,6 +1434,56 @@ async fn release(node: Node, request: Request) -> ApiResult<Response> {
         .lock()
         .release_lease(&session.id, &client_id, generation)?;
     Ok(Response::empty(204))
+}
+
+/// The Gateway revoked one of the user's paired devices: end the terminals
+/// it opened in the user's sessions (and refuse it new ones), and release
+/// the leases its clients held. Leases that changed since are left alone;
+/// repeating the call is harmless.
+async fn revoke_device(node: Node, request: Request) -> ApiResult<Response> {
+    let body = request.json();
+    let device = body
+        .get("deviceId")
+        .and_then(Value::as_str)
+        .filter(|device| (1..=200).contains(&device.len()))
+        .ok_or_else(ApiError::invalid_input)?
+        .to_owned();
+    let mut leases = Vec::new();
+    for lease in body
+        .get("leases")
+        .and_then(Value::as_array)
+        .filter(|leases| leases.len() <= 1000)
+        .ok_or_else(ApiError::invalid_input)?
+    {
+        let (Some(session), Some(client), Some(generation)) = (
+            lease.get("sessionId").and_then(Value::as_str),
+            lease.get("clientId").and_then(Value::as_str),
+            lease.get("generation").and_then(Value::as_i64),
+        ) else {
+            return Err(ApiError::invalid_input());
+        };
+        leases.push((session.to_owned(), client.to_owned(), generation));
+    }
+    let user = request.user.clone();
+    let owns = |session: &str| {
+        node.db
+            .lock()
+            .get_session(session)
+            .is_ok_and(|row| row.owner_user.as_deref() == Some(user.as_str()))
+    };
+    // The leases go even when a shell's end is not confirmed.
+    let ended = node.terminals.end_device(&device, owns).await;
+    for (session, client, generation) in leases {
+        let db = node.db.lock();
+        if db.claim_session(&session, &request.user, false).is_ok() {
+            db.execute(
+                "DELETE FROM leases WHERE session_id=?1 AND client_id=?2 AND generation=?3",
+                rusqlite::params![session, client, generation],
+            )?;
+        }
+    }
+    ended?;
+    Ok(Response::json(json!({ "ok": true })))
 }
 
 /// `answerBody.answer`: the first branch of the union that fits, as zod

@@ -33,6 +33,7 @@ async fn unavailable_isolation_is_retained_without_any_host_launch_or_retry() {
             "unsupported",
             ("phone", lease.generation),
             (None, None),
+            None,
         )
         .await
         .unwrap();
@@ -109,7 +110,8 @@ async fn interrupted_preparation_survives_restart_as_unknown_without_replay() {
             &root,
             "before-worker",
             ("phone", new_lease.generation),
-            (None, None)
+            (None, None),
+            None
         )
         .await
         .unwrap_err()
@@ -198,6 +200,7 @@ async fn unresolved_preparations_hold_existing_terminal_quota_before_new_workers
         "fifth-request",
         ("phone", lease.generation),
         (None, None),
+        None,
     )
     .await;
     assert_eq!(result.unwrap_err().code, "terminal_capacity");

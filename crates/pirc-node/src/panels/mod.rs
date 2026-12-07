@@ -280,6 +280,18 @@ pub fn routes() -> Vec<Route> {
             let (client_id, generation) = lease_body(body)?;
             let cols = optional_int(body, "cols")?;
             let rows = optional_int(body, "rows")?;
+            // The paired device that opens it, as the Gateway says (never a
+            // client): revoking that device ends the terminal.
+            let opened_by = match body.get("openedBy") {
+                None => None,
+                Some(Value::String(device))
+                    if (1..=200).contains(&device.len())
+                        && !device.chars().any(char::is_control) =>
+                {
+                    Some(device.clone())
+                }
+                Some(_) => return Err(ApiError::invalid_input()),
+            };
             node.db
                 .lock()
                 .validate_lease(&session.id, &client_id, generation)?;
@@ -298,6 +310,7 @@ pub fn routes() -> Vec<Route> {
                     body,
                     (&client_id, generation),
                     (cols, rows),
+                    opened_by,
                 );
             }
             if ["action", "reviewId", "reviewHash", "confirmed"]
@@ -326,6 +339,7 @@ pub fn routes() -> Vec<Route> {
                     id,
                     (&client_id, generation),
                     (cols, rows),
+                    opened_by,
                 )
                 .await;
             }

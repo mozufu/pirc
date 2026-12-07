@@ -506,6 +506,7 @@ fn work_request(
             &request,
             ("phone", generation),
             (None, None),
+            None,
         )
         .await
     })
@@ -535,6 +536,7 @@ async fn concurrent_work_requests_create_one_guarded_scope_and_repeat_the_same_r
         "same-work",
         ("phone", f.generation),
         (Some(100), None),
+        None,
     )
     .await;
     assert_eq!(changed.unwrap_err().code, "work_terminal_request_conflict");
@@ -687,6 +689,7 @@ async fn slow_preparation_answers_before_the_relay_timeout_and_keeps_one_worker(
         "slow-start",
         ("phone", f.generation),
         (None, None),
+        None,
         std::time::Duration::from_millis(50),
     )
     .await

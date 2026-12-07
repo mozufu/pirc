@@ -145,6 +145,10 @@ async fn revoke_device(
         return Err(ApiError::invalid_input().into());
     }
     app.devices.revoke(user, &id)?;
+    // End the terminals it opened and the control it held on every node
+    // that answers now; the others are told later (`start_retry`) or when
+    // they register again.
+    crate::device_revocations::drain(&app, None, Some(&id)).await;
     Ok(no_content())
 }
 

@@ -198,6 +198,7 @@ fn capacity(node: &Node, db: &Connection, session: &str) -> ApiResult<()> {
     }
     Ok(())
 }
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn create(
     node: &Node,
     owner: &str,
@@ -206,9 +207,10 @@ pub(crate) async fn create(
     request: &str,
     control: (&str, i64),
     size: (Option<i64>, Option<i64>),
+    opened_by: Option<String>,
 ) -> ApiResult<Response> {
     create_waiting(
-        node, owner, session, cwd, request, control, size, REPLY_WAIT,
+        node, owner, session, cwd, request, control, size, opened_by, REPLY_WAIT,
     )
     .await
 }
@@ -221,6 +223,7 @@ pub(super) async fn create_waiting(
     request: &str,
     control: (&str, i64),
     size: (Option<i64>, Option<i64>),
+    opened_by: Option<String>,
     wait: Duration,
 ) -> ApiResult<Response> {
     key(request)?;
@@ -271,6 +274,7 @@ pub(super) async fn create_waiting(
             Some(i64::from(rows)),
             (&client, generation),
             Some(permit),
+            opened_by,
         ))
         .catch_unwind()
         .await;

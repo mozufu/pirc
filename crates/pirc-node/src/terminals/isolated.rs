@@ -25,9 +25,10 @@ impl Terminals {
         rows: Option<i64>,
         control: (&str, i64),
     ) -> ApiResult<TerminalInfo> {
-        self.create_isolated_selected(session, cwd, cols, rows, control, None)
+        self.create_isolated_selected(session, cwd, cols, rows, control, None, None)
             .await
     }
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn create_isolated_selected(
         &self,
         session: &str,
@@ -36,6 +37,7 @@ impl Terminals {
         rows: Option<i64>,
         control: (&str, i64),
         request: Option<requests::Permit>,
+        opened_by: Option<String>,
     ) -> ApiResult<TerminalInfo> {
         let node = self.node.upgrade().ok_or_else(ApiError::internal)?;
         let (workspace, row, mode) = {
@@ -111,6 +113,7 @@ impl Terminals {
                 rows.map_or(24.0, |n| n as f64),
                 &shell,
                 Environment {
+                    opened_by,
                     host: None,
                     work: Some(Work {
                         request,

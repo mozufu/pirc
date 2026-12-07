@@ -17,6 +17,14 @@ fn status(f: &Fixture) -> Value {
     serde_json::to_value(journal::summary(&f.node.db.lock(), &f.current).unwrap()).unwrap()
 }
 fn open(f: &Fixture, cwd: &Path, shell: &str) -> ApiResult<TerminalInfo> {
+    open_by(f, cwd, shell, None)
+}
+fn open_by(
+    f: &Fixture,
+    cwd: &Path,
+    shell: &str,
+    opened_by: Option<String>,
+) -> ApiResult<TerminalInfo> {
     let original = root(f);
     let binding = Binding::capture(&f.node, &f.node.db.lock(), &f.current, &original)?;
     let db = f.node.db.lock();
@@ -27,6 +35,7 @@ fn open(f: &Fixture, cwd: &Path, shell: &str) -> ApiResult<TerminalInfo> {
         24.0,
         shell,
         Environment {
+            opened_by,
             host: None,
             work: None,
             vars: BTreeMap::from([("HOME".into(), "/nonexistent".into())]),
@@ -369,5 +378,98 @@ async fn stopping_rejects_input_before_io_settlement_without_hiding_history() {
         .is_err()
     );
     supervision::settle(vec![entry]).await.unwrap();
+    f.node.close().await;
+}
+
+/// Revoking a paired device ends the shells it opened (their processes are
+/// gone, not just hidden) and releases its lease; another device's shell and
+/// a browser's keep running, the revoked device opens no new one, and a
+/// user cannot end another user's terminals (plans/security.md, Step 10).
+#[tokio::test]
+async fn revoking_a_device_ends_its_terminals_and_releases_its_lease() {
+    use nix::sys::signal::kill;
+    use nix::unistd::Pid;
+    use pirc_protocol::{HttpMethod, NodeHttpRequest};
+    let f = Fixture::new().await;
+    let cwd = root(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone-a", true, 60_000)
+        .unwrap();
+    let mut pids = BTreeMap::new();
+    for (name, device) in [
+        ("a", Some("device-a")),
+        ("b", Some("device-b")),
+        ("web", None),
+    ] {
+        let script = cwd.join(format!("shell-{name}"));
+        crate::test_support::executable(
+            &script,
+            &format!(
+                "#!/bin/sh\necho $$ > pid-{name}.tmp && mv pid-{name}.tmp pid-{name}\nwhile IFS= read -r line; do :; done\n"
+            ),
+        );
+        open_by(
+            &f,
+            &cwd,
+            script.to_str().unwrap(),
+            device.map(str::to_owned),
+        )
+        .unwrap();
+        let file = cwd.join(format!("pid-{name}"));
+        until_file(&file).await;
+        let pid: i32 = std::fs::read_to_string(&file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        pids.insert(name, Pid::from_raw(pid));
+    }
+    let alive = |name: &str| kill(pids[name], None).is_ok();
+    assert!(alive("a") && alive("b") && alive("web"));
+    let router = crate::router::Router::new(crate::app::routes(&f.node.config));
+    let revoke = |user: &str, device: &str, leases: Value| NodeHttpRequest {
+        method: HttpMethod::Post,
+        url: "/api/devices/revoke".into(),
+        user: user.into(),
+        payload: Some(json!({ "deviceId": device, "leases": leases })),
+        body_base64: None,
+        content_type: None,
+    };
+
+    // Someone else names device B: nothing of alice's ends.
+    let response = router
+        .handle(&f.node, revoke("mallory", "device-b", json!([])))
+        .await;
+    assert_eq!(response.status, 403);
+    let leases = json!([{ "sessionId": f.current, "clientId": "phone-a",
+        "generation": lease.generation }]);
+    let response = router
+        .handle(&f.node, revoke("alice", "device-a", leases.clone()))
+        .await;
+    assert_eq!(response.status, 200);
+    assert!(!alive("a"), "device A's shell still runs");
+    assert!(alive("b") && alive("web"));
+    assert!(
+        f.node
+            .db
+            .lock()
+            .validate_lease(&f.current, "phone-a", lease.generation)
+            .is_err()
+    );
+    // Repeating it is harmless, and the device opens no new terminal.
+    let response = router
+        .handle(&f.node, revoke("alice", "device-a", leases))
+        .await;
+    assert_eq!(response.status, 200);
+    let script = cwd.join("shell-a");
+    let refused = open_by(&f, &cwd, script.to_str().unwrap(), Some("device-a".into()));
+    assert_eq!(refused.unwrap_err().code, "forbidden");
+    assert!(alive("b") && alive("web"));
+
+    f.node.terminals.dispose_session(&f.current).await.unwrap();
+    assert!(!alive("b") && !alive("web"));
     f.node.close().await;
 }

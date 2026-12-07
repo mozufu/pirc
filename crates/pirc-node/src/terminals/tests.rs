@@ -28,6 +28,7 @@ fn open(terminals: &Terminals, session: &str, cols: f64, rows: f64) -> ApiResult
         rows,
         "/bin/sh",
         Environment {
+            opened_by: None,
             host: None,
             work: None,
             vars: env(),
@@ -114,6 +115,7 @@ fn scrollback_drops_whole_chunks_but_never_the_last() {
     let (pty, _) = mpsc::unbounded_channel();
     let (_, exited) = watch::channel(None);
     let entry = Entry {
+        opened_by: None,
         host_management: false,
         record: None,
         binding: None,

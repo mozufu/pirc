@@ -941,9 +941,6 @@ fn valid_inference_request(request: &InferenceRequest) -> bool {
             .is_none_or(|max| (1..=1_000_000).contains(&max))
 }
 
-/// A workspace ID and the names of roles (`protocol-schema.ts`).
-/// Drop a repository key that is not one a node could have made
-/// ([`pirc_protocol::valid_repo`]).
 /// A memory ledger key as nodes compute it: 16 lowercase hex digits.
 pub fn valid_ledger_key(key: &str) -> bool {
     key.len() == 16
@@ -964,6 +961,9 @@ pub fn sanitize_ledger_key(workspace: &mut RegisteredWorkspace) {
     }
 }
 
+/// A workspace ID and the names of roles (`protocol-schema.ts`).
+/// Drop a repository key that is not one a node could have made
+/// ([`pirc_protocol::valid_repo`]).
 pub fn sanitize_repo(workspace: &mut RegisteredWorkspace) {
     if workspace
         .repo
@@ -1177,6 +1177,8 @@ impl LinkSession {
         tokio::spawn(async move {
             crate::pots::delivery::tell_pot_works(&app, &node_id).await;
             crate::pots::browser_profiles::tell_node(&app, &node_id).await;
+            // Devices revoked while it was away.
+            crate::device_revocations::drain(&app, Some(&node_id), None).await;
         });
     }
 

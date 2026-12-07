@@ -1312,6 +1312,11 @@ pub async fn acquire(
             &identity.user,
             force,
         )?;
+        crate::device_revocations::set_lease_device(
+            &conn,
+            &claimed.session.id,
+            identity.device_id.as_deref(),
+        )?;
         crate::clients::record(
             &conn,
             &identity,
@@ -1363,6 +1368,11 @@ pub async fn heartbeat(
             &remote_lease(&remote)?,
             &identity.user,
             false,
+        )?;
+        crate::device_revocations::set_lease_device(
+            &conn,
+            &claimed.session.id,
+            identity.device_id.as_deref(),
         )?;
         crate::clients::record(
             &conn,
@@ -1707,7 +1717,20 @@ async fn relay_panel(
         .filter(|query| !query.is_empty())
         .map(|query| format!("?{query}"))
         .unwrap_or_default();
-    let payload = body.map(|body| body.json().cloned().unwrap_or_else(|| json!({})));
+    let mut payload = body.map(|body| body.json().cloned().unwrap_or_else(|| json!({})));
+    // The node records which paired device opened a terminal, so revoking
+    // the device ends it. Only the Gateway says which: a client's own value
+    // is dropped, and a browser has none.
+    if rest == "terminals"
+        && let Some(object) = payload.as_mut().and_then(Value::as_object_mut)
+    {
+        object.remove("openedBy");
+        // An acknowledgement opens nothing.
+        let opens = object.get("action").and_then(Value::as_str) != Some("acknowledge");
+        if opens && let Some(device) = &identity.device_id {
+            object.insert("openedBy".into(), json!(device));
+        }
+    }
     Ok(forward(
         app.relay(
             &claimed.node_id,

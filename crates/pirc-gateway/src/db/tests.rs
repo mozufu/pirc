@@ -1554,3 +1554,49 @@ fn runner_bookkeeping_keeps_the_session_last_activity() {
     assert!(last_activity(&older.id) > 200);
     assert_eq!(conn.list_sessions().unwrap()[0].id, older.id);
 }
+
+/// From 1134 a lease records which paired device's client holds it, and
+/// revocations still to tell a node are kept. The step keeps every lease.
+#[test]
+fn the_step_to_1134_keeps_leases_and_records_device_revocations() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gateway.sqlite");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(&format!(
+        "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\n{ORIGIN_RECORDS}
+         PRAGMA user_version = {M9_ORIGIN_RECORDS_SCHEMA_VERSION};
+         INSERT INTO workspaces (id,host_id,display_name,canonical_path,defaults_json,created_at)
+         VALUES ('node:repo','node','Repo','node:repo','{{}}',1);
+         INSERT INTO sessions (id,workspace_id,private_session_path,name,node_id,owner_user,
+          pi_session_id,created_at,updated_at)
+         VALUES ('s1','node:repo','node://node/r1','One','node','alice','r1',1,1);
+         INSERT INTO leases (session_id,client_id,generation,expires_at,updated_at,owner_user)
+         VALUES ('s1','phone',3,99,5,'alice');"
+    ))
+    .unwrap();
+    drop(old);
+
+    let db = Db::open(&path).unwrap();
+    let conn = db.lock();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    let lease: (String, i64, Option<String>) = conn
+        .query_row(
+            "SELECT client_id, generation, device_id FROM leases WHERE session_id='s1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(lease, ("phone".to_owned(), 3, None));
+    crate::device_revocations::record(&conn, "alice", "device-1").unwrap();
+    let nodes: Vec<String> = conn
+        .prepare("SELECT node_id FROM device_revocations WHERE device_id='device-1'")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(nodes, ["node"]);
+}
