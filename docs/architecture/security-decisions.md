@@ -8,7 +8,7 @@ The supported deployment is **one person**, possibly using several allowed ident
 
 Agents must start inside the native OS sandbox; unavailable confinement fails closed. Auto-mode classification and file-tool checks are additional, advisory layers, not substitutes for the OS boundary. `full-access` changes confirmations, not the mandatory sandbox, deny-list or write lease. Project hooks, environment, allowed paths and default model require the user's content-hash trust. Repository role files may replace node roles wholesale; their source/override is exposed rather than restricted to narrowing permissions.
 
-Panel terminals are deliberately unsandboxed login shells and enabled by default (`PIRC_TERMINALS=0` disables them). Approved `unsandboxed_bash` also runs outside the sandbox. The Git panel is different: it runs git in `Sandbox::prepare_readonly`, with the session's read policy, only temporary writes and no network; repository filters must not run unconstrained on the host.
+Panel terminals are enabled by default (`PIRC_TERMINALS=0` disables them), and the node opens each on the path its request names ([Side-panel terminals](../deploy/sandbox-and-browser.md#side-panel-terminals)). An isolated-work terminal runs in the native sandbox and is refused where the backend cannot run it. A host-management terminal is a login shell outside the sandbox, with the node account's rights, started only after the user confirms the node's review of that exact terminal. Approved `unsandboxed_bash` also runs outside the sandbox. The Git panel is different: it runs git in `Sandbox::prepare_readonly`, with the session's read policy, only temporary writes and no network; repository filters must not run unconstrained on the host.
 
 The optional reverse-proxy shared secret must be configured if other processes can reach the trusted proxy-facing listener; trusted source IP alone does not identify the proxy process. User-configured model backend URLs may use HTTP for LAN/tailnet services. Generic host names retained in examples are not secrets. None of these choices authorizes exposure to untrusted users or networks.
 
@@ -73,7 +73,7 @@ An instruction a pot sends into work is claimed the same way before it runs (`ga
     - Sockets in the owner's `allowUnixSockets` stay reachable.
     - On macOS, `allowLocalBinding` opens every `localhost` port.
     - `unsandboxed_bash` and the page tools run outside the sandbox after the user's approval.
-    - A terminal that was open before the session became a pot's work keeps its wider list until it is closed.
+    - An isolated-work terminal that was open before the session became a pot's work keeps its wider list until it is closed. A host-management terminal has no list.
     - The development `PIRC_SANDBOX_SRT` backend keeps the connections it already has open when it narrows.
 - **Fail closed.** When the Gateway restarts, every pot with a run in flight and every pot's work becomes external. When a node's link drops, every pot work on that node becomes external. When the node reports that a gated call ended and the Gateway never allowed that call, the work or the pot's context becomes external, and the pot's activity shows it. A gated call that ended with an error is not checked.
 - **Limits.** Tools without an effect class (for example tools from an MCP server) are refused in these sessions. Arguments longer than 32 KB are not sent with the question: such a call runs only where the preset lets it run, or under a grant, never through a card.

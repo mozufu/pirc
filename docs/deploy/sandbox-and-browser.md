@@ -4,7 +4,16 @@ Both are node-side concerns: the node starts every agent inside an OS sandbox, a
 
 ## The native agent sandbox
 
-Each `pirc-node agent` process (for either role) runs under the native sandbox: Seatbelt on macOS, bubblewrap on Linux, with a filtering HTTP/SOCKS5 network proxy on both. The filesystem algorithm was ported from srt 0.0.78 with additional protections. The Linux agent sandbox's seccomp filter only refuses vsock sockets (outside every network namespace: on WSL 2 the Windows host listens there) and io_uring (whose rings make sockets no filter sees), and kills 32-bit x86 programs, whose system calls it cannot check; Unix sockets are filtered by hiding their files (below). The separate PTC guest does use a seccomp allowlist and resource limits. Everything the agent starts (tools, `bash`, `ptc` scripts, hooks, teammates, subagents) is inside. A `ptc` script's interpreter process gets an empty environment and talks only to its agent. Side-panel terminals are **not**. The node closes every file descriptor it was started with besides stdin, stdout and stderr (a terminal's PTY left open by whatever launched it would otherwise reach the agent, and a command written to it runs outside the sandbox), and the in-sandbox bridge closes any other one again before it runs the agent.
+Each `pirc-node agent` process (for either role) runs under the native sandbox: Seatbelt on macOS, bubblewrap on Linux, with a filtering HTTP/SOCKS5 network proxy on both. The filesystem algorithm was ported from srt 0.0.78 with additional protections. The Linux agent sandbox's seccomp filter only refuses vsock sockets (outside every network namespace: on WSL 2 the Windows host listens there) and io_uring (whose rings make sockets no filter sees), and kills 32-bit x86 programs, whose system calls it cannot check; Unix sockets are filtered by hiding their files (below). The separate PTC guest does use a seccomp allowlist and resource limits. Everything the agent starts (tools, `bash`, `ptc` scripts, hooks, teammates, subagents) is inside. A `ptc` script's interpreter process gets an empty environment and talks only to its agent. Side-panel terminals are inside only on the isolated-work path ([below](#side-panel-terminals)). The node closes every file descriptor it was started with besides stdin, stdout and stderr (a terminal's PTY left open by whatever launched it would otherwise reach the agent, and a command written to it runs outside the sandbox), and the in-sandbox bridge closes any other one again before it runs the agent.
+
+### Side-panel terminals
+
+The node opens a new side-panel terminal on one of two paths, which the request names (`executionPath`). A request that names neither is refused.
+
+- **Isolated work** (`isolated_work`, what the app opens): the shell runs inside the native sandbox, with the session's policy and network list. The request carries a stable request id, so a retry never starts a second shell. Where the node's sandbox backend cannot run it, the terminal is refused; the node never starts an unsandboxed shell in its place.
+- **Host management** (`host_management`): a login shell outside the sandbox, with the node account's rights. The node first answers with a review of exactly this terminal (workspace, directory, shell, size and a warning). The shell starts only after the user confirms that review, and each confirmed review starts one terminal. Detached jobs it starts can outlive the terminal.
+
+Agents cannot reach the input or output of either kind.
 
 ### Host dependencies
 
@@ -122,7 +131,7 @@ A pot reads outside content, and its work does what the pot says. Their sandboxe
   - Git over SSH and plain HTTP: every entry is limited to port 443.
 - **A pot's own session** gets none of the default hosts, only `potAllowedDomains`. A pot reads pages through its gated page tools, not through its shell.
 - **Your additions:** `potAllowedDomains` applies to both kinds of session; `defaultDomains: false` leaves out the pot list too. For Go, Ruby, GitLab or a cache that pot work needs, add the host there, and accept what it lets a session send.
-- **When it applies.** The sandbox of a pot's session, or of a session the node records as a pot's work, starts with the narrower list. A session that becomes a pot's work while its agent runs is narrowed then: its approved hosts are withdrawn, and every connection the proxy holds for it is closed. This happens on the first instruction from a pot, and when the Gateway tells a reconnecting node which of its sessions are pot work. If the sandbox cannot take the narrower list, the agent is stopped. A recovery continuation of a pot's work is a pot's work too. A terminal you open in such a session gets the same list; a terminal that was already open keeps the list it started with until it is closed. The development `PIRC_SANDBOX_SRT` backend takes the narrower list for new connections only.
+- **When it applies.** The sandbox of a pot's session, or of a session the node records as a pot's work, starts with the narrower list. A session that becomes a pot's work while its agent runs is narrowed then: its approved hosts are withdrawn, and every connection the proxy holds for it is closed. This happens on the first instruction from a pot, and when the Gateway tells a reconnecting node which of its sessions are pot work. If the sandbox cannot take the narrower list, the agent is stopped. A recovery continuation of a pot's work is a pot's work too. An isolated-work terminal you open in such a session gets the same list; one that was already open keeps the list it started with until it is closed. A host-management terminal is outside the sandbox and has no list. The development `PIRC_SANDBOX_SRT` backend takes the narrower list for new connections only.
 
 ### Git and the GitHub CLI
 
@@ -174,7 +183,7 @@ Check from a session: `gh auth status`, then `git ls-remote` on a private reposi
 
 #### SSH with a dedicated key
 
-As the node account, outside the sandbox (a side-panel terminal works), with a pirc checkout at hand:
+As the node account, outside the sandbox (a host-management side-panel terminal works), with a pirc checkout at hand:
 
 ```sh
 mkdir -p ~/.local/pirc-ssh ~/.local/share/pirc-sandbox/ssh
