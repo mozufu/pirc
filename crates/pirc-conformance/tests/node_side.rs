@@ -125,7 +125,19 @@ async fn node_side_link() {
                 link.header("authorization") == Some(format!("Bearer {NODE_TOKEN}").as_str()),
         }),
     );
-    let register = link.recv().await;
+    let mut register = link.recv().await;
+    // The memory ledger key hashes the workspace's temporary path.
+    for workspace in register["workspaces"].as_array_mut().unwrap() {
+        let key = workspace["ledgerKey"].as_str().unwrap_or_default();
+        assert!(
+            key.len() == 16
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "{workspace}"
+        );
+        workspace["ledgerKey"] = json!("<ledger-key>");
+    }
     t.note("register", register);
     link.send(
         &json!({ "type": "registered", "nodeId": NODE_ID, "models": models(),

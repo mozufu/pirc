@@ -33,6 +33,17 @@ pub(super) fn failure(error: String) -> ApiError {
         },
     )
 }
+/// A continued workspace as the Gateway registers it, with its memory
+/// ledger key (`link::ledger_key`).
+async fn with_ledger_key(workspace: Workspace) -> serde_json::Value {
+    let root = workspace.canonical_path.clone();
+    let mut value = serde_json::to_value(&workspace).unwrap_or_default();
+    if let Ok(key) = tokio::task::spawn_blocking(move || crate::link::ledger_key(&root)).await {
+        value["ledgerKey"] = json!(key);
+    }
+    value
+}
+
 fn source(node: &Node, r: &Request) -> ApiResult<(SessionRow, Workspace)> {
     let db = node.db.lock();
     let s = db.claim_session(r.param("id").unwrap_or_default(), &r.user, false)?;
@@ -320,7 +331,7 @@ pub fn routes() -> Vec<Route> {
                 if let Some((workspace, session)) = existing {
                     let job = load_job(&service, &scope, id).await?;
                     return Ok(Response::json(
-                        json!({"session":session,"workspace":workspace,"job":dto_job(&node,&s,capture,job)?}),
+                        json!({"session":session,"workspace":with_ledger_key(workspace).await,"job":dto_job(&node,&s,capture,job)?}),
                     ));
                 }
                 let job = load_job(&service, &scope, id).await?;
@@ -391,7 +402,7 @@ pub fn routes() -> Vec<Route> {
                 changed(&node, &s);
                 node.activity.notify_one();
                 Ok(Response::json(
-                    json!({"session":session,"workspace":workspace,"job":dto_job(&node,&s,capture,job)?}),
+                    json!({"session":session,"workspace":with_ledger_key(workspace).await,"job":dto_job(&node,&s,capture,job)?}),
                 ))
             },
         ),

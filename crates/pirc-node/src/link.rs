@@ -773,29 +773,33 @@ async fn registration(node: &Node) -> Registration {
         workspaces: workspaces
             .into_iter()
             .zip(details)
-            .map(|(workspace, (roles, repo))| RegisteredWorkspace {
-                checkpoint_private: crate::checkpoints::continuation::is_workspace(
-                    &node.db.lock(),
-                    &workspace.id,
-                )
-                .unwrap_or(true),
-                id: workspace.id,
-                display_name: workspace.display_name,
-                mode: workspace.mode,
-                roles,
-                repo,
-            })
+            .map(
+                |(workspace, (roles, repo, ledger_key))| RegisteredWorkspace {
+                    checkpoint_private: crate::checkpoints::continuation::is_workspace(
+                        &node.db.lock(),
+                        &workspace.id,
+                    )
+                    .unwrap_or(true),
+                    id: workspace.id,
+                    display_name: workspace.display_name,
+                    mode: workspace.mode,
+                    roles,
+                    repo,
+                    ledger_key,
+                },
+            )
             .collect(),
     }
 }
 
-/// Each directory workspace root's roles ([`workspace_roles`]) and
-/// repository key (`repo::workspace_repo`), read on a blocking thread;
-/// `None` for a root that is `None`, and for every root if the reads fail.
+/// Each directory workspace root's roles ([`workspace_roles`]), repository
+/// key (`repo::workspace_repo`) and memory ledger key ([`ledger_key`]), read
+/// on a blocking thread; `None` for a root that is `None`, and for every root
+/// if the reads fail.
 pub async fn workspace_details(
     node: &Node,
     roots: Vec<Option<String>>,
-) -> Vec<(Option<Vec<WorkspaceRole>>, Option<String>)> {
+) -> Vec<(Option<Vec<WorkspaceRole>>, Option<String>, Option<String>)> {
     let count = roots.len();
     let config = node.config.clone();
     let read = tokio::task::spawn_blocking(move || {
@@ -805,8 +809,9 @@ pub async fn workspace_details(
                 Some(root) => (
                     workspace_roles(&config, &root),
                     crate::repo::workspace_repo(std::path::Path::new(&root)),
+                    Some(ledger_key(&root)),
                 ),
-                None => (None, None),
+                None => (None, None, None),
             })
             .collect()
     });
@@ -814,9 +819,16 @@ pub async fn workspace_details(
         Ok(details) => details,
         Err(error) => {
             crate::log::warn(&format!("workspace roles and repositories: {error}"));
-            vec![(None, None); count]
+            vec![(None, None, None); count]
         }
     }
+}
+
+/// The memory ledger key of a workspace root: the same key
+/// `workspace_memory::scope` gives its sessions. Blocking: it reads the
+/// file system.
+pub fn ledger_key(root: &str) -> String {
+    pirc_agent::features::memory::workspace::resolve_workspace_from_files(root).0
 }
 
 /// `roleBriefs(loadRoles(root))`, or `None` (logged) when they do not load:

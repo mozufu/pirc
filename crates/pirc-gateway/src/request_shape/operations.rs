@@ -45,6 +45,7 @@ impl World {
                     mode: ModeId::new("pot").unwrap(),
                     roles: None,
                     repo: None,
+                    ledger_key: None,
                     checkpoint_private: false,
                 }],
                 added: Default::default(),

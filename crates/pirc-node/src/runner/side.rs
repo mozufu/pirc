@@ -382,7 +382,11 @@ impl Runner {
         } else {
             let answer = node
                 .agent_gateway
-                .request(&self.session_id, "history.authority", json!({}))
+                .request(
+                    &self.session_id,
+                    "history.authority",
+                    json!({"workspace":initial.workspace}),
+                )
                 .await;
             if answer.status != 200 || answer.body["result"]["owner"] != initial.owner {
                 return Err(crate::error::ApiError::forbidden(
@@ -472,7 +476,11 @@ impl Runner {
         if !work {
             let answer = node
                 .agent_gateway
-                .request(&self.session_id, "history.authority", json!({}))
+                .request(
+                    &self.session_id,
+                    "history.authority",
+                    json!({"workspace":initial.workspace}),
+                )
                 .await;
             if answer.status != 200 || answer.body["result"]["owner"] != initial.owner {
                 return Err(crate::error::ApiError::forbidden(

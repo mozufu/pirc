@@ -388,6 +388,11 @@ fn continuation_parts(
         mode,
         roles: None,
         repo: None,
+        ledger_key: workspace
+            .get("ledgerKey")
+            .and_then(Value::as_str)
+            .filter(|key| crate::nodes::valid_ledger_key(key))
+            .map(str::to_owned),
         checkpoint_private: true,
     };
     if body.get("job").and_then(Value::as_object).is_none() {
@@ -737,6 +742,7 @@ mod tests {
                         mode: pirc_protocol::mode::ModeId::new("directory").unwrap(),
                         roles: None,
                         repo: None,
+                        ledger_key: None,
                     },
                     RegisteredWorkspace {
                         checkpoint_private: true,
@@ -745,6 +751,7 @@ mod tests {
                         mode: pirc_protocol::mode::ModeId::new("directory").unwrap(),
                         roles: None,
                         repo: None,
+                        ledger_key: None,
                     },
                 ],
                 connected_at: crate::util::now_ms(),

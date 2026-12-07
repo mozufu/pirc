@@ -28,6 +28,7 @@ pub(crate) fn connected() -> ConnectedNode {
             mode: pirc_protocol::ModeId::new("directory").unwrap(),
             roles: None,
             repo: None,
+            ledger_key: None,
         }],
         connected_at: now_ms(),
         last_seen_at: now_ms(),

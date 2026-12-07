@@ -487,6 +487,7 @@ pub async fn create_workspace(
     if !mode.repository {
         workspace.repo = None;
     }
+    crate::nodes::sanitize_ledger_key(&mut workspace);
     let mut raw = remote["workspace"].clone();
     if !mode.repository
         && let Some(object) = raw.as_object_mut()
@@ -1946,6 +1947,7 @@ mod tests {
                 mode: directory(),
                 roles: None,
                 repo: None,
+                ledger_key: None,
             }],
             connected_at: now_ms(),
             last_seen_at: now_ms(),

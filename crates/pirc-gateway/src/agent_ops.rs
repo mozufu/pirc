@@ -27,6 +27,33 @@ pub struct OpContext {
     pub user: String,
 }
 
+/// A session asked about a workspace that is not its own.
+fn other_workspace() -> ApiError {
+    ApiError::new(
+        403,
+        "forbidden",
+        "A session may ask only about its own workspace",
+    )
+}
+
+/// The memory ledger key the connected node registered for a workspace.
+fn registered_ledger_key(
+    app: &AppState,
+    node_id: &str,
+    workspace: &crate::db::Workspace,
+) -> Option<String> {
+    if workspace.host_id != node_id {
+        return None;
+    }
+    let local = workspace.local_id()?;
+    app.nodes
+        .get(node_id)?
+        .workspaces
+        .into_iter()
+        .find(|registered| registered.id == local)?
+        .ledger_key
+}
+
 fn agent_error(status: u16, code: &str, message: &str) -> (u16, Value) {
     (
         status,
@@ -48,7 +75,8 @@ enum Parsed {
     /// The work's agent claims a pot's instruction before it runs it.
     ClaimInstruction(crate::pots::instruction_claim::ClaimRequest),
     WorkspaceMirror(String),
-    HistoryAuthority,
+    /// The workspace the node's history scope names.
+    HistoryAuthority(String),
     CommandAuthority(CommandAuthority),
 }
 
@@ -90,8 +118,10 @@ fn parse(op: &str, args: &Value) -> Option<Result<Parsed, ()>> {
     if op == "history.authority" {
         return Some(
             args.as_object()
-                .filter(|a| a.is_empty())
-                .map(|_| Parsed::HistoryAuthority)
+                .filter(|a| a.len() == 1)
+                .and_then(|_| args["workspace"].as_str())
+                .filter(|id| pirc_config::valid_node_id(id))
+                .map(|id| Parsed::HistoryAuthority(id.into()))
                 .ok_or(()),
         );
     }
@@ -100,11 +130,7 @@ fn parse(op: &str, args: &Value) -> Option<Result<Parsed, ()>> {
             args.as_object()
                 .filter(|m| m.len() == 1)
                 .and_then(|_| args["ledgerKey"].as_str())
-                .filter(|k| {
-                    k.len() == 16
-                        && k.bytes()
-                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                })
+                .filter(|k| crate::nodes::valid_ledger_key(k))
                 .map(|k| Parsed::WorkspaceMirror(k.into()))
                 .ok_or(()),
         );
@@ -248,7 +274,13 @@ pub async fn run(
                 &input.client_id,
                 input.generation,
             ),
-            Parsed::HistoryAuthority => Ok(json!({"owner":context.user})),
+            Parsed::HistoryAuthority(workspace) => {
+                // Only for the asking session's own workspace.
+                if context.workspace.local_id() != Some(workspace.as_str()) {
+                    return Err(other_workspace());
+                }
+                Ok(json!({"owner":context.user}))
+            }
             Parsed::WorkspaceMirror(key) => {
                 if !context.mode.workspace_memory || !context.mode.repository {
                     return Err(ApiError::new(
@@ -256,6 +288,14 @@ pub async fn run(
                         "forbidden",
                         "Repository memory is not available in this mode",
                     ));
+                }
+                // Only the ledger of the asking session's own workspace, as
+                // its node registered it. Worktrees of one repository share
+                // a ledger, so each one's sessions reach it.
+                if registered_ledger_key(app, node_id, &context.workspace).as_deref()
+                    != Some(key.as_str())
+                {
+                    return Err(other_workspace());
                 }
                 crate::memory_records::mirror_state(app, node_id, &key, &context.user)
             }

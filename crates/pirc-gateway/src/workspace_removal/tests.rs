@@ -266,7 +266,7 @@ async fn http_removal_filters_node_lists_and_restores_only_on_add() {
     let session = session(&app, "u");
     app.nodes.set_test_node(crate::nodes::ConnectedNode {
         id: "work".into(), role: NodeRole::Node, modes: vec![ModeId::new("directory").unwrap()],
-        workspaces: vec![RegisteredWorkspace { id: "repo".into(), display_name: "Repo".into(), mode: ModeId::new("directory").unwrap(), roles: None, repo: None, checkpoint_private: false }],
+        workspaces: vec![RegisteredWorkspace { id: "repo".into(), display_name: "Repo".into(), mode: ModeId::new("directory").unwrap(), roles: None, repo: None, ledger_key: None, checkpoint_private: false }],
         added: Default::default(), connected_at: 0, last_seen_at: 0,
     }, |request| {
         if request.url.ends_with("/removal-check") {

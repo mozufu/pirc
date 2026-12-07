@@ -87,6 +87,7 @@ pub fn scope(
         .clone()
         .filter(|s| !s.is_empty())
         .ok_or_else(|| ApiError::forbidden("A known session owner is required"))?;
+    // The same key registration reports (`link::ledger_key`).
     let (key, root) = if work {
         pirc_agent::features::memory::workspace::resolve_workspace_from_files(
             &workspace.canonical_path,

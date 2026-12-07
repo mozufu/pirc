@@ -505,12 +505,15 @@ async fn create_workspace(node: Node, request: Request) -> ApiResult<Response> {
     // Its roles, as registration reports them.
     let mut body = serde_json::to_value(&workspace).unwrap_or_default();
     let details = crate::link::workspace_details(&node, vec![Some(canonical)]).await;
-    if let Some((roles, repo)) = details.into_iter().next() {
+    if let Some((roles, repo, ledger_key)) = details.into_iter().next() {
         if let Some(roles) = roles {
             body["roles"] = serde_json::to_value(roles).unwrap_or_default();
         }
         if let Some(repo) = repo {
             body["repo"] = json!(repo);
+        }
+        if let Some(ledger_key) = ledger_key {
+            body["ledgerKey"] = json!(ledger_key);
         }
     }
     created(json!({ "workspace": body }))

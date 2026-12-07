@@ -149,6 +149,12 @@ pub struct RegisteredWorkspace {
     /// absent without one and from older nodes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
+    /// The key of its repository memory ledger, 16 lowercase hex digits:
+    /// what the node's agents use for this workspace. Worktrees of one
+    /// repository share it. The Gateway answers a session's mirror question
+    /// only for its own workspace's key; it never shows the key to clients.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ledger_key: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

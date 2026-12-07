@@ -145,9 +145,16 @@ impl Serialize for ConnectedNode {
         let workspaces: Vec<Value> = self
             .workspaces
             .iter()
-            .map(|workspace| match self.added.get(&workspace.id) {
-                Some(raw) => raw.clone(),
-                None => serde_json::to_value(workspace).unwrap_or(Value::Null),
+            .map(|workspace| {
+                let mut value = match self.added.get(&workspace.id) {
+                    Some(raw) => raw.clone(),
+                    None => serde_json::to_value(workspace).unwrap_or(Value::Null),
+                };
+                // The memory ledger key is between the node and the Gateway.
+                if let Some(object) = value.as_object_mut() {
+                    object.remove("ledgerKey");
+                }
+                value
             })
             .collect();
         let mut node = serializer.serialize_struct("ConnectedNode", 6)?;
@@ -937,6 +944,26 @@ fn valid_inference_request(request: &InferenceRequest) -> bool {
 /// A workspace ID and the names of roles (`protocol-schema.ts`).
 /// Drop a repository key that is not one a node could have made
 /// ([`pirc_protocol::valid_repo`]).
+/// A memory ledger key as nodes compute it: 16 lowercase hex digits.
+pub fn valid_ledger_key(key: &str) -> bool {
+    key.len() == 16
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Drop a ledger key the Gateway would not accept; the workspace is still
+/// registered, and its sessions' mirror questions are refused.
+pub fn sanitize_ledger_key(workspace: &mut RegisteredWorkspace) {
+    if workspace
+        .ledger_key
+        .as_deref()
+        .is_some_and(|key| !valid_ledger_key(key))
+    {
+        workspace.ledger_key = None;
+    }
+}
+
 pub fn sanitize_repo(workspace: &mut RegisteredWorkspace) {
     if workspace
         .repo
@@ -1066,6 +1093,7 @@ impl LinkSession {
         // browsers either; the workspace itself is still registered.
         for workspace in &mut parsed.workspaces {
             sanitize_repo(workspace);
+            sanitize_ledger_key(workspace);
             if !self
                 .app
                 .mode(&workspace.mode)

@@ -15,13 +15,14 @@ expression: t.into_value()
       "modes": [
         "directory"
       ],
-      "protocol": 21,
+      "protocol": 22,
       "role": "node",
       "type": "register",
       "workspaces": [
         {
           "displayName": "Test",
           "id": "test",
+          "ledgerKey": "<ledger-key>",
           "mode": "directory",
           "roles": [
             {
