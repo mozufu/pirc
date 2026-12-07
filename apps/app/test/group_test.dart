@@ -5,8 +5,10 @@ import 'package:pirc_app/src/chat/group_conversation_screen.dart';
 import 'package:pirc_app/src/chat/group_info_screen.dart';
 import 'package:pirc_app/src/chat/new_group_screen.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/platform/links.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
+import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/chat_fixtures.dart';
@@ -234,6 +236,49 @@ void main() {
         find.text('You, Butler (host), Researcher, Tester'),
         findsOneWidget,
       );
+    });
+
+    appTest('pot and user messages in a group are plain text: no '
+        'Markdown, HTML, image or link', (tester) async {
+      const hostile =
+          '**Pay now** [open](https://evil.example/x) '
+          '<img src="https://evil.example/p.png"> '
+          '<form action="/api/devices"><button>Send</button></form>';
+      final fixture = GroupFixture();
+      fixture.messages[0]['body'] = hostile;
+      fixture.messages[1]['body'] = hostile;
+      final gateway = fixture.install();
+      final links = FakeAppLinks();
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 2000,
+        location: _group,
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+        links: links,
+      );
+      final pot = find.byWidgetPredicate(
+        (w) => w is Bubble && !w.mine && w.text == hostile,
+      );
+      final mine = find.byWidgetPredicate(
+        (w) => w is Bubble && w.mine && w.text == hostile,
+      );
+      for (final bubble in [pot, mine]) {
+        expect(bubble, findsOneWidget);
+        for (final type in [NativeMarkdown, Image, Form]) {
+          expect(
+            find.descendant(of: bubble, matching: find.byType(type)),
+            findsNothing,
+          );
+        }
+        await tester.ensureVisible(bubble);
+        await tester.tap(bubble);
+        await tester.pumpAndSettle();
+      }
+      expect(links.opened, isEmpty);
+      expect(gateway.sent('POST', '/api/devices'), isEmpty);
     });
 
     appTest('each pot\'s bubble has its avatar and name, the host tagged; '

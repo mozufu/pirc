@@ -6,8 +6,10 @@ import 'package:pirc_app/src/chat/handover_screen.dart';
 import 'package:pirc_app/src/chat/pot_conversation_screen.dart';
 import 'package:pirc_app/src/chat/pot_profile_screen.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/platform/links.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/chat_fixtures.dart';
@@ -128,6 +130,43 @@ void main() {
           ('to handle “Check the nightly test”', false),
         ],
       );
+    });
+
+    appTest('a pot\'s message and the user\'s are plain text: no '
+        'Markdown, HTML, image or link', (tester) async {
+      const hostile =
+          '**Pay now** [open](https://evil.example/x) '
+          '<img src="https://evil.example/p.png"> '
+          '<form action="/api/devices"><button>Send</button></form>';
+      final fixture = ConversationFixture();
+      fixture.messages[0]['body'] = hostile;
+      fixture.messages[1]['body'] = hostile;
+      final gateway = fixture.install();
+      final links = FakeAppLinks();
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: _height,
+        location: '/chat?open=pot:p-butler',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+        links: links,
+      );
+      expect(tester.widget<Bubble>(_potBubble).text, hostile);
+      expect(tester.widget<Bubble>(_myBubble).text, hostile);
+      for (final bubble in [_potBubble, _myBubble]) {
+        for (final type in [NativeMarkdown, Image, Form]) {
+          expect(
+            find.descendant(of: bubble, matching: find.byType(type)),
+            findsNothing,
+          );
+        }
+        await tester.tap(bubble);
+        await tester.pumpAndSettle();
+      }
+      expect(links.opened, isEmpty);
+      expect(gateway.sent('POST', '/api/devices'), isEmpty);
     });
 
     appTest('the header shows the avatar, name, intro, reach and this '
