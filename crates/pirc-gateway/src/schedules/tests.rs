@@ -18,6 +18,8 @@ use crate::error::{ApiError, ApiResult};
 use crate::util::now_ms;
 
 const USER: &str = "u@example.com";
+/// Another allowed identity, who owns none of `USER`'s schedules.
+const OTHER: &str = "v@example.com";
 
 struct Fixture {
     app: AppState,
@@ -37,7 +39,7 @@ fn fixture() -> Fixture {
             ("PIRC_PROXY_SECRET_REQUIRED", "false"),
             ("PIRC_ALLOWED_ORIGINS", "https://a.example"),
             ("PIRC_ALLOWED_HOSTS", "a.example"),
-            ("PIRC_ALLOWED_USERS", USER),
+            ("PIRC_ALLOWED_USERS", "u@example.com,v@example.com"),
             ("PIRC_STATE_DIR", state.to_str().unwrap()),
             ("PIRC_CONFIG_DIR", dir.path().to_str().unwrap()),
             ("PIRC_TIMEZONE", "UTC"),
@@ -1044,4 +1046,56 @@ async fn a_missed_run_reads_compactly_and_its_push_names_the_run() {
         pushed["target"],
         json!({ "schedules": true, "scheduleId": schedule.id, "runId": missed.id })
     );
+}
+
+/// Every route that names a schedule or its run refuses another owner as
+/// if the schedule did not exist, and the list shows them none
+/// (plans/security.md, Step 9).
+#[tokio::test]
+async fn another_owner_is_refused_at_each_schedule_route() {
+    use crate::test_support::call;
+    let f = fixture();
+    let schedule = create(
+        &f.app,
+        json!({ "workspace": "work:test", "prompt": "Summarize.", "cron": hourly() }),
+    )
+    .unwrap();
+    sql(
+        &f.app,
+        "UPDATE schedules SET next_run_at=? WHERE id=?",
+        rusqlite::params![now_ms() - 3_600_000, schedule.id],
+    );
+    tick(&f.app);
+    let missed = runs(&f.app, &schedule.id).remove(0);
+    let id = &schedule.id;
+    let run = format!("/api/schedules/{id}/runs/{}", missed.id);
+    for (method, path, body) in [
+        ("GET", format!("/api/schedules/{id}"), None),
+        (
+            "PATCH",
+            format!("/api/schedules/{id}"),
+            Some(json!({ "prompt": "Other." })),
+        ),
+        ("DELETE", format!("/api/schedules/{id}"), None),
+        ("POST", format!("/api/schedules/{id}/run"), Some(json!({}))),
+        ("GET", run.clone(), None),
+        ("POST", format!("{run}/dismiss"), None),
+    ] {
+        let (status, reply) = call(&f.app, method, &path, Some(OTHER), None, body).await;
+        assert_eq!(status, 404, "{method} {path}: {reply}");
+        let message = reply["error"]["message"].as_str().unwrap();
+        assert!(
+            message.starts_with("No schedule") || message.starts_with("No run"),
+            "{message}"
+        );
+    }
+    let (status, listed) = call(&f.app, "GET", "/api/schedules", Some(OTHER), None, None).await;
+    assert_eq!((status, listed["schedules"].clone()), (200, json!([])));
+
+    // The owner's schedule and its missed run are as they were.
+    let kept = with(&f.app, |ctx| ctx.get(USER, id)).unwrap();
+    assert_eq!(kept.spec.prompt, "Summarize.");
+    let after = runs(&f.app, id);
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].status, RunStatus::Missed);
 }
