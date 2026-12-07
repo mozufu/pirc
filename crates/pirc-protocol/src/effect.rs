@@ -575,7 +575,7 @@ mod tests {
         assert_eq!(effect_class("pot.made_up", Caller::Pot), None);
     }
 
-    /// The tools plans/security.md (Step 9) names, one by one: the class a
+    /// Tools pinned one by one (plans/security.md, Step 9): the class a
     /// pot and its work get, whether results make the context external, and
     /// whether the Node asks the gate before the call. A change to the table
     /// for one of them has to change this list too.
@@ -632,6 +632,25 @@ mod tests {
             ("browser_tabs", IrreversibleOrOutbound, Raw, true, Ask),
             ("browser_type", IrreversibleOrOutbound, Raw, true, Ask),
             ("browser_wait_for", Read, Raw, true, Ask),
+            ("todo", Internal, Internal, false, Run),
+            ("task_create", Internal, Internal, false, Run),
+            ("task_get", Read, Read, false, Run),
+            ("task_list", Read, Read, false, Run),
+            ("task_update", Internal, Internal, false, Run),
+            ("create_goal", Internal, Internal, false, Run),
+            ("get_goal", Read, Read, false, Run),
+            ("update_goal", Internal, Internal, false, Run),
+            ("board_read", Read, Read, false, Run),
+            ("ask_user_question", Read, Read, false, Run),
+            ("find", Read, Read, false, Run),
+            ("grep", Read, Read, false, Run),
+            ("ls", Read, Read, false, Run),
+            ("read", Read, Read, false, Run),
+            ("history_search", Read, Read, false, Run),
+            ("history_read", Read, Read, false, Run),
+            ("edit", ReversibleEffect, ReversibleEffect, false, Ask),
+            ("write", ReversibleEffect, ReversibleEffect, false, Ask),
+            ("bash", ReversibleEffect, ReversibleEffect, true, Ask),
         ];
         for &(name, work, pot, external, gate) in cases {
             assert_eq!(tool_class(name, Caller::Work), Some(work), "{name}");
@@ -640,11 +659,13 @@ mod tests {
             assert_eq!(node_gate(name, Caller::Work), gate, "{name}");
             assert_eq!(node_gate(name, Caller::Pot), gate, "{name}");
         }
-        // Every tool of these families is listed above.
-        for name in TOOL_NAMES
-            .iter()
-            .filter(|name| name.starts_with("agent_") || name.starts_with("browser_"))
-        {
+        // Every tool of these families, and every goal tool, is listed above.
+        for name in TOOL_NAMES.iter().filter(|name| {
+            ["agent_", "browser_", "task_", "history_"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+                || name.ends_with("_goal")
+        }) {
             assert!(cases.iter().any(|case| case.0 == *name), "{name}");
         }
     }
