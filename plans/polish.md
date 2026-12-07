@@ -153,3 +153,22 @@ behavior and its test or golden. Items that change a contract or a design decisi
 go to the owner first.
 
 **Done when:** the owner marks the list complete.
+
+## Step 4 — Reliability items from M9
+
+Behavior the M9 review checked that is about reliability, not security; each
+lands with its test.
+
+1. Gateway database work holds no lock while it waits on blocking I/O, so one slow
+   request does not stall the others.
+2. The Gateway waits for a Node longer than the Node's own drain limit, so a Node
+   that drains in time is never reported as timed out.
+3. A Node's outbound queue to the Gateway is bounded and applies back-pressure.
+4. Deadlines shared between hosts never compare one host's wall clock with
+   another's.
+5. Background sweeps are supervised: a sweep that fails is logged and started
+   again.
+6. A reauthorization reaches the Node in step with the Gateway's record; when the
+   notice fails, the next automatic install is not refused silently.
+
+**Done when:** each item has its test, or the owner accepts it with a reason.

@@ -1551,7 +1551,7 @@ starting from an installed 0.11.0 (P24).
 
 Outline: Flutter Web build (self-hosted CanvasKit and fonts, CSP with
 `'wasm-unsafe-eval'`, no inline scripts, hand-written service worker with build ID,
-Web Push, cache headers); agent HTML in a sandboxed opaque-origin iframe (P15); relative URLs in message content never resolve to the Gateway's origin, and media a message names loads only from public addresses;
+Web Push, cache headers); agent HTML in a sandboxed opaque-origin iframe (P15); relative URLs in message content never resolve to the Gateway's origin, media a message names loads only from public addresses, and the app never runs a document fetched from the Gateway's origin;
 web-only screens (management approval, pairing QR, the pairing v2 approval route
 built in M8); the app switches to pairing v2 only
 (`PIRC_PAIRING_V2` removed, v2 always on), the deploy docs gain the router for the two
@@ -1589,6 +1589,7 @@ Steps and details: [polish.md](polish.md). The last milestone before the release
 2. Export on the M10 bundle format; pots without memory; import later (P32, P33).
 3. Owner trial and polish: items the owner reports while trying the release
    candidate.
+4. Reliability items carried from the M9 review ([polish.md](polish.md)).
 
 ## M14 Release
 

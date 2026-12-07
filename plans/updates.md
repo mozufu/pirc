@@ -615,6 +615,11 @@ data, and post-commit recovery does not discard new writes.
   reason and an expiry date. Release builds install Dart packages with
   `--enforce-lockfile`, and the JavaScript install runs no package scripts the build
   does not need.
+- **Pinned build inputs.** Gradle verifies its dependencies (verification metadata)
+  and its own distribution (`distributionSha256Sum`); the JavaScript and WebAssembly
+  bundled into the APK are built from a lockfile and checked like the other
+  packages. A node refuses, or warns about, a host Chromium older than the minimum
+  version the release names.
 - `releasing.md` gains: the precondition, enabling immutable releases, when to add
   an advisory, how to withdraw a release, and that a release published by mistake
   is withdrawn, never edited.
