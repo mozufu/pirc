@@ -618,6 +618,62 @@ pub(crate) mod tests {
         );
     }
 
+    /// The query and the key go to the configured service and nowhere else:
+    /// a redirect, even one that would repeat the request, is not followed
+    /// (plans/security.md, Step 9).
+    #[tokio::test]
+    async fn a_query_goes_only_to_the_configured_service() {
+        // Another host that records every request, whatever its method, so a
+        // followed 301, 302 or 303 (a GET) would show here too.
+        let elsewhere_calls: Arc<Mutex<usize>> = Arc::default();
+        let recorded = elsewhere_calls.clone();
+        let other = Router::new().fallback(move || {
+            let recorded = recorded.clone();
+            async move {
+                *recorded.lock().unwrap() += 1;
+                (StatusCode::OK, exa_results().to_string()).into_response()
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let elsewhere = format!("http://{}/search", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, other).await });
+        for status in [301u16, 302, 303, 307, 308] {
+            let redirected: Arc<Mutex<usize>> = Arc::default();
+            let location = elsewhere.clone();
+            let count = redirected.clone();
+            let app = Router::new().route(
+                "/search",
+                post(move || {
+                    let location = location.clone();
+                    let count = count.clone();
+                    async move {
+                        *count.lock().unwrap() += 1;
+                        (
+                            StatusCode::from_u16(status).unwrap(),
+                            [(axum::http::header::LOCATION, location)],
+                        )
+                            .into_response()
+                    }
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/search", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, app).await });
+            let search = WebSearch::with(Some("exa-key".into()), url, Box::new(now_ms));
+            let error = search
+                .search(&args(json!({ "query": "the user's private question" })))
+                .await
+                .unwrap_err();
+            assert_eq!(
+                (error.status, error.message.as_str()),
+                (504, "Web search could not reach the search service"),
+                "{status}"
+            );
+            assert_eq!(*redirected.lock().unwrap(), 1, "{status}");
+        }
+        assert_eq!(*elsewhere_calls.lock().unwrap(), 0);
+    }
+
     #[test]
     fn validates_arguments() {
         let ok = |value: Value| parse_args(&value).is_ok();
