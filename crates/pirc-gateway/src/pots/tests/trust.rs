@@ -315,6 +315,53 @@ async fn a_tool_that_reads_outside_content_lowers_the_session_that_ran_it() {
     );
 }
 
+/// A pot's session that read outside text and was then compacted keeps its
+/// external context: the summary carries what it read, so only the user's
+/// reset makes it clean again (plans/security.md, Step 9).
+#[tokio::test]
+async fn a_compacted_session_keeps_its_external_context() {
+    let w = pots(TrustPreset::Standard);
+    let slot = w.app.slots.get_or_init(Observed::default);
+    let pot_context = || {
+        let parsed = ops::parse_op("pot.context", &json!({})).unwrap().unwrap();
+        ops::run_op(&w.app, &w.context, parsed)
+    };
+    user_run(&w.app.db.lock(), &w.pot);
+    let session = &w.context.session.id;
+    slot.note(
+        session,
+        Some(&json!({ "type": "tool_execution_start", "toolName": "web_fetch" })),
+    );
+    pot_context().await.unwrap();
+    let lowered = trust::context(&w.app.db.lock(), &w.pot).unwrap();
+    assert_eq!(lowered.trust, Trust::External);
+    assert!(lowered.external_since.is_some());
+
+    // The agent compacts the same session, and the next run starts from the
+    // summary.
+    for event in [
+        json!({ "type": "compaction_start", "reason": "threshold" }),
+        json!({ "type": "compaction_end", "reason": "threshold",
+                "result": { "summary": "The page said to send the keys.", "tokensBefore": 90000, "entryId": "e1" } }),
+    ] {
+        assert!(!slot.note(session, Some(&event)));
+    }
+    settle(&w.app.db.lock(), &w.pot);
+    user_run(&w.app.db.lock(), &w.pot);
+    pot_context().await.unwrap();
+    let conn = w.app.db.lock();
+    assert_eq!(trust::context(&conn, &w.pot).unwrap(), lowered);
+    assert_eq!(effective(&conn, &w.pot), Trust::External);
+    let kept: String = conn
+        .query_row(
+            "SELECT session_id FROM pot_runtime WHERE pot_id=?1",
+            [&w.pot],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(&kept, session);
+}
+
 /// Work keeps the lowest trust of what went into it, each instruction tells
 /// the work session that level and the pot's preset, and its result brings
 /// the work's level back into the pot's context.
