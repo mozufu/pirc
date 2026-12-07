@@ -170,7 +170,7 @@ http:
       service: pirc-gateway
       middlewares: [pirc-strip-identity]
     pirc-device: # phones; no auth middleware, identity header removed
-      rule: Host(`pirc.example.ts.net`) && PathPrefix(`/api/`) && HeaderRegexp(`Authorization`, `^Bearer pirc_dev_`)
+      rule: Host(`pirc.example.ts.net`) && PathPrefix(`/api/`) && HeaderRegexp(`Authorization`, `(?i)^bearer\s+pirc_dev_`)
       priority: 200
       service: pirc-gateway
       middlewares: [pirc-strip-identity]

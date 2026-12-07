@@ -73,7 +73,7 @@ The proxy must route bearer requests to the gateway **without** forward auth and
 http:
   routers:
     pirc-device:
-      rule: Host(`pirc.example`) && PathPrefix(`/api/`) && HeaderRegexp(`Authorization`, `^Bearer pirc_dev_`)
+      rule: Host(`pirc.example`) && PathPrefix(`/api/`) && HeaderRegexp(`Authorization`, `(?i)^bearer\s+pirc_dev_`)
       priority: 100 # above the Authelia router for /api/
       service: pirc-api
       middlewares: [pirc-strip-identity]
