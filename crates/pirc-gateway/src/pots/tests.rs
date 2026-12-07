@@ -1881,6 +1881,140 @@ mod http {
                 .is_some_and(|body| body.contains("approved"))
         }));
     }
+
+    /// The message a refusal carries, so a 404 from a mistyped path cannot pass.
+    fn not_found(reply: (u16, Value)) -> String {
+        assert_eq!(reply.0, 404, "{}", reply.1);
+        reply.1["error"]["message"].as_str().unwrap().to_owned()
+    }
+
+    /// Restore, marking a thread read, retiring, the handover routes and
+    /// taking work over are refused to another owner, who learns nothing
+    /// and changes nothing (plans/security.md, Step 9).
+    #[tokio::test]
+    async fn another_owner_is_refused_at_each_pot_route() {
+        let (app, _dir) = app();
+        let pot = create_pot(&app).await;
+        app.db
+            .lock()
+            .execute(
+                "INSERT INTO pot_works(id,owner_user,pot_id,session_id,workspace_id,title,provider,model,created_at,updated_at)
+                 VALUES('w1','alice',?1,'w1','node:repo','w1','p','m',0,0)",
+                [&pot],
+            )
+            .unwrap();
+        let (_, thread) = call(
+            &app,
+            "GET",
+            &format!("/api/pots/{pot}/thread"),
+            Some("alice"),
+            None,
+            None,
+        )
+        .await;
+        let thread_id = thread["thread"]["id"].as_str().unwrap().to_owned();
+        let to_user = json!({"fromPotId": pot, "to": {"kind": "user"}});
+        let (status, handover) = call(
+            &app,
+            "POST",
+            "/api/handovers",
+            Some("alice"),
+            None,
+            Some(to_user.clone()),
+        )
+        .await;
+        assert_eq!(status, 201, "{handover}");
+        let handover_id = handover["handover"]["id"].as_str().unwrap().to_owned();
+        let handover_revision = handover["handover"]["revision"].clone();
+
+        let bob = |method: &'static str, path: String, body: Option<Value>| {
+            let app = app.clone();
+            async move { call(&app, method, &path, Some("bob"), None, body).await }
+        };
+        let pot_missing = "Pot not found";
+        for (method, path, body) in [
+            (
+                "POST",
+                format!("/api/pots/{pot}/restore"),
+                json!({"revision": 1}),
+            ),
+            (
+                "POST",
+                format!("/api/pots/{pot}/retire/preview"),
+                json!({"mode": "delete"}),
+            ),
+            (
+                "POST",
+                format!("/api/pots/{pot}/retire"),
+                json!({"mode": "delete", "revision": 1}),
+            ),
+            ("POST", "/api/handovers".to_owned(), to_user.clone()),
+        ] {
+            assert_eq!(
+                not_found(bob(method, path.clone(), Some(body)).await),
+                pot_missing,
+                "{path}"
+            );
+        }
+        assert_eq!(
+            not_found(
+                bob(
+                    "POST",
+                    format!("/api/threads/{thread_id}/read"),
+                    Some(json!({"seq": 1}))
+                )
+                .await
+            ),
+            "Thread not found"
+        );
+        assert_eq!(
+            not_found(bob("POST", "/api/pot-works/w1/take-over".to_owned(), None).await),
+            "Work not found"
+        );
+        for (method, path, body) in [
+            ("GET", format!("/api/handovers/{handover_id}"), None),
+            (
+                "POST",
+                format!("/api/handovers/{handover_id}/confirm"),
+                Some(json!({"revision": handover_revision})),
+            ),
+            ("POST", format!("/api/handovers/{handover_id}/reject"), None),
+        ] {
+            assert_eq!(
+                not_found(bob(method, path.clone(), body).await),
+                "Handover not found",
+                "{path}"
+            );
+        }
+        let (status, listed) = bob("GET", "/api/handovers".to_owned(), None).await;
+        assert_eq!((status, listed["handovers"].clone()), (200, json!([])));
+
+        // Nothing of alice's changed.
+        let (_, read) = call(
+            &app,
+            "GET",
+            &format!("/api/pots/{pot}"),
+            Some("alice"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(read["pot"]["state"], "active");
+        let conn = app.db.lock();
+        let (work_state, handover_state, read_seq): (String, String, i64) = conn
+            .query_row(
+                "SELECT (SELECT state FROM pot_works WHERE id='w1'),
+                        (SELECT state FROM pot_handovers WHERE id=?1),
+                        (SELECT last_read_seq FROM threads WHERE id=?2)",
+                [&handover_id, &thread_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (work_state.as_str(), handover_state.as_str(), read_seq),
+            ("open", "proposed", 0)
+        );
+    }
 }
 
 #[test]
