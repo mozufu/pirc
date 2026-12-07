@@ -38,11 +38,20 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - A pot's session retires only repository memory learned from pots; entries learned elsewhere stay until another session replaces them or you forget them.
 - The assistant's memory search and recall never return repository memory learned from a pot's session: the Gateway keeps no copy of it.
 - A pot's own session never reads or writes the user's assistant memory (notes, USER proposals, memory search and remote recall), also when its mode gives full assistant access; it reads only the approved USER entries.
+- A work session's first instruction from a pot runs only on a model the pot may still start directly, or one the user approved for that start.
+- Titles, targets, reasons and names a model chose appear in the Gateway's messages to a model as a quoted value, so they cannot pass for the Gateway's own words.
+- A pot no longer reads the answer of work it may not direct any more (the pot paused or archived, the work taken over, or its location removed, narrowed or made read-only); it sees only where the run stands. A pot removed from a group gets none of the group's queued wakes and posts no reply into it.
+- Sandboxed commands get their own IPC and host-name namespaces on Linux (and a cgroup namespace where the kernel has one), and cannot use POSIX shared memory on macOS.
+- The node turns off core dumps of itself and everything it starts as soon as it starts, and on Linux other processes of the account can no longer read its memory or attach to it.
+- Every message a model sees that is not your own words, including scheduled runs, interruption notes, background task notices and compaction summaries, is shown inside the source envelope with its origin and trust.
+- The app loads a message's remote images only from public addresses, checks every redirect the same way and sends no cookies or referrer with them (Android and macOS; the Web build follows with the Web cutover).
+- A node with a missing or wrong token is refused with HTTP 401 before its connection becomes a WebSocket.
 - A pot's instruction into work is decided again just before it runs, also after it waited in a queue behind a running turn: if the user took the work over, paused, archived or deleted the pot, or narrowed its permissions in the meantime, the instruction is not run, and the session notes that. A first instruction's model and thinking level are applied only then.
 
 ### Upgrade notes
 
 - Back up Gateway, Node and client draft state before the next upgrade. Gateway schema 1132 and Node schema 2104 include durable first-message preparation, attachments, admission, Stop/delete recovery and explicit retries. Web/Android recovery is integrated but remains gated pending full acceptance; private draft formats are version 3. The seven-day expiry applies only to unaccepted Gateway staging. Node protocol 21 requires updating Gateway and all Nodes together. Browser profiles of pots now live under `pots.d/` (temporary) and `pots.kept.d/` (kept); the earlier shared `pots` profile is not removed automatically and may hold logins, so delete it by hand. These changes are not part of the 0.10.0 tracking-only release.
+- A node whose token the gateway refuses now sees HTTP 401 on the handshake instead of a WebSocket close 4401; its log still says the gateway refused its credentials. Older nodes log the 401 as a connection error and keep retrying, so check `PIRC_NODE_ID` and `PIRC_NODE_TOKEN` if a node does not appear.
 
 ## [0.10.0] - 2026-10-25
 

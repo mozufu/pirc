@@ -515,8 +515,54 @@ decided on the pot's current scope; pot pushes carry fixed text; pots accept the
 4. **No version numbers in prose.** The five documents link to
    `NODE_PROTOCOL_VERSION` and the `SCHEMA_VERSION` constants instead.
 
-The other step 1 findings land as their own small commits, each with its regression
-test, and are recorded here when built.
+**Built (2026-12-06 to 12-07), the other step 1 findings:**
+
+1. **A first instruction's model at its claim.** The claim of a work session's
+   first instruction is refused unless its model is still one of the pot's direct
+   work models, or the user approved this exact start; the pot asks again. Later
+   instructions carry no model and are decided as before
+   (`a_first_instruction_runs_only_on_a_model_the_pot_still_starts_directly`,
+   `a_first_instruction_of_an_approved_ask_start_is_claimed_and_ends_with_the_model`).
+2. **Model-chosen text in the Gateway's sentences.** Titles, targets, reasons and
+   names a model chose appear in the wakes and system messages the Gateway writes
+   as a labelled, escaped, double-quoted value on one line, so they cannot read as
+   the Gateway's own words (`pots/tests/quoted_text.rs`).
+3. **Work status after revocation.** Once the pot is not active, the work was
+   taken over or its location is no longer one the pot directs work in,
+   `pot.work.status` returns only the run state, never the answer
+   (`work_status_returns_only_the_run_state_once_the_pot_may_not_direct_that_work`).
+4. **Group membership at delivery.** A pot removed from a group gets none of the
+   group's queued wakes and posts no reply into it
+   (`a_pot_removed_from_a_group_gets_none_of_the_users_queued_group_wakes`,
+   `a_pot_removed_from_a_group_posts_no_reply_into_it`, and a revocation row in the
+   step 2 effects table).
+5. **Sandbox namespaces.** On Linux every bubblewrap command also has its own IPC
+   and UTS namespaces and, where the kernel has them, its own cgroup namespace
+   (`sandbox_linux_readonly`). On macOS the Seatbelt profile allows no POSIX shared
+   memory (`a_sandboxed_command_cannot_open_host_posix_shared_memory`).
+6. **Core dumps off from the start.** The node sets a soft core size limit of 0
+   before it starts anything, so every child inherits it, and on Linux marks
+   itself non-dumpable; bubblewrap's long mount list reaches it on an inherited
+   descriptor (`process_hardening` tests,
+   `the_arguments_file_of_a_long_profile_is_mapped_on_every_spawn`).
+7. **The source envelope by default.** Only custom messages that carry the user's
+   own words stay a plain user turn; scheduled runs, interruption notes, background
+   task notices, compaction summaries and any kind added later reach the model
+   inside the envelope (`only_the_listed_kinds_are_a_plain_user_turn`, the wire test
+   of every route in `pirc-providers/tests/inference.rs`).
+8. **Remote images in the app.** A message's remote image loads only from a public
+   address: native builds resolve the host, connect to the checked address, follow
+   at most three redirects with the same check, and send no cookies or referrer
+   (`public_image_fetch_test.dart`). The Web build's rules arrive with the Web
+   cutover (M11).
+9. **The node link's credentials before the upgrade.** A handshake to
+   `/node/connect` with a missing or wrong node token is answered with HTTP 401 and
+   never becomes a WebSocket; a node reports it as a refusal of its credentials
+   (`refused_credentials_never_upgrade`, the `node_link` conformance record).
+
+**Still to build:** the sandbox document states which terminals run inside the
+sandbox as the node decides it (`isolated_work`, or `host_management` reviewed
+each time).
 
 ## Step 8 — Dependencies and disclosure
 
