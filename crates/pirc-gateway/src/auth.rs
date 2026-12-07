@@ -142,16 +142,22 @@ pub(crate) fn device_token(headers: &HeaderMap) -> Option<String> {
     is_device_bearer(&authorization).then(|| bearer_token(&authorization).to_owned())
 }
 
-/// Routes a device token may not reach: device management and model backends/credentials.
+/// Routes a device token may not reach: device management, model
+/// backends/credentials and releasing the chat node binding.
 fn device_denied(path: &str) -> bool {
     let decoded = percent_decode(path);
     [path, decoded.as_str()].iter().any(|path| {
-        ["/api/devices", "/api/providers", "/api/provider-auth"]
-            .iter()
-            .any(|prefix| {
-                path.strip_prefix(prefix)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-            })
+        [
+            "/api/devices",
+            "/api/providers",
+            "/api/provider-auth",
+            "/api/assistant/node/release",
+        ]
+        .iter()
+        .any(|prefix| {
+            path.strip_prefix(prefix)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
     })
 }
 
@@ -538,6 +544,9 @@ mod tests {
             "/api/devices/x",
             "/api/providers",
             "/api/%64evices",
+            "/api/assistant/node/release",
+            "/api/assistant/node/release/x",
+            "/api/assistant/node/%72elease",
         ] {
             assert_eq!(
                 check("127.0.0.1", &device, path, None, false)
@@ -547,6 +556,18 @@ mod tests {
             );
         }
         assert!(check("127.0.0.1", &device, "/api/devicesx", None, false).is_ok());
+        // Reading the binding stays open to a device; only releasing it is management.
+        assert!(check("127.0.0.1", &device, "/api/assistant/node", None, false).is_ok());
+        assert!(
+            check(
+                "127.0.0.1",
+                &device,
+                "/api/assistant/node/releasex",
+                None,
+                false
+            )
+            .is_ok()
+        );
         let stranger = [
             ("host", "a.example"),
             ("authorization", "Bearer pirc_dev_stranger"),
@@ -634,5 +655,42 @@ mod tests {
         assert_eq!(bearer_token("Bearer abc"), "abc");
         assert_eq!(bearer_token("Bearer abc def"), "");
         assert_eq!(bearer_token("Bearerabc"), "");
+    }
+
+    #[tokio::test]
+    async fn releasing_the_chat_node_is_for_the_browser() {
+        use crate::db::Store;
+        use crate::test_support::{app_with_models, call};
+        use serde_json::json;
+
+        let (app, _dir) = app_with_models(json!({}));
+        let (_, token) = app.devices.create("alice", "Pixel 9").unwrap();
+        assert!(app.db.lock().claim_assistant_node("chat").unwrap());
+        let body = || Some(json!({ "nodeId": "chat" }));
+        for path in [
+            "/api/assistant/node/release",
+            "/api/assistant/node/%72elease",
+        ] {
+            let (status, _) = call(&app, "POST", path, None, Some(&token), body()).await;
+            assert_eq!(status, 403, "{path}");
+        }
+        assert_eq!(
+            app.db.lock().assistant_node().unwrap().as_deref(),
+            Some("chat")
+        );
+        let (status, binding) =
+            call(&app, "GET", "/api/assistant/node", None, Some(&token), None).await;
+        assert_eq!((status, binding["nodeId"].as_str()), (200, Some("chat")));
+        let (status, released) = call(
+            &app,
+            "POST",
+            "/api/assistant/node/release",
+            Some("alice"),
+            None,
+            body(),
+        )
+        .await;
+        assert_eq!((status, released["nodeId"].is_null()), (200, true));
+        assert_eq!(app.db.lock().assistant_node().unwrap(), None);
     }
 }

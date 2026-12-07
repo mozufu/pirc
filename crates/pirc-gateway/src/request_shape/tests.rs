@@ -567,13 +567,11 @@ async fn every_registered_state_changing_route_requires_the_request_shape() {
         let path = concrete(template);
         for who in &who {
             let (status, body) = send(&app, who, method, &path, &form).await;
+            let decoded = crate::auth::percent_decode(&path);
             let device_only_route = matches!(who, Who::Device(_))
-                && crate::auth::percent_decode(&path)
-                    .split('/')
-                    .nth(2)
-                    .is_some_and(|scope| {
-                        ["devices", "providers", "provider-auth"].contains(&scope)
-                    });
+                && (decoded.split('/').nth(2).is_some_and(|scope| {
+                    ["devices", "providers", "provider-auth"].contains(&scope)
+                }) || decoded == "/api/assistant/node/release");
             if device_only_route {
                 assert_eq!(status, 403, "{} {method} {path}", who.label());
                 continue;
