@@ -502,6 +502,187 @@ async fn cancel_all_during_resolution_is_a_cancellation() {
 }
 
 #[tokio::test]
+async fn tool_result_images_stay_in_the_tool_position_or_behind_the_envelope() {
+    // A tool's images are outside content. Routes with a tool-result
+    // position keep them there. openai-chat and openai-completions cannot put
+    // an image in a tool message, so the images follow in a user turn, and
+    // that turn always opens with the source envelope: origin tool, trust
+    // external, naming the calls. Never an unmarked image in a user turn.
+    async fn capture(
+        State(tx): State<tokio::sync::mpsc::UnboundedSender<(Uri, Value)>>,
+        uri: Uri,
+        body: Bytes,
+    ) -> StatusCode {
+        tx.send((uri, serde_json::from_slice(&body).unwrap()))
+            .unwrap();
+        StatusCode::BAD_REQUEST // This test only exercises the outbound shape.
+    }
+
+    const SHOT: &str = "U0hPVA==";
+    const PAGE_IMAGE: &str = "UEFHRQ==";
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let root = format!("http://{}", listener.local_addr().unwrap());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let app = Router::new().fallback(capture).with_state(tx);
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut request = request();
+    let call = |id: &str, name: &str| json!({ "type": "toolCall", "id": id, "name": name, "arguments": {} });
+    let image = |data: &str| json!({ "type": "image", "data": data, "mimeType": "image/png" });
+    request.messages.extend(
+        serde_json::from_value::<Vec<pirc_protocol::Message>>(json!([
+            { "role": "assistant", "api": "openai-chat", "provider": "fake", "model": "fake-model",
+              "content": [call("call_1", "screenshot"), call("call_2", "web_fetch"), call("call_3", "read_image")],
+              "usage": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0 },
+              "stopReason": "toolUse", "timestamp": 2 },
+            // Only an image, no text.
+            { "role": "toolResult", "toolCallId": "call_1", "toolName": "screenshot",
+              "content": [image(SHOT)], "isError": false, "timestamp": 3 },
+            { "role": "toolResult", "toolCallId": "call_2", "toolName": "web_fetch",
+              "content": [{ "type": "text", "text": "Page text" }], "isError": false, "timestamp": 3 },
+            { "role": "toolResult", "toolCallId": "call_3", "toolName": "read_image",
+              "content": [{ "type": "text", "text": "The page image" }, image(PAGE_IMAGE)],
+              "isError": false, "timestamp": 3 }
+        ]))
+        .unwrap(),
+    );
+    let inference = Inference::with_cache_retention(false);
+    for (api, pi_provider) in [
+        ("anthropic-messages", None),
+        ("anthropic-messages", Some("anthropic")),
+        ("openai-chat", None),
+        ("openai-chat", Some("openai")),
+        ("openai-completions", None),
+        ("openai-responses", None),
+        ("openai-codex-responses", None),
+    ] {
+        let key = if api == "openai-codex-responses" {
+            "h.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdF8xIn19.s"
+        } else {
+            "test-key"
+        };
+        let base = if api == "anthropic-messages" {
+            root.clone()
+        } else {
+            format!("{root}/v1")
+        };
+        let mut configured = models(&base, api);
+        let provider = configured.providers.get_mut("fake").unwrap();
+        provider.pi_provider = pi_provider.map(str::to_owned);
+        provider.api_key = Some(key.into());
+        for model in &mut provider.models {
+            model.input = vec!["text".to_owned(), "image".to_owned()];
+        }
+        let (_, packet) = tokio::time::timeout(Duration::from_secs(5), async {
+            let mut on_delta = ignore;
+            let run = inference.run(&configured, &request, "node", &mut on_delta);
+            tokio::select! {
+                biased;
+                packet = rx.recv() => packet.unwrap(),
+                message = run => rx.try_recv().unwrap_or_else(|_| {
+                    panic!("{api} made no request: {:?}", message.error_message)
+                })
+            }
+        })
+        .await
+        .unwrap_or_else(|error| panic!("{api}: {error}"));
+        let label = format!("{api} {pi_provider:?}");
+        let items = packet["messages"]
+            .as_array()
+            .or_else(|| packet["input"].as_array())
+            .unwrap();
+        let with_images: Vec<&Value> = items
+            .iter()
+            .filter(|item| {
+                let text = item.to_string();
+                text.contains(SHOT) || text.contains(PAGE_IMAGE)
+            })
+            .collect();
+        for data in [SHOT, PAGE_IMAGE] {
+            assert_eq!(packet.to_string().matches(data).count(), 1, "{label}");
+        }
+        match api {
+            "anthropic-messages" => {
+                assert_eq!(with_images.len(), 1, "{label}");
+                let blocks = with_images[0]["content"].as_array().unwrap();
+                assert_eq!(with_images[0]["role"], "user", "{label}");
+                assert!(
+                    blocks.iter().all(|block| block["type"] == "tool_result"),
+                    "{label}: {}",
+                    with_images[0]
+                );
+            }
+            "openai-responses" | "openai-codex-responses" => {
+                assert_eq!(with_images.len(), 2, "{label}");
+                for item in &with_images {
+                    assert_eq!(item["type"], "function_call_output", "{label}: {item}");
+                    assert!(item.get("role").is_none(), "{label}: {item}");
+                }
+            }
+            _ => {
+                // Every tool message keeps its place, with text only.
+                let tools: Vec<&Value> =
+                    items.iter().filter(|item| item["role"] == "tool").collect();
+                assert_eq!(tools.len(), 3, "{label}");
+                let ids: Vec<&str> = tools
+                    .iter()
+                    .map(|item| item["tool_call_id"].as_str().unwrap())
+                    .collect();
+                assert_eq!(ids, ["call_1", "call_2", "call_3"], "{label}");
+                assert!(
+                    tools.iter().all(|item| item["content"].is_string()),
+                    "{label}"
+                );
+                // One user turn holds both images, behind the envelope.
+                assert_eq!(with_images.len(), 1, "{label}");
+                let turn = with_images[0];
+                assert_eq!(turn["role"], "user", "{label}: {turn}");
+                let parts = turn["content"].as_array().unwrap();
+                assert_eq!(parts.len(), 3, "{label}: {turn}");
+                assert!(
+                    parts[1..].iter().all(|part| part["type"] == "image_url"),
+                    "{label}"
+                );
+                let envelope = parts[0]["text"].as_str().unwrap();
+                let lines: Vec<&str> = envelope.split('\n').collect();
+                assert_eq!(lines.len(), 3, "{label}: {envelope}");
+                let boundary = lines[0]
+                    .strip_prefix("<pirc-context-")
+                    .and_then(|line| line.strip_suffix('>'))
+                    .unwrap_or_else(|| panic!("{label}: {envelope}"));
+                assert_eq!(lines[2], format!("</pirc-context-{boundary}>"), "{label}");
+                let data: Value = serde_json::from_str(lines[1]).unwrap();
+                assert_eq!(
+                    data,
+                    json!({
+                        "origin": "tool",
+                        "trust": "external",
+                        "kind": "tool-result-images",
+                        "text": "Images returned by the tool results just above: \
+                                 screenshot (result 1 of 3), read_image (result 3 of 3).",
+                    }),
+                    "{label}"
+                );
+                // The turn follows the tool messages (after a bridge, where
+                // the provider needs one).
+                let at = items.iter().position(|item| item == turn).unwrap();
+                let last_tool = items
+                    .iter()
+                    .rposition(|item| item["role"] == "tool")
+                    .unwrap();
+                assert!(at > last_tool, "{label}");
+                // No other user turn carries an image.
+                for item in items.iter().filter(|item| item["role"] == "user") {
+                    if item != turn {
+                        assert!(!item.to_string().contains("image_url"), "{label}: {item}");
+                    }
+                }
+            }
+        }
+    }
+    server.abort();
+}
+
+#[tokio::test]
 async fn every_provider_route_places_a_tool_result_in_its_tool_result_position() {
     // Every route has a position for a tool's text result, so outside text a
     // tool returned (a fetched page, say) reaches the model there, never as

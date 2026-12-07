@@ -26,7 +26,7 @@
 use std::borrow::Cow;
 
 use pirc_protocol::effect::Trust;
-use pirc_protocol::{InputOrigin, Message};
+use pirc_protocol::{InputOrigin, Message, UserBlock, UserContent};
 use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -85,6 +85,16 @@ fn non_user_origin(message: &Message) -> Option<InputOrigin> {
 }
 
 fn envelope(boundary: &str, kind: &str, origin: InputOrigin, trust: Trust, text: &str) -> String {
+    envelope_from(boundary, kind, json!(origin), trust, text)
+}
+
+fn envelope_from(
+    boundary: &str,
+    kind: &str,
+    origin: serde_json::Value,
+    trust: Trust,
+    text: &str,
+) -> String {
     // JSON escapes quotes and line breaks. Also escape the markup delimiters
     // so the body cannot add literal tags, even if it contains the boundary.
     let data = json!({ "origin": origin, "trust": trust, "kind": kind, "text": text }).to_string();
@@ -106,12 +116,115 @@ fn boundary_for(node_id: &str, session_id: &str) -> String {
     format!("pirc-context-{hex}")
 }
 
+/// Messages as the model is shown them. `images_in_user_turn` is set for the
+/// routes whose tool message cannot carry an image (`openai-chat` and
+/// `openai-completions`): there a tool's images follow its results in a user
+/// turn, behind an envelope that names the calls they came from, with the
+/// origin `tool` and external trust. Other routes keep images in their
+/// tool-result position.
 pub(super) fn for_provider<'a>(
     messages: &'a [Message],
     node_id: &str,
     session_id: &str,
+    images_in_user_turn: bool,
 ) -> Cow<'a, [Message]> {
-    let mut boundary = None;
+    let boundary = boundary_for(node_id, session_id);
+    let prepared = wrap_context(messages, &boundary);
+    if !images_in_user_turn || !messages.iter().any(has_tool_images) {
+        return prepared;
+    }
+    Cow::Owned(tool_images_in_user_turn(&prepared, &boundary))
+}
+
+fn has_tool_images(message: &Message) -> bool {
+    matches!(message, Message::ToolResult { content, .. }
+        if content.iter().any(|block| matches!(block, UserBlock::Image { .. })))
+}
+
+/// After each run of consecutive tool results that hold images: the same
+/// results without their images, then one user turn with the envelope and
+/// the images, in order. A result left with no text says where its images
+/// went. The envelope names each call by its tool and its place in the run,
+/// not by its id: a provider may rewrite ids on the wire.
+fn tool_images_in_user_turn(messages: &[Message], boundary: &str) -> Vec<Message> {
+    let mut out = Vec::with_capacity(messages.len() + 1);
+    let mut index = 0;
+    while index < messages.len() {
+        if !matches!(messages[index], Message::ToolResult { .. }) {
+            out.push(messages[index].clone());
+            index += 1;
+            continue;
+        }
+        let start = out.len();
+        let mut calls = Vec::new();
+        let mut images = Vec::new();
+        let mut timestamp = 0;
+        while let Some(Message::ToolResult {
+            tool_call_id,
+            tool_name,
+            content,
+            details,
+            is_error,
+            timestamp: at,
+        }) = messages.get(index)
+        {
+            let (text, own): (Vec<UserBlock>, Vec<UserBlock>) = content
+                .iter()
+                .cloned()
+                .partition(|block| matches!(block, UserBlock::Text { .. }));
+            let content = if own.is_empty() || !text.is_empty() {
+                text
+            } else {
+                vec![UserBlock::Text {
+                    text: "(the images follow in the next message)".to_owned(),
+                    text_signature: None,
+                }]
+            };
+            if !own.is_empty() {
+                calls.push((out.len(), tool_name.clone()));
+                images.extend(own);
+            }
+            out.push(Message::ToolResult {
+                tool_call_id: tool_call_id.clone(),
+                tool_name: tool_name.clone(),
+                content,
+                details: details.clone(),
+                is_error: *is_error,
+                timestamp: *at,
+            });
+            timestamp = *at;
+            index += 1;
+        }
+        if images.is_empty() {
+            continue;
+        }
+        let total = out.len() - start;
+        let calls: Vec<String> = calls
+            .iter()
+            .map(|(at, name)| format!("{name} (result {} of {total})", at - start + 1))
+            .collect();
+        let text = format!(
+            "Images returned by the tool results just above: {}.",
+            calls.join(", ")
+        );
+        let mut blocks = vec![UserBlock::Text {
+            text: envelope_from(boundary, TOOL_IMAGES, json!("tool"), Trust::External, &text),
+            text_signature: None,
+        }];
+        blocks.extend(images);
+        out.push(Message::User {
+            content: UserContent::Blocks(blocks),
+            timestamp,
+        });
+    }
+    out
+}
+
+/// The kind the images of tool results are shown as.
+const TOOL_IMAGES: &str = "tool-result-images";
+
+/// Custom messages and compaction summaries in the envelope.
+fn wrap_context<'a>(messages: &'a [Message], boundary: &str) -> Cow<'a, [Message]> {
     let mut prepared = None;
     for (index, message) in messages.iter().enumerate() {
         let (kind, origin, trust, text) = match message {
@@ -135,7 +248,6 @@ pub(super) fn for_provider<'a>(
             ),
             _ => continue,
         };
-        let boundary = boundary.get_or_insert_with(|| boundary_for(node_id, session_id));
         let text = if matches!(message, Message::CompactionSummary { .. }) {
             format!("The conversation so far was compacted into this summary:\n\n{text}")
         } else {
@@ -201,7 +313,7 @@ mod tests {
     }
 
     fn wrapped(message: &Message) -> String {
-        match &for_provider(std::slice::from_ref(message), "node", "session-1")[0] {
+        match &for_provider(std::slice::from_ref(message), "node", "session-1", false)[0] {
             Message::Custom { content, .. } => content.clone(),
             other => panic!("not a custom message: {other:?}"),
         }
@@ -244,7 +356,7 @@ mod tests {
     }
 
     fn opening_tag(messages: &[Message], node: &str, session: &str) -> String {
-        match &for_provider(messages, node, session)[0] {
+        match &for_provider(messages, node, session, false)[0] {
             Message::Custom { content, .. } => content.lines().next().unwrap().to_owned(),
             other => panic!("not a custom message: {other:?}"),
         }
@@ -266,7 +378,7 @@ mod tests {
         more.push(wake("Later", json!({ "origin": "pot", "trust": "clean" })));
         assert_eq!(first, opening_tag(&more, "node", "session-1"));
         // One boundary for everything wrapped in one request.
-        let shown = for_provider(&more, "node", "session-1");
+        let shown = for_provider(&more, "node", "session-1", false);
         let tags: Vec<_> = shown
             .iter()
             .filter_map(|message| match message {
@@ -353,7 +465,7 @@ mod tests {
             tokens_before: 10,
             timestamp: 7,
         }];
-        let shown = for_provider(&messages, "node", "session-1");
+        let shown = for_provider(&messages, "node", "session-1", false);
         let Message::Custom {
             custom_type,
             content,
