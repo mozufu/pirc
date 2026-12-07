@@ -968,8 +968,11 @@ added or changed after this milestone; M9 does not certify those later changes.
   grants are split by capability and the approval shows a new device's lifetime;
   state-changing requests need JSON or `x-pirc-request`; a provider probe sends a
   saved key only to the same provider and base URL; environment switches recover
-  from an unknown outcome; first-send is the only way a session is created.
-  **Confirmed on the tree (2026-12-07)**, all but the last:
+  from an unknown outcome; a user starts a session only by first-send or by
+  continuing a checkpoint recovery, and both check the owner, that the workspace's
+  mode is available and that it is not the pots workspace (pots and schedules start
+  theirs inside the Gateway). **Confirmed on the tree (2026-12-07; the last
+  2026-12-08):**
   `app:message_documents_test.dart::no call carries a token, a Gateway cookie or credentials`
   and `app:message_links_forms_test.dart::a form in an agent message is never sent`;
   `gateway:response_types/tests.rs::renderable_or_scriptable_types_never_leave_the_gateway`
@@ -979,7 +982,7 @@ added or changed after this milestone; M9 does not certify those later changes.
   `gateway:request_shape/tests.rs::every_registered_state_changing_route_requires_the_request_shape`;
   `pirc-providers` `backends/tests.rs::a_saved_key_is_not_sent_to_a_different_endpoint`;
   the `void/tests.rs` cases of `conversation_bindings/transitions` for an unknown
-  outcome. The last one waits for the owner.
+  outcome; `gateway:checkpoints.rs::continuing_needs_what_a_first_send_needs`.
 - **Fixed (2026-12-08):** revoking a paired device ends the terminals it opened on
   each Node and releases the control its clients hold, so the user takes control
   again from another device; a Node that is offline is told when it registers
