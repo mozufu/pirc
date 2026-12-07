@@ -176,15 +176,28 @@ pub fn parse_op(op: &str, args: &Value) -> Option<Result<Op, ()>> {
 }
 
 /// Whether the session has the assistant's memory: its mode gives full
-/// assistant access, and it is not a pot's own session. A pot reads the
-/// user's approved USER entries and never the rest, whatever its mode says.
-fn full_assistant(context: &OpContext) -> bool {
-    context.mode.full_assistant() && !context.mode.pot
+/// assistant access, it is not a pot's own session, and it is not work a
+/// pot directs. A pot reads the user's approved USER entries and never the
+/// rest, whatever its mode says; it also reads its work's answers, so its
+/// work is held to the same until the user takes the work over. Work only
+/// moves from the pot to the user, so an answer given before a take-over
+/// is never wider than the session's rules at the moment of the effect.
+fn full_assistant(app: &AppState, context: &OpContext) -> ApiResult<bool> {
+    if !context.mode.full_assistant() || context.mode.pot {
+        return Ok(false);
+    }
+    let directed: bool = app.db.lock().query_row(
+        "SELECT EXISTS(SELECT 1 FROM pot_works
+           WHERE session_id=?1 AND owner_user=?2 AND state!='taken_over')",
+        rusqlite::params![context.session.id, context.user],
+        |r| r.get(0),
+    )?;
+    Ok(!directed)
 }
 
 /// Memory belongs to the assistant: a mode with full assistant access.
-fn require_assistant(context: &OpContext) -> ApiResult<()> {
-    if !full_assistant(context) {
+fn require_assistant(app: &AppState, context: &OpContext) -> ApiResult<()> {
+    if !full_assistant(app, context)? {
         return Err(ApiError::new(
             403,
             "forbidden",
@@ -244,7 +257,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
         // the approved USER entries and nothing else: no notes, no
         // workspaces, and its memory operations stay refused.
         Op::Context => {
-            if !full_assistant(context) {
+            if !full_assistant(app, context)? {
                 let user = {
                     let conn = app.db.lock();
                     super::store(app, &conn).user_context(user)?
@@ -268,7 +281,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
             Ok(Value::Object(result))
         }
         Op::Note(args) => {
-            require_assistant(context)?;
+            require_assistant(app, context)?;
             let mut sources = Map::new();
             sources.insert("sessionId".into(), json!(session_id));
             if !args.entry_ids.is_empty() {
@@ -304,7 +317,7 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
             }))
         }
         Op::ProposeUser(args) => {
-            require_assistant(context)?;
+            require_assistant(app, context)?;
             let sources = json!({ "sessionId": session_id, "entryIds": args.entry_ids });
             let (proposal, duplicate) = {
                 let conn = app.db.lock();
@@ -324,13 +337,13 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op) -> ApiResult<Va
             workspace,
             limit,
         } => {
-            require_assistant(context)?;
+            require_assistant(app, context)?;
             Ok(json!({
                 "hits": memory_records::search_in(app, user, &query, workspace.as_deref(), limit)?,
             }))
         }
         Op::Recall { id } => {
-            require_assistant(context)?;
+            require_assistant(app, context)?;
             recall(app, user, &id).await
         }
     }

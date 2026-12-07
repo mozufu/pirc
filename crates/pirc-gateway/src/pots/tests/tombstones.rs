@@ -17,7 +17,7 @@ use rusqlite::Connection;
 use serde_json::json;
 
 /// A session of `pot` on node `node` that is its work at `trust`.
-fn open_work(conn: &Connection, pot: &str, remote: &str, trust: Trust) -> String {
+pub(super) fn open_work(conn: &Connection, pot: &str, remote: &str, trust: Trust) -> String {
     let session = conn
         .create_session(
             "node:repo",
@@ -46,7 +46,7 @@ fn retire_pot(conn: &mut Connection, pot: &str, mode: retire::Mode) {
     .unwrap();
 }
 
-fn delete_pot(conn: &mut Connection, pot: &str) {
+pub(super) fn delete_pot(conn: &mut Connection, pot: &str) {
     retire_pot(conn, pot, retire::Mode::Delete);
 }
 

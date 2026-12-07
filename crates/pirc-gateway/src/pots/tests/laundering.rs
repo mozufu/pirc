@@ -32,7 +32,7 @@ use pirc_protocol::effect::{CLAIM_INSTRUCTION_OP, EffectClass, INSTRUCTION_REFUS
 use rusqlite::{Connection, params};
 use serde_json::json;
 
-const PRESETS: [TrustPreset; 3] = [
+pub(super) const PRESETS: [TrustPreset; 3] = [
     TrustPreset::Strict,
     TrustPreset::Standard,
     TrustPreset::Trusted,

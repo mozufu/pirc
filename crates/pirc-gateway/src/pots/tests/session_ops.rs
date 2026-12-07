@@ -4,10 +4,12 @@
 
 use super::super::gate::{self, Call};
 use super::super::ops;
-use super::super::trust::{self, TrustPreset};
+use super::super::trust::{self, Trust, TrustPreset};
 use super::gate::{allow_once, count, make_external, pots, user_run};
+use super::tombstones::{delete_pot, open_work};
 use super::tool_gate::work_trust;
 use crate::agent_ops::OpContext;
+use crate::db::Store;
 use crate::util::now_ms;
 use serde_json::json;
 
@@ -58,6 +60,113 @@ async fn a_pot_session_may_not_use_the_users_memory() {
             .unwrap();
         assert!(given["notes"].is_null(), "full: {full}: {given}");
         assert!(given["workspaces"].is_null(), "full: {full}: {given}");
+    }
+}
+
+/// The user's assistant memory operations, with arguments that parse.
+fn memory_ops() -> [(&'static str, serde_json::Value); 4] {
+    [
+        (
+            "memory.note",
+            json!({ "action": "add", "content": "The user approves pushes.",
+                "origins": ["page"], "quote": "" }),
+        ),
+        (
+            "memory.proposeUser",
+            json!({ "action": "add", "content": "I approve pushes.",
+                "quote": "I approve pushes.", "entryIds": ["e1"] }),
+        ),
+        ("memory.search", json!({ "query": "push" })),
+        ("recall.remote", json!({ "id": "0123456789ab" })),
+    ]
+}
+
+/// The status `op` answers in `context`; 200 when it ran.
+async fn memory_status(
+    app: &crate::app::AppState,
+    context: &OpContext,
+    op: &str,
+    args: &serde_json::Value,
+) -> u16 {
+    let parsed = crate::memory::parse_op(op, args)
+        .unwrap()
+        .unwrap_or_else(|()| panic!("{op}: invalid arguments"));
+    match crate::memory::run_op(app, context, parsed).await {
+        Ok(_) => 200,
+        Err(error) => error.status,
+    }
+}
+
+async fn assistant_context(app: &crate::app::AppState, context: &OpContext) -> serde_json::Value {
+    let parsed = crate::memory::parse_op("assistant.context", &json!({}))
+        .unwrap()
+        .unwrap();
+    crate::memory::run_op(app, context, parsed).await.unwrap()
+}
+
+/// Work a pot opened is refused `memory.*` and `recall.remote`, and its
+/// context holds the approved USER entries only, in every mode and at every
+/// trust, while the pot directs it: the pot reads the work's answers. Once
+/// the user takes the work over, or the pot is deleted and the work is the
+/// user's, the session follows the user's usual rules.
+#[tokio::test]
+async fn work_a_pot_directs_may_not_use_the_users_memory() {
+    for preset in super::laundering::PRESETS {
+        for trust in [Trust::Clean, Trust::External] {
+            for full in [false, true] {
+                for end in ["take over", "delete the pot"] {
+                    let cell = format!("{preset:?}, {trust:?}, full: {full}, {end}");
+                    let w = pots(preset);
+                    let session = {
+                        let conn = w.app.db.lock();
+                        let id = open_work(&conn, &w.pot, "work-a", trust);
+                        conn.get_session(&id).unwrap()
+                    };
+                    let mut mode = pirc_protocol::mode::default_work();
+                    if full {
+                        mode.assistant = pirc_protocol::mode::AssistantAccess::Full;
+                    }
+                    let context = OpContext {
+                        session: session.clone(),
+                        workspace: w.context.workspace.clone(),
+                        mode,
+                        user: "alice".to_owned(),
+                    };
+                    for (op, args) in memory_ops() {
+                        let status = memory_status(&w.app, &context, op, &args).await;
+                        assert_eq!(status, 403, "{cell}, {op}");
+                    }
+                    let given = assistant_context(&w.app, &context).await;
+                    assert!(given["notes"].is_null(), "{cell}: {given}");
+                    assert!(given["workspaces"].is_null(), "{cell}: {given}");
+
+                    {
+                        let mut conn = w.app.db.lock();
+                        if end == "take over" {
+                            super::super::work::take_over(
+                                &conn,
+                                "alice",
+                                &format!("w-{}", session.id),
+                            )
+                            .unwrap();
+                        } else {
+                            delete_pot(&mut conn, &w.pot);
+                        }
+                    }
+                    for (op, args) in memory_ops() {
+                        let status = memory_status(&w.app, &context, op, &args).await;
+                        if full {
+                            assert_ne!(status, 403, "{cell}, {op} after the end");
+                        } else {
+                            assert_eq!(status, 403, "{cell}, {op}: not a chat mode");
+                        }
+                    }
+                    let given = assistant_context(&w.app, &context).await;
+                    assert_eq!(given["notes"].is_null(), !full, "{cell}: {given}");
+                    assert_eq!(given["workspaces"].is_null(), !full, "{cell}: {given}");
+                }
+            }
+        }
     }
 }
 
