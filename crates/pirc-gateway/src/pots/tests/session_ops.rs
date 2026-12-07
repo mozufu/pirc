@@ -260,6 +260,57 @@ async fn a_pot_sessions_schedule_changes_each_go_through_the_gate() {
     assert_eq!(status(), "active");
 }
 
+/// `schedule.run` from a pot's session starts an agent run with the user's
+/// authority, so it waits for an effect card at the pot's trust, starts
+/// nothing before the user's answer, and starts one run after it.
+#[tokio::test]
+async fn a_pot_sessions_schedule_run_waits_for_an_effect_card() {
+    let w = pots(TrustPreset::Strict);
+    {
+        let conn = w.app.db.lock();
+        make_external(&conn, &w.pot);
+        conn.execute(
+            "INSERT INTO schedules(id,owner_user,workspace_id,title,prompt,cron,timezone,status,next_run_at,created_at,updated_at)
+             VALUES('s1','alice','node:repo','Daily','Check the build','0 9 * * *','UTC','active',?1,?1,?1)",
+            [now_ms() + 3_600_000],
+        )
+        .unwrap();
+    }
+    let runs = || -> Vec<String> {
+        let conn = w.app.db.lock();
+        let mut statement = conn
+            .prepare("SELECT origin FROM schedule_runs WHERE schedule_id='s1'")
+            .unwrap();
+        statement
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+
+    let waiting = schedule(&w, "schedule.run", json!({ "id": "s1" }))
+        .await
+        .unwrap();
+    assert_eq!(waiting["state"], "awaiting_approval", "{waiting}");
+    assert!(runs().is_empty(), "nothing starts before the answer");
+    let id = waiting[gate::APPROVAL_ARG].as_str().unwrap().to_owned();
+    let approval = gate::read(&w.app.db.lock(), "alice", &id).unwrap();
+    assert_eq!(approval.op, "schedule.run");
+    assert_eq!(approval.target, "schedule:s1");
+    assert_eq!(approval.effect_class, "irreversible_or_outbound");
+    assert_eq!(approval.trust, "external");
+    assert_eq!(count(&w.app.db.lock(), CARDS, &w.pot), 1);
+    allow_once(&mut w.app.db.lock(), &approval);
+    schedule(
+        &w,
+        "schedule.run",
+        json!({ "id": "s1", gate::APPROVAL_ARG: id }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(runs(), ["manual"]);
+}
+
 /// `pot.budget.status` is a read of the pot's own budget: it runs without a
 /// card from an external context, takes no arguments, and only a pot's own
 /// session may ask.
