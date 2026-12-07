@@ -336,6 +336,136 @@ async fn schedule_and_calendar_proposals_show_the_pots_trust() {
     assert_eq!(error.code, "invalid_input");
 }
 
+/// A pot's session proposing to change or delete one of the user's events
+/// makes the user's own confirmation card with the pot's trust and no
+/// second card; reading a proposal's result makes no card, leaves the
+/// context as it was and is the asking session's only.
+#[tokio::test]
+async fn calendar_update_and_delete_proposals_show_the_pots_trust_and_results_are_reads() {
+    let w = pots(TrustPreset::Strict);
+    let event = {
+        let conn = w.app.db.lock();
+        make_external(&conn, &w.pot);
+        crate::calendar::agent::set_permissions(
+            &conn,
+            "alice",
+            crate::calendar::agent::Permissions {
+                allow_read: false,
+                allow_propose: true,
+            },
+        )
+        .unwrap();
+        let spec: crate::calendar::Spec = serde_json::from_value(json!({
+            "title": "Review", "description": "", "location": "",
+            "start": "2026-10-21T09:00", "end": "2026-10-21T10:00",
+            "timezone": "UTC", "allDay": false, "recurrence": null, "reminderMinutes": [],
+        }))
+        .unwrap();
+        crate::calendar::create(&conn, "alice", "k1", &spec, now_ms()).unwrap()
+    };
+    let run = |op: &'static str, args: Value| {
+        let w = &w;
+        async move {
+            let call = Call::new(op, &args);
+            let parsed = crate::calendar::agent::parse_op(op, &call.args)
+                .unwrap()
+                .unwrap();
+            crate::calendar::agent::run_op(&w.app, &w.context, parsed, &call).await
+        }
+    };
+    let spec = json!({
+        "title": "Review, moved", "description": "", "location": "",
+        "start": "2026-10-22T09:00", "end": "2026-10-22T10:00",
+        "timezone": "UTC", "allDay": false, "recurrence": null, "reminderMinutes": [],
+    });
+    let mut proposals = Vec::new();
+    for (op, args) in [
+        (
+            "calendar.proposeUpdate",
+            json!({ "id": event.id, "revision": event.revision, "spec": spec }),
+        ),
+        (
+            "calendar.proposeDelete",
+            json!({ "id": event.id, "revision": event.revision }),
+        ),
+    ] {
+        let proposed = run(op, args).await.unwrap();
+        assert_eq!(proposed["status"], "pending_approval", "{op}: {proposed}");
+        let id = proposed["proposalId"].as_str().unwrap().to_owned();
+        let trust: Option<String> = w
+            .app
+            .db
+            .lock()
+            .query_row(
+                "SELECT context_trust FROM calendar_proposals WHERE id=?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(trust.as_deref(), Some("external"), "{op}");
+        assert_eq!(count(&w.app.db.lock(), CARDS, &w.pot), 0, "{op}");
+        proposals.push(id);
+    }
+    let cards = crate::calendar::agent::pending_interactions(&w.app, &w.context.session.id);
+    assert_eq!(cards.len(), 2);
+    assert!(cards.iter().all(|card| card["contextTrust"] == "external"));
+
+    // The result of a proposal is a read, asked the way the Node asks: no
+    // card, nothing lowered, and only the outcome, never the event.
+    w.app
+        .db
+        .lock()
+        .execute(
+            "UPDATE pot_runtime SET context_trust='clean', context_external_since=NULL WHERE pot_id=?1",
+            [&w.pot],
+        )
+        .unwrap();
+    let ask = |session: &'static str, op: &'static str, args: Value| {
+        let app = w.app.clone();
+        async move { crate::agent_ops::run(&app, "node", session, op, args).await }
+    };
+    for id in &proposals {
+        let (status, answer) = ask("pot", "calendar.proposalResult", json!({ "id": id })).await;
+        assert_eq!(status, 200, "{answer}");
+        let result = &answer["result"];
+        assert_eq!(result["status"], "pending", "{result}");
+        assert_eq!(result["result"], Value::Null);
+        assert!(!result.to_string().contains("Review"), "{result}");
+    }
+    assert_eq!(count(&w.app.db.lock(), CARDS, &w.pot), 0);
+    assert_eq!(context(&w.app.db.lock(), &w.pot), Trust::Clean);
+    // Another session of the same user learns nothing of these proposals.
+    {
+        use crate::db::Store as _;
+        w.app
+            .db
+            .lock()
+            .create_session("node:repo", "node://node/other", "node", "other", "alice")
+            .unwrap();
+    }
+    for id in &proposals {
+        let (status, answer) = ask("other", "calendar.proposalResult", json!({ "id": id })).await;
+        assert_eq!(status, 404, "{answer}");
+        assert_eq!(
+            answer["error"]["message"],
+            "No calendar proposal in this chat"
+        );
+    }
+    // The same path lowers the pot when it reads the event itself.
+    crate::calendar::agent::set_permissions(
+        &w.app.db.lock(),
+        "alice",
+        crate::calendar::agent::Permissions {
+            allow_read: true,
+            allow_propose: true,
+        },
+    )
+    .unwrap();
+    let (status, read) = ask("pot", "calendar.get", json!({ "id": event.id })).await;
+    assert_eq!(status, 200, "{read}");
+    assert_eq!(context(&w.app.db.lock(), &w.pot), Trust::External);
+}
+
 /// A tool the Gateway lets through whose results are outside content lowers
 /// the context when it is allowed, without waiting for the Node's events.
 #[test]
