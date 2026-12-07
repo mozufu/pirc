@@ -420,6 +420,10 @@ pub async fn continue_recovery(
     } = body.parse()?;
     let claimed = app.claim(&identity, &session_id)?;
     validate_lease(&app, &identity, &claimed.session, &client_id, generation)?;
+    // Continuing starts a conversation in a copy of the source workspace,
+    // in its mode: the same checks as a first send.
+    let source = app.db.lock().get_workspace(&claimed.session.workspace_id)?;
+    app.require_conversation_start(&source)?;
     let response = app
         .relay(
             &claimed.node_id,
@@ -1141,5 +1145,110 @@ mod tests {
         .await;
         assert_eq!(unauthorized.status().as_u16(), 401);
         assert_eq!(unauthorized.headers()["cache-control"], "no-store");
+    }
+
+    #[tokio::test]
+    async fn continuing_needs_what_a_first_send_needs() {
+        // Continuing a recovery starts a conversation in the source
+        // workspace's mode, so like a first send it needs that mode to be
+        // available and never starts one in the pots workspace. A refusal
+        // reaches no Node and creates no session.
+        use crate::db::{Lease, Store};
+
+        let (app, _dir) = fixture();
+        let node_requests = register_test_node(&app);
+        let source = app
+            .db
+            .lock()
+            .create_session(
+                "work:source-workspace",
+                "node://work/source-session",
+                "work",
+                "source-session",
+                "alice",
+            )
+            .unwrap();
+        app.db
+            .lock()
+            .mirror_lease(
+                &source.id,
+                &Lease {
+                    client_id: "phone".into(),
+                    generation: 1,
+                    expires_at: crate::util::now_ms() + 60_000,
+                },
+                "alice",
+                false,
+            )
+            .unwrap();
+        let router = crate::app::router(app.clone());
+        let path = format!(
+            "/api/sessions/{}/checkpoints/capture-1/recoveries/job-1/continue",
+            source.id
+        );
+        let body = json!({
+            "revision": 1,
+            "acceptUnresolved": false,
+            "clientId": "phone",
+            "generation": 1
+        });
+        let sessions = || {
+            app.db
+                .lock()
+                .query_row("SELECT COUNT(*) FROM sessions", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap()
+        };
+        let before = sessions();
+        for (kind, status, code) in [
+            ("removed-mode", 409, "mode_unavailable"),
+            ("pot", 400, "invalid_input"),
+        ] {
+            app.db
+                .lock()
+                .execute(
+                    "UPDATE workspaces SET kind=? WHERE id='work:source-workspace'",
+                    [kind],
+                )
+                .unwrap();
+            let refused = call(
+                &router,
+                Method::POST,
+                &path,
+                Some("alice"),
+                None,
+                Some(body.clone()),
+            )
+            .await;
+            assert_eq!(refused.status().as_u16(), status, "{kind}");
+            assert_eq!(
+                response_json(refused).await["error"]["code"],
+                code,
+                "{kind}"
+            );
+            assert!(node_requests.lock().unwrap().is_empty(), "{kind}");
+            assert_eq!(sessions(), before, "{kind}");
+        }
+
+        // The same request continues once the mode is a working one again.
+        app.db
+            .lock()
+            .execute(
+                "UPDATE workspaces SET kind='directory' WHERE id='work:source-workspace'",
+                [],
+            )
+            .unwrap();
+        let continued = call(
+            &router,
+            Method::POST,
+            &path,
+            Some("alice"),
+            None,
+            Some(body),
+        )
+        .await;
+        assert_eq!(continued.status().as_u16(), 200);
+        assert_eq!(sessions(), before + 1);
     }
 }

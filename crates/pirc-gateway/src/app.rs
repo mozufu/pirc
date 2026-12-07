@@ -143,6 +143,24 @@ impl App {
         })
     }
 
+    /// A new conversation may start in this workspace: its mode is available
+    /// and it is not the pots workspace, whose sessions the Gateway allocates
+    /// for each pot only. First-send and checkpoint continuation both ask.
+    pub fn require_conversation_start(
+        &self,
+        workspace: &crate::db::Workspace,
+    ) -> ApiResult<pirc_protocol::Mode> {
+        let mode = self.require_mode(workspace)?;
+        if mode.pot {
+            return Err(ApiError::new(
+                400,
+                "invalid_input",
+                "Conversations cannot start in the pots workspace; talk to a pot in its thread",
+            ));
+        }
+        Ok(mode)
+    }
+
     pub fn require_writable(&self, session: &Session) -> ApiResult<()> {
         let workspace = self.db.lock().get_workspace(&session.workspace_id)?;
         self.require_mode(&workspace).map(|_| ())
