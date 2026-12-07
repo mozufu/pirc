@@ -626,17 +626,25 @@ harness has no pot sessions, so the pot chains are Gateway crate tests, as for s
 - `node_browser_viewer` waits for the state's address, not only its title, after
   each navigation.
 
+**Built (2026-12-07):**
+
+- **Assistant memory and recall in a pot's work** (owner, 2026-12-07). Work a pot
+  opened is refused `memory.*` and `recall.remote` as a pot's own session is, in
+  every mode and at every trust, for as long as the pot directs it, and its
+  `assistant.context` holds the approved USER entries only: the pot reads the
+  work's answers, so what the work recalls would reach the pot beyond its reach.
+  Once the user takes the work over, the session follows the user's usual rules.
+  Work whose pot was deleted is the user's (as its gate run already counts it), so
+  it follows the user's usual rules too; the owner may decide otherwise. The test
+  showed that a mode with full assistant access let pot work write a note. Test:
+  each operation refused for pot work under every preset, at clean and external
+  trust, in a mode with and without full assistant access, and allowed again after
+  a take-over or the pot's deletion (`pots/tests/session_ops.rs`).
+
 **Still to build:**
 
 - The owner publishes the table of sources and sinks with their tested policy class
   in this section.
-- **Assistant memory and recall in a pot's work** (owner, 2026-12-07). Work a pot
-  opened is refused `memory.*` and `recall.remote` as a pot's own session is, in
-  every mode and at every trust, for as long as the pot directs it: the pot reads
-  the work's answers, so what the work recalls would reach the pot beyond its
-  reach. Once the user takes the work over, the session follows the user's usual
-  rules. Test: each operation refused for pot work under every preset, at clean
-  and external trust, and allowed again after a take-over.
 
 **Done when:** the suite runs in Linux CI, every source and sink is mapped to a
 tested policy class (or a reason it cannot occur), and each class has an allowed
