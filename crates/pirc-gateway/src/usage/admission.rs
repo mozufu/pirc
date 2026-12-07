@@ -182,7 +182,12 @@ pub fn reserve(
          WHERE state='held' AND created_at<?2",
         params![now_ms(), now_ms() - STALE_MS],
     )?;
-    let caps = budget::caps(&tx, &reservation.owner, &reservation.pot_id)?;
+    let caps = budget::caps(
+        &tx,
+        &reservation.owner,
+        &reservation.pot_id,
+        &reservation.windows,
+    )?;
     let pot_money = budget::money_used(
         &tx,
         &reservation.owner,
@@ -329,7 +334,7 @@ pub fn begin(
             return Ok(None);
         };
         let windows = budget::windows(&app.config.timezone, now_ms());
-        let caps = budget::caps(&db, &owner, &pot_id)?;
+        let caps = budget::caps(&db, &owner, &pot_id, &windows)?;
         let root_id = match &who.session {
             Some(session) => crate::pots::roots::session_root(&db, &owner, &pot_id, session)?,
             None => None,

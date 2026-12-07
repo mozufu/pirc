@@ -117,9 +117,10 @@ pub struct Exhaustion {
     pub unit: Unit,
 }
 
-/// The owner's caps for one pot.
+/// The owner's caps for one pot, for one pair of windows.
 pub struct Caps {
-    /// `None`: the pot has no limit for this unit.
+    /// `None`: the pot has no limit for this unit. Otherwise the pot's
+    /// standing cap, plus what the user approved for this window.
     pub pot_money: Option<i64>,
     pub pot_tokens: Option<i64>,
     pub owner_money: i64,
@@ -127,16 +128,61 @@ pub struct Caps {
     pub count_subscription_money: bool,
 }
 
-pub fn caps(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<Caps> {
+/// What the user approved for `pot_id` in a window: the approved requests
+/// of that window, answered within `[from, to)`. An approval adds to the
+/// pot's standing cap for the window it was answered in and for no other;
+/// the standing cap itself is only what the user saves.
+fn approved_extra(
+    conn: &Connection,
+    pot_id: &str,
+    window: Window,
+    from: i64,
+    to: i64,
+) -> ApiResult<i64> {
+    let column = match window {
+        Window::Month => "approved_amount_micros",
+        Window::Day => "approved_tokens",
+    };
+    Ok(conn.query_row(
+        &format!(
+            "SELECT COALESCE(SUM({column}),0) FROM budget_requests
+             WHERE pot_id=?1 AND window=?2 AND state IN ('approved','approved_amount')
+               AND answered_at>=?3 AND answered_at<?4"
+        ),
+        params![pot_id, window, from, to],
+        |r| r.get(0),
+    )?)
+}
+
+/// The caps in force for `pot_id` in `windows`.
+pub fn caps(conn: &Connection, owner: &str, pot_id: &str, windows: &Windows) -> ApiResult<Caps> {
     let pot = store::read(conn, owner, pot_id)?;
     let settings = store::settings(conn, owner)?;
+    let extra_money = approved_extra(
+        conn,
+        pot_id,
+        Window::Month,
+        windows.month_start,
+        windows.month_end,
+    )?;
+    let extra_tokens = approved_extra(
+        conn,
+        pot_id,
+        Window::Day,
+        windows.day_start,
+        windows.day_end,
+    )?;
     Ok(Caps {
         pot_money: pot
             .input
             .permissions
             .budget_money_month_micros
-            .map(|v| v as i64),
-        pot_tokens: pot.input.permissions.budget_tokens_day.map(|v| v as i64),
+            .map(|v| (v as i64).saturating_add(extra_money)),
+        pot_tokens: pot
+            .input
+            .permissions
+            .budget_tokens_day
+            .map(|v| (v as i64).saturating_add(extra_tokens)),
         owner_money: settings.cap_money_month_micros as i64,
         owner_tokens: settings.cap_tokens_day as i64,
         count_subscription_money: settings.count_subscription_money,
@@ -245,7 +291,7 @@ pub fn exhaustion(
     pot_id: &str,
     windows: &Windows,
 ) -> ApiResult<Option<Exhaustion>> {
-    let caps = caps(conn, owner, pot_id)?;
+    let caps = caps(conn, owner, pot_id, windows)?;
     let pot_money = money_used(
         conn,
         owner,
@@ -401,7 +447,7 @@ pub fn nearly_exhausted(
     pot_id: &str,
     windows: &Windows,
 ) -> ApiResult<Vec<Value>> {
-    let caps = caps(conn, owner, pot_id)?;
+    let caps = caps(conn, owner, pot_id, windows)?;
     let (money_used, tokens_used) = used(conn, owner, Some(pot_id), windows)?;
     let money_reserved = money_reserved(conn, owner, Some(pot_id), windows.month_start)?;
     let tokens_reserved = tokens_reserved(conn, owner, Some(pot_id), windows.day_start)?;
@@ -490,7 +536,7 @@ fn remaining(cap: Option<i64>, used: i64, reserved: i64) -> Option<i64> {
 /// `pot.budget.status`: the pot's remaining money and tokens for the current
 /// windows, its reservations, and the owner-wide remainder.
 pub fn status(conn: &Connection, owner: &str, pot_id: &str, windows: Windows) -> ApiResult<Value> {
-    let caps = caps(conn, owner, pot_id)?;
+    let caps = caps(conn, owner, pot_id, &windows)?;
     let (pot_money_used, pot_tokens_used) = used(conn, owner, Some(pot_id), &windows)?;
     let pot_money_reserved = money_reserved(conn, owner, Some(pot_id), windows.month_start)?;
     let pot_tokens_reserved = tokens_reserved(conn, owner, Some(pot_id), windows.day_start)?;
@@ -871,8 +917,10 @@ fn already_answered() -> ApiError {
 }
 
 /// Answer a pending request. Approval raises the pot's cap for the stated
-/// window only (by the asked amount or the user's amount); every answer wakes
-/// the pot and is posted as a system message in its direct thread.
+/// window only, the current month or day (by the asked amount or the user's
+/// amount): when that window ends the pot's limit is its standing cap again,
+/// and the user's own edits of the standing cap are unaffected. Every answer
+/// wakes the pot and is posted as a system message in its direct thread.
 pub fn answer(
     conn: &mut Connection,
     owner: &str,
@@ -936,22 +984,10 @@ pub fn answer(
     if changed != 1 {
         return Err(already_answered());
     }
+    // The approved amount is recorded on the request and counts toward the
+    // pot's cap for the window it was answered in ([`caps`]); the pot's
+    // standing cap, its permissions and its revision do not change.
     let request = read(&tx, owner, id)?;
-    if approved_micros.is_some() || approved_tokens.is_some() {
-        let column = match request.window {
-            Window::Month => "budget_money_month_micros",
-            Window::Day => "budget_tokens_day",
-        };
-        let amount = approved_micros.or(approved_tokens).unwrap_or(0) as i64;
-        tx.execute(
-            &format!("UPDATE pot_permissions SET {column}={column}+?1 WHERE pot_id=?2"),
-            params![amount, request.pot_id],
-        )?;
-        tx.execute(
-            "UPDATE pots SET revision=revision+1,updated_at=?1 WHERE id=?2 AND owner_user=?3",
-            params![now_ms(), request.pot_id, owner],
-        )?;
-    }
     let grant = match (request.window, approved_micros, approved_tokens) {
         (Window::Month, Some(micros), _) => {
             format!("{micros} more micro-dollars this month")

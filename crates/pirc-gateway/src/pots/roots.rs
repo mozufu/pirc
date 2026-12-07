@@ -255,8 +255,8 @@ pub fn start(
 ) -> ApiResult<Root> {
     store::read(conn, owner, initiator)?;
     let settings = store::settings(conn, owner)?;
-    let caps = budget::caps(conn, owner, initiator)?;
     let windows = budget::windows("UTC", now_ms());
+    let caps = budget::caps(conn, owner, initiator, &windows)?;
     let (pot_money, pot_tokens) = room(conn, owner, Some(initiator), &windows, &caps)?;
     let (owner_money, owner_tokens) = room(conn, owner, None, &windows, &caps)?;
     let id = new_id("root");

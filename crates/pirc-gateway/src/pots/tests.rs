@@ -300,6 +300,7 @@ mod budget {
     use super::super::budget::{self, Answer, Decision, RequestInput, RequestState, Window};
     use super::super::threads;
     use super::*;
+    use crate::util::now_ms;
 
     fn ask_money(amount: u64) -> RequestInput {
         RequestInput {
@@ -468,11 +469,18 @@ mod budget {
         .unwrap();
         assert_eq!(approved.state, RequestState::ApprovedAmount);
         assert_eq!(approved.approved_amount_micros, Some(250_000));
-        let pot = read(&conn, "alice", &pot.id).unwrap();
+        // The pot's standing cap and revision stay; the amount counts toward
+        // this month only.
+        let after = read(&conn, "alice", &pot.id).unwrap();
         assert_eq!(
-            pot.input.permissions.budget_money_month_micros,
-            Some(20_000_000 + 250_000)
+            after.input.permissions.budget_money_month_micros,
+            Some(20_000_000)
         );
+        assert_eq!(after.revision, pot.revision);
+        let caps =
+            budget::caps(&conn, "alice", &pot.id, &budget::windows("UTC", now_ms())).unwrap();
+        assert_eq!(caps.pot_money, Some(20_000_000 + 250_000));
+        let pot = after;
         // Answering twice is a conflict; every answer wakes the pot.
         assert_eq!(
             budget::answer(
@@ -524,17 +532,221 @@ mod budget {
         .unwrap();
         assert_eq!(approved.state, RequestState::Approved);
         assert_eq!(approved.approved_tokens, Some(50_000));
+        // Today's cap rises; the standing caps do not, and money is untouched.
         let pot = read(&conn, "alice", &pot.id).unwrap();
-        assert_eq!(pot.input.permissions.budget_tokens_day, Some(550_000));
+        assert_eq!(pot.input.permissions.budget_tokens_day, Some(500_000));
         assert_eq!(
             pot.input.permissions.budget_money_month_micros,
             Some(20_000_000)
         );
+        let caps =
+            budget::caps(&conn, "alice", &pot.id, &budget::windows("UTC", now_ms())).unwrap();
+        assert_eq!(caps.pot_tokens, Some(550_000));
+        assert_eq!(caps.pot_money, Some(20_000_000));
         // Approving answers no longer pending.
         assert!(
             budget::list(&conn, "alice", Some(RequestState::Pending))
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    /// One micro-dollar of the pot's spending this month, as a usage row.
+    fn spend(conn: &rusqlite::Connection, pot: &str, micros: i64) {
+        conn.execute(
+            "INSERT INTO usage_events(at,owner_user,node_id,node_session,actor_kind,actor_id,provider,
+               model,auth_kind,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,
+               cost_micros,outcome)
+             VALUES(?1,'alice','node','past','pot',?2,'work-anthropic','claude-fable-5','api_key',
+               1,0,0,0,?3,'ok')",
+            rusqlite::params![now_ms(), pot, micros],
+        )
+        .unwrap();
+    }
+
+    fn pot_money_cap(conn: &rusqlite::Connection, pot: &str, at: i64) -> Option<i64> {
+        budget::caps(conn, "alice", pot, &budget::windows("UTC", at))
+            .unwrap()
+            .pot_money
+    }
+
+    fn approve(conn: &mut rusqlite::Connection, pot: &str, ask: RequestInput, amount: u64) {
+        let request = budget::request(conn, "alice", pot, ask).unwrap();
+        budget::answer(
+            conn,
+            "alice",
+            &request.id,
+            answer(Decision::ApproveAmount, Some(amount)),
+        )
+        .unwrap();
+    }
+
+    /// A pot with a 1000 micro-dollar standing cap, as the user sets it.
+    fn small_pot(conn: &mut rusqlite::Connection) -> String {
+        let pot = create(conn, "alice", input("Tester")).unwrap();
+        let revision = pot.revision;
+        let mut permissions = pot.input.permissions;
+        permissions.budget_money_month_micros = Some(1_000);
+        update(
+            conn,
+            "alice",
+            &pot.id,
+            PotPatch {
+                revision,
+                permissions: Some(permissions),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        pot.id
+    }
+
+    #[test]
+    fn an_approved_amount_is_spendable_within_the_window_it_was_asked_for() {
+        let db = db();
+        let mut conn = db.lock();
+        let pot = small_pot(&mut conn);
+        let windows = budget::windows("UTC", now_ms());
+        spend(&conn, &pot, 1_000);
+        assert_eq!(
+            budget::exhaustion(&conn, "alice", &pot, &windows).unwrap(),
+            Some(budget::Exhaustion {
+                scope: budget::Scope::Pot,
+                unit: budget::Unit::Money
+            }),
+            "the standing cap is used up"
+        );
+        approve(&mut conn, &pot, ask_money(500), 500);
+        assert_eq!(
+            budget::exhaustion(&conn, "alice", &pot, &windows).unwrap(),
+            None
+        );
+        let status = budget::status(&conn, "alice", &pot, windows).unwrap();
+        assert_eq!(status["money"]["capMicros"], 1_500);
+        assert_eq!(status["money"]["remainingMicros"], 500);
+        spend(&conn, &pot, 500);
+        assert!(
+            budget::exhaustion(&conn, "alice", &pot, &windows)
+                .unwrap()
+                .is_some(),
+            "the extra is spent too"
+        );
+        // The pot was told the raise lasts for the window only, and the
+        // user's permissions stand as they were.
+        let wake: String = conn
+            .query_row(
+                "SELECT content FROM pot_wakes WHERE pot_id=?1 AND source='budget'",
+                [&pot],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(wake.contains("for that window only"), "{wake}");
+        let after = read(&conn, "alice", &pot).unwrap();
+        assert_eq!(
+            after.input.permissions.budget_money_month_micros,
+            Some(1_000)
+        );
+    }
+
+    #[test]
+    fn an_approved_amount_is_gone_in_the_next_window() {
+        let db = db();
+        let mut conn = db.lock();
+        let pot = small_pot(&mut conn);
+        approve(&mut conn, &pot, ask_money(500), 500);
+        approve(&mut conn, &pot, ask_tokens(7_000), 7_000);
+        let day = 86_400_000;
+        let now = now_ms();
+        assert_eq!(pot_money_cap(&conn, &pot, now), Some(1_500));
+        // Any later month: the standing cap again.
+        for months in [1, 2, 13] {
+            assert_eq!(
+                pot_money_cap(&conn, &pot, now + months * 32 * day),
+                Some(1_000),
+                "{months} months on"
+            );
+        }
+        // Tomorrow's tokens too, and the earlier month is not raised by
+        // an approval that came later.
+        let tokens = |at: i64| {
+            budget::caps(&conn, "alice", &pot, &budget::windows("UTC", at))
+                .unwrap()
+                .pot_tokens
+        };
+        assert_eq!(tokens(now), Some(507_000));
+        assert_eq!(tokens(now + 2 * day), Some(500_000));
+        assert_eq!(pot_money_cap(&conn, &pot, now - 32 * day), Some(1_000));
+        // Spending after the window ends is judged against the standing cap.
+        let next_month = budget::windows("UTC", now + 32 * day);
+        assert_eq!(
+            budget::exhaustion(&conn, "alice", &pot, &next_month).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn two_approvals_in_one_window_add_up() {
+        let db = db();
+        let mut conn = db.lock();
+        let pot = small_pot(&mut conn);
+        approve(&mut conn, &pot, ask_money(300), 300);
+        approve(&mut conn, &pot, ask_money(200), 200);
+        assert_eq!(pot_money_cap(&conn, &pot, now_ms()), Some(1_500));
+        // A denied request adds nothing.
+        let denied = budget::request(&mut conn, "alice", &pot, ask_money(900)).unwrap();
+        budget::answer(&mut conn, "alice", &denied.id, answer(Decision::Deny, None)).unwrap();
+        assert_eq!(pot_money_cap(&conn, &pot, now_ms()), Some(1_500));
+        assert_eq!(
+            pot_money_cap(&conn, &pot, now_ms() + 32 * 86_400_000),
+            Some(1_000)
+        );
+    }
+
+    #[test]
+    fn the_users_own_edit_of_the_cap_is_permanent_and_unaffected_by_approvals() {
+        let db = db();
+        let mut conn = db.lock();
+        let pot = small_pot(&mut conn);
+        approve(&mut conn, &pot, ask_money(500), 500);
+        // The user raises the standing cap: it stands next month too, and the
+        // approval for this month is still counted on top of it.
+        let current = read(&conn, "alice", &pot).unwrap();
+        let mut permissions = current.input.permissions;
+        permissions.budget_money_month_micros = Some(4_000);
+        update(
+            &mut conn,
+            "alice",
+            &pot,
+            PotPatch {
+                revision: current.revision,
+                permissions: Some(permissions),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(pot_money_cap(&conn, &pot, now_ms()), Some(4_500));
+        assert_eq!(
+            pot_money_cap(&conn, &pot, now_ms() + 32 * 86_400_000),
+            Some(4_000)
+        );
+        // Lowering it is permanent as well.
+        let current = read(&conn, "alice", &pot).unwrap();
+        let mut permissions = current.input.permissions;
+        permissions.budget_money_month_micros = Some(800);
+        update(
+            &mut conn,
+            "alice",
+            &pot,
+            PotPatch {
+                revision: current.revision,
+                permissions: Some(permissions),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            pot_money_cap(&conn, &pot, now_ms() + 32 * 86_400_000),
+            Some(800)
         );
     }
 
@@ -1847,9 +2059,10 @@ mod http {
             None,
         )
         .await;
+        // The approval is for this month only: the pot's standing cap stays.
         assert_eq!(
             updated["pot"]["permissions"]["budgetMoneyMonthMicros"],
-            20_000_000 + 2_000_000
+            20_000_000
         );
         let (_, pending) = call(&app, "GET", path, Some("alice"), None, None).await;
         assert_eq!(pending["budgetRequests"], Value::Array(Vec::new()));
