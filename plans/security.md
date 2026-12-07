@@ -961,6 +961,17 @@ added or changed after this milestone; M9 does not certify those later changes.
   state-changing requests need JSON or `x-pirc-request`; a provider probe sends a
   saved key only to the same provider and base URL; environment switches recover
   from an unknown outcome; first-send is the only way a session is created.
+  **Confirmed on the tree (2026-12-07)**, all but the last:
+  `app:message_documents_test.dart::no call carries a token, a Gateway cookie or credentials`
+  and `app:message_links_forms_test.dart::a form in an agent message is never sent`;
+  `gateway:response_types/tests.rs::renderable_or_scriptable_types_never_leave_the_gateway`
+  and the Android `ScriptsChannelTest` (documents open with the origin `null`);
+  `pirc-config` `the_proxy_secret_is_required_unless_explicitly_waived`;
+  `gateway:management.rs::device_capabilities_are_separate_and_pairing_shows_its_lifetime`;
+  `gateway:request_shape/tests.rs::every_registered_state_changing_route_requires_the_request_shape`;
+  `pirc-providers` `backends/tests.rs::a_saved_key_is_not_sent_to_a_different_endpoint`;
+  the `void/tests.rs` cases of `conversation_bindings/transitions` for an unknown
+  outcome. The last one waits for the owner.
 - **To check at step 10:** what happens to terminals a revoked device opened on the
   Node, recorded as intended behavior with a test.
 - **Checked (2026-12-07):** the Traefik examples' device router matches the
