@@ -721,3 +721,73 @@ fn external_notes_are_never_found_or_recalled() {
         ]
     );
 }
+
+/// A node's sessions ask the Gateway about their own history and their own
+/// node's mirrors only: another node cannot name a session it does not host,
+/// a mirror is looked up on the asking node, and a session of an identity
+/// that is not allowed is refused (plans/security.md, Step 9).
+#[tokio::test]
+async fn history_authority_and_mirror_state_answer_only_for_the_asking_node() {
+    use crate::db::Store as _;
+    let (app, _dir) = setup();
+    {
+        let conn = app.db.lock();
+        conn.sync_remote_workspaces(
+            "n2",
+            &[(
+                "clone".into(),
+                "pirc-clone".into(),
+                crate::db::ModeId::new("directory").unwrap(),
+            )],
+        )
+        .unwrap();
+        conn.create_session("n2:clone", "node://n2/c1", "n2", "c1", ME)
+            .unwrap();
+    }
+    ingest(
+        &app,
+        "n1",
+        KEY,
+        0,
+        100,
+        false,
+        &[json!({ "type": "recorded", "items": [item("nginx on the first clone", json!({}))] })],
+    )
+    .unwrap();
+    let ask = |node: &'static str, session: &'static str, op: &'static str, args: Value| {
+        let app = app.clone();
+        async move { crate::agent_ops::run(&app, node, session, op, args).await }
+    };
+    let mirror = json!({ "ledgerKey": KEY });
+
+    let (status, own) = ask("n1", "s1", "history.authority", json!({})).await;
+    assert_eq!((status, own), (200, json!({ "result": { "owner": ME } })));
+    let (status, own) = ask("n1", "s1", "workspace.mirrorState", mirror.clone()).await;
+    assert_eq!(status, 200, "{own}");
+    let own = &own["result"];
+    assert_eq!(own["watermark"], 100);
+
+    // Another node naming n1's session is told the Gateway does not know it.
+    for op in ["history.authority", "workspace.mirrorState"] {
+        let args = if op == "history.authority" {
+            json!({})
+        } else {
+            mirror.clone()
+        };
+        let (status, refused) = ask("n2", "s1", op, args).await;
+        assert_eq!(status, 404, "{op}: {refused}");
+        assert_eq!(refused["error"]["code"], "not_found", "{op}: {refused}");
+        assert!(!refused.to_string().contains(ME), "{refused}");
+    }
+    // n2's own session reads n2's mirror of that ledger, which holds nothing.
+    let (status, empty) = ask("n2", "c1", "workspace.mirrorState", mirror.clone()).await;
+    assert_eq!(status, 200, "{empty}");
+    let empty = &empty["result"];
+    assert_eq!(empty["watermark"], 0);
+    assert_eq!(empty["digest"], Value::Null);
+    assert_eq!(empty["legacyProjection"], sha256_hex("[]"));
+    assert_ne!(empty["legacyProjection"], own["legacyProjection"]);
+    // A session of an identity the Gateway does not allow.
+    let (status, _) = ask("n1", "s3", "history.authority", json!({})).await;
+    assert_eq!(status, 403);
+}
