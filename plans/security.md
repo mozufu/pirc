@@ -83,6 +83,11 @@ checks each step against its **Done when**.
 state-changing route, each with the layer that enforces it (Gateway, Node, agent,
 client); the milestone numbers outside `plans/` are updated.
 
+**Done (2026-12-07).** Review baseline `cc77cb05`; the inventory was checked again
+at `275640ae` against the router construction (every `route` and `merge`), the
+Node's internal routes and sockets, the agent operations, the wake sources and the
+mode tools. The milestone numbers were updated in `731565cf`.
+
 ## Step 1 — Review (parallel parts, no code)
 
 Each part reads code, runs existing tests where useful, and records findings with
