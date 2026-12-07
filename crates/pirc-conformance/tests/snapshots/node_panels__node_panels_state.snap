@@ -773,11 +773,11 @@ expression: p.into_value()
   {
     "observed": [
       {
-        "content": "<pirc-context-<uuid:4>>\n{\"origin\":\"unknown\",\"trust\":\"external\",\"kind\":\"background-task-command\",\"text\":\"<task> · running · echo started; until [ -e go ]; do sleep 0.02; done; echo done\\nLog: /tmp/pirc-background-<dir>/<task>.log\"}\n</pirc-context-<uuid:4>>",
+        "content": "<pirc-context-<hex16:1>>\n{\"origin\":\"unknown\",\"trust\":\"external\",\"kind\":\"background-task-command\",\"text\":\"<task> · running · echo started; until [ -e go ]; do sleep 0.02; done; echo done\\nLog: /tmp/pirc-background-<dir>/<task>.log\"}\n</pirc-context-<hex16:1>>",
         "role": "user"
       },
       {
-        "content": "<pirc-context-<uuid:4>>\n{\"origin\":\"unknown\",\"trust\":\"external\",\"kind\":\"background-task-finished\",\"text\":\"1 background task finished:\\n<task> · stopped\\nUse background_task list/output to inspect results.\"}\n</pirc-context-<uuid:4>>",
+        "content": "<pirc-context-<hex16:1>>\n{\"origin\":\"unknown\",\"trust\":\"external\",\"kind\":\"background-task-finished\",\"text\":\"1 background task finished:\\n<task> · stopped\\nUse background_task list/output to inspect results.\"}\n</pirc-context-<hex16:1>>",
         "role": "user"
       }
     ],

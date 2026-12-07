@@ -3,14 +3,21 @@
 //! Content that is not the user's own turn (a pot wake from another source,
 //! an instruction from a pot to its work, a compaction summary, a scheduled
 //! run, an interruption note, any other custom message) is shown to the model
-//! inside an envelope: a boundary tag that is random for every request,
-//! around one line of JSON with the content's kind, origin, trust level and
-//! text. The envelope is the default: only the kinds in [`USER_WORDS`], when
-//! their record says the user wrote them and their input is clean, stay a
-//! plain user turn, so a kind added later is wrapped until it is listed.
-//! The text cannot close the envelope: JSON escapes its quotes, backslashes
-//! and line breaks, and `<` and `>` are escaped too, so no literal tag can
-//! appear inside, whatever the text guesses or pre-escapes.
+//! inside an envelope: a boundary tag around one line of JSON with the
+//! content's kind, origin, trust level and text. The envelope is the default:
+//! only the kinds in [`USER_WORDS`], when their record says the user wrote
+//! them and their input is clean, stay a plain user turn, so a kind added
+//! later is wrapped until it is listed.
+//!
+//! The boundary is stable for a session: a hash of the node and session ids
+//! the request already carries (the same pair that keys the provider's
+//! prompt cache), so every request of a session, and of the session after a
+//! restart, repeats the same envelope bytes and the request prefix up to a
+//! wrapped message stays cacheable. It differs between sessions and cannot be
+//! worked out from the content it wraps. Safety does not rest on it: the
+//! text cannot close the envelope. JSON escapes its quotes, backslashes and
+//! line breaks, and `<` and `>` are escaped too, so no literal tag can appear
+//! inside, whatever the text guesses or pre-escapes.
 //!
 //! The envelope is presentation only (plans/security.md, Step 3). The
 //! Gateway decides every effect from its own records of origin and trust,
@@ -22,6 +29,7 @@ use pirc_protocol::effect::Trust;
 use pirc_protocol::{InputOrigin, Message};
 use serde::Deserialize;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 /// The trust level a wrapped message shows: what the Gateway recorded in
 /// its details; anything missing or unknown is not clean.
@@ -84,7 +92,25 @@ fn envelope(boundary: &str, kind: &str, origin: InputOrigin, trust: Trust, text:
     format!("<{boundary}>\n{data}\n</{boundary}>")
 }
 
-pub(super) fn for_provider(messages: &[Message]) -> Cow<'_, [Message]> {
+/// The boundary tag of a session: 64 bits of a hash of the node and session
+/// ids, so it is the same on every request of the session and differs between
+/// sessions. It is short (it repeats around every wrapped message) and
+/// lowercase hex of that length, a shape the conformance snapshots mask.
+fn boundary_for(node_id: &str, session_id: &str) -> String {
+    let ids = json!([node_id, session_id]).to_string();
+    let digest = Sha256::digest(format!("pirc-context-boundary\n{ids}"));
+    let hex: String = digest[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("pirc-context-{hex}")
+}
+
+pub(super) fn for_provider<'a>(
+    messages: &'a [Message],
+    node_id: &str,
+    session_id: &str,
+) -> Cow<'a, [Message]> {
     let mut boundary = None;
     let mut prepared = None;
     for (index, message) in messages.iter().enumerate() {
@@ -109,8 +135,7 @@ pub(super) fn for_provider(messages: &[Message]) -> Cow<'_, [Message]> {
             ),
             _ => continue,
         };
-        let boundary = boundary
-            .get_or_insert_with(|| format!("pirc-context-{}", crate::backends::random_uuid()));
+        let boundary = boundary.get_or_insert_with(|| boundary_for(node_id, session_id));
         let text = if matches!(message, Message::CompactionSummary { .. }) {
             format!("The conversation so far was compacted into this summary:\n\n{text}")
         } else {
@@ -176,7 +201,7 @@ mod tests {
     }
 
     fn wrapped(message: &Message) -> String {
-        match &for_provider(std::slice::from_ref(message))[0] {
+        match &for_provider(std::slice::from_ref(message), "node", "session-1")[0] {
             Message::Custom { content, .. } => content.clone(),
             other => panic!("not a custom message: {other:?}"),
         }
@@ -218,12 +243,61 @@ mod tests {
         }
     }
 
+    fn opening_tag(messages: &[Message], node: &str, session: &str) -> String {
+        match &for_provider(messages, node, session)[0] {
+            Message::Custom { content, .. } => content.lines().next().unwrap().to_owned(),
+            other => panic!("not a custom message: {other:?}"),
+        }
+    }
+
     #[test]
-    fn every_request_has_its_own_boundary() {
-        let message = wake("Hello", json!({ "origin": "pot", "trust": "clean" }));
-        let first = wrapped(&message);
-        let second = wrapped(&message);
-        assert_ne!(first.lines().next(), second.lines().next());
+    fn the_boundary_is_stable_for_a_session_and_differs_between_sessions() {
+        let messages = [
+            wake("Hello", json!({ "origin": "pot", "trust": "clean" })),
+            Message::CompactionSummary {
+                summary: "Earlier".to_owned(),
+                tokens_before: 10,
+                timestamp: 7,
+            },
+        ];
+        let first = opening_tag(&messages, "node", "session-1");
+        // The same session again, with more history after it.
+        let mut more = messages.to_vec();
+        more.push(wake("Later", json!({ "origin": "pot", "trust": "clean" })));
+        assert_eq!(first, opening_tag(&more, "node", "session-1"));
+        // One boundary for everything wrapped in one request.
+        let shown = for_provider(&more, "node", "session-1");
+        let tags: Vec<_> = shown
+            .iter()
+            .filter_map(|message| match message {
+                Message::Custom { content, .. } => content.lines().next(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tags, [first.as_str(); 3]);
+        // Another session, or the same id on another node, has its own.
+        assert_ne!(first, opening_tag(&messages, "node", "session-2"));
+        assert_ne!(first, opening_tag(&messages, "other-node", "session-1"));
+        // The ids are not run together.
+        assert_ne!(
+            opening_tag(&messages, "a", "bc"),
+            opening_tag(&messages, "ab", "c")
+        );
+    }
+
+    /// The boundary is a fixed-size tag that shows nothing of the ids or of
+    /// the text it wraps.
+    #[test]
+    fn the_boundary_does_not_contain_the_ids_or_the_content() {
+        let messages = [wake("Hello", json!({ "origin": "pot", "trust": "clean" }))];
+        let tag = opening_tag(&messages, "node-id", "session-id");
+        let hex = tag
+            .strip_prefix("<pirc-context-")
+            .and_then(|tag| tag.strip_suffix('>'))
+            .unwrap();
+        assert_eq!(hex.len(), 16);
+        assert!(hex.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert!(!tag.contains("node-id") && !tag.contains("session-id"));
     }
 
     fn custom(kind: &str, details: Option<serde_json::Value>) -> Message {
@@ -279,7 +353,7 @@ mod tests {
             tokens_before: 10,
             timestamp: 7,
         }];
-        let shown = for_provider(&messages);
+        let shown = for_provider(&messages, "node", "session-1");
         let Message::Custom {
             custom_type,
             content,

@@ -232,7 +232,7 @@ impl Inference {
         let runtime_model = ResolvedModel::from(model);
         // These APIs have no unsolicited tool-result role. Keep the origin in
         // the payload for every route without inventing a preceding tool call.
-        let messages = provenance::for_provider(&request.messages);
+        let messages = provenance::for_provider(&request.messages, node_id, &request.session_id);
         let stream_request = RunRequest {
             provider_name: &request.provider_name,
             endpoint: &endpoint,

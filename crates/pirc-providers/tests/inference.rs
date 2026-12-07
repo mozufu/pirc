@@ -120,11 +120,20 @@ fn request() -> InferenceRequest {
 
 fn ignore(_: &AssistantDelta, _: &AssistantMessage) {}
 
-#[tokio::test]
-async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
-    // The user's own words, then every other kind in the source envelope:
-    // the pot kinds, a compaction summary, a scheduled run, an interruption
-    // note and a kind nothing here knows (so one added later).
+/// Every provider route, as (api, `pi_provider`, request path).
+const ROUTES: [(&str, Option<&str>, &str); 6] = [
+    ("anthropic-messages", None, "/v1/messages"),
+    ("anthropic-messages", Some("anthropic"), "/v1/messages"),
+    ("openai-chat", None, "/v1/chat/completions"),
+    ("openai-completions", None, "/v1/chat/completions"),
+    ("openai-responses", None, "/v1/responses"),
+    ("openai-codex-responses", None, "/v1/codex/responses"),
+];
+
+/// Runs `request` through every route in [`ROUTES`] against a server that
+/// records each request body and refuses it (only the outbound shape is
+/// exercised). The bodies come back in the order of [`ROUTES`].
+async fn through_every_route(request: &InferenceRequest) -> Vec<Value> {
     async fn capture(
         State(tx): State<tokio::sync::mpsc::UnboundedSender<(Uri, Value)>>,
         uri: Uri,
@@ -132,7 +141,7 @@ async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
     ) -> StatusCode {
         tx.send((uri, serde_json::from_slice(&body).unwrap()))
             .unwrap();
-        StatusCode::BAD_REQUEST // This test only exercises the outbound shape.
+        StatusCode::BAD_REQUEST
     }
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -140,6 +149,65 @@ async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let app = Router::new().fallback(capture).with_state(tx);
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let inference = Inference::with_cache_retention(false);
+    let mut packets = Vec::new();
+    for (api, pi_provider, path) in ROUTES {
+        // Codex needs an account claim to build the request; this fixture is
+        // accepted only by the local test server, not a real credential.
+        let key = if api == "openai-codex-responses" {
+            "h.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdF8xIn19.s"
+        } else {
+            "test-key"
+        };
+        let base = if api == "anthropic-messages" {
+            root.clone()
+        } else {
+            format!("{root}/v1")
+        };
+        let mut configured = models(&base, api);
+        let provider = configured.providers.get_mut("fake").unwrap();
+        provider.pi_provider = pi_provider.map(str::to_owned);
+        provider.api_key = Some(key.into());
+        let (uri, packet) = tokio::time::timeout(Duration::from_secs(5), async {
+            let mut on_delta = ignore;
+            let run = inference.run(&configured, request, "node", &mut on_delta);
+            tokio::select! {
+                biased;
+                packet = rx.recv() => packet.unwrap(),
+                message = run => rx.try_recv().unwrap_or_else(|_| {
+                    panic!("{api} made no request: {:?}", message.error_message)
+                })
+            }
+        })
+        .await
+        .unwrap_or_else(|error| panic!("{api}: {error}"));
+        assert_eq!(uri.path(), path, "{api}");
+        packets.push(packet);
+    }
+    server.abort();
+    packets
+}
+
+/// The text of every user-role item of a request body.
+fn user_texts(packet: &Value) -> Vec<&str> {
+    packet["messages"]
+        .as_array()
+        .or_else(|| packet["input"].as_array())
+        .unwrap()
+        .iter()
+        .filter(|item| item["role"] == "user")
+        .flat_map(|item| match &item["content"] {
+            Value::Array(blocks) => blocks.iter().filter_map(|b| b["text"].as_str()).collect(),
+            content => content.as_str().into_iter().collect::<Vec<_>>(),
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
+    // The user's own words, then every other kind in the source envelope:
+    // the pot kinds, a compaction summary, a scheduled run, an interruption
+    // note and a kind nothing here knows (so one added later).
     let mut request = request();
     request.messages.extend(
         serde_json::from_value::<Vec<pirc_protocol::Message>>(json!([
@@ -162,57 +230,9 @@ async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
         ]))
         .unwrap(),
     );
-    let inference = Inference::with_cache_retention(false);
     let mut boundaries = std::collections::HashSet::new();
-    for (api, pi_provider, path) in [
-        ("anthropic-messages", None, "/v1/messages"),
-        ("anthropic-messages", Some("anthropic"), "/v1/messages"),
-        ("openai-chat", None, "/v1/chat/completions"),
-        ("openai-completions", None, "/v1/chat/completions"),
-        ("openai-responses", None, "/v1/responses"),
-        ("openai-codex-responses", None, "/v1/codex/responses"),
-    ] {
-        // Codex needs an account claim to build the request; this fixture is
-        // accepted only by the local test server, not a real credential.
-        let key = if api == "openai-codex-responses" {
-            "h.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdF8xIn19.s"
-        } else {
-            "test-key"
-        };
-        let base = if api == "anthropic-messages" {
-            root.clone()
-        } else {
-            format!("{root}/v1")
-        };
-        let mut configured = models(&base, api);
-        let provider = configured.providers.get_mut("fake").unwrap();
-        provider.pi_provider = pi_provider.map(str::to_owned);
-        provider.api_key = Some(key.into());
-        let (uri, packet) = tokio::time::timeout(Duration::from_secs(5), async {
-            let mut on_delta = ignore;
-            let run = inference.run(&configured, &request, "node", &mut on_delta);
-            tokio::select! {
-                biased;
-                packet = rx.recv() => packet.unwrap(),
-                message = run => rx.try_recv().unwrap_or_else(|_| {
-                    panic!("{api} made no request: {:?}", message.error_message)
-                })
-            }
-        })
-        .await
-        .unwrap_or_else(|error| panic!("{api}: {error}"));
-        assert_eq!(uri.path(), path, "{api}");
-        let texts: Vec<&str> = packet["messages"]
-            .as_array()
-            .or_else(|| packet["input"].as_array())
-            .unwrap()
-            .iter()
-            .filter(|item| item["role"] == "user")
-            .flat_map(|item| match &item["content"] {
-                Value::Array(blocks) => blocks.iter().filter_map(|b| b["text"].as_str()).collect(),
-                content => content.as_str().into_iter().collect::<Vec<_>>(),
-            })
-            .collect();
+    for (packet, (api, ..)) in through_every_route(&request).await.iter().zip(ROUTES) {
+        let texts = user_texts(packet);
         assert_eq!(texts.len(), 9, "{api}");
         assert_eq!(&texts[..2], &["hi", "Hello from the owner"], "{api}");
         let mut boundary = None;
@@ -252,9 +272,57 @@ async fn all_provider_routes_preserve_pot_origins_in_the_payload() {
                 "{api}"
             );
         }
-        assert!(boundaries.insert(boundary.unwrap().to_owned()));
+        boundaries.insert(boundary.unwrap().to_owned());
     }
-    server.abort();
+    // One session: the same boundary on every route.
+    assert_eq!(boundaries.len(), 1);
+}
+
+/// The request prefix of a session is the same on every request, up to and
+/// including a wrapped compaction summary, so a provider's prompt cache holds
+/// across requests. Another session has its own boundary.
+#[tokio::test]
+async fn a_session_repeats_its_prefix_up_to_a_wrapped_compaction_summary() {
+    let summary = json!({ "role": "compactionSummary", "summary": "Earlier: the user wants a report",
+        "tokensBefore": 90, "timestamp": 2 });
+    let question = |text: &str, timestamp: u64| json!({ "role": "user", "content": text, "timestamp": timestamp });
+    let with = |session: &str, later: &[Value]| {
+        let mut request = request();
+        request.session_id = session.to_owned();
+        let mut messages = vec![summary.clone()];
+        messages.extend(later.iter().cloned());
+        request.messages.extend(
+            serde_json::from_value::<Vec<pirc_protocol::Message>>(Value::Array(messages)).unwrap(),
+        );
+        request
+    };
+    // The serialized body up to the end of the summary's closing tag.
+    fn prefix(packet: &Value) -> String {
+        let body = packet.to_string();
+        let close = body.find("</pirc-context-").expect("a wrapped summary");
+        let end = close + body[close..].find('>').unwrap() + 1;
+        body[..end].to_owned()
+    }
+
+    let first = through_every_route(&with("session-1", &[question("first", 3)])).await;
+    let again = through_every_route(&with(
+        "session-1",
+        &[question("first", 3), question("second", 4)],
+    ))
+    .await;
+    let other = through_every_route(&with("session-2", &[question("first", 3)])).await;
+    for (index, (api, ..)) in ROUTES.iter().enumerate() {
+        let (a, b, c) = (
+            prefix(&first[index]),
+            prefix(&again[index]),
+            prefix(&other[index]),
+        );
+        assert!(a.contains("compaction-summary"), "{api}");
+        assert_eq!(a, b, "{api}");
+        assert_ne!(a, c, "{api}");
+        // The requests do differ after the summary.
+        assert_ne!(first[index], again[index], "{api}");
+    }
 }
 
 #[tokio::test]

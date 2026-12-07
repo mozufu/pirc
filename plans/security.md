@@ -274,8 +274,9 @@ Intended behavior (P29):
   more and no summary of it is carried over. Notes and reminders keep their own level
   (step 4); the confirmation says the pot will not remember the conversation.
 - **Presentation (advisory).** Each provider adapter shows a non-user wake inside a
-  Gateway-made envelope with the typed origin, a per-run random boundary and the
-  content escaped so it cannot close the envelope; where a provider supports it,
+  Gateway-made envelope with the typed origin, a boundary that is the same on every
+  request of a session (so provider prompt caching keeps working) and differs
+  between sessions, and the content escaped so it cannot close the envelope; where a provider supports it,
   external content goes in a tool-result position rather than a user turn. Nothing
   relies on the model honoring this.
 
