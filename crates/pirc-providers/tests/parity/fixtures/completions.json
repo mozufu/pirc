@@ -1278,7 +1278,7 @@
                 "content": [
                   {
                     "type": "text",
-                    "text": "Attached image(s) from tool result:"
+                    "text": "Images returned by the tool results just above: read (result 1 of 1)."
                   },
                   {
                     "type": "image_url",
@@ -1313,7 +1313,7 @@
               },
               {
                 "role": "tool",
-                "content": "(see attached image)",
+                "content": "(the images follow in the next message)",
                 "tool_call_id": "call_x_y",
                 "name": "read"
               },
@@ -1326,7 +1326,7 @@
                 "content": [
                   {
                     "type": "text",
-                    "text": "Attached image(s) from tool result:"
+                    "text": "Images returned by the tool results just above: read (result 1 of 1)."
                   },
                   {
                     "type": "image_url",
@@ -7512,7 +7512,7 @@
                 "content": [
                   {
                     "type": "text",
-                    "text": "Images returned by tool read:"
+                    "text": "Images returned by the tool results just above: read (result 1 of 1)."
                   },
                   {
                     "type": "image_url",
@@ -7547,14 +7547,14 @@
               {
                 "role": "tool",
                 "tool_call_id": "call_x+y|zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
-                "content": "(no output)"
+                "content": "(the images follow in the next message)"
               },
               {
                 "role": "user",
                 "content": [
                   {
                     "type": "text",
-                    "text": "Images returned by tool read:"
+                    "text": "Images returned by the tool results just above: read (result 1 of 1)."
                   },
                   {
                     "type": "image_url",

@@ -508,6 +508,8 @@ async fn tool_result_images_stay_in_the_tool_position_or_behind_the_envelope() {
     // an image in a tool message, so the images follow in a user turn, and
     // that turn always opens with the source envelope: origin tool, trust
     // external, naming the calls. Never an unmarked image in a user turn.
+    // On openai-completions a model that takes no images gets a placeholder
+    // in the tool message and no extra turn.
     async fn capture(
         State(tx): State<tokio::sync::mpsc::UnboundedSender<(Uri, Value)>>,
         uri: Uri,
@@ -546,14 +548,16 @@ async fn tool_result_images_stay_in_the_tool_position_or_behind_the_envelope() {
         .unwrap(),
     );
     let inference = Inference::with_cache_retention(false);
-    for (api, pi_provider) in [
-        ("anthropic-messages", None),
-        ("anthropic-messages", Some("anthropic")),
-        ("openai-chat", None),
-        ("openai-chat", Some("openai")),
-        ("openai-completions", None),
-        ("openai-responses", None),
-        ("openai-codex-responses", None),
+    for (api, pi_provider, takes_images) in [
+        ("anthropic-messages", None, true),
+        ("anthropic-messages", Some("anthropic"), true),
+        ("openai-chat", None, true),
+        ("openai-chat", None, false),
+        ("openai-chat", Some("openai"), true),
+        ("openai-completions", None, true),
+        ("openai-completions", None, false),
+        ("openai-responses", None, true),
+        ("openai-codex-responses", None, true),
     ] {
         let key = if api == "openai-codex-responses" {
             "h.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdF8xIn19.s"
@@ -570,7 +574,11 @@ async fn tool_result_images_stay_in_the_tool_position_or_behind_the_envelope() {
         provider.pi_provider = pi_provider.map(str::to_owned);
         provider.api_key = Some(key.into());
         for model in &mut provider.models {
-            model.input = vec!["text".to_owned(), "image".to_owned()];
+            model.input = if takes_images {
+                vec!["text".to_owned(), "image".to_owned()]
+            } else {
+                vec!["text".to_owned()]
+            };
         }
         let (_, packet) = tokio::time::timeout(Duration::from_secs(5), async {
             let mut on_delta = ignore;
@@ -585,7 +593,32 @@ async fn tool_result_images_stay_in_the_tool_position_or_behind_the_envelope() {
         })
         .await
         .unwrap_or_else(|error| panic!("{api}: {error}"));
-        let label = format!("{api} {pi_provider:?}");
+        let label = format!("{api} {pi_provider:?} images {takes_images}");
+        // Only the pi route downgrades images itself; the native chat route
+        // sends them, so it moves them behind the envelope all the same.
+        if !takes_images && pi_provider.is_none() && api == "openai-completions" {
+            let text = packet.to_string();
+            assert!(
+                !text.contains(SHOT) && !text.contains(PAGE_IMAGE),
+                "{label}"
+            );
+            assert!(!text.contains("tool-result-images"), "{label}: {text}");
+            let items = packet["messages"].as_array().unwrap();
+            let tools: Vec<&Value> = items.iter().filter(|item| item["role"] == "tool").collect();
+            assert_eq!(tools.len(), 3, "{label}");
+            for at in [0, 2] {
+                assert!(
+                    tools[at]["content"]
+                        .as_str()
+                        .unwrap()
+                        .contains("(tool image omitted: model does not support images)"),
+                    "{label}: {}",
+                    tools[at]
+                );
+            }
+            assert_eq!(items.last().unwrap()["role"], "tool", "{label}");
+            continue;
+        }
         let items = packet["messages"]
             .as_array()
             .or_else(|| packet["input"].as_array())

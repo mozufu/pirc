@@ -280,7 +280,9 @@ Intended behavior (P29):
   external content goes in a tool-result position rather than a user turn. A tool's
   images on `openai-chat` and `openai-completions`, whose tool message cannot hold
   an image, follow in a user turn that opens with the envelope (origin `tool`, trust
-  external, naming the calls). Nothing relies on the model honoring this.
+  external, naming the calls); on `openai-completions` a model that takes no images
+  gets a placeholder in the tool message instead. Nothing relies on the model
+  honoring this.
 
 **Done when:** origin and trust are stored on every run and context and shown in the
 pot's activity and header; the effect table covers every mode tool; conformance with

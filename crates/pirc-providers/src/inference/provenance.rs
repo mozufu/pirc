@@ -118,10 +118,10 @@ fn boundary_for(node_id: &str, session_id: &str) -> String {
 
 /// Messages as the model is shown them. `images_in_user_turn` is set for the
 /// routes whose tool message cannot carry an image (`openai-chat` and
-/// `openai-completions`): there a tool's images follow its results in a user
-/// turn, behind an envelope that names the calls they came from, with the
-/// origin `tool` and external trust. Other routes keep images in their
-/// tool-result position.
+/// `openai-completions`) when the model takes images: there a tool's images
+/// follow its results in a user turn, behind an envelope that names the
+/// calls they came from, with the origin `tool` and external trust. Other
+/// routes keep images in their tool-result position.
 pub(super) fn for_provider<'a>(
     messages: &'a [Message],
     node_id: &str,

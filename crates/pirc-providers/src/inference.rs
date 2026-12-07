@@ -232,11 +232,18 @@ impl Inference {
         let runtime_model = ResolvedModel::from(model);
         // These APIs have no unsolicited tool-result role. Keep the origin in
         // the payload for every route without inventing a preceding tool call.
+        // On the pi completions route a model that takes no images is shown a
+        // placeholder in the tool result itself, so nothing moves for it. The
+        // native chat route sends images whatever the model's input says.
         let messages = provenance::for_provider(
             &request.messages,
             node_id,
             &request.session_id,
-            matches!(route, Route::Chat | Route::Completions),
+            match route {
+                Route::Chat => true,
+                Route::Completions => model.input.iter().any(|input| input == "image"),
+                _ => false,
+            },
         );
         let stream_request = RunRequest {
             provider_name: &request.provider_name,

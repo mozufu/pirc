@@ -154,6 +154,11 @@ fn object_arguments(value: &mut Value) {
 /// envelope itself, boundary and all), so the request body is compared with
 /// each envelope taken out: its text where the recording has the plain
 /// message, the summary in its `<summary>` wrapper where it has a summary.
+///
+/// One change is in the recordings themselves: on `openai-chat` and
+/// `openai-completions` a tool's images follow in a user turn behind a
+/// `tool-result-images` envelope, so `chat_history` and `pi_history_compat`
+/// were edited to that turn's text and to the image-only result's note.
 fn without_envelopes(value: &mut Value) {
     match value {
         Value::String(text) => {
