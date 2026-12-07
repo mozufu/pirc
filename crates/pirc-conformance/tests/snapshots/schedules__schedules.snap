@@ -1005,9 +1005,12 @@ expression: s.t.into_value()
           "content": "Scheduled task “Nightly check” (schedule <schedule:1>, due <wall-time> (UTC)), set up and approved by the user. Nobody is watching this session live:\n\nRun the test suite.\n\nDo it here. End with a short summary of what you did and anything that needs the user: they read it in the schedule's run history.",
           "customType": "scheduled-run",
           "details": {
+            "origin": "system",
+            "proposedBy": "user",
             "runId": "<run:2>",
             "scheduleId": "<schedule:1>",
-            "title": "Nightly check"
+            "title": "Nightly check",
+            "trust": "clean"
           },
           "model": {
             "id": "fake-model",

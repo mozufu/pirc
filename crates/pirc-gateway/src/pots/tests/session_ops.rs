@@ -464,3 +464,59 @@ async fn reads_of_outside_text_through_agent_ops_make_the_asker_external() {
         }
     }
 }
+
+/// A schedule a pot's session proposed and the user confirmed keeps the pot
+/// and the trust of its context at the proposal: a run's message names the
+/// pot as its origin at that trust, even after the pot's context is clean
+/// again.
+#[tokio::test]
+async fn a_confirmed_pot_schedule_keeps_its_proposer_and_trust_for_every_run() {
+    let w = pots(TrustPreset::Strict);
+    let args = json!({ "title": "Daily", "prompt": "Check the build", "cron": "0 9 * * *" });
+    let confirm = |proposed: &serde_json::Value| -> String {
+        let answered = crate::schedules::answer(
+            &w.app,
+            &w.context.session.id,
+            proposed["proposalId"].as_str().unwrap(),
+            "alice",
+            Some(&json!({ "confirmed": true })),
+        )
+        .unwrap()
+        .unwrap();
+        answered["scheduleId"].as_str().unwrap().to_owned()
+    };
+    let details = |id: &str| crate::schedules::run_details_of(&w.app, "alice", id).unwrap();
+
+    // From a clean context.
+    user_run(&w.app.db.lock(), &w.pot);
+    let clean = confirm(&schedule(&w, "schedule.create", args.clone()).await.unwrap());
+    let shown = details(&clean);
+    assert_eq!(
+        (shown["origin"].as_str(), shown["trust"].as_str()),
+        (Some("pot"), Some("clean")),
+        "{shown}"
+    );
+    assert_eq!(shown["potId"], w.pot);
+    assert_eq!(shown["proposedBy"], "pot");
+
+    // From an external one: it stays external, also once the context is
+    // clean again.
+    make_external(&w.app.db.lock(), &w.pot);
+    let external = confirm(&schedule(&w, "schedule.create", args.clone()).await.unwrap());
+    w.app
+        .db
+        .lock()
+        .execute(
+            "UPDATE pot_runtime SET context_trust='clean' WHERE pot_id=?1",
+            [&w.pot],
+        )
+        .unwrap();
+    let shown = details(&external);
+    assert_eq!(
+        (shown["origin"].as_str(), shown["trust"].as_str()),
+        (Some("pot"), Some("external")),
+        "{shown}"
+    );
+    assert_eq!(shown["potId"], w.pot);
+    assert_eq!(details(&clean)["trust"], "clean");
+}

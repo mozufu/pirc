@@ -11,7 +11,7 @@ use super::super::{combination, ops};
 use super::gate::{
     allow_for, attempt, card, decide, make_external, open_call, pots, settle, user_run,
 };
-use super::provenance::{misled_run, op};
+use super::provenance::{misled_run, op, reset};
 use super::*;
 use pirc_protocol::effect::EffectClass;
 use rusqlite::params;
@@ -358,4 +358,153 @@ async fn a_pot_turns_its_reviews_on_only_with_the_confirmed_combination_at_any_t
         provenance_of(&w.app.db.lock(), &w.pot, "autonomy_changed"),
         vec![some("event", "external")]
     );
+}
+
+/// The next review wake of the pot, made due: its input trust.
+fn review_trust_now(conn: &rusqlite::Connection, pot: &str) -> String {
+    conn.execute(
+        "UPDATE pot_wakes SET state='settled' WHERE pot_id=?1 AND source='review'",
+        [pot],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE pot_runtime SET last_engaged_at=?2,next_review_at=?2 WHERE pot_id=?1",
+        params![pot, crate::util::now_ms() - 10_000_000_000],
+    )
+    .unwrap();
+    assert_eq!(
+        super::super::autonomy::sweep(conn).unwrap(),
+        vec![("alice".to_owned(), pot.to_owned())]
+    );
+    conn.query_row(
+        "SELECT input_trust FROM pot_wakes WHERE pot_id=?1 AND source='review'
+         ORDER BY rowid DESC LIMIT 1",
+        [pot],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+fn setting_trust(conn: &rusqlite::Connection, pot: &str) -> (String, String) {
+    conn.query_row(
+        "SELECT autonomy_trust,thinking_trust FROM pot_runtime WHERE pot_id=?1",
+        [pot],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .unwrap()
+}
+
+/// The trust of the run that set the review interval stays with it: after
+/// the user resets the context, a review is not clean while an interval an
+/// external run set is in force, and it is again once the user saves it.
+#[tokio::test]
+async fn an_externally_set_interval_keeps_the_next_review_external_until_the_user_saves_it() {
+    let w = pots(TrustPreset::Strict);
+    let revision_now = revision(&w.app.db.lock(), &w.pot);
+    combination::record(&w.app.db.lock(), &w.pot, revision_now, true).unwrap();
+    assert_eq!(
+        setting_trust(&w.app.db.lock(), &w.pot),
+        ("clean".to_owned(), "clean".to_owned()),
+        "a pot made by the user has its settings from the user"
+    );
+
+    // A clean run sets the interval: a review in a clean context is clean.
+    user_run(&w.app.db.lock(), &w.pot);
+    op(
+        &w,
+        "pot.autonomy.set",
+        json!({ "intervalS": 7200, "reason": "steady" }),
+    )
+    .await;
+    assert_eq!(setting_trust(&w.app.db.lock(), &w.pot).0, "clean");
+    reset(&w);
+    assert_eq!(review_trust_now(&w.app.db.lock(), &w.pot), "clean");
+    w.app
+        .db
+        .lock()
+        .execute("DELETE FROM pot_wakes WHERE source='review'", [])
+        .unwrap();
+
+    // A run that read outside content sets it.
+    misled_run(&w.app.db.lock(), &w.pot);
+    op(
+        &w,
+        "pot.autonomy.set",
+        json!({ "intervalS": 3600, "reason": "urgent" }),
+    )
+    .await;
+    assert_eq!(
+        setting_trust(&w.app.db.lock(), &w.pot),
+        ("external".to_owned(), "clean".to_owned())
+    );
+    // The user resets the pot's trust: the context is clean, the setting is
+    // not, and the review says so.
+    reset(&w);
+    assert_eq!(
+        super::super::trust::context(&w.app.db.lock(), &w.pot)
+            .unwrap()
+            .trust,
+        Trust::Clean
+    );
+    assert_eq!(review_trust_now(&w.app.db.lock(), &w.pot), "external");
+    assert_eq!(review_trust_now(&w.app.db.lock(), &w.pot), "external");
+
+    // The user saves something else of the pot: the interval is not theirs.
+    user_saves(&mut w.app.db.lock(), &w.pot);
+    assert_eq!(setting_trust(&w.app.db.lock(), &w.pot).0, "external");
+    // The user saves the autonomy section, the same interval again.
+    {
+        let mut conn = w.app.db.lock();
+        let current = read(&conn, "alice", &w.pot).unwrap();
+        update(
+            &mut conn,
+            "alice",
+            &w.pot,
+            PotPatch {
+                revision: current.revision,
+                autonomy: Some(current.input.autonomy),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(setting_trust(&w.app.db.lock(), &w.pot).0, "clean");
+    assert_eq!(review_trust_now(&w.app.db.lock(), &w.pot), "clean");
+}
+
+/// The thinking level a pot chose keeps the trust of its run the same way,
+/// and the user saving the models section records it clean.
+#[tokio::test]
+async fn an_externally_chosen_thinking_level_keeps_reviews_external_until_the_user_saves_it() {
+    let w = pots(TrustPreset::Strict);
+    misled_run(&w.app.db.lock(), &w.pot);
+    op(
+        &w,
+        "pot.thinking.set",
+        json!({ "level": "xhigh", "reason": "a hard issue" }),
+    )
+    .await;
+    assert_eq!(
+        setting_trust(&w.app.db.lock(), &w.pot),
+        ("clean".to_owned(), "external".to_owned())
+    );
+    reset(&w);
+    assert_eq!(review_trust_now(&w.app.db.lock(), &w.pot), "external");
+    {
+        let mut conn = w.app.db.lock();
+        let current = read(&conn, "alice", &w.pot).unwrap();
+        update(
+            &mut conn,
+            "alice",
+            &w.pot,
+            PotPatch {
+                revision: current.revision,
+                models: Some(current.input.models),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(setting_trust(&w.app.db.lock(), &w.pot).1, "clean");
+    assert_eq!(review_trust_now(&w.app.db.lock(), &w.pot), "clean");
 }

@@ -520,7 +520,8 @@ fn write_sections(conn: &Connection, id: &str, input: &PotInput, replace: bool) 
         )?;
     }
     conn.execute(
-        "INSERT INTO pot_runtime(pot_id,thinking,thinking_auto,autonomy_interval_s) VALUES(?1,?2,?3,?4)
+        "INSERT INTO pot_runtime(pot_id,thinking,thinking_auto,autonomy_interval_s,autonomy_trust,thinking_trust)
+         VALUES(?1,?2,?3,?4,'clean','clean')
          ON CONFLICT(pot_id) DO UPDATE SET thinking=excluded.thinking,
           thinking_auto=excluded.thinking_auto,autonomy_interval_s=excluded.autonomy_interval_s",
         params![
@@ -794,6 +795,10 @@ pub fn update_checked(
     fixed: Option<&super::combination::Fixed>,
 ) -> ApiResult<Pot> {
     let decides = patch.permissions.is_some() || patch.autonomy.is_some() || patch.trust.is_some();
+    // What the user saves is the user's: the review interval and the thinking
+    // level are clean again, whatever run set them before.
+    let saves_autonomy = patch.autonomy.is_some();
+    let saves_models = patch.models.is_some();
     let check = fixed
         .filter(|_| decides)
         .map(|fixed| super::combination::Check {
@@ -854,6 +859,18 @@ pub fn update_checked(
         ],
     )?;
     write_sections(&tx, id, &input, true)?;
+    if saves_autonomy {
+        tx.execute(
+            "UPDATE pot_runtime SET autonomy_trust='clean' WHERE pot_id=?1",
+            [id],
+        )?;
+    }
+    if saves_models {
+        tx.execute(
+            "UPDATE pot_runtime SET thinking_trust='clean' WHERE pot_id=?1",
+            [id],
+        )?;
+    }
     if current.input.profile.avatar_image != input.profile.avatar_image {
         crate::images::release(&tx, current.input.profile.avatar_image.as_deref())?;
     }

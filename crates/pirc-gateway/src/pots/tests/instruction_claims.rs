@@ -316,6 +316,115 @@ async fn an_admitted_instruction_is_claimed_after_the_pot_changes_its_own_settin
     assert!(refused(&w.claim(&w.later).await));
 }
 
+/// An instruction is claimed only for the pot that sent it: work handed over
+/// to another pot at the very same revision is no longer the sender's, and
+/// what the new pot sends into it is its own to claim.
+#[tokio::test]
+async fn an_instruction_is_claimed_only_while_the_work_is_still_the_senders() {
+    use super::super::handover::{self, ItemKind, ItemRef, NewHandover, ProposedBy, To};
+    let w = world().await;
+    let helper = super::work::pot_for_dispatch(&w.app, "Helper");
+    {
+        let conn = w.app.db.lock();
+        let sender = read(&conn, "alice", &w.pot).unwrap();
+        assert_eq!(
+            sender.revision,
+            read(&conn, "alice", &helper).unwrap().revision,
+            "both pots are at the same revision"
+        );
+        let sent: Option<String> = conn
+            .query_row(
+                "SELECT sender_pot_id FROM pot_work_instructions WHERE id=?1",
+                [&w.first],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(sent.as_deref(), Some(w.pot.as_str()));
+    }
+    // A work-only handover moves no revision.
+    {
+        let mut conn = w.app.db.lock();
+        let proposed = handover::propose(
+            &conn,
+            "alice",
+            NewHandover {
+                from_pot_id: w.pot.clone(),
+                to: To::Pot {
+                    pot_id: helper.clone(),
+                },
+                items: Some(vec![ItemRef {
+                    kind: ItemKind::Work,
+                    r#ref: w.work_id.clone(),
+                }]),
+                reason: String::new(),
+            },
+            ProposedBy::User,
+        )
+        .unwrap();
+        handover::confirm(&mut conn, "alice", &proposed.id, proposed.revision).unwrap();
+        let owner: String = conn
+            .query_row(
+                "SELECT pot_id FROM pot_works WHERE id=?1",
+                [&w.work_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(owner, helper, "the work is the helper's now");
+        assert_eq!(
+            read(&conn, "alice", &w.pot).unwrap().revision,
+            read(&conn, "alice", &helper).unwrap().revision,
+            "the revisions still agree"
+        );
+    }
+    // The sender's queued instructions are refused, and the sender is told.
+    for instruction in [&w.first, &w.later] {
+        let answer = w.claim(instruction).await;
+        assert!(refused(&answer), "{answer:?}");
+        assert!(answer.1.to_string().contains("no longer that pot's"));
+        assert!(w.row(instruction).0.is_none());
+    }
+    let told: i64 = w
+        .app
+        .db
+        .lock()
+        .query_row(
+            "SELECT count(*) FROM pot_activity WHERE kind='refused' AND pot_id=?1",
+            [&w.pot],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(told, 2);
+    // What the helper sends into the work is claimed.
+    let sent = work::send(&w.app, "alice", &helper, &w.session, "Take it from here.")
+        .await
+        .unwrap();
+    assert_eq!(sent["delivery"], "delivered", "{sent}");
+    let own = sent["instructionId"].as_str().unwrap();
+    let (status, answer) = w.claim(own).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["result"]["claimed"], true);
+}
+
+/// An instruction with no recorded sender (admitted before senders were
+/// recorded) is never claimed, at any revision.
+#[tokio::test]
+async fn an_instruction_without_a_recorded_sender_is_never_claimed() {
+    let w = world().await;
+    w.app
+        .db
+        .lock()
+        .execute(
+            "UPDATE pot_work_instructions SET sender_pot_id=NULL WHERE id=?1",
+            params![w.later],
+        )
+        .unwrap();
+    let answer = w.claim(&w.later).await;
+    assert!(refused(&answer), "{answer:?}");
+    assert!(answer.1.to_string().contains("no record of the pot"));
+    // Another instruction of the work, which has its sender, is unaffected.
+    assert_eq!(w.claim(&w.first).await.0, 200);
+}
+
 /// The work of a deleted pot stays open and under the gate, but nothing the
 /// pot sent into it can be claimed any more: its instructions left with it.
 #[tokio::test]

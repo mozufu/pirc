@@ -10,16 +10,18 @@
 //! One transaction decides a claim from the Gateway's records, never from the
 //! request: the instruction exists, belongs to the owner and to the work of
 //! the asking session, is not claimed or refused already, and its work is not
-//! taken over; the pot still exists, is active, and is at the revision the
-//! instruction was admitted at; the pot's reach, the work's location and its
+//! taken over; the work is still the pot's that sent the instruction (work
+//! handed over to another pot is not, whatever the revisions are); the pot
+//! still exists, is active, and is at the revision the instruction was
+//! admitted at; the pot's reach, the work's location and its
 //! write access are checked as [`effects::check`] does for an instruction,
 //! and a first instruction's model must still be one the pot starts directly
 //! (or one the user approved for this start). No new approval is asked: the
 //! admission spent the one the start needed. A refusal is recorded on the
 //! instruction and in the pot's activity, and is final; a second claim of
 //! the same instruction is refused, so a lost answer is never retried as a
-//! new effect. An instruction admitted before claims existed has no revision
-//! and can never be claimed.
+//! new effect. An instruction with no recorded revision, or no recorded pot
+//! that sent it, can never be claimed.
 //!
 //! A claim that wins finishes the instruction; it gives the work nothing for
 //! the next one, which is claimed on its own.
@@ -32,7 +34,7 @@ use pirc_protocol::effect::{CLAIM_INSTRUCTION_OP, INSTRUCTION_REFUSED};
 
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
 use super::effects::{self, Effect};
-use super::store::ModelMode;
+use super::store::{self, ModelMode};
 use super::work::{self, Work};
 use crate::agent_ops::OpContext;
 use crate::app::AppState;
@@ -78,6 +80,8 @@ fn refusal(why: &str) -> ApiError {
 /// An instruction as recorded when it was admitted.
 struct Recorded {
     work_id: String,
+    /// The pot that sent it.
+    sender_pot: Option<String>,
     pot_revision: Option<i64>,
     provider: Option<String>,
     model: Option<String>,
@@ -90,7 +94,7 @@ fn recorded(conn: &Connection, id: &str) -> ApiResult<Option<Recorded>> {
     Ok(conn
         .query_row(
             "SELECT work_id,pot_revision,provider,model,thinking,claimed_at IS NOT NULL,
-                    claim_refusal IS NOT NULL OR state='refused'
+                    claim_refusal IS NOT NULL OR state='refused',sender_pot_id
              FROM pot_work_instructions WHERE id=?1",
             [id],
             |r| {
@@ -102,6 +106,7 @@ fn recorded(conn: &Connection, id: &str) -> ApiResult<Option<Recorded>> {
                     thinking: r.get(4)?,
                     claimed: r.get(5)?,
                     refused: r.get(6)?,
+                    sender_pot: r.get(7)?,
                 })
             },
         )
@@ -154,6 +159,19 @@ fn refused_because(
     let Some(revision) = instruction.pot_revision else {
         return Ok(Some("it carries no revision of the pot".to_owned()));
     };
+    // The pot that sent it must still be the work's pot: work handed over to
+    // another pot is no longer the sender's to instruct, at any revision.
+    match &instruction.sender_pot {
+        None => {
+            return Ok(Some(
+                "it carries no record of the pot that sent it".to_owned(),
+            ));
+        }
+        Some(sender) if sender != &work.pot_id => {
+            return Ok(Some("the work is no longer that pot's".to_owned()));
+        }
+        Some(_) => {}
+    }
     let pot = match effects::check(
         conn,
         owner,
@@ -225,10 +243,15 @@ fn decide(
                     "UPDATE pot_work_instructions SET claim_refusal=?2 WHERE id=?1",
                     params![instruction_id, why],
                 )?;
+                // The pot that sent it is told, even when the work moved on.
+                let told = match &instruction.sender_pot {
+                    Some(sender) if store::read(conn, owner, sender).is_ok() => sender.clone(),
+                    _ => work.pot_id.clone(),
+                };
                 activity::log(
                     conn,
                     owner,
-                    &work.pot_id,
+                    &told,
                     Entry::new(
                         Kind::Refused,
                         format!("Instruction to \"{}\" was not run: {why}", work.title),
@@ -239,7 +262,7 @@ fn decide(
                         ..Refs::default()
                     }),
                 )?;
-                return Ok(Err((refusal(&why), Some(work.pot_id))));
+                return Ok(Err((refusal(&why), Some(told))));
             }
             return Ok(Err((refusal(&why), None)));
         }

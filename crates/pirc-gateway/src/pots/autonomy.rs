@@ -190,7 +190,8 @@ pub fn check_combination(
 /// reviews off. The change is a setting of the pot's runtime, not a change of
 /// its permissions: the pot's revision stays, so the user's pending cards,
 /// time-limited grants and admitted instructions stay valid. The activity row
-/// records the origin and trust of the run that made it.
+/// records the origin and trust of the run that made it, and the interval
+/// keeps that trust: its reviews carry it until the user saves the interval.
 pub fn set_autonomy(
     conn: &Connection,
     owner: &str,
@@ -212,12 +213,15 @@ pub fn set_autonomy(
     check_combination(&tx, &pot, interval_s, fixed)?;
     let (_, _, engaged, _) = runtime_row(&tx, pot_id)?;
     let next = interval_s.map(|interval| engaged.unwrap_or_else(now_ms) + interval * 1000);
+    // The interval keeps the trust of the run that set it: its reviews carry
+    // it ([`review_trust`]).
+    let (trust, run) = super::trust::effective(&tx, owner, pot_id)?;
     tx.execute(
-        "UPDATE pot_runtime SET autonomy_interval_s=?2,next_review_at=?3 WHERE pot_id=?1",
-        params![pot_id, interval_s, next],
+        "UPDATE pot_runtime SET autonomy_interval_s=?2,next_review_at=?3,autonomy_trust=?4
+         WHERE pot_id=?1",
+        params![pot_id, interval_s, next, trust.as_str()],
     )?;
     touch(&tx, owner, pot_id)?;
-    let (trust, run) = super::trust::effective(&tx, owner, pot_id)?;
     let summary = match interval_s {
         Some(interval) => format!(
             "{} set its autonomy review interval to {}",
@@ -274,12 +278,14 @@ pub fn set_thinking(
             "This pot's thinking level is set by the user",
         ));
     }
+    // The level keeps the trust of the run that set it: reviews carry it
+    // ([`review_trust`]).
+    let (trust, run) = super::trust::effective(&tx, owner, pot_id)?;
     tx.execute(
-        "UPDATE pot_runtime SET thinking=?2 WHERE pot_id=?1",
-        params![pot_id, level],
+        "UPDATE pot_runtime SET thinking=?2,thinking_trust=?3 WHERE pot_id=?1",
+        params![pot_id, level, trust.as_str()],
     )?;
     touch(&tx, owner, pot_id)?;
-    let (trust, run) = super::trust::effective(&tx, owner, pot_id)?;
     super::activity::log(
         &tx,
         owner,
@@ -415,6 +421,25 @@ pub fn record_fallback(
     Ok(json!({ "activeFallback": to_pos }))
 }
 
+/// The trust a review wake carries: the lowest of the pot's context and of
+/// the trust its review interval and thinking level were set at. A review
+/// after the user reset the context is not clean while an interval or level a
+/// run with external input set is in force; the user saving them makes them
+/// clean again.
+fn review_trust(conn: &Connection, pot_id: &str) -> ApiResult<super::trust::Trust> {
+    let (context, autonomy, thinking): (Option<String>, Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT context_trust,autonomy_trust,thinking_trust FROM pot_runtime WHERE pot_id=?1",
+            [pot_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?
+        .unwrap_or((None, None, None));
+    Ok(super::trust::stored(context)
+        .and(super::trust::stored(autonomy))
+        .and(super::trust::stored(thinking)))
+}
+
 /// The due reviews and reminders of the sweep: create their wakes and return
 /// the pots that now have one. Both are created while their pot is paused, so
 /// they wait like any other wake and are delivered after the resume.
@@ -548,6 +573,7 @@ fn due_reviews(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
         }
         let interval_s = interval;
         let at = now + interval_s * 1000;
+        let trust = review_trust(conn, &pot_id)?;
         let tx = conn.unchecked_transaction()?;
         let root = super::roots::start(
             &tx,
@@ -581,8 +607,9 @@ fn due_reviews(conn: &Connection) -> ApiResult<Vec<(String, String)>> {
                     duration(interval_s)
                 ),
                 details: json!({ "intervalS": interval_s, "lastEngagedAt": last_engaged_at }),
-                // A typed timer with Gateway text.
-                trust: super::trust::Trust::Clean,
+                // A typed timer with Gateway text, at the trust of the
+                // settings that scheduled it.
+                trust,
             },
         )?;
         tx.execute(

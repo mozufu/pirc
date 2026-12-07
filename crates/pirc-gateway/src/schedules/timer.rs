@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use pirc_protocol::InputOrigin;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc};
 
@@ -139,6 +140,34 @@ async fn run_timer(app: AppState, runtime: Arc<Runtime>) {
     }
 }
 
+/// What a run's message records of who proposed its schedule, and the trust
+/// its context starts at (the trust level the model's request shows): a
+/// schedule of the user's is the user's clean context, relayed by the
+/// Gateway; one a pot proposed is the pot's, at the trust of that context
+/// when it proposed.
+pub(super) fn run_details(schedule: &Schedule, run_id: &str) -> serde_json::Value {
+    let mut details = json!({
+        "scheduleId": schedule.id,
+        "runId": run_id,
+        "title": schedule.spec.title,
+        "trust": schedule.run_trust(),
+    });
+    match &schedule.proposer {
+        None => {
+            details["origin"] = json!(InputOrigin::System);
+            details["proposedBy"] = json!("user");
+        }
+        Some(proposer) => {
+            details["origin"] = json!(InputOrigin::Pot);
+            details["proposedBy"] = json!("pot");
+            if let Some(pot) = &proposer.pot {
+                details["potId"] = json!(pot);
+            }
+        }
+    }
+    details
+}
+
 /// Start a run's session on its node and deliver the prompt.
 pub(super) async fn dispatch(app: AppState, schedule: Schedule, run: Run, workspace: Workspace) {
     let owner = schedule.owner_user.clone();
@@ -158,7 +187,7 @@ pub(super) async fn dispatch(app: AppState, schedule: Schedule, run: Run, worksp
         let mut message = json!({
             "customType": "scheduled-run",
             "content": run_message(&schedule, &run),
-            "details": { "scheduleId": schedule.id, "runId": run.id, "title": schedule.spec.title },
+            "details": run_details(&schedule, &run.id),
         });
         if let Some(model) = &schedule.spec.model {
             message["model"] = json!(model);

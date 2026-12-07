@@ -329,8 +329,8 @@ async fn instruct(
                 )
             });
             conn.execute(
-                "INSERT INTO pot_work_instructions(id,work_id,causal_root,body,state,created_at,trust,pot_revision,provider,model,thinking)
-                 VALUES(?1,?2,?3,?4,'sending',?5,?6,?7,?8,?9,?10)",
+                "INSERT INTO pot_work_instructions(id,work_id,causal_root,body,state,created_at,trust,pot_revision,provider,model,thinking,sender_pot_id)
+                 VALUES(?1,?2,?3,?4,'sending',?5,?6,?7,?8,?9,?10,?11)",
                 params![
                     instruction_id,
                     work.id,
@@ -342,6 +342,7 @@ async fn instruct(
                     first.map(|f| f.0),
                     first.map(|f| f.1),
                     first.and_then(|f| f.2),
+                    pot_id,
                 ],
             )?;
             let trust = work.trust.and(sent);

@@ -208,6 +208,12 @@ fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
                 "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}"
             ),
         ),
+        (
+            M9_THINKING_SCHEMA_VERSION,
+            format!(
+                "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}"
+            ),
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gateway.sqlite");
@@ -439,9 +445,21 @@ fn the_step_to_1132_keeps_pot_runtime_and_approvals_and_allows_max() {
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
     assert_eq!(version, SCHEMA_VERSION);
-    assert_eq!(rows(&conn, "pot_runtime"), runtime_before);
+    // Later steps add columns after these; the ones of 1131 are as they were.
+    let width = runtime_before[0].len();
+    let runtime_now: Vec<_> = rows(&conn, "pot_runtime")
+        .into_iter()
+        .map(|mut row| {
+            row.truncate(width);
+            row
+        })
+        .collect();
+    assert_eq!(runtime_now, runtime_before);
     assert_eq!(rows(&conn, "model_approvals"), approvals_before);
-    assert_eq!(names(&conn, "pot_runtime"), runtime_columns);
+    assert_eq!(
+        names(&conn, "pot_runtime")[..runtime_columns.len()],
+        runtime_columns[..]
+    );
     assert_eq!(names(&conn, "model_approvals"), approval_columns);
     assert_eq!(runtime_before.len(), 2);
     assert_eq!(approvals_before.len(), 2);
@@ -498,6 +516,202 @@ fn the_step_to_1132_keeps_pot_runtime_and_approvals_and_allows_max() {
         )
         .unwrap();
     assert_eq!(left, (1, 1));
+    let check: String = conn
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+    let keys: i64 = conn
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(keys, 0);
+}
+
+/// From 1133 an instruction records the pot that sent it, a schedule who
+/// proposed it, and a pot's runtime the trust its review interval and thinking
+/// level were set at. The step keeps every row of the tables it adds columns
+/// to, and says what it cannot know: an old instruction has no sender, an old
+/// schedule is the user's unless an agent session of a pot saved it, an old
+/// setting is not known to be clean.
+#[test]
+fn the_step_to_1133_keeps_rows_and_records_who_made_what() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gateway.sqlite");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(&format!(
+        "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}
+         PRAGMA user_version = {M9_THINKING_SCHEMA_VERSION};
+         INSERT INTO pots (id,owner_user,name,created_at,updated_at)
+         VALUES ('p1','alice','One',1,1), ('p2','alice','Two',2,2);
+         INSERT INTO pot_runtime (pot_id,thinking,session_id,autonomy_interval_s,context_trust)
+         VALUES ('p1','high','pot-session',7200,'clean'), ('p2','low',NULL,NULL,'external');
+         INSERT INTO pot_past_sessions (session_id,pot_id,ended_at) VALUES ('old-pot-session','p2',3);
+         INSERT INTO pot_works (id,owner_user,pot_id,session_id,workspace_id,title,provider,model,
+          created_at,updated_at)
+         VALUES ('w1','alice','p1','work-session','node:repo','Work','p','m',1,1);
+         INSERT INTO pot_work_instructions (id,work_id,causal_root,body,state,created_at,pot_revision)
+         VALUES ('i1','w1',NULL,'Do it.','delivered',5,1), ('i2','w1','root','Again.','sending',6,NULL);
+         INSERT INTO pot_work_tombstones (session_id,owner_user,trust,title,deleted_pot_name,created_at)
+         VALUES ('gone-work','alice','clean','Gone','Old pot',1);
+         INSERT INTO schedules (id,owner_user,workspace_id,title,prompt,cron,timezone,status,
+          created_by_session,created_at,updated_at)
+         VALUES ('by-user','alice','w','A','Do A','0 9 * * *','UTC','active',NULL,1,1),
+                ('by-chat','alice','w','B','Do B','0 9 * * *','UTC','active','chat-session',2,2),
+                ('by-pot','alice','w','C','Do C','0 9 * * *','UTC','active','pot-session',3,3),
+                ('by-old-pot','alice','w','D','Do D','0 9 * * *','UTC','active','old-pot-session',4,4),
+                ('by-work','alice','w','E','Do E','0 9 * * *','UTC','active','work-session',5,5),
+                ('by-gone','alice','w','F','Do F','0 9 * * *','UTC','paused','gone-work',6,6);
+         INSERT INTO schedule_proposals (id,owner_user,session_id,schedule_id,spec_json,status,
+          expires_at,created_at,operation,context_trust)
+         VALUES ('sp1','alice','pot-session',NULL,'{{}}','pending',9,1,'save','external');"
+    ))
+    .unwrap();
+    let tables = [
+        "pots",
+        "pot_runtime",
+        "pot_works",
+        "pot_work_instructions",
+        "schedules",
+        "schedule_proposals",
+    ];
+    let rows =
+        |conn: &Connection, table: &str, columns: &[String]| -> Vec<Vec<rusqlite::types::Value>> {
+            let mut statement = conn
+                .prepare(&format!(
+                    "SELECT rowid, {} FROM {table} ORDER BY rowid",
+                    columns.join(",")
+                ))
+                .unwrap();
+            let width = columns.len() + 1;
+            statement
+                .query_map([], |row| {
+                    (0..width).map(|i| row.get(i)).collect::<Result<_, _>>()
+                })
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+    let names = |conn: &Connection, table: &str| -> Vec<String> {
+        conn.prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let before: Vec<_> = tables
+        .iter()
+        .map(|table| {
+            let columns = names(&old, table);
+            (rows(&old, table, &columns), columns)
+        })
+        .collect();
+    drop(old);
+
+    let db = Db::open(&path).unwrap();
+    let conn = db.lock();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    for (table, (data, columns)) in tables.iter().zip(&before) {
+        assert_eq!(&rows(&conn, table, columns), data, "{table}");
+        assert!(!data.is_empty(), "{table}");
+    }
+    let fresh = Db::memory();
+    assert_eq!(schema_objects(&conn), schema_objects(&fresh.lock()));
+
+    // No sender for what was admitted before.
+    let senders: Vec<Option<String>> = conn
+        .prepare("SELECT sender_pot_id FROM pot_work_instructions ORDER BY rowid")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(senders, [None, None]);
+    // A schedule is the user's unless an agent session of a pot, of a pot's
+    // earlier context or of a pot's work saved it.
+    let proposers: Vec<(String, String, Option<String>, String)> = conn
+        .prepare(
+            "SELECT id,proposer_kind,proposer_pot,proposer_trust FROM schedules ORDER BY rowid",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let pot = |id: &str, pot: Option<&str>| {
+        (
+            id.to_owned(),
+            "pot".to_owned(),
+            pot.map(str::to_owned),
+            "external".to_owned(),
+        )
+    };
+    assert_eq!(
+        proposers,
+        [
+            (
+                "by-user".to_owned(),
+                "user".to_owned(),
+                None,
+                "clean".to_owned()
+            ),
+            (
+                "by-chat".to_owned(),
+                "user".to_owned(),
+                None,
+                "clean".to_owned()
+            ),
+            pot("by-pot", Some("p1")),
+            pot("by-old-pot", Some("p2")),
+            pot("by-work", Some("p1")),
+            pot("by-gone", None),
+        ]
+    );
+    let proposal: Option<String> = conn
+        .query_row(
+            "SELECT proposer_pot FROM schedule_proposals WHERE id='sp1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(proposal, None);
+    // A setting of unknown trust is not clean; the columns only allow the two.
+    let settings: Vec<(String, String)> = conn
+        .prepare("SELECT autonomy_trust,thinking_trust FROM pot_runtime ORDER BY rowid")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        settings,
+        vec![("external".to_owned(), "external".to_owned()); 2]
+    );
+    for statement in [
+        "UPDATE pot_runtime SET autonomy_trust='trusted'",
+        "UPDATE pot_runtime SET thinking_trust='trusted'",
+        "UPDATE schedules SET proposer_trust='trusted'",
+        "UPDATE schedules SET proposer_kind='agent'",
+    ] {
+        assert!(conn.execute(statement, []).is_err(), "{statement}");
+    }
+    // The pot still owns its runtime, work and instructions.
+    conn.execute("DELETE FROM pots WHERE id='p1'", []).unwrap();
+    let left: (i64, i64, i64) = conn
+        .query_row(
+            "SELECT (SELECT count(*) FROM pot_runtime),(SELECT count(*) FROM pot_works),
+                    (SELECT count(*) FROM pot_work_instructions)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(left, (1, 0, 0));
     let check: String = conn
         .query_row("PRAGMA integrity_check", [], |row| row.get(0))
         .unwrap();

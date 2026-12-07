@@ -43,6 +43,8 @@ use crate::util::{hex, now_ms, random_bytes};
 pub use cron::{Zone, format_time};
 pub use ops::{Op, parse_op, run_op};
 pub(crate) use timer::arm;
+#[cfg(test)]
+use timer::run_details;
 pub use timer::start;
 
 pub const THINKING_LEVELS: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -249,6 +251,17 @@ pub struct Spec {
     pub notify: String,
 }
 
+/// Who proposed a confirmed schedule when it was not the user: an agent
+/// session of a pot (or of work the pot opened), and the trust of that
+/// context at the proposal. Every run of the schedule starts its context at
+/// this trust.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proposer {
+    /// The pot, while it can be named (work whose pot was deleted has none).
+    pub pot: Option<String>,
+    pub trust: Trust,
+}
+
 #[derive(Clone, Debug)]
 pub struct Schedule {
     pub id: String,
@@ -258,13 +271,31 @@ pub struct Schedule {
     pub next_run_at: Option<i64>,
     /// The chat whose agent proposed it; `None` when the user made it.
     pub created_by_session: Option<String>,
+    /// `None`: the user made it, or last wrote its prompt.
+    pub proposer: Option<Proposer>,
     pub created_at: i64,
     pub updated_at: i64,
 }
 
 impl Schedule {
+    /// The trust each run's context starts at: the user's clean context for
+    /// a schedule of the user's, the proposer's trust otherwise.
+    pub fn run_trust(&self) -> Trust {
+        self.proposer
+            .as_ref()
+            .map_or(Trust::Clean, |proposer| proposer.trust)
+    }
+
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
         let model: Option<String> = row.get("model_json")?;
+        let proposer = if row.get::<_, String>("proposer_kind")? == "pot" {
+            Some(Proposer {
+                pot: row.get("proposer_pot")?,
+                trust: crate::pots::trust::stored(row.get("proposer_trust")?),
+            })
+        } else {
+            None
+        };
         Ok(Self {
             id: row.get("id")?,
             owner_user: row.get("owner_user")?,
@@ -286,6 +317,7 @@ impl Schedule {
             status: row.get("status")?,
             next_run_at: row.get("next_run_at")?,
             created_by_session: row.get("created_by_session")?,
+            proposer,
             created_at: row.get("created_at")?,
             updated_at: row.get("updated_at")?,
         })
@@ -385,6 +417,8 @@ struct Proposal {
     created_at: i64,
     /// The proposing pot's trust, when a pot's own session proposed it.
     context_trust: Option<String>,
+    /// The proposing pot, when one proposed it and it can be named.
+    proposer_pot: Option<String>,
 }
 
 /// A change to a schedule, as the user, the UI or an agent writes it.
@@ -1018,7 +1052,7 @@ impl Ctx<'_> {
         // A workspace with schedules disabled runs none, whoever creates them.
         self.conn
             .require_workspace_capability(&spec.workspace_id, Capability::Schedules)?;
-        self.insert(user, &spec, None)
+        self.insert(user, &spec, None, None)
     }
 
     fn update(
@@ -1032,7 +1066,7 @@ impl Ctx<'_> {
         let spec = self.resolve(user, input, Some(&schedule.spec), resolve_workspace, false)?;
         self.conn
             .require_workspace_capability(&spec.workspace_id, Capability::Schedules)?;
-        self.apply(&schedule, &spec)
+        self.apply(&schedule, &spec, None)
     }
 
     fn pause(&mut self, user: &str, id: &str) -> ApiResult<Schedule> {
@@ -1095,11 +1129,12 @@ impl Ctx<'_> {
         user: &str,
         spec: &Spec,
         created_by_session: Option<&str>,
+        proposer: Option<&Proposer>,
     ) -> ApiResult<Schedule> {
         let id = self.new_id("schedules", "s")?;
         let at = now_ms();
         self.conn.execute(
-            "INSERT INTO schedules (id,owner_user,workspace_id,title,prompt,cron,run_at,timezone,model_json,thinking,notify,status,next_run_at,created_by_session,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'active',?,?,?,?)",
+            "INSERT INTO schedules (id,owner_user,workspace_id,title,prompt,cron,run_at,timezone,model_json,thinking,notify,status,next_run_at,created_by_session,created_at,updated_at,proposer_kind,proposer_pot,proposer_trust) VALUES (?,?,?,?,?,?,?,?,?,?,?,'active',?,?,?,?,?,?,?)",
             params![
                 id,
                 user,
@@ -1116,13 +1151,33 @@ impl Ctx<'_> {
                 created_by_session,
                 at,
                 at,
+                if proposer.is_some() { "pot" } else { "user" },
+                proposer.and_then(|proposer| proposer.pot.as_deref()),
+                proposer.map_or(Trust::Clean, |proposer| proposer.trust).as_str(),
             ],
         )?;
         self.fx.changed(user);
         self.must_row(&id)
     }
 
-    fn apply(&mut self, schedule: &Schedule, spec: &Spec) -> ApiResult<Schedule> {
+    /// Save `spec` over `schedule`. A change a pot proposed makes the pot its
+    /// proposer, at the lowest trust it and the schedule have had; the user's
+    /// own change makes the schedule the user's when it writes the prompt,
+    /// and otherwise keeps who wrote the prompt.
+    fn apply(
+        &mut self,
+        schedule: &Schedule,
+        spec: &Spec,
+        proposer: Option<&Proposer>,
+    ) -> ApiResult<Schedule> {
+        let proposer = match proposer {
+            Some(proposer) => Some(Proposer {
+                pot: proposer.pot.clone(),
+                trust: schedule.run_trust().and(proposer.trust),
+            }),
+            None if spec.prompt != schedule.spec.prompt => None,
+            None => schedule.proposer.clone(),
+        };
         // A new one-shot time makes a finished one-shot active again.
         let status = if schedule.status == ScheduleStatus::Done {
             ScheduleStatus::Active
@@ -1130,7 +1185,7 @@ impl Ctx<'_> {
             schedule.status
         };
         self.conn.execute(
-            "UPDATE schedules SET workspace_id=?,title=?,prompt=?,cron=?,run_at=?,timezone=?,model_json=?,thinking=?,notify=?,status=?,next_run_at=?,updated_at=? WHERE id=?",
+            "UPDATE schedules SET workspace_id=?,title=?,prompt=?,cron=?,run_at=?,timezone=?,model_json=?,thinking=?,notify=?,status=?,next_run_at=?,updated_at=?,proposer_kind=?,proposer_pot=?,proposer_trust=? WHERE id=?",
             params![
                 spec.workspace_id,
                 spec.title,
@@ -1144,6 +1199,12 @@ impl Ctx<'_> {
                 status,
                 fire(spec, now_ms())?,
                 now_ms(),
+                if proposer.is_some() { "pot" } else { "user" },
+                proposer.as_ref().and_then(|proposer| proposer.pot.as_deref()),
+                proposer
+                    .as_ref()
+                    .map_or(Trust::Clean, |proposer| proposer.trust)
+                    .as_str(),
                 schedule.id,
             ],
         )?;
@@ -1177,7 +1238,7 @@ impl Ctx<'_> {
         input: &Input,
         resolve_workspace: Resolver<'_>,
         schedule_id: Option<&str>,
-        context_trust: Option<Trust>,
+        proposer: Option<&Proposer>,
     ) -> ApiResult<(String, Spec)> {
         let base = match schedule_id {
             Some(id) => Some(self.get(user, id)?),
@@ -1190,7 +1251,7 @@ impl Ctx<'_> {
             resolve_workspace,
             true,
         )?;
-        let id = self.insert_proposal(user, session, schedule_id, &spec, "save", context_trust)?;
+        let id = self.insert_proposal(user, session, schedule_id, &spec, "save", proposer)?;
         Ok((id, spec))
     }
 
@@ -1201,7 +1262,7 @@ impl Ctx<'_> {
         user: &str,
         session: &Session,
         schedule: &Schedule,
-        context_trust: Option<Trust>,
+        proposer: Option<&Proposer>,
     ) -> ApiResult<String> {
         self.insert_proposal(
             user,
@@ -1209,7 +1270,7 @@ impl Ctx<'_> {
             Some(&schedule.id),
             &schedule.spec,
             "delete",
-            context_trust,
+            proposer,
         )
     }
 
@@ -1220,7 +1281,7 @@ impl Ctx<'_> {
         schedule_id: Option<&str>,
         spec: &Spec,
         operation: &str,
-        context_trust: Option<Trust>,
+        proposer: Option<&Proposer>,
     ) -> ApiResult<String> {
         let waiting = self
             .proposal_rows("owner_user=? AND status='pending'", &[&user])?
@@ -1235,7 +1296,7 @@ impl Ctx<'_> {
         let id = self.new_id("schedule_proposals", "p")?;
         let at = now_ms();
         self.conn.execute(
-            "INSERT INTO schedule_proposals (id,owner_user,session_id,schedule_id,spec_json,status,expires_at,created_at,operation,context_trust) VALUES (?,?,?,?,?,'pending',?,?,?,?)",
+            "INSERT INTO schedule_proposals (id,owner_user,session_id,schedule_id,spec_json,status,expires_at,created_at,operation,context_trust,proposer_pot) VALUES (?,?,?,?,?,'pending',?,?,?,?,?)",
             params![
                 id,
                 user,
@@ -1245,7 +1306,8 @@ impl Ctx<'_> {
                 at + self.app.config.proposal_ttl_ms as i64,
                 at,
                 operation,
-                context_trust.map(Trust::as_str),
+                proposer.map(|proposer| proposer.trust.as_str()),
+                proposer.and_then(|proposer| proposer.pot.as_deref()),
             ],
         )?;
         let proposal = self
@@ -1339,14 +1401,20 @@ impl Ctx<'_> {
                 "deleted": true,
             })));
         }
+        // A proposal from a pot's session keeps who proposed it and at what
+        // trust; the user's own confirmation does not clean it.
+        let proposer = proposal.context_trust.as_ref().map(|trust| Proposer {
+            pot: proposal.proposer_pot.clone(),
+            trust: crate::pots::trust::stored(Some(trust.clone())),
+        });
         let saved = match &proposal.schedule_id {
             Some(schedule_id) => self.get(user, schedule_id).and_then(|current| {
                 let spec = self.recheck(user, &proposal.spec)?;
-                self.apply(&current, &spec)
+                self.apply(&current, &spec, proposer.as_ref())
             }),
             None => self
                 .recheck(user, &proposal.spec)
-                .and_then(|spec| self.insert(user, &spec, Some(session_id))),
+                .and_then(|spec| self.insert(user, &spec, Some(session_id), proposer.as_ref())),
         };
         let schedule = match saved {
             Ok(schedule) => schedule,
@@ -1441,6 +1509,7 @@ impl Ctx<'_> {
                     expires_at: row.get("expires_at")?,
                     created_at: row.get("created_at")?,
                     context_trust: row.get("context_trust")?,
+                    proposer_pot: row.get("proposer_pot")?,
                 },
                 row.get::<_, String>("spec_json")?,
             ))
@@ -2054,6 +2123,13 @@ fn parse_at(at: &str, zone: Zone) -> ApiResult<i64> {
 /// Schedule proposals of this session waiting for the user, as interactions.
 pub fn pending_interactions(app: &App, session_id: &str) -> Vec<Value> {
     read(app, |ctx| ctx.pending_interactions(session_id)).unwrap_or_default()
+}
+
+/// What a run of the user's schedule `id` records of who proposed it
+/// (tests of other modules).
+#[cfg(test)]
+pub(crate) fn run_details_of(app: &App, user: &str, id: &str) -> ApiResult<Value> {
+    read(app, |ctx| ctx.get(user, id)).map(|schedule| run_details(&schedule, "run"))
 }
 
 /// The compact state of one run of the user's schedule.

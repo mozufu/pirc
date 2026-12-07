@@ -5,11 +5,11 @@
 //! session only in its own workspace. A scheduled run may not start more
 //! work: no new schedules, resumes or runs from it.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
 use super::fields::{Checked, agent_input, object};
-use super::{Ctx, Input, Schedule, with};
+use super::{Ctx, Input, Proposer, Schedule, with};
 use crate::agent_ops::OpContext;
 use crate::app::AppState;
 use crate::db::Workspace;
@@ -158,10 +158,33 @@ fn refuse_from_scheduled_run(ctx: &Ctx<'_>, context: &OpContext) -> ApiResult<()
     Ok(())
 }
 
+/// The pot behind a change `context`'s session makes, from the trust the gate
+/// decided it at: a pot's own session or work it opened or instructed (the
+/// pot is not named once it is deleted). `None` when no pot governs the
+/// session: the change is the user's.
+fn proposer_of(
+    conn: &Connection,
+    context: &OpContext,
+    trust: Option<Trust>,
+) -> ApiResult<Option<Proposer>> {
+    let Some(trust) = trust else {
+        return Ok(None);
+    };
+    let pot = conn
+        .query_row(
+            "SELECT pot_id FROM pot_runtime WHERE session_id=?1
+             UNION ALL SELECT pot_id FROM pot_works WHERE session_id=?1 LIMIT 1",
+            [&context.session.id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(Some(Proposer { pot, trust }))
+}
+
 /// A change from `context`'s session, through the gate when a pot's own
 /// session asks ([`crate::pots::ops::admit_feature_op`]): what the change
-/// would refuse is checked before this. `body` gets the pot's trust to
-/// record on a proposal. The answer is the card when it waits for one.
+/// would refuse is checked before this. `body` gets the proposing pot and its
+/// trust to record on a proposal. The answer is the card when it waits for one.
 fn gated(
     ctx: &mut Ctx<'_>,
     context: &OpContext,
@@ -169,7 +192,7 @@ fn gated(
     what: &str,
     schedule_id: Option<&str>,
     own_card: bool,
-    body: impl FnOnce(&mut Ctx<'_>, Option<Trust>) -> ApiResult<Value>,
+    body: impl FnOnce(&mut Ctx<'_>, Option<Proposer>) -> ApiResult<Value>,
 ) -> ApiResult<Value> {
     let (app, conn) = (ctx.app, ctx.conn);
     let target = match schedule_id {
@@ -184,7 +207,7 @@ fn gated(
         what,
         target,
         own_card,
-        |_, trust| body(ctx, trust),
+        |conn, trust| body(ctx, proposer_of(conn, context, trust)?),
     )?
     .unwrap_or_else(|waiting| waiting))
 }
@@ -269,9 +292,9 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: Op, call: &Call) ->
                 "propose deleting a schedule",
                 Some(&id),
                 true,
-                |ctx, trust| {
+                |ctx, proposer| {
                     let proposal_id =
-                        ctx.propose_delete(user, &context.session, &schedule, trust)?;
+                        ctx.propose_delete(user, &context.session, &schedule, proposer.as_ref())?;
                     Ok(json!({
                         "id": id,
                         "title": schedule.spec.title,
@@ -332,14 +355,14 @@ fn propose(
             what,
             schedule_id.as_deref(),
             true,
-            |ctx, trust| {
+            |ctx, proposer| {
                 let (proposal_id, spec) = ctx.propose(
                     &context.user,
                     &context.session,
                     &input,
                     &resolver,
                     schedule_id.as_deref(),
-                    trust,
+                    proposer.as_ref(),
                 )?;
                 Ok(
                     json!({ "proposalId": proposal_id, "status": "pending_approval", "title": spec.title }),

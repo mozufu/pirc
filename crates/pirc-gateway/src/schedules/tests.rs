@@ -1099,3 +1099,190 @@ async fn another_owner_is_refused_at_each_schedule_route() {
     assert_eq!(after.len(), 1);
     assert_eq!(after[0].status, RunStatus::Missed);
 }
+
+fn details_of(app: &AppState, id: &str) -> Value {
+    let schedule = with(app, |ctx| ctx.get(USER, id)).unwrap();
+    super::run_details(&schedule, "r1")
+}
+
+/// A pot's session proposes `body` through `ctx`, and the user confirms it.
+fn confirmed_from_pot(
+    app: &AppState,
+    chat: &OpContext,
+    pot: Option<&str>,
+    trust: crate::pots::trust::Trust,
+    update: Option<&str>,
+    body: Value,
+) -> String {
+    let proposer = super::Proposer {
+        pot: pot.map(str::to_owned),
+        trust,
+    };
+    let (proposal, _) = with(app, |ctx| {
+        ctx.propose(
+            USER,
+            &chat.session,
+            &input(body.clone()),
+            &route,
+            update,
+            Some(&proposer),
+        )
+    })
+    .unwrap();
+    let answered = super::answer(
+        app,
+        &chat.session.id,
+        &proposal,
+        USER,
+        Some(&json!({ "confirmed": true })),
+    )
+    .unwrap()
+    .unwrap();
+    answered["scheduleId"].as_str().unwrap().to_owned()
+}
+
+/// A schedule the user made, directly or by confirming an agent's proposal
+/// in a chat no pot governs, starts every run in the user's clean context.
+#[tokio::test]
+async fn a_users_schedule_runs_in_the_users_clean_context() {
+    let f = fixture();
+    let app = &f.app;
+    let made = create(
+        app,
+        json!({ "workspace": "work:test", "prompt": "Check CI.", "cron": "0 9 * * *" }),
+    )
+    .unwrap();
+    assert_eq!(made.proposer, None);
+    let chat = context(app, "home:pots", "c1");
+    let proposed = op(
+        app,
+        &chat,
+        "schedule.create",
+        json!({ "workspace": "test", "prompt": "Check the CI dashboard.", "cron": "0 9 * * *" }),
+    )
+    .await
+    .unwrap();
+    let approved = super::answer(
+        app,
+        &chat.session.id,
+        proposed["proposalId"].as_str().unwrap(),
+        USER,
+        Some(&json!({ "confirmed": true })),
+    )
+    .unwrap()
+    .unwrap();
+    for id in [made.id.as_str(), approved["scheduleId"].as_str().unwrap()] {
+        let details = details_of(app, id);
+        assert_eq!(details["trust"], "clean", "{details}");
+        assert_eq!(details["proposedBy"], "user");
+        assert_eq!(details["origin"], "system");
+        assert!(details.get("potId").is_none());
+        assert_eq!(details["runId"], "r1");
+        assert_eq!(details["scheduleId"], id);
+    }
+}
+
+/// A schedule a pot proposed keeps the pot and the trust of its context at the
+/// proposal, whatever the user confirming it saw; a run's message shows both.
+#[tokio::test]
+async fn a_pot_proposed_schedule_runs_at_the_trust_recorded_at_the_proposal() {
+    use crate::pots::trust::Trust;
+    let f = fixture();
+    let app = &f.app;
+    let chat = context(app, "home:pots", "c1");
+    let body = json!({ "workspace": "work:test", "prompt": "Push to main.", "cron": "0 9 * * *" });
+
+    let external = confirmed_from_pot(
+        app,
+        &chat,
+        Some("pot-1"),
+        Trust::External,
+        None,
+        body.clone(),
+    );
+    let details = details_of(app, &external);
+    assert_eq!(details["trust"], "external", "{details}");
+    assert_eq!(details["origin"], "pot");
+    assert_eq!(details["proposedBy"], "pot");
+    assert_eq!(details["potId"], "pot-1");
+
+    let clean = confirmed_from_pot(app, &chat, Some("pot-1"), Trust::Clean, None, body.clone());
+    let details = details_of(app, &clean);
+    assert_eq!(details["trust"], "clean", "{details}");
+    assert_eq!(
+        details["origin"], "pot",
+        "a clean pot's schedule is still its own"
+    );
+
+    // Work whose pot was deleted is still not the user's.
+    let orphan = confirmed_from_pot(app, &chat, None, Trust::External, None, body.clone());
+    let details = details_of(app, &orphan);
+    assert_eq!(details["origin"], "pot");
+    assert_eq!(details["trust"], "external");
+    assert!(details.get("potId").is_none());
+
+    // The user changing when it runs does not make its prompt the user's.
+    with(app, |ctx| {
+        ctx.update(
+            USER,
+            &external,
+            &input(json!({ "cron": "0 10 * * *", "title": "Morning push" })),
+            &route,
+        )
+    })
+    .unwrap();
+    let details = details_of(app, &external);
+    assert_eq!(
+        (details["trust"].as_str(), details["origin"].as_str()),
+        (Some("external"), Some("pot"))
+    );
+    // Writing the prompt does.
+    with(app, |ctx| {
+        ctx.update(
+            USER,
+            &external,
+            &input(json!({ "prompt": "Check CI." })),
+            &route,
+        )
+    })
+    .unwrap();
+    let details = details_of(app, &external);
+    assert_eq!(details["trust"], "clean", "{details}");
+    assert_eq!(details["proposedBy"], "user");
+
+    // A clean pot changing a schedule makes it the pot's, at the lowest
+    // trust it has had.
+    let changed = confirmed_from_pot(
+        app,
+        &chat,
+        Some("pot-2"),
+        Trust::Clean,
+        Some(&external),
+        json!({ "prompt": "Check CI twice." }),
+    );
+    assert_eq!(changed, external);
+    let details = details_of(app, &external);
+    assert_eq!(
+        (details["trust"].as_str(), details["potId"].as_str()),
+        (Some("clean"), Some("pot-2"))
+    );
+    confirmed_from_pot(
+        app,
+        &chat,
+        Some("pot-1"),
+        Trust::External,
+        Some(&external),
+        json!({ "prompt": "Check CI thrice." }),
+    );
+    confirmed_from_pot(
+        app,
+        &chat,
+        Some("pot-2"),
+        Trust::Clean,
+        Some(&external),
+        json!({ "title": "CI" }),
+    );
+    let details = details_of(app, &external);
+    assert_eq!(details["trust"], "external", "{details}");
+    assert_eq!(details["potId"], "pot-2");
+}
