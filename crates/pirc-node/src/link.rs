@@ -59,6 +59,9 @@ pub const RECONNECT_MS: u64 = 3_000;
 /// packets leaves the attempt on the kernel's SYN retries (about two
 /// minutes), so a node would reconnect late after the network returns.
 pub const CONNECT_TIMEOUT_MS: u64 = 10_000;
+/// The longest reconnect delay after the gateway rejected this node's
+/// protocol version: the delay doubles with each rejection up to this.
+pub const PROTOCOL_MISMATCH_RETRY_MAX_MS: u64 = 300_000;
 /// `heartbeat` interval while the socket is open (the gateway drops a
 /// node silent for 45 s).
 pub const HEARTBEAT_MS: u64 = 15_000;
@@ -252,8 +255,10 @@ fn frame(message: &NodeMessage) -> String {
 ///   `activity` with every open run (`store.active_runs()`) and every
 ///   write-lease holder (`writes.holders()`, `writeLease: true`).
 /// - The hooks of the module table above; on close, reconnect after
-///   [`RECONNECT_MS`] unless the node is closing (4426 is logged as a
-///   protocol mismatch first).
+///   [`RECONNECT_MS`] unless the node is closing. A 4426 close (protocol
+///   mismatch) is logged as an error the first time and as a warning after
+///   that, and its retries back off ([`reconnect_delay`]) until the node
+///   registers again.
 pub async fn run(node: Node) {
     let endpoint = match endpoint(&node.config.daemon_url) {
         Ok(endpoint) => endpoint,
@@ -276,6 +281,8 @@ pub async fn run(node: Node) {
     // A refusal of the node's credentials is reported once, not on every
     // retry, until the node registers again.
     let mut refusal_reported = false;
+    // Consecutive closes for a protocol mismatch.
+    let mut mismatches: u32 = 0;
     loop {
         if node.closing() {
             break;
@@ -283,6 +290,23 @@ pub async fn run(node: Node) {
         let ended = connect(&node, &endpoint, &mut terminated).await;
         if ended.registered {
             refusal_reported = false;
+            mismatches = 0;
+        }
+        if ended.close_code == Some(PROTOCOL_MISMATCH_CLOSE) {
+            mismatches = mismatches.saturating_add(1);
+            let message = format!(
+                "daemon rejected this node protocol version; upgrade the daemon and node together: {}; \
+                 retrying in {} s",
+                ended.close_reason,
+                reconnect_delay(mismatches).as_secs()
+            );
+            if mismatches == 1 {
+                crate::log::error(&message);
+            } else {
+                crate::log::warn(&message);
+            }
+        } else {
+            mismatches = 0;
         }
         // The gateway answers the handshake 401; an older one closes the
         // link with 4401 instead.
@@ -308,11 +332,24 @@ pub async fn run(node: Node) {
             break;
         }
         tokio::select! {
-            () = tokio::time::sleep(Duration::from_millis(RECONNECT_MS)) => {}
+            () = tokio::time::sleep(reconnect_delay(mismatches)) => {}
             () = stopped(&mut terminated) => break,
         }
     }
     activity.abort();
+}
+
+/// The wait before the next connection: [`RECONNECT_MS`], and after
+/// `mismatches` consecutive protocol-mismatch closes that doubled that many
+/// times, up to [`PROTOCOL_MISMATCH_RETRY_MAX_MS`]. A node the gateway cannot
+/// serve until one side is upgraded stops asking every few seconds.
+fn reconnect_delay(mismatches: u32) -> Duration {
+    let delay = RECONNECT_MS.saturating_mul(1 << mismatches.min(10));
+    Duration::from_millis(if mismatches == 0 {
+        RECONNECT_MS
+    } else {
+        delay.min(PROTOCOL_MISMATCH_RETRY_MAX_MS)
+    })
 }
 
 /// `new URL('/node/connect', daemonUrl)`, refusing credentials, a query or
@@ -350,6 +387,8 @@ fn tls() -> Result<Arc<rustls::ClientConfig>, String> {
 struct Ended {
     /// The gateway's close code, if it sent one.
     close_code: Option<u16>,
+    /// The reason that came with it.
+    close_reason: String,
     /// The gateway accepted the registration on this connection.
     registered: bool,
     /// The gateway answered the handshake `401`, refusing the credentials.
@@ -540,6 +579,7 @@ async fn connect(node: &Node, endpoint: &Url, terminated: &mut watch::Receiver<b
     drop(stream);
     let ended = Ended {
         close_code,
+        close_reason,
         registered,
         refused_handshake: false,
     };
@@ -552,11 +592,6 @@ async fn connect(node: &Node, endpoint: &Url, terminated: &mut watch::Receiver<b
     node.mirror.disconnect();
     node.inference.disconnect();
     node.streams.close_all();
-    if close_code == Some(PROTOCOL_MISMATCH_CLOSE) {
-        crate::log::error(&format!(
-            "daemon rejected this node protocol version; upgrade the daemon and node together: {close_reason}"
-        ));
-    }
     ended
 }
 
@@ -970,6 +1005,16 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_protocol_mismatch_backs_off_to_a_few_minutes() {
+        let secs = |mismatches| reconnect_delay(mismatches).as_secs();
+        // Any other close keeps the usual retry.
+        assert_eq!(secs(0), RECONNECT_MS / 1000);
+        let delays: Vec<u64> = (1..=8).map(secs).collect();
+        assert_eq!(delays, [6, 12, 24, 48, 96, 192, 300, 300]);
+        assert_eq!(secs(u32::MAX), 300);
+    }
 
     #[tokio::test]
     async fn activity_keeps_orphan_host_owners_and_propagates_inventory_failure() {
