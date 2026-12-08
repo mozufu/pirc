@@ -64,10 +64,17 @@ expression: t.into_value()
     "step": "unknown session"
   },
   {
-    "observed": {
-      "closed": 4403,
-      "reason": "Origin is not allowed"
+    "body": {
+      "error": {
+        "code": "invalid_origin",
+        "message": "Origin is not allowed"
+      }
     },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "request": "GET (upgrade)",
+    "status": 403,
     "step": "no Origin"
   },
   {

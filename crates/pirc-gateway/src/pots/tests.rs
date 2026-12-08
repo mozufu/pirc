@@ -7145,6 +7145,153 @@ mod hints {
             .unwrap()
     }
 
+    type Socket = tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >;
+
+    /// A handshake with exactly these headers: the socket, or the HTTP status
+    /// that refused the upgrade.
+    async fn handshake(
+        address: std::net::SocketAddr,
+        path: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<Socket, u16> {
+        let mut request = format!("ws://{address}{path}")
+            .into_client_request()
+            .unwrap();
+        for (name, value) in headers {
+            request.headers_mut().insert(
+                axum::http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                value.parse().unwrap(),
+            );
+        }
+        match tokio_tungstenite::connect_async(request).await {
+            Ok((socket, _)) => Ok(socket),
+            Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
+                Err(response.status().as_u16())
+            }
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_browser_names_its_client_in_the_query_of_every_socket() {
+        let (app, _dir) = app_with_models(json!({}));
+        let address = serve(app.clone()).await;
+        let browser = [
+            ("host", "a.example"),
+            ("origin", "https://a.example"),
+            ("x-pirc-user", "alice"),
+        ];
+        // Browsers cannot set `X-Pirc-Client` on a WebSocket: the hint socket
+        // takes `client` in its query, and the event socket too (its session
+        // is unknown, so it opens and closes 4404 rather than being refused
+        // for its client).
+        let mut hints = handshake(
+            address,
+            "/api/hints?directory=1&pots=1&client=pirc-app%2F2",
+            &browser,
+        )
+        .await
+        .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        app.pots_changed("alice");
+        let Message::Text(text) = next(&mut hints).await else {
+            panic!("a text frame")
+        };
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap()["type"],
+            "pots_changed"
+        );
+        let mut events = handshake(
+            address,
+            "/api/events?sessionId=session_missing&client=pirc-app%2F2",
+            &browser,
+        )
+        .await
+        .unwrap();
+        match next(&mut events).await {
+            Message::Close(Some(frame)) => assert_eq!(u16::from(frame.code), 4404),
+            other => panic!("expected a close, got {other:?}"),
+        }
+        // A client of another version is refused before the upgrade, and
+        // an unknown name is still refused by the hint socket.
+        assert_eq!(
+            handshake(address, "/api/hints?pots=1&client=pirc-app%2F1", &browser)
+                .await
+                .err(),
+            Some(426)
+        );
+        let mut unknown = handshake(
+            address,
+            "/api/hints?pots=1&other=1&client=pirc-app%2F2",
+            &browser,
+        )
+        .await
+        .unwrap();
+        match next(&mut unknown).await {
+            Message::Close(Some(frame)) => assert_eq!(u16::from(frame.code), 4400),
+            other => panic!("expected a close, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_app_with_a_device_token_names_its_client_in_the_query() {
+        let (app, _dir) = app_with_models(json!({}));
+        let address = serve(app.clone()).await;
+        let (_, token) = app.devices.create("alice", "Phone").unwrap();
+        let bearer = format!("Bearer {token}");
+        // A device token is sent without an Origin and needs none.
+        let mut socket = handshake(
+            address,
+            "/api/hints?pots=1&client=pirc-app%2F2",
+            &[("host", "a.example"), ("authorization", bearer.as_str())],
+        )
+        .await
+        .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        app.pots_changed("alice");
+        let Message::Text(text) = next(&mut socket).await else {
+            panic!("a text frame")
+        };
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap()["type"],
+            "pots_changed"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_browser_socket_without_an_origin_is_refused_before_the_upgrade() {
+        let (app, _dir) = app_with_models(json!({}));
+        let address = serve(app).await;
+        let without_origin = [
+            ("host", "a.example"),
+            ("x-pirc-user", "alice"),
+            (crate::capabilities::HEADER, "test/2"),
+        ];
+        for path in [
+            "/api/hints?pots=1",
+            "/api/events?sessionId=session_missing",
+            "/api/sessions/session_missing/terminals/t/stream",
+            "/api/sessions/session_missing/browser/stream",
+        ] {
+            assert_eq!(
+                handshake(address, path, &without_origin).await.err(),
+                Some(403),
+                "{path}"
+            );
+        }
+        // An Origin that is not allowed is refused the same way.
+        let mut foreign = without_origin.to_vec();
+        foreign.push(("origin", "https://evil.example"));
+        assert_eq!(
+            handshake(address, "/api/hints?pots=1", &foreign)
+                .await
+                .err(),
+            Some(403)
+        );
+    }
+
     #[tokio::test]
     async fn a_hint_socket_needs_no_session_and_hears_only_its_owner() {
         let (app, _dir) = app_with_models(json!({}));

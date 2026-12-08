@@ -390,7 +390,12 @@ fn open_hints(
 ) -> ApiResult<HintSocket> {
     let identity = app.validate(peer, headers, uri, &axum::http::Method::GET, true)?;
     let query = query_map(uri);
-    if query.keys().any(|key| !HINT_NAMES.contains(&key.as_str())) {
+    // `client` names the client API version for sockets that cannot send the
+    // `X-Pirc-Client` header (checked before this handler runs).
+    if query
+        .keys()
+        .any(|key| key != crate::capabilities::QUERY && !HINT_NAMES.contains(&key.as_str()))
+    {
         return Err(ApiError::invalid_input());
     }
     let flags = hint_flags(&query)?;

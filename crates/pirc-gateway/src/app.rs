@@ -718,7 +718,10 @@ async fn authenticate(
         }
         return next.run(request).await;
     }
-    let require_origin = auth::requires_origin(request.method());
+    // A WebSocket upgrade is made by a browser page, which always sends its
+    // Origin: one without it is refused before the upgrade, as a bad one is.
+    let require_origin =
+        auth::requires_origin(request.method()) || is_websocket_upgrade(request.headers());
     match app.validate(
         &peer,
         request.headers(),

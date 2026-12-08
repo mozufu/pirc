@@ -17,7 +17,7 @@ use crate::error::ApiError;
 /// client to update; old clients are then refused, not emulated.
 pub const API_VERSION: u32 = 2;
 pub const HEADER: &str = "x-pirc-client";
-const QUERY: &str = "client";
+pub const QUERY: &str = "client";
 
 /// Paths a client of any version may call: liveness, this document, and
 /// the update information, so a client too old for the API can still learn
