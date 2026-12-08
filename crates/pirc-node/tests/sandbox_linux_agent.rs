@@ -192,6 +192,12 @@ fn serve_inference(
 #[tokio::test]
 async fn persistence_transport_preserves_session_snapshot_hashes() {
     let root = tempfile::tempdir().unwrap();
+    // `tempdir` follows the umask; the persistence scope must be private.
+    std::fs::set_permissions(
+        root.path(),
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
     let socket = root.path().join("socket");
     let writes = Arc::new(pirc_node::persistence::Writes::default());
     let lease = writes
@@ -277,7 +283,8 @@ async fn a_real_agent_is_confined() {
     let replies = Arc::new(Mutex::new(VecDeque::new()));
     let writes = Arc::new(pirc_node::persistence::Writes::default());
     let session_dir = f.config.sessions_dir.join("pi_agent");
-    std::fs::create_dir_all(&session_dir).unwrap();
+    // As the node creates it: private whatever the umask of the test process.
+    pirc_node::private_dir::create_private_dirs(&session_dir).unwrap();
     let persistence = writes
         .register(socket.to_str().unwrap(), &session_dir, None)
         .unwrap();

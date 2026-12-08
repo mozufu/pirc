@@ -1094,7 +1094,7 @@ pub fn open_writer(node: &Node, s: &Scope, args: &Value, recover_only: bool) -> 
         None
     };
     if !path.parent().is_some_and(Path::is_dir) {
-        std::fs::create_dir_all(
+        crate::private_dir::create_private_dirs(
             path.parent()
                 .ok_or_else(|| unavailable("workspace_directory_unavailable"))?,
         )

@@ -8,16 +8,28 @@
 use std::fs::File;
 use std::io;
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::DirBuilderExt as _;
 use std::path::Path;
 
 use rustix::fs::{AtFlags, CWD, Mode, OFlags, mkdirat, openat, unlinkat};
 use rustix::io::Errno;
 
+/// `path` and the missing directories above it, created with mode 0700
+/// whatever the process umask is: the persistence channel refuses a state
+/// directory others can write, so a node started under umask 0002 must not
+/// create its own state group-writable.
+pub fn create_private_dirs(path: &Path) -> io::Result<()> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
+}
+
 /// `root/<parts…>`, each part created (mode 0700) when missing and opened
 /// as a directory without following a symlink. `root` itself is created
 /// when missing and may be a symlink: it is the node's own path.
 pub fn open_dir(root: &Path, parts: &[&str]) -> io::Result<OwnedFd> {
-    std::fs::create_dir_all(root)?;
+    create_private_dirs(root)?;
     let mut dir = openat(
         CWD,
         root,
@@ -79,6 +91,47 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt as _, symlink};
 
     use super::*;
+
+    /// Sets the umask of the process for as long as it lives.
+    struct Umask(nix::sys::stat::Mode);
+
+    impl Umask {
+        fn set(bits: u32) -> Self {
+            Self(nix::sys::stat::umask(
+                nix::sys::stat::Mode::from_bits_truncate(bits.try_into().unwrap()),
+            ))
+        }
+    }
+
+    impl Drop for Umask {
+        fn drop(&mut self) {
+            nix::sys::stat::umask(self.0);
+        }
+    }
+
+    #[test]
+    fn state_is_private_under_a_group_writable_umask() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("memory/key");
+        let uploads = {
+            let _umask = Umask::set(0o002);
+            create_private_dirs(&dir.path().join("a/b")).unwrap();
+            let uploads = open_dir(&root, &[".pirc", "uploads"]).unwrap();
+            let mut file = create_new(&uploads, "a.txt").unwrap();
+            file.write_all(b"hi").unwrap();
+            uploads
+        };
+        drop(uploads);
+        for private in ["a", "a/b", "memory", "memory/key", "memory/key/.pirc"] {
+            let mode = std::fs::metadata(dir.path().join(private))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o700, "{private}");
+        }
+        let file = std::fs::metadata(root.join(".pirc/uploads/a.txt")).unwrap();
+        assert_eq!(file.permissions().mode() & 0o777, 0o600);
+    }
 
     #[test]
     fn creates_private_directories_and_files() {

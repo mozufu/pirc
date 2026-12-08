@@ -106,10 +106,13 @@ async fn native_state_custody() {
     config.agent_args = vec!["agent".into()]; // production builtin policy
     let dir = config.sessions_dir.join("pi_custody");
     let memory = config.workspace_memory_dir.clone();
-    fs::create_dir_all(&dir).unwrap();
-    fs::create_dir_all(&memory).unwrap();
+    // As the node creates them, whatever the umask of the test process is:
+    // the persistence scope refuses a directory or ledger others can write.
+    pirc_node::private_dir::create_private_dirs(&dir).unwrap();
+    pirc_node::private_dir::create_private_dirs(&memory).unwrap();
     let ledger = memory.join("key.jsonl");
     fs::write(&ledger, "").unwrap();
+    std::fs::set_permissions(&ledger, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
     let socket_dir = root.join("state/inference");
     fs::create_dir_all(&socket_dir).unwrap();
     let socket = socket_dir.join("socket");

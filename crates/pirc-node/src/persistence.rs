@@ -348,6 +348,17 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::os::unix::fs::{PermissionsExt, symlink};
+    /// The scope's directory and files as the node creates them: private
+    /// whatever the umask of the test process is (the tests' own temporary
+    /// directories follow it, and a group-writable scope is refused).
+    fn private_dir(path: &Path) {
+        std::fs::create_dir(path).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fn private_file(path: &Path, data: &str) {
+        std::fs::write(path, data).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
     fn body(op: &str, path: &Path, data: &str) -> Value {
         json!({"op":op,"path":path,"data":base64::engine::general_purpose::STANDARD.encode(data)})
     }
@@ -355,9 +366,9 @@ mod tests {
     fn scopes_state_writes_and_revokes_tokens() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("session");
-        std::fs::create_dir(&root).unwrap();
+        private_dir(&root);
         let ledger = dir.path().join("memory.jsonl");
-        std::fs::write(&ledger, "").unwrap();
+        private_file(&ledger, "");
         let writes = Arc::new(Writes::default());
         let lease = writes
             .register("/fake/socket", &root, Some(&ledger))
@@ -417,9 +428,9 @@ mod tests {
     fn refuses_linked_files_and_parent_redirects_before_truncation() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("session");
-        std::fs::create_dir(&root).unwrap();
+        private_dir(&root);
         let victim = dir.path().join("victim");
-        std::fs::write(&victim, "untouched").unwrap();
+        private_file(&victim, "untouched");
         let writes = Arc::new(Writes::default());
         let lease = writes.register("/fake/socket", &root, None).unwrap();
         for kind in ["symlink", "hardlink", "parent"] {
