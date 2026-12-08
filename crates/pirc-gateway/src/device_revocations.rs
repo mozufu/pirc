@@ -92,17 +92,31 @@ pub async fn drain(app: &AppState, node: Option<&str>, device: Option<&str>) {
             }
         }
     };
+    // Each node is told on its own task, so one that does not answer (it waits
+    // out the request timeout) delays no other; a node's own rows go in order.
+    let mut by_node: std::collections::BTreeMap<String, Vec<(String, String)>> =
+        std::collections::BTreeMap::new();
     for (device, user, node_id) in pending {
+        by_node.entry(node_id).or_default().push((device, user));
+    }
+    let mut tasks = tokio::task::JoinSet::new();
+    for (node_id, rows) in by_node {
         if app.nodes.get(&node_id).is_none() {
             continue;
         }
-        if let Err(error) = tell(app, &device, &user, &node_id).await {
-            crate::log::warn(&format!(
-                "device revocation on node {node_id}: {}",
-                error.message
-            ));
-        }
+        let app = app.clone();
+        tasks.spawn(async move {
+            for (device, user) in rows {
+                if let Err(error) = tell(&app, &device, &user, &node_id).await {
+                    crate::log::warn(&format!(
+                        "device revocation on node {node_id}: {}",
+                        error.message
+                    ));
+                }
+            }
+        });
     }
+    while tasks.join_next().await.is_some() {}
 }
 
 /// Tell one node; on its answer, clear the Gateway's copies of the leases it
@@ -452,6 +466,70 @@ mod tests {
             away[0].payload,
             Some(json!({ "deviceId": a.id, "leases": [] }))
         );
+    }
+
+    /// A node that does not answer delays no other node: the one that does
+    /// answer is told and its row goes while the silent one is still waited on.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_silent_node_does_not_delay_another_node() {
+        let (app, _dir) = app_with_models(json!({}));
+        for (name, remote) in [("a-silent", "r1"), ("b-quick", "r2")] {
+            let conn = app.db.lock();
+            conn.sync_remote_workspaces(
+                name,
+                &[(
+                    "repo".into(),
+                    "Repo".into(),
+                    pirc_protocol::ModeId::new("directory").unwrap(),
+                )],
+            )
+            .unwrap();
+            conn.create_session(
+                &format!("{name}:repo"),
+                &format!("node://{name}/{remote}"),
+                name,
+                remote,
+                "alice",
+            )
+            .unwrap();
+        }
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        // The test hook is one function for every test node: the first node
+        // asked stays silent until released, the other answers.
+        let hook = Arc::new(move |_: pirc_protocol::NodeHttpRequest| {
+            if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                let _ = held.lock().unwrap().recv();
+            }
+            Ok(pirc_protocol::NodeHttpResponse {
+                status: 200,
+                body: Some(json!({})),
+            })
+        });
+        for name in ["a-silent", "b-quick"] {
+            let hook = hook.clone();
+            app.nodes
+                .set_test_node(node(name), move |request| hook(request));
+        }
+        let (device, _) = app.devices.create("alice", "Phone").unwrap();
+        let (status, body) = call(
+            &app,
+            "DELETE",
+            &format!("/api/devices/{}", device.id),
+            Some("alice"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, 204, "{body}");
+        // Told in the background: the answering node's row goes at once, the
+        // silent node's stays until it answers.
+        until(|| pending(&app).len() == 1).await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!(pending(&app).len(), 1);
+        release.send(()).unwrap();
+        until(|| pending(&app).is_empty()).await;
     }
 
     /// Revoking a device answers at once, even when a connected node never
