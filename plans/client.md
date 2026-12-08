@@ -63,6 +63,9 @@ Shared logic in `pirc_client`:
 - Event stream `/api/events` with cursor resume and the existing backoff
   (`min(20 s, 750 ms·2^n) + jitter`), early retry on connectivity regained or page
   visible, fatal close codes 4400/4401/4403/4404.
+- The `/api/hints` socket reconnects after any close code with the same backoff (the
+  backoff restarts only after a socket stayed open for 10 s); only 4401 and a refused
+  401/426 upgrade stop it. The connection indicator says Connected only while it is open.
 - The timeline reducer, ported from `apps/android/android/.../core/timeline/*.kt` and
   `apps/web/src/lib/state.ts`/`pi-messages.ts`, tested against `fixtures/timeline/`.
 - Commands with client-generated IDs, uncertain-outcome markers, and the rule that an

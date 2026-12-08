@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:test/test.dart';
@@ -11,12 +13,14 @@ class _Harness {
         if (failures.isNotEmpty) throw failures.removeAt(0);
         final socket = FakeEventSocket();
         sockets.add(socket);
+        if (closeImmediately != null) socket.serverClose(closeImmediately!);
         return socket;
       },
     );
     stream = HintStream(
       transport: transport,
       kinds: const {'sessions', 'pots'},
+      now: () => async.getClock(DateTime.utc(2026)).now(),
       random: FixedRandom(0),
     );
     stream.signals.listen(signals.add);
@@ -27,6 +31,9 @@ class _Harness {
   final sockets = <FakeEventSocket>[];
   final signals = <HintSignal>[];
   final failures = <Object>[];
+
+  /// Every socket the Gateway accepts is closed with this code at once.
+  int? closeImmediately;
 
   int get readAgain => signals.whereType<HintsReadAgain>().length;
   List<String> get hints => [
@@ -118,6 +125,81 @@ void main() {
         refused.signals.whereType<HintsStopped>().single.error,
         isA<PairingRequired>(),
       );
+    });
+  });
+
+  for (final code in [4400, 4403, 4404, 1000, 1006, 1011]) {
+    test('a socket closed with $code right after the open backs off', () {
+      fakeAsync((async) {
+        final h = _Harness(async)
+          ..closeImmediately = code
+          ..stream.start();
+        async.flushMicrotasks();
+        expect(h.stream.state, EventConnectionState.waiting);
+        expect(h.signals.whereType<HintsStopped>(), isEmpty);
+        // Opens at 0, 0.75, 2.25, 5.25, 11.25, 23.25 s ...: it keeps trying
+        // and the gaps grow instead of starting over at every open.
+        async.elapse(const Duration(seconds: 6));
+        expect(h.sockets, hasLength(4));
+        async.elapse(const Duration(seconds: 54));
+        expect(h.sockets.length, inInclusiveRange(6, 9));
+        expect(h.stream.state, isNot(EventConnectionState.stopped));
+        unawaited(h.stream.close());
+      });
+    });
+  }
+
+  test('the state leaves connected when the socket closes', () {
+    fakeAsync((async) {
+      final h = _Harness(async)..stream.start();
+      async.flushMicrotasks();
+      expect(h.stream.state, EventConnectionState.connected);
+      h.sockets.last.serverClose(4400, 'Invalid request');
+      async.flushMicrotasks();
+      expect(h.stream.state, EventConnectionState.waiting);
+      expect(h.signals.whereType<HintConnectionChanged>().map((s) => s.state), [
+        EventConnectionState.connecting,
+        EventConnectionState.connected,
+        EventConnectionState.waiting,
+      ]);
+      async.elapse(const Duration(milliseconds: 750));
+      expect(h.stream.state, EventConnectionState.connected);
+      expect(h.sockets, hasLength(2));
+    });
+  });
+
+  test('the backoff starts over after a socket stayed open', () {
+    fakeAsync((async) {
+      final h = _Harness(async)..stream.start();
+      async.flushMicrotasks();
+      h.sockets.last.serverClose(1006);
+      async.elapse(const Duration(milliseconds: 750));
+      h.sockets.last.serverClose(1006);
+      async.flushMicrotasks();
+      expect(h.stream.attempts, 2);
+      async.elapse(const Duration(milliseconds: 1500));
+      expect(h.sockets, hasLength(3));
+      async.elapse(const Duration(seconds: 10));
+      h.sockets.last.serverClose(1006);
+      async.flushMicrotasks();
+      expect(h.stream.attempts, 1, reason: 'counting from the last close');
+      async.elapse(const Duration(milliseconds: 750));
+      expect(h.sockets, hasLength(4));
+    });
+  });
+
+  test('a refused upgrade other than 401 and 426 is retried', () {
+    fakeAsync((async) {
+      final h = _Harness(async)
+        ..failures.addAll([
+          const EventSocketRefused(400, 'bad'),
+          const EventSocketRefused(404, 'gone'),
+          const EventSocketRefused(503, 'busy'),
+        ])
+        ..stream.start();
+      async.elapse(const Duration(seconds: 10));
+      expect(h.signals.whereType<HintsStopped>(), isEmpty);
+      expect(h.stream.state, EventConnectionState.connected);
     });
   });
 }

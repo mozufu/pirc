@@ -242,6 +242,38 @@ void main() {
   });
 
   testWidgets(
+    'a hint socket closed with 4400 leaves Connected and reconnects',
+    (tester) async {
+      final gateway = FakeGateway();
+      final container = await pumpApp(tester, gateway: gateway);
+      expect(
+        container.read(appConnectionStateProvider),
+        AppConnectionState.online,
+      );
+      int hintSockets() => gateway.sockets
+          .where((socket) => socket.target.path == '/api/hints')
+          .length;
+
+      expect(hintSockets(), 1);
+      gateway.socket('/api/hints')!.serverClose(4400);
+      await tester.pump();
+      expect(
+        container.read(appConnectionStateProvider),
+        AppConnectionState.reconnecting,
+      );
+      expect(container.read(hintsProvider), EventConnectionState.waiting);
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      await tester.pump(const Duration(seconds: 2));
+      expect(hintSockets(), 2, reason: 'the hint socket is opened again');
+      expect(
+        container.read(appConnectionStateProvider),
+        AppConnectionState.online,
+      );
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
     'language, appearance, text size and start tab survive a restart',
     (tester) async {
       final gateway = FakeGateway();

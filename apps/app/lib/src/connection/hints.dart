@@ -111,9 +111,11 @@ final appConnectionStateProvider = Provider<AppConnectionState>((ref) {
     ConnectionPhase.offline => AppConnectionState.offline,
     ConnectionPhase.upgradeRequired => AppConnectionState.upgradeRequired,
     ConnectionPhase.signedOut => AppConnectionState.signedOut,
+    // Connected only while the hint socket is open: connecting, waiting for
+    // the next try, or stopped all mean the Gateway is not being heard.
     ConnectionPhase.online =>
-      hints == EventConnectionState.waiting
-          ? AppConnectionState.reconnecting
-          : AppConnectionState.online,
+      hints == EventConnectionState.connected
+          ? AppConnectionState.online
+          : AppConnectionState.reconnecting,
   };
 });

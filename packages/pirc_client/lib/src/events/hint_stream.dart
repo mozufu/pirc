@@ -51,15 +51,24 @@ const hintKinds = {
 };
 
 /// The `/api/hints` socket: change hints without a session. It reconnects
-/// with the backoff of [SessionEventStream], stops on the same fatal close
-/// codes, and connects again after close code 1013 (the client was too slow).
+/// with the backoff of [SessionEventStream] after any close, whatever the
+/// code (including 4400, 4403 and 4404: a hint socket has nothing to resume,
+/// so the Gateway answering badly must not leave the app without hints). Only
+/// 4401 (token revoked) and a refused 401/426 upgrade stop it. After close
+/// code 1013 (the client was too slow) it connects again at once.
+///
+/// The backoff restarts only once a socket has stayed open for [stableAfter]:
+/// one the Gateway closes right after the open keeps backing off.
 class HintStream {
   HintStream({
     required this.transport,
     required this.kinds,
     this.connectTimeout = const Duration(seconds: 15),
+    this.stableAfter = const Duration(seconds: 10),
+    DateTime Function()? now,
     Random? random,
-  }) : assert(kinds.isNotEmpty && kinds.every(hintKinds.contains)),
+  }) : _now = now ?? DateTime.now,
+       assert(kinds.isNotEmpty && kinds.every(hintKinds.contains)),
        _random = random ?? Random();
 
   final Transport transport;
@@ -67,12 +76,17 @@ class HintStream {
   /// Subset of [hintKinds].
   final Set<String> kinds;
   final Duration connectTimeout;
+
+  /// How long a socket must stay open before the backoff starts over.
+  final Duration stableAfter;
+  final DateTime Function() _now;
   final Random _random;
 
   final _signals = StreamController<HintSignal>.broadcast();
   EventSocket? _socket;
   StreamSubscription<Object?>? _subscription;
   Timer? _timer;
+  DateTime? _openedAt;
   int _attempts = 0;
   int _generation = 0;
   EventConnectionState _state = EventConnectionState.idle;
@@ -150,7 +164,7 @@ class HintStream {
       return;
     }
     _socket = socket;
-    _attempts = 0;
+    _openedAt = _now();
     _setState(EventConnectionState.connected);
     _emit(const HintsReadAgain());
     _subscription = socket.messages.listen(
@@ -171,17 +185,14 @@ class HintStream {
   void _onClosed(int? code) {
     _subscription = null;
     _socket = null;
+    final openedAt = _openedAt;
+    _openedAt = null;
+    if (openedAt != null && _now().difference(openedAt) >= stableAfter) {
+      _attempts = 0;
+    }
     if (_state == EventConnectionState.stopped) return;
-    if (code != null && fatalCloseCodes.contains(code)) {
-      return _stop(
-        code == 4401
-            ? const PairingRequired('Device token revoked or expired')
-            : ApiError(
-                code - 4000,
-                'hint_socket_closed',
-                'Hint socket closed ($code)',
-              ),
-      );
+    if (code == 4401) {
+      return _stop(const PairingRequired('Device token revoked or expired'));
     }
     if (code == backpressureCloseCode) {
       // Too slow: connect again at once; the open reads everything again.
@@ -196,11 +207,8 @@ class HintStream {
     401 => const PairingRequired('Hint socket refused (401)'),
     426 => const ClientUpgradeRequired('Hint socket refused (426)'),
     409 => const AccountChanged('Hint socket refused (409)'),
-    400 || 403 || 404 => ApiError(
-      status!,
-      'hint_socket_refused',
-      'Hint socket refused ($status)',
-    ),
+    // Any other refusal (400, 403, 404, 5xx, …) is retried: the Gateway may
+    // be restarting or behind a proxy that is down.
     _ => null,
   };
 
