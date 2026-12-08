@@ -42,14 +42,16 @@ Examples of what the user sees (illustrative versions, not releases):
     so a published release's assets and tag cannot be changed; GitHub attaches a
     signed release attestation listing the tag, commit and assets.
   - **Checks by the updater.** Before installing, the updater fetches the release
-    from GitHub itself, requires it to be immutable, verifies the release attestation
-    if the step 0 spike shows that is practical, and checks every download's size and
-    SHA-256 against the release's own `pirc-release.json`.
-  - **A waiting period.** An update is offered only after the release has been
-    public for 48 hours (24 hours when it fixes a `security` advisory), counted
-    from the `published_at` that the GitHub Releases API reports, never from the
-    index. A release that should not have been published can be withdrawn in that
-    time.
+    from GitHub itself, requires it to be immutable, checks every asset's digest
+    from the GitHub API and every download's size and SHA-256 against the release's
+    own `pirc-release.json`, all over HTTPS. It does not verify the release
+    attestation (P54).
+  - **A waiting period.** An update runs unattended only after the release has
+    been public for 48 hours (24 hours when it fixes a `security` advisory),
+    counted from the `published_at` that the GitHub Releases API reports, never
+    from the index. A release that should not have been published can be withdrawn
+    in that time. Within it, the owner can still choose **Update now** from About
+    after a warning (P54, step 6).
 
   What this does not cover: someone who controls the owner's GitHub account can
   publish a normal-looking release. The waiting period and the owner's consent
@@ -73,6 +75,18 @@ Examples of what the user sees (illustrative versions, not releases):
 - **A Chromium below the release's minimum is not started (P53).** The node keeps
   working, but its browser tools fail with the reason and About shows it; `web_read`
   and `web_search` do not use that browser and are unaffected.
+
+- **No attestation check; the waiting period holds unattended updates (P54).**
+  The step 0c spike showed GitHub's release attestation can be verified in Rust,
+  but it adds about 1.1 MB, a pre-1.0 dependency and a second trust root (GitHub's
+  TUF root, whose certificates rotate about every six months) that could block a
+  security update, and it does not help against a compromised owner account. The
+  updater relies on immutable releases, the API's asset digests, HTTPS and SHA-256;
+  `gh release verify <tag>` stays a manual check in the guide. It trusts no field
+  that stays editable after publishing (title, notes, the latest flag; `prerelease`
+  only as the consistency check of P52). Release tags are lightweight. The waiting
+  period applies to **Update when idle**; **Update now** inside it shows how long
+  ago the release was published and needs an extra confirmation.
 
 ## Version model (existing, kept)
 
@@ -100,7 +114,8 @@ Two kinds of document, both JSON, both read only over HTTPS from fixed URLs:
 - **One release file per version**, `pirc-release.json`, an asset of that version's
   immutable GitHub Release. It holds what is fixed at release time: API version,
   node protocol, supported migration paths and every asset with its size and SHA-256,
-  image digests included. The release attestation covers it like any other asset.
+  image digests included. Like every asset, it cannot change once the release is
+  published.
 
 Release index (example):
 
@@ -252,7 +267,8 @@ Release file (example):
   real guard is that every Gateway validates the index itself and keeps its last
   good copy, so a malformed index only shows "could not check". Neither check
   catches a valid but wrong advisory or status; the owner reviews each index edit.
-- **0c Spike: verifying the release attestation.** GitHub signs immutable releases
+- **0c Spike: verifying the release attestation (done 2026-12-08; P54: not
+  adopted).** GitHub signs immutable releases
   with an attestation in the Sigstore bundle format. Measure whether the updater
   can verify it in Rust (the `sigstore` crate or a small verifier for this one
   bundle type): binary size, the trust root it needs and how that root is updated,
@@ -313,6 +329,8 @@ details.
   **View release** (opens the exact tag page in the browser).
 - **Banner** on the Chat and Work tabs for `update_now` or severity `high`/`critical`;
   it can be hidden per advisory and comes back when a new advisory matches.
+  During a release's waiting period it offers only **View release**, never an
+  update.
 - **On `426 client_upgrade_required`**: the client reads `/api/capabilities` and
   `/api/updates` (both exempt from the version check) and names the release whose API
   version matches the server, with its link, instead of a generic message.
@@ -452,7 +470,7 @@ rollback. The updater image carries the Compose CLI and runs
 it behaves as a manual update would; it does not reimplement Compose on the Docker
 API. Its control socket is shared only with the Gateway.
 The updater fetches the release from GitHub itself and runs the step 0 checks
-(immutable release, attestation if adopted, release file); it takes nothing from
+(immutable release, asset digests, release file); it takes nothing from
 the Gateway beyond the version of the approved plan. It pulls exact digests and can
 recreate only the registered services in its own Compose project. On a Compose
 host it is the update coordinator (6a). It accepts apply or rollback only for a
@@ -593,9 +611,12 @@ automatically restore a snapshot once new writes may have occurred.
    stale plans and arbitrary commands over the Gateway connection. It does not
    defend against an already compromised Gateway, which controls pots and nodes
    anyway; such a Gateway can at most start an update to a release that passes the
-   updater's own GitHub checks. The sheet is offered only after the waiting period
-   (P28); before that, the About page shows when the update becomes available and
-   **View release**.
+   updater's own GitHub checks. Within the waiting period (P28, P54) the sheet
+   offers only **Update now**, opened from About and never from a banner or an
+   advisory: it states how many hours ago the release was published and that
+   updates normally wait 48 hours so a mistaken release can be withdrawn, and asks
+   for a second confirmation before the browser approval. **Update when idle**
+   appears once the waiting period has ended.
 3. **When the token is checked (P44).** The token must be valid when draining
    starts: within 15 minutes for **Update now**, or before the chosen deadline for
    **Update when idle**. If the deadline passes before the installation is idle,
@@ -692,13 +713,13 @@ data, and post-commit recovery does not discard new writes.
   `chromiumMinimum` in `pirc-release.json` for display); a node whose host Chromium
   is older does not start it (P53): browser tools fail with the reason,
   About shows it, and the node keeps working otherwise.
-- `releasing.md` gains: the precondition, enabling immutable releases, when to add
+- `releasing.md` gains: the precondition, enabling immutable releases, lightweight
+  release tags, `gh release verify <tag>` as the owner's manual check, when to add
   an advisory, how to withdraw a release, and that a release published by mistake
   is withdrawn, never edited.
 
 **Done when:** a dry run in a test repository publishes an immutable pre-release
-with `images: []` whose attestation verifies (`gh release verify`, and the updater
-check if step 0c adopts it); the re-download check catches a replaced draft asset;
+with `images: []` whose attestation verifies with `gh release verify`; the re-download check catches a replaced draft asset;
 `add-release` refuses a mutable release; each edit command refuses to write an
 invalid index and `release-info.ts check` refuses one (P45); a
 withdrawn version stops being offered at the next check. M10A can then be accepted
