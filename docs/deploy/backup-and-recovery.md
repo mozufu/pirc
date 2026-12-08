@@ -1,6 +1,6 @@
 # Backup and recovery
 
-**0.4.0 cutover:** restore TS 0.3.0 backups only with the old release. Rust requires fresh state; do not import old databases, provider settings, VAPID keys or sessions. See [Upgrades](upgrades.md).
+**0.11.0 fresh start:** 0.11.0 does not read state from 0.10.x or earlier. Do not restore a backup from an older release into it. A backup restores into the release that made it or a newer one; an older executable refuses a newer database ([Upgrades](upgrades.md#upgrade-order-and-the-node-protocol)).
 
 ## What to back up
 
@@ -33,21 +33,31 @@ Workspaces (repositories) are not pirc state; back them up as you already do. `<
 SQLite runs in WAL mode; copy it with `sqlite3`'s backup API or after stopping the service, not with a bare `cp` of a live file.
 
 ```sh
-# gateway host
-systemctl stop pirc            # (NixOS) or the equivalent; nodes reconnect afterwards
+# gateway host, NixOS (nodes reconnect afterwards)
+systemctl stop pirc
 tar -C /var/lib/pirc -czf pirc-daemon-$(date +%F).tgz daemon
 systemctl start pirc
 
-# online alternative for the database alone
-sqlite3 /var/lib/pirc/daemon/gateway.sqlite ".backup '/backup/gateway-$(date +%F).sqlite'"
+# gateway host and node, plain Linux (systemd): use your own unit names and PIRC_STATE_DIR
+systemctl stop pirc-gateway
+tar -C /var/lib -czf pirc-gateway-$(date +%F).tgz pirc-gateway    # PIRC_STATE_DIR=/var/lib/pirc-gateway
+systemctl start pirc-gateway
+systemctl stop pirc-node
+tar -C /var/lib -czf pirc-node-$(date +%F).tgz pirc-node          # PIRC_STATE_DIR=/var/lib/pirc-node
+systemctl start pirc-node
 
-# a node
-launchctl bootout gui/$(id -u)/dev.pirc.node-agent      # macOS
+# online alternative for the database alone; the subshell makes the file private (0600)
+(umask 077 && sqlite3 /var/lib/pirc/daemon/gateway.sqlite ".backup '/backup/gateway-$(date +%F).sqlite'")
+
+# a node on macOS
+launchctl bootout gui/$(id -u)/dev.pirc.node-agent
 tar -C ~/.local/state -czf pirc-node-$(date +%F).tgz pirc-node   # PIRC_STATE_DIR
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.pirc.node-agent.plist
 ```
 
-Backups contain conversations, memory and OAuth tokens: encrypt them and keep them off any world-readable share. Both databases open with SQLite's `secure_delete`, so deleted and overwritten rows are zeroed in the database file; measured on a representative write mix, it adds under 1% WAL bytes and no measurable time. It does not clean WAL frames written before the zeroing reached the file (until the next checkpoint overwrites them), copies, backups, or the tombstones kept on purpose: a backup is not a redaction boundary.
+The `tar` archives are created with your `umask` too. Run the commands under `umask 077`, or `chmod 600` the archives, and keep the target directory private.
+
+A backup holds secrets: conversations, memory, device-token hashes, OAuth tokens and the push signing key (and, on a node, the browser profiles with their logins). Encrypt them and keep them off any world-readable share. Both databases open with SQLite's `secure_delete`, so deleted and overwritten rows are zeroed in the database file; measured on a representative write mix, it adds under 1% WAL bytes and no measurable time. It does not clean WAL frames written before the zeroing reached the file (until the next checkpoint overwrites them), copies, backups, or the tombstones kept on purpose: a backup is not a redaction boundary.
 
 ## Restoring
 

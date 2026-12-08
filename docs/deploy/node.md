@@ -105,6 +105,8 @@ See [Checkpoints](../development/historical-records.md#retired-plans-2026-11-24)
 
 ## Identity and link
 
+Nodes do not pair the way phones do. To add a node (the chat node too), add an entry `"<nodeId>": "<secret>"` to the gateway's `PIRC_NODE_TOKENS`, restart the gateway, and start the node with the same `PIRC_NODE_ID` and `PIRC_NODE_TOKEN`. See [Gateway](gateway.md) for `PIRC_NODE_TOKENS` and [Secrets](secrets.md#generating) for generating the token. Phones pair with device tokens instead ([Device tokens](../development/gateway-and-node.md#device-tokens)).
+
 | Variable                             | Required | Default | Meaning                                                                                                                                               |
 | ------------------------------------ | -------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PIRC_NODE_ID`                       | yes      | —       | `[a-zA-Z0-9_-]{1,100}`; must be a key of the gateway's `PIRC_NODE_TOKENS`. Workspaces show as `<nodeId>:<workspaceId>`.                               |
@@ -150,7 +152,7 @@ The chat node keeps the `pots` workspace under `$STATE/chat/pots/`, with each po
 
 ## Agent process
 
-The node executable supports the internal `agent` and `ptc-guest` commands and re-executes itself for those workers (`ptc-guest` runs one `ptc` script in the native QuickJS interpreter, with an empty environment, inside the agent's sandbox). These are not separately deployed executables. Keep the gateway and both node roles on the same release/protocol version ([Upgrades](upgrades.md)).
+The node executable supports the internal `agent` and `ptc-guest` commands and re-executes itself for those workers (`ptc-guest` runs one `ptc` script in the native QuickJS interpreter, with an empty environment, inside the agent's sandbox). These are not separately deployed executables. Keep the gateway and both node roles on the same release/protocol version ([Upgrades](upgrades.md#upgrade-order-and-the-node-protocol)).
 
 | Variable                                          | Default           | Meaning                                                                                                                                                                                             |
 | ------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -176,7 +178,7 @@ To give agents a credential on purpose (a `GITHUB_TOKEN` for the agent's own `gh
 Mode definitions are the exception: they belong only to the gateway and are
 distributed over the node link, never loaded from node-local mode files. Agents
 receive validated `PIRC_MODE` JSON; `PIRC_WORKSPACE_KIND` is retired. See
-[workspace modes](../guides/modes.md) and the [protocol-12 upgrade](upgrades.md).
+[workspace modes](../guides/modes.md).
 
 ```
 ~/.config/.pirc/
@@ -252,7 +254,7 @@ Workspaces may add `<workspace>/.pirc/config.json` with only `allowedPaths`, `en
 
 - `SIGTERM`: closes the link, gives agents `PIRC_SHUTDOWN_GRACE_MS` to exit, then exits. Runs in progress become `interrupted` on the next start.
 - On reconnect after a gateway restart, the node re-registers its workspaces, and the gateway bumps the event epoch so clients refetch snapshots.
-- A node whose protocol version differs from the gateway's is closed with code `4426` and logs `daemon rejected this node protocol version`; see [Upgrades](upgrades.md).
+- A node whose protocol version differs from the gateway's is closed with code `4426` and logs `daemon rejected this node protocol version`; see [Upgrades](upgrades.md#upgrade-order-and-the-node-protocol).
 
 ## Minimal environment file
 

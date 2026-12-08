@@ -120,7 +120,7 @@ starting the daemon.
 
 - `SIGHUP`: reload `models.json`.
 - `SIGTERM`: graceful shutdown. On the next start, unfinished runs become `interrupted`, pending interactions `stale`, leases are dropped and commands whose acknowledgement was lost become `outcome_unknown` (never retried automatically).
-- Logs use the native gateway’s text format. They contain request metadata, never provider bodies or tokens.
+- Logs are JSON lines on stderr, one object per line: `{"level":30,"time":<ms>,"msg":"…"}` (30 info, 40 warn, 50 error). The node writes the same format. They contain request metadata, never provider bodies or tokens.
 
 ## Health check
 

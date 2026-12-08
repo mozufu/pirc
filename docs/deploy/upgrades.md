@@ -23,6 +23,35 @@ Later updates from an installed 0.11.0 keep data through supported forward
 migrations ([update plan](../../plans/updates.md#step-3--schema-migrations-from-the-release-on)).
 Upgrade notes for older releases are in [historical records](../development/historical-records.md#upgrade-notes-before-0110).
 
+## Upgrade order and the node protocol
+
+The Gateway and every node (the chat node, each coding node, local and remote) must run the same node protocol. The number is `NODE_PROTOCOL_VERSION` in `crates/pirc-protocol/src/lib.rs`; it is 22 in this release. Both executables carry it.
+
+**What happens on a mismatch.** The node connects and sends a `register` message with its protocol. If it differs from the Gateway's, the Gateway closes the link with code `4426` and the reason `node protocol <n> != daemon 22`. For a node that sends no protocol, the reason names protocol 1. The Gateway does not register the node. Until the node is fixed:
+
+- the node is missing from `GET /api/nodes`, and its sessions answer `503 node_offline`;
+- the node logs this line (a JSON line at level 50), and tries again every 3 seconds, so the line repeats:
+  `daemon rejected this node protocol version; upgrade the daemon and node together: node protocol 21 != daemon 22`
+
+Only the Gateway checks the version; the node does not check the Gateway's. No data changes: when the versions match again, the node registers on its next try.
+
+**Order.**
+
+1. Take a [backup](backup-and-recovery.md#taking-a-backup) of the Gateway and of each node. A newer executable migrates its database in place on start (see Downgrade below).
+2. Install the new `pirc-gateway` and restart it.
+3. Install the new `pirc-node` on every machine, then restart each node (and the chat node). A node that still runs the old executable stays disconnected until then.
+
+Either side may go first, because the check happens when a node connects. Doing the Gateway first leaves the old nodes offline until their turn, so keep that window short. A NixOS flake bump upgrades the co-located Gateway and node together; remote nodes must follow in the same window ([NixOS](nixos.md#upgrading-the-module)).
+
+To see what runs where, read `GET /api/updates`: `gateway.nodeProtocol` is the Gateway's protocol, and each entry of `nodes` shows the `version` that node reported.
+
+**Downgrade.** An older executable does not read a database that a newer one has migrated. It stops at start with an error, and nothing is changed:
+
+- Gateway: `pirc-gateway: <path> has schema version <n>, newer than this gateway's <m>`
+- Node: `pirc-node: <path> has schema version <n>, which this node (<m>) does not know`
+
+To go back, stop the Gateway and every node, restore the backups you took before the upgrade, and start the old executables. Run the Gateway and all nodes on the older release, since a mix of releases fails on the node protocol as above. Sessions and settings made after the backup are lost.
+
 ## TLS trust update: October 2026
 
 The Rust gateway's outbound HTTPS and the node's `wss://` connection use

@@ -130,7 +130,7 @@ nix build .#pirc-node
 
 The NixOS module runs the gateway and, by default, a local node, as two unprivileged service accounts. It can generate an nginx virtual host that uses an Authelia-compatible `auth_request` endpoint. Model providers, agent configuration, secrets, TLS certificates, workspace permissions and host names are explicit inputs, not unsafe defaults.
 
-The [deployment guides](docs/deploy/README.md) cover topology, configuration, the reverse proxy, the NixOS module, macOS launchd nodes, secrets, backups and troubleshooting. To move from 0.10.x or earlier to 0.11.0, back up your state, then start with new state, pair the devices again and log in to the providers again.
+The [deployment guides](docs/deploy/README.md) cover topology, configuration, the reverse proxy, the NixOS module, macOS launchd nodes, secrets, backups and troubleshooting. To move from 0.10.x or earlier to 0.11.0, back up your state, then start with new state, pair the devices again and log in to the providers again. The Svelte web bundle (`apps/web`) does not work with this Gateway; the [Web bundle](docs/deploy/reverse-proxy.md#web-bundle) section says what to serve until the Web cutover.
 
 ## Documentation
 

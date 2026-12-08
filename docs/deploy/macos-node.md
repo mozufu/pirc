@@ -17,7 +17,7 @@ Choose one:
   target/release/pirc-node --version
   ```
 
-  Copy it to `~/.local/pirc-node/bin/pirc-node`. No Bun, Node, srt or Playwright installation is needed. Install git and Chromium/Chrome (optional ffmpeg for recording); macOS provides `sandbox-exec`. For the chat role append `chat` to the launch command. Existing 0.3.0 installations must use [fresh state](upgrades.md).
+  Copy it to `~/.local/pirc-node/bin/pirc-node`. No Bun, Node, srt or Playwright installation is needed. Install git and Chromium/Chrome (optional ffmpeg for recording); macOS provides `sandbox-exec`. For the chat role append `chat` to the launch command. Installations from 0.10.x or earlier must use [fresh state](upgrades.md#pirc-0110-fresh-start-from-010x-or-earlier).
 
 ## 2. Layout
 

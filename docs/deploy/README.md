@@ -14,14 +14,14 @@ These pages describe how to run pirc outside a development checkout. Each page c
 | [Secrets](secrets.md)                         | Which secrets exist, where each one lives, how to generate and rotate them                                        |
 | [NixOS](nixos.md)                             | The `services.pirc` module: options, accounts, remote nodes, upgrading                                            |
 | [macOS node](macos-node.md)                   | A launchd node on a Mac, with or without Nix                                                                      |
-| [Upgrades](upgrades.md)                       | Release order, the node protocol version, reloads without restarts, rollback                                      |
+| [Upgrades](upgrades.md)                       | The 0.11.0 fresh start, upgrade order and the node protocol, downgrade, the TLS trust update                      |
 | [Backup and recovery](backup-and-recovery.md) | What to back up per process, restore, crash semantics, manual database surgery                                    |
 | [Troubleshooting](troubleshooting.md)         | Symptoms, their causes and the commands that confirm them                                                         |
 
 ## Requirements
 
-- The two native executables: `pirc-gateway` and `pirc-node` (chat: `pirc-node chat`). `bun run build` produces them in `target/release/` plus the static web bundle; Nix packages are `.#pirc-gateway` and `.#pirc-node`. No Bun/Node runtime, srt or Playwright package is shipped. Install git, Linux bubblewrap, Chromium/Chrome and optional ffmpeg. Protocol 10 requires a coordinated [fresh-start migration](upgrades.md) from 0.3.0.
-- The static web bundle (`apps/web/dist`, or the gateway package's `share/pirc/web`) served by a web server: the gateway does **not** serve it.
+- The two native executables: `pirc-gateway` and `pirc-node` (chat: `pirc-node chat`). `cargo build --locked --release -p pirc-gateway -p pirc-node` produces them in `target/release/`; Nix packages are `.#pirc-gateway` and `.#pirc-node`. No Bun/Node runtime, srt or Playwright package is shipped. Install git, Linux bubblewrap, Chromium/Chrome and optional ffmpeg. 0.11.0 starts on new state: see the [fresh start](upgrades.md#pirc-0110-fresh-start-from-010x-or-earlier). The Gateway and every node must run the same [node protocol](upgrades.md#upgrade-order-and-the-node-protocol).
+- A static web server for the Web client; the gateway does **not** serve it. The bundle in `apps/web/dist` and in the gateway package's `share/pirc/web` is the old Svelte client, which this Gateway refuses (`426`). Build the Flutter Web client instead: see [Web bundle](reverse-proxy.md#web-bundle).
 - A reverse proxy that performs forward authentication (Authelia or compatible) and terminates TLS.
 - A model backend reachable **from the gateway**: a subscription login made in the web UI, or an API-key endpoint from the web UI or `models.json`.
 - A private network (VPN, tailnet, LAN). pirc is a single-user tool; see the threat model in the [top-level README](../../README.md#security-model).

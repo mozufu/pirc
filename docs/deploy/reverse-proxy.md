@@ -4,12 +4,12 @@ The gateway has no login of its own. It trusts an identity header **only** from 
 
 ## Routes
 
-| Path                                             | Forward auth | Identity header                | Notes                                                                                   |
-| ------------------------------------------------ | ------------ | ------------------------------ | --------------------------------------------------------------------------------------- |
-| `/` (static web bundle)                          | yes          | not needed                     | Serve `apps/web/dist` (Nix: `share/pirc/web`) with a SPA fallback to `index.html`.      |
-| `/api/…`, browser requests                       | yes          | **set** from the auth response | HTTP and WebSocket (`/api/events`, terminal and browser streams). Long-lived upgrades.  |
-| `/api/…` with `Authorization: Bearer pirc_dev_…` | **no**       | **stripped**                   | Phone device tokens; the gateway validates them itself.                                 |
-| `/node/connect`                                  | **no**       | **stripped**                   | WebSocket from nodes, authenticated by `PIRC_NODE_TOKEN`. Only needed for remote nodes. |
+| Path                                             | Forward auth | Identity header                | Notes                                                                                    |
+| ------------------------------------------------ | ------------ | ------------------------------ | ---------------------------------------------------------------------------------------- |
+| `/` (static web bundle)                          | yes          | not needed                     | Serve the Flutter Web build ([Web bundle](#web-bundle)) with a fallback to `index.html`. |
+| `/api/…`, browser requests                       | yes          | **set** from the auth response | HTTP and WebSocket (`/api/events`, terminal and browser streams). Long-lived upgrades.   |
+| `/api/…` with `Authorization: Bearer pirc_dev_…` | **no**       | **stripped**                   | Phone device tokens; the gateway validates them itself.                                  |
+| `/node/connect`                                  | **no**       | **stripped**                   | WebSocket from nodes, authenticated by `PIRC_NODE_TOKEN`. Only needed for remote nodes.  |
 
 Rules that hold for every route:
 
@@ -20,6 +20,21 @@ Rules that hold for every route:
 - Do not expose the gateway or the proxy on the public Internet (no Tailscale Funnel). Forward auth is a second factor for a private network, not an Internet-facing login.
 - Static serving: the bundle is immutable per build. The `index.html` and `sw.js` should be served with `Cache-Control: no-cache` so upgrades are seen; hashed files under `/assets/` may be cached for long.
 - Send the [security response headers](#security-response-headers) with the static app.
+
+## Web bundle
+
+The gateway does not serve the Web client; a static server behind the proxy does.
+
+The old Svelte client (`apps/web`) does not work with this Gateway. It sends no `X-Pirc-Client` header, so the Gateway answers its API calls `426 client_upgrade_required` ([Client version](../development/gateway-and-node.md#client-version)), and the page shows an error instead of sessions. The Nix package's `share/pirc/web`, the release archives' `share/pirc/web` and `apps/web/dist` still hold that client until the Web cutover (M11, see the [roadmap](../../plans/roadmap.md)); do not serve them.
+
+What to serve is the Flutter Web build of `apps/app`:
+
+```sh
+cd apps/app
+flutter build web
+```
+
+The files are in `apps/app/build/web`. Serve that directory at `/`. No release or Nix package carries this build yet. Its production setup (self-hosted CanvasKit and fonts, a content security policy, the service worker and cache headers) is part of M11 ([plans/client.md](../../plans/client.md#web-build-m11)), so treat a self-built bundle as a preview and check it behind your proxy before you rely on it. The [NixOS module](nixos.md)'s virtual host serves the package's `share/pirc/web`, so it serves the old client until M11; to serve your own build, set the virtual host's `root` with `lib.mkForce`.
 
 ## Device tokens
 
