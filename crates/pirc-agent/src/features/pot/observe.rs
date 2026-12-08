@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
 
+use super::{answered, result_schema};
 use crate::LocalBoxFuture;
 use crate::channels::process_gateway;
-use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec, typed};
+use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec};
 
 pub const NOTE_TOOL: &str = "observe_note";
 pub const READ_TOOL: &str = "observe_read";
@@ -99,7 +100,7 @@ impl ObserveTool {
                     "required": ["eventId", "note"],
                     "additionalProperties": false,
                 }),
-                None,
+                result_schema(NOTE_TOOL),
             ),
             operation: "pot.observe.note",
             describe: describe_note,
@@ -116,7 +117,7 @@ impl ObserveTool {
                     "required": ["eventId"],
                     "additionalProperties": false,
                 }),
-                None,
+                result_schema(READ_TOOL),
             ),
             operation: "pot.observe.read",
             describe: describe_read,
@@ -130,7 +131,7 @@ impl ObserveTool {
             .request(self.operation, args, Some(&ctx.signal))
             .await
         {
-            Ok(result) => Ok(typed((self.describe)(&result), result, None, false)),
+            Ok(result) => Ok(answered(self.spec.name, &result, self.describe)),
             Err(error) => Ok(ToolResult::error(error.message().to_owned())),
         }
     }

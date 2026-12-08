@@ -5,9 +5,10 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
 
+use super::{answered, result_schema};
 use crate::LocalBoxFuture;
 use crate::channels::process_gateway;
-use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec, typed};
+use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec};
 
 pub const OPEN_TOOL: &str = "work_open";
 pub const SEND_TOOL: &str = "work_send";
@@ -32,12 +33,6 @@ fn string(description: &str) -> Value {
 }
 
 fn describe_open(result: &Value) -> String {
-    if result["state"] == "awaiting_approval" {
-        return format!(
-            "That model needs the user's approval; approval {} is waiting. You are woken with the answer: if it is \"allow once\", call work_open again with the same arguments and approvalId.",
-            result["approvalId"].as_str().unwrap_or("?")
-        );
-    }
     let session = result["work"]["sessionId"].as_str().unwrap_or("?");
     match result["instruction"]["delivery"].as_str() {
         Some("delivered") => {
@@ -106,7 +101,7 @@ impl WorkTool {
                     "required": ["workspaceId", "title", "instruction"],
                     "additionalProperties": false,
                 }),
-                None,
+                result_schema(OPEN_TOOL),
             ),
             operation: "pot.work.open",
             describe: describe_open,
@@ -126,7 +121,7 @@ impl WorkTool {
                     "required": ["sessionId", "instruction"],
                     "additionalProperties": false,
                 }),
-                None,
+                result_schema(SEND_TOOL),
             ),
             operation: "pot.work.send",
             describe: describe_send,
@@ -143,7 +138,7 @@ impl WorkTool {
                     "required": ["sessionId"],
                     "additionalProperties": false,
                 }),
-                None,
+                result_schema(STATUS_TOOL),
             ),
             operation: "pot.work.status",
             describe: describe_status,
@@ -157,7 +152,7 @@ impl WorkTool {
             .request(self.operation, args, Some(&ctx.signal))
             .await;
         match answer {
-            Ok(result) => Ok(typed((self.describe)(&result), result, None, false)),
+            Ok(result) => Ok(answered(self.spec.name, &result, self.describe)),
             Err(error) => Ok(ToolResult::error(error.message().to_owned())),
         }
     }
@@ -191,10 +186,17 @@ mod tests {
 
     #[test]
     fn results_read_as_what_the_pot_should_do_next() {
-        let waiting =
-            describe_open(&json!({ "state": "awaiting_approval", "approvalId": "appr_1" }));
+        let waiting = answered(
+            OPEN_TOOL,
+            &json!({ "state": "awaiting_approval", "approvalId": "appr_1" }),
+            describe_open,
+        );
+        assert!(waiting.is_error);
+        let waiting = super::super::result_tests::text_of(&waiting);
         assert!(
-            waiting.contains("appr_1") && waiting.contains("approvalId"),
+            waiting.starts_with("work_open did not run yet.")
+                && waiting.contains("(approval appr_1)")
+                && waiting.contains("approvalId"),
             "{waiting}"
         );
         let unsure = describe_open(&json!({ "state": "started", "work": { "sessionId": "s1" },

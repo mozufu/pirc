@@ -5,9 +5,10 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
 
+use super::{answered, result_schema};
 use crate::LocalBoxFuture;
 use crate::channels::process_gateway;
-use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec, typed};
+use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec};
 
 pub const PROPOSE_TOOL: &str = "handover_propose";
 
@@ -74,7 +75,7 @@ impl ProposeTool {
                     },
                     "additionalProperties": false,
                 }),
-                None,
+                result_schema(PROPOSE_TOOL),
             ),
         }
     }
@@ -86,7 +87,7 @@ impl ProposeTool {
             .request("pot.handover.propose", args, Some(&ctx.signal))
             .await
         {
-            Ok(result) => Ok(typed(describe(&result), result, None, false)),
+            Ok(result) => Ok(answered(PROPOSE_TOOL, &result, describe)),
             Err(error) => Ok(ToolResult::error(error.message().to_owned())),
         }
     }

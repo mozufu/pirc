@@ -5,9 +5,10 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
 
+use super::{answered, result_schema};
 use crate::LocalBoxFuture;
 use crate::channels::process_gateway;
-use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec, typed};
+use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec};
 
 pub const NOTE_TOOL: &str = "memory_note";
 pub const SEARCH_TOOL: &str = "memory_search";
@@ -98,7 +99,7 @@ fn spec(name: &'static str, description: &str, parameters: Value) -> ToolSpec {
         name,
         description: description.to_owned(),
         parameters: parameters.as_object().expect("object schema").clone(),
-        result_schema: None,
+        result_schema: result_schema(name),
     }
 }
 
@@ -152,7 +153,7 @@ impl MemoryTool {
             .request(self.operation, args, Some(&ctx.signal))
             .await
         {
-            Ok(result) => Ok(typed((self.describe)(&result), result, None, false)),
+            Ok(result) => Ok(answered(self.spec.name, &result, self.describe)),
             Err(error) => Ok(ToolResult::error(error.message().to_owned())),
         }
     }

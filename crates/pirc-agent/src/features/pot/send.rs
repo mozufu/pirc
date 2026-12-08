@@ -5,9 +5,10 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
 
+use super::{answered, result_schema};
 use crate::LocalBoxFuture;
 use crate::channels::process_gateway;
-use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec, typed};
+use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec};
 
 pub fn tool() -> Rc<dyn Tool> {
     Rc::new(SendTool::new())
@@ -37,7 +38,7 @@ impl SendTool {
                     "required": ["body"],
                     "additionalProperties": false,
                 }),
-                None,
+                result_schema(SEND_TOOL),
             ),
         }
     }
@@ -55,18 +56,15 @@ impl SendTool {
             Ok(result) => result,
             Err(error) => return Ok(ToolResult::error(error.message().to_owned())),
         };
-        let woken = result["woken"].as_array().map_or(0, Vec::len);
-        let text = match woken {
-            0 => "Sent. Nobody was woken by it.".to_owned(),
-            1 => "Sent; it woke 1 pot.".to_owned(),
-            n => format!("Sent; it woke {n} pots."),
-        };
-        let data = json!({
-            "messageId": result["message"]["id"],
-            "threadId": result["message"]["threadId"],
-            "woken": result["woken"],
-        });
-        Ok(typed(text, data, None, false))
+        Ok(answered(SEND_TOOL, &result, describe))
+    }
+}
+
+fn describe(result: &Value) -> String {
+    match result["woken"].as_array().map_or(0, Vec::len) {
+        0 => "Sent. Nobody was woken by it.".to_owned(),
+        1 => "Sent; it woke 1 pot.".to_owned(),
+        n => format!("Sent; it woke {n} pots."),
     }
 }
 

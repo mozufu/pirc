@@ -8,10 +8,11 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
 
+use super::{answered, result_schema};
 use crate::LocalBoxFuture;
 use crate::agent::Agent;
 use crate::channels::process_gateway;
-use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec, require_string, string_or, typed};
+use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec, require_string, string_or};
 
 /// The pot's own range for `set_autonomy`: 1 hour to 30 days.
 pub const MIN_INTERVAL_S: i64 = 3_600;
@@ -206,7 +207,7 @@ impl AutonomyTool {
                     "required": ["intervalS", "reason"],
                     "additionalProperties": false,
                 }),
-                None,
+                result_schema(SET_AUTONOMY_TOOL),
             ),
         }
     }
@@ -221,10 +222,11 @@ impl AutonomyTool {
             .gateway
             .request("pot.autonomy.set", args, Some(&ctx.signal))
             .await;
-        if let Err(error) = result {
-            return Ok(ToolResult::error(error.message().to_owned()));
-        }
-        Ok(ToolResult::text(match amount {
+        let result = match result {
+            Ok(result) => result,
+            Err(error) => return Ok(ToolResult::error(error.message().to_owned())),
+        };
+        Ok(answered(SET_AUTONOMY_TOOL, &result, |_| match amount {
             Some(seconds) => format!("Autonomy reviews are now every {}.", duration(seconds)),
             None => "Autonomy reviews are off.".to_owned(),
         }))
@@ -249,7 +251,7 @@ impl RemindMeTool {
                     "required": ["at", "note"],
                     "additionalProperties": false,
                 }),
-                None,
+                result_schema(REMIND_ME_TOOL),
             ),
         }
     }
@@ -268,17 +270,12 @@ impl RemindMeTool {
             Ok(result) => result,
             Err(error) => return Ok(ToolResult::error(error.message().to_owned())),
         };
-        let data =
-            json!({ "reminderId": result["id"], "at": result["at"], "note": result["note"] });
-        Ok(typed(
+        Ok(answered(REMIND_ME_TOOL, &result, |_| {
             format!(
                 "Reminder set for {} (Unix time {at} ms): {note}",
                 crate::iso_time(at as u64)
-            ),
-            data,
-            None,
-            false,
-        ))
+            )
+        }))
     }
 }
 
@@ -304,7 +301,7 @@ impl ThinkingTool {
                     "required": ["level", "reason"],
                     "additionalProperties": false,
                 }),
-                None,
+                result_schema(SET_THINKING_TOOL),
             ),
         }
     }
@@ -320,12 +317,9 @@ impl ThinkingTool {
             .request("pot.thinking.set", args, Some(&ctx.signal))
             .await;
         match result {
-            Ok(_) => Ok(typed(
-                format!("Thinking level is {level} from your next wake."),
-                json!({ "level": level, "appliesFrom": "next_wake" }),
-                None,
-                false,
-            )),
+            Ok(result) => Ok(answered(SET_THINKING_TOOL, &result, |_| {
+                format!("Thinking level is {level} from your next wake.")
+            })),
             Err(error) => Ok(ToolResult::error(error.message().to_owned())),
         }
     }

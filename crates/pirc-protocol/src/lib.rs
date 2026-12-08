@@ -18,6 +18,7 @@ mod inference;
 mod link;
 pub mod mode;
 mod models;
+pub mod pot_result;
 pub mod reader;
 mod repo;
 mod socket_path;

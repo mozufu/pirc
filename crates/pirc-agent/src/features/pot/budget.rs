@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
 
+use super::{answered, result_schema};
 use crate::LocalBoxFuture;
 use crate::channels::process_gateway;
-use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec, typed};
+use crate::tools::{Tool, ToolContext, ToolResult, ToolSpec};
 
 pub const STATUS_TOOL: &str = "budget_status";
 pub const REQUEST_TOOL: &str = "budget_request";
@@ -19,7 +20,7 @@ pub fn status_tool() -> Rc<dyn Tool> {
             STATUS_TOOL,
             json!({ "type": "object", "properties": {},
             "additionalProperties": false }),
-            None,
+            result_schema(STATUS_TOOL),
         ),
     })
 }
@@ -42,7 +43,7 @@ pub fn request_tool() -> Rc<dyn Tool> {
                 "required": ["window"],
                 "additionalProperties": false,
             }),
-            None,
+            result_schema(REQUEST_TOOL),
         ),
     })
 }
@@ -106,7 +107,7 @@ impl StatusTool {
             Ok(status) => status,
             Err(error) => return Ok(ToolResult::error(error.message().to_owned())),
         };
-        Ok(typed(status_text(&status), status, None, false))
+        Ok(answered(STATUS_TOOL, &status, status_text))
     }
 }
 
@@ -141,27 +142,25 @@ impl RequestTool {
             .request(REQUEST_TOOL_OP, args, Some(&ctx.signal))
             .await;
         let request = match request {
-            Ok(result) => result["request"].clone(),
+            Ok(result) => result,
             Err(error) => return Ok(ToolResult::error(error.message().to_owned())),
         };
-        let asked = match request["window"].as_str() {
-            Some("month") => format!(
-                "{} more micro-dollars this month",
-                request["amountMicros"].as_u64().unwrap_or(0)
-            ),
-            _ => format!(
-                "{} more tokens today",
-                request["tokens"].as_u64().unwrap_or(0)
-            ),
-        };
-        Ok(typed(
+        Ok(answered(REQUEST_TOOL, &request, |result| {
+            let request = &result["request"];
+            let asked = match request["window"].as_str() {
+                Some("month") => format!(
+                    "{} more micro-dollars this month",
+                    request["amountMicros"].as_u64().unwrap_or(0)
+                ),
+                _ => format!(
+                    "{} more tokens today",
+                    request["tokens"].as_u64().unwrap_or(0)
+                ),
+            };
             format!(
                 "Asked the user for {asked}. It is open until they approve or deny it; only their answer raises your budget."
-            ),
-            request,
-            None,
-            false,
-        ))
+            )
+        }))
     }
 }
 

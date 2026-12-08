@@ -15,7 +15,7 @@ use crate::channels::process_gateway;
 use crate::context::PromptSection;
 use crate::feature::{BeforeStart, Feature, PromptAddition};
 use crate::signal::{AbortController, AbortSignal};
-use crate::tools::Tool;
+use crate::tools::{Tool, ToolResult, typed};
 
 /// How long a run waits for the pot's identity before it fails to start.
 const CONTEXT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -25,6 +25,8 @@ mod budget;
 mod handover;
 mod memory;
 mod observe;
+#[cfg(test)]
+mod result_tests;
 mod send;
 mod work;
 
@@ -32,6 +34,43 @@ pub struct PotFeature;
 
 pub fn feature() -> Rc<dyn Feature> {
     Rc::new(PotFeature)
+}
+
+/// The shape of `tool`'s result data, from the definition the Gateway's answers
+/// are checked against ([`pirc_protocol::pot_result`]).
+fn result_schema(tool: &str) -> Option<Value> {
+    pirc_protocol::pot_result::result_schema(tool)
+}
+
+/// What the pot is told when the Gateway did not run its call because the user
+/// is asked first: the call did not happen, and the pot is woken with the
+/// answer (the words of a node tool waiting for approval).
+fn not_run_yet(tool: &str, waiting: &pirc_protocol::pot_result::Awaiting) -> String {
+    let what = match (&waiting.message, waiting.model_approval) {
+        (Some(message), _) => message.clone(),
+        (None, true) => "That model needs the user's approval. You are told the answer: if it is \"allow once\", call the tool again with the same arguments and this approvalId."
+            .to_owned(),
+        (None, false) => "The user is asked before this call.".to_owned(),
+    };
+    format!(
+        "{tool} did not run yet. {what} (approval {})",
+        waiting.approval_id
+    )
+}
+
+/// The result of `tool` from the Gateway's `answer`: the typed data scripts
+/// read, with `describe`'s text for the model; or, when the call waits for the
+/// user's approval, an error saying it did not run.
+fn answered(tool: &str, answer: &Value, describe: impl FnOnce(&Value) -> String) -> ToolResult {
+    if let Some(waiting) = pirc_protocol::pot_result::awaiting(answer) {
+        return ToolResult::error(not_run_yet(tool, &waiting));
+    }
+    typed(
+        describe(answer),
+        pirc_protocol::pot_result::tool_data(tool, answer),
+        None,
+        false,
+    )
 }
 
 fn text(value: &Value, key: &str) -> String {
