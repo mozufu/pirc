@@ -489,7 +489,7 @@ fn lost_tool_events_fail_closed() {
     let observed = Observed::default();
     let start = |tool: &str| json!({ "type": "tool_execution_start", "toolName": tool });
     let session = w.context.session.id.clone();
-    assert!(observed.note(&session, Some(&start("browser_snapshot"))));
+    assert!(observed.note(&session, Some(&start("web_search"))));
     {
         let conn = w.app.db.lock();
         conn.execute_batch("PRAGMA query_only=1").unwrap();

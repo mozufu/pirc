@@ -249,8 +249,21 @@ pub(super) fn admit_wake(
 /// and their changes do not lower the context.
 const GATEWAY_ANSWERED: &[&str] = &["schedule", "calendar"];
 
+/// Whether the Node asks the gate before it runs `tool` in a session the
+/// gate covers. The gate lowers the level when it lets such a call through
+/// ([`super::effects::decide_attempt`]), so the event that starts the call
+/// notes nothing: a call that is only proposed, or waits for the user's card,
+/// has read nothing.
+fn gate_decides(tool: &str) -> bool {
+    use pirc_protocol::effect::{Caller, NodeGate, node_gate};
+    [Caller::Pot, Caller::Work]
+        .into_iter()
+        .any(|caller| node_gate(tool, caller) != NodeGate::Run)
+}
+
 /// Tools of pot sessions and pot work sessions that returned external
-/// content, noticed in the node's event stream and not yet recorded.
+/// content without asking the gate, noticed in the node's event stream and not
+/// yet recorded.
 ///
 /// The event listener runs under the event hub's lock, so it only notes the
 /// session here; the follower task records it, and every decision for that
@@ -284,6 +297,7 @@ impl Observed {
         // itself and records the ones that return outside content.
         if !pirc_protocol::effect::tool_admits_external_content(tool)
             || GATEWAY_ANSWERED.contains(&tool)
+            || gate_decides(tool)
         {
             return false;
         }

@@ -290,8 +290,13 @@ async fn a_search_that_returns_an_external_note_lowers_the_context() {
 async fn a_tool_that_reads_outside_content_lowers_the_session_that_ran_it() {
     let observed = Observed::default();
     let start = |tool: &str| json!({ "type": "tool_execution_start", "toolName": tool });
-    assert!(observed.note("s1", Some(&start("web_fetch"))));
-    assert!(observed.note("s1", Some(&start("browser_snapshot"))));
+    assert!(observed.note("s1", Some(&start("web_search"))));
+    // A tool the Node asks the gate about is lowered when the gate lets it
+    // through, not when it starts: a call that is only proposed, or waits for
+    // the user's card, has read nothing.
+    for gated in ["web_fetch", "browser_snapshot", "bash", "web_read"] {
+        assert!(!observed.note("s1", Some(&start(gated))), "{gated}");
+    }
     assert!(!observed.note("s1", Some(&start("read"))));
     assert!(!observed.note(
         "s1",
@@ -330,7 +335,7 @@ async fn a_compacted_session_keeps_its_external_context() {
     let session = &w.context.session.id;
     slot.note(
         session,
-        Some(&json!({ "type": "tool_execution_start", "toolName": "web_fetch" })),
+        Some(&json!({ "type": "tool_execution_start", "toolName": "web_search" })),
     );
     pot_context().await.unwrap();
     let lowered = trust::context(&w.app.db.lock(), &w.pot).unwrap();
@@ -432,4 +437,59 @@ async fn work_keeps_the_lowest_trust_and_its_result_carries_it_back() {
     assert_eq!(status["run"], "over");
     assert_eq!(status["work"]["trust"], "external");
     assert_eq!(context(&w.app.db.lock(), &w.pot), Trust::External);
+}
+
+/// Under Strict, a shell command runs in a clean context: the event that
+/// starts it lowers nothing, the gate lets it through, and only then is the
+/// context external, so the next effect waits for the user's card. A call
+/// that waits for a card has read nothing and leaves a clean context clean.
+#[tokio::test]
+async fn a_gated_tool_lowers_the_context_when_the_gate_lets_it_through() {
+    use super::super::tool_gate::{self, ToolRequest};
+    let w = pots(TrustPreset::Strict);
+    user_run(&w.app.db.lock(), &w.pot);
+    let session = w.context.session.id.clone();
+    let slot = w.app.slots.get_or_init(Observed::default);
+    let ask = |tool: &str, args: Value| {
+        tool_gate::run_op(
+            &w.app,
+            &w.context,
+            ToolRequest {
+                tool: tool.to_owned(),
+                args: Some(args),
+                ..ToolRequest::default()
+            },
+        )
+    };
+
+    // A page call waits for the user's card: nothing was read.
+    let event = |tool: &str| json!({ "type": "tool_execution_start", "toolName": tool });
+    assert!(!slot.note(&session, Some(&event("web_fetch"))));
+    let page = ask(
+        "web_fetch",
+        json!({ "url": "https://docs.example.com/a", "reason": "A table is missing" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(page["decision"], "awaiting_approval", "{page}");
+    assert_eq!(context(&w.app.db.lock(), &w.pot), Trust::Clean);
+
+    // The event for a shell command that is only proposed.
+    assert!(!slot.note(&session, Some(&event("bash"))));
+    let first = ask("bash", json!({ "command": "echo hi" })).await.unwrap();
+    assert_eq!(first["decision"], "allowed", "{first}");
+    assert_eq!(context(&w.app.db.lock(), &w.pot), Trust::External);
+    let lowered = kinds(&w.app.db.lock(), &w.pot, "context_external");
+    assert_eq!(lowered.len(), 1);
+    assert!(
+        lowered[0].summary.contains("used bash"),
+        "{}",
+        lowered[0].summary
+    );
+
+    // Now the context is external: the next call waits for the user.
+    let second = ask("bash", json!({ "command": "echo again" }))
+        .await
+        .unwrap();
+    assert_eq!(second["decision"], "awaiting_approval", "{second}");
 }
