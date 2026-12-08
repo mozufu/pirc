@@ -533,6 +533,10 @@ Outcome: either the chat node joins the Compose file with the measured settings,
 the Compose file holds only the Gateway and the docs say to run the chat node
 natively. The owner chooses from the spike's numbers.
 
+- **Spike (2026-12-09):** the harness is in `deploy/docker/spike/` and the report,
+  with the first host's numbers, in [docker-spike.md](docker-spike.md); the Linux
+  runners are measured by `.github/workflows/docker-spike.yml`, run by hand.
+
 **5b Images.** `ghcr.io/mozufu/pirc-gateway` and `ghcr.io/mozufu/pirc-node` (chat
 uses the `chat` subcommand), `linux/amd64` and `linux/arm64`, built by Release CI from
 the tagged commit; base images pinned by digest; a non-root user; read-only root file
