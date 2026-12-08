@@ -185,6 +185,21 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
 /// under its own `BEGIN IMMEDIATE` write lock, so two processes opening the
 /// same database never both apply it.
 pub(super) fn create_schema(connection: &Connection, path: &Path) -> Result<(), String> {
+    // Only for the log line: the runner reads the version again under its lock.
+    let before: i64 = connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap_or(0);
+    migrate(connection, path)?;
+    if before != 0 && before != SCHEMA_VERSION {
+        crate::log::info(&format!(
+            "database schema migrated from {before} to {SCHEMA_VERSION}: {}",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+fn migrate(connection: &Connection, path: &Path) -> Result<(), String> {
     pirc_migrations::migrate(connection, &GATEWAY_SCHEMA).map_err(|error| match error {
         Error::Newer { version } => format!(
             "{} has schema version {version}, newer than this gateway's {SCHEMA_VERSION}",

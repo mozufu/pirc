@@ -1072,6 +1072,22 @@ impl LinkSession {
         }
     }
 
+    /// Close a node that speaks another node protocol, and say so in the log
+    /// (once a minute for each node: a node retries every few seconds).
+    fn refuse_protocol(&self, mismatch: &str) {
+        crate::log::warn_limited(
+            "node protocol",
+            &self.node_id,
+            crate::sockets::REFUSED_NODE_LOG_INTERVAL,
+            &format!(
+                "refused node {:?}: {mismatch}; closed with {PROTOCOL_MISMATCH_CLOSE}. Upgrade the \
+                 gateway and the node together",
+                self.node_id
+            ),
+        );
+        self.close(PROTOCOL_MISMATCH_CLOSE, mismatch);
+    }
+
     fn register(&mut self, message: Value) {
         let mismatch = |protocol: Option<i64>| {
             format!(
@@ -1092,7 +1108,7 @@ impl LinkSession {
             });
             let envelope_ok = protocol.is_none() || integer.is_some();
             if envelope_ok && integer != Some(i64::from(NODE_PROTOCOL_VERSION)) {
-                return self.close(PROTOCOL_MISMATCH_CLOSE, &mismatch(integer));
+                return self.refuse_protocol(&mismatch(integer));
             }
         }
         let mut parsed = match serde_json::from_value::<NodeMessage>(message) {
@@ -1102,7 +1118,7 @@ impl LinkSession {
             _ => return self.close(1008, "invalid registration"),
         };
         if parsed.protocol != Some(i64::from(NODE_PROTOCOL_VERSION)) {
-            return self.close(PROTOCOL_MISMATCH_CLOSE, &mismatch(parsed.protocol));
+            return self.refuse_protocol(&mismatch(parsed.protocol));
         }
         // A repository key the gateway would not store is not relayed to
         // browsers either; the workspace itself is still registered.

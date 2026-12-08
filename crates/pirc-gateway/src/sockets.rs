@@ -664,31 +664,29 @@ async fn relay(
 
 // ---- /node/connect -----------------------------------------------------------
 
-/// Refused node connections are logged at most this often: `/node/connect`
-/// is outside the browser forward-auth, so anyone who reaches it could
-/// otherwise fill the log.
-const REFUSED_NODE_LOG_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+/// Refused node connections are logged at most this often for each reason and
+/// node id: `/node/connect` is outside the browser forward-auth, so anyone who
+/// reaches it could otherwise fill the log, yet one failure must not hide
+/// another.
+pub const REFUSED_NODE_LOG_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Log a refused node connection, naming the node id it claimed (cut short,
-/// as it comes from the request) and never the token, unless one was logged
-/// within [`REFUSED_NODE_LOG_INTERVAL`].
+/// as it comes from the request) and never the token, unless the same refusal
+/// of the same node id was logged within [`REFUSED_NODE_LOG_INTERVAL`].
 fn log_refused_node(node_id: Option<&str>) {
-    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
-    {
-        let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if last.is_some_and(|at| at.elapsed() < REFUSED_NODE_LOG_INTERVAL) {
-            return;
-        }
-        *last = Some(std::time::Instant::now());
-    }
     let shown = match node_id {
         Some(id) => format!("{:?}", id.chars().take(64).collect::<String>()),
         None => "(none)".to_owned(),
     };
-    crate::log::warn(&format!(
-        "refused a node connection: no PIRC_NODE_TOKENS entry matches node id {shown} and its token \
-         (answered 401 before any upgrade; further refusals within a minute are not logged)"
-    ));
+    crate::log::warn_limited(
+        "node credentials",
+        &shown,
+        REFUSED_NODE_LOG_INTERVAL,
+        &format!(
+            "refused a node connection: no PIRC_NODE_TOKENS entry matches node id {shown} and its token \
+             (answered 401 before any upgrade; the same refusal is logged once a minute)"
+        ),
+    );
 }
 
 pub async fn node_connect(
