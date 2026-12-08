@@ -12,7 +12,9 @@
 //! their bytes), recording names' time stamps and sizes and durations.
 //! Live state frames are recorded only once they show what a step waits
 //! for (their titles are filled in asynchronously), and live `frame`s only
-//! by their size. Skipped without a Chromium (see `node_browser_support`).
+//! by their size. The browser's brand is not recorded (Chromium says "blocked
+//! by Chromium", Google Chrome "blocked by Chrome"; see [`redact_brand`]).
+//! Skipped without a Chromium (see `node_browser_support`).
 
 mod node_browser_support;
 mod node_link_side_support;
@@ -26,6 +28,44 @@ use serde_json::{Value, json};
 /// A JavaScript string literal.
 fn js(text: &str) -> String {
     json!(text).to_string()
+}
+
+/// What the browser's own error pages call the browser: `Chromium` or
+/// `Chrome`, depending on which build runs the test.
+const BRANDS: [&str; 2] = ["Chromium", "Chrome"];
+
+/// Make a transcript independent of the browser's brand: the brand in a page
+/// the browser itself wrote (an aria snapshot's `text`) becomes `<browser>`,
+/// and the `totalChars` that counted the brand's letters becomes `<length>`.
+fn redact_brand(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            let branded = map.get("text").and_then(Value::as_str).is_some_and(|text| {
+                BRANDS
+                    .iter()
+                    .any(|brand| text.contains(&format!("blocked by {brand}")))
+            });
+            if branded {
+                for (key, member) in map.iter_mut() {
+                    match (key.as_str(), &mut *member) {
+                        ("text", Value::String(text)) => {
+                            for brand in BRANDS {
+                                *text = text.replace(
+                                    &format!("blocked by {brand}"),
+                                    "blocked by <browser>",
+                                );
+                            }
+                        }
+                        ("totalChars", member) => *member = json!("<length>"),
+                        _ => {}
+                    }
+                }
+            }
+            map.values_mut().for_each(redact_brand);
+        }
+        Value::Array(items) => items.iter_mut().for_each(redact_brand),
+        _ => {}
+    }
 }
 
 /// Start a node with a browser, open a session in workspace `test`, prompt
@@ -44,6 +84,30 @@ async fn finish(b: &mut Browsing, start: &Value, session: &str) {
     b.gw.reply_text(start, "Done.").await;
     node_browser_support::wait_frame(&mut b.gw, node_browser_support::TURN, settled_in(session))
         .await;
+}
+
+#[test]
+fn the_browser_brand_is_redacted() {
+    let page = |brand: &str, chars: usize| {
+        json!([{ "snapshot": {
+            "text": format!("- generic: This page has been blocked by {brand}"),
+            "totalChars": chars,
+            "truncated": false,
+        }, "other": { "totalChars": 7, "text": "blocked by nobody" } }])
+    };
+    let mut redacted = [page("Chromium", 50), page("Chrome", 48)];
+    redacted.iter_mut().for_each(redact_brand);
+    assert_eq!(redacted[0], redacted[1]);
+    assert_eq!(
+        redacted[0][0]["snapshot"],
+        json!({
+            "text": "- generic: This page has been blocked by <browser>",
+            "totalChars": "<length>",
+            "truncated": false,
+        })
+    );
+    // Only the page the browser wrote is touched.
+    assert_eq!(redacted[0][0]["other"]["totalChars"], 7);
 }
 
 #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
@@ -108,7 +172,9 @@ await call('browser_navigate', {{ url: 'http://exa mple.com/' }});"#,
     let (next, blocked) = b.run(&next, "f2", &body).await;
     b.t.note("blocked hosts: private, local names, the gateway's, after a redirect, in a frame; other schemes", blocked);
     finish(&mut b, &next, &session).await;
-    insta::assert_json_snapshot!("node_browser_fetch", b.t.into_value());
+    let mut transcript = b.t.into_value();
+    redact_brand(&mut transcript);
+    insta::assert_json_snapshot!("node_browser_fetch", transcript);
 }
 
 #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]

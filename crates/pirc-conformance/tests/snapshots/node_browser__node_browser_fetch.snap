@@ -281,8 +281,8 @@ expression: b.t.into_value()
           "data": {
             "snapshot": {
               "offset": 0,
-              "text": "- generic [active] [ref=f11e1]:\n  - heading \"A frame on a refused host\" [level=1] [ref=f11e2]\n  - iframe [ref=f11e3]:\n    - generic: This page has been blocked by Chromium",
-              "totalChars": 171,
+              "text": "- generic [active] [ref=f11e1]:\n  - heading \"A frame on a refused host\" [level=1] [ref=f11e2]\n  - iframe [ref=f11e3]:\n    - generic: This page has been blocked by <browser>",
+              "totalChars": "<length>",
               "truncated": false
             },
             "status": 200,
