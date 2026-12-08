@@ -96,6 +96,12 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": app.config.environment_switching,
                 "version": 1,
             },
+            // `GET /api/updates` (plans/updates.md step 1).
+            "updates": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
         },
     })
 }

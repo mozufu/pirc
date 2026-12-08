@@ -693,6 +693,19 @@ async fn reading_needs_authentication_but_no_client_version() {
         .await
         .unwrap();
     assert_eq!(response.status(), 426);
+    // An app of another API version can see that the route exists.
+    let response = crate::app::router(app.clone())
+        .oneshot(request("/api/capabilities"))
+        .await
+        .unwrap();
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let capabilities: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        capabilities["features"]["updates"],
+        json!({ "supported": true, "enabled": true, "version": 1 })
+    );
 }
 
 #[tokio::test]
