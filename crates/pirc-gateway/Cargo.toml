@@ -42,11 +42,14 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal
 url = "2"
 
 pirc-config = { path = "../pirc-config" }
+pirc-migrations = { path = "../pirc-migrations" }
 pirc-protocol = { path = "../pirc-protocol" }
 pirc-providers = { path = "../pirc-providers" }
 pirc-release-info = { path = "../pirc-release-info" }
 
 [dev-dependencies]
+# The schema fixture harness (db/tests/fixtures.rs).
+pirc-migrations = { path = "../pirc-migrations", features = ["fixtures"] }
 # The project-file test lets the Node's own code do the write.
 pirc-node = { path = "../pirc-node" }
 tempfile = "3"

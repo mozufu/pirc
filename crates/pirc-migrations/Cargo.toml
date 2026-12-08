@@ -1,0 +1,21 @@
+[package]
+name = "pirc-migrations"
+description = "Forward-only SQLite schema migrations for the Gateway and Node databases, and their fixture harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# The fixture harness (dump, load, check) for tests; never in a release binary.
+fixtures = []
+
+[dependencies]
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

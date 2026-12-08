@@ -1,0 +1,225 @@
+//! The Gateway schema (plans/updates.md step 3): the SQL of a new database,
+//! the numbered steps from the oldest schema this build still opens, and the
+//! refusals. [`pirc_migrations::migrate`] runs them, one transaction per step;
+//! `docs/development/releasing.md` says how a schema change adds a step.
+
+use std::path::Path;
+
+use pirc_migrations::{Error, Schema, Step};
+use rusqlite::Connection;
+
+/// `PRAGMA user_version` of the Gateway schema. Databases from releases
+/// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
+pub const SCHEMA_VERSION: i64 = 1135;
+/// Unreleased M8 builds already used the new state layout.
+pub(super) const M8_DEV_SCHEMA_VERSION: i64 = 1121;
+/// Unreleased M9 step 2 builds: model approvals bound their scope.
+pub(super) const M9_STEP2_SCHEMA_VERSION: i64 = 1122;
+pub(super) const MODEL_APPROVAL_SCOPE: &str = include_str!("../pots/model_approval_scope.sql");
+/// Trust levels and the gate (M9 step 3), on top of 1122.
+pub(super) const POT_TRUST: &str = include_str!("../pots/trust.sql");
+/// Unreleased M9 step 3 builds before the Node's tool path was gated.
+pub(super) const M9_STEP3_SCHEMA_VERSION: i64 = 1123;
+/// The gate on the Node's tool path (M9 step 3, part 2), on top of 1123.
+pub(super) const TOOL_GATE: &str = include_str!("../pots/tool_gate.sql");
+/// Unreleased M9 step 3 builds before the external content reader.
+pub(super) const M9_STEP3_GATE_SCHEMA_VERSION: i64 = 1124;
+/// The external content reader (M9 step 3b), on top of 1124.
+pub(super) const READER: &str = include_str!("../pots/reader.sql");
+/// Unreleased M9 step 3b builds before memory provenance.
+pub(super) const M9_STEP3B_SCHEMA_VERSION: i64 = 1125;
+/// Memory provenance (M9 step 4), on top of 1125.
+pub(super) const PROVENANCE: &str = include_str!("../pots/provenance.sql");
+/// Unreleased M9 step 4 builds before capability combinations.
+pub(super) const M9_STEP4_SCHEMA_VERSION: i64 = 1126;
+/// Capability combinations (M9 step 5), on top of 1126.
+pub(super) const COMBINATION: &str = include_str!("../pots/combination.sql");
+/// Unreleased M9 step 5 builds before Keep browser logins.
+pub(super) const M9_STEP5_SCHEMA_VERSION: i64 = 1127;
+/// Keep browser logins (M9 step 6), on top of 1127.
+pub(super) const BROWSER_LOGINS: &str = include_str!("../pots/browser_logins.sql");
+/// Unreleased M9 step 6 builds before instruction claims.
+pub(super) const M9_STEP6_SCHEMA_VERSION: i64 = 1128;
+/// Claiming a pot's instruction (M9 step 2), on top of 1128.
+pub(super) const INSTRUCTION_CLAIMS: &str = include_str!("../pots/instruction_claims.sql");
+/// Unreleased builds before approval cards recorded the kept profile.
+pub(super) const M9_CLAIMS_SCHEMA_VERSION: i64 = 1129;
+/// Approval cards record whether the pot kept its browser logins, on top of
+/// 1129.
+pub(super) const APPROVAL_BROWSER_LOGINS: &str =
+    include_str!("../pots/approval_browser_logins.sql");
+/// Unreleased builds before a deleted pot's work kept a record under the gate.
+pub(super) const M9_APPROVAL_LOGINS_SCHEMA_VERSION: i64 = 1130;
+/// A deleted pot's work stays under the gate, on top of 1130.
+pub(super) const WORK_TOMBSTONES: &str = include_str!("../pots/work_tombstones.sql");
+/// Unreleased builds before a pot's thinking level could be `max`.
+pub(super) const M9_TOMBSTONES_SCHEMA_VERSION: i64 = 1131;
+/// A pot's thinking level may be `max`, on top of 1131.
+pub(super) const THINKING_MAX: &str = include_str!("../pots/thinking_max.sql");
+/// Unreleased builds before instructions, schedules and a pot's own settings
+/// recorded who they came from.
+pub(super) const M9_THINKING_SCHEMA_VERSION: i64 = 1132;
+/// Who an instruction, a schedule and a pot's own settings came from, on top
+/// of 1132.
+pub(super) const ORIGIN_RECORDS: &str = include_str!("../pots/origin_records.sql");
+/// Unreleased builds before a revoked device's terminals and control ended
+/// with it.
+pub(super) const M9_ORIGIN_RECORDS_SCHEMA_VERSION: i64 = 1133;
+/// A revoked device's terminals and control end with it, on top of 1133.
+pub(super) const DEVICE_REVOCATIONS: &str = include_str!("../device_revocations.sql");
+/// Unreleased builds before update checks.
+pub(super) const M9_DEVICE_REVOCATIONS_SCHEMA_VERSION: i64 = 1134;
+/// Update checks (M10 step 1), on top of 1134.
+pub(super) const UPDATES: &str = include_str!("../updates/schema.sql");
+pub(super) const SCHEMA: &str = concat!(
+    include_str!("../schema.sql"),
+    include_str!("../calendar/schema.sql"),
+    include_str!("../conversation_submissions/schema.sql"),
+    include_str!("../conversation_submissions/attachments.sql"),
+    include_str!("../conversation_submissions/acceptance.sql"),
+    include_str!("../conversation_submissions/dispatch.sql"),
+    include_str!("../conversation_submissions/cancellation.sql"),
+    include_str!("../conversation_submissions/pre_stop.sql"),
+    include_str!("../conversation_submissions/retries.sql"),
+    include_str!("../conversation_submissions/retry_retirements.sql"),
+    include_str!("../conversation_bindings/schema.sql"),
+    include_str!("../conversation_bindings/policies.sql"),
+    include_str!("../memory/provenance.sql"),
+    include_str!("../conversation_bindings/commands.sql"),
+    include_str!("../conversation_bindings/transitions.sql"),
+    include_str!("../conversation_bindings/transitions/receipts.sql"),
+    include_str!("../conversation_bindings/transitions/acceptance.sql"),
+    include_str!("../conversation_bindings/transitions/installation.sql"),
+    include_str!("../conversation_bindings/transitions/authority.sql"),
+    include_str!("../conversation_bindings/transitions/cancellation.sql"),
+    include_str!("../conversation_submissions/recovery.sql"),
+    include_str!("../conversation_bindings/transitions/void.sql"),
+    include_str!("../usage/schema.sql"),
+    include_str!("../pots/schema.sql")
+);
+
+/// The Gateway database: unreleased development schemas from 1121 step up
+/// one number at a time. pirc 0.11.0 starts from fresh state (P5), and at
+/// that release these steps collapse into one baseline (P50).
+pub(super) static GATEWAY_SCHEMA: Schema = Schema {
+    version: SCHEMA_VERSION,
+    fresh: &[
+        SCHEMA,
+        MODEL_APPROVAL_SCOPE,
+        POT_TRUST,
+        TOOL_GATE,
+        READER,
+        PROVENANCE,
+        COMBINATION,
+        BROWSER_LOGINS,
+        INSTRUCTION_CLAIMS,
+        APPROVAL_BROWSER_LOGINS,
+        WORK_TOMBSTONES,
+        THINKING_MAX,
+        ORIGIN_RECORDS,
+        DEVICE_REVOCATIONS,
+        UPDATES,
+    ],
+    steps: &[
+        Step {
+            from: M8_DEV_SCHEMA_VERSION,
+            sql: MODEL_APPROVAL_SCOPE,
+        },
+        Step {
+            from: M9_STEP2_SCHEMA_VERSION,
+            sql: POT_TRUST,
+        },
+        Step {
+            from: M9_STEP3_SCHEMA_VERSION,
+            sql: TOOL_GATE,
+        },
+        Step {
+            from: M9_STEP3_GATE_SCHEMA_VERSION,
+            sql: READER,
+        },
+        Step {
+            from: M9_STEP3B_SCHEMA_VERSION,
+            sql: PROVENANCE,
+        },
+        Step {
+            from: M9_STEP4_SCHEMA_VERSION,
+            sql: COMBINATION,
+        },
+        Step {
+            from: M9_STEP5_SCHEMA_VERSION,
+            sql: BROWSER_LOGINS,
+        },
+        Step {
+            from: M9_STEP6_SCHEMA_VERSION,
+            sql: INSTRUCTION_CLAIMS,
+        },
+        Step {
+            from: M9_CLAIMS_SCHEMA_VERSION,
+            sql: APPROVAL_BROWSER_LOGINS,
+        },
+        Step {
+            from: M9_APPROVAL_LOGINS_SCHEMA_VERSION,
+            sql: WORK_TOMBSTONES,
+        },
+        Step {
+            from: M9_TOMBSTONES_SCHEMA_VERSION,
+            sql: THINKING_MAX,
+        },
+        Step {
+            from: M9_THINKING_SCHEMA_VERSION,
+            sql: ORIGIN_RECORDS,
+        },
+        Step {
+            from: M9_ORIGIN_RECORDS_SCHEMA_VERSION,
+            sql: DEVICE_REVOCATIONS,
+        },
+        Step {
+            from: M9_DEVICE_REVOCATIONS_SCHEMA_VERSION,
+            sql: UPDATES,
+        },
+    ],
+};
+
+/// Create the schema in a new database or step an older one up; refuse one
+/// from an earlier release or a newer gateway. Each step reads the version
+/// under its own `BEGIN IMMEDIATE` write lock, so two processes opening the
+/// same database never both apply it.
+pub(super) fn create_schema(connection: &Connection, path: &Path) -> Result<(), String> {
+    pirc_migrations::migrate(connection, &GATEWAY_SCHEMA).map_err(|error| match error {
+        Error::Newer { version } => format!(
+            "{} has schema version {version}, newer than this gateway's {SCHEMA_VERSION}",
+            path.display()
+        ),
+        Error::Older { .. } => earlier_release(path),
+        Error::Unversioned => format!(
+            "{} is not empty but has no pirc schema version; refusing to use it",
+            path.display()
+        ),
+        error => format!("{}: {error}", path.display()),
+    })
+}
+
+/// A `gateway.sqlite` from an earlier release left in the state directory
+/// while `PIRC_DATABASE_PATH` points elsewhere is refused too.
+pub fn refuse_earlier_database(path: &Path) -> Result<(), String> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let connection = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let version: i64 = connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    if version != 0 && version < GATEWAY_SCHEMA.oldest() {
+        return Err(earlier_release(path));
+    }
+    Ok(())
+}
+
+fn earlier_release(path: &Path) -> String {
+    format!(
+        "{} was created by an earlier pirc. pirc 2 cannot read it; move or delete the state \
+         directory and start fresh (docs/deploy/upgrades.md).",
+        path.display()
+    )
+}

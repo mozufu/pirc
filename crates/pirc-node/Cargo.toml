@@ -54,6 +54,7 @@ url = "2"
 
 pirc-agent = { path = "../pirc-agent" }
 pirc-config = { path = "../pirc-config" }
+pirc-migrations = { path = "../pirc-migrations" }
 pirc-policy = { path = "../pirc-policy" }
 pirc-protocol = { path = "../pirc-protocol" }
 # `pirc-node ptc-guest`: the QuickJS process of one `ptc` script.
@@ -68,6 +69,8 @@ seccompiler = "0.5"
 # POSIX shared memory in the macOS sandbox test.
 nix = { version = "0.31", features = ["fs", "mman"] }
 pirc-conformance = { path = "../pirc-conformance" }
+# The schema fixture harness (store/tests/fixtures.rs).
+pirc-migrations = { path = "../pirc-migrations", features = ["fixtures"] }
 tempfile = "3"
 tokio = { version = "1", features = ["full", "test-util"] }
 

@@ -150,8 +150,8 @@ fn the_pot_browser_step_up_keeps_the_store() {
     assert_eq!(tables(&db), tables(&Db::memory()));
 }
 
-/// A step-up that fails leaves the store as it was: still at the old
-/// version, so the next start tries the whole step again.
+/// A step that fails leaves the store as it was before that step: still at
+/// its version, so the next start tries that step again.
 #[test]
 fn a_failed_pot_gate_step_up_leaves_the_store_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
@@ -789,3 +789,5 @@ fn a_database_from_a_newer_node_is_refused_and_left_untouched() {
         .unwrap();
     assert_eq!(version, newer);
 }
+
+mod fixtures;

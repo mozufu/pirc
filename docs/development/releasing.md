@@ -18,14 +18,50 @@ Use stable `MAJOR.MINOR.PATCH` versions and annotated `vMAJOR.MINOR.PATCH` tags.
 ## Independent compatibility counters
 
 - `NODE_PROTOCOL_VERSION` changes only for incompatible gateway/node transport changes. Such upgrades require all nodes and the gateway to move together.
-- SQLite schema migrations keep their own ordered migration numbers. A product version does not imply rollback compatibility; back up state before upgrades.
+- SQLite schemas keep their own version numbers (`user_version`), and each schema change moves one of them up by one (see [Schema migrations](#schema-migrations)). A product version does not imply rollback compatibility; back up state before upgrades.
 - Android `versionCode` is an install/update counter, not SemVer.
+
+## Schema migrations
+
+The Gateway database (`crates/pirc-gateway/src/db/schema.rs`) and the node store (`crates/pirc-node/src/store/schema.rs`) each describe their schema for the runner in `crates/pirc-migrations`: the `user_version` the build writes (`SCHEMA_VERSION`), the SQL of a new database, and numbered steps, each from one version to the next. Opening a database creates it, steps it up one transaction per step, or refuses it: a schema newer than the build (there is no step down), one older than the oldest step, or tables without a version. A step that fails leaves the database at the version before it.
+
+**Until 0.11.0** pirc starts from fresh state (P5). The steps that exist today (the Gateway's from 1121, the node's from 2102) only carry unreleased development databases forward.
+
+**At 0.11.0 the steps collapse into one baseline per database (P50):**
+
+1. Before changing anything, record each database's fixture as it is (see [Recording the fixtures](#recording-the-fixtures)) to `fixtures/schema/gateway/before-baseline.sql` and `fixtures/schema/node/before-baseline.sql`.
+2. Append the SQL of every step file, in step order, to the end of the last file of the new-database SQL (the Gateway's `fresh` list ends with its step files; the node's `SCHEMA` already includes `pot_gate.sql` and `pot_browser.sql`). Append the text as it is: SQLite keeps the text of each `CREATE` statement, and the fixture check compares that text, so rewriting a `CREATE TABLE` by hand makes the baseline differ from the databases the steps built. Keep `SCHEMA_VERSION`.
+3. Delete the step files, their version constants, their `Step` entries (leaving `steps: &[]`, and the Gateway's `fresh: &[SCHEMA]`), and every test that builds an old development schema: in `db/tests/fixtures.rs` and `store/tests/fixtures.rs` the `OLDEST_ROWS` constant, `the_steps_run_from_the_oldest_schema_without_a_gap` and the synthetic step-up test, and the per-step tests in `db/tests.rs` and `store/tests.rs`.
+4. Run `recorded_release_fixtures_step_up_to_the_current_schema` for both databases: it compares each `before-baseline.sql` with a new database of the baseline. Then delete the two `before-baseline.sql` files, record the 0.11.0 fixtures, and change the paragraph above to say that 0.11.0 is the baseline.
+
+A database below the baseline is then refused as one from an earlier release, which tells the user to start fresh. That is right only for 0.10.x and earlier.
+
+**After 0.11.0, every schema change** to either database (P24):
+
+1. Adds a step file, a `Step { from: <previous version>, sql }` at the end of `steps`, and the same SQL at the end of the new-database SQL (the Gateway appends the step file to `fresh`; the node adds it to the end of `SCHEMA`), and raises `SCHEMA_VERSION` by one. The new-database SQL runs the step's own text, so the two schemas match to the letter. A change never edits a released step or the baseline.
+2. Is forward only. A build refuses a database newer than its own schema, so a rollback restores the snapshot taken before the update.
+3. Leaves transactions to the runner. The step's SQL does not begin or commit a transaction and does not set `user_version`. The runner turns foreign keys off for the step, so a table is rebuilt the way SQLite documents it (create `<table>_next`, copy the rows, drop the table, rename `<table>_next`) without deleting rows through `ON DELETE CASCADE`. It fails the step if `PRAGMA foreign_key_check` then finds more rows without their parent than before the step.
+4. Passes `recorded_release_fixtures_step_up_to_the_current_schema` for each database against every recorded fixture. The stepped-up database must have the same schema as a new one, pass SQLite's integrity and foreign-key checks, keep every table, and keep each table's rows and their values in the columns the fixture had (new rowids and new columns do not count), and no `AUTOINCREMENT` counter may go down. A step that rewrites or deletes rows on purpose, or drops a table, names the table in `REWRITTEN` in that test file and adds a test of its own for what it changes.
+5. Extends `db/tests/fixture_rows.sql` or `store/tests/fixture_rows.sql` when it adds a table or column whose rows the next release's fixture should keep. The rows must fit the current schema; `record_the_current_schema_fixture` checks that on every test run.
+
+A release file's `schema.<component>.from` lists every version the build opens, from its oldest step to `SCHEMA_VERSION`. Dropping old steps (raising the oldest version) ends updates from those versions. Name the release they must update through first in the changelog, change the message for a database below the oldest step (`Error::Older` in each `schema.rs`) from "start fresh" to that release, and delete the fixtures whose `user_version` is below the new oldest step.
+
+### Recording the fixtures
+
+A fixture is a database written down as SQL text (`pirc_migrations::fixture::dump`), built from a new database and the made-up rows in `fixture_rows.sql`, never from a real installation. Every release from 0.11.0 on records both: `fixtures/schema/gateway/<version>.sql` and `fixtures/schema/node/<version>.sql`, with `<version>` the release's version. Run from the repository root, on the release tree after the version bump (release checklist step 3):
+
+```sh
+PIRC_RECORD_GATEWAY_FIXTURE="$PWD/fixtures/schema/gateway/<version>.sql" cargo test --locked -p pirc-gateway --bins db::tests::fixtures::record_the_current_schema_fixture -- --exact
+PIRC_RECORD_NODE_FIXTURE="$PWD/fixtures/schema/node/<version>.sql" cargo test --locked -p pirc-node --lib store::tests::fixtures::record_the_current_schema_fixture -- --exact
+```
+
+Check that each command reports `1 passed` and wrote its file, and commit the fixtures with the release. The test creates the folder if needed and refuses to overwrite a file: a recorded fixture is never changed afterwards.
 
 ## Release checklist
 
 1. Confirm the target repository/branch, clean working tree, release scope, and available platform validation. Check remote tags/releases first.
 2. Review **Unreleased**, move its entries to `## [<version>] - YYYY-MM-DD`, and leave an empty Unreleased section. Include breaking changes, migration instructions, security notes, and known limits. Do not backdate a release or describe unverified platform builds as tested.
-3. Run `bun run version:bump <version>`, then `bun install --lockfile-only`, `cargo update --workspace` (the Rust workspace in `crates/` shares the version) and `bun run version:check`. The helper also increments the Flutter manifest's Android build number and updates the app's displayed version. Review the diff: dependency resolutions must not change merely to release. The version lines in `Cargo.lock` change the vendored dependency set, so refresh `cargoHash` in `nix/package.nix` too (build `.#pirc-gateway.cargoDeps` and take the hash it reports); CI's Nix job fails until it matches.
+3. Run `bun run version:bump <version>`, then `bun install --lockfile-only`, `cargo update --workspace` (the Rust workspace in `crates/` shares the version) and `bun run version:check`. The helper also increments the Flutter manifest's Android build number and updates the app's displayed version. Review the diff: dependency resolutions must not change merely to release. The version lines in `Cargo.lock` change the vendored dependency set, so refresh `cargoHash` in `nix/package.nix` too (build `.#pirc-gateway.cargoDeps` and take the hash it reports); CI's Nix job fails until it matches. From 0.11.0 on, record the schema fixtures now ([Recording the fixtures](#recording-the-fixtures)).
 4. Run `bun run check`. For Nix changes run `nixfmt --check nix/package.nix` and syntax/evaluation checks as available. If publishing an APK, run the Flutter analysis and Android JVM tests, build the `standard` and `tailscale` release APKs, and use the established signing identity; never substitute a debug APK for a signed release. Geometry-dependent Flutter widget tests require Arial/Menlo and are not run by the Linux Client workflow; validate those on macOS when they are in scope.
 5. Review and commit only release-owned changes with `chore(repo/release): release v<version>`.
 6. Build/package only from the committed, clean tree. For local macOS ARM64 assets, install a native Rust toolchain and Apple command-line tools, set `PIRC_RELEASE_CARGO` to cargo's absolute path, then run `bun scripts/package-release.ts` (requires Python 3). It exports the committed tree with `git archive`, installs frozen dependencies and rebuilds in a fresh directory, checks versions and native dependencies, then writes archives/checksums under ignored `dist/releases/`. `BUILD.json` records the commit, Rust/Cargo/Bun versions, binary byte counts and commit epoch; tar/gzip metadata is normalized. This does not promise byte-identical compiler output across hosts. Inspect archive contents and smoke-test extracted binaries. Never include local config, state, credentials, or host-specific deployment notes.

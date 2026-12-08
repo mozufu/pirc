@@ -2073,6 +2073,7 @@ dependencies = [
  "indexmap",
  "p256",
  "pirc-config",
+ "pirc-migrations",
  "pirc-node",
  "pirc-protocol",
  "pirc-providers",
@@ -2121,6 +2122,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pirc-migrations"
+version = "0.10.0"
+dependencies = [
+ "rusqlite",
+ "tempfile",
+]
+
+[[package]]
 name = "pirc-node"
 version = "0.10.0"
 dependencies = [
@@ -2133,6 +2142,7 @@ dependencies = [
  "pirc-agent",
  "pirc-config",
  "pirc-conformance",
+ "pirc-migrations",
  "pirc-policy",
  "pirc-protocol",
  "pirc-ptc",

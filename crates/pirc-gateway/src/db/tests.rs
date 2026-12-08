@@ -139,15 +139,7 @@ fn upgrades_m8_state_without_carrying_unscoped_approvals_forward() {
 
 /// Every table, index, view and trigger, with its SQL.
 fn schema_objects(conn: &Connection) -> Vec<(String, String, Option<String>)> {
-    conn.prepare(
-        "SELECT type, name, sql FROM sqlite_master
-         WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
-    )
-    .unwrap()
-    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-    .unwrap()
-    .collect::<Result<_, _>>()
-    .unwrap()
+    pirc_migrations::fixture::schema_objects(conn).unwrap()
 }
 
 #[test]
@@ -736,8 +728,9 @@ fn the_step_to_1133_keeps_rows_and_records_who_made_what() {
     assert_eq!(keys, 0);
 }
 
-/// A step-up runs in the opening transaction: when one of its statements
-/// fails, none of them stays and the version is unchanged.
+/// Each step runs in a transaction of its own: when one of a step's
+/// statements fails, none of that step's changes stays and the database
+/// stays at the version before that step (here the first step it tries).
 #[test]
 fn a_failed_step_up_leaves_the_database_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
@@ -1612,3 +1605,5 @@ fn the_step_to_1134_keeps_leases_and_records_device_revocations() {
         .unwrap();
     assert_eq!(nodes, ["node"]);
 }
+
+mod fixtures;

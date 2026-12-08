@@ -1,0 +1,23 @@
+-- Representative rows at the current Gateway schema, from which a release
+-- records its fixture (docs/development/releasing.md). They must fit the
+-- current schema with foreign keys on: extend them when a change adds a
+-- table or a column worth keeping. Made-up data only.
+INSERT INTO workspaces (id,host_id,display_name,canonical_path,defaults_json,created_at,kind,repo)
+VALUES ('w1','n1','Project','/srv/project','{}',1,'directory','github.com/example/project');
+INSERT INTO sessions (id,workspace_id,private_session_path,name,node_id,owner_user,created_at,updated_at)
+VALUES ('s1','w1','/state/sessions/s1.jsonl','Fix the build','n1','alice',3,4);
+INSERT INTO device_tokens (id,owner_user,name,token_hash,created_at,expires_at,last_used_at)
+VALUES ('d1','alice','Phone','fixture-hash-not-a-token',5,4102444800000,6);
+INSERT INTO memory_entries (id,owner_user,kind,content,status,revision,origins_json,sources_json,
+ created_at,updated_at)
+VALUES ('m1','alice','fact','Prefers short answers.','active',1,'[]','[]',7,7);
+INSERT INTO memory_log (owner_user,entry_id,revision,op,content,origins_json,sources_json,actor,at)
+VALUES ('alice','m1',1,'create','Prefers short answers.','[]','[]','user',7);
+INSERT INTO pots (id,owner_user,name,created_at,updated_at) VALUES ('p','alice','Pot',8,8);
+INSERT INTO pot_permissions (pot_id) VALUES ('p');
+INSERT INTO pot_runtime (pot_id) VALUES ('p');
+INSERT INTO pot_reminders (id,pot_id,owner_user,note,due_at,created_at)
+VALUES ('r','p','alice','Check the build',9,8);
+INSERT INTO pot_activity (id,owner_user,pot_id,pot_name,pot_avatar_color,at,kind,summary)
+VALUES ('a1','alice','p','Pot',1,8,'created','Pot was created');
+INSERT INTO update_settings (singleton,check_enabled,allow_prereleases,revision) VALUES (1,1,0,2);
