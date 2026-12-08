@@ -5,11 +5,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../format.dart';
 import '../platform/scanner.dart';
+import '../platform/web_page.dart';
+import '../settings/settings_widgets.dart';
+import '../updates/updates.dart';
 import 'connection.dart';
 import 'hints.dart';
 import 'pairing.dart';
@@ -496,17 +500,78 @@ class _Notice extends StatelessWidget {
   }
 }
 
-/// The Gateway refused this build (426).
-class UpgradeScreen extends StatelessWidget {
+/// What the Gateway that refused this build runs (426): its capabilities and,
+/// when it has one, its update report. Both routes are exempt from the
+/// version check.
+final upgradeDetailsProvider =
+    FutureProvider.autoDispose<(Capabilities, UpdatesReport?)?>((ref) async {
+      ref.watch(connectionProvider.select((status) => status.phase));
+      return ref.read(connectionProvider.notifier).readWhileRefused((
+        api,
+      ) async {
+        final capabilities = await api.capabilities();
+        UpdatesReport? report;
+        try {
+          report = await UpdatesApi(api).read();
+        } on PircException {
+          report = null;
+        }
+        return (capabilities, report);
+      });
+    });
+
+/// The Gateway refused this build (426). For a newer Gateway it names the
+/// release of the Gateway's version (whose API version is the Gateway's)
+/// with its link; for an older one it asks to update the Gateway to this
+/// app's version. The Web build reloads to get the bundle the Gateway
+/// serves.
+class UpgradeScreen extends ConsumerWidget {
   const UpgradeScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final page = ref.watch(isWebProvider) ? ref.watch(webPageProvider) : null;
+    if (page != null) {
+      return BlockingPage(
+        icon: LucideIcons.circleArrowUp,
+        title: l10n.upgradeTitle,
+        body: l10n.upgradeWebBody,
+        action: FilledButton(
+          key: const Key('upgrade-reload'),
+          onPressed: page.reload,
+          child: Text(l10n.updatesReload),
+        ),
+      );
+    }
+    final details = ref.watch(upgradeDetailsProvider).value;
+    final (capabilities, report) = details ?? (null, null);
+    final version = report?.gateway.host.version;
+    // An older Gateway: the release of this app's version updates it (an
+    // older app often cannot be installed over a newer one). A newer one:
+    // the release of its own version has the app that speaks its API.
+    final older = capabilities != null && capabilities.apiVersion < apiVersion;
+    final url = releaseUrl(report, older ? appReleaseVersion : version);
+    if (capabilities == null || version == null || (!older && url == null)) {
+      return BlockingPage(
+        icon: LucideIcons.circleArrowUp,
+        title: l10n.upgradeTitle,
+        body: l10n.upgradeBody,
+      );
+    }
     return BlockingPage(
       icon: LucideIcons.circleArrowUp,
       title: l10n.upgradeTitle,
-      body: l10n.upgradeBody,
+      body: older
+          ? l10n.upgradeServerOlder(version.text, appVersion)
+          : l10n.upgradeServerNamed(version.text),
+      action: url == null
+          ? null
+          : FilledButton(
+              key: const Key('upgrade-view-release'),
+              onPressed: () => openRelease(context, ref, url),
+              child: Text(l10n.updatesViewRelease),
+            ),
     );
   }
 }

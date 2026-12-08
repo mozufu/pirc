@@ -18,6 +18,7 @@ const appHintKinds = {
   'budgetRequests',
   'notifications',
   'causalRoots',
+  'updates',
 };
 
 /// A counter per hint type (`sessions_changed`, …). A list provider watches

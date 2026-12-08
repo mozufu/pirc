@@ -132,31 +132,51 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     return const ConnectionStatus(ConnectionPhase.starting);
   }
 
+  /// The saved Gateway and token; null when this native build has none.
+  Future<(Uri, SecretTokenStore?, String?)?> _saved() async {
+    if (ref.read(isWebProvider)) {
+      return (ref.read(webOriginProvider), null, null);
+    }
+    final url = ref
+        .read(sharedPreferencesProvider)
+        .getString(PrefKeys.gatewayUrl);
+    final secrets = ref.read(secretStoreProvider);
+    final token = await secrets.read(deviceTokenKey);
+    if (url == null || token == null || token.isEmpty) return null;
+    return (Uri.parse(url), SecretTokenStore(secrets)..replace(token), token);
+  }
+
+  /// Reads the Gateway while it refuses this build (426): `GET
+  /// /api/capabilities` and `GET /api/updates` are exempt from the version
+  /// check. Uses a transport of its own, closed afterwards; null when there
+  /// is no saved Gateway.
+  Future<T?> readWhileRefused<T>(Future<T> Function(ApiClient api) read) async {
+    if (state.phase != ConnectionPhase.upgradeRequired) return null;
+    final saved = await _saved();
+    if (saved == null) return null;
+    final (gateway, tokens, _) = saved;
+    final transport = ref.read(transportFactoryProvider)(
+      TransportConfig(baseUri: gateway, account: () => null),
+      tokens,
+    );
+    try {
+      return await read(ApiClient(transport));
+    } finally {
+      transport.close();
+    }
+  }
+
   /// Reads the saved Gateway and token, then connects.
   Future<void> start() async {
     final generation = ++_generation;
     _retry?.cancel();
-    final web = ref.read(isWebProvider);
-    final Uri gateway;
-    SecretTokenStore? tokens;
-    String? startedWith;
-    if (web) {
-      gateway = ref.read(webOriginProvider);
-    } else {
-      final url = ref
-          .read(sharedPreferencesProvider)
-          .getString(PrefKeys.gatewayUrl);
-      final secrets = ref.read(secretStoreProvider);
-      final token = await secrets.read(deviceTokenKey);
-      if (generation != _generation) return;
-      if (url == null || token == null || token.isEmpty) {
-        state = const ConnectionStatus(ConnectionPhase.unpaired);
-        return;
-      }
-      gateway = Uri.parse(url);
-      tokens = SecretTokenStore(secrets)..replace(token);
-      startedWith = token;
+    final saved = await _saved();
+    if (generation != _generation) return;
+    if (saved == null) {
+      state = const ConnectionStatus(ConnectionPhase.unpaired);
+      return;
     }
+    final (gateway, tokens, startedWith) = saved;
     _transport?.close();
     final transport = ref.read(transportFactoryProvider)(
       TransportConfig(

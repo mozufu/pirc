@@ -1,0 +1,624 @@
+// plans/updates.md step 2: the About and updates page, the advisory banner
+// on the Chat and Work tabs, and the 426 page that names the release.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/connection/connection.dart';
+import 'package:pirc_app/src/connection/hints.dart';
+import 'package:pirc_app/src/connection/storage.dart';
+import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/platform/links.dart';
+import 'package:pirc_app/src/platform/web_page.dart';
+import 'package:pirc_app/src/updates/updates.dart';
+import 'package:pirc_client/pirc_client.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/harness.dart';
+import 'support/updates_fixture.dart';
+
+final _clock = clockProvider.overrideWithValue(() => updatesNow);
+
+FakeGateway _gateway([Map<String, Object?>? report]) {
+  final gateway = FakeGateway();
+  if (report != null) gateway.json['GET /api/updates'] = (_) => report;
+  return gateway;
+}
+
+/// Scrolls [finder] into view, lets the list settle, then taps it.
+Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+}
+
+Finder _state(String text) => find.descendant(
+  of: find.byKey(const Key('updates-state')),
+  matching: find.textContaining(text),
+);
+
+void main() {
+  group('About and updates', () {
+    appTest('versions of the app, the Gateway and each node', (tester) async {
+      await pumpApp(
+        tester,
+        gateway: _gateway(updatesJson()),
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(find.text('About and updates'), findsOneWidget);
+      expect(find.text('Gateway version'), findsOneWidget);
+      expect(find.text('linux-x86_64 · nix'), findsNWidgets(2));
+      expect(find.text('Chat node chat'), findsOneWidget);
+      // A node that reported nothing.
+      expect(find.text('Node old'), findsOneWidget);
+      expect(find.text('Version unknown'), findsOneWidget);
+    });
+
+    appTest('the newest release, its summary, wait and manual steps', (
+      tester,
+    ) async {
+      final links = FakeAppLinks();
+      await pumpApp(
+        tester,
+        gateway: _gateway(updatesJson()),
+        location: '/settings/about',
+        overrides: [_clock],
+        links: links,
+      );
+      expect(_state('Checked '), findsOneWidget);
+      expect(find.textContaining('Up to date'), findsNothing);
+      expect(find.text('pirc 0.12.2 is available'), findsOneWidget);
+      expect(find.text('Fixes the agent sandbox.'), findsOneWidget);
+      expect(find.textContaining('Waiting period until'), findsOneWidget);
+      expect(
+        find.textContaining('Update the pirc flake input to the release tag'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Update the Gateway and every node together.'),
+        findsOneWidget,
+      );
+      await _tapVisible(tester, find.byKey(const Key('updates-view-release')));
+      await tester.pumpAndSettle();
+      expect(links.opened, [
+        Uri.parse('https://github.com/mozufu/pirc/releases/tag/v0.12.2'),
+      ]);
+    });
+
+    appTest('each install kind has its own steps', (tester) async {
+      for (final (kind, text) in [
+        ('archive', 'Download the archive for linux-x86_64'),
+        ('docker', "Pull the release's images"),
+        ('source', 'Check out the release tag'),
+      ]) {
+        await pumpApp(
+          tester,
+          gateway: _gateway(updatesJson(installKind: kind)),
+          location: '/settings/about',
+          overrides: [_clock],
+        );
+        expect(find.textContaining(text), findsOneWidget, reason: kind);
+        await disposeApp(tester);
+      }
+    });
+
+    appTest('the check state is never "up to date" without a current check', (
+      tester,
+    ) async {
+      for (final (report, text) in [
+        (updatesJson(offers: false, nodes: sameVersionNodes), 'Up to date.'),
+        // A node that reported no version is not up to date.
+        (updatesJson(offers: false), 'Checked '),
+        // Nor is an index this app cannot read.
+        (
+          updatesJson(offers: false, nodes: sameVersionNodes)
+            ..['index'] = {'format': 2},
+          'Checked ',
+        ),
+        (
+          updatesJson(result: 'unreachable'),
+          'Could not check for updates. Last good check:',
+        ),
+        (
+          updatesJson(result: 'unreachable', freshness: 'no_data'),
+          'No check has worked yet.',
+        ),
+        (
+          updatesJson(
+            offers: false,
+            freshness: 'stale',
+            lastGoodAt: updatesNow.subtract(const Duration(days: 8)),
+          ),
+          'may be out of date',
+        ),
+        (
+          updatesJson(offers: false, result: null, freshness: 'no_data'),
+          'has not checked for updates yet',
+        ),
+        (
+          updatesJson(
+            offers: false,
+            result: null,
+            freshness: 'no_data',
+            checkForUpdates: false,
+          ),
+          'Update checks are off.',
+        ),
+        (
+          updatesJson(
+            offers: false,
+            nodes: sameVersionNodes,
+            checkForUpdates: false,
+          ),
+          'Update checks are off. Last good check:',
+        ),
+        // The Gateway said current, but that was nine days ago.
+        (
+          updatesJson(
+            offers: false,
+            nodes: sameVersionNodes,
+            lastGoodAt: updatesNow.subtract(const Duration(days: 9)),
+          ),
+          'may be out of date',
+        ),
+        (null, 'does not report updates'),
+      ]) {
+        await pumpApp(
+          tester,
+          gateway: _gateway(report),
+          location: '/settings/about',
+          overrides: [_clock],
+        );
+        expect(_state(text), findsOneWidget, reason: text);
+        if (text != 'Up to date.') {
+          expect(find.textContaining('Up to date'), findsNothing);
+        }
+        await disposeApp(tester);
+      }
+    });
+
+    appTest('advisories list what they affect and link the fix', (
+      tester,
+    ) async {
+      final links = FakeAppLinks();
+      await pumpApp(
+        tester,
+        gateway: _gateway(
+          updatesJson(
+            advisories: [
+              advisoryJson(
+                'PIRC-1',
+                components: ['gateway', 'chat'],
+                severity: 'medium',
+                action: 'workaround',
+              )..['workaround'] = {'en': 'Turn off pots.'},
+            ],
+          ),
+        ),
+        location: '/settings/about',
+        overrides: [_clock],
+        links: links,
+      );
+      expect(find.text('Known problems'), findsOneWidget);
+      expect(find.text('The agent sandbox can be left'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'Affects the Gateway, node chat. Fixed in 0.12.2. '
+          'What to do: Turn off pots.',
+        ),
+        findsOneWidget,
+      );
+      final view = find.descendant(
+        of: find.byKey(const ValueKey('advisory-PIRC-1')),
+        matching: find.text('View release'),
+      );
+      await _tapVisible(tester, view);
+      await tester.pumpAndSettle();
+      expect(links.opened.single.path, '/mozufu/pirc/releases/tag/v0.12.2');
+    });
+
+    appTest('the Gateway settings and Check now', (tester) async {
+      final gateway = _gateway(updatesJson());
+      gateway.json['PATCH /api/updates/settings'] = (_) => {
+        'settings': {
+          'checkForUpdates': false,
+          'alsoOfferPrereleases': false,
+          'revision': 5,
+        },
+      };
+      gateway.json['POST /api/updates/check'] = (_) =>
+          apiError(429, 'too_many_requests');
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      final setting = find.byKey(const Key('updates-check-setting'));
+      await _tapVisible(tester, setting);
+      await tester.pumpAndSettle();
+      expect(gateway.sent('PATCH', '/api/updates/settings').single.json, {
+        'revision': 4,
+        'checkForUpdates': false,
+      });
+      // The page reads again.
+      expect(gateway.sent('GET', '/api/updates').length, greaterThan(1));
+      final now = find.byKey(const Key('updates-check-now'));
+      await _tapVisible(tester, now);
+      await tester.pumpAndSettle();
+      expect(gateway.sent('POST', '/api/updates/check'), hasLength(1));
+      expect(
+        find.text('Updates were checked less than a minute ago.'),
+        findsOneWidget,
+      );
+    });
+
+    appTest('release texts follow the language', (tester) async {
+      await pumpApp(
+        tester,
+        gateway: _gateway(updatesJson(advisories: [advisoryJson('PIRC-1')])),
+        location: '/settings/about',
+        overrides: [_clock],
+        saved: Saved(
+          prefs: {
+            PrefKeys.gatewayUrl: 'https://gateway.test/',
+            PrefKeys.language: 'zh-TW',
+          },
+        ),
+      );
+      expect(find.text('修正代理沙箱。'), findsOneWidget);
+      expect(find.text('代理沙箱可能被跳出'), findsWidgets);
+    });
+
+    appTest('the page reads again on the updates hint', (tester) async {
+      final gateway = _gateway(updatesJson(offers: false));
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(appHintKinds, contains('updates'));
+      expect(find.text('pirc 0.12.2 is available'), findsNothing);
+      gateway.json['GET /api/updates'] = (_) => updatesJson();
+      gateway.socket('/api/hints')!.push({'type': 'updates_changed'});
+      await tester.pumpAndSettle();
+      expect(find.text('pirc 0.12.2 is available'), findsOneWidget);
+      expect(container.read(updatesProvider).value!.offers, hasLength(1));
+    });
+  });
+
+  group('About and updates, more cases', () {
+    appTest('mixed or unknown versions are named', (tester) async {
+      await pumpApp(
+        tester,
+        gateway: _gateway(updatesJson(offers: false)),
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(find.byKey(const Key('updates-mixed')), findsOneWidget);
+      await disposeApp(tester);
+      await pumpApp(
+        tester,
+        gateway: _gateway(updatesJson(offers: false, nodes: sameVersionNodes)),
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(find.byKey(const Key('updates-mixed')), findsNothing);
+    });
+
+    appTest('a release for another client API says the app needs updating', (
+      tester,
+    ) async {
+      for (final (api, shown) in [(3, true), (2, false)]) {
+        await pumpApp(
+          tester,
+          gateway: _gateway(
+            updatesJson(releases: [releaseFileJson(apiVersion: api)]),
+          ),
+          location: '/settings/about',
+          overrides: [_clock],
+        );
+        expect(
+          find.text('After this update, this app needs updating too.'),
+          shown ? findsOneWidget : findsNothing,
+          reason: '$api',
+        );
+        await disposeApp(tester);
+      }
+    });
+
+    appTest('a withdrawn fix release is not linked', (tester) async {
+      await pumpApp(
+        tester,
+        gateway: _gateway(
+          updatesJson(
+            offers: false,
+            latestStatus: 'withdrawn',
+            advisories: [advisoryJson('PIRC-1')],
+          ),
+        ),
+        location: '/chat',
+        overrides: [_clock],
+      );
+      expect(find.byKey(const Key('update-banner')), findsOneWidget);
+      expect(find.byKey(const Key('update-banner-release')), findsNothing);
+    });
+
+    appTest('two quick changes send the revision of the first answer', (
+      tester,
+    ) async {
+      final gateway = _gateway(updatesJson());
+      var revision = 4;
+      gateway.json['PATCH /api/updates/settings'] = (_) => {
+        'settings': {
+          'checkForUpdates': false,
+          'alsoOfferPrereleases': false,
+          'revision': ++revision,
+        },
+      };
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      for (final key in [
+        'updates-check-setting',
+        'updates-prerelease-setting',
+      ]) {
+        final finder = find.byKey(Key(key));
+        await _tapVisible(tester, finder);
+        await tester.pumpAndSettle();
+      }
+      expect(
+        [
+          for (final request in gateway.sent('PATCH', '/api/updates/settings'))
+            (request.json! as Map)['revision'],
+        ],
+        [4, 5],
+      );
+    });
+
+    appTest('offline, the last report and its banner stay', (tester) async {
+      final gateway = _gateway(
+        updatesJson(advisories: [advisoryJson('PIRC-1')]),
+      );
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        location: '/chat',
+        overrides: [_clock],
+      );
+      expect(find.byKey(const Key('update-banner')), findsOneWidget);
+      gateway.sendError = const TransportException('offline');
+      gateway.socket('/api/hints')!.serverClose(1006);
+      container.invalidate(updatesProvider);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('update-banner')), findsOneWidget);
+    });
+  });
+
+  group('the banner', () {
+    appTest('shows on Chat and Work for an urgent advisory', (tester) async {
+      await pumpApp(
+        tester,
+        gateway: _gateway(updatesJson(advisories: [advisoryJson('PIRC-1')])),
+        location: '/chat',
+        overrides: [_clock],
+        width: 375,
+        height: 812,
+      );
+      expect(find.byKey(const Key('update-banner')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('update-banner')),
+          matching: find.text('The agent sandbox can be left'),
+        ),
+        findsOneWidget,
+      );
+      // Only View release: no install action in M10A.
+      expect(find.byKey(const Key('update-banner-release')), findsOneWidget);
+      expect(find.textContaining('Update now'), findsNothing);
+      await disposeApp(tester);
+      await pumpApp(
+        tester,
+        gateway: _gateway(updatesJson(advisories: [advisoryJson('PIRC-1')])),
+        location: '/work',
+        overrides: [_clock],
+        width: 375,
+        height: 812,
+      );
+      expect(find.byKey(const Key('update-banner')), findsOneWidget);
+    });
+
+    appTest('update_now shows a banner; low severities do not', (tester) async {
+      for (final (advisory, shown) in [
+        (advisoryJson('A', severity: 'low', action: 'update_now'), true),
+        (advisoryJson('B', severity: 'critical'), true),
+        (advisoryJson('C', severity: 'medium'), false),
+        // Not affecting anything here.
+        (advisoryJson('D', components: ['app-macos']), false),
+        (advisoryJson('E', range: {'from': '0.11.0'}), false),
+      ]) {
+        await pumpApp(
+          tester,
+          gateway: _gateway(updatesJson(advisories: [advisory])),
+          location: '/chat',
+          overrides: [_clock],
+        );
+        expect(
+          find.byKey(const Key('update-banner')),
+          shown ? findsOneWidget : findsNothing,
+          reason: '${advisory['id']}',
+        );
+        await disposeApp(tester);
+      }
+    });
+
+    appTest('hidden per advisory; a new advisory shows again', (tester) async {
+      final gateway = _gateway(
+        updatesJson(advisories: [advisoryJson('PIRC-1')]),
+      );
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        location: '/chat',
+        overrides: [_clock],
+      );
+      await tester.tap(find.byKey(const Key('update-banner-hide')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('update-banner')), findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList(PrefKeys.hiddenAdvisories), ['PIRC-1']);
+      gateway.json['GET /api/updates'] = (_) => updatesJson(
+        advisories: [advisoryJson('PIRC-1'), advisoryJson('PIRC-2')],
+      );
+      gateway.socket('/api/hints')!.push({'type': 'updates_changed'});
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('update-banner')), findsOneWidget);
+      await disposeApp(tester);
+      // Still hidden after a restart.
+      await pumpApp(
+        tester,
+        gateway: _gateway(updatesJson(advisories: [advisoryJson('PIRC-1')])),
+        location: '/chat',
+        overrides: [_clock],
+        saved: Saved(
+          prefs: {
+            PrefKeys.gatewayUrl: 'https://gateway.test/',
+            PrefKeys.hiddenAdvisories: ['PIRC-1'],
+          },
+        ),
+      );
+      expect(find.byKey(const Key('update-banner')), findsNothing);
+    });
+
+    appTest('without a browser the release address is shown to copy', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        gateway: _gateway(updatesJson(advisories: [advisoryJson('PIRC-1')])),
+        location: '/chat',
+        overrides: [_clock],
+      );
+      await tester.tap(find.byKey(const Key('update-banner-release')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('https://github.com/mozufu/pirc/releases/tag/v0.12.2'),
+        findsOneWidget,
+      );
+      expect(find.text('Copy'), findsOneWidget);
+    });
+
+    appTest('the Web build opens a tab and reloads for its own advisory', (
+      tester,
+    ) async {
+      final page = FakeWebPage();
+      await pumpApp(
+        tester,
+        gateway: _gateway(
+          updatesJson(
+            advisories: [
+              advisoryJson('PIRC-1', components: ['app-web']),
+            ],
+          ),
+        ),
+        location: '/chat',
+        web: true,
+        overrides: [_clock, webPageProvider.overrideWithValue(page)],
+      );
+      expect(find.textContaining('Affects this app'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('update-banner-release')));
+      await tester.tap(find.byKey(const Key('update-banner-reload')));
+      await tester.pumpAndSettle();
+      expect(page.opened.single.path, '/mozufu/pirc/releases/tag/v0.12.2');
+      expect(page.reloads, 1);
+    });
+  });
+
+  group('426', () {
+    appTest('names the release of the Gateway that speaks another API', (
+      tester,
+    ) async {
+      final links = FakeAppLinks();
+      final gateway = _gateway(updatesJson(gatewayVersion: '0.12.2'))
+        ..capabilities = capabilitiesJson(apiVersion: 3);
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        overrides: [_clock],
+        links: links,
+      );
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.upgradeRequired,
+      );
+      expect(
+        find.text(
+          'Your Gateway runs pirc 0.12.2. Install the app from that release '
+          'to continue.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('upgrade-view-release')));
+      await tester.pumpAndSettle();
+      expect(links.opened.single.path, '/mozufu/pirc/releases/tag/v0.12.2');
+    });
+
+    appTest('an older Gateway is told to update to this app\'s version', (
+      tester,
+    ) async {
+      final links = FakeAppLinks();
+      final gateway = _gateway(updatesJson(gatewayVersion: '0.9.0'))
+        ..capabilities = capabilitiesJson(apiVersion: 1);
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        overrides: [_clock],
+        links: links,
+      );
+      expect(
+        find.text(
+          'Your Gateway runs pirc 0.9.0, which is older than this app. '
+          'Update the Gateway to pirc 0.10.0.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('upgrade-view-release')));
+      await tester.pumpAndSettle();
+      expect(links.opened.single.path, '/mozufu/pirc/releases/tag/v0.10.0');
+    });
+
+    appTest('without update information the page stays generic', (
+      tester,
+    ) async {
+      final gateway = _gateway()
+        ..capabilities = capabilitiesJson(apiVersion: 3);
+      await pumpApp(tester, gateway: gateway, overrides: [_clock]);
+      expect(
+        find.text(
+          'This version of the app is too old for your Gateway. Update it to '
+          'continue.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('upgrade-view-release')), findsNothing);
+    });
+
+    appTest('the Web build reloads', (tester) async {
+      final page = FakeWebPage();
+      final gateway = _gateway(updatesJson())
+        ..capabilities = capabilitiesJson(apiVersion: 3);
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        web: true,
+        overrides: [_clock, webPageProvider.overrideWithValue(page)],
+      );
+      await tester.tap(find.byKey(const Key('upgrade-reload')));
+      expect(page.reloads, 1);
+    });
+  });
+}

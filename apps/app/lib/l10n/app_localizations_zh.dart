@@ -1233,7 +1233,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get unpairConfirm => '取消配對';
 
   @override
-  String get settingsAbout => '關於';
+  String get settingsAbout => '關於與更新';
 
   @override
   String get aboutApp => 'App 版本';
@@ -4197,6 +4197,193 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get combinationConfirm => '我了解';
+
+  @override
+  String aboutNode(String id) {
+    return '節點 $id';
+  }
+
+  @override
+  String aboutChatNode(String id) {
+    return '聊天節點 $id';
+  }
+
+  @override
+  String get aboutVersionUnknown => '版本不明';
+
+  @override
+  String get aboutInstallation => '目前的安裝';
+
+  @override
+  String get updatesTitle => '更新';
+
+  @override
+  String get updatesChecking => '正在讀取更新資訊…';
+
+  @override
+  String get updatesUnavailable => '這個 Gateway 不提供更新資訊。';
+
+  @override
+  String get updatesReadFailed => '無法讀取更新資訊。';
+
+  @override
+  String get updatesNotChecked => 'Gateway 還沒檢查過更新。';
+
+  @override
+  String updatesCouldNotCheck(String time) {
+    return '無法檢查更新。上次成功檢查：$time。';
+  }
+
+  @override
+  String get updatesCouldNotCheckNever => '無法檢查更新。目前還沒有成功過。';
+
+  @override
+  String updatesStale(String time) {
+    return '上次成功檢查：$time。這些資訊可能已經過時。';
+  }
+
+  @override
+  String updatesUpToDate(String time) {
+    return '已是最新版本。檢查於 $time。';
+  }
+
+  @override
+  String updatesChecked(String time) {
+    return '檢查於 $time。';
+  }
+
+  @override
+  String get updatesOff => '更新檢查已關閉。';
+
+  @override
+  String updatesNewest(String version) {
+    return 'pirc $version 已推出';
+  }
+
+  @override
+  String updatesPublished(String time) {
+    return '發布於 $time';
+  }
+
+  @override
+  String updatesWaiting(String time) {
+    return '等待期至 $time';
+  }
+
+  @override
+  String get updatesPrerelease => '預發行版';
+
+  @override
+  String get updatesNeedsNewApp => '這次更新後，這個 App 也需要更新。';
+
+  @override
+  String get updatesHowTo => '更新方式';
+
+  @override
+  String updatesHowArchive(String platform) {
+    return '從發行頁面下載 $platform 的封存檔，停止 pirc，替換檔案後再啟動。';
+  }
+
+  @override
+  String get updatesHowNix => '把 pirc 的 flake input 更新到發行標籤，重新建置並重新啟動服務。';
+
+  @override
+  String get updatesHowDocker => '拉取這個發行版的映像檔，然後重建容器。';
+
+  @override
+  String get updatesHowSource => '切換到發行標籤，建置後重新啟動服務。';
+
+  @override
+  String get updatesHowTogether => 'Gateway 和所有節點要一起更新。';
+
+  @override
+  String get updatesNeedsNewer => '有些更新資訊需要較新版本的 pirc 才能顯示。';
+
+  @override
+  String get updatesViewRelease => '查看發行版';
+
+  @override
+  String get updatesReload => '重新載入';
+
+  @override
+  String get updatesOpenAddress => '請在瀏覽器開啟這個網址：';
+
+  @override
+  String get updatesCheckSetting => '檢查更新';
+
+  @override
+  String get updatesCheckSettingNote => 'Gateway 每 12 小時向 GitHub 查詢一次。';
+
+  @override
+  String get updatesPrereleaseSetting => '也提供預發行版';
+
+  @override
+  String get updatesCheckNow => '立即檢查';
+
+  @override
+  String get updatesTooSoon => '一分鐘內已經檢查過更新。';
+
+  @override
+  String get updatesSettingsChanged => '設定剛剛被改過了，請再試一次。';
+
+  @override
+  String get advisoriesTitle => '已知問題';
+
+  @override
+  String advisoryAffects(String hosts) {
+    return '影響：$hosts。';
+  }
+
+  @override
+  String get advisoryThisApp => '這個 App';
+
+  @override
+  String get advisoryGateway => 'Gateway';
+
+  @override
+  String advisoryNode(String id) {
+    return '節點 $id';
+  }
+
+  @override
+  String advisoryFixedIn(String version) {
+    return '已在 $version 修正。';
+  }
+
+  @override
+  String get advisoryUpdateNow => '請盡快更新。';
+
+  @override
+  String get advisoryUpdate => '方便時請更新。';
+
+  @override
+  String advisoryWorkaround(String text) {
+    return '處理方式：$text';
+  }
+
+  @override
+  String get advisoryHide => '隱藏';
+
+  @override
+  String upgradeServerNamed(String version) {
+    return '你的 Gateway 執行的是 pirc $version。請安裝該發行版的 App 後再繼續。';
+  }
+
+  @override
+  String upgradeServerOlder(String version, String appVersion) {
+    return '你的 Gateway 執行的是 pirc $version，比這個 App 舊。請把 Gateway 更新到 pirc $appVersion。';
+  }
+
+  @override
+  String get upgradeWebBody => '這個頁面和你的 Gateway 版本不符。重新載入即可取得 Gateway 提供的版本。';
+
+  @override
+  String updatesLastGood(String time) {
+    return '上次成功檢查：$time。';
+  }
+
+  @override
+  String get updatesMixedVersions => '並非所有部分都執行同一個版本。請一起更新 Gateway、所有節點和 App。';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).

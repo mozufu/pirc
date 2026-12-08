@@ -792,7 +792,7 @@
   "unpairTitle": "Unpair this device?",
   "unpairBody": "The device token and the drafts on this device are removed. Pairing again needs a new link.",
   "unpairConfirm": "Unpair",
-  "settingsAbout": "About",
+  "settingsAbout": "About and updates",
   "aboutApp": "App version",
   "aboutGateway": "Gateway version",
   "aboutLicences": "Licences",
@@ -2848,5 +2848,178 @@
   "effectDigestMismatch": "The action shown does not match the one pirc recorded, so it cannot be allowed. Close this and open it again, or deny it.",
   "combinationTitle": "This pot holds a risky combination",
   "combinationBody": "This pot reads outside content, can reach your private data, can act or send outside, and acts on its own. A misled run could combine these. Confirming changes nothing else: it still asks you first where its trust setting says so.",
-  "combinationConfirm": "I understand"
+  "combinationConfirm": "I understand",
+  "aboutNode": "Node {id}",
+  "@aboutNode": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "aboutChatNode": "Chat node {id}",
+  "@aboutChatNode": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "aboutVersionUnknown": "Version unknown",
+  "aboutInstallation": "This installation",
+  "updatesTitle": "Updates",
+  "updatesChecking": "Reading the update information…",
+  "updatesUnavailable": "This Gateway does not report updates.",
+  "updatesReadFailed": "Could not read the update information.",
+  "updatesNotChecked": "The Gateway has not checked for updates yet.",
+  "updatesCouldNotCheck": "Could not check for updates. Last good check: {time}.",
+  "@updatesCouldNotCheck": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "updatesCouldNotCheckNever": "Could not check for updates. No check has worked yet.",
+  "updatesStale": "Last good check: {time}. This information may be out of date.",
+  "@updatesStale": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "updatesUpToDate": "Up to date. Checked {time}.",
+  "@updatesUpToDate": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "updatesChecked": "Checked {time}.",
+  "@updatesChecked": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "updatesOff": "Update checks are off.",
+  "updatesNewest": "pirc {version} is available",
+  "@updatesNewest": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updatesPublished": "Published {time}",
+  "@updatesPublished": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "updatesWaiting": "Waiting period until {time}",
+  "@updatesWaiting": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "updatesPrerelease": "Pre-release",
+  "updatesNeedsNewApp": "After this update, this app needs updating too.",
+  "updatesHowTo": "How to update",
+  "updatesHowArchive": "Download the archive for {platform} from the release page, stop pirc, replace the files and start it again.",
+  "@updatesHowArchive": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "updatesHowNix": "Update the pirc flake input to the release tag, rebuild and restart the services.",
+  "updatesHowDocker": "Pull the release's images, then recreate the containers.",
+  "updatesHowSource": "Check out the release tag, build it and restart the services.",
+  "updatesHowTogether": "Update the Gateway and every node together.",
+  "updatesNeedsNewer": "Some update information needs a newer version of pirc.",
+  "updatesViewRelease": "View release",
+  "updatesReload": "Reload",
+  "updatesOpenAddress": "Open this address in a browser:",
+  "updatesCheckSetting": "Check for updates",
+  "updatesCheckSettingNote": "The Gateway asks GitHub every 12 hours.",
+  "updatesPrereleaseSetting": "Also offer pre-releases",
+  "updatesCheckNow": "Check now",
+  "updatesTooSoon": "Updates were checked less than a minute ago.",
+  "updatesSettingsChanged": "The settings changed meanwhile. Try again.",
+  "advisoriesTitle": "Known problems",
+  "advisoryAffects": "Affects {hosts}.",
+  "@advisoryAffects": {
+    "placeholders": {
+      "hosts": {
+        "type": "String"
+      }
+    }
+  },
+  "advisoryThisApp": "this app",
+  "advisoryGateway": "the Gateway",
+  "advisoryNode": "node {id}",
+  "@advisoryNode": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "advisoryFixedIn": "Fixed in {version}.",
+  "@advisoryFixedIn": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "advisoryUpdateNow": "Update as soon as possible.",
+  "advisoryUpdate": "Update when you can.",
+  "advisoryWorkaround": "What to do: {text}",
+  "@advisoryWorkaround": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "advisoryHide": "Hide",
+  "upgradeServerNamed": "Your Gateway runs pirc {version}. Install the app from that release to continue.",
+  "@upgradeServerNamed": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "upgradeServerOlder": "Your Gateway runs pirc {version}, which is older than this app. Update the Gateway to pirc {appVersion}.",
+  "@upgradeServerOlder": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "appVersion": {
+        "type": "String"
+      }
+    }
+  },
+  "upgradeWebBody": "This page does not match your Gateway. Reload it to get the version your Gateway serves.",
+  "updatesLastGood": "Last good check: {time}.",
+  "@updatesLastGood": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "updatesMixedVersions": "Not every part runs the same version. Update the Gateway, every node and the apps together."
 }

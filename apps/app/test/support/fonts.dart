@@ -12,10 +12,18 @@ double goldenHeight(double width) => width < 600 ? 812 : 900;
 
 bool _loaded = false;
 
+/// The system font with Traditional Chinese glyphs that the zh-TW golden
+/// images use as their default family: San Francisco has none, and the
+/// test text engine has no fallback font.
+const cjkGoldenFont = '/System/Library/Fonts/Supplemental/Arial Unicode.ttf';
+
 /// Loads real fonts for golden images (macOS only, tag `golden`): every
 /// font the app bundles (the icon fonts) and the system San Francisco font
-/// as the default family and SF Mono as `monospace`.
-Future<void> loadGoldenFonts() async {
+/// (or [textFont]) as the default family and SF Mono as `monospace`. Fonts
+/// stay loaded for the test file, so a file uses one [textFont].
+Future<void> loadGoldenFonts({
+  String textFont = '/System/Library/Fonts/SFNS.ttf',
+}) async {
   if (_loaded) return;
   _loaded = true;
   final manifest =
@@ -35,8 +43,6 @@ Future<void> loadGoldenFonts() async {
     'monospace',
   )..addFont(system('/System/Library/Fonts/SFNSMono.ttf'))).load();
   for (final family in ['Roboto', '.SF UI Text', '.SF UI Display']) {
-    await (FontLoader(
-      family,
-    )..addFont(system('/System/Library/Fonts/SFNS.ttf'))).load();
+    await (FontLoader(family)..addFont(system(textFont))).load();
   }
 }

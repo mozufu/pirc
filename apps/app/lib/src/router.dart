@@ -18,6 +18,7 @@ import 'settings/pots_page.dart';
 import 'settings/providers_page.dart';
 import 'settings/settings_screen.dart';
 import 'tab_screen.dart';
+import 'updates/about_page.dart';
 
 /// The four tabs, in rail and tab-bar order.
 enum AppTab {

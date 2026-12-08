@@ -28,7 +28,7 @@ void main() {
       'Calendar and agent access',
       'Devices',
       'General',
-      'About',
+      'About and updates',
     ]) {
       expect(find.text(label), findsOneWidget, reason: label);
     }

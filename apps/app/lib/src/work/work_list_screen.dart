@@ -16,6 +16,7 @@ import '../shell/app_drawer.dart';
 import 'project_screen.dart';
 import 'work_data.dart';
 import 'work_side.dart';
+import '../updates/update_banner.dart';
 
 /// The Work tab's list (E2–E4): filters, search, rows grouped by project.
 class WorkListScreen extends ConsumerWidget {
@@ -68,6 +69,7 @@ class WorkListScreen extends ConsumerWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const UpdateBanner(),
           Padding(
             padding: const EdgeInsets.fromLTRB(
               PircSpacing.gutterPhone,

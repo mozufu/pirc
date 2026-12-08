@@ -213,46 +213,6 @@ class AccountPage extends ConsumerWidget {
   }
 }
 
-/// About: the app and Gateway versions, and the licences.
-class AboutPage extends ConsumerWidget {
-  const AboutPage({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final server = ref.watch(
-      connectionProvider.select(
-        (s) => s.connection?.capabilities.serverVersion,
-      ),
-    );
-    return SettingsPage(
-      title: l10n.settingsAbout,
-      children: [
-        SettingsGroup(
-          children: [
-            ListTile(
-              title: Text(l10n.aboutApp),
-              trailing: const Text(appVersion),
-            ),
-            ListTile(
-              title: Text(l10n.aboutGateway),
-              trailing: Text(server ?? '—'),
-            ),
-            ListTile(
-              title: Text(l10n.aboutLicences),
-              onTap: () => showLicensePage(
-                context: context,
-                applicationName: l10n.appTitle,
-                applicationVersion: appVersion,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
 /// A row that opens a settings sub-page.
 class SettingsLink extends StatelessWidget {
   const SettingsLink({

@@ -36,6 +36,9 @@ abstract final class PrefKeys {
   /// absent when no rotation outcome is unknown. Holds no secret.
   static const rotationUnknownSince = 'rotationUnknownSince';
 
+  /// The advisory IDs whose banner the user hid on this device.
+  static const hiddenAdvisories = 'hiddenAdvisories';
+
   /// Per-session drafts and the first-send journal use these prefixes.
   static const draftPrefix = 'draft.';
   static const firstSendJournal = 'firstSendJournal';

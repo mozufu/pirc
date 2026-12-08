@@ -25,6 +25,7 @@ export 'src/api/push_api.dart';
 export 'src/api/reader_model_api.dart';
 export 'src/api/sessions_api.dart';
 export 'src/api/threads_api.dart';
+export 'src/api/updates_api.dart';
 export 'src/api/usage_api.dart';
 export 'src/api_client.dart';
 export 'src/commands/command_sender.dart';

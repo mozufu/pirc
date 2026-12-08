@@ -1282,7 +1282,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get unpairConfirm => 'Unpair';
 
   @override
-  String get settingsAbout => 'About';
+  String get settingsAbout => 'About and updates';
 
   @override
   String get aboutApp => 'App version';
@@ -4424,4 +4424,203 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get combinationConfirm => 'I understand';
+
+  @override
+  String aboutNode(String id) {
+    return 'Node $id';
+  }
+
+  @override
+  String aboutChatNode(String id) {
+    return 'Chat node $id';
+  }
+
+  @override
+  String get aboutVersionUnknown => 'Version unknown';
+
+  @override
+  String get aboutInstallation => 'This installation';
+
+  @override
+  String get updatesTitle => 'Updates';
+
+  @override
+  String get updatesChecking => 'Reading the update information…';
+
+  @override
+  String get updatesUnavailable => 'This Gateway does not report updates.';
+
+  @override
+  String get updatesReadFailed => 'Could not read the update information.';
+
+  @override
+  String get updatesNotChecked =>
+      'The Gateway has not checked for updates yet.';
+
+  @override
+  String updatesCouldNotCheck(String time) {
+    return 'Could not check for updates. Last good check: $time.';
+  }
+
+  @override
+  String get updatesCouldNotCheckNever =>
+      'Could not check for updates. No check has worked yet.';
+
+  @override
+  String updatesStale(String time) {
+    return 'Last good check: $time. This information may be out of date.';
+  }
+
+  @override
+  String updatesUpToDate(String time) {
+    return 'Up to date. Checked $time.';
+  }
+
+  @override
+  String updatesChecked(String time) {
+    return 'Checked $time.';
+  }
+
+  @override
+  String get updatesOff => 'Update checks are off.';
+
+  @override
+  String updatesNewest(String version) {
+    return 'pirc $version is available';
+  }
+
+  @override
+  String updatesPublished(String time) {
+    return 'Published $time';
+  }
+
+  @override
+  String updatesWaiting(String time) {
+    return 'Waiting period until $time';
+  }
+
+  @override
+  String get updatesPrerelease => 'Pre-release';
+
+  @override
+  String get updatesNeedsNewApp =>
+      'After this update, this app needs updating too.';
+
+  @override
+  String get updatesHowTo => 'How to update';
+
+  @override
+  String updatesHowArchive(String platform) {
+    return 'Download the archive for $platform from the release page, stop pirc, replace the files and start it again.';
+  }
+
+  @override
+  String get updatesHowNix =>
+      'Update the pirc flake input to the release tag, rebuild and restart the services.';
+
+  @override
+  String get updatesHowDocker =>
+      'Pull the release\'s images, then recreate the containers.';
+
+  @override
+  String get updatesHowSource =>
+      'Check out the release tag, build it and restart the services.';
+
+  @override
+  String get updatesHowTogether =>
+      'Update the Gateway and every node together.';
+
+  @override
+  String get updatesNeedsNewer =>
+      'Some update information needs a newer version of pirc.';
+
+  @override
+  String get updatesViewRelease => 'View release';
+
+  @override
+  String get updatesReload => 'Reload';
+
+  @override
+  String get updatesOpenAddress => 'Open this address in a browser:';
+
+  @override
+  String get updatesCheckSetting => 'Check for updates';
+
+  @override
+  String get updatesCheckSettingNote =>
+      'The Gateway asks GitHub every 12 hours.';
+
+  @override
+  String get updatesPrereleaseSetting => 'Also offer pre-releases';
+
+  @override
+  String get updatesCheckNow => 'Check now';
+
+  @override
+  String get updatesTooSoon => 'Updates were checked less than a minute ago.';
+
+  @override
+  String get updatesSettingsChanged =>
+      'The settings changed meanwhile. Try again.';
+
+  @override
+  String get advisoriesTitle => 'Known problems';
+
+  @override
+  String advisoryAffects(String hosts) {
+    return 'Affects $hosts.';
+  }
+
+  @override
+  String get advisoryThisApp => 'this app';
+
+  @override
+  String get advisoryGateway => 'the Gateway';
+
+  @override
+  String advisoryNode(String id) {
+    return 'node $id';
+  }
+
+  @override
+  String advisoryFixedIn(String version) {
+    return 'Fixed in $version.';
+  }
+
+  @override
+  String get advisoryUpdateNow => 'Update as soon as possible.';
+
+  @override
+  String get advisoryUpdate => 'Update when you can.';
+
+  @override
+  String advisoryWorkaround(String text) {
+    return 'What to do: $text';
+  }
+
+  @override
+  String get advisoryHide => 'Hide';
+
+  @override
+  String upgradeServerNamed(String version) {
+    return 'Your Gateway runs pirc $version. Install the app from that release to continue.';
+  }
+
+  @override
+  String upgradeServerOlder(String version, String appVersion) {
+    return 'Your Gateway runs pirc $version, which is older than this app. Update the Gateway to pirc $appVersion.';
+  }
+
+  @override
+  String get upgradeWebBody =>
+      'This page does not match your Gateway. Reload it to get the version your Gateway serves.';
+
+  @override
+  String updatesLastGood(String time) {
+    return 'Last good check: $time.';
+  }
+
+  @override
+  String get updatesMixedVersions =>
+      'Not every part runs the same version. Update the Gateway, every node and the apps together.';
 }

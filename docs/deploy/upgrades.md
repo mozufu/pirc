@@ -14,7 +14,8 @@ pirc 0.11.0 does not migrate state from 0.10.x or earlier.
   Node's `config.json`, role files, skills) are read as before; check them against
   the current guides.
 - Old Web pages and apps are refused with `426 client_upgrade_required`; reload the
-  page or install the matching app.
+  page or install the matching app. An app names the release that matches the
+  Gateway and links its page.
 - Upgrade the Gateway, the chat node, every coding node and every client together:
   only matching versions talk to each other.
 

@@ -1,0 +1,14 @@
+import 'package:web/web.dart' as web;
+
+import 'web_page.dart';
+
+WebPage? browserPage() => _BrowserPage();
+
+class _BrowserPage implements WebPage {
+  @override
+  void open(Uri address) =>
+      web.window.open(address.toString(), '_blank', 'noopener,noreferrer');
+
+  @override
+  void reload() => web.window.location.reload();
+}

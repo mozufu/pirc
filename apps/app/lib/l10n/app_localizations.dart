@@ -2322,7 +2322,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAbout.
   ///
   /// In en, this message translates to:
-  /// **'About'**
+  /// **'About and updates'**
   String get settingsAbout;
 
   /// No description provided for @aboutApp.
@@ -7568,6 +7568,312 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'I understand'**
   String get combinationConfirm;
+
+  /// No description provided for @aboutNode.
+  ///
+  /// In en, this message translates to:
+  /// **'Node {id}'**
+  String aboutNode(String id);
+
+  /// No description provided for @aboutChatNode.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat node {id}'**
+  String aboutChatNode(String id);
+
+  /// No description provided for @aboutVersionUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Version unknown'**
+  String get aboutVersionUnknown;
+
+  /// No description provided for @aboutInstallation.
+  ///
+  /// In en, this message translates to:
+  /// **'This installation'**
+  String get aboutInstallation;
+
+  /// No description provided for @updatesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates'**
+  String get updatesTitle;
+
+  /// No description provided for @updatesChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading the update information…'**
+  String get updatesChecking;
+
+  /// No description provided for @updatesUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This Gateway does not report updates.'**
+  String get updatesUnavailable;
+
+  /// No description provided for @updatesReadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read the update information.'**
+  String get updatesReadFailed;
+
+  /// No description provided for @updatesNotChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway has not checked for updates yet.'**
+  String get updatesNotChecked;
+
+  /// No description provided for @updatesCouldNotCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check for updates. Last good check: {time}.'**
+  String updatesCouldNotCheck(String time);
+
+  /// No description provided for @updatesCouldNotCheckNever.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check for updates. No check has worked yet.'**
+  String get updatesCouldNotCheckNever;
+
+  /// No description provided for @updatesStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Last good check: {time}. This information may be out of date.'**
+  String updatesStale(String time);
+
+  /// No description provided for @updatesUpToDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to date. Checked {time}.'**
+  String updatesUpToDate(String time);
+
+  /// No description provided for @updatesChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Checked {time}.'**
+  String updatesChecked(String time);
+
+  /// No description provided for @updatesOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Update checks are off.'**
+  String get updatesOff;
+
+  /// No description provided for @updatesNewest.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc {version} is available'**
+  String updatesNewest(String version);
+
+  /// No description provided for @updatesPublished.
+  ///
+  /// In en, this message translates to:
+  /// **'Published {time}'**
+  String updatesPublished(String time);
+
+  /// No description provided for @updatesWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting period until {time}'**
+  String updatesWaiting(String time);
+
+  /// No description provided for @updatesPrerelease.
+  ///
+  /// In en, this message translates to:
+  /// **'Pre-release'**
+  String get updatesPrerelease;
+
+  /// No description provided for @updatesNeedsNewApp.
+  ///
+  /// In en, this message translates to:
+  /// **'After this update, this app needs updating too.'**
+  String get updatesNeedsNewApp;
+
+  /// No description provided for @updatesHowTo.
+  ///
+  /// In en, this message translates to:
+  /// **'How to update'**
+  String get updatesHowTo;
+
+  /// No description provided for @updatesHowArchive.
+  ///
+  /// In en, this message translates to:
+  /// **'Download the archive for {platform} from the release page, stop pirc, replace the files and start it again.'**
+  String updatesHowArchive(String platform);
+
+  /// No description provided for @updatesHowNix.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the pirc flake input to the release tag, rebuild and restart the services.'**
+  String get updatesHowNix;
+
+  /// No description provided for @updatesHowDocker.
+  ///
+  /// In en, this message translates to:
+  /// **'Pull the release\'s images, then recreate the containers.'**
+  String get updatesHowDocker;
+
+  /// No description provided for @updatesHowSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Check out the release tag, build it and restart the services.'**
+  String get updatesHowSource;
+
+  /// No description provided for @updatesHowTogether.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the Gateway and every node together.'**
+  String get updatesHowTogether;
+
+  /// No description provided for @updatesNeedsNewer.
+  ///
+  /// In en, this message translates to:
+  /// **'Some update information needs a newer version of pirc.'**
+  String get updatesNeedsNewer;
+
+  /// No description provided for @updatesViewRelease.
+  ///
+  /// In en, this message translates to:
+  /// **'View release'**
+  String get updatesViewRelease;
+
+  /// No description provided for @updatesReload.
+  ///
+  /// In en, this message translates to:
+  /// **'Reload'**
+  String get updatesReload;
+
+  /// No description provided for @updatesOpenAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Open this address in a browser:'**
+  String get updatesOpenAddress;
+
+  /// No description provided for @updatesCheckSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'Check for updates'**
+  String get updatesCheckSetting;
+
+  /// No description provided for @updatesCheckSettingNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway asks GitHub every 12 hours.'**
+  String get updatesCheckSettingNote;
+
+  /// No description provided for @updatesPrereleaseSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'Also offer pre-releases'**
+  String get updatesPrereleaseSetting;
+
+  /// No description provided for @updatesCheckNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Check now'**
+  String get updatesCheckNow;
+
+  /// No description provided for @updatesTooSoon.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates were checked less than a minute ago.'**
+  String get updatesTooSoon;
+
+  /// No description provided for @updatesSettingsChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The settings changed meanwhile. Try again.'**
+  String get updatesSettingsChanged;
+
+  /// No description provided for @advisoriesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Known problems'**
+  String get advisoriesTitle;
+
+  /// No description provided for @advisoryAffects.
+  ///
+  /// In en, this message translates to:
+  /// **'Affects {hosts}.'**
+  String advisoryAffects(String hosts);
+
+  /// No description provided for @advisoryThisApp.
+  ///
+  /// In en, this message translates to:
+  /// **'this app'**
+  String get advisoryThisApp;
+
+  /// No description provided for @advisoryGateway.
+  ///
+  /// In en, this message translates to:
+  /// **'the Gateway'**
+  String get advisoryGateway;
+
+  /// No description provided for @advisoryNode.
+  ///
+  /// In en, this message translates to:
+  /// **'node {id}'**
+  String advisoryNode(String id);
+
+  /// No description provided for @advisoryFixedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Fixed in {version}.'**
+  String advisoryFixedIn(String version);
+
+  /// No description provided for @advisoryUpdateNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Update as soon as possible.'**
+  String get advisoryUpdateNow;
+
+  /// No description provided for @advisoryUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Update when you can.'**
+  String get advisoryUpdate;
+
+  /// No description provided for @advisoryWorkaround.
+  ///
+  /// In en, this message translates to:
+  /// **'What to do: {text}'**
+  String advisoryWorkaround(String text);
+
+  /// No description provided for @advisoryHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide'**
+  String get advisoryHide;
+
+  /// No description provided for @upgradeServerNamed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Gateway runs pirc {version}. Install the app from that release to continue.'**
+  String upgradeServerNamed(String version);
+
+  /// No description provided for @upgradeServerOlder.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Gateway runs pirc {version}, which is older than this app. Update the Gateway to pirc {appVersion}.'**
+  String upgradeServerOlder(String version, String appVersion);
+
+  /// No description provided for @upgradeWebBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This page does not match your Gateway. Reload it to get the version your Gateway serves.'**
+  String get upgradeWebBody;
+
+  /// No description provided for @updatesLastGood.
+  ///
+  /// In en, this message translates to:
+  /// **'Last good check: {time}.'**
+  String updatesLastGood(String time);
+
+  /// No description provided for @updatesMixedVersions.
+  ///
+  /// In en, this message translates to:
+  /// **'Not every part runs the same version. Update the Gateway, every node and the apps together.'**
+  String get updatesMixedVersions;
 }
 
 class _AppLocalizationsDelegate

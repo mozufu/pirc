@@ -1,0 +1,403 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../connection/connection.dart';
+import '../connection/data.dart';
+import '../format.dart';
+import '../platform/web_page.dart';
+import '../settings/settings_widgets.dart';
+import 'updates.dart';
+
+/// Settings → About and updates (plans/updates.md step 2): the versions this
+/// installation runs, what the Gateway's checks found, the advisories that
+/// apply, the Gateway's check settings and the licences.
+class AboutPage extends ConsumerWidget {
+  const AboutPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final updates = ref.watch(updatesProvider);
+    final report = updates.value;
+    final server = ref.watch(
+      connectionProvider.select(
+        (s) => s.connection?.capabilities.serverVersion,
+      ),
+    );
+    final matches = ref.watch(advisoryMatchesProvider);
+    return SettingsPage(
+      title: l10n.settingsAbout,
+      children: [
+        SettingsGroup(
+          title: l10n.aboutInstallation,
+          children: [
+            ListTile(
+              title: Text(l10n.aboutApp),
+              trailing: const Text(appVersion),
+            ),
+            ListTile(
+              title: Text(l10n.aboutGateway),
+              subtitle: report == null ? null : _host(report.gateway.host),
+              trailing: Text(
+                report?.gateway.host.version?.text ?? server ?? '—',
+              ),
+            ),
+            for (final node in report?.nodes ?? const <UpdatesNode>[])
+              ListTile(
+                key: ValueKey('about-node-${node.id}'),
+                title: Text(
+                  node.role == 'chat'
+                      ? l10n.aboutChatNode(node.id)
+                      : l10n.aboutNode(node.id),
+                ),
+                subtitle: _host(node.host),
+                trailing: Text(
+                  node.host.version?.text ?? l10n.aboutVersionUnknown,
+                ),
+              ),
+          ],
+        ),
+        SettingsGroup(
+          title: l10n.updatesTitle,
+          children: [
+            _CheckState(updates: updates),
+            if (report != null && !sameVersions(report))
+              ListTile(
+                key: const Key('updates-mixed'),
+                leading: const Icon(Icons.info_outline),
+                title: Text(l10n.updatesMixedVersions),
+              ),
+            if (report?.needsNewerVersion ?? false)
+              ListTile(
+                key: const Key('updates-needs-newer'),
+                leading: const Icon(Icons.info_outline),
+                title: Text(l10n.updatesNeedsNewer),
+              ),
+            if (report != null && report.offers.isNotEmpty)
+              _Newest(report: report, offer: report.offers.first),
+          ],
+        ),
+        if (matches.isNotEmpty)
+          SettingsGroup(
+            title: l10n.advisoriesTitle,
+            children: [
+              for (final match in matches)
+                _AdvisoryTile(match: match, report: report),
+            ],
+          ),
+        if (report != null) _Settings(settings: report.settings),
+        SettingsGroup(
+          children: [
+            ListTile(
+              title: Text(l10n.aboutLicences),
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: l10n.appTitle,
+                applicationVersion: appVersion,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  static Widget? _host(HostVersion host) {
+    final parts = [?host.platform, ?host.installKind];
+    return parts.isEmpty ? null : Text(parts.join(' · '));
+  }
+}
+
+/// Whether and when the Gateway checked. Never "up to date" unless the last
+/// check worked and its data is current.
+class _CheckState extends ConsumerWidget {
+  const _CheckState({required this.updates});
+
+  final AsyncValue<UpdatesReport?> updates;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final now = ref.watch(clockProvider)();
+    String time(DateTime at) =>
+        clockTime(context, at.millisecondsSinceEpoch, now: now);
+    final report = updates.value;
+    final String text;
+    if (report == null) {
+      text = updates.isLoading || updates.error is NotConnected
+          ? l10n.updatesChecking
+          : updates.hasError
+          ? l10n.updatesReadFailed
+          : l10n.updatesUnavailable;
+    } else if (updates.error is NotConnected) {
+      // Connecting again; what is shown is from an earlier read.
+      text = l10n.updatesChecking;
+    } else if (updates.hasError) {
+      // The last read failed; what is shown is from an earlier one.
+      text = l10n.updatesReadFailed;
+    } else {
+      final check = report.check;
+      final lastGood = check.lastGoodAt;
+      // Worked out here too: a report read while current turns stale
+      // later. Stale by either clock counts as stale.
+      final freshness = check.freshness == UpdateFreshness.stale
+          ? UpdateFreshness.stale
+          : staleness(lastGood, now).freshness;
+      if (check.failed) {
+        text = lastGood == null
+            ? l10n.updatesCouldNotCheckNever
+            : l10n.updatesCouldNotCheck(time(lastGood));
+      } else if (!report.settings.checkForUpdates) {
+        text = sentences(l10n, [
+          l10n.updatesOff,
+          if (lastGood != null) l10n.updatesLastGood(time(lastGood)),
+        ]);
+      } else if (lastGood == null || freshness == UpdateFreshness.noData) {
+        text = l10n.updatesNotChecked;
+      } else if (freshness == UpdateFreshness.stale) {
+        text = l10n.updatesStale(time(lastGood));
+      } else if (report.offers.isEmpty &&
+          sameVersions(report) &&
+          report.index != null &&
+          !report.needsNewerVersion) {
+        text = l10n.updatesUpToDate(time(lastGood));
+      } else {
+        text = l10n.updatesChecked(time(lastGood));
+      }
+    }
+    return ListTile(key: const Key('updates-state'), title: Text(text));
+  }
+}
+
+/// The newest version the Gateway offers, its summary and the manual steps.
+class _Newest extends ConsumerWidget {
+  const _Newest({required this.report, required this.offer});
+
+  final UpdatesReport report;
+  final UpdateOffer offer;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final text = Theme.of(context).textTheme;
+    final colors = PircColorTokens.of(context);
+    final now = ref.watch(clockProvider)();
+    String time(DateTime at) =>
+        clockTime(context, at.millisecondsSinceEpoch, now: now);
+    final summary = report
+        .entryFor(offer.version)
+        ?.summary[releaseLanguage(context)];
+    final file = report.releaseFiles[offer.tag];
+    final muted = text.bodySmall?.copyWith(color: colors['text.muted']);
+    return Padding(
+      key: const Key('updates-newest'),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 6,
+        children: [
+          Text(l10n.updatesNewest(offer.version.text), style: text.titleSmall),
+          Text(
+            [
+              l10n.updatesPublished(time(offer.publishedAt)),
+              if (!offer.ready) l10n.updatesWaiting(time(offer.readyAt)),
+              if (offer.prerelease) l10n.updatesPrerelease,
+            ].join(' · '),
+            style: muted,
+          ),
+          if (summary != null && summary.isNotEmpty)
+            Text(summary, style: text.bodyMedium),
+          if (file != null && file.apiVersion != apiVersion)
+            Text(l10n.updatesNeedsNewApp, style: text.bodyMedium),
+          const SizedBox(height: 4),
+          Text(l10n.updatesHowTo, style: text.labelMedium),
+          Text(howToUpdate(l10n, report.gateway.host), style: text.bodyMedium),
+          const SizedBox(height: 4),
+          OutlinedButton.icon(
+            key: const Key('updates-view-release'),
+            onPressed: () => openRelease(context, ref, offer.url),
+            icon: const Icon(Icons.open_in_new),
+            label: Text(l10n.updatesViewRelease),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One advisory: what it is, what it affects and what to do.
+class _AdvisoryTile extends ConsumerWidget {
+  const _AdvisoryTile({required this.match, required this.report});
+
+  final AdvisoryMatch match;
+  final UpdatesReport? report;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final text = Theme.of(context).textTheme;
+    final colors = PircColorTokens.of(context);
+    final language = releaseLanguage(context);
+    final advisory = match.advisory;
+    final url = fixUrl(report, advisory);
+    final action = advisoryAction(l10n, advisory, language);
+    final reload =
+        ref.watch(isWebProvider) &&
+        match.subjects.contains(const Subject.app()) &&
+        ref.watch(webPageProvider) != null;
+    return Padding(
+      key: ValueKey('advisory-${advisory.id}'),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 6,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                size: 18,
+                color: match.urgent
+                    ? colors['status.danger']
+                    : colors['status.warning'],
+              ),
+              Expanded(
+                child: Text(advisory.title[language], style: text.titleSmall),
+              ),
+            ],
+          ),
+          Text(advisory.summary[language], style: text.bodyMedium),
+          Text(
+            sentences(l10n, [
+              affects(l10n, match.subjects),
+              if (advisory.fixedIn case final fixed?)
+                l10n.advisoryFixedIn(fixed.text),
+              action,
+            ]),
+            style: text.bodySmall?.copyWith(color: colors['text.muted']),
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              if (url != null)
+                OutlinedButton(
+                  onPressed: () => openRelease(context, ref, url),
+                  child: Text(l10n.updatesViewRelease),
+                ),
+              if (reload)
+                OutlinedButton(
+                  onPressed: () => ref.read(webPageProvider)!.reload(),
+                  child: Text(l10n.updatesReload),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The Gateway's check settings and **Check now**.
+class _Settings extends ConsumerStatefulWidget {
+  const _Settings({required this.settings});
+
+  final UpdateSettings settings;
+
+  @override
+  ConsumerState<_Settings> createState() => _SettingsState();
+}
+
+class _SettingsState extends ConsumerState<_Settings> {
+  var _busy = false;
+
+  /// The settings a change returned, until a newer report shows them.
+  UpdateSettings? _changed;
+
+  UpdateSettings get _settings {
+    final changed = _changed;
+    return changed != null && changed.revision > widget.settings.revision
+        ? changed
+        : widget.settings;
+  }
+
+  Future<void> _change({bool? checkForUpdates, bool? alsoOfferPrereleases}) =>
+      _run((api) async {
+        final changed = await api.updateSettings(
+          revision: _settings.revision,
+          checkForUpdates: checkForUpdates,
+          alsoOfferPrereleases: alsoOfferPrereleases,
+        );
+        if (mounted) setState(() => _changed = changed);
+      });
+
+  Future<void> _run(Future<void> Function(UpdatesApi api) action) async {
+    final api = ref.read(connectionProvider).connection?.api;
+    if (api == null || _busy) return;
+    setState(() => _busy = true);
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await action(UpdatesApi(api));
+    } on ApiError catch (error) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(switch (error.status) {
+            429 => l10n.updatesTooSoon,
+            409 => l10n.updatesSettingsChanged,
+            _ => l10n.actionFailed(error.message),
+          }),
+        ),
+      );
+    } on PircException catch (error) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.actionFailed(error.message))),
+      );
+    } finally {
+      // The Gateway also sends `updates_changed`; read at once anyway.
+      if (mounted) {
+        ref.invalidate(updatesProvider);
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final settings = _settings;
+    return SettingsGroup(
+      children: [
+        SwitchListTile(
+          key: const Key('updates-check-setting'),
+          title: Text(l10n.updatesCheckSetting),
+          subtitle: Text(l10n.updatesCheckSettingNote),
+          value: settings.checkForUpdates,
+          onChanged: _busy
+              ? null
+              : (value) => unawaited(_change(checkForUpdates: value)),
+        ),
+        SwitchListTile(
+          key: const Key('updates-prerelease-setting'),
+          title: Text(l10n.updatesPrereleaseSetting),
+          value: settings.alsoOfferPrereleases,
+          onChanged: _busy
+              ? null
+              : (value) => unawaited(_change(alsoOfferPrereleases: value)),
+        ),
+        ListTile(
+          key: const Key('updates-check-now'),
+          enabled: !_busy,
+          leading: const Icon(Icons.refresh),
+          title: Text(l10n.updatesCheckNow),
+          onTap: () => unawaited(_run((api) => api.checkNow())),
+        ),
+      ],
+    );
+  }
+}
