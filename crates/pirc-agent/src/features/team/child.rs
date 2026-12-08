@@ -1,6 +1,7 @@
 //! `ChildProcess` (`features/team/team.ts`): the JSONL RPC client for one
 //! child agent process, which leads its own process group.
 
+use crate::child_signals::DefaultSignals as _;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::process::Stdio;
@@ -79,7 +80,8 @@ impl ChildProcess {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .process_group(0);
+            .process_group(0)
+            .default_signals();
         let mut child = command.spawn().map_err(|error| error.to_string())?;
         let pid = child.id();
         let (Some(mut stdin), Some(stdout), Some(stderr)) =

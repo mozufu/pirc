@@ -13,6 +13,7 @@ pub mod agent;
 pub mod auto_mode;
 pub mod capabilities;
 pub mod channels;
+pub mod child_signals;
 pub mod compaction;
 pub mod config;
 pub mod context;

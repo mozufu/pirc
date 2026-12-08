@@ -9,6 +9,7 @@
 //! changes the task's state synchronously, as the TS methods did, and wakes
 //! the driver. Callbacks into the feature run with no borrow held.
 
+use crate::child_signals::DefaultSignals as _;
 use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::Write as _;
@@ -1082,6 +1083,7 @@ fn spawn_piped(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
+        .default_signals()
         .kill_on_drop(true)
         .spawn()
         .map(Spawned::Piped)
@@ -1101,15 +1103,17 @@ fn spawn_tty(
     };
     let (pty, pts) = pty_process::open().map_err(io)?;
     pty.resize(pty_process::Size::new(50, 200)).map_err(io)?;
-    let child = pty_process::Command::new(shell)
-        .arg("-c")
-        .arg(command)
-        .current_dir(cwd)
-        .envs(env.iter().map(|(k, v)| (k, v)))
-        .env("TERM", "xterm-256color")
-        .kill_on_drop(true)
-        .spawn(pts)
-        .map_err(io)?;
+    let child = crate::child_signals::pty_command(
+        pty_process::Command::new(shell)
+            .arg("-c")
+            .arg(command)
+            .current_dir(cwd)
+            .envs(env.iter().map(|(k, v)| (k, v)))
+            .env("TERM", "xterm-256color")
+            .kill_on_drop(true),
+    )
+    .spawn(pts)
+    .map_err(io)?;
     Ok(Spawned::Tty(child, pty))
 }
 

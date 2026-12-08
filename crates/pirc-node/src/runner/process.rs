@@ -1,6 +1,7 @@
 //! One agent process (`PiRunner`): spawn, the stdout lines in
 //! `handleValue` order, run bookkeeping, exit and stop.
 
+use pirc_agent::child_signals::DefaultSignals as _;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -1033,6 +1034,7 @@ fn spawn_child(
         .stderr(Stdio::piped())
         // Its own process group, so stopping srt also stops what it sandboxes.
         .process_group(0)
+        .default_signals()
         .kill_on_drop(prepared.requires_launch_guard());
     // Serialize the final spawn with transition acceptance. A start that waited
     // for sandbox preparation cannot spawn behind a durable admission fence.

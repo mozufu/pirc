@@ -25,6 +25,7 @@
 //! `realpath`), not `Path::join` plus `canonicalize`, which would resolve
 //! `..` after following symlinks.
 
+use pirc_agent::child_signals::DefaultSignals as _;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{Read as _, Seek as _, SeekFrom};
@@ -317,6 +318,7 @@ async fn run_prepared(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
+        .default_signals()
         .kill_on_drop(true);
     let mut child = access::run(|| Ok(command.spawn()))
         .map_err(GitError::Authority)?

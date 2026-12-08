@@ -1,6 +1,7 @@
 //! User hooks (`agent/hooks.ts`): shell commands with a JSON payload on
 //! stdin, answering through their exit code and stdout.
 
+use crate::child_signals::DefaultSignals as _;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::process::Stdio;
@@ -155,6 +156,7 @@ impl HookRunner {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0)
+            .default_signals()
             .kill_on_drop(true)
             .spawn()
             .map_err(|error| fs_error(&error, "posix_spawn", Some(SHELL)))?;

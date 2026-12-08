@@ -1,5 +1,6 @@
 //! `bash` and the shell runner (`agent/tools/bash.ts`).
 
+use crate::child_signals::DefaultSignals as _;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -185,6 +186,7 @@ pub async fn run_shell(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
+        .default_signals()
         .kill_on_drop(true)
         .spawn()
         .map_err(|error| fs_error(&error, "posix_spawn", Some(shell)))?;

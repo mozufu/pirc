@@ -52,5 +52,12 @@ tokio = { version = "1", features = ["full", "test-util"] }
 name = "ptc_runtime"
 harness = false
 
-[lints]
-workspace = true
+# `child_signals` resets the signals of started processes in `pre_exec`,
+# which is `unsafe`. Keep unsafe denied for the rest of this package, but do
+# not inherit the workspace `forbid`, which cannot be overridden by that
+# module's local `allow`.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

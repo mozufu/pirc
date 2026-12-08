@@ -9,6 +9,7 @@
 //! into it (`TIOCSTI`). Its leader also leads a process group of the same
 //! id, which a timeout or an abort signals as a whole.
 
+use pirc_agent::child_signals::DefaultSignals as _;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
@@ -74,6 +75,7 @@ pub(crate) fn command(env: &Env, command: &str, cwd: &Path) -> CommandWrap {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        .default_signals()
         .kill_on_drop(true);
     let mut spawned = CommandWrap::from(spawned);
     spawned.wrap(ProcessSession);

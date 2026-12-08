@@ -19,6 +19,7 @@
 //! leader with no controlling terminal acquires the terminal it opens, on
 //! Linux and macOS alike), then `exec`s the shell ([`spawn`]).
 
+use pirc_agent::child_signals::DefaultSignals as _;
 use std::ffi::OsStr;
 use std::io;
 use std::os::fd::OwnedFd;
@@ -135,6 +136,7 @@ pub fn spawn_isolated(
         .stdout(slave.fd.try_clone()?)
         .stderr(slave.fd)
         .process_group(0)
+        .default_signals()
         .kill_on_drop(true);
     Ok(CommandWrap::from(command).spawn()?.into_inner())
 }
@@ -161,7 +163,8 @@ pub fn spawn(
         .envs(env)
         .stdin(slave.fd.try_clone()?)
         .stdout(slave.fd.try_clone()?)
-        .stderr(slave.fd);
+        .stderr(slave.fd)
+        .default_signals();
     let mut command = CommandWrap::from(command);
     command.wrap(ProcessSession);
     // `ProcessSession` waits for the whole group; the terminal ends with
