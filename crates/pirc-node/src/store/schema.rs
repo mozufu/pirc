@@ -118,8 +118,8 @@ pub fn refuse_earlier_database(path: &Path) -> Result<(), String> {
 
 fn earlier_release(path: &Path) -> String {
     format!(
-        "{} was created by an earlier pirc. pirc 2 cannot read it; move or delete the state \
-         directory and start fresh (docs/deploy/upgrades.md).",
+        "{} was created by an earlier pirc. This version of pirc cannot read it; \
+         move or delete the state directory and start fresh (docs/deploy/upgrades.md).",
         path.display()
     )
 }
