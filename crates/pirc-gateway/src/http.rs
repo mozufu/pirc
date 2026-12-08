@@ -8,7 +8,7 @@ use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use http_body_util::{BodyExt, Limited};
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::error::{ApiError, ApiResult, json_response};
 
@@ -173,16 +173,10 @@ pub async fn read_body(request: Request, limit: usize) -> ApiResult<Body> {
     })
 }
 
-/// Fastify's reply to a route it does not know (any method).
+/// The reply to a route the Gateway does not know (any method), in the
+/// Gateway's usual error body.
 pub fn route_not_found(method: &Method, uri: &str) -> Response {
-    json_response(
-        404,
-        &json!({
-            "message": format!("Route {method}:{uri} not found"),
-            "error": "Not Found",
-            "statusCode": 404,
-        }),
-    )
+    ApiError::not_found(format!("Route {method}:{uri} not found")).into_response()
 }
 
 /// A WebSocket route asked without an upgrade: an empty 404, as

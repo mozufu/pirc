@@ -31,9 +31,10 @@ expression: t.into_value()
   },
   {
     "body": {
-      "error": "Not Found",
-      "message": "Route GET:/api/nope not found",
-      "statusCode": 404
+      "error": {
+        "code": "not_found",
+        "message": "Route GET:/api/nope not found"
+      }
     },
     "headers": {
       "content-type": "application/json"
@@ -44,9 +45,10 @@ expression: t.into_value()
   },
   {
     "body": {
-      "error": "Not Found",
-      "message": "Route GET:/nope not found",
-      "statusCode": 404
+      "error": {
+        "code": "not_found",
+        "message": "Route GET:/nope not found"
+      }
     },
     "headers": {
       "content-type": "application/json"
@@ -71,9 +73,10 @@ expression: t.into_value()
   },
   {
     "body": {
-      "error": "Not Found",
-      "message": "Route PUT:/api/health not found",
-      "statusCode": 404
+      "error": {
+        "code": "not_found",
+        "message": "Route PUT:/api/health not found"
+      }
     },
     "headers": {
       "content-type": "application/json"

@@ -535,8 +535,8 @@ fn concrete(template: &str) -> String {
 
 fn is_route_not_found(status: u16, body: &Value) -> bool {
     status == 404
-        && body["error"] == "Not Found"
-        && body["message"]
+        && body["error"]["code"] == "not_found"
+        && body["error"]["message"]
             .as_str()
             .is_some_and(|message| message.starts_with("Route ") && message.ends_with(" not found"))
 }

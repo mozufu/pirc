@@ -701,9 +701,10 @@ expression: t.into_value()
   },
   {
     "body": {
-      "error": "Not Found",
-      "message": "Route GET:/api/workspaces/test%3Atest/instructions not found",
-      "statusCode": 404
+      "error": {
+        "code": "not_found",
+        "message": "Route GET:/api/workspaces/test%3Atest/instructions not found"
+      }
     },
     "headers": {
       "content-type": "application/json"
@@ -714,9 +715,10 @@ expression: t.into_value()
   },
   {
     "body": {
-      "error": "Not Found",
-      "message": "Route GET:/api/assistant/prompts not found",
-      "statusCode": 404
+      "error": {
+        "code": "not_found",
+        "message": "Route GET:/api/assistant/prompts not found"
+      }
     },
     "headers": {
       "content-type": "application/json"
