@@ -1,0 +1,109 @@
+name: Docker spike
+
+# plans/updates.md step 5a: the node's agent sandbox, its start-up probe and
+# Chromium's renderer sandbox inside containers, on Linux x86_64 and arm64,
+# with rootful and rootless Docker and Podman; and the updater's Compose path.
+# Run by hand; the tables are in the job log and the results artifact.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    name: Spike (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    env:
+      SPIKE: deploy/docker/spike/spike.sh
+      # Keep each test's output in the result files.
+      PIRC_SPIKE_LOGS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The build container mounts the checkout and runs crates' build scripts.
+          persist-credentials: false
+      - name: Host
+        run: |
+          uname -a
+          docker version --format '{{.Server.Version}}'
+          sysctl kernel.apparmor_restrict_unprivileged_userns user.max_user_namespaces || true
+          bwrap --version || true
+      - name: Build the node and its test binaries (Ubuntu 24.04 builder)
+        run: |
+          docker build -t localhost/pirc-spike-build:latest -f deploy/docker/spike/build.Containerfile deploy/docker/spike
+          docker run --rm -v "$PWD":/src:ro -v pirc-spike-target:/target -e CARGO_TARGET_DIR=/target -w /src \
+            localhost/pirc-spike-build:latest bash -c '
+              cargo build --locked -p pirc-node &&
+              cargo test --locked --no-run -p pirc-node --tests --message-format=json \
+                | grep "\"executable\":\"/" > /target/test-binaries.jsonl'
+          # The same build as a host directory, for the engines with their own storage.
+          mkdir spike-target
+          docker run --rm -v pirc-spike-target:/target -v "$PWD/spike-target":/out \
+            localhost/pirc-spike-build:latest cp -a /target/. /out
+          sudo chown -R "$(id -u):$(id -g)" spike-target
+
+      # Ubuntu 24.04 as installed: AppArmor restricts unprivileged user namespaces.
+      - name: Rootful Docker, Ubuntu's userns restriction on
+        run: PIRC_SPIKE_TAG=docker-restricted "$SPIKE" docker
+      - name: Rootful Docker, AppArmor candidate profile
+        run: |
+          sudo apparmor_parser -r -W deploy/docker/spike/apparmor-pirc-bwrap
+          PIRC_SPIKE_TAG=docker-restricted-pirc-bwrap PIRC_SPIKE_APPARMOR=pirc-bwrap "$SPIKE" docker narrow narrow-masked proc
+      - name: Rootful Docker, userns restriction off
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          PIRC_SPIKE_TAG=docker-unrestricted "$SPIKE" docker default seccomp-unconfined unmask open narrow proc
+          PIRC_SPIKE_TAG=docker-unrestricted-pirc-bwrap PIRC_SPIKE_APPARMOR=pirc-bwrap "$SPIKE" docker narrow proc
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+      - name: Compose recreates one service (rootful Docker)
+        run: deploy/docker/spike/compose-check.sh | tee deploy/docker/spike/results/compose-docker.txt
+
+      - name: Podman, rootless and rootful, userns restriction on and off
+        continue-on-error: true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends podman uidmap slirp4netns passt
+          export PIRC_SPIKE_VOLUME="$PWD/spike-target"
+          for restricted in 1 0; do
+            sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$restricted"
+            suffix=$([ "$restricted" = 1 ] && echo restricted || echo unrestricted)
+            PIRC_SPIKE_TAG="podman-rootless-$suffix" "$SPIKE" podman default open narrow proc || true
+            sudo env PIRC_SPIKE_LOGS=1 PIRC_SPIKE_TAG="podman-rootful-$suffix" PIRC_SPIKE_VOLUME="$PIRC_SPIKE_VOLUME" \
+              "$SPIKE" podman default open narrow proc || true
+            sudo chown -R "$(id -u):$(id -g)" spike-target deploy/docker/spike/results
+          done
+
+      # Rootless Docker needs user namespaces for itself, so the restriction is
+      # off here (Docker's documented alternative is an AppArmor profile for
+      # rootlesskit). The runner images carry no rootless extras and no Docker
+      # apt source: the static archive for the installed daemon's version.
+      - name: Rootless Docker, userns restriction off
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y --no-install-recommends uidmap slirp4netns
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          version=$(docker version --format '{{.Server.Version}}')
+          curl -fsSL "https://download.docker.com/linux/static/stable/$(uname -m)/docker-rootless-extras-$version.tgz" \
+            | tar -xz -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/docker-rootless-extras:$PATH"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg" DOCKER_HOST="unix://$RUNNER_TEMP/xdg/docker.sock"
+          mkdir -p "$XDG_RUNTIME_DIR"
+          dockerd-rootless.sh >"$RUNNER_TEMP/dockerd-rootless.log" 2>&1 &
+          for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
+          docker info --format '{{.SecurityOptions}}' || tail -n 30 "$RUNNER_TEMP/dockerd-rootless.log"
+          PIRC_SPIKE_TAG=docker-rootless-unrestricted PIRC_SPIKE_VOLUME="$PWD/spike-target" "$SPIKE" docker default open narrow proc
+          deploy/docker/spike/compose-check.sh | tee deploy/docker/spike/results/compose-docker-rootless.txt
+
+      - name: Results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: docker-spike-${{ matrix.runner }}
+          path: deploy/docker/spike/results/
+          if-no-files-found: warn
