@@ -282,7 +282,7 @@ Release file (example):
 **Done when:** Rust and Dart pass the same fixtures; the script refuses each bad
 fixture; the spike report is accepted.
 
-## Step 1 — Gateway checks for updates
+## Step 1 — Gateway checks for updates (done 2026-12-08)
 
 - Setting **Check for updates** (default on; interval 12 hours; a **Check now**
   button). The Gateway fetches the release index and, for each version newer than
@@ -311,6 +311,24 @@ fixture; the spike report is accepted.
   to once a minute.
 - The settings (**Check for updates**, **Also offer pre-releases**) are Gateway
   settings changed like the others; neither can install anything.
+- **As built (2026-12-08).** `crates/pirc-gateway/src/updates/`; the route list is in
+  [Gateway and node](../docs/development/gateway-and-node.md#api). The settings and
+  **Check now** (`PATCH /api/updates/settings`, `POST /api/updates/check`) are open
+  to every allowed user and paired device, since all allowed users are the owner and
+  neither can install anything. Tests reach a local stand-in for GitHub through
+  `PIRC_UPDATES_GITHUB_BASE`, which the Gateway accepts only as
+  `http://127.0.0.1:<port>` or `http://[::1]:<port>` (owner, 2026-12-08); the
+  conformance cluster points it at a closed port, so no test reaches GitHub. The
+  user agent is the fixed `pirc-update-check`; redirects are followed only to
+  GitHub's hosts over HTTPS; a check looks up at most 10 newer versions, stable ones
+  first; the API's asset digest of `pirc-release.json` must match the download. A
+  failed release lookup keeps that version's earlier facts and does not hold back the
+  index; a failed check is tried again after an hour; an index dated more than a day
+  ahead is refused. The host report rides on node protocol 22 as an optional field,
+  so a node built before it is listed as "version unknown". Platforms use the
+  release asset names (`<os>-<arch>`, `macos-arm64`, `linux-x86_64`). The Nix package
+  is built with `PIRC_INSTALL_KIND=nix`; the archive and Docker builds set theirs in
+  step 7 and step 5.
 
 **Done when:** conformance tests with a local test server cover accept, foreign URL,
 disagreeing files, a backdated `publishedAt`, an older index, withdrawn, offline,
