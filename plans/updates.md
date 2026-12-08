@@ -56,6 +56,24 @@ Examples of what the user sees (illustrative versions, not releases):
   are the remaining checks, as with a manual download. Securing the GitHub account
   is the owner's (passkeys are in use) and is not part of this plan.
 
+## Decisions (owner, 2026-12-08)
+
+- **One schema baseline at 0.11.0 (P50).** When 0.11.0 is released, each database's
+  schema file and every step before it become one baseline at the 0.11.0 schema
+  numbers, and the older step files are removed: no installation carries data into
+  0.11.0 (P5). Migrations after 0.11.0 start from that baseline.
+- **Snapshots hold databases and state files (P51).** Node transcripts and uploads
+  are only ever added to; a migration never rewrites or deletes them, so the
+  pre-update snapshot does not copy them. A release whose migration must rewrite
+  them says so in `pirc-release.json` (`rewrites`: `transcripts`, `uploads`), and
+  that update's snapshot copies them too.
+- **Pre-releases are opt-in (P52).** A Gateway setting **Also offer pre-releases**
+  (default off) lets an installation be offered versions GitHub marks as
+  pre-releases (for example `0.12.0-rc.1`). With it off, they are never offered.
+- **A Chromium below the release's minimum is not started (P53).** The node keeps
+  working, but its browser tools fail with the reason and About shows it; `web_read`
+  and `web_search` do not use that browser and are unaffected.
+
 ## Version model (existing, kept)
 
 - Product version: one SemVer for all parts (`package.json`; see
@@ -96,6 +114,7 @@ Release index (example):
       "tag": "v0.12.2",
       "publishedAt": "2026-12-20T07:40:00Z",
       "status": "supported",
+      "prerelease": false,
       "summary": { "en": "…", "zh-TW": "…" }
     }
   ],
@@ -105,7 +124,7 @@ Release index (example):
       "kind": "security",
       "severity": "high",
       "components": ["node"],
-      "affected": ">=0.11.0 <0.12.2",
+      "affected": [{ "from": "0.11.0", "before": "0.12.2" }],
       "fixedIn": "0.12.2",
       "publishedAt": "2026-12-20T07:40:00Z",
       "title": { "en": "…", "zh-TW": "…" },
@@ -132,6 +151,8 @@ Release file (example):
     "gateway": { "target": 1121, "from": [1120, 1121] },
     "node": { "target": 2102, "from": [2101, 2102] }
   },
+  "rewrites": [],
+  "chromiumMinimum": "131.0.6778.0",
   "assets": [
     {
       "name": "pirc-v0.12.2-darwin-arm64.tar.gz",
@@ -182,12 +203,25 @@ Release file (example):
   every supported version (the fix is outside pirc) and whose text says which
   Chromium version to update to. A Docker image that bundles Chromium gets a release
   with a new image instead. This is how M9 step 6 trade-off 1 is kept accepted.
+- **Versions and ranges.** Versions follow SemVer 2.0 precedence, pre-release
+  identifiers included (`0.12.0-rc.1` < `0.12.0`). `affected` is a list of ranges;
+  each has an optional `from` (included) and an optional `before` (excluded), and a
+  version is affected when it falls in any of them. Ranges are compared by precedence
+  alone, so a pre-release inside a range is affected. There is no range syntax to
+  parse, so Rust and Dart cannot disagree on it.
+- **Pre-releases (P52).** An index entry's `prerelease` must equal GitHub's
+  `prerelease` flag for that release, or the version is refused. With **Also offer
+  pre-releases** off, an installation is offered only stable versions; an
+  installation already on a pre-release is offered the next stable version at or
+  above it. With it on, pre-releases newer than the installed version are offered
+  too. Waiting periods, withdrawals and advisories apply to them the same way.
 - Strings come in English and Traditional Chinese; clients fall back to English.
 
 ## Step 0 — Formats, parser and the attestation spike
 
-- **0a Formats.** Rust types and parsing (in `crates/pirc-protocol` or a small
-  `pirc-release-info` crate), SemVer range matching, the URL rule and the consistency
+- **0a Formats.** Rust types and parsing in a new crate `crates/pirc-release-info`
+  (no network access; used by the Gateway and later the updater), SemVer precedence
+  and range matching, the URL rule and the consistency
   rule. **Forward compatibility (P43):** every installed Gateway, old ones included,
   reads the same `release/index.json`, and old versions are the ones that most need
   an advisory. So the index parser ignores unknown fields and unknown values: an
@@ -204,7 +238,10 @@ Release file (example):
   disagree, `publishedAt` different from the API value, withdrawn, retracted
   advisory, older index, lower version, empty `images` (accepted by the parser,
   refused by a Compose updater running images), unknown index fields and values
-  (accepted and shown), unknown release-file fields (refused), stale data.
+  (accepted and shown), unknown release-file fields (refused), stale data,
+  pre-releases (offered only with the setting on; a `prerelease` that disagrees with
+  GitHub is refused; an installed pre-release is offered the next stable version) and
+  ranges with only `from` or only `before`.
 - **0b Validation script (P45).** `scripts/release-info.ts` edits the index only
   through its commands, `add-release <tag>` (P39), `add-advisory`,
   `retract-advisory` and `withdraw`, and each command validates the whole index
@@ -243,10 +280,26 @@ fixture; the spike report is accepted.
   needs the same device authentication as every other route; only the API version
   check is waived, so a client too old for the API can still learn which release
   to install.
+- **What each host reports.** The Gateway knows its own version, schema and install
+  kind. A node sends its product version, role (`node` or `chat`), platform, schema
+  number and install kind when it registers (node protocol 22); a node that does not
+  is shown as "version unknown" and is never counted as up to date.
+- **Install kind** is fixed when the binary is built (`PIRC_INSTALL_KIND` at compile
+  time): `archive` for the release archives, `nix` for the Nix package, `docker` for
+  the images, and `source` for any other build. M10A shows the manual steps for that
+  kind ([Upgrades](../docs/deploy/upgrades.md)); `source` gets the general steps.
+- **Requests to GitHub.** Each check makes one index request, one GitHub API request
+  per newer version (immutable flag, `prerelease`, `published_at`) and one download
+  per newer release file; unauthenticated API limits (60 an hour per address) leave
+  ample room at one check every 12 hours plus **Check now**. **Check now** is limited
+  to once a minute.
+- The settings (**Check for updates**, **Also offer pre-releases**) are Gateway
+  settings changed like the others; neither can install anything.
 
 **Done when:** conformance tests with a local test server cover accept, foreign URL,
-disagreeing files, a backdated `publishedAt`, an older index, withdrawn, offline
-and stale; `/api/updates` refuses an unauthenticated request; no request leaks host
+disagreeing files, a backdated `publishedAt`, an older index, withdrawn, offline,
+stale and a pre-release with the setting off and on; node registration records the
+reported version and an old node shows as unknown; `/api/updates` refuses an unauthenticated request; no request leaks host
 details.
 
 ## Step 2 — Clients show compatibility and advisories
@@ -286,6 +339,17 @@ only if each installed schema has a verified path to the target; otherwise show
 the required intermediate release or manual instructions. No implicit downgrade
 migration; rollback restores the pre-update snapshot before writes resume.
 
+**Today and at 0.11.0 (P50).** The Gateway already steps its schema forward one
+number at a time (`crates/pirc-gateway/src/db.rs`, from 1100) with a test that a
+stepped database equals a fresh one; the Node steps its latest changes and refuses
+older or unknown databases (`crates/pirc-node/src/store/mod.rs`). M10 turns this into the runner every later
+release uses: it refuses a database whose schema is newer than the binary (no
+downgrade), refuses one older than the release's oldest supported `from`, and steps
+each schema in its own transaction. At the 0.11.0 release (M14) the steps collapse
+into one baseline per database, and `releasing.md` says how: the baseline is the
+fresh schema at that number, the old step files are deleted, and the 0.11.0
+fixtures are recorded from it.
+
 **Done when:** the migration runner and the fixture harness exist for both databases
 and migrate a synthetic older schema in tests; `releasing.md` lists the rule,
 including recording the fixtures at each release.
@@ -299,8 +363,9 @@ One format for the pre-update snapshot (this milestone) and for export
   format version, product version, schema numbers, creation time, kind (`snapshot`
   or `export`), the host role (`gateway`, `chat`, `node`) and one entry per part
   (path, SHA-256, size, whether it holds secrets).
-- Parts: databases as SQLite backup copies, state files as files, node transcripts
-  and uploads as directories. A reader refuses a bundle whose hashes do not match or
+- Parts: databases as SQLite backup copies and state files as files. Node
+  transcripts and uploads are parts of an `export` bundle (M13); a `snapshot` holds
+  them only for a release that declares it rewrites them (P51). A reader refuses a bundle whose hashes do not match or
   whose format it does not know.
 - A `snapshot` bundle may hold secrets (provider settings, push keys, node tokens)
   and is written with owner-only permissions in the state directory; it never leaves
@@ -549,7 +614,8 @@ automatically restore a snapshot once new writes may have occurred.
 5. **Back up.** After every host acknowledges the drain fence, copy Gateway and
    Node databases through the SQLite backup API, plus the
    state files of [Backup and recovery](../docs/deploy/backup-and-recovery.md), into a
-   `snapshot` bundle (step 4). Verify integrity and restorability before swapping
+   `snapshot` bundle (step 4), without transcripts and uploads unless the release
+   declares it rewrites them (P51). Verify integrity and restorability before swapping
    any host. Keep the last three snapshots and never prune one used by an open plan.
 6. **Swap and restart** through the service manager (systemd unit, launchd agent) or,
    for Docker, by the updater recreating the pirc services of its Compose project;
@@ -584,6 +650,9 @@ data, and post-commit recovery does not discard new writes.
 
 ## Step 7 — Release pipeline (M10A)
 
+- **Owner setup first.** The owner creates the test repository for the dry run and
+  enables immutable releases in it; agents do not create repositories or change
+  repository settings.
 - **Precondition, checked first.** Confirm that immutable releases are available
   for `mozufu/pirc` and enabled in the test repository used for the dry run, and
   that a test release there receives a release attestation. If either is missing,
@@ -618,8 +687,11 @@ data, and post-commit recovery does not discard new writes.
 - **Pinned build inputs.** Gradle verifies its dependencies (verification metadata)
   and its own distribution (`distributionSha256Sum`); the JavaScript and WebAssembly
   bundled into the APK are built from a lockfile and checked like the other
-  packages. A node refuses, or warns about, a host Chromium older than the minimum
-  version the release names.
+  packages. each release's node carries a minimum Chromium version (a constant
+  in the source, raised by the owner when a Chromium fix matters, and listed as
+  `chromiumMinimum` in `pirc-release.json` for display); a node whose host Chromium
+  is older does not start it (P53): browser tools fail with the reason,
+  About shows it, and the node keeps working otherwise.
 - `releasing.md` gains: the precondition, enabling immutable releases, when to add
   an advisory, how to withdraw a release, and that a release published by mistake
   is withdrawn, never edited.
