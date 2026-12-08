@@ -126,6 +126,23 @@ fn csv(value: Option<&str>) -> impl Iterator<Item = String> + '_ {
         .map(str::to_owned)
 }
 
+/// `PIRC_TRUSTED_PROXIES`: the exact peer addresses of the proxy. A request's
+/// peer is compared as an address, so a range (`127.0.0.0/8`) or a host name
+/// can never match; it is refused here with a message that says what to list.
+/// Each address is stored the way a peer address prints.
+fn trusted_proxies(value: Option<&str>) -> Result<HashSet<String>, ConfigError> {
+    csv(value)
+        .map(|entry| match entry.parse::<std::net::IpAddr>() {
+            Ok(address) => Ok(address.to_string()),
+            Err(_) => error(format!(
+                "PIRC_TRUSTED_PROXIES entry \"{entry}\" is not an IP address: list the proxy's \
+                 exact peer addresses (for example 127.0.0.1,::1); ranges such as 127.0.0.0/8 \
+                 and host names are not supported"
+            )),
+        })
+        .collect()
+}
+
 pub fn bool_var(value: Option<&str>, fallback: bool) -> bool {
     value.map_or(fallback, |value| {
         matches!(value.to_lowercase().as_str(), "1" | "true" | "yes")
@@ -267,7 +284,7 @@ impl GatewayConfig {
             }
         }
         let node_tokens = node_tokens(env.get("PIRC_NODE_TOKENS"))?;
-        let trusted_proxies: HashSet<_> = csv(env.get("PIRC_TRUSTED_PROXIES")).collect();
+        let trusted_proxies = trusted_proxies(env.get("PIRC_TRUSTED_PROXIES"))?;
         let allowed_origins: IndexSet<_> = csv(env.get("PIRC_ALLOWED_ORIGINS")).collect();
         let allowed_hosts: HashSet<_> = csv(env.get("PIRC_ALLOWED_HOSTS")).collect();
         if trusted_proxies.is_empty() {
@@ -603,6 +620,29 @@ mod tests {
             PathBuf::from("/home/test/.config/.pirc/models.json")
         );
         assert!(config.auth.trusted_proxies.contains("::1"));
+    }
+
+    #[test]
+    fn trusted_proxies_are_exact_addresses() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path().to_str().unwrap();
+        let config = GatewayConfig::load(&base(
+            dir,
+            &[("PIRC_TRUSTED_PROXIES", "10.0.0.5, 0:0:0:0:0:0:0:1")],
+        ))
+        .unwrap();
+        // Stored the way a peer address prints.
+        let mut proxies: Vec<_> = config.auth.trusted_proxies.iter().cloned().collect();
+        proxies.sort();
+        assert_eq!(proxies, ["10.0.0.5", "::1"]);
+        for refused in ["127.0.0.0/8", "127.0.0.1,localhost", "::1/128", "proxy"] {
+            let error =
+                GatewayConfig::load(&base(dir, &[("PIRC_TRUSTED_PROXIES", refused)])).unwrap_err();
+            assert!(
+                error.0.contains("PIRC_TRUSTED_PROXIES entry") && error.0.contains("exact"),
+                "{refused}: {error}"
+            );
+        }
     }
 
     #[test]
