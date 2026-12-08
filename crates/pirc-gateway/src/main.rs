@@ -104,7 +104,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(run(config)) {
+    match runtime.block_on(run(config, Env::from_process())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("pirc-gateway: {error}");
@@ -113,10 +113,18 @@ fn main() -> ExitCode {
     }
 }
 
-async fn run(config: GatewayConfig) -> Result<(), String> {
-    let env = Env::from_process();
+async fn run(config: GatewayConfig, env: Env) -> Result<(), String> {
     pirc_config::registry::register_gateway(&config, &env)
         .map_err(|error| format!("cannot register gateway private directories: {error}"))?;
+    // An invalid models file at startup is fatal; a missing one means no
+    // providers. It is read before the database is opened and recovered, so
+    // a bad file fails at once with its own message.
+    let models = pirc_providers::load_models_file(
+        &config.models_file,
+        &|name| env.get(name).map(str::to_owned),
+        &env.home(),
+    )?
+    .unwrap_or_else(app::empty_models);
     let default_database = config.state_dir.join("gateway.sqlite");
     if default_database != config.database_path {
         db::refuse_earlier_database(&default_database)?;
@@ -137,13 +145,6 @@ async fn run(config: GatewayConfig) -> Result<(), String> {
              claim to be any allowed user. Use this only for development.",
         );
     }
-    // An invalid models file at startup is fatal; a missing one means no providers.
-    let models = pirc_providers::load_models_file(
-        &config.models_file,
-        &|name| env.get(name).map(str::to_owned),
-        &env.home(),
-    )?
-    .unwrap_or_else(app::empty_models);
     let backends = pirc_providers::backends::BackendService::open(&config.state_dir, models)?;
     let (host, port) = (config.host.clone(), config.port);
     pirc_config::modes::initialize_modes(&config.modes_dir).map_err(|e| e.to_string())?;
@@ -210,4 +211,43 @@ async fn shutdown() {
         _ = terminate.recv() => "SIGTERM",
     };
     log::info(&format!("{name}: shutting down"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn an_invalid_models_file_fails_before_the_database_is_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let models = dir.path().join("models.json");
+        std::fs::write(&models, "{ not json").unwrap();
+        let env = Env::new(
+            [
+                (
+                    "PIRC_NODE_TOKENS",
+                    r#"{"node":"0123456789abcdef0123456789abcdef"}"#,
+                ),
+                ("PIRC_TRUSTED_PROXIES", "127.0.0.1"),
+                ("PIRC_PROXY_SECRET_REQUIRED", "false"),
+                ("PIRC_ALLOWED_ORIGINS", "https://a.example"),
+                ("PIRC_ALLOWED_HOSTS", "a.example"),
+                ("PIRC_ALLOWED_USERS", "alice"),
+                ("PIRC_STATE_DIR", state.to_str().unwrap()),
+                ("PIRC_CONFIG_DIR", dir.path().to_str().unwrap()),
+                ("PIRC_MODELS_FILE", models.to_str().unwrap()),
+                ("HOME", dir.path().to_str().unwrap()),
+            ],
+            dir.path(),
+        );
+        let config = GatewayConfig::load(&env).unwrap();
+        let database = config.database_path.clone();
+        let error = run(config, env).await.unwrap_err();
+        assert!(
+            error.starts_with(&format!("Invalid JSON in {}: ", models.display())),
+            "{error}"
+        );
+        assert!(!database.exists(), "startup recovery must not have run");
+    }
 }
