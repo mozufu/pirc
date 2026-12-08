@@ -750,10 +750,14 @@ async fn git_ssh_command_reaches_ssh_servers_through_the_proxy() {
         )
         .await;
     assert_ne!(run.code, 0, "the fake server cannot finish a key exchange");
-    let line = tokio::time::timeout(Duration::from_secs(5), banner.recv())
-        .await
-        .expect("ssh never reached the server")
-        .unwrap();
+    // The run has ended, so what it printed explains a missing banner.
+    let line = match tokio::time::timeout(Duration::from_secs(5), banner.recv()).await {
+        Ok(Some(line)) => line,
+        outcome => panic!(
+            "ssh never reached the server: {outcome:?}\nexit status: {}\nstdout:\n{}\nstderr:\n{}",
+            run.code, run.stdout, run.stderr
+        ),
+    };
     assert!(
         line.starts_with("SSH-2.0-OpenSSH"),
         "{line:?}; {}",
