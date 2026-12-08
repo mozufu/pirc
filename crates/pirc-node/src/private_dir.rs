@@ -96,9 +96,9 @@ mod tests {
     struct Umask(nix::sys::stat::Mode);
 
     impl Umask {
-        fn set(bits: u32) -> Self {
+        fn set(bits: nix::sys::stat::mode_t) -> Self {
             Self(nix::sys::stat::umask(
-                nix::sys::stat::Mode::from_bits_truncate(bits.try_into().unwrap()),
+                nix::sys::stat::Mode::from_bits_truncate(bits),
             ))
         }
     }
