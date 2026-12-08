@@ -1009,8 +1009,7 @@ mod tests {
             Duration::from_millis(200),
         )
         .await
-        .err()
-        .expect("the handshake never completes");
+        .expect_err("the handshake never completes");
         assert!(started.elapsed() < Duration::from_secs(5));
         assert!(
             matches!(&error, tokio_tungstenite::tungstenite::Error::Io(io) if io.kind() == std::io::ErrorKind::TimedOut),
