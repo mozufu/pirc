@@ -391,7 +391,7 @@ version.
     zh-TW goldens use the system Arial Unicode font, in a test file of their own,
     because San Francisco has no Chinese glyphs.
 
-## Step 3 — Schema migrations from the release on
+## Step 3 — Schema migrations from the release on (done 2026-12-09)
 
 P5 stays in force for the cutover from 0.10.x or earlier to **pirc 0.11.0**:
 start with fresh state. From an installed 0.11.0 onward, updates keep data (P24).
@@ -418,6 +418,23 @@ fixtures are recorded from it.
 **Done when:** the migration runner and the fixture harness exist for both databases
 and migrate a synthetic older schema in tests; `releasing.md` lists the rule,
 including recording the fixtures at each release.
+
+- **As built (2026-12-09):**
+  - `crates/pirc-migrations` runs both schemas, as described in
+    `crates/pirc-gateway/src/db/schema.rs` and `crates/pirc-node/src/store/schema.rs`.
+    It refuses a newer schema, one older than the oldest step, and tables without a
+    version. Each step runs in its own `BEGIN IMMEDIATE` transaction with foreign keys
+    off, and fails if it adds rows without their parent row. A failed step leaves the
+    database at the version before it.
+  - The fixture harness (`pirc_migrations::fixture`, feature `fixtures`, tests only)
+    writes a database as SQL text and loads it back. It checks that the database a
+    fixture steps up to has the schema of a new one, passes the integrity and
+    foreign-key checks, and keeps every row's values and every `AUTOINCREMENT`
+    counter. Both databases test it with a synthetic database at their oldest
+    schema (1121 and 2102). `fixtures/schema/` holds the recorded fixtures, none
+    yet; `releasing.md` has the rule, the 0.11.0 collapse and the recording commands.
+  - Offers do not yet check that each installed schema has a path to the target:
+    that comes with step 6, where updates are installed (owner, 2026-12-09).
 
 ## Step 4 — State bundle format
 
