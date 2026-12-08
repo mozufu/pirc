@@ -1,11 +1,11 @@
 {
-  "name": "pirc_app",
-  "short_name": "pirc_app",
+  "name": "pirc",
+  "short_name": "pirc",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#0175C2",
   "theme_color": "#0175C2",
-  "description": "A new Flutter project.",
+  "description": "pirc: a private workspace for persistent coding-agent sessions and named agents.",
   "orientation": "portrait-primary",
   "prefer_related_applications": false,
   "icons": [
