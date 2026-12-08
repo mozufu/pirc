@@ -1228,6 +1228,67 @@ pub fn post_pot(
     })
 }
 
+/// The longest reason a failure notice quotes, in characters.
+const FAILURE_REASON_MAX: usize = 400;
+
+/// A wake whose run failed and left no answer tells the user so in the thread
+/// it was for (the pot's direct thread when it had none, or that thread is
+/// gone): a short Gateway notice with the reason. It wakes no one.
+pub fn post_wake_failure(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>> {
+    type Failed = (
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let found: Option<Failed> = conn
+        .query_row(
+            "SELECT owner_user,pot_id,thread_id,reply,error
+             FROM pot_wakes WHERE id=?1 AND state='settled'",
+            [wake_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()?;
+    let Some((owner, pot, thread_id, reply, Some(reason))) = found else {
+        return Ok(None);
+    };
+    if !reply.unwrap_or_default().trim().is_empty() || reason.trim().is_empty() {
+        return Ok(None);
+    }
+    let thread = match thread_id.map(|id| get(conn, &owner, &id)) {
+        Some(Ok(thread)) => thread,
+        Some(Err(error)) if error.status != 404 => return Err(error),
+        _ => direct(conn, &owner, &pot)?,
+    };
+    // A group the pot left gets no notice about it.
+    if thread.kind == "group" && !is_group_member(conn, &thread.id, &pot)? {
+        return Ok(None);
+    }
+    let reason = reason.trim();
+    let shown: String = reason.chars().take(FAILURE_REASON_MAX).collect();
+    let more = if shown.len() < reason.len() {
+        "..."
+    } else {
+        ""
+    };
+    append(
+        conn,
+        &thread,
+        &Author::System,
+        &format!(
+            "{} could not answer this message: {shown}{more}",
+            pot_name(conn, &pot)
+        ),
+        &[],
+        false,
+        None,
+        None,
+        None,
+    )
+    .map(Some)
+}
+
 /// A settled wake's answer becomes the pot's message in the wake's thread.
 /// Replies wake no one: a pot addresses others only by sending.
 pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>> {

@@ -3555,6 +3555,65 @@ mod threads {
         );
     }
 
+    /// A wake whose run failed without an answer leaves a short notice with
+    /// the reason in the thread it was for; one with an answer, or without a
+    /// failure, leaves none.
+    #[test]
+    fn a_wake_that_failed_without_an_answer_tells_the_user_in_its_thread() {
+        let db = db();
+        let mut conn = db.lock();
+        let tester = pot(&mut conn, "Tester", DmRule::All, DmRule::All);
+        let thread = threads::direct(&conn, "alice", &tester).unwrap();
+        threads::post_user(&conn, "alice", &thread.id, "Hello", vec![], false).unwrap();
+        let wake: String = conn
+            .query_row("SELECT id FROM pot_wakes WHERE pot_id=?1", [&tester], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let settle = |reply: Option<&str>, error: Option<&str>| {
+            conn.execute(
+                "UPDATE pot_wakes SET state='settled', reply=?2, error=?3 WHERE id=?1",
+                rusqlite::params![wake, reply, error],
+            )
+            .unwrap();
+        };
+        // No failure: nothing to say.
+        settle(Some(""), None);
+        assert!(threads::post_wake_failure(&conn, &wake).unwrap().is_none());
+        // A failure with an answer: the answer is the message.
+        settle(Some("Half done."), Some("Agent loop crashed: x"));
+        assert!(threads::post_wake_failure(&conn, &wake).unwrap().is_none());
+        // A failure without one.
+        settle(
+            None,
+            Some("Agent loop crashed: The model's context window (32000 tokens) is too small"),
+        );
+        let notice = threads::post_wake_failure(&conn, &wake).unwrap().unwrap();
+        assert_eq!(
+            (notice.author_kind.as_str(), notice.thread_id.as_str()),
+            ("system", thread.id.as_str())
+        );
+        assert_eq!(
+            notice.body,
+            "Tester could not answer this message: Agent loop crashed: The model's context window (32000 tokens) is too small"
+        );
+        // A long reason is cut.
+        settle(None, Some(&"x".repeat(1000)));
+        let long = threads::post_wake_failure(&conn, &wake).unwrap().unwrap();
+        assert!(
+            long.body.len() < 480 && long.body.ends_with("..."),
+            "{}",
+            long.body
+        );
+        // A wake that is not settled says nothing.
+        conn.execute(
+            "UPDATE pot_wakes SET state='delivered' WHERE id=?1",
+            [&wake],
+        )
+        .unwrap();
+        assert!(threads::post_wake_failure(&conn, &wake).unwrap().is_none());
+    }
+
     #[test]
     fn a_group_wakes_the_host_mentions_or_everyone() {
         let db = db();

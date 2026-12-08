@@ -2474,6 +2474,15 @@ impl Agent {
             if error == "Nothing to compact" && used <= budget.input {
                 return Ok(());
             }
+            if error == "Nothing to compact" {
+                // There is nothing to summarise, and the request still does
+                // not fit: the window itself is too small for the reserve,
+                // the system prompt and the tool definitions.
+                return Err(format!(
+                    "The model's context window ({} tokens) is too small: {} are reserved for the reply and compaction, which leaves {} tokens for the request, and the system prompt, tool definitions and conversation need {used}. Use a model with a larger context window, or lower its maxTokens.",
+                    budget.window, budget.reserve, budget.input
+                ));
+            }
             return Err(format!("Automatic compaction stopped: {error}"));
         }
         Ok(())

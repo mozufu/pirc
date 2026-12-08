@@ -613,6 +613,8 @@ struct ScriptedRun {
     acquire_write: Option<AcquireWrite>,
     stream: Rc<Scripted>,
     ended: Rc<RefCell<Vec<pirc_agent_loop::Status>>>,
+    /// The fake model's context window.
+    context_window: u64,
 }
 
 impl ScriptedRun {
@@ -628,6 +630,7 @@ impl ScriptedRun {
                 ..Scripted::default()
             }),
             ended: Rc::default(),
+            context_window: 8192,
         }
     }
 
@@ -641,7 +644,7 @@ impl ScriptedRun {
         mut config: AgentConfig,
         extra_emit: Option<crate::rpc::Write>,
     ) -> Rc<Agent> {
-        config.models = serde_json::from_value(json!({"providers":{"fake":{"api":"openai-completions","baseUrl":"https://example.test","models":[{"id":"main","contextWindow":8192,"maxTokens":512}]}},"defaultModel":{"provider":"fake","id":"main"}})).unwrap();
+        config.models = serde_json::from_value(json!({"providers":{"fake":{"api":"openai-completions","baseUrl":"https://example.test","models":[{"id":"main","contextWindow":self.context_window,"maxTokens":512}]}},"defaultModel":{"provider":"fake","id":"main"}})).unwrap();
         let weak: Rc<RefCell<Weak<Agent>>> = Rc::default();
         let ended = self.ended.clone();
         let emitter = weak.clone();
@@ -1129,4 +1132,43 @@ fn a_trusted_notice_with_an_id_is_applied_once_even_after_a_restart() {
     other.details = Some(json!({"noticeId":"move-2"}));
     restarted.deliver(other, false, true).unwrap();
     assert_eq!(count(&restarted), 2);
+}
+
+/// A model whose context window cannot hold the reserve and the first request
+/// ends the run with an error that says so, naming the window, instead of an
+/// automatic compaction that has nothing to compact.
+#[tokio::test]
+async fn a_context_window_too_small_for_the_reserve_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let events: Rc<RefCell<Vec<Value>>> = Rc::default();
+    let seen = events.clone();
+    let mut run = ScriptedRun::new(Vec::new());
+    run.context_window = 520;
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let agent = run.agent_with_emitter(
+                dir.path(),
+                config,
+                Some(Rc::new(move |event: Value| seen.borrow_mut().push(event))),
+            );
+            run_prompt(&agent, "Hello").await;
+        })
+        .await;
+    let errors: Vec<String> = events
+        .borrow()
+        .iter()
+        .filter(|event| event["type"] == "agent_error")
+        .filter_map(|event| event["error"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with(
+            "Agent loop crashed: The model's context window (520 tokens) is too small:"
+        ),
+        "{}",
+        errors[0]
+    );
+    assert!(!errors[0].contains("Nothing to compact"), "{}", errors[0]);
 }

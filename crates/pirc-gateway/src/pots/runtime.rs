@@ -626,6 +626,10 @@ pub async fn check(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
                     if let Some(push) = reply_push(&conn, pot_id, &message)? {
                         crate::push::notify(app, owner, push);
                     }
+                } else if super::threads::post_wake_failure(&conn, &id)?.is_some() {
+                    // A run that failed without an answer says so where the
+                    // user wrote, instead of staying silent.
+                    app.threads_changed(owner);
                 }
                 true
             }
