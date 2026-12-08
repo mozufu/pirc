@@ -988,6 +988,24 @@ added or changed after this milestone; M9 does not certify those later changes.
   again from another device; a Node that is offline is told when it registers
   again. The Gateway tells the Node which device opened each terminal
   (`gateway:device_revocations.rs`, `node:terminals/supervision_tests.rs`).
+- **Fixed after the step 10 re-run (2026-12-08):** an instruction is claimed
+  only while its work is still the pot's that sent it
+  (`an_instruction_is_claimed_only_while_the_work_is_still_the_senders`,
+  `an_instruction_without_a_recorded_sender_is_never_claimed`); a schedule keeps
+  its proposer, and the runs of one a pot proposed start at the trust the pot had
+  then (`a_users_schedule_runs_in_the_users_clean_context`,
+  `a_pot_proposed_schedule_runs_at_the_trust_recorded_at_the_proposal`,
+  `a_confirmed_pot_schedule_keeps_its_proposer_and_trust_for_every_run`); a pot's
+  own review interval and thinking level keep the trust they were set at, and the
+  review wake carries the lowest of them and the pot's context
+  (`an_externally_set_interval_keeps_the_next_review_external_until_the_user_saves_it`,
+  `an_externally_chosen_thinking_level_keeps_reviews_external_until_the_user_saves_it`);
+  an approved budget increase counts only in the window it was asked for
+  (`an_approved_amount_is_spendable_within_the_window_it_was_asked_for`,
+  `an_approved_amount_is_gone_in_the_next_window`); the source envelope's boundary
+  is the same on every request of a session
+  (`a_session_repeats_its_prefix_up_to_a_wrapped_compaction_summary`). Commits
+  `4b91e707`, `84d80da5`, `ce5340e2`.
 - **Checked (2026-12-07):** the Traefik examples' device router matches the
   Gateway's bearer rule (any case, one or more spaces), as the nginx example does.
 - **Moved:** the Web build's rules and pairing v1's removal to M11

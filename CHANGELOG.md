@@ -19,6 +19,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - On Linux hosts that pipe kernel core dumps to systemd-coredump or apport, a crashed browser renderer no longer keeps its tab or iframe hanging for minutes while the kernel dumps its memory; Chromium now starts with core dumps disabled and the page fails as a crash.
 - Include the project AGPLv3 license in native/Web release archives and Nix packages, alongside existing third-party notices.
 - Pots and model approvals accept the `max` thinking level that sessions already accept.
+- Provider prompt caching works again after a conversation is compacted: the source envelope keeps the same boundary on every request of a session.
 
 ### Security
 
@@ -47,6 +48,14 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - Every message a model sees that is not your own words, including scheduled runs, interruption notes, background task notices and compaction summaries, is shown inside the source envelope with its origin and trust.
 - The app loads a message's remote images only from public addresses, checks every redirect the same way and sends no cookies or referrer with them (Android and macOS; the Web build follows with the Web cutover).
 - A node with a missing or wrong token is refused with HTTP 401 before its connection becomes a WebSocket.
+- A pot's instruction into work runs only while the work is still that pot's; after a handover to another pot, the first pot's queued instructions are refused.
+- A schedule keeps who proposed it: runs of a schedule you made start in your clean context, and runs of one a pot proposed start at the trust the pot had when it proposed it.
+- A review interval or thinking level a pot set for itself keeps the trust of the run that set it, so its autonomy reviews are not treated as clean until you save the setting yourself.
+- Approving a pot's budget request raises its limit for the window it asked about only; the limit you set stays as it was.
+- Revoking a paired device ends the terminals it opened on every node and releases the control it held, also on a node that was offline when you revoked it.
+- Continuing a checkpoint recovery checks the same things as starting a conversation, including that the workspace's mode is available.
+- On the OpenAI Chat route, images a tool returns reach the model behind the source envelope, naming the tool calls they came from.
+- A session's repository memory reads and writes are limited to its own workspace's ledger, also among sessions on the same node.
 - A pot's instruction into work is decided again just before it runs, also after it waited in a queue behind a running turn: if the user took the work over, paused, archived or deleted the pot, or narrowed its permissions in the meantime, the instruction is not run, and the session notes that. A first instruction's model and thinking level are applied only then.
 
 ### Upgrade notes
