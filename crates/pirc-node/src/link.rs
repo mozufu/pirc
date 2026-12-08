@@ -54,6 +54,11 @@ use crate::store::{RunStatus, Store};
 
 /// Reconnect delay after the socket closes, whatever the reason (TS).
 pub const RECONNECT_MS: u64 = 3_000;
+/// How long one attempt to reach the gateway (TCP connect, TLS and the
+/// WebSocket handshake together) may take. Without it a network that drops
+/// packets leaves the attempt on the kernel's SYN retries (about two
+/// minutes), so a node would reconnect late after the network returns.
+pub const CONNECT_TIMEOUT_MS: u64 = 10_000;
 /// `heartbeat` interval while the socket is open (the gateway drops a
 /// node silent for 45 s).
 pub const HEARTBEAT_MS: u64 = 15_000;
@@ -351,6 +356,40 @@ struct Ended {
     refused_handshake: bool,
 }
 
+/// The WebSocket handshake with the gateway, abandoned after `timeout`.
+async fn open_socket(
+    request: tokio_tungstenite::tungstenite::handshake::client::Request,
+    config: WebSocketConfig,
+    connector: Option<Connector>,
+    timeout: Duration,
+) -> Result<
+    (
+        tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+        tokio_tungstenite::tungstenite::handshake::client::Response,
+    ),
+    tokio_tungstenite::tungstenite::Error,
+> {
+    match tokio::time::timeout(
+        timeout,
+        connect_async_tls_with_config(request, Some(config), true, connector),
+    )
+    .await
+    {
+        Ok(opened) => opened,
+        Err(_) => Err(tokio_tungstenite::tungstenite::Error::Io(
+            std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!(
+                    "connecting to the gateway took longer than {} s",
+                    timeout.as_secs().max(1)
+                ),
+            ),
+        )),
+    }
+}
+
 /// One connection, from the handshake until the socket closes or the node
 /// terminates it.
 async fn connect(node: &Node, endpoint: &Url, terminated: &mut watch::Receiver<bool>) -> Ended {
@@ -394,7 +433,7 @@ async fn connect(node: &Node, endpoint: &Url, terminated: &mut watch::Receiver<b
         .max_message_size(Some(NODE_FRAME_MAX_BYTES))
         .max_frame_size(Some(NODE_FRAME_MAX_BYTES));
     let opened = tokio::select! {
-        opened = connect_async_tls_with_config(request, Some(config), true, connector) => opened,
+        opened = open_socket(request, config, connector, Duration::from_millis(CONNECT_TIMEOUT_MS)) => opened,
         () = stopped(terminated) => return Ended::default(),
     };
     let socket = match opened {
@@ -948,6 +987,36 @@ mod tests {
             .unwrap();
         assert!(activity(&f.node).is_err());
         f.node.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_gateway_that_never_answers_the_handshake_times_out() {
+        // Accepts the TCP connection and stays silent, as a peer behind a
+        // network that drops packets does for the whole attempt.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/node/connect", listener.local_addr().unwrap());
+        let held = tokio::spawn(async move {
+            let accepted = listener.accept().await;
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            drop(accepted);
+        });
+        let request = url.as_str().into_client_request().unwrap();
+        let started = std::time::Instant::now();
+        let error = open_socket(
+            request,
+            WebSocketConfig::default(),
+            Some(Connector::Plain),
+            Duration::from_millis(200),
+        )
+        .await
+        .err()
+        .expect("the handshake never completes");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(
+            matches!(&error, tokio_tungstenite::tungstenite::Error::Io(io) if io.kind() == std::io::ErrorKind::TimedOut),
+            "{error}"
+        );
+        held.abort();
     }
 
     fn register() -> NodeMessage {
