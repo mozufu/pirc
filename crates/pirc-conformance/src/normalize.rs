@@ -142,6 +142,11 @@ impl Normalizer {
                 }
             })
             .into_owned();
+        // The size of a request the context window cannot hold depends on the
+        // run's paths, which the system prompt names.
+        static REQUEST_SIZE: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"(tool definitions and conversation need )\d+").unwrap());
+        text = REQUEST_SIZE.replace_all(&text, "${1}<tokens>").into_owned();
         // An untrusted fence's random nonce (`<<<PTC_RESULT id=…>>>`).
         static FENCE: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"(PTC_RESULT|WEB_RESULTS) id=([0-9a-f]{12})\b").unwrap());

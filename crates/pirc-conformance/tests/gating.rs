@@ -22,6 +22,7 @@ const SELF_CONTAINED: &[(&str, &str)] = &[
         "node_panels_support/mod.rs",
         "git_diff_usage_is_stable_across_git_versions",
     ),
+    ("node_browser.rs", "the_browser_brand_is_redacted"),
     (
         "node_panels_support/mod.rs",
         "git_diff_usage_preserves_authorization_and_unrelated_errors",
