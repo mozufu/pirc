@@ -313,6 +313,18 @@ async fn push_notifications() {
         )
         .await;
     assert_eq!(revoked.status, 204);
+    // The node that hosts the user's session is told, after the answer.
+    let frames = node
+        .until(|frame| {
+            frame["type"] == "request"
+                && pirc_conformance::revoked_device_answer(&frame["data"]).is_some()
+        })
+        .await;
+    let told = frames.last().expect("the revocation request");
+    assert_eq!(told["data"]["payload"]["deviceId"], device_id.as_str());
+    let data = pirc_conformance::revoked_device_answer(&told["data"]);
+    node.send_json(&json!({ "type": "response", "requestId": told["requestId"], "data": data }))
+        .await;
     let listed = api.send("GET", "/api/push", &browser, None).await;
     t.response(
         "the phone's subscription went with its token",

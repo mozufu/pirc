@@ -145,10 +145,13 @@ async fn revoke_device(
         return Err(ApiError::invalid_input().into());
     }
     app.devices.revoke(user, &id)?;
-    // End the terminals it opened and the control it held on every node
-    // that answers now; the others are told later (`start_retry`) or when
-    // they register again.
-    crate::device_revocations::drain(&app, None, Some(&id)).await;
+    // Telling the nodes (to end the terminals it opened and release the
+    // control it held) never delays the answer: a node that does not answer
+    // is told by the retry (`start_retry`) or when it registers again.
+    let app = app.clone();
+    tokio::spawn(async move {
+        crate::device_revocations::drain(&app, None, Some(&id)).await;
+    });
     Ok(no_content())
 }
 

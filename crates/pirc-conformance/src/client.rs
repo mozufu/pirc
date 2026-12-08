@@ -204,6 +204,17 @@ pub fn kept_browser_logins_answer(data: &Value) -> Option<Value> {
     Some(serde_json::json!({ "status": 200, "body": { "kept": kept, "removed": 0 } }))
 }
 
+/// The node's answer when the relayed request `data` is the Gateway telling
+/// it a paired device was revoked (`POST /api/devices/revoke`: end the
+/// terminals the device opened, release the control its clients held); `None`
+/// for any other request. It answers like the real Node: 200 with `ok`.
+pub fn revoked_device_answer(data: &Value) -> Option<Value> {
+    if data["method"] != "POST" || data["url"] != "/api/devices/revoke" {
+        return None;
+    }
+    Some(serde_json::json!({ "status": 200, "body": { "ok": true } }))
+}
+
 pub struct WebSocket {
     stream: WebSocketStream<MaybeTlsStream<TcpStream>>,
 }

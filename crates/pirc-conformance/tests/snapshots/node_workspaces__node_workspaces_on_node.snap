@@ -14,6 +14,7 @@ expression: t.into_value()
             "displayName": "Project",
             "hostId": "test",
             "id": "<workspace:1>",
+            "ledgerKey": "<hex16:1>",
             "mode": "directory",
             "roles": [
               {
@@ -39,6 +40,7 @@ expression: t.into_value()
             "displayName": "Roled",
             "hostId": "test",
             "id": "<workspace:2>",
+            "ledgerKey": "<hex16:1>",
             "mode": "directory",
             "roles": [
               {

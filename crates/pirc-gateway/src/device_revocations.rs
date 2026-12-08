@@ -208,6 +208,29 @@ mod tests {
     use crate::test_support::{app_with_models, call};
     use crate::util::now_ms;
 
+    /// Wait, up to five seconds, until `done` holds.
+    async fn until(mut done: impl FnMut() -> bool) {
+        for _ in 0..500 {
+            if done() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(done(), "not reached in time");
+    }
+
+    /// The nodes still to be told that a device was revoked.
+    fn pending(app: &crate::app::AppState) -> Vec<String> {
+        app.db
+            .lock()
+            .prepare("SELECT node_id FROM device_revocations ORDER BY node_id")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    }
+
     fn node(id: &str) -> ConnectedNode {
         ConnectedNode {
             id: id.into(),
@@ -369,6 +392,8 @@ mod tests {
         )
         .await;
         assert_eq!(status, 204, "{body}");
+        // The nodes are told in the background.
+        until(|| pending(&app) == ["away"] && seen.lock().unwrap().len() == 1).await;
 
         let told: Vec<_> = requests.lock().unwrap().clone();
         assert_eq!(told.len(), 1, "{told:?}");
@@ -397,17 +422,7 @@ mod tests {
             [(first.clone(), json!({ "clientId": null, "holder": null }))]
         );
         // The node that is away is still to be told.
-        let pending = || {
-            app.db
-                .lock()
-                .prepare("SELECT node_id FROM device_revocations ORDER BY node_id")
-                .unwrap()
-                .query_map([], |row| row.get::<_, String>(0))
-                .unwrap()
-                .collect::<Result<Vec<_>, _>>()
-                .unwrap()
-        };
-        assert_eq!(pending(), ["away"]);
+        assert_eq!(pending(&app), ["away"]);
 
         // A node that does not answer keeps its row; it registers again and
         // is told.
@@ -418,7 +433,7 @@ mod tests {
             })
         });
         super::drain(&app, Some("away"), None).await;
-        assert_eq!(pending(), ["away"]);
+        assert_eq!(pending(&app), ["away"]);
         let away: Arc<Mutex<Vec<pirc_protocol::NodeHttpRequest>>> = Arc::default();
         let recorded = away.clone();
         app.nodes.set_test_node(node("away"), move |request| {
@@ -429,12 +444,73 @@ mod tests {
             })
         });
         super::drain(&app, Some("away"), None).await;
-        assert!(pending().is_empty());
+        assert!(pending(&app).is_empty());
         let away = away.lock().unwrap().clone();
         assert_eq!(away.len(), 1);
         assert_eq!(
             away[0].payload,
             Some(json!({ "deviceId": a.id, "leases": [] }))
+        );
+    }
+
+    /// Revoking a device answers at once, even when a connected node never
+    /// answers the revocation route; the node is told once, and when it
+    /// answers the revocation is complete.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn revoking_a_device_does_not_wait_for_a_silent_node() {
+        let (app, _dir) = app_with_models(json!({}));
+        {
+            let conn = app.db.lock();
+            conn.sync_remote_workspaces(
+                "node",
+                &[(
+                    "repo".into(),
+                    "Repo".into(),
+                    pirc_protocol::ModeId::new("directory").unwrap(),
+                )],
+            )
+            .unwrap();
+            conn.create_session("node:repo", "node://node/r1", "node", "r1", "alice")
+                .unwrap();
+        }
+        let requests: Arc<Mutex<Vec<pirc_protocol::NodeHttpRequest>>> = Arc::default();
+        let recorded = requests.clone();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        // The node receives the request and stays silent until released.
+        app.nodes.set_test_node(node("node"), move |request| {
+            recorded.lock().unwrap().push(request.clone());
+            let _ = held.lock().unwrap().recv();
+            Ok(pirc_protocol::NodeHttpResponse {
+                status: 200,
+                body: Some(json!({})),
+            })
+        });
+        let (device, _) = app.devices.create("alice", "Phone").unwrap();
+        let revoking = tokio::spawn({
+            let app = app.clone();
+            let path = format!("/api/devices/{}", device.id);
+            async move { call(&app, "DELETE", &path, Some("alice"), None, None).await }
+        });
+        let answered = tokio::time::timeout(std::time::Duration::from_secs(5), revoking).await;
+        let Ok(Ok((status, body))) = answered else {
+            let _ = release.send(());
+            panic!("revoking waited for the node");
+        };
+        assert_eq!(status, 204, "{body}");
+        // The node is being told and has not answered: its row stays.
+        until(|| requests.lock().unwrap().len() == 1).await;
+        assert_eq!(pending(&app), ["node"]);
+        // Once it answers the row goes, and nothing tells it again.
+        release.send(()).unwrap();
+        until(|| pending(&app).is_empty()).await;
+        super::drain(&app, None, None).await;
+        let told = requests.lock().unwrap().clone();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0].url, super::NODE_ROUTE);
+        assert_eq!(
+            told[0].payload,
+            Some(json!({ "deviceId": device.id, "leases": [] }))
         );
     }
 }
