@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "version": "0.12.2",
+  "tag": "v0.12.2",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "url": "https://github.com/mozufu/pirc/releases/tag/v0.12.2",
+  "apiVersion": 2,
+  "nodeProtocol": 17,
+  "schema": {
+    "gateway": { "target": 1121, "from": [1120, 1121] },
+    "node": { "target": 2102, "from": [2101, 2102] }
+  },
+  "rewrites": [],
+  "chromiumMinimum": "131.0.6778.0",
+  "assets": [
+    {
+      "name": "pirc-v0.12.2-darwin-arm64.tar.gz",
+      "platform": "macos-arm64",
+      "sha256": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "size": 12345678
+    }
+  ],
+  "images": [
+    {
+      "name": "ghcr.io/mozufu/pirc-gateway",
+      "digest": "sha256:ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100"
+    },
+    {
+      "name": "ghcr.io/mozufu/pirc-node",
+      "digest": "sha256:aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899"
+    }
+  ]
+}

@@ -1,0 +1,2501 @@
+{
+  "description": "Shared cases for release information (M10 step 0). Rust (crates/pirc-release-info/tests/cases.rs), Dart (packages/pirc_client/test/release_info_test.dart) and the script tests (scripts/test/release-info.test.ts) read this file. parse cases: a base document (index/valid.json or release/valid.json), edited by `set` (dotted path to value; a number segment indexes a list, the next free index appends; a null value removes the field) and `remove` (paths), or raw `text`. offer, advisory and rollback cases use short forms that the harness expands with defaults before parsing.",
+  "documents": {
+    "index": "index/valid.json",
+    "release": "release/valid.json"
+  },
+  "timestamps": {
+    "valid": [
+      ["2026-12-20T07:40:00Z", 1797752400],
+      ["1970-01-01T00:00:00Z", 0],
+      ["2028-02-29T23:59:59Z", 1835481599],
+      ["2026-12-20T15:40:00+08:00", 1797752400],
+      ["2026-12-19T22:10:00-09:30", 1797752400]
+    ],
+    "invalid": [
+      "2026-12-20T07:40:00.5Z",
+      "2026-12-20 07:40:00Z",
+      "2026-12-20T07:40:00z",
+      "2026-12-20T07:40:00",
+      "2026-02-30T07:40:00Z",
+      "2027-02-29T07:40:00Z",
+      "2026-13-01T07:40:00Z",
+      "2026-12-20T24:00:00Z",
+      "2026-12-20T07:40:60Z",
+      "",
+      "yesterday"
+    ]
+  },
+  "precedence": {
+    "ordered": [
+      "1.0.0-alpha",
+      "1.0.0-alpha.1",
+      "1.0.0-alpha.beta",
+      "1.0.0-beta",
+      "1.0.0-beta.2",
+      "1.0.0-beta.11",
+      "1.0.0-rc.1",
+      "1.0.0",
+      "1.0.1",
+      "1.1.0",
+      "2.0.0",
+      "10.0.0"
+    ],
+    "equal": [
+      ["1.0.0+a", "1.0.0+b"],
+      ["1.0.0", "1.0.0+build.5"],
+      ["0.12.0-rc.1+x", "0.12.0-rc.1"]
+    ],
+    "invalid": ["1.0", "01.0.0", "1.0.0-", "v1.0.0", "1.0.0-01", "1.0.0-a..b", "", "latest"]
+  },
+  "ranges": [
+    {
+      "from": "0.11.0",
+      "before": "0.12.2",
+      "version": "0.11.0",
+      "affected": true
+    },
+    {
+      "from": "0.11.0",
+      "before": "0.12.2",
+      "version": "0.12.1",
+      "affected": true
+    },
+    {
+      "from": "0.11.0",
+      "before": "0.12.2",
+      "version": "0.12.2",
+      "affected": false
+    },
+    {
+      "from": "0.11.0",
+      "before": "0.12.2",
+      "version": "0.10.9",
+      "affected": false
+    },
+    {
+      "from": "0.11.0",
+      "before": "0.12.2",
+      "version": "0.12.2-rc.1",
+      "affected": true
+    },
+    {
+      "from": "0.11.0",
+      "before": "0.12.2",
+      "version": "0.11.0-rc.1",
+      "affected": false
+    },
+    {
+      "from": "0.11.0",
+      "before": null,
+      "version": "0.11.0",
+      "affected": true
+    },
+    {
+      "from": "0.11.0",
+      "before": null,
+      "version": "0.10.9",
+      "affected": false
+    },
+    {
+      "from": "0.11.0",
+      "before": null,
+      "version": "99.0.0",
+      "affected": true
+    },
+    {
+      "from": null,
+      "before": "0.12.2",
+      "version": "0.0.1",
+      "affected": true
+    },
+    {
+      "from": null,
+      "before": "0.12.2",
+      "version": "0.12.1",
+      "affected": true
+    },
+    {
+      "from": null,
+      "before": "0.12.2",
+      "version": "0.12.2",
+      "affected": false
+    },
+    {
+      "from": null,
+      "before": "0.12.2",
+      "version": "0.13.0",
+      "affected": false
+    },
+    {
+      "from": null,
+      "before": null,
+      "version": "1.2.3",
+      "affected": true
+    }
+  ],
+  "parse": [
+    {
+      "name": "a valid index is accepted",
+      "document": "index",
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": false,
+        "releases": 2,
+        "advisories": 2
+      }
+    },
+    {
+      "name": "an empty index is accepted",
+      "document": "index",
+      "set": {
+        "releases": [],
+        "advisories": []
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": false,
+        "releases": 0,
+        "advisories": 0
+      }
+    },
+    {
+      "name": "an unknown top-level field is ignored and flagged",
+      "document": "index",
+      "set": {
+        "future": {
+          "a": 1
+        }
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": true,
+        "releases": 2,
+        "advisories": 2
+      }
+    },
+    {
+      "name": "an unknown field in a release is ignored and flagged",
+      "document": "index",
+      "set": {
+        "releases.0.channel": "beta"
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": true,
+        "releases": 2,
+        "advisories": 2
+      }
+    },
+    {
+      "name": "an unknown field in an advisory is ignored and flagged",
+      "document": "index",
+      "set": {
+        "advisories.0.cve": "CVE-0"
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": true,
+        "releases": 2,
+        "advisories": 2
+      }
+    },
+    {
+      "name": "an unknown field in an affected range is ignored and flagged",
+      "document": "index",
+      "set": {
+        "advisories.0.affected.0.arch": "arm64"
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": true,
+        "releases": 2,
+        "advisories": 2
+      }
+    },
+    {
+      "name": "an unknown kind is kept as a general notice",
+      "document": "index",
+      "set": {
+        "advisories.0.kind": "legal"
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": true,
+        "releases": 2,
+        "advisories": 2,
+        "advisoryList": [
+          {
+            "id": "PIRC-2026-0003",
+            "kind": "notice",
+            "action": "update_now",
+            "state": "active",
+            "components": ["node"]
+          },
+          {
+            "id": "PIRC-2026-0004",
+            "kind": "bug",
+            "action": "update",
+            "state": "active",
+            "components": ["app-android", "app-web"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unknown action counts as update",
+      "document": "index",
+      "set": {
+        "advisories.0.action": "reinstall"
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": true,
+        "releases": 2,
+        "advisories": 2,
+        "advisoryList": [
+          {
+            "id": "PIRC-2026-0003",
+            "kind": "security",
+            "action": "update",
+            "state": "active",
+            "components": ["node"]
+          },
+          {
+            "id": "PIRC-2026-0004",
+            "kind": "bug",
+            "action": "update",
+            "state": "active",
+            "components": ["app-android", "app-web"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unknown component is kept and flagged",
+      "document": "index",
+      "set": {
+        "advisories.0.components": ["node", "app-watch"]
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": true,
+        "releases": 2,
+        "advisories": 2,
+        "advisoryList": [
+          {
+            "id": "PIRC-2026-0003",
+            "kind": "security",
+            "action": "update_now",
+            "state": "active",
+            "components": ["node", "app-watch"]
+          },
+          {
+            "id": "PIRC-2026-0004",
+            "kind": "bug",
+            "action": "update",
+            "state": "active",
+            "components": ["app-android", "app-web"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unknown severity does not drop the advisory",
+      "document": "index",
+      "set": {
+        "advisories.0.severity": "catastrophic"
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": true,
+        "releases": 2,
+        "advisories": 2,
+        "advisoryList": [
+          {
+            "id": "PIRC-2026-0003",
+            "kind": "security",
+            "action": "update_now",
+            "state": "active",
+            "components": ["node"]
+          },
+          {
+            "id": "PIRC-2026-0004",
+            "kind": "bug",
+            "action": "update",
+            "state": "active",
+            "components": ["app-android", "app-web"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unknown advisory state does not drop the advisory and counts as active",
+      "document": "index",
+      "set": {
+        "advisories.0.state": "disputed"
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": true,
+        "releases": 2,
+        "advisories": 2,
+        "advisoryList": [
+          {
+            "id": "PIRC-2026-0003",
+            "kind": "security",
+            "action": "update_now",
+            "state": "active",
+            "components": ["node"]
+          },
+          {
+            "id": "PIRC-2026-0004",
+            "kind": "bug",
+            "action": "update",
+            "state": "active",
+            "components": ["app-android", "app-web"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unknown release status is flagged",
+      "document": "index",
+      "set": {
+        "releases.0.status": "yanked"
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": true,
+        "releases": 2,
+        "advisories": 2
+      }
+    },
+    {
+      "name": "another language beside en and zh-TW is accepted without a flag",
+      "document": "index",
+      "set": {
+        "advisories.0.title.ja": "x"
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": false,
+        "releases": 2,
+        "advisories": 2
+      }
+    },
+    {
+      "name": "a retracted advisory is accepted",
+      "document": "index",
+      "set": {
+        "advisories.0.state": "retracted"
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": false,
+        "releases": 2,
+        "advisories": 2,
+        "advisoryList": [
+          {
+            "id": "PIRC-2026-0003",
+            "kind": "security",
+            "action": "update_now",
+            "state": "retracted",
+            "components": ["node"]
+          },
+          {
+            "id": "PIRC-2026-0004",
+            "kind": "bug",
+            "action": "update",
+            "state": "active",
+            "components": ["app-android", "app-web"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a workaround advisory with text is accepted",
+      "document": "index",
+      "set": {
+        "advisories.0.action": "workaround",
+        "advisories.0.workaround": {
+          "en": "Update Chromium to 131."
+        },
+        "advisories.0.fixedIn": null
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": false,
+        "releases": 2,
+        "advisories": 2,
+        "advisoryList": [
+          {
+            "id": "PIRC-2026-0003",
+            "kind": "security",
+            "action": "workaround",
+            "state": "active",
+            "components": ["node"]
+          },
+          {
+            "id": "PIRC-2026-0004",
+            "kind": "bug",
+            "action": "update",
+            "state": "active",
+            "components": ["app-android", "app-web"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a pre-release entry is accepted",
+      "document": "index",
+      "set": {
+        "releases.0.version": "0.12.2-rc.1",
+        "releases.0.tag": "v0.12.2-rc.1",
+        "releases.0.prerelease": true
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": false,
+        "releases": 2,
+        "advisories": 2
+      }
+    },
+    {
+      "name": "a withdrawn entry is accepted",
+      "document": "index",
+      "set": {
+        "releases.0.status": "withdrawn"
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": false,
+        "releases": 2,
+        "advisories": 2
+      }
+    },
+    {
+      "name": "an index of format 2 is refused",
+      "document": "index",
+      "set": {
+        "format": 2
+      },
+      "expect": {
+        "error": "unsupported_format"
+      }
+    },
+    {
+      "name": "an index of format 2 with another shape is refused as an unsupported format",
+      "document": "index",
+      "set": {
+        "format": 2,
+        "releases": {
+          "v2": true
+        }
+      },
+      "expect": {
+        "error": "unsupported_format"
+      }
+    },
+    {
+      "name": "an index without a format is refused",
+      "document": "index",
+      "remove": ["format"],
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "an index whose format is not a number is refused",
+      "document": "index",
+      "set": {
+        "format": "1"
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "text that is not JSON is refused",
+      "document": "index",
+      "text": "<html>rate limited</html>",
+      "expect": {
+        "error": "invalid_json"
+      }
+    },
+    {
+      "name": "a JSON array is refused",
+      "document": "index",
+      "text": "[]",
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "an index without updatedAt is refused",
+      "document": "index",
+      "remove": ["updatedAt"],
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "an index with a bad timestamp is refused",
+      "document": "index",
+      "set": {
+        "releases.0.publishedAt": "2026-12-20 07:40"
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "an index without releases is refused",
+      "document": "index",
+      "remove": ["releases"],
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release entry whose tag does not match its version is refused",
+      "document": "index",
+      "set": {
+        "releases.0.tag": "v0.12.3"
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release entry with a bad version is refused",
+      "document": "index",
+      "set": {
+        "releases.0.version": "0.12",
+        "releases.0.tag": "v0.12"
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release entry without prerelease is refused",
+      "document": "index",
+      "remove": ["releases.0.prerelease"],
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release entry without an English summary is refused",
+      "document": "index",
+      "set": {
+        "releases.0.summary": {
+          "zh-TW": "x"
+        }
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a duplicate version is refused",
+      "document": "index",
+      "set": {
+        "releases.1.version": "0.12.2",
+        "releases.1.tag": "v0.12.2"
+      },
+      "expect": {
+        "error": "duplicate_version"
+      }
+    },
+    {
+      "name": "a duplicate advisory id is refused",
+      "document": "index",
+      "set": {
+        "advisories.1.id": "PIRC-2026-0003"
+      },
+      "expect": {
+        "error": "duplicate_advisory"
+      }
+    },
+    {
+      "name": "an advisory without an id is refused",
+      "document": "index",
+      "remove": ["advisories.0.id"],
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "an advisory with a bad range version is refused",
+      "document": "index",
+      "set": {
+        "advisories.0.affected.0.before": ">=0.12"
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "an advisory whose affected is a string is refused",
+      "document": "index",
+      "set": {
+        "advisories.0.affected": ">=0.11.0 <0.12.2"
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a workaround advisory without text is refused",
+      "document": "index",
+      "set": {
+        "advisories.0.action": "workaround"
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "an advisory without components is refused",
+      "document": "index",
+      "remove": ["advisories.0.components"],
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a valid release file is accepted",
+      "document": "release",
+      "expect": {
+        "ok": true,
+        "version": "0.12.2",
+        "rewrites": [],
+        "chromiumMinimum": "131.0.6778.0",
+        "assets": 1,
+        "images": 2
+      }
+    },
+    {
+      "name": "a release file with an empty images list is accepted",
+      "document": "release",
+      "set": {
+        "images": []
+      },
+      "expect": {
+        "ok": true,
+        "version": "0.12.2",
+        "rewrites": [],
+        "chromiumMinimum": "131.0.6778.0",
+        "assets": 1,
+        "images": 0
+      }
+    },
+    {
+      "name": "a release file without rewrites has none",
+      "document": "release",
+      "remove": ["rewrites"],
+      "expect": {
+        "ok": true,
+        "version": "0.12.2",
+        "rewrites": [],
+        "chromiumMinimum": "131.0.6778.0",
+        "assets": 1,
+        "images": 2
+      }
+    },
+    {
+      "name": "a release file lists the state files its migration rewrites",
+      "document": "release",
+      "set": {
+        "rewrites": ["transcripts", "uploads"]
+      },
+      "expect": {
+        "ok": true,
+        "version": "0.12.2",
+        "rewrites": ["transcripts", "uploads"],
+        "chromiumMinimum": "131.0.6778.0",
+        "assets": 1,
+        "images": 2
+      }
+    },
+    {
+      "name": "a release file with a rewrite it does not know is refused",
+      "document": "release",
+      "set": {
+        "rewrites": ["databases"]
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release file with a foreign link is refused",
+      "document": "release",
+      "set": {
+        "url": "https://example.com/mozufu/pirc/releases/tag/v0.12.2"
+      },
+      "expect": {
+        "error": "foreign_url"
+      }
+    },
+    {
+      "name": "a release file with a look-alike host is refused",
+      "document": "release",
+      "set": {
+        "url": "https://github.com.evil.example/mozufu/pirc/releases/tag/v0.12.2"
+      },
+      "expect": {
+        "error": "foreign_url"
+      }
+    },
+    {
+      "name": "a release file with another page under releases is refused",
+      "document": "release",
+      "set": {
+        "url": "https://github.com/mozufu/pirc/releases/tag/v0.12.1"
+      },
+      "expect": {
+        "error": "foreign_url"
+      }
+    },
+    {
+      "name": "a release file with a plain http link is refused",
+      "document": "release",
+      "set": {
+        "url": "http://github.com/mozufu/pirc/releases/tag/v0.12.2"
+      },
+      "expect": {
+        "error": "foreign_url"
+      }
+    },
+    {
+      "name": "a release file with an unknown field is refused",
+      "document": "release",
+      "set": {
+        "signature": "abc"
+      },
+      "expect": {
+        "error": "unknown_field"
+      }
+    },
+    {
+      "name": "a release file with an unknown schema field is refused",
+      "document": "release",
+      "set": {
+        "schema.gateway.baseline": 1
+      },
+      "expect": {
+        "error": "unknown_field"
+      }
+    },
+    {
+      "name": "a release file with an unknown asset field is refused",
+      "document": "release",
+      "set": {
+        "assets.0.mirror": "x"
+      },
+      "expect": {
+        "error": "unknown_field"
+      }
+    },
+    {
+      "name": "a release file of format 2 is refused as an unsupported format",
+      "document": "release",
+      "set": {
+        "format": 2,
+        "signature": "abc"
+      },
+      "expect": {
+        "error": "unsupported_format"
+      }
+    },
+    {
+      "name": "a release file without a format is refused",
+      "document": "release",
+      "remove": ["format"],
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release file whose tag does not match its version is refused",
+      "document": "release",
+      "set": {
+        "tag": "v0.12.3"
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release file without chromiumMinimum is refused",
+      "document": "release",
+      "remove": ["chromiumMinimum"],
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release file with a bad Chromium version is refused",
+      "document": "release",
+      "set": {
+        "chromiumMinimum": "latest"
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release file without images is refused",
+      "document": "release",
+      "remove": ["images"],
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release file with a bad sha256 is refused",
+      "document": "release",
+      "set": {
+        "assets.0.sha256": "ABC"
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release file with a bad image digest is refused",
+      "document": "release",
+      "set": {
+        "images.0.digest": "sha256:abc"
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release file with a bad commit is refused",
+      "document": "release",
+      "set": {
+        "commit": "main"
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release file without a schema is refused",
+      "document": "release",
+      "remove": ["schema"],
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release file with a fractional protocol is refused",
+      "document": "release",
+      "set": {
+        "nodeProtocol": 17.5
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release file with a duplicate asset name is refused",
+      "document": "release",
+      "set": {
+        "assets.1": {
+          "name": "pirc-v0.12.2-darwin-arm64.tar.gz",
+          "platform": "linux-x64",
+          "sha256": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+          "size": 1
+        }
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "text that is not JSON is refused as a release file",
+      "document": "release",
+      "text": "Not Found",
+      "expect": {
+        "error": "invalid_json"
+      }
+    }
+  ],
+  "advisories": [
+    {
+      "name": "an active advisory matches a version inside its range",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ]
+        }
+      ],
+      "components": ["node"],
+      "version": "0.12.1",
+      "expect": ["A1"]
+    },
+    {
+      "name": "the from bound is included and the before bound is excluded",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ]
+        }
+      ],
+      "components": ["node"],
+      "version": "0.12.2",
+      "expect": []
+    },
+    {
+      "name": "a version below from does not match",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ]
+        }
+      ],
+      "components": ["node"],
+      "version": "0.10.0",
+      "expect": []
+    },
+    {
+      "name": "a pre-release inside the range is affected",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ]
+        }
+      ],
+      "components": ["node"],
+      "version": "0.12.2-rc.1",
+      "expect": ["A1"]
+    },
+    {
+      "name": "a retracted advisory never matches",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ],
+          "state": "retracted"
+        }
+      ],
+      "components": ["node"],
+      "version": "0.12.1",
+      "expect": []
+    },
+    {
+      "name": "another component does not match",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ]
+        }
+      ],
+      "components": ["app-android"],
+      "version": "0.12.1",
+      "expect": []
+    },
+    {
+      "name": "an installation with several components matches any",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ]
+        }
+      ],
+      "components": ["gateway", "node"],
+      "version": "0.12.1",
+      "expect": ["A1"]
+    },
+    {
+      "name": "an unknown component is never matched",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["app-watch"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ]
+        }
+      ],
+      "components": ["app-watch"],
+      "version": "0.12.1",
+      "expect": []
+    },
+    {
+      "name": "a range with only from matches every later version",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["node"],
+          "affected": [
+            {
+              "from": "0.11.0"
+            }
+          ]
+        }
+      ],
+      "components": ["node"],
+      "version": "9.0.0",
+      "expect": ["A1"]
+    },
+    {
+      "name": "a range with only before matches every earlier version",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["node"],
+          "affected": [
+            {
+              "before": "0.12.2"
+            }
+          ]
+        }
+      ],
+      "components": ["node"],
+      "version": "0.0.1",
+      "expect": ["A1"]
+    },
+    {
+      "name": "a version is affected when it falls in any range",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["node"],
+          "affected": [
+            {
+              "before": "0.2.0"
+            },
+            {
+              "from": "0.5.0",
+              "before": "0.6.0"
+            }
+          ]
+        }
+      ],
+      "components": ["node"],
+      "version": "0.5.5",
+      "expect": ["A1"]
+    },
+    {
+      "name": "between two ranges is not affected",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["node"],
+          "affected": [
+            {
+              "before": "0.2.0"
+            },
+            {
+              "from": "0.5.0",
+              "before": "0.6.0"
+            }
+          ]
+        }
+      ],
+      "components": ["node"],
+      "version": "0.3.0",
+      "expect": []
+    },
+    {
+      "name": "an advisory with no ranges affects nothing",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["node"],
+          "affected": []
+        }
+      ],
+      "components": ["node"],
+      "version": "0.12.1",
+      "expect": []
+    },
+    {
+      "name": "matches keep the index order",
+      "advisories": [
+        {
+          "id": "A1",
+          "components": ["node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ]
+        },
+        {
+          "id": "A0",
+          "components": ["node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ]
+        }
+      ],
+      "components": ["node"],
+      "version": "0.12.1",
+      "expect": ["A1", "A0"]
+    }
+  ],
+  "offers": [
+    {
+      "name": "a release is offered once 48 hours have passed since GitHub published it",
+      "installed": "0.12.0",
+      "now": "2026-12-22T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2026-12-22T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": ["0.12.1"],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "a release is still waiting one second before 48 hours",
+      "installed": "0.12.0",
+      "now": "2026-12-22T07:39:59Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2026-12-22T07:39:59Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [
+          {
+            "version": "0.12.1",
+            "readyAt": "2026-12-22T07:40:00Z"
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "a release that fixes an active security advisory waits 24 hours",
+      "installed": "0.12.0",
+      "now": "2026-12-21T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2026-12-21T07:40:00Z",
+      "advisories": [
+        {
+          "id": "S1",
+          "kind": "security",
+          "components": ["gateway", "node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ],
+          "fixedIn": "0.12.2"
+        }
+      ],
+      "releases": [
+        {
+          "version": "0.12.2",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": ["0.12.2"],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "a security fix still waits one second before 24 hours",
+      "installed": "0.12.0",
+      "now": "2026-12-21T07:39:59Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2026-12-21T07:39:59Z",
+      "advisories": [
+        {
+          "id": "S1",
+          "kind": "security",
+          "components": ["gateway", "node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ],
+          "fixedIn": "0.12.2"
+        }
+      ],
+      "releases": [
+        {
+          "version": "0.12.2",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [
+          {
+            "version": "0.12.2",
+            "readyAt": "2026-12-21T07:40:00Z"
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "a retracted security advisory does not shorten the wait",
+      "installed": "0.12.0",
+      "now": "2026-12-21T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2026-12-21T07:40:00Z",
+      "advisories": [
+        {
+          "id": "S1",
+          "kind": "security",
+          "components": ["gateway", "node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ],
+          "fixedIn": "0.12.2",
+          "state": "retracted"
+        }
+      ],
+      "releases": [
+        {
+          "version": "0.12.2",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [
+          {
+            "version": "0.12.2",
+            "readyAt": "2026-12-22T07:40:00Z"
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "a security advisory for another component does not shorten the wait",
+      "installed": "0.12.0",
+      "now": "2026-12-21T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2026-12-21T07:40:00Z",
+      "advisories": [
+        {
+          "id": "S1",
+          "kind": "security",
+          "components": ["app-android"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ],
+          "fixedIn": "0.12.2"
+        }
+      ],
+      "releases": [
+        {
+          "version": "0.12.2",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [
+          {
+            "version": "0.12.2",
+            "readyAt": "2026-12-22T07:40:00Z"
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "an advisory of another kind does not shorten the wait",
+      "installed": "0.12.0",
+      "now": "2026-12-21T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2026-12-21T07:40:00Z",
+      "advisories": [
+        {
+          "id": "S1",
+          "kind": "bug",
+          "components": ["gateway", "node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ],
+          "fixedIn": "0.12.2"
+        }
+      ],
+      "releases": [
+        {
+          "version": "0.12.2",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [
+          {
+            "version": "0.12.2",
+            "readyAt": "2026-12-22T07:40:00Z"
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "a security advisory that does not affect the installed version does not shorten the wait",
+      "installed": "0.10.0",
+      "now": "2026-12-21T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2026-12-21T07:40:00Z",
+      "advisories": [
+        {
+          "id": "S1",
+          "kind": "security",
+          "components": ["gateway", "node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ],
+          "fixedIn": "0.12.2"
+        }
+      ],
+      "releases": [
+        {
+          "version": "0.12.2",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [
+          {
+            "version": "0.12.2",
+            "readyAt": "2026-12-22T07:40:00Z"
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "a release that is itself affected does not count as the fix",
+      "installed": "0.12.0",
+      "now": "2026-12-21T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2026-12-21T07:40:00Z",
+      "advisories": [
+        {
+          "id": "S1",
+          "kind": "security",
+          "components": ["gateway", "node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ],
+          "fixedIn": "0.12.1"
+        }
+      ],
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [
+          {
+            "version": "0.12.1",
+            "readyAt": "2026-12-22T07:40:00Z"
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "a later release that contains the fix also waits 24 hours",
+      "installed": "0.12.0",
+      "now": "2026-12-21T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2026-12-21T07:40:00Z",
+      "advisories": [
+        {
+          "id": "S1",
+          "kind": "security",
+          "components": ["gateway", "node"],
+          "affected": [
+            {
+              "from": "0.11.0",
+              "before": "0.12.2"
+            }
+          ],
+          "fixedIn": "0.12.2"
+        }
+      ],
+      "releases": [
+        {
+          "version": "0.12.3",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": ["0.12.3"],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "the waiting period counts from the API published time, not from the index",
+      "installed": "0.12.0",
+      "now": "2026-12-22T08:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2026-12-22T08:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "github": {
+            "publishedAt": "2026-12-20T09:40:00Z"
+          }
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [],
+        "refused": [
+          {
+            "version": "0.12.1",
+            "reason": "published_at_mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a withdrawn release is never offered",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "status": "withdrawn"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "a deprecated release is offered",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "status": "deprecated"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": ["0.12.1"],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "a lower version is never offered",
+      "installed": "0.12.2",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        },
+        {
+          "version": "0.12.0",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "the installed version itself is not an update",
+      "installed": "0.12.1",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "only versions above the installed one are offered, lowest first",
+      "installed": "0.12.1",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.13.0",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        },
+        {
+          "version": "0.12.0",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        },
+        {
+          "version": "0.12.2",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": ["0.12.2", "0.13.0"],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "a release that is not immutable is refused",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "github": {
+            "immutable": false
+          }
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [],
+        "refused": [
+          {
+            "version": "0.12.1",
+            "reason": "not_immutable"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a release file for another version is refused",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "file": {
+            "version": "0.12.9",
+            "tag": "v0.12.9",
+            "url": "https://github.com/mozufu/pirc/releases/tag/v0.12.9"
+          }
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [],
+        "refused": [
+          {
+            "version": "0.12.1",
+            "reason": "version_mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a release file whose tag disagrees with its version is unreadable and leaves no release information",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "file": {
+            "tag": "v0.12.9",
+            "url": "https://github.com/mozufu/pirc/releases/tag/v0.12.9"
+          }
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [],
+        "refused": [
+          {
+            "version": "0.12.1",
+            "reason": "missing_release_info"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a release file with a foreign link leaves the version without release information",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "file": {
+            "url": "https://example.com/x"
+          }
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [],
+        "refused": [
+          {
+            "version": "0.12.1",
+            "reason": "missing_release_info"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a release without a fetched file is refused",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "noFacts": true
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [],
+        "refused": [
+          {
+            "version": "0.12.1",
+            "reason": "missing_release_info"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an index time that differs from the API time is refused",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "github": {
+            "publishedAt": "2026-12-20T09:40:00Z"
+          }
+        },
+        {
+          "version": "0.12.2",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": ["0.12.2"],
+        "waiting": [],
+        "refused": [
+          {
+            "version": "0.12.1",
+            "reason": "published_at_mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a pre-release is not offered while the setting is off",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1-rc.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "prerelease": true
+        },
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": ["0.12.1"],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "a pre-release is offered when the setting is on",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": true,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1-rc.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "prerelease": true
+        },
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": ["0.12.1-rc.1", "0.12.1"],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "a pre-release waits like any release",
+      "installed": "0.12.0",
+      "now": "2026-12-20T17:40:00Z",
+      "allowPrereleases": true,
+      "lastGoodCheck": "2026-12-20T17:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1-rc.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "prerelease": true
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [
+          {
+            "version": "0.12.1-rc.1",
+            "readyAt": "2026-12-22T07:40:00Z"
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "a withdrawn pre-release is never offered",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": true,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1-rc.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "prerelease": true,
+          "status": "withdrawn"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "an index that calls a GitHub pre-release stable is refused",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "github": {
+            "prerelease": true
+          }
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [],
+        "refused": [
+          {
+            "version": "0.12.1",
+            "reason": "prerelease_mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an index that calls a stable GitHub release a pre-release is refused",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": true,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1-rc.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "prerelease": true,
+          "github": {
+            "prerelease": false
+          }
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [],
+        "refused": [
+          {
+            "version": "0.12.1-rc.1",
+            "reason": "prerelease_mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a mismatching pre-release is refused even while the setting is off",
+      "installed": "0.12.0",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1-rc.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "prerelease": true,
+          "github": {
+            "prerelease": false
+          }
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": [],
+        "waiting": [],
+        "refused": [
+          {
+            "version": "0.12.1-rc.1",
+            "reason": "prerelease_mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an installed pre-release is offered the next stable version",
+      "installed": "0.12.0-rc.1",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.0-rc.2",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "prerelease": true
+        },
+        {
+          "version": "0.12.0",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        },
+        {
+          "version": "0.12.1-rc.1",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "prerelease": true
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": ["0.12.0"],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "an installed pre-release sees newer pre-releases when the setting is on",
+      "installed": "0.12.0-rc.1",
+      "now": "2027-01-19T07:40:00Z",
+      "allowPrereleases": true,
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.0-rc.2",
+          "publishedAt": "2026-12-20T07:40:00Z",
+          "prerelease": true
+        },
+        {
+          "version": "0.12.0",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": ["0.12.0-rc.2", "0.12.0"],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "no install is offered after a check older than 24 hours",
+      "installed": "0.12.0",
+      "now": "2026-12-23T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2026-12-22T07:39:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": false,
+        "offered": [],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "an install is offered after a check exactly 24 hours old",
+      "installed": "0.12.0",
+      "now": "2026-12-23T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": "2026-12-22T07:40:00Z",
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": true,
+        "offered": ["0.12.1"],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "no install is offered without any good check",
+      "installed": "0.12.0",
+      "now": "2026-12-23T07:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": null,
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": false,
+        "offered": [],
+        "waiting": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "the waiting list still shows when installs are not allowed",
+      "installed": "0.12.0",
+      "now": "2026-12-20T17:40:00Z",
+      "allowPrereleases": false,
+      "lastGoodCheck": null,
+      "releases": [
+        {
+          "version": "0.12.1",
+          "publishedAt": "2026-12-20T07:40:00Z"
+        }
+      ],
+      "expect": {
+        "installAllowed": false,
+        "offered": [],
+        "waiting": [
+          {
+            "version": "0.12.1",
+            "readyAt": "2026-12-22T07:40:00Z"
+          }
+        ],
+        "refused": []
+      }
+    }
+  ],
+  "rollback": [
+    {
+      "name": "the first index is accepted",
+      "kept": null,
+      "fetched": {
+        "updatedAt": "2026-12-20T07:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "components": ["node"],
+            "affected": [
+              {
+                "before": "9.0.0"
+              }
+            ],
+            "state": "active"
+          }
+        ]
+      },
+      "expect": {
+        "result": "accepted",
+        "updatedAt": "2026-12-20T07:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "state": "active"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an index with a lower updatedAt is ignored",
+      "kept": {
+        "updatedAt": "2026-12-20T09:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "components": ["node"],
+            "affected": [
+              {
+                "before": "9.0.0"
+              }
+            ],
+            "state": "active"
+          }
+        ]
+      },
+      "fetched": {
+        "updatedAt": "2026-12-20T08:40:00Z",
+        "advisories": []
+      },
+      "expect": {
+        "result": "ignored_older"
+      }
+    },
+    {
+      "name": "an index with a newer updatedAt is accepted",
+      "kept": {
+        "updatedAt": "2026-12-20T08:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "components": ["node"],
+            "affected": [
+              {
+                "before": "9.0.0"
+              }
+            ],
+            "state": "active"
+          }
+        ]
+      },
+      "fetched": {
+        "updatedAt": "2026-12-20T09:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "components": ["node"],
+            "affected": [
+              {
+                "before": "9.0.0"
+              }
+            ],
+            "state": "active"
+          },
+          {
+            "id": "A2",
+            "components": ["node"],
+            "affected": [
+              {
+                "before": "9.0.0"
+              }
+            ],
+            "state": "active"
+          }
+        ]
+      },
+      "expect": {
+        "result": "accepted",
+        "updatedAt": "2026-12-20T09:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "state": "active"
+          },
+          {
+            "id": "A2",
+            "state": "active"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an index with the same updatedAt is accepted",
+      "kept": {
+        "updatedAt": "2026-12-20T08:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "components": ["node"],
+            "affected": [
+              {
+                "before": "9.0.0"
+              }
+            ],
+            "state": "active"
+          }
+        ]
+      },
+      "fetched": {
+        "updatedAt": "2026-12-20T08:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "components": ["node"],
+            "affected": [
+              {
+                "before": "9.0.0"
+              }
+            ],
+            "state": "active"
+          }
+        ]
+      },
+      "expect": {
+        "result": "accepted",
+        "updatedAt": "2026-12-20T08:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "state": "active"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an advisory missing from a newer index stays until it is retracted",
+      "kept": {
+        "updatedAt": "2026-12-20T08:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "components": ["node"],
+            "affected": [
+              {
+                "before": "9.0.0"
+              }
+            ],
+            "state": "active"
+          },
+          {
+            "id": "A2",
+            "components": ["node"],
+            "affected": [
+              {
+                "before": "9.0.0"
+              }
+            ],
+            "state": "active"
+          }
+        ]
+      },
+      "fetched": {
+        "updatedAt": "2026-12-20T09:40:00Z",
+        "advisories": [
+          {
+            "id": "A2",
+            "components": ["node"],
+            "affected": [
+              {
+                "before": "9.0.0"
+              }
+            ],
+            "state": "active"
+          }
+        ]
+      },
+      "expect": {
+        "result": "accepted",
+        "updatedAt": "2026-12-20T09:40:00Z",
+        "advisories": [
+          {
+            "id": "A2",
+            "state": "active"
+          },
+          {
+            "id": "A1",
+            "state": "active"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a newer index that retracts an advisory retracts it",
+      "kept": {
+        "updatedAt": "2026-12-20T08:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "components": ["node"],
+            "affected": [
+              {
+                "before": "9.0.0"
+              }
+            ],
+            "state": "active"
+          }
+        ]
+      },
+      "fetched": {
+        "updatedAt": "2026-12-20T09:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "components": ["node"],
+            "affected": [
+              {
+                "before": "9.0.0"
+              }
+            ],
+            "state": "retracted"
+          }
+        ]
+      },
+      "expect": {
+        "result": "accepted",
+        "updatedAt": "2026-12-20T09:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "state": "retracted"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a retracted advisory stays retracted when a newer index omits it",
+      "kept": {
+        "updatedAt": "2026-12-20T08:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "components": ["node"],
+            "affected": [
+              {
+                "before": "9.0.0"
+              }
+            ],
+            "state": "retracted"
+          }
+        ]
+      },
+      "fetched": {
+        "updatedAt": "2026-12-20T09:40:00Z",
+        "advisories": []
+      },
+      "expect": {
+        "result": "accepted",
+        "updatedAt": "2026-12-20T09:40:00Z",
+        "advisories": [
+          {
+            "id": "A1",
+            "state": "retracted"
+          }
+        ]
+      }
+    }
+  ],
+  "staleness": [
+    {
+      "name": "no good check yet",
+      "now": "2027-01-19T07:40:00Z",
+      "lastGoodCheck": null,
+      "expect": {
+        "freshness": "no_data",
+        "installAllowed": false
+      }
+    },
+    {
+      "name": "a check just made",
+      "now": "2027-01-19T07:40:00Z",
+      "lastGoodCheck": "2027-01-19T07:40:00Z",
+      "expect": {
+        "freshness": "current",
+        "installAllowed": true
+      }
+    },
+    {
+      "name": "a check exactly 24 hours old still allows an install",
+      "now": "2027-01-19T07:40:00Z",
+      "lastGoodCheck": "2027-01-18T07:40:00Z",
+      "expect": {
+        "freshness": "current",
+        "installAllowed": true
+      }
+    },
+    {
+      "name": "a check a second over 24 hours old does not allow an install",
+      "now": "2027-01-19T07:40:00Z",
+      "lastGoodCheck": "2027-01-18T07:39:59Z",
+      "expect": {
+        "freshness": "current",
+        "installAllowed": false
+      }
+    },
+    {
+      "name": "a check exactly 7 days old is not stale",
+      "now": "2027-01-19T07:40:00Z",
+      "lastGoodCheck": "2027-01-12T07:40:00Z",
+      "expect": {
+        "freshness": "current",
+        "installAllowed": false
+      }
+    },
+    {
+      "name": "a check a second over 7 days old is stale",
+      "now": "2027-01-19T07:40:00Z",
+      "lastGoodCheck": "2027-01-12T07:39:59Z",
+      "expect": {
+        "freshness": "stale",
+        "installAllowed": false
+      }
+    },
+    {
+      "name": "a check dated after now counts as just made",
+      "now": "2027-01-19T07:40:00Z",
+      "lastGoodCheck": "2027-01-19T08:40:00Z",
+      "expect": {
+        "freshness": "current",
+        "installAllowed": true
+      }
+    }
+  ]
+}

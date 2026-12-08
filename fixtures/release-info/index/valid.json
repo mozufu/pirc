@@ -1,0 +1,53 @@
+{
+  "format": 1,
+  "updatedAt": "2026-12-20T08:00:00Z",
+  "releases": [
+    {
+      "version": "0.12.2",
+      "tag": "v0.12.2",
+      "publishedAt": "2026-12-20T07:40:00Z",
+      "status": "supported",
+      "prerelease": false,
+      "summary": { "en": "Fixes the agent sandbox.", "zh-TW": "修正代理沙盒的問題。" }
+    },
+    {
+      "version": "0.12.1",
+      "tag": "v0.12.1",
+      "publishedAt": "2026-12-10T09:00:00Z",
+      "status": "deprecated",
+      "prerelease": false,
+      "summary": { "en": "Fixes the conversation screen." }
+    }
+  ],
+  "advisories": [
+    {
+      "id": "PIRC-2026-0003",
+      "kind": "security",
+      "severity": "high",
+      "components": ["node"],
+      "affected": [{ "from": "0.11.0", "before": "0.12.2" }],
+      "fixedIn": "0.12.2",
+      "publishedAt": "2026-12-20T07:40:00Z",
+      "title": { "en": "Agent sandbox problem", "zh-TW": "代理沙盒問題" },
+      "summary": {
+        "en": "Update the node to 0.12.2.",
+        "zh-TW": "請將節點更新到 0.12.2。"
+      },
+      "action": "update_now",
+      "state": "active"
+    },
+    {
+      "id": "PIRC-2026-0004",
+      "kind": "bug",
+      "severity": "medium",
+      "components": ["app-android", "app-web"],
+      "affected": [{ "before": "0.12.1" }],
+      "fixedIn": "0.12.1",
+      "publishedAt": "2026-12-10T09:00:00Z",
+      "title": { "en": "Conversation screen stutters" },
+      "summary": { "en": "Update the app to 0.12.1." },
+      "action": "update",
+      "state": "active"
+    }
+  ]
+}
