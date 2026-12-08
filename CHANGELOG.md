@@ -8,6 +8,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 - Explicit pots Start in Web and Android: authorize a written instruction in a dedicated same-workspace execution conversation, with backend-attributed “From pots” messages, progress/results, takeover fences and execution-scoped Stop. Tracking and reading still never execute work; autonomous observation/dispatch remain unavailable.
 - Durable one-shot dispatch identities and fail-closed recovery. Uncertain sends are never automatically replayed; pending Stop is reconciled when its Node reconnects.
+- The Gateway checks GitHub for new pirc releases and advisories every 12 hours and serves what it found, with its own version and each node's, on `GET /api/updates`; the Gateway settings `checkForUpdates` and `alsoOfferPrereleases` and a check on demand are in the API (`PATCH /api/updates/settings`, `POST /api/updates/check`), and the apps show them in a later release. Nothing is installed. Requests are plain GETs that send nothing about your installation.
 
 ### Changed
 
@@ -60,7 +61,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Upgrade notes
 
-- Back up Gateway, Node and client draft state before the next upgrade. Gateway schema 1134 and Node schema 2104 include durable first-message preparation, attachments, admission, Stop/delete recovery and explicit retries. Web/Android recovery is integrated but remains gated pending full acceptance; private draft formats are version 3. The seven-day expiry applies only to unaccepted Gateway staging. Node protocol 22 requires updating Gateway and all Nodes together. Browser profiles of pots now live under `pots.d/` (temporary) and `pots.kept.d/` (kept); the earlier shared `pots` profile is not removed automatically and may hold logins, so delete it by hand. These changes are not part of the 0.10.0 tracking-only release.
+- Back up Gateway, Node and client draft state before the next upgrade. Gateway schema 1135 and Node schema 2104 include durable first-message preparation, attachments, admission, Stop/delete recovery and explicit retries. Web/Android recovery is integrated but remains gated pending full acceptance; private draft formats are version 3. The seven-day expiry applies only to unaccepted Gateway staging. Node protocol 22 requires updating Gateway and all Nodes together. A node now also reports its version, platform, schema and install kind when it registers; a node built before that is listed as "version unknown". Browser profiles of pots now live under `pots.d/` (temporary) and `pots.kept.d/` (kept); the earlier shared `pots` profile is not removed automatically and may hold logins, so delete it by hand. These changes are not part of the 0.10.0 tracking-only release.
 - A node whose token the gateway refuses now sees HTTP 401 on the handshake instead of a WebSocket close 4401; its log still says the gateway refused its credentials. Older nodes log the 401 as a connection error and keep retrying, so check `PIRC_NODE_ID` and `PIRC_NODE_TOKEN` if a node does not appear.
 
 ## [0.10.0] - 2026-10-25

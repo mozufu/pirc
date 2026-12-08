@@ -12,6 +12,12 @@ expression: t.into_value()
   },
   {
     "observed": {
+      "host": {
+        "installKind": "<install-kind>",
+        "platform": "<platform>",
+        "schema": "<schema>",
+        "version": "<version>"
+      },
       "modes": [
         "directory"
       ],

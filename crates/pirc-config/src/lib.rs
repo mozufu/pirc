@@ -250,6 +250,10 @@ pub struct GatewayConfig {
     /// control (`PIRC_TRANSITION_AUTHORITY_SECONDS`). Unset or 0 keeps operation
     /// authority disabled; no default duration is chosen.
     pub transition_authority_secs: Option<u64>,
+    /// Where update checks fetch release information instead of GitHub
+    /// (`PIRC_UPDATES_GITHUB_BASE`): only a plain-http loopback address, for
+    /// tests against a local stand-in. Unset, the checks reach only GitHub.
+    pub updates_github_base: Option<String>,
 }
 
 impl GatewayConfig {
@@ -300,6 +304,7 @@ impl GatewayConfig {
             .map_err(|_| ConfigError(format!("PIRC_PORT {port} is not a TCP port")))?;
         let timezone = timezone(env.get("PIRC_TIMEZONE"), env.get("TZ"))?;
         let vapid_subject = vapid_subject(env.get("PIRC_VAPID_SUBJECT"), &allowed_origins[0])?;
+        let updates_github_base = updates_github_base(env.get("PIRC_UPDATES_GITHUB_BASE"))?;
         let dirs = StateDirs::create(env)?;
         Ok(Self {
             host: env.get("PIRC_HOST").unwrap_or("127.0.0.1").to_owned(),
@@ -343,7 +348,35 @@ impl GatewayConfig {
                 .get("PIRC_TRANSITION_AUTHORITY_SECONDS")
                 .and_then(|value| value.trim().parse::<u64>().ok())
                 .filter(|secs| *secs > 0),
+            updates_github_base,
         })
+    }
+}
+
+/// `PIRC_UPDATES_GITHUB_BASE`: `http://127.0.0.1:<port>` or
+/// `http://[::1]:<port>`, nothing else. Release information is only ever
+/// read from GitHub (P22); this lets tests stand in for it on this host.
+fn updates_github_base(value: Option<&str>) -> Result<Option<String>, ConfigError> {
+    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let port = value
+        .strip_prefix("http://127.0.0.1:")
+        .or_else(|| value.strip_prefix("http://[::1]:"))
+        .map(|port| port.strip_suffix('/').unwrap_or(port));
+    match port {
+        Some(port)
+            if !port.is_empty()
+                && port.len() <= 5
+                && port.bytes().all(|b| b.is_ascii_digit())
+                && port.parse::<u16>().is_ok_and(|port| port > 0) =>
+        {
+            Ok(Some(value.trim_end_matches('/').to_owned()))
+        }
+        _ => error(
+            "PIRC_UPDATES_GITHUB_BASE may only name a local test server: \
+             http://127.0.0.1:<port> or http://[::1]:<port>",
+        ),
     }
 }
 
@@ -498,6 +531,35 @@ fn make_private_dir(dir: &Path) -> Result<(), ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_update_base_is_only_a_local_test_server() {
+        assert_eq!(updates_github_base(None).unwrap(), None);
+        assert_eq!(updates_github_base(Some(" ")).unwrap(), None);
+        for (value, kept) in [
+            ("http://127.0.0.1:8080", "http://127.0.0.1:8080"),
+            ("http://127.0.0.1:9/", "http://127.0.0.1:9"),
+            ("http://[::1]:4000", "http://[::1]:4000"),
+        ] {
+            assert_eq!(
+                updates_github_base(Some(value)).unwrap().as_deref(),
+                Some(kept)
+            );
+        }
+        for refused in [
+            "https://api.github.com",
+            "https://127.0.0.1:8080",
+            "http://localhost:8080",
+            "http://127.0.0.1",
+            "http://127.0.0.1:0",
+            "http://127.0.0.1:99999",
+            "http://127.0.0.1:80/path",
+            "http://127.0.0.1:80@evil.example",
+            "http://10.0.0.1:80",
+        ] {
+            assert!(updates_github_base(Some(refused)).is_err(), "{refused}");
+        }
+    }
 
     const TOKENS: &str = r#"{"n1":"0123456789abcdef0123456789abcdef"}"#;
 

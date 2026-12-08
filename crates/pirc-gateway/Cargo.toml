@@ -44,6 +44,7 @@ url = "2"
 pirc-config = { path = "../pirc-config" }
 pirc-protocol = { path = "../pirc-protocol" }
 pirc-providers = { path = "../pirc-providers" }
+pirc-release-info = { path = "../pirc-release-info" }
 
 [dev-dependencies]
 # The project-file test lets the Node's own code do the write.

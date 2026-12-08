@@ -138,6 +138,8 @@ impl App {
             crate::log::error(&format!("workspace sync of {}: {error}", node.id));
         }
         self.directory_changed();
+        // `/api/updates` lists the nodes and the versions they reported.
+        self.updates_changed();
         let sessions = self
             .db
             .lock()
@@ -208,6 +210,7 @@ impl App {
             }
         }
         self.directory_changed();
+        self.updates_changed();
     }
 
     pub fn on_node_event(&self, node_id: &str, remote_id: &str, event: Map<String, Value>) {

@@ -561,6 +561,7 @@ fn probe_app() -> (crate::app::AppState, tempfile::TempDir) {
 }
 fn probe_node() -> crate::nodes::ConnectedNode {
     crate::nodes::ConnectedNode {
+        host: None,
         id: "node".into(),
         role: pirc_protocol::NodeRole::Node,
         modes: vec![ModeId::new("directory").unwrap()],

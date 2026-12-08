@@ -735,6 +735,7 @@ mod tests {
         let recorded = requests.clone();
         app.nodes.set_test_node(
             crate::nodes::ConnectedNode {
+                host: None,
                 id: "work".into(),
                 role: NodeRole::Chat,
                 modes: vec![pirc_protocol::mode::ModeId::new("directory").unwrap()],

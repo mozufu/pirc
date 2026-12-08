@@ -13,6 +13,7 @@ mod agent;
 mod client;
 mod cluster;
 mod fake_gateway;
+mod fake_github;
 mod fake_llm;
 mod fake_push;
 mod first_send;
@@ -30,6 +31,7 @@ pub use cluster::{
     write_executable,
 };
 pub use fake_gateway::{FakeGateway, NodeLink, assert_gateway_frame, assert_node_frame};
+pub use fake_github::{FakeGithub, GithubRequest, INDEX_PATH, github_time};
 pub use fake_llm::{FakeLlm, ModelsReply, Reply};
 pub use fake_push::{FakePush, PushSubscription};
 pub use first_send::{FirstSend, Started, serve_first_send_idle};

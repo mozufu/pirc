@@ -86,6 +86,7 @@ class HintMessage extends EventMessage {
     'budget_requests_changed',
     'notifications_changed',
     'causal_roots_changed',
+    'updates_changed',
   };
 
   final String type;

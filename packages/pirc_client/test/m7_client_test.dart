@@ -1268,5 +1268,17 @@ void main() {
         'causalRoots': '1',
       });
     });
+
+    test('updates are a hint kind', () {
+      expect(
+        EventMessage.fromJson({'type': 'updates_changed'}),
+        isA<HintMessage>(),
+      );
+      final stream = HintStream(
+        transport: FakeTransport(),
+        kinds: const {'updates'},
+      );
+      expect(stream.target.queryParameters, {'updates': '1'});
+    });
   });
 }

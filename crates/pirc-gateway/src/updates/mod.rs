@@ -1,0 +1,471 @@
+//! Update checks (plans/updates.md, M10 step 1). Every 12 hours, and on
+//! **Check now**, the Gateway reads the release index from GitHub and, for
+//! each newer version, the Releases API answer and that version's
+//! `pirc-release.json`; it keeps what passes the checks of
+//! `pirc-release-info` and serves it on `GET /api/updates` with its own
+//! versions and those its nodes reported. Nothing here can install anything.
+
+mod fetch;
+mod store;
+#[cfg(test)]
+mod tests;
+
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
+
+use axum::Router;
+use axum::extract::{Extension, State};
+use axum::routing::{get, patch, post};
+use pirc_release_info::{
+    Component, GithubRelease, IndexAcceptance, ReleaseFacts, Timestamp, Version, accept_index,
+    evaluate_offers, parse_index, parse_release_file, staleness,
+};
+use serde_json::{Value, json};
+use tokio::sync::Notify;
+
+use crate::app::{App, AppState, ReqBody};
+use crate::auth::Identity;
+use crate::error::{ApiError, ApiResult};
+use crate::http::ok;
+use crate::routes::Handled;
+use crate::util::now_ms;
+
+use fetch::{Failure, Github};
+use store::{Checked, KeptRelease, SettingsPatch};
+
+/// Checks run this long after the last good one started.
+const INTERVAL_MS: i64 = 12 * 3600 * 1000;
+/// A check that failed is tried again after this long.
+const RETRY_MS: i64 = 3600 * 1000;
+/// The timer looks at the wall clock at least this often, so a host that
+/// slept or whose clock moved does not delay a check by hours.
+const TICK: Duration = Duration::from_secs(15 * 60);
+/// An index dated further ahead of this Gateway's clock is refused, so one
+/// mistaken `updatedAt` cannot hold every later index back as older.
+const FUTURE_ALLOWANCE_SECONDS: i64 = 24 * 3600;
+/// **Check now** at most once a minute.
+const CHECK_NOW_EVERY: Duration = Duration::from_secs(60);
+/// What unit tests use instead of GitHub: a closed local port, so no test
+/// ever reaches the network.
+#[cfg(test)]
+const TEST_BASE: &str = "http://127.0.0.1:9";
+
+/// The checker's state in `App::slots`.
+pub struct Updater {
+    github: Github,
+    /// One check at a time (the timer and **Check now**).
+    running: tokio::sync::Mutex<()>,
+    /// Wakes the timer when the settings change.
+    wake: Notify,
+    last_check_now: Mutex<Option<Instant>>,
+}
+
+impl Updater {
+    fn new(app: &App) -> Self {
+        let base = app.config.updates_github_base.clone();
+        #[cfg(test)]
+        let base = base.or_else(|| Some(TEST_BASE.to_owned()));
+        Self {
+            github: Github::new(base),
+            running: tokio::sync::Mutex::new(()),
+            wake: Notify::new(),
+            last_check_now: Mutex::new(None),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Updater {
+    /// A checker that reads from a local stand-in at `base`.
+    fn with_base(base: String) -> Self {
+        Self {
+            github: Github::new(Some(base)),
+            running: tokio::sync::Mutex::new(()),
+            wake: Notify::new(),
+            last_check_now: Mutex::new(None),
+        }
+    }
+}
+
+fn updater(app: &App) -> Arc<Updater> {
+    app.slots.get_or_init(|| Updater::new(app))
+}
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/updates", get(read))
+        .route("/api/updates/settings", patch(update_settings))
+        .route("/api/updates/check", post(check_now))
+}
+
+impl App {
+    /// What the update checks found, or their settings, changed (`updates=1`).
+    pub fn updates_changed(&self) {
+        self.hints.updates.notify(&());
+    }
+}
+
+/// The version of every part of this build.
+fn installed() -> Version {
+    Version::parse(pirc_protocol::host::PRODUCT_VERSION).expect("the product version is SemVer")
+}
+
+/// What this installation runs: the Gateway, and a node or a chat node for
+/// each kind connected.
+fn components(app: &App) -> Vec<Component> {
+    let mut components = vec![Component::Gateway];
+    for node in app.nodes.list() {
+        let component = match node.role {
+            pirc_protocol::NodeRole::Node => Component::Node,
+            pirc_protocol::NodeRole::Chat => Component::Chat,
+        };
+        if !components.contains(&component) {
+            components.push(component);
+        }
+    }
+    components
+}
+
+/// Fetch, check and keep the release information once. A check whose index
+/// cannot be used changes nothing kept but the time and result.
+pub async fn check(app: &App) -> ApiResult<()> {
+    let updater = updater(app);
+    let _running = updater.running.lock().await;
+    let started = now_ms();
+    let kept = store::checked(&app.db.lock())?;
+    let outcome = fetch_and_accept(&updater.github, &kept, started).await;
+    {
+        let conn = app.db.lock();
+        match &outcome {
+            Ok((index, releases, looked_up)) => {
+                store::record_good(&conn, index, releases, looked_up, started)?;
+            }
+            Err(failure) => store::record_failed(&conn, failure.as_str(), started)?,
+        }
+    }
+    app.updates_changed();
+    Ok(())
+}
+
+async fn fetch_and_accept(
+    github: &Github,
+    kept: &Checked,
+    now: i64,
+) -> Result<(Value, Vec<KeptRelease>, Vec<String>), Failure> {
+    let fetched = github.index().await?;
+    let index = accept(fetched, kept.index.as_ref(), now)?;
+    let parsed = parse_index(&index.to_string()).map_err(|_| Failure::InvalidIndex)?;
+    let looked_up = fetch::newer_tags(&parsed.index, &installed());
+    let mut releases = Vec::new();
+    for tag in &looked_up {
+        // One release that cannot be read does not hold back the index (a
+        // withdrawal, a new advisory): its facts from an earlier check stay,
+        // as a release cannot change once published, or it is refused.
+        match github.release(tag).await {
+            Ok(Some(release)) => releases.push(release),
+            Ok(None) => {}
+            Err(_) => releases.extend(
+                kept.releases
+                    .iter()
+                    .find(|release| &release.tag == tag)
+                    .cloned(),
+            ),
+        }
+    }
+    Ok((index, releases, looked_up))
+}
+
+/// Index rollback (`accept_index`): an index older than the one kept is
+/// refused; an advisory kept earlier that the new index no longer lists
+/// stays until an index marks it `retracted`. An index dated more than a day
+/// ahead of `now` is refused.
+fn accept(fetched: Value, kept: Option<&Value>, now: i64) -> Result<Value, Failure> {
+    let parsed = parse_index(&fetched.to_string()).map_err(|_| Failure::InvalidIndex)?;
+    if parsed
+        .index
+        .updated_at
+        .seconds_since(Timestamp::from_unix(now.div_euclid(1000)))
+        > FUTURE_ALLOWANCE_SECONDS
+    {
+        return Err(Failure::FutureIndex);
+    }
+    let kept_parsed = kept.and_then(|kept| parse_index(&kept.to_string()).ok());
+    match accept_index(kept_parsed.as_ref().map(|kept| &kept.index), parsed.index) {
+        IndexAcceptance::IgnoredOlder => Err(Failure::OlderIndex),
+        IndexAcceptance::Accepted(_) => {
+            let mut merged = fetched;
+            let listed: Vec<Value> = merged
+                .get("advisories")
+                .and_then(Value::as_array)
+                .map(|advisories| {
+                    advisories
+                        .iter()
+                        .filter_map(|advisory| advisory.get("id").cloned())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let earlier: Vec<Value> = kept_parsed
+                .is_some()
+                .then(|| kept.and_then(|kept| kept.get("advisories")))
+                .flatten()
+                .and_then(Value::as_array)
+                .map(|advisories| {
+                    advisories
+                        .iter()
+                        .filter(|advisory| {
+                            advisory.get("id").is_some_and(|id| !listed.contains(id))
+                        })
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(advisories) = merged.get_mut("advisories").and_then(Value::as_array_mut) {
+                advisories.extend(earlier);
+            }
+            Ok(merged)
+        }
+    }
+}
+
+/// The `GET /api/updates` document.
+fn document(app: &App, now: i64) -> ApiResult<Value> {
+    let (settings, checked) = {
+        let conn = app.db.lock();
+        (store::settings(&conn)?, store::checked(&conn)?)
+    };
+    let next_check_at = settings
+        .check_for_updates
+        .then(|| next_check(&checked, now));
+    let Checked {
+        index,
+        releases,
+        looked_up,
+        last_attempt_at,
+        last_good_at,
+        last_result,
+    } = checked;
+    let parsed = index
+        .as_ref()
+        .and_then(|index| parse_index(&index.to_string()).ok());
+    let installed = installed();
+    // Only the releases still newer than this Gateway (it may have been
+    // updated since the check).
+    let releases: Vec<KeptRelease> = releases
+        .into_iter()
+        .filter(|release| facts(release).is_some_and(|facts| facts.file.version > installed))
+        .collect();
+    let facts: Vec<ReleaseFacts> = releases.iter().filter_map(facts).collect();
+    let now_ts = Timestamp::from_unix(now.div_euclid(1000));
+    let last_good = last_good_at.map(|at| Timestamp::from_unix(at.div_euclid(1000)));
+    let freshness = staleness(last_good, now_ts);
+    let components = components(app);
+    let (offers, refused) = match &parsed {
+        Some(parsed) => {
+            // Versions the check did not look up (beyond its limit) are
+            // neither offered nor refused.
+            let mut index = parsed.index.clone();
+            index
+                .releases
+                .retain(|entry| entry.version <= installed || looked_up.contains(&entry.tag));
+            let offers = evaluate_offers(
+                &index,
+                &facts,
+                &pirc_release_info::OfferContext {
+                    installed: &installed,
+                    components: &components,
+                    allow_prereleases: settings.also_offer_prereleases,
+                    now: now_ts,
+                    last_good_check: last_good,
+                },
+            );
+            // A pre-release is not listed at all while they are not offered.
+            let refused: Vec<Value> = offers
+                .refused
+                .iter()
+                .filter(|refused| {
+                    // By the index's flag, as P52 offers them.
+                    settings.also_offer_prereleases
+                        || !parsed
+                            .index
+                            .releases
+                            .iter()
+                            .any(|entry| entry.version == refused.version && entry.prerelease)
+                })
+                .map(|refused| {
+                    json!({
+                        "version": refused.version.to_string(),
+                        "reason": refused.reason.as_str(),
+                    })
+                })
+                .collect();
+            let versions: Vec<Value> = offers
+                .versions
+                .iter()
+                .map(|offer| {
+                    json!({
+                        "version": offer.version.to_string(),
+                        "tag": offer.tag,
+                        "deprecated": offer.deprecated,
+                        "prerelease": offer.prerelease,
+                        "publishedAt": offer.published_at.to_rfc3339(),
+                        "waitHours": offer.wait_hours,
+                        "readyAt": offer.ready_at.to_rfc3339(),
+                        "ready": offer.ready,
+                    })
+                })
+                .collect();
+            (versions, refused)
+        }
+        None => (Vec::new(), Vec::new()),
+    };
+    let nodes: Vec<Value> = app
+        .nodes
+        .list()
+        .iter()
+        .map(|node| {
+            let host = node.host.as_ref();
+            json!({
+                "id": node.id,
+                "role": node.role,
+                "version": host.map(|host| &host.version),
+                "platform": host.map(|host| &host.platform),
+                "schema": host.map(|host| host.schema),
+                "installKind": host.map(|host| &host.install_kind),
+            })
+        })
+        .collect();
+    Ok(json!({
+        "gateway": {
+            "version": pirc_protocol::host::PRODUCT_VERSION,
+            "apiVersion": crate::capabilities::API_VERSION,
+            "nodeProtocol": pirc_protocol::NODE_PROTOCOL_VERSION,
+            "schema": crate::db::SCHEMA_VERSION,
+            "platform": pirc_protocol::host::platform(),
+            "installKind": pirc_protocol::host::install_kind(),
+        },
+        "nodes": nodes,
+        "settings": settings,
+        "check": {
+            "lastAttemptAt": last_attempt_at,
+            "lastGoodAt": last_good_at,
+            "result": last_result,
+            "nextCheckAt": next_check_at,
+            "freshness": match freshness.freshness {
+                pirc_release_info::Freshness::NoData => "no_data",
+                pirc_release_info::Freshness::Current => "current",
+                pirc_release_info::Freshness::Stale => "stale",
+            },
+            "installAllowed": freshness.install_allowed,
+        },
+        "index": parsed.as_ref().and(index),
+        "needsNewerVersion": parsed.as_ref().is_some_and(|parsed| parsed.needs_newer_version),
+        "releases": releases,
+        "offers": offers,
+        "refused": refused,
+    }))
+}
+
+/// The decision inputs of a kept release; `None` if it no longer reads.
+fn facts(release: &KeptRelease) -> Option<ReleaseFacts> {
+    Some(ReleaseFacts {
+        tag: release.tag.clone(),
+        file: parse_release_file(&release.file.to_string()).ok()?,
+        github: GithubRelease {
+            immutable: release.github.immutable,
+            prerelease: release.github.prerelease,
+            published_at: Timestamp::parse(&release.github.published_at).ok()?,
+        },
+    })
+}
+
+async fn read(State(app): State<AppState>, Extension(_): Extension<Identity>) -> Handled {
+    Ok(ok(document(&app, now_ms())?))
+}
+
+/// Gateway-wide settings: every allowed user is the installation's owner,
+/// and a paired device may change them too, since neither can install
+/// anything.
+async fn update_settings(
+    State(app): State<AppState>,
+    Extension(_): Extension<Identity>,
+    ReqBody(body): ReqBody,
+) -> Handled {
+    let patch: SettingsPatch = body.parse()?;
+    let settings = store::update_settings(&app.db.lock(), &patch)?;
+    updater(&app).wake.notify_one();
+    app.updates_changed();
+    Ok(ok(json!({ "settings": settings })))
+}
+
+async fn check_now(State(app): State<AppState>, Extension(_): Extension<Identity>) -> Handled {
+    let updater = updater(&app);
+    {
+        let mut last = updater
+            .last_check_now
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if last.is_some_and(|at| at.elapsed() < CHECK_NOW_EVERY) {
+            return Err(ApiError::new(
+                429,
+                "too_many_requests",
+                "Updates were checked less than a minute ago",
+            )
+            .into());
+        }
+        *last = Some(Instant::now());
+    }
+    check(&app).await?;
+    Ok(ok(document(&app, now_ms())?))
+}
+
+/// When the next check is due: 12 hours after the last attempt, or one hour
+/// after a failed one; at once when there was none, or when its time lies
+/// ahead of the clock (a clock that moved back).
+fn next_check(checked: &Checked, now: i64) -> i64 {
+    match checked.last_attempt_at {
+        Some(at) if at <= now => {
+            let ok = checked.last_result.as_deref() == Some("ok");
+            at + if ok { INTERVAL_MS } else { RETRY_MS }
+        }
+        _ => now,
+    }
+}
+
+/// Start the 12-hour checks. The first runs at once when none ran in the
+/// last 12 hours; turning the setting on wakes the timer.
+pub fn start(app: &AppState) {
+    let updater = updater(app);
+    let weak: Weak<App> = Arc::downgrade(app);
+    tokio::spawn(async move {
+        loop {
+            let Some(app) = weak.upgrade() else { return };
+            let wait = match due(&app) {
+                Ok(Some(wait)) if wait.is_zero() => match check(&app).await {
+                    Ok(()) => continue,
+                    Err(error) => {
+                        crate::log::error(&format!("update check: {}", error.message));
+                        TICK
+                    }
+                },
+                Ok(Some(wait)) => wait.min(TICK),
+                Ok(None) | Err(_) => TICK,
+            };
+            drop(app);
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = updater.wake.notified() => {}
+            }
+        }
+    });
+}
+
+/// How long until the next check; `None` when checks are off.
+fn due(app: &App) -> ApiResult<Option<Duration>> {
+    let conn = app.db.lock();
+    if !store::settings(&conn)?.check_for_updates {
+        return Ok(None);
+    }
+    let now = now_ms();
+    let wait = (next_check(&store::checked(&conn)?, now) - now).max(0);
+    Ok(Some(Duration::from_millis(wait as u64)))
+}

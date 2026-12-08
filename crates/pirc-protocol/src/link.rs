@@ -124,6 +124,33 @@ pub struct Registration {
     /// Mode ids this node is configured to accept; definitions come only
     /// from the gateway, never from this advertisement.
     pub modes: Vec<ModeId>,
+    /// What this node runs, for update checks (M10 step 1). A node that
+    /// leaves it out is shown as "version unknown".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<HostReport>,
+}
+
+/// The product version, platform, schema and install kind a binary reports
+/// about itself ([`HostReport::this_binary`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostReport {
+    pub version: String,
+    pub platform: String,
+    pub schema: i64,
+    pub install_kind: String,
+}
+
+impl HostReport {
+    /// This binary's report, with the schema number of its own database.
+    pub fn this_binary(schema: i64) -> Self {
+        Self {
+            version: crate::host::PRODUCT_VERSION.to_owned(),
+            platform: crate::host::platform(),
+            schema,
+            install_kind: crate::host::install_kind().to_owned(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

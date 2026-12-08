@@ -34,6 +34,9 @@ rustPlatform.buildRustPackage {
     "-p"
     "pirc-${role}"
   ];
+  # Reported to update checks (`/api/updates`): updates of a Nix install are
+  # the user's, so pirc shows the release and the commands only.
+  env.PIRC_INSTALL_KIND = "nix";
   cargoTestFlags = [
     "-p"
     "pirc-${role}"

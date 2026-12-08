@@ -13,6 +13,7 @@
 
 pub mod address;
 pub mod effect;
+pub mod host;
 mod inference;
 mod link;
 pub mod mode;
@@ -28,8 +29,9 @@ pub use inference::{
     RequestPurpose, StopReason, ToolChoice, ToolSpec, Usage, UserBlock, UserContent,
 };
 pub use link::{
-    GatewayMessage, HttpMethod, NodeHttpRequest, NodeHttpResponse, NodeMessage, NodeRole,
-    RegisteredWorkspace, Registration, SessionActivity, SessionRun, TerminalKind, WorkspaceRole,
+    GatewayMessage, HostReport, HttpMethod, NodeHttpRequest, NodeHttpResponse, NodeMessage,
+    NodeRole, RegisteredWorkspace, Registration, SessionActivity, SessionRun, TerminalKind,
+    WorkspaceRole,
 };
 pub use mode::{Mode, ModeId};
 pub use models::{InferenceConfig, Model, ModelApi, ModelRef, Models, Provider, ThinkingLevel};

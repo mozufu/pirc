@@ -168,6 +168,7 @@ async fn a_node_cannot_make_the_gateway_relay_a_page() {
         let node_body = body.clone();
         app.nodes.set_test_node(
             crate::nodes::ConnectedNode {
+                host: None,
                 id: "work".into(),
                 role: NodeRole::Node,
                 modes: vec![pirc_protocol::ModeId::new("chat").unwrap()],

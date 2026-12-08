@@ -17,6 +17,7 @@ type Seen = Arc<Mutex<Vec<(HttpMethod, String, String, Option<Value>)>>>;
 
 fn node() -> ConnectedNode {
     ConnectedNode {
+        host: None,
         id: "node".into(),
         role: pirc_protocol::NodeRole::Node,
         modes: vec![ModeId::new("directory").unwrap()],

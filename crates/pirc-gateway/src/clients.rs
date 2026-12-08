@@ -746,6 +746,7 @@ mod control_tests {
                 .id
         };
         let node = crate::nodes::ConnectedNode {
+            host: None,
             id: "node".into(),
             role: pirc_protocol::NodeRole::Node,
             modes: vec![pirc_protocol::ModeId::new("directory").unwrap()],

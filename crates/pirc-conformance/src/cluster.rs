@@ -201,6 +201,9 @@ impl Cluster {
             ("PIRC_MODELS_FILE", models.display().to_string()),
             ("PIRC_CONFIG_DIR", dir_in(&root, "gateway-config")),
             ("PIRC_TIMEZONE", "UTC".to_owned()),
+            // Update checks never reach GitHub from a test: a closed local
+            // port unless a test serves its own stand-in (`FakeGithub`).
+            ("PIRC_UPDATES_GITHUB_BASE", "http://127.0.0.1:9".to_owned()),
         ];
         override_env(&mut env, options.env.clone());
         let gateway = Process::spawn(

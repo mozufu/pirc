@@ -42,6 +42,7 @@ mod slots;
 mod sockets;
 #[cfg(test)]
 mod test_support;
+mod updates;
 mod upload_references;
 mod usage;
 mod util;

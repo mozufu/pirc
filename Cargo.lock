@@ -2076,6 +2076,7 @@ dependencies = [
  "pirc-node",
  "pirc-protocol",
  "pirc-providers",
+ "pirc-release-info",
  "regex-lite",
  "reqwest",
  "rusqlite",

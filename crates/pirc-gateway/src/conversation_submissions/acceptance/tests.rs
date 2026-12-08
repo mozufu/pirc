@@ -18,6 +18,7 @@ pub(crate) fn model(app: &AppState) {
 }
 pub(crate) fn connected() -> ConnectedNode {
     ConnectedNode {
+        host: None,
         id: "node".into(),
         role: pirc_protocol::NodeRole::Node,
         modes: vec![pirc_protocol::ModeId::new("directory").unwrap()],

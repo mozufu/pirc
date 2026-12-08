@@ -39,14 +39,29 @@ fn only_the_current_api_version_is_served() {
 }
 
 #[test]
-fn health_capabilities_and_non_api_paths_are_exempt() {
-    for path in ["/api/health", "/api/capabilities", "/node/connect", "/"] {
+fn health_capabilities_updates_and_non_api_paths_are_exempt() {
+    for path in [
+        "/api/health",
+        "/api/capabilities",
+        "/api/updates",
+        "/node/connect",
+        "/",
+    ] {
         assert!(
             require(&HeaderMap::new(), &uri(path), false).is_ok(),
             "{path}"
         );
     }
-    assert!(require(&HeaderMap::new(), &uri("/api/capabilities/x"), false).is_err());
+    for path in [
+        "/api/capabilities/x",
+        "/api/updates/check",
+        "/api/updates/settings",
+    ] {
+        assert!(
+            require(&HeaderMap::new(), &uri(path), false).is_err(),
+            "{path}"
+        );
+    }
 }
 
 #[test]

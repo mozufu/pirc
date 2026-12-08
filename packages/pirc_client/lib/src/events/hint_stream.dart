@@ -47,6 +47,7 @@ const hintKinds = {
   'budgetRequests',
   'notifications',
   'causalRoots',
+  'updates',
 };
 
 /// The `/api/hints` socket: change hints without a session. It reconnects

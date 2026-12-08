@@ -33,7 +33,7 @@ use pirc_protocol::reader::{
     DIGEST_TITLE_MAX_CHARS, READER_LINK_MAX_CHARS,
 };
 use pirc_protocol::{
-    GatewayMessage, INFERENCE_BUFFER_MAX_BYTES, INVALID_NODE_CREDENTIALS_CLOSE,
+    GatewayMessage, HostReport, INFERENCE_BUFFER_MAX_BYTES, INVALID_NODE_CREDENTIALS_CLOSE,
     NODE_FRAME_MAX_BYTES, NODE_PROTOCOL_VERSION, NodeMessage, PROTOCOL_MISMATCH_CLOSE,
     ReaderDigest, ReaderError, RegisteredWorkspace, Registration, SessionActivity, SessionRun,
     TerminalKind, WorkspaceRole,
@@ -770,6 +770,7 @@ async fn registration(node: &Node) -> Registration {
         role: node.config.role,
         modes: node.config.modes.clone(),
         protocol: Some(i64::from(NODE_PROTOCOL_VERSION)),
+        host: Some(HostReport::this_binary(crate::store::SCHEMA_VERSION)),
         workspaces: workspaces
             .into_iter()
             .zip(details)
@@ -955,6 +956,7 @@ mod tests {
             modes: Vec::new(),
             protocol: Some(9),
             workspaces: Vec::new(),
+            host: None,
         })
     }
 

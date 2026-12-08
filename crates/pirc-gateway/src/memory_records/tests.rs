@@ -775,6 +775,7 @@ async fn history_authority_and_mirror_state_answer_only_for_the_asking_workspace
     ] {
         app.nodes.set_test_node(
             crate::nodes::ConnectedNode {
+                host: None,
                 id: node.into(),
                 role: pirc_protocol::NodeRole::Node,
                 modes: vec![directory()],

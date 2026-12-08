@@ -1,7 +1,7 @@
 //! Hint frames for `/api/events` sockets that opt in (`directory=1`,
 //! `memory=1`, `schedules=1`, `sessions=1`, `pots=1`, `threads=1`,
 //! `approvals=1`, `activity=1`, `budgetRequests=1`, `notifications=1`,
-//! `causalRoots=1`): sent outside the session's sequence and never replayed, so
+//! `causalRoots=1`, `updates=1`): sent outside the session's sequence and never replayed, so
 //! clients that treat an unknown event as a reset are unaffected
 //! (`daemon/app.ts`).
 
@@ -93,6 +93,9 @@ pub struct Hints {
     pub notifications: Arc<Listeners<String>>,
     /// One of the owner's causal roots changed (`causalRoots=1`).
     pub causal_roots: Arc<Listeners<String>>,
+    /// What the update checks found, or their settings, changed
+    /// (`updates=1`); Gateway-wide.
+    pub updates: Arc<Listeners<()>>,
 }
 
 impl Hints {
@@ -109,6 +112,7 @@ impl Hints {
             budget_requests: Listeners::new(),
             notifications: Listeners::new(),
             causal_roots: Listeners::new(),
+            updates: Listeners::new(),
         }
     }
 }

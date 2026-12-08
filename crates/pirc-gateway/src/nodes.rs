@@ -132,6 +132,9 @@ pub struct ConnectedNode {
     pub workspaces: Vec<RegisteredWorkspace>,
     pub connected_at: i64,
     pub last_seen_at: i64,
+    /// What the node reported about itself when it registered; `None` shows
+    /// as "version unknown" and never counts as up to date.
+    pub host: Option<pirc_protocol::HostReport>,
     /// The node's whole answer for each workspace added through
     /// `POST /api/workspaces` since it registered, by id: the TS gateway
     /// listed that answer as it was (with `canonicalPath`, `defaults` and
@@ -974,6 +977,18 @@ pub fn sanitize_repo(workspace: &mut RegisteredWorkspace) {
     }
 }
 
+/// A host report the Gateway can show. One it cannot is dropped, so the
+/// node is listed as "version unknown" instead of being refused.
+fn valid_host(host: &pirc_protocol::HostReport) -> bool {
+    let short = |text: &str, max: usize| {
+        (1..=max).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_graphic())
+    };
+    short(&host.version, 64)
+        && short(&host.platform, 64)
+        && short(&host.install_kind, 32)
+        && host.schema >= 0
+}
+
 fn valid_registration(registration: &Registration) -> bool {
     let chars = |text: &str| text.chars().count();
     let role_name = |name: &str| {
@@ -1143,6 +1158,7 @@ impl LinkSession {
         self.touch(true);
         let stamp = now_ms();
         let node = ConnectedNode {
+            host: parsed.host.filter(valid_host),
             id: self.node_id.clone(),
             role: parsed.role,
             modes: parsed.modes,
@@ -1730,6 +1746,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_host_report_the_gateway_cannot_show_is_dropped() {
+        let good = pirc_protocol::HostReport::this_binary(1);
+        assert!(valid_host(&good));
+        for bad in [
+            pirc_protocol::HostReport {
+                platform: "linux x86_64".into(),
+                ..good.clone()
+            },
+            pirc_protocol::HostReport {
+                version: String::new(),
+                ..good.clone()
+            },
+            pirc_protocol::HostReport {
+                install_kind: "k".repeat(33),
+                ..good.clone()
+            },
+            pirc_protocol::HostReport {
+                schema: -1,
+                ..good.clone()
+            },
+        ] {
+            assert!(!valid_host(&bad), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn pending_requests_are_counted_per_node() {
         let mut state = State::default();
         for (index, node_id) in ["a", "a", "b"].into_iter().enumerate() {
@@ -1762,6 +1804,7 @@ mod tests {
             Connection {
                 link: link.clone(),
                 node: ConnectedNode {
+                    host: None,
                     id: "node".into(),
                     role: NodeRole::Node,
                     modes: vec![],

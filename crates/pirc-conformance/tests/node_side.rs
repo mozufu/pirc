@@ -138,6 +138,33 @@ async fn node_side_link() {
         );
         workspace["ledgerKey"] = json!("<ledger-key>");
     }
+    // What the node reports about itself changes with each release and
+    // platform; its shape is what is recorded.
+    let host = register["host"]
+        .as_object_mut()
+        .expect("the node reports itself");
+    assert!(
+        host["version"].as_str().is_some_and(|v| !v.is_empty()),
+        "{host:?}"
+    );
+    assert!(
+        host["platform"].as_str().is_some_and(|p| p.contains('-')),
+        "{host:?}"
+    );
+    assert!(host["schema"].as_i64().is_some_and(|s| s > 0), "{host:?}");
+    assert!(
+        ["archive", "nix", "docker", "source"]
+            .contains(&host["installKind"].as_str().unwrap_or("")),
+        "{host:?}"
+    );
+    for (key, placeholder) in [
+        ("version", "<version>"),
+        ("platform", "<platform>"),
+        ("schema", "<schema>"),
+        ("installKind", "<install-kind>"),
+    ] {
+        host.insert(key.into(), json!(placeholder));
+    }
     t.note("register", register);
     link.send(
         &json!({ "type": "registered", "nodeId": NODE_ID, "models": models(),

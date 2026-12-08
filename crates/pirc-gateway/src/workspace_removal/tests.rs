@@ -265,6 +265,7 @@ async fn http_removal_filters_node_lists_and_restores_only_on_add() {
     let (app, _dir) = fixture();
     let session = session(&app, "u");
     app.nodes.set_test_node(crate::nodes::ConnectedNode {
+ host: None,
         id: "work".into(), role: NodeRole::Node, modes: vec![ModeId::new("directory").unwrap()],
         workspaces: vec![RegisteredWorkspace { id: "repo".into(), display_name: "Repo".into(), mode: ModeId::new("directory").unwrap(), roles: None, repo: None, ledger_key: None, checkpoint_private: false }],
         added: Default::default(), connected_at: 0, last_seen_at: 0,
@@ -421,6 +422,7 @@ async fn authoritative_node_check_rejects_accepted_command_before_activity_arriv
         let checking_app = app.clone();
         app.nodes.set_test_node(
             crate::nodes::ConnectedNode {
+                host: None,
                 id: "work".into(),
                 role: NodeRole::Node,
                 modes: vec![ModeId::new("directory").unwrap()],

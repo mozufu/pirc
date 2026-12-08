@@ -2292,6 +2292,7 @@ mod runtime {
 
     fn chat_node() -> ConnectedNode {
         ConnectedNode {
+            host: None,
             id: "chat".into(),
             role: pirc_protocol::NodeRole::Chat,
             modes: vec![ModeId::new("pot").unwrap()],
@@ -5034,6 +5035,7 @@ mod work {
 
     fn node() -> ConnectedNode {
         ConnectedNode {
+            host: None,
             id: "node".into(),
             role: pirc_protocol::NodeRole::Node,
             modes: vec![ModeId::new("directory").unwrap()],

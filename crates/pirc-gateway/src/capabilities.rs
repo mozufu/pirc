@@ -19,9 +19,12 @@ pub const API_VERSION: u32 = 2;
 pub const HEADER: &str = "x-pirc-client";
 const QUERY: &str = "client";
 
-/// Paths a client of any version may call: liveness and this document.
+/// Paths a client of any version may call: liveness, this document, and
+/// the update information, so a client too old for the API can still learn
+/// which release to install.
 fn exempt(path: &str) -> bool {
-    matches!(path, "/api/health" | "/api/capabilities") || !path.starts_with("/api/")
+    matches!(path, "/api/health" | "/api/capabilities" | "/api/updates")
+        || !path.starts_with("/api/")
 }
 
 fn parse(value: &str) -> Option<u32> {

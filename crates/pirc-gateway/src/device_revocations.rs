@@ -233,6 +233,7 @@ mod tests {
 
     fn node(id: &str) -> ConnectedNode {
         ConnectedNode {
+            host: None,
             id: id.into(),
             role: pirc_protocol::NodeRole::Node,
             modes: vec![pirc_protocol::ModeId::new("directory").unwrap()],

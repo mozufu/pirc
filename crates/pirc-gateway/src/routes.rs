@@ -1960,6 +1960,7 @@ mod tests {
             session
         };
         let node = crate::nodes::ConnectedNode {
+            host: None,
             id: "node".into(),
             role: pirc_protocol::NodeRole::Node,
             modes: vec![directory()],

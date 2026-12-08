@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .merge(crate::images::routes())
         .merge(crate::me::routes())
         .merge(crate::push::routes())
+        .merge(crate::updates::routes())
 }
 
 /// The routes of the TS gateway's device, memory and model-backend scopes, whose
@@ -58,6 +59,7 @@ fn no_store_route(method: &Method, path: &str) -> bool {
         (_, ["api", "sessions", id, "checkpoints", ..]) => one(id),
         ("GET", ["api", "sessions", id, "environment"]) => one(id),
         ("GET" | "POST", ["api", "devices"]) => true,
+        (_, ["api", "updates", ..]) => true,
         // A rotated device token is shown once.
         ("POST", ["api", "device", "rotate"]) => true,
         ("DELETE", ["api", "devices", id]) => one(id),
@@ -242,5 +244,6 @@ pub fn start(app: &AppState) -> Result<(), String> {
     crate::pots::runtime::start(app);
     crate::pots::activity::start(app);
     crate::pots::observe::start(app);
+    crate::updates::start(app);
     Ok(())
 }
