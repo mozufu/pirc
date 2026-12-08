@@ -336,7 +336,7 @@ stale and a pre-release with the setting off and on; node registration records t
 reported version and an old node shows as unknown; `/api/updates` refuses an unauthenticated request; no request leaks host
 details.
 
-## Step 2 — Clients show compatibility and advisories
+## Step 2 — Clients show compatibility and advisories (done 2026-12-09)
 
 - On start, on resume and on the `updates` hint, the client reads `/api/updates` and
   matches: its own version against advisories for its component; the Gateway's and
@@ -361,6 +361,35 @@ details.
 **Done when:** widget tests for each banner and the About page, goldens at four widths
 in both languages; the `426` path is tested against a Gateway with another API
 version.
+
+- **As built (2026-12-09):**
+  - The About page also holds the Gateway's **Check for updates** and **Also offer
+    pre-releases** switches and **Check now** (owner, 2026-12-09).
+  - **View release** opens the browser on Android and a new tab on Web. On macOS,
+    or when no browser opens, it shows the address with **Copy** (owner,
+    2026-12-09).
+  - The manual steps are app text for `archive`, `nix`, `docker` and `source`, each
+    followed by "Update the Gateway and every node together" (owner, 2026-12-09).
+    Links stay under the repository's releases.
+  - A release link is shown only for a version the index lists as supported or
+    deprecated, and for a pre-release only while pre-releases are offered.
+  - "Up to date" needs a good, current check, no offer, and this app and every
+    node on the Gateway's version. Otherwise the page says not every part runs the
+    same version. A node that reported no version never counts as the same.
+  - A hidden banner is remembered per advisory ID on the device.
+  - Release texts use `zh-TW` for any Chinese locale.
+  - The newest offer says when its release file needs another client API version.
+  - On `426` the app reads the Gateway's API version from `/api/capabilities`.
+    For a newer Gateway it names the release of the Gateway's own version, which
+    is the release whose API version the Gateway speaks. For an older Gateway it
+    asks to update the Gateway to this app's version and links that release, since
+    an older app often cannot be installed over a newer one. Without update
+    information, or for a version the index does not offer, it keeps the generic
+    message. Pairing keeps its own message. Web offers **Reload**.
+  - `GET /api/capabilities` lists the `updates` feature.
+  - The goldens cover the four widths in both languages, in the light theme. The
+    zh-TW goldens use the system Arial Unicode font, in a test file of their own,
+    because San Francisco has no Chinese glyphs.
 
 ## Step 3 — Schema migrations from the release on
 
