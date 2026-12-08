@@ -6,13 +6,15 @@ which settings. The owner chooses step 5's Compose file from these numbers
 [deploy/docker/spike/](../deploy/docker/spike/README.md); the workflow
 `.github/workflows/docker-spike.yml` runs it on GitHub's Linux runners.
 
-**Status (2026-12-09).** Measured on one host: OrbStack on macOS (Linux
-7.0.5 arm64 VM, rootful Docker 29.4, seccomp, no AppArmor), bubblewrap 0.12.0,
-Chromium 156. Not yet measured: Linux x86_64 and arm64 on Ubuntu 24.04 (AppArmor,
-its user-namespace restriction), rootless Docker, Podman. Those are the workflow's
-job; their tables go here when it has run. OrbStack is not a supported Docker host
-(a VM, like Docker Desktop): its numbers show what the container settings do, not
-what a Linux host allows.
+**Status (2026-12-09).** Measured on OrbStack on macOS (Linux 7.0.5 arm64 VM,
+rootful Docker 29.4, seccomp, no AppArmor) and, by the workflow (run 48138738483),
+on GitHub's Ubuntu 24.04 runners: x86_64 (Linux 7.0.0-1018-aws) and arm64
+(7.0.0-1020-azure), rootful Docker with AppArmor and Podman rootful and rootless.
+Bubblewrap 0.12.0 and Chromium 156 everywhere. Both Linux architectures gave the
+same results in every row. Not yet measured: the narrow settings on Podman and
+rootless Docker (the harness failed there; fixed, to run again). OrbStack is not a
+supported Docker host (a VM, like Docker Desktop): its numbers show what the
+container settings do, not what a Linux host allows.
 
 ## Method
 
@@ -71,10 +73,56 @@ for `CAP_SYS_ADMIN`, and `chroot`; the candidate itself passes everything):
   everything still passes. `clone3` stays refused in the narrow profile (the
   default answers it with ENOSYS, and callers fall back to `clone`).
 
+## Results on Ubuntu 24.04 (x86_64 and arm64)
+
+Ubuntu 24.04 as installed sets `kernel.apparmor_restrict_unprivileged_userns=1`:
+a process without its own AppArmor profile that makes a user namespace loses its
+capabilities in it, so bubblewrap cannot set up the sandbox. "Restricted" is that
+setting, "unrestricted" is the workflow turning it off. Counts are test binaries
+out of 12, as above.
+
+| Engine, host setting  | Level                       | AppArmor   | Sandbox tests  | Probe   | Chromium |
+| --------------------- | --------------------------- | ---------- | -------------- | ------- | -------- |
+| Docker, restricted    | defaults, hygiene, unmask   | default    | 9 fail, 1 skip | refused | fail     |
+| Docker, restricted    | `seccomp=unconfined`        | default    | 10 fail        | refused | pass     |
+| Docker, restricted    | open (all three unconfined) | unconfined | 9 fail, 1 skip | refused | fail     |
+| Docker, restricted    | narrow                      | unconfined | 9 fail, 1 skip | refused | fail     |
+| Docker, restricted    | **narrow**                  | pirc-bwrap | pass           | ready   | pass     |
+| Docker, restricted    | narrow with `/proc` masked  | pirc-bwrap | 10 fail        | refused | pass     |
+| Docker, unrestricted  | defaults, unmask            | default    | 9 fail, 1 skip | refused | fail     |
+| Docker, unrestricted  | `seccomp=unconfined`        | default    | 10 fail        | refused | pass     |
+| Docker, unrestricted  | open; narrow                | unconfined | pass           | ready   | pass     |
+| Docker, unrestricted  | narrow                      | pirc-bwrap | pass           | ready   | pass     |
+| Podman rootful, both  | defaults                    | default    | 10 fail        | refused | pass     |
+| Podman rootful        | open, restricted            | unconfined | 9 fail, 1 skip | refused | fail     |
+| Podman rootful        | open, unrestricted          | unconfined | pass           | ready   | pass     |
+| Podman rootless, both | defaults                    | none       | 10 fail        | refused | pass     |
+| Podman rootless, both | open                        | none       | pass           | ready   | pass     |
+| Podman, all four      | narrow                      | -          | did not run    | -       | -        |
+| Docker rootless       | all                         | -          | did not run    | -       | -        |
+
+- With the restriction on, only `apparmor-pirc-bwrap` lets the sandbox start:
+  its `userns,` rule gives the container's processes the right to use a user
+  namespace. Unconfined, the refusal is "loopback: Failed RTM_NEWADDR: Operation
+  not permitted", even with seccomp unconfined.
+- Podman's default seccomp profile already allows the namespace calls, so its
+  defaults fail one step later ("Can't mount proc on /proc", the masked `/proc`).
+  Rootless Podman passes with the restriction on: its user namespace comes from
+  Podman, which has its own AppArmor profile on Ubuntu.
+- The narrow levels did not start on Podman: it refuses `uid=` on a tmpfs (exit
+  125). The harness now uses Podman's `U` option there.
+- Rootless Docker did not start a container: with no systemd user session on the
+  runner, its systemd cgroup driver could not make a scope ("Interactive
+  authentication required"). The workflow now starts it with the `cgroupfs`
+  driver.
+- The Compose check passed on rootful Docker on both architectures.
+- The node kept running in every level that ran, and said why it refused.
+
 ## What the unmasked `/proc` opens
 
 Measured with the narrow settings, by a one-byte read and an open for writing
 that writes nothing (the open is what AppArmor checks). "Masked" is the engine's `/dev/null` or empty tmpfs over the path.
+OrbStack:
 
 | Path                                                           | masked `/proc`        | unmasked, uid 10001 | unmasked, uid 0 (no capabilities) |
 | -------------------------------------------------------------- | --------------------- | ------------------- | --------------------------------- |
@@ -85,16 +133,29 @@ that writes nothing (the open is what AppArmor checks). "Masked" is the engine's
 | `/proc/sys/vm/drop_caches`, `/proc/sysrq-trigger`              | not writable          | not writable        | **writable**                      |
 | `/proc/kcore`, `/proc/sched_debug`, `/proc/acpi`, `/proc/scsi` | absent on this kernel | absent              | absent                            |
 
+Ubuntu 24.04, rootful Docker, both architectures, the restriction on or off
+(the same): with `/proc` masked nothing in the list is writable, as above. With it
+unmasked:
+
+| Path                                                         | uid 10001    | uid 0, unconfined | uid 0, pirc-bwrap |
+| ------------------------------------------------------------ | ------------ | ----------------- | ----------------- |
+| `/proc/keys`, `/proc/acpi`, `/proc/scsi`, `/sys/firmware`    | readable     | readable          | readable          |
+| `/proc/timer_list`                                           | not readable | readable          | readable          |
+| `/proc/kcore`                                                | not readable | not readable      | not readable      |
+| `/proc/sys/kernel/core_pattern`, `/proc/sys/kernel/modprobe` | read-only    | **writable**      | read-only         |
+| `/proc/sys/vm/drop_caches`, `/proc/sysrq-trigger`            | not writable | **writable**      | not writable      |
+
 As root, even without capabilities, the container could open the host's
 `core_pattern` and `modprobe` for writing (no write was tried): a known way out of
 a container. The kernel gives root the owner's permission on `/proc/sys`; this
-holds on rootful engines, where root in the container is root on the host. As uid 10001 nothing there is
-writable. So the unmasked `/proc` is only acceptable with a non-root user that
-cannot become root (`no-new-privileges`, no setuid helper), or with an AppArmor
-profile that keeps Docker's `/proc` write denials (`apparmor-pirc-bwrap` keeps
-them by its rules, to be measured by the workflow; `apparmor=unconfined` does
-not). Docker's CLI and Compose have no narrower switch
-than unmasking all (Podman has `unmask=/proc/*`).
+holds on rootful engines, where root in the container is root on the host. As uid
+10001 nothing there is writable. `apparmor-pirc-bwrap` keeps Docker's `/proc`
+write denials: under it root could open none of them for writing.
+`apparmor=unconfined` does not. So the unmasked `/proc` is only acceptable with a
+non-root user that cannot become root (`no-new-privileges`, no setuid helper),
+and on AppArmor hosts with `apparmor-pirc-bwrap` as a second wall. Docker's CLI
+and Compose have no narrower switch than unmasking all (Podman has
+`unmask=/proc/*`).
 
 ## Findings
 
@@ -109,35 +170,39 @@ than unmasking all (Podman has `unmask=/proc/*`).
      host opens for the sandbox (unprivileged user namespaces), now open to
      everything in the container too.
   2. an unmasked `/proc`, with the conditions above.
-- **It failed closed on this host.** Without the settings the node kept running,
+- **It failed closed on every host.** Without the settings the node kept running,
   said why, and its probe refused agents: with Docker's seccomp, "No permissions
   to create a new namespace"; with a masked `/proc`, "Can't mount proc on /proc".
   Before every agent, terminal or command start the node consults its probe
   and answers 503 while the sandbox is unavailable
   (`crates/pirc-node/src/sandbox/linux.rs:458`); a failed probe is tried again
   after 30 s.
-  Ubuntu's AppArmor and userns restriction are still to be seen.
 - **Chromium's renderer sandbox** starts with `chroot`, `clone` and `unshare`
   allowed; it does not need the unmasked `/proc`.
-- **AppArmor:** Docker's default profile refuses every mount, so the narrow
-  settings run with `apparmor-pirc-bwrap` (Docker's default plus `mount`,
-  `pivot_root` and `userns`) or unconfined. Not measured on this host.
-- **The updater path works on rootful Docker:** the Compose CLI
+- **AppArmor:** Docker's default profile refuses every mount. On Ubuntu 24.04 as
+  installed the narrow settings work only with `apparmor-pirc-bwrap` (Docker's
+  default plus `mount`, `pivot_root` and `userns`), which the host owner must load
+  with `apparmor_parser` before the container starts; unconfined works only
+  where the user-namespace restriction is off. The profile also keeps root's
+  `/proc` writes denied.
+- **The updater path works on rootful Docker** (OrbStack, Ubuntu x86_64 and
+  arm64): the Compose CLI
   (`docker:29-cli`) in a container with the socket recreated one service from a
   changed image-digest file, left the other's container alone, and went back from
   the previous file (`compose-check.sh`, output in `results/compose-docker.txt`).
 
-## Still to measure (the workflow)
+## Still to measure (the workflow, run again)
 
-- Ubuntu 24.04 on x86_64 and arm64: rootful Docker with the userns restriction
-  on (as installed) and off, with `apparmor-pirc-bwrap`; rootless Docker; Podman
-  rootless and rootful; the Compose path on rootless Docker.
+- The narrow levels and `/proc` access on Podman, rootless and rootful.
+- Rootless Docker: the levels, `/proc` access and the Compose path.
 
 ## The choice (owner)
 
 - **A. The chat node joins the Compose file** with the narrow settings: the
   seccomp profile above, the unmasked `/proc`, a fixed non-root user with
-  `no-new-privileges`, and `apparmor-pirc-bwrap` where the host has AppArmor,
-  if the workflow confirms them on the Linux hosts.
+  `no-new-privileges`, and `apparmor-pirc-bwrap` where the host has AppArmor
+  (required on Ubuntu 24.04 as installed, so the install has a host step that
+  loads it). Measured on rootful Docker on Linux x86_64 and arm64; Podman and
+  rootless Docker wait for the second run.
 - **B. The Compose file holds only the Gateway**, and the docs say to run the chat
   node natively.
