@@ -436,7 +436,7 @@ including recording the fixtures at each release.
   - Offers do not yet check that each installed schema has a path to the target:
     that comes with step 6, where updates are installed (owner, 2026-12-09).
 
-## Step 4 — State bundle format
+## Step 4 — State bundle format (done 2026-12-09)
 
 One format for the pre-update snapshot (this milestone) and for export
 (M13 step 2). Import is later (P32).
@@ -456,6 +456,35 @@ One format for the pre-update snapshot (this milestone) and for export
 
 **Done when:** writer and reader for the Gateway and node state pass round-trip tests,
 including a corrupted part and an unknown format.
+
+- **As built (2026-12-09):**
+  - `crates/pirc-bundle`, format 1. `BundleWriter` writes a bundle directory
+    (directories `0700`, files `0600`, `bundle.json` last through a temporary name,
+    so an unfinished directory is never a bundle). `Bundle::open` reads one; `pack`
+    and `unpack` turn it into a `.pirc-bundle` archive and back (tar, GNU headers,
+    zstd level 3, `bundle.json` first, no owner, time or mode in the entries). A
+    reader refuses another format before it reads the rest of the manifest, and
+    refuses a part that is missing, a link or of another size or SHA-256, and any
+    file the manifest does not list.
+  - Databases are copied with SQLite's backup API in one step, so the service may
+    keep the database open; a database still busy after 5 s fails the snapshot
+    instead of giving an empty copy. The copy is one file (`DELETE` journal mode),
+    passes `quick_check`, and its `user_version` is the schema number.
+  - `GatewayState::write_snapshot`: `gateway.sqlite` and the state files that exist
+    (`backends/settings.json`, `vapid.json`, `local-node-token`), all marked secret.
+    `NodeState::write_snapshot`: `node.sqlite` and `workspace-memory/`, plus
+    `sessions/` and `uploads/` only when the target release rewrites them; pots'
+    working files, browser profiles and the sandbox cache are not in it (owner,
+    2026-12-09).
+  - The writer reads its sources without following links and takes only regular
+    files with one link, since an agent can write in its own session directory. An
+    export refuses a part marked secret and the Gateway's credential part names.
+    `unpack` reads only regular entries and GNU long names, within the caller's
+    limits on total size and part count.
+  - For step 6: where the snapshot directory lives; that a restore reads only the
+    host's own snapshot directory, never an unpacked archive; and an error that
+    names the file when a snapshot is refused (a link, or an upload left with two
+    links by a crash).
 
 ## Step 5 — Docker install
 
