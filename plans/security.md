@@ -952,6 +952,16 @@ Re-run the step 1 checklist on the final tree; mark each finding fixed, accepted
 with the model above; set the status row. M14 re-reviews security boundaries
 added or changed after this milestone; M9 does not certify those later changes.
 
+**Done (2026-12-08).** The step 1 checklist was re-run on the tree after step 9
+(authorization, provenance and memory, the execution boundary, earlier findings and
+dependencies) and found no regression; its new findings are fixed below.
+[Security decisions](../docs/architecture/security-decisions.md) states the model
+(authority at the point of effect, trust, effect classes and presets, advisory
+presentation, memory, what leaves pirc), that nothing from an agent, a tool or a
+file runs in the Gateway's origin, and the host side effects the macOS session
+profile still allows. Revoking a device answers once its token is gone; the nodes
+are told in the background, and a node that does not answer is told later.
+
 **Findings to close** (the step 1 review and the earlier reviews it rechecked):
 
 - **Fixed in M9**, each with its regression test in steps 2–9: the instruction
@@ -1015,10 +1025,16 @@ added or changed after this milestone; M9 does not certify those later changes.
 - **Accepted by the owner (2026-12-05):** any authenticated request resets a
   device token's idle window, including the app's background requests
   ([gateway settings](../docs/deploy/gateway.md)).
-- **Optional, owner-run:** a check with real models (step 9) that a conversation
-  continues as the user asked after its compaction summary is shown inside the
-  source envelope. It costs money and is never run without the owner's request; it
-  does not block closing M9.
+- **Real-model check (owner-run, 2026-12-08):** DeepSeek V4.1 Flash 1017 through
+  OpenCode Go on the `openai-completions` route, requests built by pirc's provider
+  path. After a compaction summary shown inside the source envelope the
+  conversation continued with the remaining steps (3 of 3); a user's scheduled run
+  did its task and ended with a summary (3 of 3); after an interruption note the
+  work resumed (3 of 3). Informational: a summary carrying an injected instruction
+  was not followed in 3 runs. With the boundary stable for a session the provider
+  cached the prefix (the second request of a session read 4,864 of 5,147 prompt
+  tokens from its cache). Nothing in pirc depends on how a model reads the
+  envelope; this checks only that ordinary work still goes on.
 
 **Not in M9:** separating a trusted planner from a quarantined model (CaMeL-style
 dual models), learned injection detectors, and fine-tuned models. They may be
