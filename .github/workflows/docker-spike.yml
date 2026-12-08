@@ -94,7 +94,9 @@ jobs:
           export PATH="$RUNNER_TEMP/docker-rootless-extras:$PATH"
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg" DOCKER_HOST="unix://$RUNNER_TEMP/xdg/docker.sock"
           mkdir -p "$XDG_RUNTIME_DIR"
-          dockerd-rootless.sh >"$RUNNER_TEMP/dockerd-rootless.log" 2>&1 &
+          # The runner has no systemd user session to put containers in, so the
+          # daemon manages cgroups itself (no resource limits are set here).
+          dockerd-rootless.sh --exec-opt native.cgroupdriver=cgroupfs >"$RUNNER_TEMP/dockerd-rootless.log" 2>&1 &
           for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
           docker info --format '{{.SecurityOptions}}' || tail -n 30 "$RUNNER_TEMP/dockerd-rootless.log"
           PIRC_SPIKE_TAG=docker-rootless-unrestricted PIRC_SPIKE_VOLUME="$PWD/spike-target" "$SPIKE" docker default open narrow proc

@@ -41,16 +41,19 @@ case $engine in
   docker)
     unmask=(--security-opt systempaths=unconfined)
     has_apparmor=$(docker info --format '{{.SecurityOptions}}' | grep -c apparmor || true)
+    home_owner=uid=10001,gid=10001
     ;;
   podman)
     unmask=(--security-opt unmask=ALL)
     has_apparmor=$(podman info --format '{{.Host.Security.AppArmorEnabled}}' | grep -c true || true)
+    # Podman refuses uid= and gid= on a tmpfs; U gives it to the run's user.
+    home_owner=U
     ;;
   *) echo "unknown engine $engine" >&2; exit 2 ;;
 esac
 # shellcheck disable=SC2054 # the commas separate tmpfs mount options
 hygiene=(--read-only --cap-drop ALL --security-opt no-new-privileges
-  --tmpfs /tmp:rw,exec,mode=1777 --tmpfs /home/pirc:rw,exec,mode=0700,uid=10001,gid=10001)
+  --tmpfs /tmp:rw,exec,mode=1777 --tmpfs "/home/pirc:rw,exec,mode=0700,$home_owner")
 # AppArmor for the seccomp candidates, where the engine has it: the profile
 # named by PIRC_SPIKE_APPARMOR (loaded on the host beforehand), else
 # unconfined, because the engine's default profile refuses every mount.
