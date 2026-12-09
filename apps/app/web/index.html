@@ -17,6 +17,28 @@
     <base href="$FLUTTER_BASE_HREF" />
 
     <meta charset="UTF-8" />
+    <!--
+    The page's Content-Security-Policy (the second line of defence behind the
+    renderer's sanitiser). Edit it here; test/web_shell_test.dart checks its
+    shape, and docs/deploy/reverse-proxy.md explains each directive.
+    - script-src: no inline scripts. Bootstrap configuration is in
+      flutter_bootstrap.js. 'wasm-unsafe-eval' lets CanvasKit compile its
+      WebAssembly; there is no 'unsafe-eval'.
+    - style-src 'unsafe-inline': Flutter's engine and rendered content set
+      inline styles. Styles cannot fetch: img-src, font-src and default-src
+      still apply to every url() inside them.
+    - img-src/media-src: this origin and inline data only; a remote image is
+      opened in a new tab on the user's click instead.
+    - base-uri 'self': index.html keeps its <base href="/"> (Flutter's loader
+      needs it for deep links); a <base> element from anywhere else is refused.
+    - No form-action: a form in a message may submit to another site.
+    - frame-ancestors is ignored in a <meta> element; the web server sends it as
+      an HTTP header.
+  -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'"
+    />
     <meta content="IE=Edge" http-equiv="X-UA-Compatible" />
     <meta
       name="description"

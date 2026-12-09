@@ -126,7 +126,21 @@ The static app (not `/api/` or `/node/`) is sent with these headers:
 | `Referrer-Policy: no-referrer`                    | A link followed from the app does not tell the destination where the app is.                                       |
 | `X-Content-Type-Options: nosniff`                 | Files are used as the type they are served as. The gateway already sets this on `/api/`.                           |
 
-The rest of the page policy (what the page may load: its own scripts and styles, images only from itself or inline, no plugins) is a `<meta http-equiv="Content-Security-Policy">` element that the web build writes into `index.html`, so every deployment has it without proxy configuration. Do not add a second, different `Content-Security-Policy` header with other directives for the same page: browsers apply every policy they are sent, so the strictest combination wins. The app does not set `form-action`: a form in a message may submit to another site on purpose.
+The rest of the page policy (what the page may load) is a `<meta http-equiv="Content-Security-Policy">` element in the Web bundle's `index.html` (`apps/app/web/index.html`), so every deployment has it without proxy configuration:
+
+```text
+default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline';
+img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self';
+worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'
+```
+
+- `script-src 'self' 'wasm-unsafe-eval'`: the page has no inline script (the Flutter loader's configuration is the external `flutter_bootstrap.js`) and no `eval`. `'wasm-unsafe-eval'` only lets CanvasKit compile its WebAssembly.
+- `style-src 'unsafe-inline'`: Flutter's engine and rendered content set inline styles. Styles cannot fetch anything; `img-src`, `font-src` and `default-src` still apply to every `url()` inside them.
+- Images and media come only from the page's own origin or inline data. CanvasKit and the fallback fonts (Roboto, Noto) are part of the bundle (`canvaskit/`, `fonts/`); nothing is fetched from `gstatic.com` or any other host.
+- `base-uri 'self'`, not `'none'`: `index.html` keeps its `<base href="/">`, which Flutter's loader needs to find its files from a deep link such as `/?nativeManagement=…`.
+- No `form-action`: a form in a message may submit to another site on purpose.
+
+Do not add a second, different `Content-Security-Policy` header with other directives for the same page: browsers apply every policy they are sent, so the strictest combination wins. The `frame-ancestors 'none'` header above has no other directive and combines safely.
 
 nginx and Traefik: see the examples above. The NixOS module sets them on the static location. Caddy (a fragment for the static routes; keep the `/api/` and `/node/` handlers as they are):
 
