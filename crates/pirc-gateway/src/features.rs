@@ -110,7 +110,12 @@ async fn list_devices(
     Extension(identity): Extension<Identity>,
 ) -> Handled {
     let devices = app.devices.list(owner(&identity)?)?;
-    Ok(ok(json!({ "devices": devices })))
+    // Revoked devices a node has not yet ended the terminals of: their rows
+    // stay until the node answers (`device_revocations`).
+    let pending = crate::device_revocations::pending(&app, &identity.user)?;
+    Ok(ok(
+        json!({ "devices": devices, "pendingRevocations": pending }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -147,6 +152,7 @@ async fn revoke_device(
         return Err(ApiError::invalid_input().into());
     }
     app.devices.revoke(user, &id)?;
+    app.hints.devices.notify(&user.to_owned());
     // Telling the nodes (to end the terminals it opened and release the
     // control it held) never delays the answer: a node that does not answer
     // is told by the retry (`start_retry`) or when it registers again.

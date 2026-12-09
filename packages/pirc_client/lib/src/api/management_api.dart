@@ -171,16 +171,69 @@ class DeviceSummary {
       : expiresAt;
 }
 
+/// A revoked device that a node has not yet ended the terminals of and
+/// released the control of (`pendingRevocations` in `GET /api/devices`): the
+/// node is offline or slow; the Gateway asks again.
+@immutable
+class PendingRevocation {
+  const PendingRevocation({
+    required this.deviceId,
+    required this.nodeId,
+    required this.since,
+    this.label,
+  });
+
+  factory PendingRevocation.fromJson(Object? json) => PendingRevocation(
+    deviceId: text(field(json, 'deviceId')) ?? '',
+    label: str(field(json, 'label')),
+    nodeId: text(field(json, 'nodeId')) ?? '',
+    since: number(field(json, 'since')) ?? 0,
+  );
+
+  final String deviceId;
+
+  /// The name the device had; absent when the Gateway no longer knows it.
+  final String? label;
+  final String nodeId;
+
+  /// When the device was revoked (epoch milliseconds).
+  final int since;
+}
+
+/// What `GET /api/devices` answers: the paired devices and the revocations
+/// still waiting for a node.
+@immutable
+class DevicesOverview {
+  const DevicesOverview({
+    required this.devices,
+    this.pendingRevocations = const [],
+  });
+
+  factory DevicesOverview.fromJson(Object? json) => DevicesOverview(
+    devices: [
+      for (final d in array(field(json, 'devices')) ?? const [])
+        DeviceSummary.fromJson(d),
+    ],
+    // A Gateway that predates the field has none pending.
+    pendingRevocations: [
+      for (final p in array(field(json, 'pendingRevocations')) ?? const [])
+        PendingRevocation.fromJson(p),
+    ],
+  );
+
+  final List<DeviceSummary> devices;
+  final List<PendingRevocation> pendingRevocations;
+}
+
 /// `/api/devices`; a paired app needs the management grant for each call.
 class DevicesApi {
   const DevicesApi(this.api);
   final ApiClient api;
 
-  Future<List<DeviceSummary>> list() async => [
-    for (final d
-        in array(field(await api.get('/api/devices'), 'devices')) ?? const [])
-      DeviceSummary.fromJson(d),
-  ];
+  Future<DevicesOverview> overview() async =>
+      DevicesOverview.fromJson(await api.get('/api/devices'));
+
+  Future<List<DeviceSummary>> list() async => (await overview()).devices;
 
   /// Pairs a new device; the token is shown once.
   Future<(DeviceSummary, String)> pair(String name) async {

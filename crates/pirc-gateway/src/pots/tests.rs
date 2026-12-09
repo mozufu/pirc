@@ -7296,7 +7296,7 @@ mod hints {
     async fn a_hint_socket_needs_no_session_and_hears_only_its_owner() {
         let (app, _dir) = app_with_models(json!({}));
         let address = serve(app.clone()).await;
-        let mut alice = connect(address, "pots=1&threads=1&causalRoots=1", "alice").await;
+        let mut alice = connect(address, "pots=1&threads=1&causalRoots=1&devices=1", "alice").await;
         // Give the server a moment to subscribe before the first hint.
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         app.pots_changed("bob");
@@ -7305,8 +7305,10 @@ mod hints {
         app.threads_changed("alice");
         app.pots_changed("alice");
         app.causal_roots_changed("alice");
+        app.hints.devices.notify(&"bob".to_owned());
+        app.hints.devices.notify(&"alice".to_owned());
         let mut kinds = Vec::new();
-        for _ in 0..3 {
+        for _ in 0..4 {
             let Message::Text(text) = next(&mut alice).await else {
                 panic!("a text frame")
             };
@@ -7315,7 +7317,12 @@ mod hints {
         }
         assert_eq!(
             kinds,
-            ["threads_changed", "pots_changed", "causal_roots_changed"]
+            [
+                "threads_changed",
+                "pots_changed",
+                "causal_roots_changed",
+                "devices_changed"
+            ]
         );
 
         // Asking for nothing, or for something unknown, closes the socket.

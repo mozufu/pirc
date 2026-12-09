@@ -1683,6 +1683,24 @@ abstract class AppLocalizations {
   /// **'Last used {time}'**
   String deviceLastUsed(String time);
 
+  /// No description provided for @devicePendingRevocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed device \"{name}\": node {node} has not ended its terminals yet (since {time})'**
+  String devicePendingRevocation(String name, String node, String time);
+
+  /// No description provided for @devicePendingRevocationUnnamed.
+  ///
+  /// In en, this message translates to:
+  /// **'A removed device: node {node} has not ended its terminals yet (since {time})'**
+  String devicePendingRevocationUnnamed(String node, String time);
+
+  /// No description provided for @devicePendingRevocationHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gateway keeps asking until the node answers. The device itself is already refused.'**
+  String get devicePendingRevocationHint;
+
   /// No description provided for @deviceRevoke.
   ///
   /// In en, this message translates to:

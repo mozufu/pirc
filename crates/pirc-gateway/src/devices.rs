@@ -90,6 +90,11 @@ pub struct DeviceTokens {
     /// Device ID → close callbacks of its open WebSockets.
     sockets: Mutex<HashMap<String, HashMap<u64, Closer>>>,
     next_socket: AtomicU64,
+    /// Revoked device ID → the name it had, kept only while a node has still
+    /// to end its terminals ([`crate::device_revocations`]). In memory: the
+    /// revocation row has no name column, so after a restart the pending
+    /// note shows without one.
+    revoked_names: Mutex<HashMap<String, String>>,
 }
 
 /// `^pirc_dev_[A-Za-z0-9_-]{43}$`
@@ -136,6 +141,7 @@ impl DeviceTokens {
             max_age_ms: i64::try_from(max_age_ms).unwrap_or(i64::MAX),
             sockets: Mutex::new(HashMap::new()),
             next_socket: AtomicU64::new(0),
+            revoked_names: Mutex::new(HashMap::new()),
         })
     }
 
@@ -398,7 +404,14 @@ impl DeviceTokens {
     /// transaction, record the nodes that must end its terminals and release
     /// its control ([`crate::device_revocations`]); the caller tells them.
     pub fn revoke(&self, user: &str, device_id: &str) -> ApiResult<()> {
-        crate::db::atomic(&self.db.lock(), |conn| {
+        let pending_name = crate::db::atomic(&self.db.lock(), |conn| {
+            let name: Option<String> = conn
+                .query_row(
+                    "SELECT name FROM device_tokens WHERE id=? AND owner_user=?",
+                    [device_id, user],
+                    |row| row.get(0),
+                )
+                .optional()?;
             let removed = conn.execute(
                 "DELETE FROM device_tokens WHERE id=? AND owner_user=?",
                 [device_id, user],
@@ -406,10 +419,30 @@ impl DeviceTokens {
             if removed == 0 {
                 return Err(ApiError::not_found("Device not found"));
             }
-            crate::device_revocations::record(conn, user, device_id)
+            let nodes = crate::device_revocations::record(conn, user, device_id)?;
+            Ok(if nodes > 0 { name } else { None })
         })?;
+        if let Some(name) = pending_name {
+            self.names().insert(device_id.to_owned(), name);
+        }
         self.disconnect(device_id);
         Ok(())
+    }
+
+    fn names(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
+        self.revoked_names
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The name a revoked device had, while a node has still to be told.
+    pub fn revoked_name(&self, device_id: &str) -> Option<String> {
+        self.names().get(device_id).cloned()
+    }
+
+    /// Forget a revoked device's name: every node has been told.
+    pub fn forget_revoked(&self, device_id: &str) {
+        self.names().remove(device_id);
     }
 
     /// Whether `token` still opens its device, without touching it: the

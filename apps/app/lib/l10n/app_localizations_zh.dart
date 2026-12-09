@@ -887,6 +887,20 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String devicePendingRevocation(String name, String node, String time) {
+    return '已移除的裝置「$name」：節點 $node 尚未結束它的終端機（自 $time 起）';
+  }
+
+  @override
+  String devicePendingRevocationUnnamed(String node, String time) {
+    return '已移除的裝置：節點 $node 尚未結束它的終端機（自 $time 起）';
+  }
+
+  @override
+  String get devicePendingRevocationHint =>
+      'Gateway 會持續詢問，直到節點回應。這個裝置本身已被拒絕連線。';
+
+  @override
   String get deviceRevoke => '移除';
 
   @override

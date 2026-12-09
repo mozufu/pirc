@@ -164,4 +164,68 @@ void main() {
       );
     });
   });
+
+  group('devices list', () {
+    Future<DevicesOverview> read(Object? body) => DevicesApi(
+      ApiClient(FakeTransport(onSend: (request) async => reply(200, body))),
+    ).overview();
+
+    test(
+      'pending revocations: the node, the time, the name if known',
+      () async {
+        final overview = await read({
+          'devices': [device],
+          'pendingRevocations': [
+            {
+              'deviceId': 'd0',
+              'label': 'Old phone',
+              'nodeId': 'laptop',
+              'since': 1700000000000,
+            },
+            {'deviceId': 'd9', 'nodeId': 'nas', 'since': 1700000001000},
+          ],
+        });
+        expect(overview.devices.single.id, 'd1');
+        final [first, second] = overview.pendingRevocations;
+        expect(first.deviceId, 'd0');
+        expect(first.label, 'Old phone');
+        expect(first.nodeId, 'laptop');
+        expect(first.since, 1700000000000);
+        expect(second.label, isNull);
+        expect(second.nodeId, 'nas');
+      },
+    );
+
+    test('a Gateway without the field has nothing pending', () async {
+      final overview = await read({
+        'devices': [device],
+      });
+      expect(overview.pendingRevocations, isEmpty);
+      expect(overview.devices, hasLength(1));
+    });
+
+    test('list() still answers the devices alone', () async {
+      final transport = FakeTransport(
+        onSend: (request) async => reply(200, {
+          'devices': [device],
+          'pendingRevocations': [
+            {'deviceId': 'd0', 'nodeId': 'laptop', 'since': 5},
+          ],
+        }),
+      );
+      final devices = await DevicesApi(ApiClient(transport)).list();
+      expect(devices.map((d) => d.id), ['d1']);
+    });
+
+    test('a malformed entry does not hide the others', () async {
+      final overview = await read({
+        'devices': <Object?>[],
+        'pendingRevocations': [
+          'nonsense',
+          {'deviceId': 'd0', 'nodeId': 'laptop', 'since': 5},
+        ],
+      });
+      expect(overview.pendingRevocations.last.nodeId, 'laptop');
+    });
+  });
 }

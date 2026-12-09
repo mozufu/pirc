@@ -20,15 +20,51 @@ use pirc_protocol::HttpMethod;
 const NODE_ROUTE: &str = "/api/devices/revoke";
 
 /// Record the nodes to tell, inside the transaction that deletes the
-/// device's token.
-pub fn record(conn: &Connection, user: &str, device_id: &str) -> ApiResult<()> {
-    conn.execute(
+/// device's token; how many there are.
+pub fn record(conn: &Connection, user: &str, device_id: &str) -> ApiResult<usize> {
+    Ok(conn.execute(
         "INSERT OR IGNORE INTO device_revocations(device_id,owner_user,node_id,created_at)
          SELECT DISTINCT ?1, ?2, node_id, ?3 FROM sessions
          WHERE owner_user=?2 AND node_id IS NOT NULL",
         params![device_id, user, now_ms()],
-    )?;
-    Ok(())
+    )?)
+}
+
+/// A revoked device a node has not yet been told about, as `GET
+/// /api/devices` lists it under `pendingRevocations`.
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pending {
+    pub device_id: String,
+    /// The name the device had; absent after the Gateway restarted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub node_id: String,
+    /// When the device was revoked.
+    pub since: i64,
+}
+
+/// The owner's revocations still waiting for a node, oldest first.
+pub fn pending(app: &AppState, user: &str) -> ApiResult<Vec<Pending>> {
+    let rows: Vec<(String, String, i64)> = {
+        let conn = app.db.lock();
+        let mut statement = conn.prepare(
+            "SELECT device_id, node_id, created_at FROM device_revocations
+             WHERE owner_user=?1 ORDER BY created_at, device_id, node_id",
+        )?;
+        statement
+            .query_map([user], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<_, _>>()?
+    };
+    Ok(rows
+        .into_iter()
+        .map(|(device_id, node_id, since)| Pending {
+            label: app.devices.revoked_name(&device_id),
+            device_id,
+            node_id,
+            since,
+        })
+        .collect())
 }
 
 /// Which paired device's client holds the session's lease (`None`: a
@@ -177,7 +213,17 @@ async fn tell(app: &AppState, device: &str, user: &str, node_id: &str) -> ApiRes
             "DELETE FROM device_revocations WHERE device_id=?1 AND node_id=?2",
             params![device, node_id],
         )?;
+        let waiting: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM device_revocations WHERE device_id=?1)",
+            [device],
+            |row| row.get(0),
+        )?;
+        if !waiting {
+            app.devices.forget_revoked(device);
+        }
     }
+    // Clients that show the pending note read the devices again.
+    app.hints.devices.notify(&user.to_owned());
     for (session, epoch) in released {
         app.events.publish(
             &session,
@@ -436,8 +482,45 @@ mod tests {
             *seen.lock().unwrap(),
             [(first.clone(), json!({ "clientId": null, "holder": null }))]
         );
-        // The node that is away is still to be told.
+        // The node that is away is still to be told, and the owner can see it
+        // (with the device's name, which its token no longer carries); nobody
+        // else can.
         assert_eq!(pending(&app), ["away"]);
+        let listed = |user: &'static str| {
+            let app = app.clone();
+            async move {
+                let (status, body) =
+                    call(&app, "GET", "/api/devices", Some(user), None, None).await;
+                assert_eq!(status, 200, "{body}");
+                body
+            }
+        };
+        let body = listed("alice").await;
+        assert_eq!(
+            body["devices"].as_array().unwrap().len(),
+            1,
+            "only the other device is left: {body}"
+        );
+        let waiting = body["pendingRevocations"].as_array().unwrap().clone();
+        assert_eq!(waiting.len(), 1, "{body}");
+        assert_eq!(waiting[0]["deviceId"], json!(a.id));
+        assert_eq!(waiting[0]["label"], "Phone A");
+        assert_eq!(waiting[0]["nodeId"], "away");
+        assert!(waiting[0]["since"].as_i64().unwrap() > 0);
+        assert_eq!(
+            listed("bob").await["pendingRevocations"],
+            json!([]),
+            "another user sees none"
+        );
+        // The owner's devices hint says when the list changed.
+        let hinted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = hinted.clone();
+        let _hint = app.hints.devices.add(
+            "alice".to_owned(),
+            Arc::new(move || {
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }),
+        );
 
         // A node that does not answer keeps its row; it registers again and
         // is told.
@@ -449,6 +532,15 @@ mod tests {
         });
         super::drain(&app, Some("away"), None).await;
         assert_eq!(pending(&app), ["away"]);
+        assert_eq!(
+            hinted.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "a refusal changes nothing"
+        );
+        assert_eq!(
+            listed("alice").await["pendingRevocations"][0]["label"],
+            "Phone A"
+        );
         let away: Arc<Mutex<Vec<pirc_protocol::NodeHttpRequest>>> = Arc::default();
         let recorded = away.clone();
         app.nodes.set_test_node(node("away"), move |request| {
@@ -460,12 +552,46 @@ mod tests {
         });
         super::drain(&app, Some("away"), None).await;
         assert!(pending(&app).is_empty());
+        assert_eq!(hinted.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(listed("alice").await["pendingRevocations"], json!([]));
+        assert_eq!(app.devices.revoked_name(&a.id), None, "the name is dropped");
         let away = away.lock().unwrap().clone();
         assert_eq!(away.len(), 1);
         assert_eq!(
             away[0].payload,
             Some(json!({ "deviceId": a.id, "leases": [] }))
         );
+    }
+
+    /// After a restart the Gateway no longer has the revoked device's name:
+    /// the pending entry is listed without a `label`.
+    #[tokio::test]
+    async fn a_pending_revocation_without_a_known_name_has_no_label() {
+        let (app, _dir) = app_with_models(json!({}));
+        {
+            let conn = app.db.lock();
+            conn.sync_remote_workspaces(
+                "node",
+                &[(
+                    "repo".into(),
+                    "Repo".into(),
+                    pirc_protocol::ModeId::new("directory").unwrap(),
+                )],
+            )
+            .unwrap();
+            conn.create_session("node:repo", "node://node/r1", "node", "r1", "alice")
+                .unwrap();
+            assert_eq!(super::record(&conn, "alice", "gone-device").unwrap(), 1);
+        }
+        let (status, body) = call(&app, "GET", "/api/devices", Some("alice"), None, None).await;
+        assert_eq!(status, 200, "{body}");
+        let entries = body["pendingRevocations"].as_array().unwrap();
+        assert_eq!(entries.len(), 1, "{body}");
+        let entry = entries[0].as_object().unwrap();
+        assert_eq!(entry["deviceId"], "gone-device");
+        assert_eq!(entry["nodeId"], "node");
+        assert!(entry["since"].as_i64().unwrap() > 0);
+        assert!(!entry.contains_key("label"), "{entry:?}");
     }
 
     /// A node that does not answer delays no other node: the one that does

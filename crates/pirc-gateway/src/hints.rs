@@ -1,7 +1,7 @@
 //! Hint frames for `/api/events` sockets that opt in (`directory=1`,
 //! `memory=1`, `schedules=1`, `sessions=1`, `pots=1`, `threads=1`,
 //! `approvals=1`, `activity=1`, `budgetRequests=1`, `notifications=1`,
-//! `causalRoots=1`, `updates=1`): sent outside the session's sequence and never replayed, so
+//! `causalRoots=1`, `updates=1`, `devices=1`): sent outside the session's sequence and never replayed, so
 //! clients that treat an unknown event as a reset are unaffected
 //! (`daemon/app.ts`).
 
@@ -96,6 +96,10 @@ pub struct Hints {
     /// What the update checks found, or their settings, changed
     /// (`updates=1`); Gateway-wide.
     pub updates: Arc<Listeners<()>>,
+    /// The owner's revoked devices a node has still to be told about
+    /// changed (`devices=1`): `GET /api/devices` has a different
+    /// `pendingRevocations`.
+    pub devices: Arc<Listeners<String>>,
 }
 
 impl Hints {
@@ -113,6 +117,7 @@ impl Hints {
             notifications: Listeners::new(),
             causal_roots: Listeners::new(),
             updates: Listeners::new(),
+            devices: Listeners::new(),
         }
     }
 }

@@ -1,0 +1,64 @@
+---
+source: crates/pirc-conformance/tests/devices.rs
+expression: t.into_value()
+---
+[
+  {
+    "body": null,
+    "headers": {
+      "cache-control": "no-store"
+    },
+    "request": "DELETE /api/devices/dev_<uuid:1>",
+    "status": 204,
+    "step": "revoke the device while its node is away"
+  },
+  {
+    "observed": [
+      {
+        "type": "devices_changed"
+      }
+    ],
+    "step": "the hint after revoking"
+  },
+  {
+    "body": {
+      "devices": [],
+      "pendingRevocations": [
+        {
+          "deviceId": "dev_<uuid:1>",
+          "label": "Phone",
+          "nodeId": "test",
+          "since": "<epoch-ms>"
+        }
+      ]
+    },
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "request": "GET /api/devices",
+    "status": 200,
+    "step": "list devices: the node has not answered"
+  },
+  {
+    "observed": [
+      {
+        "type": "devices_changed"
+      }
+    ],
+    "step": "the hint after the node answered"
+  },
+  {
+    "body": {
+      "devices": [],
+      "pendingRevocations": []
+    },
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "request": "GET /api/devices",
+    "status": 200,
+    "step": "list devices: the node answered"
+  }
+]

@@ -42,6 +42,7 @@ class _Management {
           'expiresAt': _ms(const Duration(days: 30)),
         },
       ],
+      'pendingRevocations': pending,
     };
     gateway.json['DELETE /api/devices/d1'] = (_) => reply(204);
     gateway.json['POST /api/devices'] = (request) => reply(201, {
@@ -55,6 +56,9 @@ class _Management {
   }
 
   final gateway = FakeGateway();
+
+  /// `pendingRevocations` in the devices list.
+  List<Map<String, Object?>> pending = [];
   Map? created;
   String status = 'pending';
   String? claimedWith;
@@ -126,6 +130,74 @@ void main() {
     // The grant rides only on management routes, from memory.
     final list = m.gateway.configs.last;
     expect(list.managementGrant!(), 'pirc_mgmt_secret');
+  });
+
+  appTest('a revoked device a node has not answered for is named, with the '
+      'node and the time; it goes when the Gateway says so', (tester) async {
+    final m = _Management()
+      ..pending = [
+        {
+          'deviceId': 'd0',
+          'label': 'Pixel 9',
+          'nodeId': 'laptop',
+          'since': _ms(const Duration(minutes: -30)),
+        },
+        {
+          'deviceId': 'd5',
+          'nodeId': 'nas',
+          'since': _ms(const Duration(days: -2)),
+        },
+      ];
+    _container = await pumpApp(
+      tester,
+      gateway: m.gateway,
+      location: '/settings/devices',
+      overrides: [
+        clockProvider.overrideWithValue(() => _now),
+        accessPollIntervalProvider.overrideWithValue(
+          const Duration(milliseconds: 100),
+        ),
+      ],
+    );
+    await tester.tap(find.text('Ask for access').first);
+    await tester.pumpAndSettle();
+    await _approve(tester, m);
+    expect(
+      find.text(
+        'Removed device "Pixel 9": node laptop has not ended its terminals '
+        'yet (since 10:30)',
+      ),
+      findsOneWidget,
+    );
+    // Without the name the Gateway no longer has.
+    expect(
+      find.textContaining(
+        'A removed device: node nas has not ended its terminals yet (since ',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'The Gateway keeps asking until the node answers. The device itself '
+        'is already refused.',
+      ),
+      findsNWidgets(2),
+    );
+    expect(find.text('Old phone'), findsOneWidget);
+
+    // A node answered: the Gateway sends the hint and the list is read again.
+    m.pending = [m.pending.last];
+    final reads = m.gateway.sent('GET', '/api/devices').length;
+    m.gateway.socket('/api/hints')!.push({'type': 'devices_changed'});
+    await tester.pumpAndSettle();
+    expect(m.gateway.sent('GET', '/api/devices'), hasLength(reads + 1));
+    expect(find.textContaining('Pixel 9'), findsNothing);
+    expect(find.textContaining('node nas'), findsOneWidget);
+    m.pending = [];
+    m.gateway.socket('/api/hints')!.push({'type': 'devices_changed'});
+    await tester.pumpAndSettle();
+    expect(find.textContaining('has not ended its terminals'), findsNothing);
+    expect(find.text('Old phone'), findsOneWidget);
   });
 
   appTest('a revoke needs devices:revoke and asks first', (tester) async {

@@ -9,14 +9,17 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../connection/hints.dart';
 import '../format.dart';
 import 'management_access.dart';
 
-/// Paired devices, read with the `devices:read` grant.
-final devicesProvider = FutureProvider.autoDispose<List<DeviceSummary>>((ref) {
+/// Paired devices and the revocations a node has not applied yet, read with
+/// the `devices:read` grant and again on `devices_changed`.
+final devicesProvider = FutureProvider.autoDispose<DevicesOverview>((ref) {
+  watchHint(ref, 'devices_changed');
   final access = ref.watch(managementAccessProvider);
-  if (!access.covers('devices:read')) return const [];
-  return DevicesApi(requireApi(ref)).list();
+  if (!access.covers('devices:read')) return const DevicesOverview(devices: []);
+  return DevicesApi(requireApi(ref)).overview();
 });
 
 /// Asks for management access and shows where to approve it.
@@ -136,7 +139,7 @@ class DevicesPage extends ConsumerWidget {
               else ...[
                 ...switch (devices) {
                   AsyncValue(:final value?) => [
-                    for (final device in value)
+                    for (final device in value.devices)
                       ListTile(
                         leading: const Icon(LucideIcons.smartphone),
                         title: Text(device.name),
@@ -155,6 +158,15 @@ class DevicesPage extends ConsumerWidget {
                                 child: Text(l10n.deviceRevoke),
                               )
                             : null,
+                      ),
+                    for (final pending in value.pendingRevocations)
+                      ListTile(
+                        key: ValueKey(
+                          'pending-${pending.deviceId}-${pending.nodeId}',
+                        ),
+                        leading: const Icon(LucideIcons.clock),
+                        title: Text(_pendingText(context, ref, pending)),
+                        subtitle: Text(l10n.devicePendingRevocationHint),
                       ),
                   ],
                   AsyncValue(:final error?) => [
@@ -188,6 +200,26 @@ class DevicesPage extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// One line naming the removed device, the node that has not ended its
+  /// terminals yet and since when; without the name when the Gateway no
+  /// longer has it.
+  String _pendingText(
+    BuildContext context,
+    WidgetRef ref,
+    PendingRevocation pending,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    final time = listTime(
+      context,
+      pending.since,
+      now: ref.read(clockProvider)(),
+    );
+    final name = pending.label;
+    return name == null
+        ? l10n.devicePendingRevocationUnnamed(pending.nodeId, time)
+        : l10n.devicePendingRevocation(name, pending.nodeId, time);
   }
 
   Future<void> _revoke(

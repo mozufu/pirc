@@ -925,6 +925,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String devicePendingRevocation(String name, String node, String time) {
+    return 'Removed device \"$name\": node $node has not ended its terminals yet (since $time)';
+  }
+
+  @override
+  String devicePendingRevocationUnnamed(String node, String time) {
+    return 'A removed device: node $node has not ended its terminals yet (since $time)';
+  }
+
+  @override
+  String get devicePendingRevocationHint =>
+      'The Gateway keeps asking until the node answers. The device itself is already refused.';
+
+  @override
   String get deviceRevoke => 'Remove';
 
   @override

@@ -1269,6 +1269,18 @@ void main() {
       });
     });
 
+    test('devices are a hint kind', () {
+      expect(
+        EventMessage.fromJson({'type': 'devices_changed'}),
+        isA<HintMessage>(),
+      );
+      final stream = HintStream(
+        transport: FakeTransport(),
+        kinds: const {'devices'},
+      );
+      expect(stream.target.queryParameters, {'devices': '1'});
+    });
+
     test('updates are a hint kind', () {
       expect(
         EventMessage.fromJson({'type': 'updates_changed'}),

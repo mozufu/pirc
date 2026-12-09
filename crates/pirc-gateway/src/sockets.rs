@@ -250,9 +250,9 @@ fn track_device(
 }
 
 /// The change hints a socket asked for (`directory=1`, `pots=1`, …).
-type HintFlags = [bool; 12];
+type HintFlags = [bool; 13];
 
-const HINT_NAMES: [&str; 12] = [
+const HINT_NAMES: [&str; 13] = [
     "directory",
     "memory",
     "schedules",
@@ -265,10 +265,11 @@ const HINT_NAMES: [&str; 12] = [
     "notifications",
     "causalRoots",
     "updates",
+    "devices",
 ];
 
 fn hint_flags(query: &std::collections::HashMap<String, Vec<String>>) -> ApiResult<HintFlags> {
-    let mut flags = [false; 12];
+    let mut flags = [false; 13];
     for (index, name) in HINT_NAMES.iter().enumerate() {
         match single(query, name)? {
             None => {}
@@ -346,11 +347,14 @@ fn subscribe_hints(
         hints.push(
             app.hints
                 .causal_roots
-                .add(user, make("causal_roots_changed")),
+                .add(user.clone(), make("causal_roots_changed")),
         );
     }
     if flags[11] {
         hints.push(app.hints.updates.add((), make("updates_changed")));
+    }
+    if flags[12] {
+        hints.push(app.hints.devices.add(user, make("devices_changed")));
     }
     hints
 }

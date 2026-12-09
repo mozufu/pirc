@@ -19,6 +19,7 @@ const appHintKinds = {
   'notifications',
   'causalRoots',
   'updates',
+  'devices',
 };
 
 /// A counter per hint type (`sessions_changed`, …). A list provider watches

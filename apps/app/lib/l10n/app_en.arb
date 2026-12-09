@@ -570,6 +570,32 @@
       }
     }
   },
+  "devicePendingRevocation": "Removed device \"{name}\": node {node} has not ended its terminals yet (since {time})",
+  "@devicePendingRevocation": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "node": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "devicePendingRevocationUnnamed": "A removed device: node {node} has not ended its terminals yet (since {time})",
+  "@devicePendingRevocationUnnamed": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "devicePendingRevocationHint": "The Gateway keeps asking until the node answers. The device itself is already refused.",
   "deviceRevoke": "Remove",
   "deviceRevokeNeedsAccess": "Removing a device needs access to remove devices.",
   "devicePair": "Pair a new device",
