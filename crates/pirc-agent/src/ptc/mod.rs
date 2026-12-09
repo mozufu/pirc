@@ -66,6 +66,7 @@ fn describe_summary(summary: &OperationSummary) -> String {
     let mut parts = vec![format!("{} completed", summary.completed)];
     for (count, what) in [
         (summary.failed, "failed"),
+        (summary.awaiting_approval, "awaiting approval"),
         (summary.cancelled, "cancelled"),
         (summary.unknown, "unknown outcome"),
         (summary.not_started, "not started"),
@@ -211,7 +212,10 @@ fn render(
         .iter()
         .filter(|operation| operation.outcome != "completed" || !operation.delivered)
         .collect();
+    // A call that waits for the user's approval is listed even when the
+    // script went on: it did not run yet, and must not be run again.
     if report.status != "completed"
+        || report.summary.awaiting_approval > 0
         || report
             .operations
             .iter()
@@ -323,6 +327,8 @@ struct Script {
     attachments: Rc<RefCell<Attachments>>,
     /// Operations refused by a person, a hook or auto mode (host-written).
     declined: Rc<RefCell<Vec<String>>>,
+    /// Operations that did not run yet because the user is asked first.
+    awaiting: Rc<RefCell<Vec<String>>>,
     /// What `afterTool` hooks printed for this script's operations.
     hooks: RefCell<Vec<String>>,
     /// Capabilities that returned web content or other sessions' and agents'
@@ -394,19 +400,28 @@ async fn invoke(script: Rc<Script>, call: BrokerCall) -> Result<Value, PtcError>
         push_unique(&mut script.untrusted.borrow_mut(), BASH_NETWORK);
     }
     let declined = script.declined.clone();
+    let awaiting = script.awaiting.clone();
     let options = OperationOptions {
         before_execute: Some(Rc::new(move |final_name: String, final_args| {
             let claim = claim_slot.clone();
             Box::pin(async move { claim(final_name, final_args).await.map_err(|_| ()) })
         })),
-        // After a refusal only reads run in this script: it must not retry or
-        // route around a "no" (through a child agent, say). Checked again just
-        // before the operation runs, since others may have been waiting for
-        // approval meanwhile.
+        // After a refusal, or a call that waits for the user's approval, only
+        // reads run in this script: it must not retry or route around a "no"
+        // (through a child agent, say) or run an effect twice. Checked again
+        // just before the operation runs, since others may have been waiting
+        // for approval meanwhile.
         withheld: Some(Rc::new(
             move |final_name: &str, final_args: &Map<String, Value>| {
-                (!declined.borrow().is_empty() && registry::is_write_call(final_name, final_args))
-                .then(|| format!("Not started: an operation was declined earlier in this script, so {final_name} does not run in it. Report the refusal instead of working around it."))
+                if !registry::is_write_call(final_name, final_args) {
+                    return None;
+                }
+                if !declined.borrow().is_empty() {
+                    return Some(format!(
+                        "Not started: an operation was declined earlier in this script, so {final_name} does not run in it. Report the refusal instead of working around it."
+                    ));
+                }
+                (!awaiting.borrow().is_empty()).then(|| format!("Not started: an operation earlier in this script waits for the user's approval, so {final_name} does not run in it. Report that it is waiting instead of working around it."))
             },
         )),
     };
@@ -439,6 +454,9 @@ async fn invoke(script: Rc<Script>, call: BrokerCall) -> Result<Value, PtcError>
         }
         OperationStage::Withheld => return fail(PtcError::new("ApprovalDenied", message)),
         OperationStage::Refused => return fail(PtcError::new("OperationFailed", message)),
+        OperationStage::AwaitingApproval => {
+            return fail(awaiting_approval(&script, &name, message));
+        }
         OperationStage::Cancelled => return fail(PtcError::new("Cancelled", message)),
         OperationStage::Threw => {
             return fail(if signal.aborted() {
@@ -459,6 +477,10 @@ async fn invoke(script: Rc<Script>, call: BrokerCall) -> Result<Value, PtcError>
         OperationStage::Executed => {}
     }
     let result = outcome.result;
+    // A call the Gateway did not run because the user is asked first.
+    if result.awaiting_approval {
+        return fail(awaiting_approval(&script, &name, message));
+    }
     let typed = result.data.clone();
     // `{ text: message, ...typedData }`.
     let with_text = |typed: &Option<Map<String, Value>>, message: &str| {
@@ -566,6 +588,14 @@ async fn invoke(script: Rc<Script>, call: BrokerCall) -> Result<Value, PtcError>
     )
 }
 
+/// The error of a call that did not run yet because the user is asked
+/// first: not a failure and not a refusal, and the script's later effects
+/// are held back like after a refusal.
+fn awaiting_approval(script: &Script, name: &str, message: String) -> PtcError {
+    script.awaiting.borrow_mut().push(name.to_owned());
+    PtcError::with_outcome("AwaitingApproval", message, "awaiting_approval")
+}
+
 /// `selfCommand()` and `ptc-guest`: this executable runs the guest.
 fn guest_command() -> Vec<std::ffi::OsString> {
     match std::env::current_exe() {
@@ -660,6 +690,7 @@ impl PtcTool {
             started: started.clone(),
             attachments: attachments.clone(),
             declined: Rc::new(RefCell::new(Vec::new())),
+            awaiting: Rc::new(RefCell::new(Vec::new())),
             hooks: RefCell::new(Vec::new()),
             untrusted: RefCell::new(Vec::new()),
         });
@@ -792,6 +823,7 @@ impl PtcTool {
             is_error: report.status != "completed",
             is_error_set: false,
             data: None,
+            awaiting_approval: false,
         })
     }
 }
@@ -816,7 +848,10 @@ pub fn started_capabilities(message: &Message) -> Option<Vec<String>> {
     let mut names = Vec::new();
     for operation in operations {
         if let Some(capability) = operation.get("capability").and_then(Value::as_str)
-            && operation.get("outcome").and_then(Value::as_str) != Some("not_started")
+            && !matches!(
+                operation.get("outcome").and_then(Value::as_str),
+                Some("not_started" | "awaiting_approval")
+            )
         {
             push_unique(&mut names, capability);
         }

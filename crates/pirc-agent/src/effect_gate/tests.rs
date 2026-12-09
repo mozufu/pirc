@@ -146,7 +146,33 @@ fn errors_timeouts_and_aborts_stop_the_call() {
         ChannelError::coded("forbidden", "This session may not use the gateway"),
         ChannelError::Plain("Aborted".to_owned()),
     ] {
-        let text = answer("bash", Err(error)).unwrap_err();
+        let text = answer("bash", Err(error)).unwrap_err().text;
         assert!(text.contains("Nothing was done"), "{text}");
+    }
+}
+
+/// Only a card waiting for the user is "not run yet"; a refusal, an error
+/// and an answer it cannot read are other stops.
+#[test]
+fn only_a_waiting_card_is_awaiting_approval() {
+    let waiting = answer(
+        "bash",
+        Ok(
+            json!({ "decision": "awaiting_approval", "message": "The user is asked.",
+            "effectApprovalId": "eappr_1" }),
+        ),
+    )
+    .unwrap_err();
+    assert!(waiting.awaiting_approval);
+    assert_eq!(
+        waiting.text,
+        "bash did not run yet. The user is asked. (approval eappr_1)"
+    );
+    for result in [
+        Ok(json!({ "decision": "refused", "message": "no" })),
+        Ok(json!({})),
+        Err(ChannelError::coded("gateway_closed", "closed")),
+    ] {
+        assert!(!answer("bash", result).unwrap_err().awaiting_approval);
     }
 }

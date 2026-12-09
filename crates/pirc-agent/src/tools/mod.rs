@@ -36,6 +36,10 @@ pub struct ToolResult {
     /// Typed fields for `ptc` scripts (`resultSchema`); never shown to the
     /// model or stored by itself.
     pub data: Option<Map<String, Value>>,
+    /// The call did not run because the user is asked first (an effect card
+    /// waits for an answer). It is an error result for the model, but `ptc`
+    /// reports it as its own outcome, neither failed nor refused.
+    pub awaiting_approval: bool,
 }
 
 impl ToolResult {
@@ -55,6 +59,15 @@ impl ToolResult {
         Self {
             is_error: true,
             ..Self::text(value)
+        }
+    }
+
+    /// A call that did not run yet because the user is asked first: an error
+    /// result with this text, marked as waiting for approval.
+    pub fn awaiting_approval(value: impl Into<String>) -> Self {
+        Self {
+            awaiting_approval: true,
+            ..Self::error(value)
         }
     }
 

@@ -763,6 +763,7 @@ impl BrowserTool {
                     is_error: false,
                     is_error_set: false,
                     data: Some(data),
+                    awaiting_approval: false,
                 })
             }
             Kind::Tabs => {

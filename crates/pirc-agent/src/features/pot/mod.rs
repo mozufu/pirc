@@ -60,10 +60,11 @@ fn not_run_yet(tool: &str, waiting: &pirc_protocol::pot_result::Awaiting) -> Str
 
 /// The result of `tool` from the Gateway's `answer`: the typed data scripts
 /// read, with `describe`'s text for the model; or, when the call waits for the
-/// user's approval, an error saying it did not run.
+/// user's approval, a result saying it did not run yet (an error for the
+/// model, an `awaiting_approval` outcome in `ptc`).
 fn answered(tool: &str, answer: &Value, describe: impl FnOnce(&Value) -> String) -> ToolResult {
     if let Some(waiting) = pirc_protocol::pot_result::awaiting(answer) {
-        return ToolResult::error(not_run_yet(tool, &waiting));
+        return ToolResult::awaiting_approval(not_run_yet(tool, &waiting));
     }
     typed(
         describe(answer),

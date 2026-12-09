@@ -168,7 +168,8 @@ fn every_pot_tool_result_holds_to_its_declared_contract() {
 
 /// A call the Gateway did not run, because the user is asked first, is an
 /// error saying so and naming the approval, as a node tool waiting for
-/// approval answers; it is never read as a success.
+/// approval answers; it is never read as a success, and `ptc` reports it as
+/// awaiting approval, not as failed.
 #[test]
 fn a_call_waiting_for_the_user_did_not_run_yet() {
     let card = json!({ "state": "awaiting_approval", "effectApprovalId": "eappr_1",
@@ -176,6 +177,7 @@ fn a_call_waiting_for_the_user_did_not_run_yet() {
     for (tool_name, _) in RESULT_TOOLS {
         let result = answered(tool_name, &card, |_| "Sent.".to_owned());
         assert!(result.is_error, "{tool_name}");
+        assert!(result.awaiting_approval, "{tool_name}");
         assert!(result.data.is_none(), "{tool_name}");
         assert_eq!(
             text_of(&result),
@@ -189,6 +191,11 @@ fn a_call_waiting_for_the_user_did_not_run_yet() {
         &json!({ "state": "awaiting_approval", "approvalId": "appr_1" }),
         |_| "Started.".to_owned(),
     );
-    assert!(model.is_error);
+    assert!(model.is_error && model.awaiting_approval);
     assert!(text_of(&model).contains("(approval appr_1)"));
+    // Any other answer is not waiting.
+    let started = answered("work_open", &json!({ "state": "started" }), |_| {
+        "Started.".to_owned()
+    });
+    assert!(!started.is_error && !started.awaiting_approval);
 }

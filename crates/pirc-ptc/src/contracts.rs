@@ -28,8 +28,9 @@ pub mod budgets {
 }
 
 /// `ERROR_CODES`.
-pub const ERROR_CODES: [&str; 8] = [
+pub const ERROR_CODES: [&str; 9] = [
     "ApprovalDenied",
+    "AwaitingApproval",
     "CapabilityUnavailable",
     "InvalidArguments",
     "QuotaExceeded",
@@ -124,8 +125,17 @@ pub fn error_code(code: &str) -> Option<&'static str> {
     ERROR_CODES.iter().copied().find(|known| *known == code)
 }
 
-/// `Outcome`: how far an operation got.
-pub const OUTCOMES: [&str; 5] = ["not_started", "completed", "failed", "cancelled", "unknown"];
+/// `Outcome`: how far an operation got. `awaiting_approval`: it did not run
+/// yet, because the user is asked first; it is neither a failure nor a
+/// refusal.
+pub const OUTCOMES: [&str; 6] = [
+    "not_started",
+    "awaiting_approval",
+    "completed",
+    "failed",
+    "cancelled",
+    "unknown",
+];
 
 /// The outcome as one of [`OUTCOMES`], or `None` for any other text.
 pub fn outcome(value: &str) -> Option<&'static str> {

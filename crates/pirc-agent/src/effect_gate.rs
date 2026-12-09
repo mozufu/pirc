@@ -339,30 +339,55 @@ pub fn request(tool: &str, args: &Map<String, Value>, hint: &Hint) -> Map<String
     request
 }
 
-/// Read the Gateway's answer: `Ok` only for `allowed`; anything else is the
-/// text the model is shown instead of the tool's result.
-pub fn answer(tool: &str, result: Result<Value, ChannelError>) -> Result<(), String> {
+/// Why the gate stopped a call: the text the model is shown instead of the
+/// tool's result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stop {
+    pub text: String,
+    /// The call did not run yet because the user is asked first (an effect
+    /// card waits); it is neither refused nor failed.
+    pub awaiting_approval: bool,
+}
+
+impl Stop {
+    fn new(text: String) -> Self {
+        Self {
+            text,
+            awaiting_approval: false,
+        }
+    }
+}
+
+/// Read the Gateway's answer: `Ok` only for `allowed`; anything else stops
+/// the call.
+pub fn answer(tool: &str, result: Result<Value, ChannelError>) -> Result<(), Stop> {
     let value = match result {
         Ok(value) => value,
         Err(error) => {
-            return Err(format!(
+            return Err(Stop::new(format!(
                 "{tool} did not run: the pot gate could not decide it ({}). Nothing was done.",
                 error.message()
-            ));
+            )));
         }
     };
     let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default();
     match text("decision") {
         "allowed" => Ok(()),
-        "refused" => Err(format!("{tool} was refused: {}", text("message"))),
-        "awaiting_approval" => Err(format!(
-            "{tool} did not run yet. {} (approval {})",
-            text("message"),
-            text("effectApprovalId")
-        )),
-        _ => Err(format!(
+        "refused" => Err(Stop::new(format!(
+            "{tool} was refused: {}",
+            text("message")
+        ))),
+        "awaiting_approval" => Err(Stop {
+            text: format!(
+                "{tool} did not run yet. {} (approval {})",
+                text("message"),
+                text("effectApprovalId")
+            ),
+            awaiting_approval: true,
+        }),
+        _ => Err(Stop::new(format!(
             "{tool} did not run: the pot gate gave no usable answer. Nothing was done."
-        )),
+        ))),
     }
 }
 

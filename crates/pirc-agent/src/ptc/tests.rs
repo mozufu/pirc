@@ -600,6 +600,20 @@ fn renders_what_the_model_sees_of_a_report() {
             true
         )
     );
+    // A call waiting for the user's approval is listed, with its own count,
+    // also when the script went on and completed.
+    let mut pending = record("write", "awaiting_approval", true);
+    pending.error_code = Some("AwaitingApproval");
+    let mut waiting = report("completed", vec![pending]);
+    waiting.summary = runtime::OperationSummary {
+        total: 1,
+        awaiting_approval: 1,
+        ..runtime::OperationSummary::default()
+    };
+    assert_eq!(
+        render(&waiting, 0, &[], &[], &[]),
+        "[console]\nhi\n\n[return]\n{\"a\":1}\n\n[operations] 0 completed, 1 awaiting approval\n\n- write: awaiting_approval (AwaitingApproval)"
+    );
     assert_eq!(
         decline_reason("Blocked by auto mode: no"),
         "refused by auto mode"

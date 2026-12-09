@@ -277,8 +277,9 @@ pub fn result_schema_of(tool: &dyn Tool) -> Value {
     result_branch(typed)
 }
 
-const ERRORS: [&str; 7] = [
+const ERRORS: [&str; 8] = [
     "ApprovalDenied",
+    "AwaitingApproval",
     "CapabilityUnavailable",
     "InvalidArguments",
     "QuotaExceeded",

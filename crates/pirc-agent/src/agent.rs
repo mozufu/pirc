@@ -585,6 +585,9 @@ pub enum OperationStage {
     /// an earlier refusal.
     Withheld,
     Refused,
+    /// Not run yet: the user is asked first (the pot gate answered with an
+    /// effect card). Neither a refusal nor a failure.
+    AwaitingApproval,
     Cancelled,
     Threw,
     Executed,
@@ -3385,7 +3388,14 @@ impl Agent {
             if signal.aborted() {
                 return cancelled();
             }
-            return fail(OperationStage::Denied, stop);
+            if stop.awaiting_approval {
+                return OperationOutcome {
+                    stage: OperationStage::AwaitingApproval,
+                    result: ToolResult::awaiting_approval(stop.text),
+                    hook_output: None,
+                };
+            }
+            return fail(OperationStage::Denied, stop.text);
         }
         if signal.aborted() {
             return cancelled();
@@ -3475,7 +3485,7 @@ impl Agent {
         }
     }
 
-    /// The pot gate ([`crate::effect_gate`]): `Some(text)` when the call must
+    /// The pot gate ([`crate::effect_gate`]): `Some(stop)` when the call must
     /// not run. A pot's own session and work a pot opened or instructed ask
     /// the Gateway; other sessions, wrappers whose operations are asked about
     /// one by one, and plain reads do not.
@@ -3485,8 +3495,8 @@ impl Agent {
         args: &Map<String, Value>,
         signal: &AbortSignal,
         tool_call_id: &str,
-    ) -> Option<String> {
-        use crate::effect_gate::{self, Hint};
+    ) -> Option<crate::effect_gate::Stop> {
+        use crate::effect_gate::{self, Hint, Stop};
         if self.wrappers.borrow().contains_key(name) {
             return None;
         }
@@ -3501,9 +3511,12 @@ impl Agent {
             None => Hint::default(),
         };
         let Some(transport) = self.effect_gate.transport() else {
-            return Some(format!(
-                "{name} did not run: this session has no way to the pot gate. Nothing was done."
-            ));
+            return Some(Stop {
+                text: format!(
+                    "{name} did not run: this session has no way to the pot gate. Nothing was done."
+                ),
+                awaiting_approval: false,
+            });
         };
         let mut request = effect_gate::request(name, args, &hint);
         // The Gateway matches the call it allowed with the Node's report of

@@ -597,7 +597,7 @@ expression: p.into_value()
           "memory": 0,
           "messages": 3,
           "system": "<depends on the run directory>",
-          "tools": 1907
+          "tools": 1967
         },
         "estimatedInput": "<depends on the run directory>",
         "remaining": 99900,

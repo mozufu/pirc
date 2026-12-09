@@ -143,6 +143,8 @@ pub struct OperationSummary {
     pub cancelled: usize,
     pub unknown: usize,
     pub not_started: usize,
+    /// Did not run yet: the user is asked first.
+    pub awaiting_approval: usize,
     pub running: usize,
 }
 
@@ -150,7 +152,8 @@ impl OperationSummary {
     pub fn to_json(&self) -> Value {
         json!({ "total": self.total, "completed": self.completed, "failed": self.failed,
             "cancelled": self.cancelled, "unknown": self.unknown,
-            "notStarted": self.not_started, "running": self.running })
+            "notStarted": self.not_started, "awaitingApproval": self.awaiting_approval,
+            "running": self.running })
     }
 }
 
@@ -499,6 +502,7 @@ impl Exec {
                 .filter(|r| r.outcome == "unknown" && (last || r.duration_ms >= 0))
                 .count(),
             not_started: count("not_started") + self.unrecorded_refusals,
+            awaiting_approval: count("awaiting_approval"),
             running: if last { 0 } else { self.pending },
         }
     }

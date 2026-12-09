@@ -18,7 +18,7 @@ Direct calls and script operations use the same validation, hooks, approval-mode
 
 `tools.par(items, fn, {concurrency})` preserves input order. On the first failure it stops dequeuing work, cancels eligible operations in that scope and its children, waits for its workers, and throws the first error. Completed effects remain completed. Nested scopes and `Promise.all` cannot bypass execution-wide limits. Non-read operations take one exclusive slot; the broker uses the final operation arguments when deciding whether exclusivity is needed.
 
-There are no automatic retries, transactions or rollbacks. Validation or authorization can fail before an operation starts; cancellation after dispatch may leave its outcome unknown. Host-side completion accounting survives a failed or crashed script and distinguishes completed, failed, cancelled and unknown work.
+There are no automatic retries, transactions or rollbacks. Validation or authorization can fail before an operation starts; cancellation after dispatch may leave its outcome unknown. Host-side completion accounting survives a failed or crashed script and distinguishes completed, failed, cancelled and unknown work. A call that waits for the user's approval (a node tool the pot gate asks about, or a Gateway operation answered with an effect card) did not run yet: it throws `AwaitingApproval` with outcome `awaiting_approval`, is counted as "awaiting approval" in the run summary rather than as failed or declined, and holds back the script's later writes so the effect is not run twice.
 
 ## Limits and lifecycle
 

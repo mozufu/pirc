@@ -962,6 +962,53 @@ async fn cancellation_aborts_in_flight_operations_and_ignores_late_results() {
     assert_eq!((slow.outcome, slow.delivered), ("completed", false));
 }
 
+async fn a_call_waiting_for_approval_is_neither_failed_nor_refused() {
+    let waiting = handler(|call: BrokerCall| async move {
+        failure(
+            &call,
+            "AwaitingApproval",
+            "write did not run yet. The user is asked. (approval eappr_1)",
+            "awaiting_approval",
+        )
+    });
+    // Uncaught: the script ends with the code, and the call is counted as
+    // awaiting approval, not as failed or not started.
+    let ended = run(
+        "await tools.write({});",
+        vec![("write", waiting.clone())],
+        Options::default(),
+    )
+    .await;
+    assert_eq!(code_of(&ended.report), "AwaitingApproval");
+    let summary = ended.report.summary;
+    assert_eq!(
+        (
+            summary.total,
+            summary.awaiting_approval,
+            summary.failed,
+            summary.not_started,
+            summary.unknown
+        ),
+        (1, 1, 0, 0, 0)
+    );
+    assert_eq!(ended.report.operations[0].outcome, "awaiting_approval");
+    assert_eq!(summary.to_json()["awaitingApproval"], json!(1));
+    // Caught: the script sees the code and the outcome, and goes on.
+    let caught = run(
+        "try { await tools.write({}); } catch (error) { return [error.code, error.outcome]; }",
+        vec![("write", waiting)],
+        Options::default(),
+    )
+    .await;
+    assert_eq!(caught.report.status, "completed");
+    assert_eq!(
+        value(&caught.report),
+        json!(["AwaitingApproval", "awaiting_approval"])
+    );
+    assert_eq!(caught.report.summary.awaiting_approval, 1);
+    assert_eq!(caught.report.summary.failed, 0);
+}
+
 async fn operations_that_never_settle_are_reported_with_unknown_outcome() {
     let Run { report, .. } = run(
         "await tools.hang({});",
@@ -1324,6 +1371,7 @@ fn main() -> std::process::ExitCode {
         the_guest_tears_down_cleanly_after_any_outcome,
         a_crash_after_side_effects_still_reports_them,
         cancellation_aborts_in_flight_operations_and_ignores_late_results,
+        a_call_waiting_for_approval_is_neither_failed_nor_refused,
         operations_that_never_settle_are_reported_with_unknown_outcome,
         an_operation_the_script_never_awaited_is_cancelled_and_reported,
         cancellation_stops_a_busy_script_at_once_even_while_a_human_is_asked,

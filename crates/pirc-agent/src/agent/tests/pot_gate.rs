@@ -220,6 +220,46 @@ async fn an_operation_from_a_script_is_asked_about_like_a_direct_call() {
     assert_eq!(ran(&shell), ["echo allowed"]);
 }
 
+/// A node tool the user is asked about is its own stage for a script: it did
+/// not run yet, and it is neither a refusal nor a failure.
+#[tokio::test]
+async fn an_operation_waiting_for_the_user_is_not_a_refusal() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    config.mode.pot = true;
+    let (run, shell) = run_with(&[]);
+    let asked: Asked = Rc::default();
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            *shell.agent.borrow_mut() = Rc::downgrade(&agent);
+            agent.effect_gate().set_transport(gateway(&asked));
+            let call = |command: &'static str| {
+                let agent = agent.clone();
+                async move {
+                    agent
+                        .run_operation(
+                            "ptc-1",
+                            "bash",
+                            json!({ "command": command }).as_object().unwrap().clone(),
+                            &AbortSignal::never(),
+                            command,
+                            OperationOptions::default(),
+                        )
+                        .await
+                }
+            };
+            let waiting = call("git push").await;
+            assert_eq!(waiting.stage, OperationStage::AwaitingApproval);
+            assert!(waiting.result.awaiting_approval && waiting.result.is_error);
+            let refused = call("echo refused").await;
+            assert_eq!(refused.stage, OperationStage::Denied);
+            assert!(!refused.result.awaiting_approval);
+        })
+        .await;
+    assert!(ran(&shell).is_empty());
+}
+
 /// A call cancelled while it waits for the gate's answer never runs, even
 /// if the answer then allows it.
 #[tokio::test]
