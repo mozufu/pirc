@@ -71,7 +71,7 @@ jobs:
         working-directory: apps/app
         run: |
           set -euo pipefail
-          flutter pub get
+          flutter pub get --enforce-lockfile
           flutter build apk --release --no-pub --flavor standard --dart-define=PIRC_TAILSCALE=false
           python3 tool/verify_release.py --flavor standard \
             --apk build/app/outputs/flutter-apk/app-standard-release.apk \

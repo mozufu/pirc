@@ -1,14 +1,28 @@
 /** Release metadata and final asset validation; never publishes by itself. */
-import { createHash } from 'node:crypto';
 import {
   appendFileSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
+import {
+  RELEASE_FILE,
+  SUMS_FILE,
+  readBuiltImages,
+  readFacts,
+  requireDraft,
+  validateReleaseFile,
+  verifyApiAssets,
+  verifyDownloadedAssets,
+  writeReleaseFiles,
+  type Facts,
+} from './release-files.js';
 import { checkVersions, parseVersion } from './version.js';
 
 export function releaseNotes(changelog: string, version: string): string {
@@ -56,27 +70,163 @@ export function assetNames(version: string, android: boolean): string[] {
   ];
 }
 
-export function checksumAssets(dir: string, version: string, android: boolean): void {
+/** The exact set of final assets in `dir`, each a non-empty regular file; returns their names. */
+export function checkAssetSet(dir: string, version: string, android: boolean): string[] {
   const expected = assetNames(version, android).sort();
   const actual = readdirSync(dir).sort();
   if (JSON.stringify(actual) !== JSON.stringify(expected))
     throw new Error(`Unexpected/missing release assets: ${actual.join(', ')}`);
-  const sums = expected
-    .map((file) => {
-      if (!lstatSync(path.join(dir, file)).isFile())
-        throw new Error(`Not a regular release asset: ${file}`);
-      const bytes = readFileSync(path.join(dir, file));
-      if (!bytes.length) throw new Error(`Empty release asset: ${file}`);
-      return `${createHash('sha256').update(bytes).digest('hex')}  ${file}\n`;
-    })
-    .join('');
-  writeFileSync(path.join(dir, 'SHA256SUMS'), sums);
+  for (const file of expected) {
+    if (!lstatSync(path.join(dir, file)).isFile())
+      throw new Error(`Not a regular release asset: ${file}`);
+    if (!readFileSync(path.join(dir, file)).length) throw new Error(`Empty release asset: ${file}`);
+  }
+  return expected;
+}
+
+/**
+ * Checks the final assets and writes `pirc-release.json` and `SHA256SUMS`
+ * beside them. The last step of building a release; uploads nothing.
+ */
+export function finalizeAssets(
+  dir: string,
+  input: {
+    version: string;
+    android: boolean;
+    commit: string;
+    facts: Facts;
+    built: ReturnType<typeof readBuiltImages>;
+  },
+): void {
+  const names = checkAssetSet(dir, input.version, input.android);
+  writeReleaseFiles(dir, names, input);
+}
+
+/** Release tags are lightweight (P54): the tag names the commit directly. */
+export function requireLightweightTag(objectType: string): void {
+  if (objectType !== 'commit')
+    throw new Error(
+      objectType === 'tag'
+        ? 'Use a lightweight release tag (git tag v<version> <commit>), not an annotated one'
+        : `Release tag points at a ${objectType}, not a commit`,
+    );
 }
 
 function git(...args: string[]): string {
   const result = Bun.spawnSync(['git', ...args], { stdout: 'pipe', stderr: 'pipe' });
   if (result.exitCode) throw new Error(result.stderr.toString());
   return result.stdout.toString().trim();
+}
+
+type Json = Record<string, any>;
+
+/** Runs the `gh` CLI; tests pass a fake service instead. */
+export type Gh = (args: string[]) => Buffer;
+
+const runGh: Gh = (args) => {
+  const result = Bun.spawnSync(['gh', ...args], { stdout: 'pipe', stderr: 'pipe' });
+  if (result.exitCode) throw new Error(`gh ${args[0]} failed: ${result.stderr.toString()}`);
+  return Buffer.from(result.stdout);
+};
+
+function findRelease(gh: Gh, repository: string, tag: string): Json | undefined {
+  const out = gh([
+    'api',
+    '--paginate',
+    `repos/${repository}/releases?per_page=100`,
+    '--jq',
+    `.[] | select(.tag_name == "${tag}") | tojson`,
+  ]).toString();
+  const found = out
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as Json);
+  if (found.length > 1) throw new Error(`More than one release for ${tag}`);
+  return found[0];
+}
+
+/**
+ * Downloads the draft's assets again and checks them against SHA256SUMS,
+ * pirc-release.json and, when given, the build's own files.
+ */
+export function downloadAndVerify(
+  gh: Gh,
+  repository: string,
+  tag: string,
+  assetsOnly: string[],
+  built: ReturnType<typeof readBuiltImages>,
+  expected?: string,
+): void {
+  const release = findRelease(gh, repository, tag);
+  if (!release) throw new Error(`No release for ${tag}`);
+  requireDraft(release);
+  const scratch = mkdtempSync(path.join(tmpdir(), 'pirc-draft-'));
+  try {
+    for (const asset of release.assets as Json[]) {
+      if (asset.name !== path.basename(asset.name)) throw new Error(`Odd asset name ${asset.name}`);
+      writeFileSync(
+        path.join(scratch, asset.name),
+        gh([
+          'api',
+          '-H',
+          'Accept: application/octet-stream',
+          `repos/${repository}/releases/assets/${asset.id}`,
+        ]),
+      );
+    }
+    verifyDownloadedAssets({ downloaded: scratch, expected, assetNames: assetsOnly, built });
+    requireDraft(findRelease(gh, repository, tag) ?? {});
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Creates the draft with every asset, then downloads the draft's assets again
+ * and checks them against the build. Nothing is published and nothing is
+ * uploaded to an existing release: a release that already exists (draft or
+ * published) stops the job.
+ */
+export function draft(
+  gh: Gh,
+  root: string,
+  version: string,
+  android: boolean,
+  repository: string,
+  tag: string,
+): void {
+  const dir = path.join(root, 'dist/ci/assets');
+  const assetsOnly = assetNames(version, android).sort();
+  const names = [...assetsOnly, SUMS_FILE, RELEASE_FILE];
+  const built = readBuiltImages(path.join(root, 'dist/ci/images.json'));
+  // The build's own files must be complete and agree before anything is uploaded.
+  verifyDownloadedAssets({ downloaded: dir, expected: dir, assetNames: assetsOnly, built });
+
+  const existing = findRelease(gh, repository, tag);
+  if (existing)
+    throw new Error(
+      existing.draft === true
+        ? `A draft for ${tag} already exists; inspect and remove that incomplete draft first`
+        : `${tag} is already published; nothing is uploaded after publishing (use a new version)`,
+    );
+  gh([
+    'release',
+    'create',
+    tag,
+    '--verify-tag',
+    '--draft',
+    '--title',
+    `pirc ${tag}`,
+    '--notes-file',
+    path.join(root, 'dist/ci/RELEASE.md'),
+    ...names.map((name) => path.join(dir, name)),
+  ]);
+
+  const created = findRelease(gh, repository, tag);
+  if (!created) throw new Error(`The draft for ${tag} was not found after creating it`);
+  requireDraft(created);
+  verifyApiAssets(created.assets, dir, names);
+  downloadAndVerify(gh, repository, tag, assetsOnly, built, dir);
 }
 
 if (import.meta.main) {
@@ -87,8 +237,7 @@ if (import.meta.main) {
   if (command === 'prepare') {
     const tag = releaseTag(process.env.RELEASE_TAG ?? '', version);
     const commit = git('rev-parse', 'HEAD');
-    if (git('cat-file', '-t', `refs/tags/${tag}`) !== 'tag')
-      throw new Error('Use an annotated release tag');
+    requireLightweightTag(git('cat-file', '-t', `refs/tags/${tag}`));
     if (git('rev-parse', `refs/tags/${tag}^{commit}`) !== commit)
       throw new Error('Checkout does not match tag');
     git('merge-base', '--is-ancestor', commit, 'origin/main');
@@ -117,7 +266,7 @@ if (import.meta.main) {
     }
     let notes = releaseNotes(readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'), version);
     notes +=
-      '\n## Build assets\n\nmacOS ARM64 binaries are not Developer ID signed or notarized. Web static files are included separately.\n';
+      '\n## Build assets\n\nmacOS ARM64 binaries are not Developer ID signed or notarized. Web static files are included separately. `SHA256SUMS` and `pirc-release.json` list every asset with its size and SHA-256.\n';
     notes += android
       ? '\nAndroid APK: standard flavor (`org.mozufu.pirc`), signed with the configured CI identity. This does not certify physical-device or remote-push acceptance.\n'
       : '\nAndroid APK was not requested for this release.\n';
@@ -128,7 +277,30 @@ if (import.meta.main) {
       process.env.GITHUB_OUTPUT,
       `version=${version}\ntag=${tag}\ncommit=${commit}\nandroid=${android}\n`,
     );
-  } else if (command === 'checksums') {
-    checksumAssets(path.join(root, 'dist/ci/assets'), version, android);
-  } else throw new Error('Expected prepare or checksums');
+  } else if (command === 'manifest') {
+    const dir = path.join(root, 'dist/ci/assets');
+    const built = readBuiltImages(path.join(root, 'dist/ci/images.json'));
+    finalizeAssets(dir, {
+      version,
+      android,
+      commit: git('rev-parse', 'HEAD'),
+      facts: readFacts(root),
+      built,
+    });
+    validateReleaseFile(path.join(dir, RELEASE_FILE));
+  } else if (command === 'draft') {
+    const repository = process.env.GITHUB_REPOSITORY;
+    if (!repository) throw new Error('GITHUB_REPOSITORY is required');
+    const tag = releaseTag(process.env.RELEASE_TAG ?? '', version);
+    draft(runGh, root, version, android, repository, tag);
+    console.log(`Draft ${tag} re-downloaded and verified; publish it after review.`);
+  } else if (command === 'verify-draft') {
+    // For the owner: check an existing draft against its own SHA256SUMS and pirc-release.json.
+    const repository = process.env.GITHUB_REPOSITORY;
+    if (!repository) throw new Error('GITHUB_REPOSITORY is required');
+    const tag = releaseTag(process.env.RELEASE_TAG ?? '', version);
+    const built = readBuiltImages(path.join(root, 'dist/ci/images.json'));
+    downloadAndVerify(runGh, repository, tag, assetNames(version, android).sort(), built);
+    console.log(`Draft ${tag} agrees with its SHA256SUMS and ${RELEASE_FILE}.`);
+  } else throw new Error('Expected prepare, manifest, draft or verify-draft');
 }

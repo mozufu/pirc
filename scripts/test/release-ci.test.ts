@@ -1,15 +1,47 @@
-import { afterEach, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { afterEach, beforeAll, expect, it } from 'bun:test';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   assetNames,
-  checksumAssets,
+  checkAssetSet,
+  draft,
+  finalizeAssets,
+  type Gh,
   releaseNotes,
   releaseTag,
   requireGreenCheck,
+  requireLightweightTag,
   requiredWorkflows,
 } from '../release-ci.js';
+import {
+  RELEASE_FILE,
+  SUMS_FILE,
+  parseSums,
+  readFacts,
+  requireDraft,
+  requireImageDigests,
+  schemaPath,
+  sha256Hex,
+  validateReleaseFile,
+  verifyApiAssets,
+  verifyDownloadedAssets,
+  type Facts,
+} from '../release-files.js';
+
+const repo = path.resolve(import.meta.dir, '../..');
+
+// The Rust validator is the code the Gateway reads the file with.
+beforeAll(() => {
+  if (process.env.PIRC_RELEASE_INFO_BIN) return;
+  const build = Bun.spawnSync(['cargo', 'build', '--locked', '-q', '-p', 'pirc-release-info'], {
+    cwd: repo,
+    stderr: 'inherit',
+  });
+  if (build.exitCode !== 0) throw new Error('cannot build pirc-release-info');
+  const target = process.env.CARGO_TARGET_DIR ?? path.join(repo, 'target');
+  process.env.PIRC_RELEASE_INFO_BIN = path.join(target, 'debug', 'pirc-release-info');
+}, 600_000);
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -47,27 +79,447 @@ it('requires the pirc 2 client workflow instead of the old Android workflow', ()
   expect(requiredWorkflows(false)).toEqual(['check.yml']);
 });
 
-it('checks the exact asset set and hashes the actual bytes, including optional APK', () => {
+const version = '0.7.0';
+const commit = 'abcdef0123456789abcdef0123456789abcdef01';
+const facts: Facts = {
+  apiVersion: 2,
+  nodeProtocol: 22,
+  schema: {
+    gateway: { target: 1135, from: [1134, 1135] },
+    node: { target: 2104, from: [2104] },
+  },
+  rewrites: [],
+  chromiumMinimum: '131.0.6778.0',
+};
+
+/** Fake final assets, each with its own bytes. */
+function assetsDir(android: boolean): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'pirc-release-ci-'));
+  dirs.push(dir);
+  for (const name of assetNames(version, android))
+    writeFileSync(path.join(dir, name), `bytes of ${name}`);
+  return dir;
+}
+
+function copyDir(from: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'pirc-release-ci-'));
+  dirs.push(dir);
+  for (const name of readdirSync(from))
+    writeFileSync(path.join(dir, name), readFileSync(path.join(from, name)));
+  return dir;
+}
+
+function finalized(android: boolean, built: { name: string; digest?: string | null }[] = []) {
+  const dir = assetsDir(android);
+  finalizeAssets(dir, { version, android, commit, facts, built });
+  return dir;
+}
+
+it('checks the exact asset set, including the optional APK', () => {
   for (const android of [false, true]) {
-    const dir = mkdtempSync(path.join(tmpdir(), 'pirc-release-ci-'));
-    dirs.push(dir);
-    const names = assetNames('0.7.0', android);
-    for (const name of names) writeFileSync(path.join(dir, name), 'abc');
-    checksumAssets(dir, '0.7.0', android);
-    const sum = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
-    expect(readFileSync(path.join(dir, 'SHA256SUMS'), 'utf8')).toBe(
-      names
-        .sort()
-        .map((n) => `${sum}  ${n}\n`)
-        .join(''),
-    );
-    rmSync(path.join(dir, 'SHA256SUMS'));
+    const dir = assetsDir(android);
+    const names = assetNames(version, android).sort();
+    expect(checkAssetSet(dir, version, android)).toEqual(names);
     writeFileSync(path.join(dir, names[0]!), '');
-    expect(() => checksumAssets(dir, '0.7.0', android)).toThrow('Empty');
+    expect(() => checkAssetSet(dir, version, android)).toThrow('Empty');
     writeFileSync(path.join(dir, 'local-secret.env'), 'never release');
-    expect(() => checksumAssets(dir, '0.7.0', android)).toThrow('Unexpected/missing');
+    expect(() => checkAssetSet(dir, version, android)).toThrow('Unexpected/missing');
     rmSync(path.join(dir, 'local-secret.env'));
     rmSync(path.join(dir, names[0]!));
-    expect(() => checksumAssets(dir, '0.7.0', android)).toThrow('Unexpected/missing');
+    expect(() => checkAssetSet(dir, version, android)).toThrow('Unexpected/missing');
   }
+});
+
+it('writes SHA256SUMS over the assets and the release file, and a release file the Gateway parses', () => {
+  for (const android of [false, true]) {
+    const dir = finalized(android);
+    const names = [...assetNames(version, android), RELEASE_FILE].sort();
+    const sums = parseSums(readFileSync(path.join(dir, SUMS_FILE), 'utf8'));
+    expect([...sums.keys()]).toEqual(names);
+    for (const [name, hash] of sums)
+      expect(hash).toBe(sha256Hex(readFileSync(path.join(dir, name))));
+
+    const file = JSON.parse(readFileSync(path.join(dir, RELEASE_FILE), 'utf8'));
+    expect(file).toMatchObject({
+      format: 1,
+      version,
+      tag: `v${version}`,
+      commit,
+      url: `https://github.com/mozufu/pirc/releases/tag/v${version}`,
+      apiVersion: 2,
+      nodeProtocol: 22,
+      chromiumMinimum: '131.0.6778.0',
+      images: [],
+    });
+    expect(file.assets.map((a: any) => a.platform).sort()).toEqual(
+      android ? ['android', 'macos-arm64', 'web'] : ['macos-arm64', 'web'],
+    );
+    for (const asset of file.assets) {
+      const bytes = readFileSync(path.join(dir, asset.name));
+      expect(asset.size).toBe(bytes.length);
+      expect(asset.sha256).toBe(sha256Hex(bytes));
+    }
+    // The same Rust code the Gateway uses accepts it (strict fields, URL, hashes, Chromium).
+    validateReleaseFile(path.join(dir, RELEASE_FILE));
+  }
+});
+
+it('lists built images with their digests and the Gateway still parses the file', () => {
+  const digest = `sha256:${'ab'.repeat(32)}`;
+  const dir = finalized(false, [{ name: 'ghcr.io/mozufu/pirc-gateway', digest }]);
+  const file = JSON.parse(readFileSync(path.join(dir, RELEASE_FILE), 'utf8'));
+  expect(file.images).toEqual([{ name: 'ghcr.io/mozufu/pirc-gateway', digest }]);
+  validateReleaseFile(path.join(dir, RELEASE_FILE));
+});
+
+it('refuses a release file the Gateway would refuse', () => {
+  const dir = finalized(false);
+  const file = path.join(dir, RELEASE_FILE);
+  const text = JSON.parse(readFileSync(file, 'utf8'));
+  for (const [change, reason] of [
+    [{ chromiumMinimum: 'latest' }, 'chromiumMinimum'],
+    [{ commit: 'HEAD' }, 'commit'],
+    [{ url: 'https://example.com/v0.7.0' }, 'not https://github.com/mozufu/pirc'],
+    [{ surprise: 1 }, 'unknown field'],
+  ] as const) {
+    writeFileSync(file, JSON.stringify({ ...text, ...change }));
+    expect(() => validateReleaseFile(file)).toThrow(reason);
+  }
+});
+
+it('P47: an image that was built must have a digest in the file; with no images it passes', () => {
+  const digest = `sha256:${'cd'.repeat(32)}`;
+  expect(() => requireImageDigests([], [])).not.toThrow();
+  expect(() => requireImageDigests([{ name: 'a', digest }], [{ name: 'a', digest }])).not.toThrow();
+  expect(() => requireImageDigests([{ name: 'a' }], [])).toThrow('without a digest');
+  expect(() => requireImageDigests([{ name: 'a', digest }], [])).toThrow('a');
+  expect(() =>
+    requireImageDigests([{ name: 'a', digest }], [{ name: 'a', digest: 'sha256:short' }]),
+  ).toThrow('without a digest');
+  expect(() =>
+    requireImageDigests(
+      [
+        { name: 'a', digest },
+        { name: 'b', digest },
+      ],
+      [{ name: 'a', digest }],
+    ),
+  ).toThrow('b');
+  // Writing the files stops at a built image that reported no digest.
+  const dir = assetsDir(false);
+  expect(() =>
+    finalizeAssets(dir, {
+      version,
+      android: false,
+      commit,
+      facts,
+      built: [{ name: 'ghcr.io/mozufu/pirc-node', digest: null }],
+    }),
+  ).toThrow('ghcr.io/mozufu/pirc-node');
+});
+
+it('re-download check: passes for the build, catches a replaced, missing or extra asset', () => {
+  const names = assetNames(version, true).sort();
+  const expected = finalized(true);
+  const check = (downloaded: string) =>
+    verifyDownloadedAssets({ downloaded, expected, assetNames: names, built: [] });
+  check(copyDir(expected));
+
+  // An asset replaced on the draft.
+  const replaced = copyDir(expected);
+  writeFileSync(path.join(replaced, names[0]!), 'other bytes');
+  expect(() => check(replaced)).toThrow(`${names[0]}: SHA-256 differs from ${SUMS_FILE}`);
+
+  // Replaced together with SHA256SUMS: the release file still disagrees.
+  const sums = parseSums(readFileSync(path.join(expected, SUMS_FILE), 'utf8'));
+  const sumsText = () => [...sums].map(([name, hash]) => `${hash}  ${name}\n`).join('');
+  sums.set(names[0]!, sha256Hex(Buffer.from('other bytes')));
+  writeFileSync(path.join(replaced, SUMS_FILE), sumsText());
+  expect(() => check(replaced)).toThrow(`${names[0]}: SHA-256 differs from ${RELEASE_FILE}`);
+
+  // Replaced together with both files: only the build's own copy can tell.
+  const release = JSON.parse(readFileSync(path.join(expected, RELEASE_FILE), 'utf8'));
+  const entry = release.assets.find((asset: any) => asset.name === names[0]);
+  entry.sha256 = sha256Hex(Buffer.from('other bytes'));
+  entry.size = 'other bytes'.length;
+  const releaseText = JSON.stringify(release, null, 2) + '\n';
+  writeFileSync(path.join(replaced, RELEASE_FILE), releaseText);
+  sums.set(RELEASE_FILE, sha256Hex(Buffer.from(releaseText)));
+  writeFileSync(path.join(replaced, SUMS_FILE), sumsText());
+  expect(() => check(replaced)).toThrow('other bytes than the build produced');
+
+  // Missing and extra files.
+  const missing = copyDir(expected);
+  rmSync(path.join(missing, names[1]!));
+  expect(() => check(missing)).toThrow('draft files');
+  const extra = copyDir(expected);
+  writeFileSync(path.join(extra, 'surprise.bin'), 'x');
+  expect(() => check(extra)).toThrow('surprise.bin');
+
+  // A release file that lost an asset.
+  const short = copyDir(expected);
+  const shorter = { ...JSON.parse(readFileSync(path.join(expected, RELEASE_FILE), 'utf8')) };
+  shorter.assets = shorter.assets.slice(1);
+  writeFileSync(path.join(short, RELEASE_FILE), JSON.stringify(shorter));
+  expect(() => check(short)).toThrow('differs from');
+});
+
+it('re-download check: P47 holds for the downloaded release file too', () => {
+  const names = assetNames(version, false).sort();
+  const expected = finalized(false);
+  const digest = `sha256:${'ef'.repeat(32)}`;
+  expect(() =>
+    verifyDownloadedAssets({
+      downloaded: copyDir(expected),
+      expected,
+      assetNames: names,
+      built: [{ name: 'ghcr.io/mozufu/pirc-gateway', digest }],
+    }),
+  ).toThrow('without a digest');
+});
+
+it('compares the assets the API lists with the uploaded files and refuses a published release', () => {
+  const dir = finalized(false);
+  const names = [...assetNames(version, false), SUMS_FILE, RELEASE_FILE].sort();
+  const listed = names.map((name) => {
+    const bytes = readFileSync(path.join(dir, name));
+    return { name, size: bytes.length, digest: `sha256:${sha256Hex(bytes)}` };
+  });
+  verifyApiAssets(listed, dir, names);
+  verifyApiAssets(
+    listed.map(({ name, size }) => ({ name, size })),
+    dir,
+    names,
+  );
+  expect(() => verifyApiAssets(listed.slice(1), dir, names)).toThrow('missing');
+  expect(() =>
+    verifyApiAssets([{ ...listed[0]!, size: 1 }, ...listed.slice(1)], dir, names),
+  ).toThrow('another size');
+  expect(() =>
+    verifyApiAssets(
+      [{ ...listed[0]!, digest: `sha256:${'0'.repeat(64)}` }, ...listed.slice(1)],
+      dir,
+      names,
+    ),
+  ).toThrow('another digest');
+
+  requireDraft({ tag_name: 'v0.7.0', draft: true });
+  expect(() => requireDraft({ tag_name: 'v0.7.0', draft: false })).toThrow('after publishing');
+  expect(() => requireDraft({})).toThrow('not a draft');
+});
+
+it('accepts only a lightweight release tag (P54)', () => {
+  requireLightweightTag('commit');
+  expect(() => requireLightweightTag('tag')).toThrow('lightweight');
+  expect(() => requireLightweightTag('tree')).toThrow('not a commit');
+});
+
+/** A small source tree with the places the facts come from. */
+function sourceTree(overrides: Record<string, string> = {}): string {
+  const root = mkdtempSync(path.join(tmpdir(), 'pirc-release-facts-'));
+  dirs.push(root);
+  const files: Record<string, string> = {
+    'crates/pirc-gateway/src/capabilities.rs': 'pub const API_VERSION: u32 = 3;\n',
+    'crates/pirc-protocol/src/lib.rs': 'pub const NODE_PROTOCOL_VERSION: u32 = 24;\n',
+    'crates/pirc-gateway/src/db/schema.rs': `pub const SCHEMA_VERSION: i64 = 1203;
+const FIRST: i64 = 1201;
+const SECOND: i64 = 1202;
+static S: Schema = Schema { version: SCHEMA_VERSION, fresh: &[A, B], steps: &[
+  Step { from: FIRST, sql: A },
+  Step { from: SECOND, sql: B },
+] };`,
+    'crates/pirc-node/src/store/schema.rs': `pub const SCHEMA_VERSION: i64 = 2200;
+static S: Schema = Schema { version: SCHEMA_VERSION, fresh: &[A], steps: &[] };`,
+    'crates/pirc-node/src/browser/mod.rs': 'pub const CHROMIUM_MINIMUM: &str = "140.0.7339.0";\n',
+    ...overrides,
+  };
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  }
+  return root;
+}
+
+it('reads the API version, node protocol, migration paths and Chromium minimum from the source', () => {
+  const facts = readFacts(sourceTree());
+  expect(facts).toEqual({
+    apiVersion: 3,
+    nodeProtocol: 24,
+    schema: {
+      gateway: { target: 1203, from: [1201, 1202, 1203] },
+      node: { target: 2200, from: [2200] },
+    },
+    rewrites: [],
+    chromiumMinimum: '140.0.7339.0',
+  });
+  const withRewrites = sourceTree({ 'release/rewrites.json': '["transcripts"]' });
+  expect(readFacts(withRewrites).rewrites).toEqual(['transcripts']);
+});
+
+it('refuses facts it cannot read exactly once', () => {
+  expect(() => readFacts(sourceTree({ 'release/rewrites.json': '["everything"]' }))).toThrow(
+    'rewrites.json',
+  );
+  expect(() =>
+    readFacts(sourceTree({ 'crates/pirc-node/src/browser/mod.rs': 'pub const OTHER: u32 = 1;' })),
+  ).toThrow('exactly one const CHROMIUM_MINIMUM');
+  expect(() =>
+    readFacts(
+      sourceTree({
+        'crates/pirc-node/src/browser/other.rs': 'const CHROMIUM_MINIMUM: &str = "1.0.0.0";',
+      }),
+    ),
+  ).toThrow('found 2');
+  expect(() =>
+    readFacts(
+      sourceTree({
+        'crates/pirc-node/src/browser/mod.rs': 'const CHROMIUM_MINIMUM: &str = "new";',
+      }),
+    ),
+  ).toThrow('must be a string like');
+  expect(() =>
+    schemaPath('const SCHEMA_VERSION: i64 = 5; steps: &[Step { from: 1, sql: A }]', 'x'),
+  ).toThrow('last step ends');
+  expect(() =>
+    schemaPath(
+      'const SCHEMA_VERSION: i64 = 5; steps: &[Step { from: 1, sql: A }, Step { from: 3, sql: B }]',
+      'x',
+    ),
+  ).toThrow('starts at 3');
+});
+
+it('reads the real Gateway and node schema paths', () => {
+  const read = (file: string) => readFileSync(path.join(repo, file), 'utf8');
+  for (const file of [
+    'crates/pirc-gateway/src/db/schema.rs',
+    'crates/pirc-node/src/store/schema.rs',
+  ]) {
+    const found = schemaPath(read(file), file);
+    expect(found.from.at(-1)).toBe(found.target);
+    expect(found.from.length).toBeGreaterThan(0);
+  }
+});
+
+it('the release workflows pin actions, install without surprises and never publish', () => {
+  for (const name of ['release.yml', 'release-setup.yml']) {
+    const text = readFileSync(path.join(repo, '.github/workflows', name), 'utf8');
+    for (const line of text.split('\n')) {
+      const uses = /^\s*-?\s*uses:\s*(\S+)/.exec(line)?.[1];
+      if (uses && !uses.startsWith('./'))
+        expect(uses, line).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
+      // Dart packages come from the lockfile.
+      if (/\b(flutter|dart) pub get\b/.test(line)) expect(line).toContain('--enforce-lockfile');
+      // Release builds run no JavaScript package install; if one is added it runs no scripts.
+      if (/\b(bun|npm|pnpm|yarn) (install|ci|add)\b/.test(line)) {
+        expect(line).toContain('--ignore-scripts');
+        expect(line).toContain('--frozen-lockfile');
+      }
+    }
+  }
+  const release = readFileSync(path.join(repo, '.github/workflows/release.yml'), 'utf8');
+  // The release is created as a draft; nothing edits, publishes or replaces one.
+  expect(release).toContain('release-ci.ts draft');
+  expect(release).not.toMatch(/--draft=false|release (edit|delete|upload)|--clobber|--latest/);
+});
+
+/** A fake `gh` that plays the release API: one repository, releases made by `release create`. */
+function fakeGh(options: {
+  existing?: { tag_name: string; draft: boolean; assets: [] };
+  serve?: (name: string, bytes: Buffer) => Buffer;
+  publishOnCreate?: boolean;
+}) {
+  let release: Record<string, any> | undefined = options.existing;
+  const served = new Map<string, Buffer>();
+  const calls: string[][] = [];
+  const gh: Gh = (args) => {
+    calls.push(args);
+    if (args[0] === 'api' && args.includes('--paginate'))
+      return Buffer.from(release ? JSON.stringify(release) + '\n' : '');
+    if (args[0] === 'release' && args[1] === 'create') {
+      const files = args.slice(args.indexOf('--notes-file') + 2);
+      release = {
+        tag_name: args[2],
+        draft: !options.publishOnCreate,
+        assets: files.map((file, index) => {
+          const bytes = readFileSync(file);
+          const name = path.basename(file);
+          served.set(String(index + 1), options.serve ? options.serve(name, bytes) : bytes);
+          return { id: index + 1, name, size: bytes.length, digest: `sha256:${sha256Hex(bytes)}` };
+        }),
+      };
+      return Buffer.from('');
+    }
+    if (args[0] === 'api' && args[1] === '-H') return served.get(args.at(-1)!.split('/').pop()!)!;
+    throw new Error(`unexpected gh ${args.join(' ')}`);
+  };
+  return { gh, calls };
+}
+
+function buildRoot(android: boolean): string {
+  const root = mkdtempSync(path.join(tmpdir(), 'pirc-release-root-'));
+  dirs.push(root);
+  mkdirSync(path.join(root, 'dist/ci'), { recursive: true });
+  const assets = finalized(android);
+  const dir = path.join(root, 'dist/ci/assets');
+  mkdirSync(dir);
+  for (const name of readdirSync(assets))
+    writeFileSync(path.join(dir, name), readFileSync(path.join(assets, name)));
+  writeFileSync(path.join(root, 'dist/ci/RELEASE.md'), 'notes');
+  return root;
+}
+
+it('draft: creates one draft with every file, then re-downloads and verifies it', () => {
+  const root = buildRoot(true);
+  const { gh, calls } = fakeGh({});
+  draft(gh, root, version, true, 'o/r', 'v0.7.0');
+  const creates = calls.filter((call) => call[0] === 'release');
+  expect(creates).toHaveLength(1);
+  expect(creates[0]).toContain('--draft');
+  expect(creates[0]).toContain('--verify-tag');
+  const uploaded = creates[0]!
+    .slice(creates[0]!.indexOf('--notes-file') + 2)
+    .map((file) => path.basename(file));
+  expect(uploaded.sort()).toEqual([...assetNames(version, true), RELEASE_FILE, SUMS_FILE].sort());
+  // Nothing else ever touches the release: only the listing and the asset downloads follow.
+  expect(calls.filter((call) => call[0] !== 'api' && call[0] !== 'release')).toEqual([]);
+});
+
+it('draft: a draft asset replaced after upload fails the job', () => {
+  const root = buildRoot(false);
+  const name = assetNames(version, false).sort()[0]!;
+  const { gh } = fakeGh({
+    serve: (served, bytes) => (served === name ? Buffer.from(bytes.map((b) => b ^ 1)) : bytes),
+  });
+  expect(() => draft(gh, root, version, false, 'o/r', 'v0.7.0')).toThrow(
+    `${name}: SHA-256 differs`,
+  );
+});
+
+it('draft: never uploads to an existing release, published or draft', () => {
+  for (const [draftFlag, reason] of [
+    [false, 'after publishing'],
+    [true, 'already exists'],
+  ] as const) {
+    const root = buildRoot(false);
+    const { gh, calls } = fakeGh({
+      existing: { tag_name: 'v0.7.0', draft: draftFlag, assets: [] },
+    });
+    expect(() => draft(gh, root, version, false, 'o/r', 'v0.7.0')).toThrow(reason);
+    expect(calls.some((call) => call[0] === 'release')).toBe(false);
+  }
+});
+
+it('draft: stops when the release is not a draft after it was created', () => {
+  const root = buildRoot(false);
+  const { gh } = fakeGh({ publishOnCreate: true });
+  expect(() => draft(gh, root, version, false, 'o/r', 'v0.7.0')).toThrow('not a draft');
+});
+
+it('draft: refuses before uploading when the build files disagree', () => {
+  const root = buildRoot(false);
+  const name = assetNames(version, false).sort()[0]!;
+  writeFileSync(path.join(root, 'dist/ci/assets', name), 'changed after the files were written');
+  const { gh, calls } = fakeGh({});
+  expect(() => draft(gh, root, version, false, 'o/r', 'v0.7.0')).toThrow('differs');
+  expect(calls).toEqual([]);
 });
