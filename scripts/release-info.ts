@@ -12,6 +12,8 @@
  *   withdraw <version>                                 mark a release withdrawn
  *
  * Every editing command takes `--index <path>` (default release/index.json).
+ * `PIRC_RELEASE_INFO_REPOSITORY` (owner/name) points `add-release` at a test
+ * repository for the dry run; the written index must not be committed then.
  * `PIRC_RELEASE_INFO_GITHUB_BASE` points the GitHub requests at a test server
  * and exists for tests only; `PIRC_RELEASE_INFO_BIN` names a built validator
  * (default: `cargo run -p pirc-release-info`).
@@ -24,7 +26,11 @@ import { parseArgs } from 'node:util';
 
 const root = path.resolve(import.meta.dir, '..');
 const defaultIndex = path.join(root, 'release/index.json');
-const repository = 'mozufu/pirc';
+// `PIRC_RELEASE_INFO_REPOSITORY` names another repository for the dry run in a
+// test repository (docs/development/releasing.md); never set it for a real index.
+const repository = process.env.PIRC_RELEASE_INFO_REPOSITORY ?? 'mozufu/pirc';
+if (!/^[\w.-]+\/[\w.-]+$/.test(repository))
+  throw new Error(`PIRC_RELEASE_INFO_REPOSITORY must be owner/name, not ${repository}`);
 
 const kinds = ['security', 'bug', 'performance', 'compatibility'];
 const severities = ['info', 'low', 'medium', 'high', 'critical'];
@@ -47,7 +53,7 @@ function validatorCommand(): string[] {
 }
 
 /** Runs the Rust validator; its message is the reason shown to the owner. */
-function runValidator(args: string[]): Result {
+export function runValidator(args: string[]): Result {
   const [command, ...prefix] = validatorCommand();
   const run = Bun.spawnSync([command!, ...prefix, 'check', ...args], { cwd: root });
   return { code: run.exitCode, out: run.stdout.toString(), err: run.stderr.toString() };

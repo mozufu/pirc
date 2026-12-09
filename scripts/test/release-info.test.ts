@@ -247,6 +247,18 @@ describe('add-release', () => {
     expect(readFileSync(file, 'utf8')).toBe(emptyIndex);
   });
 
+  it('refuses a release that is not reported as immutable at all', async () => {
+    delete apiRelease.immutable;
+    requests.length = 0;
+    const file = indexFile(emptyIndex);
+    const result = await script_(['add-release', 'v0.12.2', '--index', file]);
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('not an immutable release');
+    expect(readFileSync(file, 'utf8')).toBe(emptyIndex);
+    // It never got as far as downloading the release file.
+    expect(requests.some((request) => request.includes('/releases/download/'))).toBe(false);
+  });
+
   it('refuses a draft', async () => {
     apiRelease.draft = true;
     const file = indexFile(emptyIndex);
@@ -477,6 +489,36 @@ describe('an index that is already invalid', () => {
       expect(result.err).toContain('duplicate_advisory');
       expect(readFileSync(file, 'utf8')).toBe(broken);
     }
+  });
+
+  it('is refused by every editing command and by check, whatever the command would add (P45)', async () => {
+    // Two advisories that share an id; add-release needs an index without the release.
+    const broken = JSON.parse(validIndex) as Json;
+    broken.advisories[1].id = broken.advisories[0].id;
+    const withoutRelease = JSON.stringify({ ...broken, releases: [] });
+    const text = JSON.stringify(broken);
+    const commands = [
+      ['add-release', 'v0.12.2'],
+      [
+        'add-advisory',
+        ...['--id', 'PIRC-2026-0009', '--kind', 'bug', '--severity', 'low'],
+        ...['--component', 'node', '--affected', '..0.2.0'],
+        ...['--title-en', 'A', '--summary-en', 'B', '--action', 'update'],
+      ],
+      ['retract-advisory', broken.advisories[0].id],
+      ['withdraw', '0.12.2'],
+    ];
+    for (const args of commands) {
+      const before = args[0] === 'add-release' ? withoutRelease : text;
+      const file = indexFile(before);
+      const result = await script_([...args, '--index', file]);
+      expect(result.code, args[0]).toBe(1);
+      expect(result.err, args[0]).toContain('duplicate_advisory');
+      expect(readFileSync(file, 'utf8'), args[0]).toBe(before);
+    }
+    const checked = await script_(['check', indexFile(text)]);
+    expect(checked.code).toBe(1);
+    expect(checked.err).toContain('duplicate_advisory');
   });
 
   it('is reported as unreadable when it is not JSON', async () => {
