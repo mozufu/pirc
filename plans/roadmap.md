@@ -1549,9 +1549,19 @@ starting from an installed 0.11.0 (P24).
 
 ## M11 Web and macOS cutover
 
+**Done ahead of M11 (2026-12), so that the packaged Web bundle works with the Gateway:**
+the Flutter Web build is what the release archives and the Nix package ship
+(`share/pirc/web`); CanvasKit and the fallback fonts are self-hosted; the CSP with
+`'wasm-unsafe-eval'` and no inline scripts is in `apps/app/web/index.html`; the nginx
+module sends `Cache-Control: no-cache` and drops validators from the entry files; the
+deploy docs describe the bundle. Details and what is still open:
+[client.md](client.md#web-build-m11). `apps/web` is no longer packaged but still in the
+tree. The hand-written service worker and Web Push were **not** done: the app has no
+Web Push yet, so they stay in M11 with Web Push itself.
+
 Outline: Flutter Web build (self-hosted CanvasKit and fonts, CSP with
-`'wasm-unsafe-eval'`, no inline scripts, hand-written service worker with build ID,
-Web Push, cache headers); agent HTML in a sandboxed opaque-origin iframe (P15); relative URLs in message content never resolve to the Gateway's origin, media a message names loads only from public addresses, and the app never runs a document fetched from the Gateway's origin;
+`'wasm-unsafe-eval'`, no inline scripts, cache headers: done early; hand-written
+service worker with build ID and Web Push: still open); agent HTML in a sandboxed opaque-origin iframe (P15); relative URLs in message content never resolve to the Gateway's origin, media a message names loads only from public addresses, and the app never runs a document fetched from the Gateway's origin;
 web-only screens (management approval, pairing QR, the pairing v2 approval route
 built in M8); the app switches to pairing v2 only
 (`PIRC_PAIRING_V2` removed, v2 always on), the deploy docs gain the router for the two
@@ -1559,7 +1569,8 @@ v2 routes without identity, and v1 is deleted (`POST /api/devices` returning a t
 the `pirc://pair` token link, the Devices page "Pair a new device"); device acceptance
 of answering the same question on Web and on the phone at the same time (moved from
 M8, whose Web is the old `apps/web`, not kept working with the rewritten Gateway);
-Nix packaging and nginx headers; delete `apps/web`. Add the production Flutter Web
+Nix packaging and nginx headers (done early); delete `apps/web`, its `csp-policy.ts` and
+`sw.js`. Add the production Flutter Web
 service to M10's Compose setup and verify fresh install, v2 phone pairing, and an
 M10B update between two local test builds on Compose with the Web service, without
 regressing either, including the real browser approval of a bound `updates:apply`

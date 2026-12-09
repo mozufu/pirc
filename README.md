@@ -21,7 +21,7 @@ pirc 0.11.0 keeps these parts:
 
 pirc 0.11.0 changes the product that the user sees:
 
-- **One Flutter client for Android, Web and macOS** ([`apps/app`](apps/app/README.md)). It follows design direction E ([design handoff](docs/design/README.md)). It replaced the old Flutter Android client at the M8 cutover. It replaces the Svelte web app ([`apps/web`](apps/web/README.md)) at the Web and macOS cutover (M11). The old web client receives no new work.
+- **One Flutter client for Android, Web and macOS** ([`apps/app`](apps/app/README.md)). It follows design direction E ([design handoff](docs/design/README.md)). It replaced the old Flutter Android client at the M8 cutover. Its Web build is what the release archives and the Nix package ship as the web bundle; the Svelte web app ([`apps/web`](apps/web/README.md)) is no longer packaged and is deleted at the Web and macOS cutover (M11). The old web client receives no new work.
 - **Named pots replace the assistant chat.** Each pot is a persistent agent with its own personality, memory, permissions, models and budget. See [pots.md](plans/pots.md).
 - **Four tabs.** The Chat tab holds pots and groups of pots. The Work tab holds coding sessions, grouped by project. Activity and Calendar are the other two tabs.
 - **New flows only.** First-send is the only way to create a session. The database schemas start from a new baseline in 0.11.0; later schema changes ship forward migrations.
@@ -42,7 +42,7 @@ On one machine, run the gateway and a node next to each other. For more than one
 | [`crates/`](crates)                               | Rust gateway, node, agent, model providers, protocol and conformance suite |
 | [`apps/app/`](apps/app/README.md)                 | The new Flutter client (Android, Web, macOS)                               |
 | [`packages/`](packages)                           | Dart packages of the new client: transport, UI and native rendering        |
-| [`apps/web/`](apps/web/README.md)                 | Old Svelte web client; deleted at M11                                      |
+| [`apps/web/`](apps/web/README.md)                 | Old Svelte web client, no longer packaged; deleted at M11                  |
 | [`plans/`](plans/README.md)                       | Direction, decisions, roadmap and open work for the rewrite                |
 | [`docs/`](docs/README.md)                         | Guides, architecture, deployment and design                                |
 | [`nix/`](nix/README.md), [`flake.nix`](flake.nix) | Nix packages, development shell and NixOS module                           |
@@ -130,7 +130,7 @@ nix build .#pirc-node
 
 The NixOS module runs the gateway and, by default, a local node, as two unprivileged service accounts. It can generate an nginx virtual host that uses an Authelia-compatible `auth_request` endpoint. Model providers, agent configuration, secrets, TLS certificates, workspace permissions and host names are explicit inputs, not unsafe defaults.
 
-The [deployment guides](docs/deploy/README.md) cover topology, configuration, the reverse proxy, the NixOS module, macOS launchd nodes, secrets, backups and troubleshooting. To move from 0.10.x or earlier to 0.11.0, back up your state, then start with new state, pair the devices again and log in to the providers again. The Svelte web bundle (`apps/web`) does not work with this Gateway; the [Web bundle](docs/deploy/reverse-proxy.md#web-bundle) section says what to serve until the Web cutover.
+The [deployment guides](docs/deploy/README.md) cover topology, configuration, the reverse proxy, the NixOS module, macOS launchd nodes, secrets, backups and troubleshooting. To move from 0.10.x or earlier to 0.11.0, back up your state, then start with new state, pair the devices again and log in to the providers again. The packaged web bundle is the Flutter Web build of `apps/app`; the old Svelte web client (`apps/web`) does not work with this Gateway. The [Web bundle](docs/deploy/reverse-proxy.md#web-bundle) section describes what it contains and how to serve it.
 
 ## Documentation
 

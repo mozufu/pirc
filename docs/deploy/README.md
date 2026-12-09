@@ -21,7 +21,7 @@ These pages describe how to run pirc outside a development checkout. Each page c
 ## Requirements
 
 - The two native executables: `pirc-gateway` and `pirc-node` (chat: `pirc-node chat`). `cargo build --locked --release -p pirc-gateway -p pirc-node` produces them in `target/release/`; Nix packages are `.#pirc-gateway` and `.#pirc-node`. No Bun/Node runtime, srt or Playwright package is shipped. Install git, Linux bubblewrap, Chromium/Chrome and optional ffmpeg. 0.11.0 starts on new state: see the [fresh start](upgrades.md#pirc-0110-fresh-start-from-010x-or-earlier). The Gateway and every node must run the same [node protocol](upgrades.md#upgrade-order-and-the-node-protocol).
-- A static web server for the Web client; the gateway does **not** serve it. The bundle in `apps/web/dist` and in the gateway package's `share/pirc/web` is the old Svelte client, which this Gateway refuses (`426`). Build the Flutter Web client instead: see [Web bundle](reverse-proxy.md#web-bundle).
+- A static web server for the Web client; the gateway does **not** serve it. The bundle is the Flutter Web build of `apps/app`: `share/pirc/web` in the release archives and in the gateway's Nix package (the old Svelte client in `apps/web` is no longer packaged, and this Gateway refuses it with `426`). See [Web bundle](reverse-proxy.md#web-bundle).
 - A reverse proxy that performs forward authentication (Authelia or compatible) and terminates TLS.
 - A model backend reachable **from the gateway**: a subscription login made in the web UI, or an API-key endpoint from the web UI or `models.json`.
 - A private network (VPN, tailnet, LAN). pirc is a single-user tool; see the threat model in the [top-level README](../../README.md#security-model).

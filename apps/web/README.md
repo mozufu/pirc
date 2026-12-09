@@ -1,5 +1,7 @@
 # pirc web client
 
+> **Retired.** The release archives and the Nix package ship the Flutter Web build of [`apps/app`](../app/README.md) instead, and this Gateway refuses this client (`426`). It stays in the repository, receives no new work and is deleted at M11.
+
 Standalone Svelte 5 + TypeScript + Vite client for the pirc gateway. This package intentionally uses no SvelteKit server runtime; the build is a static bundle (`dist/`) that any web server can serve (see [`docs/deploy/reverse-proxy.md`](../../docs/deploy/reverse-proxy.md)).
 
 ## Commands

@@ -18,23 +18,26 @@ Rules that hold for every route:
 - Pass `Host` and `Origin` through unchanged; the gateway compares them exactly against `PIRC_ALLOWED_HOSTS` and `PIRC_ALLOWED_ORIGINS`.
 - Use TLS end to end from the client to the proxy. The proxy → gateway hop is plain HTTP on loopback or a private interface.
 - Do not expose the gateway or the proxy on the public Internet (no Tailscale Funnel). Forward auth is a second factor for a private network, not an Internet-facing login.
-- Static serving: the bundle is immutable per build. The `index.html` and `sw.js` should be served with `Cache-Control: no-cache` so upgrades are seen; hashed files under `/assets/` may be cached for long.
+- Static serving: send `Cache-Control: no-cache` (store, but revalidate) with every file. The Flutter Web build has no content-hashed file names (`main.dart.js`, `flutter_bootstrap.js`, `canvaskit/` and `assets/` keep their names from build to build), so nothing may be cached for long, and a stale entry file would pair a new page with old code. See [Web bundle](#web-bundle).
 - Send the [security response headers](#security-response-headers) with the static app.
 
 ## Web bundle
 
-The gateway does not serve the Web client; a static server behind the proxy does.
+The gateway does not serve the Web client; a static web server behind the proxy does. The Web client is the Flutter Web build of `apps/app`. It is the only Web client this Gateway accepts: the old Svelte client (`apps/web`) sends no `X-Pirc-Client` header, so the Gateway answers its API calls `426 client_upgrade_required` ([Client version](../development/gateway-and-node.md#client-version)). It is no longer packaged and stays in the repository only until the Web cutover (M11, see the [roadmap](../../plans/roadmap.md)) deletes it.
 
-The old Svelte client (`apps/web`) does not work with this Gateway. It sends no `X-Pirc-Client` header, so the Gateway answers its API calls `426 client_upgrade_required` ([Client version](../development/gateway-and-node.md#client-version)), and the page shows an error instead of sessions. The Nix package's `share/pirc/web`, the release archives' `share/pirc/web` and `apps/web/dist` still hold that client until the Web cutover (M11, see the [roadmap](../../plans/roadmap.md)); do not serve them.
+Where the bundle is:
 
-What to serve is the Flutter Web build of `apps/app`:
+- **Release archives**: `share/pirc/web` in `pirc-v<version>-darwin-arm64.tar.gz`, and `web/` in `pirc-web-v<version>.tar.gz`.
+- **Nix**: the gateway package's `share/pirc/web`, which the [NixOS module](nixos.md)'s virtual host serves.
+- **From source**: `apps/app/tool/build_web.sh` (needs the Flutter SDK the repository pins, and Python 3) writes `apps/app/build/web`. It runs `flutter build web --release --no-web-resources-cdn --pwa-strategy=none` and checks that the fallback fonts are mirrored.
 
-```sh
-cd apps/app
-flutter build web
-```
+Serve that directory at `/` with a fallback to `index.html` (the app routes in the browser). What the bundle contains and what it loads:
 
-The files are in `apps/app/build/web`. Serve that directory at `/`. No release or Nix package carries this build yet. Its production setup (self-hosted CanvasKit and fonts, a content security policy, the service worker and cache headers) is part of M11 ([plans/client.md](../../plans/client.md#web-build-m11)), so treat a self-built bundle as a preview and check it behind your proxy before you rely on it. The [NixOS module](nixos.md)'s virtual host serves the package's `share/pirc/web`, so it serves the old client until M11; to serve your own build, set the virtual host's `root` with `lib.mkForce`.
+- **Self-hosted engine and fonts.** CanvasKit is in `canvaskit/`, not loaded from `gstatic.com`. Text uses Roboto; the Noto fonts for Chinese (Noto Sans TC), emoji, symbols and math are in `fonts/` (the engine's fallback fonts, mirrored; their license is `fonts/LICENSE.txt`). The page loads nothing from another host. Text in other scripts, such as Arabic or Devanagari, and the Japanese or Korean variants of Han characters, draw as empty boxes: they are not mirrored, to avoid a third-party request.
+- **No inline scripts.** The Flutter loader's configuration is the external `flutter_bootstrap.js`. The page's [content security policy](#security-response-headers) is the old client's plus `'wasm-unsafe-eval'` for CanvasKit.
+- **No service worker.** Flutter's generated worker is disabled, and the app registers none: it does not use Web Push (phones get push through UnifiedPush). Nothing is cached offline. A browser that visited the old client may still hold its service worker, which only passes page requests to the network; clearing site data for the host removes it.
+- **No content-hashed files**, so nothing may be cached without revalidation (see [Routes](#routes)). Entry files whose bytes change with every build (`index.html`, `flutter_bootstrap.js`, `flutter.js`, `version.json`, `manifest.json`) should also go without `ETag` and `Last-Modified` when the server cannot tell builds apart by modification time, as with files in the Nix store.
+- **Size.** The bundle is about 56 MB, 37 MB of it `canvaskit/` (CanvasKit builds for several browsers and modes; a browser fetches one). A first load in Chrome transfers about 20 MB uncompressed: `main.dart.js` 10 MB, CanvasKit 5.8 MB, and 4 MB of icon and math fonts. Enable compression for `.js`, `.wasm`, `.json` and font files (the app and CanvasKit shrink to about a third), and serve `.wasm` as `application/wasm` (nginx and Caddy do by default).
 
 ## Device tokens
 
@@ -100,6 +103,20 @@ server {
     proxy_read_timeout 1h;
   }
 
+  # The Flutter Web build has no hashed file names: revalidate everything. The
+  # entry files also go without validators, which matters when a file's
+  # modification time never changes (the Nix store); drop the last two lines if yours does.
+  location ~ ^/(?:index\.html|flutter_bootstrap\.js|flutter\.js|version\.json|manifest\.json|sw\.js)$ {
+    auth_request /_pirc_auth;
+    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Cache-Control "no-cache" always;
+    etag off;
+    if_modified_since off;
+  }
+
   location / {
     auth_request /_pirc_auth;
     try_files $uri $uri/ /index.html;
@@ -109,6 +126,7 @@ server {
     add_header Referrer-Policy "no-referrer" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
+    add_header Cache-Control "no-cache" always;
   }
 }
 ```
@@ -117,7 +135,7 @@ server {
 
 ## Security response headers
 
-The static app (not `/api/` or `/node/`) is sent with these headers:
+The static app (not `/api/` or `/node/`) is sent with these headers (the first four are security headers; `Cache-Control` rides along, see [Web bundle](#web-bundle)):
 
 | Header                                            | Why                                                                                                                |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -125,6 +143,7 @@ The static app (not `/api/` or `/node/`) is sent with these headers:
 | `X-Frame-Options: DENY`                           | The same for browsers that do not read `frame-ancestors`.                                                          |
 | `Referrer-Policy: no-referrer`                    | A link followed from the app does not tell the destination where the app is.                                       |
 | `X-Content-Type-Options: nosniff`                 | Files are used as the type they are served as. The gateway already sets this on `/api/`.                           |
+| `Cache-Control: no-cache`                         | Every file is revalidated: the bundle has no hashed file names.                                                    |
 
 The rest of the page policy (what the page may load) is a `<meta http-equiv="Content-Security-Policy">` element in the Web bundle's `index.html` (`apps/app/web/index.html`), so every deployment has it without proxy configuration:
 
@@ -152,6 +171,7 @@ pirc.example.ts.net {
     Referrer-Policy "no-referrer"
     X-Content-Type-Options "nosniff"
     X-Frame-Options "DENY"
+    Cache-Control "no-cache"
   }
   # … forward auth, /api/ and /node/connect handlers, static file server …
 }
@@ -230,6 +250,7 @@ http:
           Referrer-Policy: no-referrer
           X-Content-Type-Options: nosniff
           X-Frame-Options: DENY
+          Cache-Control: no-cache
   services:
     pirc-gateway:
       loadBalancer:
@@ -241,7 +262,7 @@ http:
 
 - Authelia's `Remote-User` must be renamed to the gateway's identity header (`X-Pirc-User` by default). With Traefik that is a second `headers` middleware on `pirc-api`, or configure Authelia to emit the header name you set in `PIRC_IDENTITY_HEADER`.
 - On Traefik v2 the matcher is `HeadersRegexp`.
-- Serve the web bundle from any static server (nginx, Caddy, `python3 -m http.server` in a pinch); it is plain files.
+- Serve the web bundle from any static server (nginx, Caddy, a plain file server in a pinch) with a fallback to `index.html` and the headers above; it is plain files.
 
 ## Verifying
 
@@ -270,8 +291,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" $H/ap
 curl -s -o /dev/null -w '%{http_code}\n' -H 'Upgrade: websocket' -H 'Connection: Upgrade' \
   -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGVzdA==' $H/node/connect
 
-# 6. The static app carries the security headers (all four lines appear).
-curl -sI $H/ | grep -iE '^(content-security-policy|referrer-policy|x-content-type-options|x-frame-options):'
+# 6. The static app carries the security headers and is revalidated (all five lines appear).
+curl -sI $H/ | grep -iE '^(content-security-policy|referrer-policy|x-content-type-options|x-frame-options|cache-control):'
 ```
 
 Then log in through the browser and confirm `GET /api/nodes` lists every node.

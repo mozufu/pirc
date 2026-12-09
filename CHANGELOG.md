@@ -13,6 +13,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Changed
 
+- The web bundle in the release archives and the Nix package is now the Flutter Web build of the new app (the old Svelte client, which this Gateway refuses with `426`, is no longer packaged). It loads CanvasKit and its fonts (Roboto, Noto Sans TC, emoji, symbols) from the bundle, with a content security policy without inline scripts, registers no service worker, and the NixOS nginx virtual host revalidates its files (`Cache-Control: no-cache`). Release builds need the pinned Flutter SDK (`PIRC_RELEASE_FLUTTER`); the Nix package no longer needs the Bun dependency hash.
 - Remove the legacy per-session observational memory and its `features.observationalMemory` settings, panel state and commands. Session handoffs, repository memory (`features.workspaceMemory`), workspace search and `recall` remain; compaction uses the regular compaction thresholds.
 
 ### Fixed

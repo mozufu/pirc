@@ -17,7 +17,7 @@ packages/pirc_client/        API models, transport, timeline reducer, repositori
 packages/pirc_ui/            design tokens, theme, shared components, adaptive scaffold
 packages/pirc_render/        chat content: Markdown, code, math, tables, images, HTML (static and forms), Mermaid
 packages/pirc_render_document/  fetched documents and the script runtime (Android only; tier 3 lives here)
-apps/web/                    old web app; keeps building until M11 deletes it
+apps/web/                    old web app; no longer packaged; M11 deletes it
 ```
 
 The new app's Android application ID and macOS bundle ID are `org.mozufu.pirc`
@@ -183,15 +183,40 @@ nginx and Authelia), on the official Tailscale service.
 
 ## Web build (M11)
 
-- CanvasKit and fonts are self-hosted (`--no-web-resources-cdn`, font fallback base
-  URL), including Noto Sans TC and emoji; measure the first-load size.
-- CSP: the current policy (`apps/web/csp-policy.ts`) plus `'wasm-unsafe-eval'` in
-  `script-src`; no inline scripts (external bootstrap configuration).
-- Flutter's generated service worker is disabled; the hand-written `sw.js` keeps the
-  build ID, Web Push handlers, shell caching that refuses login redirects, and click
-  routing; its cache rules are rewritten for Flutter's output.
-- nginx: `Cache-Control: no-cache` for `index.html`, `flutter_bootstrap.js`,
-  `flutter.js`, `version.json`, `sw.js` and unhashed engine files.
+The packaging part of this section was done ahead of the M11 cutover (2026-12), so
+that the release archives and the Nix package ship a Web bundle the Gateway accepts.
+Marked **done** below; the rest stays for M11.
+
+- **Done.** CanvasKit and fonts are self-hosted (`--no-web-resources-cdn`, font
+  fallback base URL `fonts/`). The app bundles no fonts of its own, so the engine's
+  fallback fonts are mirrored in `apps/app/web/fonts`: Roboto, Noto Sans TC, Noto Color
+  Emoji, Noto Sans Symbols and Math (126 WOFF2 slices, 5 MB, OFL licence file, SHA-256
+  list, `tool/mirror_web_fonts.py`). Other scripts and the Japanese, Korean and
+  Simplified Chinese variants of Han characters draw as empty boxes; add families to
+  the mirror if needed. First load in Chrome: about 20 MB uncompressed (`main.dart.js`
+  10 MB, CanvasKit 5.8 MB, icon and math fonts 4 MB); the whole bundle is 56 MB, 37 MB
+  of it unused `canvaskit/` variants that a later pass can prune.
+  `apps/app/tool/build_web.sh` is the single build command.
+- **Done.** CSP: the old policy plus `'wasm-unsafe-eval'` in `script-src`, with
+  `base-uri 'self'` (Flutter's `<base>`), in `apps/app/web/index.html`; no inline
+  scripts (`web/flutter_bootstrap.js` is the external bootstrap configuration);
+  `test/web_shell_test.dart` guards both. Checked in Chrome: boots with no violation
+  and no request to another host. `frame-ancestors` and the other headers stay in the
+  web server (nginx module, deploy docs).
+- **Not needed yet.** Flutter's generated service worker is disabled and the app
+  registers none. The hand-written `sw.js` (build ID, Web Push handlers, shell caching
+  that refuses login redirects, click routing) is only needed once the app implements
+  Web Push, which it does not (push is UnifiedPush on Android). When Web Push is added
+  in M11, port the old `apps/web/public/sw.js` with its cache rules rewritten for
+  Flutter's output; until then a browser that still holds the old client's worker only
+  gets network passthrough.
+- **Done.** nginx: `Cache-Control: no-cache` for every file (Flutter's output has no
+  content-hashed names, so there is no long-cache class), and no validators for
+  `index.html`, `flutter_bootstrap.js`, `flutter.js`, `version.json`, `manifest.json`
+  and `sw.js`, because files in the Nix store share one modification time.
+- **Done.** Packaging: the release archives and `nix/web.nix`
+  (`flutter344.buildFlutterApplication`) ship the Flutter Web build; the Client
+  workflow builds it with the same script.
 - Web-only features to carry over: Web Push, the management approval screen
   (`/?nativeManagement=<id>`), creating a pairing and its QR, PWA install and the
   update prompt, link parameters used by notifications (`session`, `interactionId`,
