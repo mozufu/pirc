@@ -8,7 +8,7 @@
 //!
 //! | event | calls |
 //! | --- | --- |
-//! | socket open | send `register` (protocol, role, workspaces with roles), start the 15 s heartbeat |
+//! | socket open | send `register` (protocol, role, workspaces with roles), start the 15 s heartbeat (a `heartbeat` message and a WebSocket Ping; 45 s without any inbound frame drops the link) |
 //! | `registered` | [`LinkSender::set_registered`], `agent_gateway.connect()` (runner), `mirror.connect(mirrors)` (panels), send `activity`, `models.set(models, inference)` |
 //! | `models` | `models.set(models, inference)` |
 //! | `model_delta`/`model_end`/`model_error` | `inference.receive(frame)` (runner) |
@@ -65,6 +65,13 @@ pub const PROTOCOL_MISMATCH_RETRY_MAX_MS: u64 = 300_000;
 /// `heartbeat` interval while the socket is open (the gateway drops a
 /// node silent for 45 s).
 pub const HEARTBEAT_MS: u64 = 15_000;
+/// How long the link may hear nothing from the gateway (no message, no
+/// WebSocket Ping or Pong) before it counts as dead and is closed to
+/// reconnect. Each heartbeat goes out with a WebSocket Ping and is answered
+/// by a Pong (the library's own reply, which every gateway version gives)
+/// and by a `heartbeat_ack`, so a healthy link is never quiet this long. It
+/// equals the gateway's own limit for a silent node.
+pub const LINK_IDLE_MS: u64 = 45_000;
 /// Run and lease changes within this window go out as one `activity` frame.
 pub const ACTIVITY_COALESCE_MS: u64 = 100;
 /// How long the link waits for the gateway's answer to its own close frame
@@ -287,7 +294,7 @@ pub async fn run(node: Node) {
         if node.closing() {
             break;
         }
-        let ended = connect(&node, &endpoint, &mut terminated).await;
+        let ended = connect(&node, &endpoint, &mut terminated, LinkTiming::default()).await;
         if ended.registered {
             refusal_reported = false;
             mismatches = 0;
@@ -429,9 +436,48 @@ async fn open_socket(
     }
 }
 
+/// The link's clocks; [`LinkTiming::default`] holds the constants above, a
+/// test gives shorter ones.
+#[derive(Clone, Copy)]
+struct LinkTiming {
+    connect: Duration,
+    heartbeat: Duration,
+    idle: Duration,
+}
+
+impl Default for LinkTiming {
+    fn default() -> Self {
+        Self {
+            connect: Duration::from_millis(CONNECT_TIMEOUT_MS),
+            heartbeat: Duration::from_millis(HEARTBEAT_MS),
+            idle: Duration::from_millis(LINK_IDLE_MS),
+        }
+    }
+}
+
+/// Write one frame, giving up when `idle` fires first: a frame that cannot
+/// even be buffered for that long means the network is gone (the gateway
+/// itself drops a node it has not heard from for as long). `Err(None)` is
+/// that stall, `Err(Some(_))` a failed write.
+async fn write_within(
+    sink: &mut (impl SinkExt<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin),
+    message: Message,
+    idle: &mut std::pin::Pin<&mut tokio::time::Sleep>,
+) -> Result<(), Option<tokio_tungstenite::tungstenite::Error>> {
+    tokio::select! {
+        sent = sink.send(message) => sent.map_err(Some),
+        () = idle => Err(None),
+    }
+}
+
 /// One connection, from the handshake until the socket closes or the node
 /// terminates it.
-async fn connect(node: &Node, endpoint: &Url, terminated: &mut watch::Receiver<bool>) -> Ended {
+async fn connect(
+    node: &Node,
+    endpoint: &Url,
+    terminated: &mut watch::Receiver<bool>,
+    timing: LinkTiming,
+) -> Ended {
     let mut request = match endpoint.as_str().into_client_request() {
         Ok(request) => request,
         Err(error) => {
@@ -472,7 +518,7 @@ async fn connect(node: &Node, endpoint: &Url, terminated: &mut watch::Receiver<b
         .max_message_size(Some(NODE_FRAME_MAX_BYTES))
         .max_frame_size(Some(NODE_FRAME_MAX_BYTES));
     let opened = tokio::select! {
-        opened = open_socket(request, config, connector, Duration::from_millis(CONNECT_TIMEOUT_MS)) => opened,
+        opened = open_socket(request, config, connector, timing.connect) => opened,
         () = stopped(terminated) => return Ended::default(),
     };
     let socket = match opened {
@@ -499,8 +545,14 @@ async fn connect(node: &Node, endpoint: &Url, terminated: &mut watch::Receiver<b
     let mut queue = node.link.open();
     let id = queue.id;
     node.link.send(&NodeMessage::Register(registration));
-    let start = tokio::time::Instant::now() + Duration::from_millis(HEARTBEAT_MS);
-    let mut heartbeat = tokio::time::interval_at(start, Duration::from_millis(HEARTBEAT_MS));
+    let start = tokio::time::Instant::now() + timing.heartbeat;
+    let mut heartbeat = tokio::time::interval_at(start, timing.heartbeat);
+    // The last time anything came from the gateway (or the node finished
+    // handling it: its own slowness is not the network's); the link is dead
+    // `timing.idle` after it.
+    let mut heard = tokio::time::Instant::now();
+    let silence = tokio::time::sleep_until(heard + timing.idle);
+    tokio::pin!(silence);
     let mut registered = false;
     let mut close_code: Option<u16> = None;
     let mut close_reason = String::new();
@@ -515,21 +567,49 @@ async fn connect(node: &Node, endpoint: &Url, terminated: &mut watch::Receiver<b
             () = &mut handshake, if closing => break,
             frame = queue.recv(), if !closing => {
                 let Some(frame) = frame else { break };
-                let sent = sink.send(Message::text(frame.clone())).await;
+                let sent = write_within(&mut sink, Message::text(frame.clone()), &mut silence).await;
                 queue.written(&frame);
-                if let Err(error) = sent {
-                    crate::log::warn(&format!("node transport failure: {error}"));
-                    break;
+                match sent {
+                    Ok(()) => {}
+                    Err(Some(error)) => {
+                        crate::log::warn(&format!("node transport failure: {error}"));
+                        break;
+                    }
+                    Err(None) => {
+                        warn_silent(heard);
+                        break;
+                    }
                 }
             }
             _ = heartbeat.tick(), if !closing => {
                 node.link.send(&NodeMessage::Heartbeat);
+                // The transport-level probe: the peer's library answers it
+                // with a Pong without the gateway's code being involved.
+                match write_within(&mut sink, Message::Ping(Default::default()), &mut silence).await {
+                    Ok(()) => {}
+                    Err(Some(error)) => {
+                        crate::log::warn(&format!("node transport failure: {error}"));
+                        break;
+                    }
+                    Err(None) => {
+                        warn_silent(heard);
+                        break;
+                    }
+                }
+            }
+            () = &mut silence, if !closing => {
+                warn_silent(heard);
+                break;
             }
             () = stopped(terminated) => {
                 // `socket.terminate()`: no close frame.
                 break;
             }
             message = stream.next() => {
+                if message.is_some() {
+                    heard = tokio::time::Instant::now();
+                    silence.as_mut().reset(heard + timing.idle);
+                }
                 let text = match message {
                     None => break,
                     Some(Err(error)) => {
@@ -572,6 +652,8 @@ async fn connect(node: &Node, endpoint: &Url, terminated: &mut watch::Receiver<b
                     continue;
                 };
                 handle(node, id, &mut registered, message).await;
+                heard = tokio::time::Instant::now();
+                silence.as_mut().reset(heard + timing.idle);
             }
         }
     }
@@ -593,6 +675,15 @@ async fn connect(node: &Node, endpoint: &Url, terminated: &mut watch::Receiver<b
     node.inference.disconnect();
     node.streams.close_all();
     ended
+}
+
+/// The link heard nothing since `heard`: it is dropped and reconnects.
+fn warn_silent(heard: tokio::time::Instant) {
+    crate::log::warn(&format!(
+        "the gateway link was silent for {} s (no message, ping reply or heartbeat answer); \
+         closing it to reconnect",
+        heard.elapsed().as_secs()
+    ));
 }
 
 /// A frame the link schema accepts, else `None` (ignored).
@@ -1061,6 +1152,101 @@ mod tests {
             "{error}"
         );
         held.abort();
+    }
+
+    /// Shortened clocks: a heartbeat every 50 ms, a dead link after 400 ms.
+    fn quick() -> LinkTiming {
+        LinkTiming {
+            connect: Duration::from_secs(5),
+            heartbeat: Duration::from_millis(50),
+            idle: Duration::from_millis(400),
+        }
+    }
+
+    async fn fake_gateway() -> (tokio::net::TcpListener, Url) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = endpoint(&format!("ws://{}", listener.local_addr().unwrap())).unwrap();
+        (listener, url)
+    }
+
+    #[tokio::test]
+    async fn a_link_that_goes_silent_is_closed_and_reconnects() {
+        let f = crate::workspace_memory::tests::Fixture::new().await;
+        let (listener, url) = fake_gateway().await;
+        // Accepts and reads the registration, then neither reads nor answers
+        // (so no Pong either) and never closes: a network that died.
+        let gateway = tokio::spawn(async move {
+            let mut held = Vec::new();
+            loop {
+                let (tcp, _) = listener.accept().await.unwrap();
+                let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
+                let register = socket.next().await.unwrap().unwrap();
+                assert!(
+                    register
+                        .into_text()
+                        .unwrap()
+                        .contains(r#""type":"register""#)
+                );
+                held.push(socket);
+            }
+        });
+        let mut terminated = f.node.terminated();
+        for attempt in 1..=2 {
+            let started = std::time::Instant::now();
+            let ended = tokio::time::timeout(
+                Duration::from_secs(10),
+                connect(&f.node, &url, &mut terminated, quick()),
+            )
+            .await
+            .unwrap_or_else(|_| panic!("attempt {attempt} did not drop the silent link"));
+            let silent_for = started.elapsed();
+            assert!(!ended.registered && ended.close_code.is_none());
+            assert!(
+                silent_for >= Duration::from_millis(350) && silent_for < Duration::from_secs(5),
+                "{silent_for:?}"
+            );
+            assert!(!f.node.link.is_registered());
+        }
+        gateway.abort();
+        f.node.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_quiet_link_that_answers_pings_stays_up() {
+        let f = crate::workspace_memory::tests::Fixture::new().await;
+        let (listener, url) = fake_gateway().await;
+        // Reads (so tungstenite answers each Ping with a Pong) but sends no
+        // message of its own, not even a `heartbeat_ack`, as an old gateway
+        // that did not answer heartbeats would.
+        let gateway = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            let mut pings = 0;
+            while let Some(Ok(message)) = socket.next().await {
+                if matches!(message, Message::Ping(_)) {
+                    pings += 1;
+                }
+            }
+            pings
+        });
+        let node = f.node.clone();
+        let mut terminated = f.node.terminated();
+        let link =
+            tokio::spawn(async move { connect(&node, &url, &mut terminated, quick()).await });
+        // More than three times the idle limit.
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        assert!(!link.is_finished(), "a healthy quiet link was dropped");
+        f.node.close().await;
+        let ended = tokio::time::timeout(Duration::from_secs(5), link)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(ended.close_code.is_none());
+        let pings = tokio::time::timeout(Duration::from_secs(5), gateway)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(pings >= 10, "{pings} pings");
     }
 
     fn register() -> NodeMessage {
