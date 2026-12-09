@@ -80,10 +80,16 @@ it('finds the dated changelog entry of a staged version and none for its release
 it('does not accept a green PR, other commit, branch or incomplete main check', () => {
   const green = { head_sha: 'abc', head_branch: 'main', event: 'push', conclusion: 'success' };
   expect(() => requireGreenCheck([green], 'abc', 'check.yml')).not.toThrow();
+  const dispatched = { ...green, event: 'workflow_dispatch' };
+  expect(() => requireGreenCheck([dispatched], 'abc', 'client.yml')).not.toThrow();
+  expect(() =>
+    requireGreenCheck([{ ...dispatched, conclusion: 'failure' }, green], 'abc', 'client.yml'),
+  ).toThrow();
   for (const wrong of [
     { ...green, head_sha: 'old' },
     { ...green, head_branch: 'feature' },
     { ...green, event: 'pull_request' },
+    { ...green, event: 'schedule' },
     { ...green, conclusion: 'failure' },
     { ...green, conclusion: null },
   ])

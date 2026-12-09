@@ -47,8 +47,13 @@ export function releaseTag(tag: string, version: string): string {
 
 type Run = { head_sha: string; head_branch: string; event: string; conclusion: string | null };
 export function requireGreenCheck(runs: Run[], commit: string, workflow: string): void {
+  // A push to main, or a run started by hand on main (`gh workflow run <file> --ref main`)
+  // for a release commit that touches none of the workflow's paths. The newest counts.
   const latest = runs.find(
-    (run) => run.head_sha === commit && run.head_branch === 'main' && run.event === 'push',
+    (run) =>
+      run.head_sha === commit &&
+      run.head_branch === 'main' &&
+      (run.event === 'push' || run.event === 'workflow_dispatch'),
   );
   if (latest?.conclusion !== 'success')
     throw new Error(
@@ -264,8 +269,6 @@ if (import.meta.main) {
           `head_sha=${commit}`,
           '-f',
           'branch=main',
-          '-f',
-          'event=push',
           '-f',
           'per_page=100',
         ],
