@@ -17,3 +17,34 @@ configuration is `web/flutter_bootstrap.js`). The engine's fallback fonts are mi
 `web/fonts`; after a Flutter upgrade run `tool/mirror_web_fonts.py --update`. To try it:
 serve `build/web` with any static server behind the Gateway's `/api/` (see
 [Reverse proxy](../../docs/deploy/reverse-proxy.md#web-bundle)).
+
+## Android build inputs
+
+Gradle checks what it downloads. `android/gradle/wrapper/gradle-wrapper.properties` pins the
+Gradle distribution with `distributionSha256Sum` (the value published beside the release at
+`services.gradle.org/distributions/gradle-<version>-all.zip.sha256`; change it with
+`distributionUrl`). `android/gradle/verification-metadata.xml` holds the SHA-256 of every
+dependency, plugin and Flutter engine artifact the Android builds resolve, and a download
+that does not match fails the build.
+
+When an Android dependency, a Flutter plugin or the Flutter SDK changes and the build reports
+a missing or mismatching checksum, regenerate the file with the tasks the CI and release builds
+run. The first build (which may itself stop on the missing checksum) puts the Gradle wrapper and
+`local.properties` in place:
+
+```sh
+flutter pub get
+cd apps/app && flutter build apk --debug --flavor standard
+cd android
+./gradlew --write-verification-metadata sha256 --no-configuration-cache \
+  :app:assembleStandardDebug :app:assembleTailscaleDebug :app:testStandardDebugUnitTest \
+  :app:assembleStandardRelease :app:assembleTailscaleRelease
+```
+
+Review the diff before committing it. Gradle records only the artifacts for the machine it ran
+on; the AAPT2 jars for the other host systems (`aapt2-<version>-linux.jar`, `-windows.jar`
+and `-osx.jar`) have to be present for each AAPT2 version, with the checksums published on
+`dl.google.com/android/maven2`.
+
+The CI job "OSV advisories" reads this file, `pubspec.lock` and `bun.lock` against the OSV
+database; its exceptions are in the repository's `osv-scanner.toml`.
