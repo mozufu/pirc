@@ -7,14 +7,14 @@ which settings. The owner chooses step 5's Compose file from these numbers
 `.github/workflows/docker-spike.yml` runs it on GitHub's Linux runners.
 
 **Status (2026-12-09).** Measured on OrbStack on macOS (Linux 7.0.5 arm64 VM,
-rootful Docker 29.4, seccomp, no AppArmor) and, by the workflow (run 48138738483),
-on GitHub's Ubuntu 24.04 runners: x86_64 (Linux 7.0.0-1018-aws) and arm64
-(7.0.0-1020-azure), rootful Docker with AppArmor and Podman rootful and rootless.
-Bubblewrap 0.12.0 and Chromium 156 everywhere. Both Linux architectures gave the
-same results in every row. Not yet measured: the narrow settings on Podman and
-rootless Docker (the harness failed there; fixed, to run again). OrbStack is not a
-supported Docker host (a VM, like Docker Desktop): its numbers show what the
-container settings do, not what a Linux host allows.
+rootful Docker 29.4, seccomp, no AppArmor) and, by the workflow (runs 48138738483
+and 48282678189), on GitHub's Ubuntu 24.04 runners: x86_64 (Linux 7.0.0-1018-aws)
+and arm64 (7.0.0-1020-azure), rootful Docker with AppArmor, rootless Docker, and
+Podman rootful and rootless. Bubblewrap 0.12.0 and Chromium 156 everywhere. Both
+Linux architectures gave the same results in every row, and every level that ran
+in both runs gave the same results. OrbStack is not a supported Docker host (a VM,
+like Docker Desktop): its numbers show what the container settings do, not what a
+Linux host allows.
 
 ## Method
 
@@ -98,8 +98,11 @@ out of 12, as above.
 | Podman rootful        | open, unrestricted          | unconfined | pass           | ready   | pass     |
 | Podman rootless, both | defaults                    | none       | 10 fail        | refused | pass     |
 | Podman rootless, both | open                        | none       | pass           | ready   | pass     |
-| Podman, all four      | narrow                      | -          | did not run    | -       | -        |
-| Docker rootless       | all                         | -          | did not run    | -       | -        |
+| Podman rootful        | narrow, restricted          | unconfined | 9 fail, 1 skip | refused | fail     |
+| Podman rootful        | narrow, unrestricted        | unconfined | pass           | ready   | pass     |
+| Podman rootless, both | **narrow**                  | none       | pass           | ready   | pass     |
+| Docker rootless, unr. | defaults                    | none       | 9 fail, 1 skip | refused | fail     |
+| Docker rootless, unr. | **narrow**; open            | none       | pass           | ready   | pass     |
 
 - With the restriction on, only `apparmor-pirc-bwrap` lets the sandbox start:
   its `userns,` rule gives the container's processes the right to use a user
@@ -109,14 +112,15 @@ out of 12, as above.
   defaults fail one step later ("Can't mount proc on /proc", the masked `/proc`).
   Rootless Podman passes with the restriction on: its user namespace comes from
   Podman, which has its own AppArmor profile on Ubuntu.
-- The narrow levels did not start on Podman: it refuses `uid=` on a tmpfs (exit
-  125). The harness now uses Podman's `U` option there.
-- Rootless Docker did not start a container: with no systemd user session on the
-  runner, its systemd cgroup driver could not make a scope ("Interactive
-  authentication required"). The workflow now starts it with the `cgroupfs`
-  driver.
-- The Compose check passed on rootful Docker on both architectures.
-- The node kept running in every level that ran, and said why it refused.
+- Rootful Podman with the restriction on refuses like rootful Docker unconfined.
+  `apparmor-pirc-bwrap` was not tried under Podman.
+- Rootless Docker needs user namespaces for itself, so it was measured only with
+  the restriction off (Docker's documented alternative is an AppArmor profile for
+  `rootlesskit`). Its daemon ran with the `cgroupfs` cgroup driver: the runner has
+  no systemd user session. Its defaults refuse with "No permissions to create a
+  new namespace" (Docker's seccomp), as rootful Docker does.
+- The Compose check passed on rootful and rootless Docker on both architectures.
+- The node kept running in every level, and said why it refused.
 
 ## What the unmasked `/proc` opens
 
@@ -145,7 +149,14 @@ unmasked:
 | `/proc/sys/kernel/core_pattern`, `/proc/sys/kernel/modprobe` | read-only    | **writable**      | read-only         |
 | `/proc/sys/vm/drop_caches`, `/proc/sysrq-trigger`            | not writable | **writable**      | not writable      |
 
-As root, even without capabilities, the container could open the host's
+Podman rootful (unconfined; the restriction on or off) gave the same as Docker
+unconfined. On the rootless engines (Docker and Podman, the restriction on or off)
+root in the container is an ordinary user on the host: under the narrow settings
+it could open none of these for writing, and could not read `/proc/timer_list`;
+the rest is as for uid 10001. As uid 10001 nothing in the list was writable on any
+engine.
+
+As root, even without capabilities, a rootful container could open the host's
 `core_pattern` and `modprobe` for writing (no write was tried): a known way out of
 a container. The kernel gives root the owner's permission on `/proc/sys`; this
 holds on rootful engines, where root in the container is root on the host. As uid
@@ -185,16 +196,24 @@ and Compose have no narrower switch than unmasking all (Podman has
   with `apparmor_parser` before the container starts; unconfined works only
   where the user-namespace restriction is off. The profile also keeps root's
   `/proc` writes denied.
-- **The updater path works on rootful Docker** (OrbStack, Ubuntu x86_64 and
-  arm64): the Compose CLI
+- **The narrow settings pass on every Linux engine measured,** given what each
+  host needs: rootful Docker with `apparmor-pirc-bwrap` (or the restriction off),
+  rootless Podman as installed, rootful Podman with the restriction off, rootless
+  Docker (which needs the restriction off, or its own profile, for itself).
+- **The updater path works on rootful and rootless Docker** (OrbStack, Ubuntu
+  x86_64 and arm64): the Compose CLI
   (`docker:29-cli`) in a container with the socket recreated one service from a
   changed image-digest file, left the other's container alone, and went back from
-  the previous file (`compose-check.sh`, output in `results/compose-docker.txt`).
+  the previous file (`compose-check.sh`, output in `results/compose-docker*.txt`).
 
-## Still to measure (the workflow, run again)
+## Not measured
 
-- The narrow levels and `/proc` access on Podman, rootless and rootful.
-- Rootless Docker: the levels, `/proc` access and the Compose path.
+- `apparmor-pirc-bwrap` under rootful Podman, and rootless Docker with the
+  restriction on (with an AppArmor profile for `rootlesskit`).
+- Podman's Compose path (`podman compose` or `podman-compose`), and Podman's
+  narrower `unmask=/proc/*` style options.
+- Hosts other than Ubuntu 24.04 and OrbStack (Fedora with SELinux, Debian,
+  Docker Desktop on Windows and macOS).
 
 ## The choice (owner)
 
@@ -202,7 +221,8 @@ and Compose have no narrower switch than unmasking all (Podman has
   seccomp profile above, the unmasked `/proc`, a fixed non-root user with
   `no-new-privileges`, and `apparmor-pirc-bwrap` where the host has AppArmor
   (required on Ubuntu 24.04 as installed, so the install has a host step that
-  loads it). Measured on rootful Docker on Linux x86_64 and arm64; Podman and
-  rootless Docker wait for the second run.
+  loads it). Measured as passing on Linux x86_64 and arm64 with rootful and
+  rootless Docker and rootless Podman, and on rootful Podman with the restriction
+  off.
 - **B. The Compose file holds only the Gateway**, and the docs say to run the chat
   node natively.
