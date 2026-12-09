@@ -107,7 +107,8 @@ impl App {
 
 /// The version of every part of this build.
 fn installed() -> Version {
-    Version::parse(pirc_protocol::host::PRODUCT_VERSION).expect("the product version is SemVer")
+    Version::parse(pirc_protocol::host::PRODUCT_VERSION)
+        .expect("the product version is a release version")
 }
 
 /// What this installation runs: the Gateway, and a node or a chat node for

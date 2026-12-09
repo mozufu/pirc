@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing lightweight release tag (vMAJOR.MINOR.PATCH)
+        description: Existing lightweight release tag (v<version>, for example v0.11.0 or v0.11.0-rc.1)
         required: true
         type: string
       android:

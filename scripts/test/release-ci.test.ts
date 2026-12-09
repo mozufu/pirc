@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   assetNames,
   checkAssetSet,
+  createFlags,
   draft,
   finalizeAssets,
   type Gh,
@@ -46,15 +47,34 @@ beforeAll(() => {
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
-it('requires an exact stable version tag and its reviewed dated changelog entry', () => {
+it('requires an exact version tag and its reviewed dated changelog entry', () => {
   expect(releaseTag('v0.7.0', '0.7.0')).toBe('v0.7.0');
-  for (const tag of ['main', 'v0.7.1', 'v0.7.0-beta', 'v0.7.0\nmalicious'])
+  for (const tag of ['main', 'v0.7.1', 'v0.7.0-beta', 'v0.7.0\nmalicious', '0.7.0', 'V0.7.0'])
     expect(() => releaseTag(tag, '0.7.0')).toThrow();
+  // The tag of a staged version carries the stage; the stage of another version does not do.
+  for (const staged of ['0.11.0-dev.1', '0.11.0-alpha.2', '0.11.0-beta.3', '0.11.0-rc.4']) {
+    expect(releaseTag(`v${staged}`, staged)).toBe(`v${staged}`);
+    expect(() => releaseTag('v0.11.0', staged)).toThrow();
+    expect(() => releaseTag(`v${staged}`, '0.11.0')).toThrow();
+  }
+  for (const version of ['0.11.0-dev', '0.11.0-dev.0', '0.11.0-dev.01', '0.11.0-foo.1', '0.11.0+x'])
+    expect(() => releaseTag(`v${version}`, version)).toThrow();
   const text =
     '## [Unreleased]\n\nFuture\n\n## [0.7.0] - 2026-10-18\n\nReviewed notes.\n\n## [0.6.1] - 2026-10-17\n\nOld.';
   expect(releaseNotes(text, '0.7.0')).toBe('Reviewed notes.\n');
   expect(() => releaseNotes(text, '0.7.1')).toThrow('Missing');
   expect(() => releaseNotes('## [0.7.0] - 2026-10-18\n\n## [0.6.1]', '0.7.0')).toThrow('empty');
+});
+
+it('finds the dated changelog entry of a staged version and none for its release', () => {
+  const text =
+    '## [0.11.0-rc.1] - 2026-12-09\n\nCandidate notes.\n\n## [0.11.0-dev.1] - 2026-12-01\n\nDev notes.\n\n## [0.10.0] - 2026-10-25\n\nOld.';
+  expect(releaseNotes(text, '0.11.0-rc.1')).toBe('Candidate notes.\n');
+  expect(releaseNotes(text, '0.11.0-dev.1')).toBe('Dev notes.\n');
+  // A staged version never matches the heading of another stage or of the stable release.
+  for (const other of ['0.11.0', '0.11.0-rc.2', '0.11.0-alpha.1', '0.11.0-dev.10'])
+    expect(() => releaseNotes(text, other)).toThrow('Missing');
+  expect(() => releaseNotes(text, '0.11.0-dev')).toThrow();
 });
 
 it('does not accept a green PR, other commit, branch or incomplete main check', () => {
@@ -93,10 +113,10 @@ const facts: Facts = {
 };
 
 /** Fake final assets, each with its own bytes. */
-function assetsDir(android: boolean): string {
+function assetsDir(android: boolean, forVersion = version): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'pirc-release-ci-'));
   dirs.push(dir);
-  for (const name of assetNames(version, android))
+  for (const name of assetNames(forVersion, android))
     writeFileSync(path.join(dir, name), `bytes of ${name}`);
   return dir;
 }
@@ -109,9 +129,13 @@ function copyDir(from: string): string {
   return dir;
 }
 
-function finalized(android: boolean, built: { name: string; digest?: string | null }[] = []) {
-  const dir = assetsDir(android);
-  finalizeAssets(dir, { version, android, commit, facts, built });
+function finalized(
+  android: boolean,
+  built: { name: string; digest?: string | null }[] = [],
+  forVersion = version,
+) {
+  const dir = assetsDir(android, forVersion);
+  finalizeAssets(dir, { version: forVersion, android, commit, facts, built });
   return dir;
 }
 
@@ -455,11 +479,11 @@ function fakeGh(options: {
   return { gh, calls };
 }
 
-function buildRoot(android: boolean): string {
+function buildRoot(android: boolean, forVersion = version): string {
   const root = mkdtempSync(path.join(tmpdir(), 'pirc-release-root-'));
   dirs.push(root);
   mkdirSync(path.join(root, 'dist/ci'), { recursive: true });
-  const assets = finalized(android);
+  const assets = finalized(android, [], forVersion);
   const dir = path.join(root, 'dist/ci/assets');
   mkdirSync(dir);
   for (const name of readdirSync(assets))
@@ -482,6 +506,44 @@ it('draft: creates one draft with every file, then re-downloads and verifies it'
   expect(uploaded.sort()).toEqual([...assetNames(version, true), RELEASE_FILE, SUMS_FILE].sort());
   // Nothing else ever touches the release: only the listing and the asset downloads follow.
   expect(calls.filter((call) => call[0] !== 'api' && call[0] !== 'release')).toEqual([]);
+});
+
+it('draft: only a staged version is created as a GitHub pre-release', () => {
+  for (const [forVersion, staged] of [
+    ['0.7.0', false],
+    ['0.11.0', false],
+    ['0.11.0-dev.1', true],
+    ['0.11.0-alpha.1', true],
+    ['0.11.0-beta.1', true],
+    ['0.11.0-rc.1', true],
+  ] as const) {
+    expect(createFlags(forVersion)).toEqual(staged ? ['--prerelease'] : []);
+    const root = buildRoot(false, forVersion);
+    const { gh, calls } = fakeGh({});
+    draft(gh, root, forVersion, false, 'o/r', `v${forVersion}`);
+    const create = calls.find((call) => call[0] === 'release')!;
+    expect(create.includes('--prerelease'), forVersion).toBe(staged);
+    expect(create).toContain('--draft');
+    expect(create).toContain('--verify-tag');
+    // The flag is a flag of `gh release create`, before the notes and the files.
+    if (staged) expect(create.indexOf('--prerelease')).toBeLessThan(create.indexOf('--notes-file'));
+    expect(create.filter((argument) => argument === '--prerelease')).toHaveLength(staged ? 1 : 0);
+  }
+  expect(() => createFlags('0.11.0-dev')).toThrow();
+});
+
+it('the release file of a staged version validates and carries its version and tag', () => {
+  for (const forVersion of ['0.11.0-dev.1', '0.11.0-rc.2']) {
+    const dir = finalized(false, [], forVersion);
+    const file = JSON.parse(readFileSync(path.join(dir, RELEASE_FILE), 'utf8'));
+    expect(file.version).toBe(forVersion);
+    expect(file.tag).toBe(`v${forVersion}`);
+    expect(() => validateReleaseFile(path.join(dir, RELEASE_FILE))).not.toThrow();
+  }
+  expect(assetNames('0.11.0-dev.1', false)).toEqual([
+    'pirc-v0.11.0-dev.1-darwin-arm64.tar.gz',
+    'pirc-web-v0.11.0-dev.1.tar.gz',
+  ]);
 });
 
 it('draft: a draft asset replaced after upload fails the job', () => {

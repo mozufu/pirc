@@ -2,6 +2,8 @@
 /// (plans/updates.md step 2).
 library;
 
+import 'package:pirc_app/src/settings/settings_widgets.dart' show appVersion;
+
 /// The moment the update tests run at.
 final updatesNow = DateTime.utc(2026, 12, 20, 12);
 
@@ -33,7 +35,7 @@ Map<String, Object?> advisoryJson(
   'state': 'active',
 };
 
-/// A report from a Gateway on 0.10.0 (the app's version) that offers
+/// A report from a Gateway on the app's version that offers
 /// 0.12.2.
 Map<String, Object?> updatesJson({
   List<Map<String, Object?>> advisories = const [],
@@ -44,7 +46,7 @@ Map<String, Object?> updatesJson({
   bool offers = true,
   bool ready = false,
   String installKind = 'nix',
-  String gatewayVersion = '0.10.0',
+  String gatewayVersion = appVersion,
   bool checkForUpdates = true,
   String latestStatus = 'supported',
   List<Map<String, Object?>> releases = const [],
@@ -65,7 +67,7 @@ Map<String, Object?> updatesJson({
           {
             'id': 'chat',
             'role': 'chat',
-            'version': '0.10.0',
+            'version': appVersion,
             'platform': 'linux-x86_64',
             'schema': 2102,
             'installKind': installKind,
@@ -97,11 +99,11 @@ Map<String, Object?> updatesJson({
       'updatedAt': '2026-12-20T08:00:00Z',
       'releases': [
         {
-          'version': '0.10.0',
-          'tag': 'v0.10.0',
+          'version': appVersion,
+          'tag': 'v$appVersion',
           'publishedAt': '2026-11-01T07:40:00Z',
           'status': 'supported',
-          'prerelease': false,
+          'prerelease': appVersion.contains('-'),
           'summary': {'en': 'The first release.', 'zh-TW': '第一個發行版。'},
         },
         {
@@ -181,7 +183,7 @@ const sameVersionNodes = [
   {
     'id': 'chat',
     'role': 'chat',
-    'version': '0.10.0',
+    'version': appVersion,
     'platform': 'linux-x86_64',
     'schema': 2104,
     'installKind': 'nix',

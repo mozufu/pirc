@@ -3,7 +3,13 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { bumpVersion, checkVersions, parseVersion } from '../version.js';
+import {
+  bumpVersion,
+  checkVersions,
+  compareVersions,
+  isPrerelease,
+  parseVersion,
+} from '../version.js';
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -67,7 +73,7 @@ it('uses the Flutter manifest as Android version metadata and increments its bui
   expect(() => bumpVersion(root, '0.1.9')).toThrow('increase');
 });
 it('rejects mismatches and malformed versions without writing', () => {
-  for (const version of ['v0.2.0', '0.02.0', '0.2', '0.2.0-rc.1', '-1.2.0'])
+  for (const version of ['v0.2.0', '0.02.0', '0.2', '-1.2.0'])
     expect(() => parseVersion(version)).toThrow();
   const root = fixture();
   writeFileSync(path.join(root, 'apps/web/package.json'), JSON.stringify({ version: '0.9.0' }));
@@ -106,4 +112,133 @@ it('rejects a mismatched Flutter version or exhausted Android build number befor
       `version: ${mobileVersion}`,
     );
   }
+});
+
+const cases = JSON.parse(
+  readFileSync(path.resolve(import.meta.dir, '../../fixtures/release-info/cases.json'), 'utf8'),
+).precedence as {
+  ordered: string[];
+  equal: string[][];
+  valid: string[];
+  invalid: string[];
+  prerelease: Record<string, boolean>;
+};
+
+it('parses the five forms of a release version', () => {
+  expect(parseVersion('0.11.0')).toEqual({ major: 0, minor: 11, patch: 0, number: 0 });
+  for (const stage of ['dev', 'alpha', 'beta', 'rc'])
+    expect(parseVersion(`0.11.0-${stage}.12`)).toEqual({
+      major: 0,
+      minor: 11,
+      patch: 0,
+      stage,
+      number: 12,
+    });
+});
+
+it('refuses every other form', () => {
+  for (const version of [
+    '0.11.0-dev',
+    '0.11.0-dev.0',
+    '0.11.0-dev.01',
+    '0.11.0-foo.1',
+    '0.11.0-rc.1.2',
+    'v0.11.0',
+    '0.11.0+x',
+    '0.11.0-rc.1+x',
+    '0.11.0-Rc.1',
+    '0.11.0-dev.-1',
+    ' 0.11.0',
+    '0.11.0\n',
+    '',
+  ])
+    expect(() => parseVersion(version), JSON.stringify(version)).toThrow();
+});
+
+it('agrees with the shared cases of the Rust and Dart readers', () => {
+  for (const version of cases.valid) expect(() => parseVersion(version), version).not.toThrow();
+  for (const version of cases.invalid) expect(() => parseVersion(version), version).toThrow();
+  for (const [version, flag] of Object.entries(cases.prerelease))
+    expect(isPrerelease(version), version).toBe(flag);
+  for (const [low, high] of cases.equal) expect(compareVersions(low!, high!)).toBe(0);
+  cases.ordered.forEach((low, at) =>
+    cases.ordered.slice(at + 1).forEach((high) => {
+      expect(compareVersions(low, high), `${low} < ${high}`).toBeLessThan(0);
+      expect(compareVersions(high, low), `${high} > ${low}`).toBeGreaterThan(0);
+    }),
+  );
+});
+
+it('orders dev < alpha < beta < rc < stable, by the explicit stage order', () => {
+  const chain = [
+    '0.11.0-dev.128',
+    '0.11.0-alpha.1',
+    '0.11.0-beta.1',
+    '0.11.0-rc.1',
+    '0.11.0',
+    '0.11.1-dev.1',
+  ];
+  expect([...chain].reverse().sort(compareVersions)).toEqual(chain);
+  // Not the alphabetical order of SemVer, which would put dev after beta.
+  expect(compareVersions('0.11.0-dev.1', '0.11.0-beta.1')).toBeLessThan(0);
+  expect(compareVersions('0.11.0-dev.9', '0.11.0-dev.10')).toBeLessThan(0);
+  expect(compareVersions('0.10.9', '0.11.0-dev.1')).toBeLessThan(0);
+  expect(compareVersions('0.11.0-rc.9', '0.10.0')).toBeGreaterThan(0);
+});
+
+it('derives the pre-release flag from the version', () => {
+  expect(isPrerelease('0.11.0')).toBe(false);
+  for (const stage of ['dev', 'alpha', 'beta', 'rc'])
+    expect(isPrerelease(`0.11.0-${stage}.1`)).toBe(true);
+  expect(() => isPrerelease('0.11.0-dev')).toThrow();
+});
+
+/** What `bun install --lockfile-only` and `cargo update --workspace` do. */
+function syncLocks(root: string, next: string): void {
+  for (const file of ['bun.lock', 'Cargo.lock'])
+    writeFileSync(
+      path.join(root, file),
+      readFileSync(path.join(root, file), 'utf8').replace(
+        /("version":\s*"|\nversion = ")(0\.1\.0|0\.2\.0[^"]*)(?=")/g,
+        `$1${next}`,
+      ),
+    );
+}
+
+it('bumps to a staged version, keeps the build number rising and refuses to go back', () => {
+  const root = fixture();
+  const steps = [
+    '0.2.0-dev.1',
+    '0.2.0-dev.2',
+    '0.2.0-alpha.1',
+    '0.2.0-beta.1',
+    '0.2.0-rc.1',
+    '0.2.0',
+  ];
+  let code = 7;
+  for (const next of steps) {
+    bumpVersion(root, next);
+    code += 1;
+    expect(readFileSync(path.join(root, 'apps/app/pubspec.yaml'), 'utf8')).toContain(
+      `version: ${next}+${code}`,
+    );
+    expect(JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version).toBe(next);
+    expect(readFileSync(path.join(root, 'Cargo.toml'), 'utf8')).toContain(`version = "${next}"`);
+    expect(
+      readFileSync(path.join(root, 'apps/app/lib/src/settings/settings_widgets.dart'), 'utf8'),
+    ).toBe(`const appVersion = '${next}';\n`);
+    syncLocks(root, next);
+    expect(checkVersions(root)).toBe(next);
+  }
+  // Neither an earlier stage of the same numbers nor the same version is a bump.
+  for (const back of ['0.2.0-rc.2', '0.2.0-dev.9', '0.2.0'])
+    expect(() => bumpVersion(root, back)).toThrow('increase');
+  // From a staged version the next stage, a higher number and the release are bumps.
+  const staged = fixture();
+  bumpVersion(staged, '0.2.0-beta.2');
+  syncLocks(staged, '0.2.0-beta.2');
+  for (const back of ['0.2.0-beta.1', '0.2.0-alpha.9', '0.2.0-dev.99', '0.1.9'])
+    expect(() => bumpVersion(staged, back)).toThrow('increase');
+  for (const bad of ['0.2.0-beta', '0.2.0-beta.0', '0.2.0-foo.1', 'v0.2.1', '0.2.1+x'])
+    expect(() => bumpVersion(staged, bad)).toThrow();
 });

@@ -167,7 +167,8 @@ pub struct ReleaseEntry {
     /// Must equal GitHub's `published_at` for the release.
     pub published_at: Timestamp,
     pub status: ReleaseStatus,
-    /// Must equal GitHub's `prerelease` flag for the release (P52).
+    /// Must equal GitHub's `prerelease` flag for the release (P52), and is
+    /// true exactly when the version has a stage (P56).
     pub prerelease: bool,
     pub summary: Localized,
 }
@@ -416,6 +417,12 @@ fn parse_release(
         }
     };
     let prerelease = fields.boolean("prerelease")?;
+    if prerelease != version.is_prerelease() {
+        return Err(ParseError::field(format!(
+            "{path}.prerelease must be {} for version {version_text}",
+            version.is_prerelease()
+        )));
+    }
     let summary = fields.localized("summary")?;
     *unknown |= fields.has_unknown_field();
     Ok(ReleaseEntry {

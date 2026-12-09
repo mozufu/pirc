@@ -65,6 +65,7 @@ export 'src/release_info/version.dart'
     show
         ReleaseInfoErrorCode,
         ReleaseInfoException,
+        ReleaseStage,
         ReleaseVersion,
         VersionRange,
         formatReleaseTimestamp,

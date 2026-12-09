@@ -21,7 +21,7 @@ class HostVersion {
     this.installKind,
   });
 
-  /// The reported version, or null when it is missing or not SemVer.
+  /// The reported version, or null when it is missing or not a release version.
   final ReleaseVersion? version;
   final String? platform;
   final int? schema;

@@ -230,8 +230,14 @@ fn precedence_cases() {
         let pair = strings(pair);
         assert_eq!(v(&pair[0]), v(&pair[1]), "{} == {}", pair[0], pair[1]);
     }
+    for text in strings(&precedence["valid"]) {
+        assert!(Version::parse(&text).is_ok(), "`{text}` should be accepted");
+    }
     for text in strings(&precedence["invalid"]) {
         assert!(Version::parse(&text).is_err(), "`{text}` should be refused");
+    }
+    for (text, flag) in precedence["prerelease"].as_object().unwrap() {
+        assert_eq!(v(text).is_prerelease(), flag.as_bool().unwrap(), "{text}");
     }
 }
 

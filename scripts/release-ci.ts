@@ -23,7 +23,7 @@ import {
   writeReleaseFiles,
   type Facts,
 } from './release-files.js';
-import { checkVersions, parseVersion } from './version.js';
+import { checkVersions, isPrerelease, parseVersion } from './version.js';
 
 export function releaseNotes(changelog: string, version: string): string {
   parseVersion(version);
@@ -182,6 +182,15 @@ export function downloadAndVerify(
 }
 
 /**
+ * The flags of `gh release create` that follow from the version: a staged version
+ * (`-dev.N`, `-alpha.N`, `-beta.N`, `-rc.N`) is a GitHub pre-release, a stable one is not.
+ * The index's `prerelease` field and GitHub's flag both come from this one rule (P56).
+ */
+export function createFlags(version: string): string[] {
+  return isPrerelease(version) ? ['--prerelease'] : [];
+}
+
+/**
  * Creates the draft with every asset, then downloads the draft's assets again
  * and checks them against the build. Nothing is published and nothing is
  * uploaded to an existing release: a release that already exists (draft or
@@ -215,6 +224,7 @@ export function draft(
     tag,
     '--verify-tag',
     '--draft',
+    ...createFlags(version),
     '--title',
     `pirc ${tag}`,
     '--notes-file',

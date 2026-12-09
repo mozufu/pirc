@@ -147,6 +147,9 @@ void main() {
       expect(_version(pair[0]), _version(pair[1]), reason: '$pair');
       expect(_version(pair[0]).hashCode, _version(pair[1]).hashCode);
     }
+    for (final text in _strings(precedence['valid'])) {
+      expect(() => ReleaseVersion.parse(text), returnsNormally, reason: text);
+    }
     for (final text in _strings(precedence['invalid'])) {
       expect(
         () => ReleaseVersion.parse(text),
@@ -154,6 +157,13 @@ void main() {
         reason: text,
       );
     }
+    final flags = precedence['prerelease']! as Map<String, Object?>;
+    flags.forEach((text, flag) {
+      expect(_version(text).isPrerelease, flag, reason: text);
+    });
+    expect(_version('0.11.0-rc.4').stage, ReleaseStage.rc);
+    expect(_version('0.11.0-rc.4').stageNumber, 4);
+    expect(_version('0.11.0').stage, isNull);
   });
 
   test('range cases', () {

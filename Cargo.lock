@@ -2258,7 +2258,6 @@ dependencies = [
 name = "pirc-release-info"
 version = "0.10.0"
 dependencies = [
- "semver",
  "serde",
  "serde_json",
 ]

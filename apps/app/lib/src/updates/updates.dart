@@ -96,14 +96,22 @@ String releaseLanguage(BuildContext context) =>
 
 /// The release page of [version] when the index lists it as a release the
 /// installation may be offered: not withdrawn, and a pre-release only while
-/// **Also offer pre-releases** is on.
-String? releaseUrl(UpdatesReport? report, ReleaseVersion? version) {
+/// **Also offer pre-releases** is on. [ownVersion] is for the version this app
+/// itself runs: a pre-release app is not hidden from its own Gateway's page
+/// because the setting is off.
+String? releaseUrl(
+  UpdatesReport? report,
+  ReleaseVersion? version, {
+  bool ownVersion = false,
+}) {
   if (report == null || version == null) return null;
   final entry = report.entryFor(version);
   if (entry == null ||
       (entry.status != ReleaseStatus.supported &&
           entry.status != ReleaseStatus.deprecated) ||
-      (entry.prerelease && !report.settings.alsoOfferPrereleases)) {
+      (entry.prerelease &&
+          !ownVersion &&
+          !report.settings.alsoOfferPrereleases)) {
     return null;
   }
   return releasePageUrl(entry.tag);

@@ -4,8 +4,15 @@ import path from 'node:path';
 const manifests = ['package.json', 'apps/web/package.json'];
 const mobile = 'apps/app/pubspec.yaml';
 const appVersion = 'apps/app/lib/src/settings/settings_widgets.dart';
+/**
+ * `version: <release version>+<build>` of the Flutter app. Flutter turns it into the Android
+ * `versionName` (the part before `+`, a stage included) and `versionCode` (the build number).
+ * The build number is a counter that every bump raises by one, whatever the stage, and a bump
+ * must raise the version, so the code rises with the version across `0.11.0-dev.N`,
+ * `-alpha.N`, `-beta.N`, `-rc.N` and the stable release (P56).
+ */
 function mobileVersion(text: string): { version: string; code: number } {
-  const value = field(text, /(?:^|\n)version:\s*([0-9.]+\+[0-9]+)/);
+  const value = field(text, /(?:^|\n)version:\s*([0-9A-Za-z.-]+\+[0-9]+)/);
   const [version, build] = value.split('+');
   const code = Number(build);
   parseVersion(version!);
@@ -40,12 +47,62 @@ function cargoLockVersions(text: string): Array<[string, string]> {
     .filter((entry) => !/\nsource = /.test(entry))
     .map((entry) => [field(entry, /\nname = "([^"]+)"/), field(entry, /\nversion = "([^"]+)"/)]);
 }
-export function parseVersion(value: string): number[] {
-  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value))
-    throw new Error('Expected a stable MAJOR.MINOR.PATCH version (without v)');
-  const parts = value.split('.').map(Number);
-  if (parts.some((n) => !Number.isSafeInteger(n))) throw new Error('Version component too large');
-  return parts;
+/** The pre-release stages in order of precedence (P56): `dev` < `alpha` < `beta` < `rc`. */
+export const STAGES = ['dev', 'alpha', 'beta', 'rc'] as const;
+export type Stage = (typeof STAGES)[number];
+export type ParsedVersion = {
+  major: number;
+  minor: number;
+  patch: number;
+  /** Absent for a stable version. */
+  stage?: Stage;
+  /** The positive number after the stage; 0 for a stable version. */
+  number: number;
+};
+
+/**
+ * `MAJOR.MINOR.PATCH`, optionally `-dev.N`, `-alpha.N`, `-beta.N` or `-rc.N` (P56). Numbers
+ * have no leading zeros and at most nine digits (so they are exact everywhere); `N` is
+ * positive. No leading `v`, no build metadata. Mirrors `crates/pirc-release-info`.
+ */
+const VERSION =
+  /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-(dev|alpha|beta|rc)\.([1-9]\d{0,8}))?$/;
+
+export function parseVersion(value: string): ParsedVersion {
+  const found = VERSION.exec(value);
+  if (!found)
+    throw new Error(
+      `Expected MAJOR.MINOR.PATCH, optionally followed by -dev.N, -alpha.N, -beta.N or -rc.N (N a positive integer without leading zeros; no v, no build metadata): ${value}`,
+    );
+  return {
+    major: Number(found[1]),
+    minor: Number(found[2]),
+    patch: Number(found[3]),
+    ...(found[4] ? { stage: found[4] as Stage } : {}),
+    number: found[5] ? Number(found[5]) : 0,
+  };
+}
+
+/**
+ * Precedence (P56): the numbers of MAJOR.MINOR.PATCH, then a release above any staged version
+ * of the same numbers, then the stage (`dev` < `alpha` < `beta` < `rc`, an explicit order, not
+ * the alphabetical one of SemVer), then N. Negative, zero or positive like `Array.sort`.
+ */
+export function compareVersions(left: string, right: string): number {
+  const a = parseVersion(left);
+  const b = parseVersion(right);
+  for (const key of ['major', 'minor', 'patch'] as const)
+    if (a[key] !== b[key]) return a[key] - b[key];
+  if (!a.stage || !b.stage) return (a.stage ? 0 : 1) - (b.stage ? 0 : 1);
+  return STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || a.number - b.number;
+}
+
+/**
+ * Whether the release is a pre-release. The one source of GitHub's `prerelease` flag and the
+ * index's `prerelease` field: both are derived from the version, so they cannot disagree (P56).
+ */
+export function isPrerelease(version: string): boolean {
+  return parseVersion(version).stage !== undefined;
 }
 function field(text: string, pattern: RegExp): string {
   const matches = [...text.matchAll(new RegExp(pattern.source, 'g'))];
@@ -80,11 +137,8 @@ export function checkVersions(root: string): string {
 }
 export function bumpVersion(root: string, next: string): void {
   const current = checkVersions(root);
-  const before = parseVersion(current),
-    after = parseVersion(next);
-  const different = after.findIndex((n, i) => n !== before[i]);
-  if (different < 0 || after[different]! < before[different]!)
-    throw new Error('Version must increase');
+  parseVersion(next);
+  if (compareVersions(next, current) <= 0) throw new Error('Version must increase');
   const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
   const mobileText = read(mobile);
   const mobileCurrent = mobileVersion(mobileText);

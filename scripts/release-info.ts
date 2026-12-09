@@ -23,6 +23,7 @@ import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { isPrerelease, parseVersion } from './version.js';
 
 const root = path.resolve(import.meta.dir, '..');
 const defaultIndex = path.join(root, 'release/index.json');
@@ -150,9 +151,14 @@ async function addRelease(argv: string[]): Promise<string> {
     },
   });
   const tag = positionals[0];
-  if (positionals.length !== 1 || !tag || !/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag))
-    throw new Refusal('usage: add-release <tag>   (a tag like v0.12.2)');
+  if (positionals.length !== 1 || !tag || !tag.startsWith('v'))
+    throw new Refusal('usage: add-release <tag>   (a tag like v0.12.2 or v0.12.2-rc.1)');
   const version = tag.slice(1);
+  try {
+    parseVersion(version);
+  } catch (error) {
+    throw new Refusal(`${tag} is not a release tag: ${(error as Error).message}`);
+  }
   const file = values.index ?? defaultIndex;
   const index = readIndex(file);
 
@@ -169,6 +175,11 @@ async function addRelease(argv: string[]): Promise<string> {
     );
   if (typeof release.prerelease !== 'boolean')
     throw new Refusal('GitHub did not report prerelease');
+  // The flag is derived from the version (P56); GitHub's must say the same.
+  if (release.prerelease !== isPrerelease(version))
+    throw new Refusal(
+      `GitHub marks ${tag} as ${release.prerelease ? 'a pre-release' : 'not a pre-release'}, but its version is ${isPrerelease(version) ? 'staged (a pre-release)' : 'stable'}; refusing to add it`,
+    );
   if (typeof release.published_at !== 'string')
     throw new Refusal('GitHub did not report published_at');
 
@@ -196,7 +207,7 @@ async function addRelease(argv: string[]): Promise<string> {
     tag,
     publishedAt: release.published_at,
     status: 'supported',
-    prerelease: release.prerelease,
+    prerelease: isPrerelease(version),
     summary: localized(
       values['summary-en'] ??
         (typeof release.name === 'string' && release.name ? release.name : tag),

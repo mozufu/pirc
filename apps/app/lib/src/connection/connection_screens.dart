@@ -551,7 +551,11 @@ class UpgradeScreen extends ConsumerWidget {
     // older app often cannot be installed over a newer one). A newer one:
     // the release of its own version has the app that speaks its API.
     final older = capabilities != null && capabilities.apiVersion < apiVersion;
-    final url = releaseUrl(report, older ? appReleaseVersion : version);
+    final url = releaseUrl(
+      report,
+      older ? appReleaseVersion : version,
+      ownVersion: older,
+    );
     if (capabilities == null || version == null || (!older && url == null)) {
       return BlockingPage(
         icon: LucideIcons.circleArrowUp,

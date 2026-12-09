@@ -28,25 +28,66 @@
   },
   "precedence": {
     "ordered": [
-      "1.0.0-alpha",
-      "1.0.0-alpha.1",
-      "1.0.0-alpha.beta",
-      "1.0.0-beta",
-      "1.0.0-beta.2",
-      "1.0.0-beta.11",
-      "1.0.0-rc.1",
+      "0.10.9",
+      "0.11.0-dev.1",
+      "0.11.0-dev.128",
+      "0.11.0-alpha.1",
+      "0.11.0-alpha.2",
+      "0.11.0-beta.1",
+      "0.11.0-rc.1",
+      "0.11.0-rc.10",
+      "0.11.0",
+      "0.11.1-dev.1",
+      "0.11.1",
+      "0.12.0-dev.1",
       "1.0.0",
-      "1.0.1",
-      "1.1.0",
-      "2.0.0",
       "10.0.0"
     ],
     "equal": [
-      ["1.0.0+a", "1.0.0+b"],
-      ["1.0.0", "1.0.0+build.5"],
-      ["0.12.0-rc.1+x", "0.12.0-rc.1"]
+      ["1.0.0", "1.0.0"],
+      ["0.11.0-rc.1", "0.11.0-rc.1"]
     ],
-    "invalid": ["1.0", "01.0.0", "1.0.0-", "v1.0.0", "1.0.0-01", "1.0.0-a..b", "", "latest"]
+    "valid": [
+      "0.0.0",
+      "0.11.0",
+      "0.11.0-dev.1",
+      "0.11.0-alpha.1",
+      "0.11.0-beta.1",
+      "0.11.0-rc.1",
+      "999999999.999999999.999999999-rc.999999999"
+    ],
+    "invalid": [
+      "",
+      "latest",
+      "1.0",
+      "1.0.0.0",
+      "01.0.0",
+      "1.00.0",
+      "v1.0.0",
+      "1.0.0-",
+      "0.11.0-dev",
+      "0.11.0-dev.",
+      "0.11.0-dev.0",
+      "0.11.0-dev.01",
+      "0.11.0-foo.1",
+      "0.11.0-DEV.1",
+      "0.11.0-rc.1.2",
+      "0.11.0-rc.-1",
+      "0.11.0-alpha",
+      "0.11.0-alpha.beta",
+      "0.11.0+x",
+      "0.11.0-rc.1+x",
+      "1.0.0 ",
+      "1000000000.0.0",
+      "1.0.0-dev.1000000000"
+    ],
+    "prerelease": {
+      "0.11.0": false,
+      "0.11.0-dev.1": true,
+      "0.11.0-alpha.1": true,
+      "0.11.0-beta.1": true,
+      "0.11.0-rc.1": true
+    }
   },
   "ranges": [
     {
@@ -573,6 +614,123 @@
       "set": {
         "releases.0.version": "0.12",
         "releases.0.tag": "v0.12"
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a dev entry is accepted",
+      "document": "index",
+      "set": {
+        "releases.0.version": "0.12.2-dev.7",
+        "releases.0.tag": "v0.12.2-dev.7",
+        "releases.0.prerelease": true
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": false,
+        "releases": 2,
+        "advisories": 2
+      }
+    },
+    {
+      "name": "an alpha entry is accepted",
+      "document": "index",
+      "set": {
+        "releases.0.version": "0.12.2-alpha.1",
+        "releases.0.tag": "v0.12.2-alpha.1",
+        "releases.0.prerelease": true
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": false,
+        "releases": 2,
+        "advisories": 2
+      }
+    },
+    {
+      "name": "a beta entry is accepted",
+      "document": "index",
+      "set": {
+        "releases.0.version": "0.12.2-beta.3",
+        "releases.0.tag": "v0.12.2-beta.3",
+        "releases.0.prerelease": true
+      },
+      "expect": {
+        "ok": true,
+        "needsNewerVersion": false,
+        "releases": 2,
+        "advisories": 2
+      }
+    },
+    {
+      "name": "a release entry with an unknown stage is refused",
+      "document": "index",
+      "set": {
+        "releases.0.version": "0.12.2-foo.1",
+        "releases.0.tag": "v0.12.2-foo.1",
+        "releases.0.prerelease": true
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release entry with a stage without a number is refused",
+      "document": "index",
+      "set": {
+        "releases.0.version": "0.12.2-dev",
+        "releases.0.tag": "v0.12.2-dev",
+        "releases.0.prerelease": true
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release entry with a stage number of zero is refused",
+      "document": "index",
+      "set": {
+        "releases.0.version": "0.12.2-dev.0",
+        "releases.0.tag": "v0.12.2-dev.0",
+        "releases.0.prerelease": true
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a release entry with build metadata is refused",
+      "document": "index",
+      "set": {
+        "releases.0.version": "0.12.2+x",
+        "releases.0.tag": "v0.12.2+x",
+        "releases.0.prerelease": false
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a staged release entry that is not marked as a pre-release is refused",
+      "document": "index",
+      "set": {
+        "releases.0.version": "0.12.2-rc.1",
+        "releases.0.tag": "v0.12.2-rc.1",
+        "releases.0.prerelease": false
+      },
+      "expect": {
+        "error": "invalid_field"
+      }
+    },
+    {
+      "name": "a stable release entry that is marked as a pre-release is refused",
+      "document": "index",
+      "set": {
+        "releases.0.version": "0.12.2",
+        "releases.0.tag": "v0.12.2",
+        "releases.0.prerelease": true
       },
       "expect": {
         "error": "invalid_field"

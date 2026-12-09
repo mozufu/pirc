@@ -8,6 +8,7 @@ import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/platform/links.dart';
 import 'package:pirc_app/src/platform/web_page.dart';
+import 'package:pirc_app/src/settings/settings_widgets.dart' show appVersion;
 import 'package:pirc_app/src/updates/updates.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -322,7 +323,7 @@ void main() {
             {
               'id': id,
               'role': 'node',
-              'version': '0.10.0',
+              'version': appVersion,
               'platform': 'linux-x86_64',
               'schema': 2104,
               'installKind': 'nix',
@@ -661,14 +662,46 @@ void main() {
       expect(
         find.text(
           'Your Gateway runs pirc 0.9.0, which is older than this app. '
-          'Update the Gateway to pirc 0.10.0.',
+          'Update the Gateway to pirc $appVersion.',
         ),
         findsOneWidget,
       );
       await tester.tap(find.byKey(const Key('upgrade-view-release')));
       await tester.pumpAndSettle();
-      expect(links.opened.single.path, '/mozufu/pirc/releases/tag/v0.10.0');
+      expect(
+        links.opened.single.path,
+        '/mozufu/pirc/releases/tag/v$appVersion',
+      );
     });
+
+    test(
+      'a pre-release is linked only while they are offered, but never hides the app\'s own',
+      () {
+        Map<String, Object?> json({required bool offerPrereleases}) {
+          final base = updatesJson();
+          final index = base['index']! as Map<String, Object?>;
+          (index['releases']! as List).add({
+            'version': '0.13.0-rc.1',
+            'tag': 'v0.13.0-rc.1',
+            'publishedAt': '2026-12-19T07:40:00Z',
+            'status': 'supported',
+            'prerelease': true,
+            'summary': {'en': 'A candidate.'},
+          });
+          (base['settings']! as Map<String, Object?>)['alsoOfferPrereleases'] =
+              offerPrereleases;
+          return base;
+        }
+
+        final candidate = ReleaseVersion.parse('0.13.0-rc.1');
+        final off = UpdatesReport.fromJson(json(offerPrereleases: false));
+        final on = UpdatesReport.fromJson(json(offerPrereleases: true));
+        expect(releaseUrl(off, candidate), isNull);
+        expect(releaseUrl(off, candidate, ownVersion: true), isNotNull);
+        expect(releaseUrl(on, candidate), endsWith('/tag/v0.13.0-rc.1'));
+        expect(releaseUrl(off, ReleaseVersion.parse('0.12.2')), isNotNull);
+      },
+    );
 
     appTest('without update information the page stays generic', (
       tester,

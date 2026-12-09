@@ -42,6 +42,23 @@ function resetGithub(): void {
   };
   downloads = new Map([['/mozufu/pirc/releases/download/v0.12.2/pirc-release.json', validRelease]]);
 }
+/** Makes the fake GitHub serve `version` (and its release file) under the tag `v<version>`. */
+function serve(version: string, prerelease: boolean): void {
+  const file = validRelease.replaceAll('0.12.2', version);
+  apiRelease = {
+    ...apiRelease,
+    tag_name: `v${version}`,
+    name: `pirc ${version}`,
+    prerelease,
+    assets: [
+      {
+        name: 'pirc-release.json',
+        digest: `sha256:${createHash('sha256').update(file).digest('hex')}`,
+      },
+    ],
+  };
+  downloads = new Map([[`/mozufu/pirc/releases/download/v${version}/pirc-release.json`, file]]);
+}
 const requests: string[] = [];
 const server = Bun.serve({
   port: 0,
@@ -216,14 +233,13 @@ describe('add-release', () => {
     expect((await script_(['check', file])).code).toBe(0);
   });
 
-  it('takes prerelease and published_at from the GitHub API and the summary from flags', async () => {
-    apiRelease.tag_name = 'v0.12.2';
-    apiRelease.prerelease = true;
+  it('takes published_at from the GitHub API and the summary from flags', async () => {
+    serve('0.12.2-rc.1', true);
     apiRelease.published_at = '2026-12-21T01:02:03Z';
     const file = indexFile(emptyIndex);
     const result = await script_([
       'add-release',
-      'v0.12.2',
+      'v0.12.2-rc.1',
       '--index',
       file,
       '--summary-en',
@@ -236,6 +252,57 @@ describe('add-release', () => {
     expect(entry.prerelease).toBe(true);
     expect(entry.publishedAt).toBe('2026-12-21T01:02:03Z');
     expect(entry.summary).toEqual({ en: 'Fixes it.', 'zh-TW': '已修正。' });
+  });
+
+  it('adds a staged version as a pre-release and a stable one as not', async () => {
+    for (const [version, flag] of [
+      ['0.12.2-dev.3', true],
+      ['0.12.2-alpha.1', true],
+      ['0.12.2-beta.1', true],
+      ['0.12.2-rc.1', true],
+      ['0.12.2', false],
+    ] as const) {
+      serve(version, flag);
+      const file = indexFile(emptyIndex);
+      const result = await script_(['add-release', `v${version}`, '--index', file]);
+      expect(result.err).toBe('');
+      expect(result.code).toBe(0);
+      const [entry] = read(file).releases;
+      expect(entry.version).toBe(version);
+      expect(entry.prerelease).toBe(flag);
+      expect((await script_(['check', file])).code).toBe(0);
+    }
+  });
+
+  it("refuses a release whose GitHub flag does not follow its version's stage", async () => {
+    for (const [version, flag, reason] of [
+      ['0.12.2-rc.1', false, 'not a pre-release'],
+      ['0.12.2', true, 'a pre-release'],
+    ] as const) {
+      serve(version, flag);
+      const file = indexFile(emptyIndex);
+      const result = await script_(['add-release', `v${version}`, '--index', file]);
+      expect(result.code).toBe(1);
+      expect(result.err).toContain(reason);
+      expect(readFileSync(file, 'utf8')).toBe(emptyIndex);
+    }
+  });
+
+  it('refuses a tag that is not a release version before asking GitHub', async () => {
+    const file = indexFile(emptyIndex);
+    for (const tag of [
+      'v0.12.2-dev',
+      'v0.12.2-dev.0',
+      'v0.12.2-foo.1',
+      'v0.12.2-rc.1.2',
+      'v0.12.2+x',
+    ]) {
+      const result = await script_(['add-release', tag, '--index', file]);
+      expect(result.code, tag).toBe(1);
+      expect(result.err, tag).toContain('is not a release tag');
+      expect(requests).not.toContain(`/api/repos/mozufu/pirc/releases/tags/${tag}`);
+    }
+    expect(readFileSync(file, 'utf8')).toBe(emptyIndex);
   });
 
   it('refuses a mutable release and writes nothing', async () => {

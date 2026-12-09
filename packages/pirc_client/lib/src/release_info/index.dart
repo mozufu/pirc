@@ -127,7 +127,8 @@ class ReleaseEntry {
   final DateTime publishedAt;
   final ReleaseStatus status;
 
-  /// Must equal GitHub's `prerelease` flag for the release (P52).
+  /// Must equal GitHub's `prerelease` flag for the release (P52), and is true
+  /// exactly when the version has a stage (P56).
   final bool prerelease;
   final LocalizedText summary;
 }
@@ -369,6 +370,12 @@ ParsedReleaseIndex parseReleaseIndex(String text) {
     }(),
   };
   final prerelease = fields.boolean('prerelease');
+  if (prerelease != version.isPrerelease) {
+    throw invalidField(
+      '$path.prerelease must be ${version.isPrerelease} for version '
+      '$versionText',
+    );
+  }
   final summary = fields.localized('summary');
   unknown |= fields.hasUnknownField;
   return (

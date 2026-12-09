@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runValidator } from './release-info.js';
+import { isPrerelease, parseVersion } from './version.js';
 
 export const RELEASE_FILE = 'pirc-release.json';
 export const SUMS_FILE = 'SHA256SUMS';
@@ -231,6 +232,7 @@ export function buildReleaseFile(input: {
   assets: Asset[];
   built: BuiltImage[];
 }): ReleaseFile {
+  parseVersion(input.version);
   const tag = `v${input.version}`;
   const images = input.built
     .filter((image) => typeof image.digest === 'string' && imageDigest.test(image.digest))
@@ -302,7 +304,7 @@ export function validateReleaseFile(file: string): void {
             tag: release.tag,
             publishedAt: '2026-01-01T00:00:00Z',
             status: 'supported',
-            prerelease: release.version.includes('-'),
+            prerelease: isPrerelease(release.version),
             summary: { en: release.tag },
           },
         ],

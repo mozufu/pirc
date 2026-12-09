@@ -1,9 +1,10 @@
-/// SemVer 2.0 precedence, `affected` ranges, RFC 3339 timestamps and the error
-/// type shared by the release-information parsers.
+/// Release version precedence (P56), `affected` ranges, RFC 3339 timestamps
+/// and the error type shared by the release-information parsers.
 ///
 /// Mirrors `crates/pirc-release-info`; both read
-/// `fixtures/release-info/cases.json`. `pub_semver` is not a dependency of
-/// this package, so precedence is implemented here.
+/// `fixtures/release-info/cases.json`. The order of the stages (`dev` <
+/// `alpha` < `beta` < `rc`) is not SemVer's alphabetical one, so precedence is
+/// implemented here.
 library;
 
 import 'package:meta/meta.dart';
@@ -47,16 +48,33 @@ class ReleaseInfoException implements Exception {
 ReleaseInfoException invalidField(String message) =>
     ReleaseInfoException(ReleaseInfoErrorCode.invalidField, message);
 
-final _semver = RegExp(
-  r'^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)'
-  r'(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)'
-  r'(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?'
-  r'(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$',
+/// `MAJOR.MINOR.PATCH`, optionally `-dev.N`, `-alpha.N`, `-beta.N` or `-rc.N`
+/// (P56). Numbers have no leading zeros and at most nine digits (so they are
+/// exact on every platform); `N` is positive. `$` without `multiLine` matches
+/// only at the very end of the text.
+final _version = RegExp(
+  r'^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})'
+  r'(?:-(dev|alpha|beta|rc)\.([1-9]\d{0,8}))?$',
 );
-final _numeric = RegExp(r'^\d+$');
 
-/// A SemVer 2.0 version compared by precedence: build metadata is ignored, so
-/// `1.0.0+a` equals `1.0.0`, and `0.12.0-rc.1` is lower than `0.12.0`.
+/// The pre-release stage of a version, in order of precedence.
+enum ReleaseStage {
+  dev,
+  alpha,
+  beta,
+  rc;
+
+  /// The name as it is written in a version (`rc`).
+  String get label => name;
+}
+
+/// A release version compared by precedence (P56): `MAJOR.MINOR.PATCH`
+/// numerically, a release above any staged version of the same numbers, then
+/// the stage (`dev` < `alpha` < `beta` < `rc`, an explicit order, not an
+/// alphabetical one), then the stage number.
+///
+/// `0.11.0-dev.128` < `0.11.0-alpha.1` < `0.11.0-beta.1` < `0.11.0-rc.1` <
+/// `0.11.0`.
 @immutable
 class ReleaseVersion implements Comparable<ReleaseVersion> {
   const ReleaseVersion._(
@@ -64,39 +82,46 @@ class ReleaseVersion implements Comparable<ReleaseVersion> {
     this.major,
     this.minor,
     this.patch,
-    this.pre,
+    this.stage,
+    this.stageNumber,
   );
 
-  /// The version as written, build metadata included.
+  /// The version as written.
   final String text;
   final int major;
   final int minor;
   final int patch;
 
-  /// Pre-release identifiers (`rc`, `1` of `0.12.0-rc.1`); empty for a
-  /// release.
-  final List<String> pre;
+  /// The stage of a pre-release; `null` for a release.
+  final ReleaseStage? stage;
 
-  /// Throws [FormatException] when [text] is not SemVer 2.0.
+  /// The positive number after the stage (`1` of `0.12.0-rc.1`); `0` for a
+  /// release.
+  final int stageNumber;
+
+  /// Throws [FormatException] when [text] is not a release version.
   factory ReleaseVersion.parse(String text) {
-    final match = _semver.firstMatch(text);
-    final major = match == null ? null : int.tryParse(match[1]!);
-    final minor = match == null ? null : int.tryParse(match[2]!);
-    final patch = match == null ? null : int.tryParse(match[3]!);
-    if (match == null || major == null || minor == null || patch == null) {
-      throw FormatException('`$text` is not a SemVer version');
+    final match = _version.firstMatch(text);
+    if (match == null) {
+      throw FormatException(
+        '`$text` is not a version: expected MAJOR.MINOR.PATCH, optionally '
+        'followed by -dev.N, -alpha.N, -beta.N or -rc.N',
+      );
     }
+    final stage = match[4];
     return ReleaseVersion._(
       text,
-      major,
-      minor,
-      patch,
-      match[4]?.split('.') ?? const [],
+      int.parse(match[1]!),
+      int.parse(match[2]!),
+      int.parse(match[3]!),
+      stage == null ? null : ReleaseStage.values.byName(stage),
+      stage == null ? 0 : int.parse(match[5]!),
     );
   }
 
-  /// True for a version with a pre-release part (`0.12.0-rc.1`).
-  bool get isPrerelease => pre.isNotEmpty;
+  /// True for a version with a stage (`0.12.0-rc.1`). The release's
+  /// `prerelease` flag, GitHub's and the index's, is exactly this.
+  bool get isPrerelease => stage != null;
 
   @override
   int compareTo(ReleaseVersion other) {
@@ -106,28 +131,14 @@ class ReleaseVersion implements Comparable<ReleaseVersion> {
       patch.compareTo(other.patch),
     ].firstWhere((order) => order != 0, orElse: () => 0);
     if (core != 0) return core;
-    if (pre.isEmpty || other.pre.isEmpty) {
-      // A release is higher than any pre-release of the same version.
-      return (pre.isEmpty ? 1 : 0).compareTo(other.pre.isEmpty ? 1 : 0);
+    final mine = stage;
+    final theirs = other.stage;
+    // A release is higher than any pre-release of the same numbers.
+    if (mine == null || theirs == null) {
+      return (mine == null ? 1 : 0).compareTo(theirs == null ? 1 : 0);
     }
-    for (var i = 0; i < pre.length && i < other.pre.length; i++) {
-      final order = _compareIdentifier(pre[i], other.pre[i]);
-      if (order != 0) return order;
-    }
-    return pre.length.compareTo(other.pre.length);
-  }
-
-  static int _compareIdentifier(String a, String b) {
-    final aNumber = _numeric.hasMatch(a);
-    final bNumber = _numeric.hasMatch(b);
-    if (aNumber && bNumber) {
-      // No leading zeros, so a longer number is larger.
-      return a.length != b.length
-          ? a.length.compareTo(b.length)
-          : a.compareTo(b);
-    }
-    if (aNumber != bNumber) return aNumber ? -1 : 1;
-    return a.compareTo(b);
+    final order = mine.index.compareTo(theirs.index);
+    return order != 0 ? order : stageNumber.compareTo(other.stageNumber);
   }
 
   bool operator <(ReleaseVersion other) => compareTo(other) < 0;
@@ -140,7 +151,7 @@ class ReleaseVersion implements Comparable<ReleaseVersion> {
       other is ReleaseVersion && compareTo(other) == 0;
 
   @override
-  int get hashCode => Object.hash(major, minor, patch, pre.join('.'));
+  int get hashCode => Object.hash(major, minor, patch, stage, stageNumber);
 
   @override
   String toString() => text;
