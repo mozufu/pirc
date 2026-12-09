@@ -74,4 +74,35 @@ void main() {
       PairingRequired,
     ]);
   });
+
+  group('hint kinds in the capability document', () {
+    const wanted = {...baseHintKinds, 'updates', 'devices'};
+
+    test('are read when the Gateway lists them', () {
+      final capabilities = Capabilities.fromJson({
+        ..._document(2),
+        'hintKinds': ['pots', 'updates', 'someFutureKind', 7],
+      });
+      expect(capabilities.hintKinds, {'pots', 'updates', 'someFutureKind'});
+      // Only the kinds both sides know.
+      expect(capabilities.hintKindsFor(wanted), {'pots', 'updates'});
+    });
+
+    test('fall back to the base kinds when the Gateway lists none', () {
+      final capabilities = Capabilities.fromJson(_document(2));
+      expect(capabilities.hintKinds, isNull);
+      expect(capabilities.hintKindsFor(wanted), baseHintKinds);
+      expect(baseHintKinds, isNot(contains('updates')));
+      expect(baseHintKinds, isNot(contains('devices')));
+      expect(hintKinds, containsAll(baseHintKinds));
+    });
+
+    test('never leave the socket without a kind', () {
+      final capabilities = Capabilities.fromJson({
+        ..._document(2),
+        'hintKinds': ['someFutureKind'],
+      });
+      expect(capabilities.hintKindsFor(wanted), baseHintKinds);
+    });
+  });
 }

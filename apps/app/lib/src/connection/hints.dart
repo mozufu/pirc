@@ -71,7 +71,9 @@ class HintsController extends Notifier<EventConnectionState> {
     if (connection == null) return EventConnectionState.idle;
     final stream = HintStream(
       transport: connection.transport,
-      kinds: appHintKinds,
+      // Only the kinds this Gateway takes: an older one closes the socket on
+      // a kind it does not know.
+      kinds: connection.capabilities.hintKindsFor(appHintKinds),
     );
     _stream = stream;
     final subscription = stream.signals.listen(_onSignal);

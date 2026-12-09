@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import '../events/hint_stream.dart' show baseHintKinds;
 import '../json.dart';
 
 /// One optional gateway feature (`features.<name>`).
@@ -44,6 +45,7 @@ class Capabilities {
     this.serverVersion,
     this.accountUser,
     this.features = const {},
+    this.hintKinds,
   });
 
   factory Capabilities.fromJson(Object? json) => Capabilities(
@@ -54,6 +56,7 @@ class Capabilities {
       for (final entry in (object(field(json, 'features')) ?? const {}).entries)
         entry.key: Feature.fromJson(entry.value),
     },
+    hintKinds: array(field(json, 'hintKinds'))?.whereType<String>().toSet(),
   );
 
   final int apiVersion;
@@ -62,6 +65,20 @@ class Capabilities {
   /// The signed-in account; sent back as `x-pirc-account`.
   final String? accountUser;
   final Map<String, Feature> features;
+
+  /// The kinds `/api/hints` takes as flags, or `null` when the Gateway does
+  /// not say (one older than the field).
+  final Set<String>? hintKinds;
+
+  /// The part of [wanted] this Gateway takes. A Gateway refuses a kind it
+  /// does not know, so a newer app asks only for what the Gateway lists, or,
+  /// when it lists nothing, for the kinds every Gateway knows
+  /// ([baseHintKinds]).
+  Set<String> hintKindsFor(Set<String> wanted) {
+    final known = hintKinds ?? baseHintKinds;
+    final asked = wanted.intersection(known);
+    return asked.isEmpty ? wanted.intersection(baseHintKinds) : asked;
+  }
 
   Feature get firstSend => features['firstSend'] ?? const Feature();
   Feature get pots => features['pots'] ?? const Feature();

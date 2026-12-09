@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/app.dart';
 import 'package:pirc_app/src/connection/connection.dart';
+import 'package:pirc_app/src/connection/hints.dart' show appHintKinds;
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/platform/files.dart';
 import 'package:pirc_app/src/platform/links.dart';
@@ -31,10 +32,14 @@ ApiResponse apiError(int status, String code, [String message = 'm']) =>
 Map<String, Object?> capabilitiesJson({
   int apiVersion = 2,
   bool environmentSwitching = true,
+
+  /// `null` leaves the field out, as a Gateway older than it does.
+  Set<String>? hintKinds = appHintKinds,
 }) => {
   'apiVersion': apiVersion,
   'server': {'version': '2.0.0-test'},
   'account': {'user': 'ana'},
+  if (hintKinds != null) 'hintKinds': hintKinds.toList(),
   'features': {
     'firstSend': {
       'supported': true,

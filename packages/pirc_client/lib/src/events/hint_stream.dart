@@ -34,6 +34,24 @@ class HintsStopped extends HintSignal {
   final PircException error;
 }
 
+/// The hint kinds every Gateway since 0.11 takes: all but the ones added
+/// later (`updates`, `devices`). A Gateway that does not list its kinds in
+/// `GET /api/capabilities` (`hintKinds`) is asked for these only, because an
+/// older Gateway closes the socket (4400) on a kind it does not know.
+const baseHintKinds = {
+  'directory',
+  'memory',
+  'schedules',
+  'sessions',
+  'pots',
+  'threads',
+  'approvals',
+  'activity',
+  'budgetRequests',
+  'notifications',
+  'causalRoots',
+};
+
 /// The hint names `/api/hints` accepts as query flags.
 const hintKinds = {
   'directory',

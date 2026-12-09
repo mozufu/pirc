@@ -242,6 +242,35 @@ void main() {
   });
 
   testWidgets(
+    'a Gateway that lists no hint kinds is asked for the base kinds only',
+    (tester) async {
+      final gateway = FakeGateway(
+        capabilities: capabilitiesJson(hintKinds: null),
+      );
+      await pumpApp(tester, gateway: gateway);
+      final kinds = gateway.socket('/api/hints')!.target.queryParameters.keys;
+      expect(kinds.toSet(), baseHintKinds);
+      expect(kinds, isNot(contains('updates')));
+      expect(kinds, isNot(contains('devices')));
+    },
+  );
+
+  testWidgets('a Gateway that lists its hint kinds is asked for those only', (
+    tester,
+  ) async {
+    final gateway = FakeGateway(
+      capabilities: capabilitiesJson(
+        hintKinds: {...baseHintKinds, 'updates', 'someFutureKind'},
+      ),
+    );
+    await pumpApp(tester, gateway: gateway);
+    expect(gateway.socket('/api/hints')!.target.queryParameters.keys.toSet(), {
+      ...baseHintKinds,
+      'updates',
+    });
+  });
+
+  testWidgets(
     'a hint socket closed with 4400 leaves Connected and reconnects',
     (tester) async {
       final gateway = FakeGateway();

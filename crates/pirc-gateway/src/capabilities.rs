@@ -79,6 +79,9 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
         "apiVersion": API_VERSION,
         "server": { "version": env!("CARGO_PKG_VERSION") },
         "account": { "user": identity.user },
+        // The kinds `/api/hints` takes as flags; a client asks for these only
+        // (an older Gateway has no such field, a newer one may list more).
+        "hintKinds": crate::sockets::HINT_NAMES,
         "features": {
             "firstSend": {
                 "supported": true,

@@ -252,7 +252,7 @@ fn track_device(
 /// The change hints a socket asked for (`directory=1`, `pots=1`, …).
 type HintFlags = [bool; 13];
 
-const HINT_NAMES: [&str; 13] = [
+pub(crate) const HINT_NAMES: [&str; 13] = [
     "directory",
     "memory",
     "schedules",
@@ -395,11 +395,15 @@ fn open_hints(
     let identity = app.validate(peer, headers, uri, &axum::http::Method::GET, true)?;
     let query = query_map(uri);
     // `client` names the client API version for sockets that cannot send the
-    // `X-Pirc-Client` header (checked before this handler runs).
-    if query
-        .keys()
-        .any(|key| key != crate::capabilities::QUERY && !HINT_NAMES.contains(&key.as_str()))
-    {
+    // `X-Pirc-Client` header (checked before this handler runs). A flag this
+    // Gateway does not know (`name=1`) is a hint kind a newer client asks for:
+    // it is ignored, so an app that is newer than the Gateway still gets the
+    // kinds both know. Anything else is a malformed request.
+    if query.iter().any(|(key, values)| {
+        key != crate::capabilities::QUERY
+            && !HINT_NAMES.contains(&key.as_str())
+            && !matches!(values.as_slice(), [value] if value == "1")
+    }) {
         return Err(ApiError::invalid_input());
     }
     let flags = hint_flags(&query)?;

@@ -7214,25 +7214,67 @@ mod hints {
             Message::Close(Some(frame)) => assert_eq!(u16::from(frame.code), 4404),
             other => panic!("expected a close, got {other:?}"),
         }
-        // A client of another version is refused before the upgrade, and
-        // an unknown name is still refused by the hint socket.
+        // A client of another version is refused before the upgrade.
         assert_eq!(
             handshake(address, "/api/hints?pots=1&client=pirc-app%2F1", &browser)
                 .await
                 .err(),
             Some(426)
         );
-        let mut unknown = handshake(
+        // A kind this Gateway does not know is one a newer app asks for: it
+        // is ignored, and the socket still delivers the kinds that are known.
+        let mut newer = handshake(
             address,
-            "/api/hints?pots=1&other=1&client=pirc-app%2F2",
+            "/api/hints?pots=1&someFutureKind=1&client=pirc-app%2F2",
             &browser,
         )
         .await
         .unwrap();
-        match next(&mut unknown).await {
-            Message::Close(Some(frame)) => assert_eq!(u16::from(frame.code), 4400),
-            other => panic!("expected a close, got {other:?}"),
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        app.pots_changed("alice");
+        let Message::Text(text) = next(&mut newer).await else {
+            panic!("a text frame")
+        };
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap()["type"],
+            "pots_changed"
+        );
+        // A request that names only unknown kinds asks for nothing, and a
+        // malformed value for an unknown name is still refused.
+        for query in [
+            "someFutureKind=1",
+            "pots=1&other=yes",
+            "pots=1&other=1&other=1",
+        ] {
+            let mut refused = handshake(
+                address,
+                &format!("/api/hints?{query}&client=pirc-app%2F2"),
+                &browser,
+            )
+            .await
+            .unwrap();
+            match next(&mut refused).await {
+                Message::Close(Some(frame)) => assert_eq!(u16::from(frame.code), 4400, "{query}"),
+                other => panic!("{query}: expected a close, got {other:?}"),
+            }
         }
+    }
+
+    #[tokio::test]
+    async fn the_capabilities_list_the_hint_kinds_the_socket_takes() {
+        let (app, _dir) = app_with_models(json!({}));
+        let (status, capabilities) =
+            crate::test_support::call(&app, "GET", "/api/capabilities", Some("alice"), None, None)
+                .await;
+        assert_eq!(status, 200);
+        let kinds: Vec<&str> = capabilities["hintKinds"]
+            .as_array()
+            .expect("hintKinds")
+            .iter()
+            .map(|kind| kind.as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, crate::sockets::HINT_NAMES);
+        assert!(kinds.contains(&"updates") && kinds.contains(&"devices"));
     }
 
     #[tokio::test]
@@ -7325,7 +7367,7 @@ mod hints {
             ]
         );
 
-        // Asking for nothing, or for something unknown, closes the socket.
+        // Asking for nothing, or for something malformed, closes the socket.
         for query in ["", "pots=1&sessionId=s1", "pots=yes"] {
             let mut socket = connect(address, query, "alice").await;
             match next(&mut socket).await {
