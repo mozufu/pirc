@@ -29,7 +29,7 @@ rustPlatform.buildRustPackage {
       ../crates
     ];
   };
-  cargoHash = "sha256-zVE9NN0wLJ/tttUGQMj/BugLNM6/cs6DioNL3S6/VgA=";
+  cargoHash = "sha256-Ms0HRj4p65cnPgSD0w7PGwOWgzPnbQLb9UqFcVqAdzg=";
   cargoBuildFlags = [
     "-p"
     "pirc-${role}"
