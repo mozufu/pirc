@@ -40,27 +40,11 @@ pub struct ProviderRunner {
 }
 
 impl ProviderRunner {
-    /// Logins use `HTTP(S)_PROXY` and `NO_PROXY`, the only proxy variables
-    /// the TS gateway passed to its OAuth worker (not `ALL_PROXY`).
+    /// Logins follow the gateway's outbound proxy rule ([`crate::proxy`]).
     pub fn new(endpoints: oauth::flows::Endpoints) -> Self {
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let variable = |names: [&str; 2]| {
-            names
-                .into_iter()
-                .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
-        };
-        let mut builder = reqwest::Client::builder().no_proxy();
-        let no_proxy = reqwest::NoProxy::from_env();
-        if let Some(url) = variable(["HTTPS_PROXY", "https_proxy"])
-            && let Ok(proxy) = reqwest::Proxy::https(&url)
-        {
-            builder = builder.proxy(proxy.no_proxy(no_proxy.clone()));
-        }
-        if let Some(url) = variable(["HTTP_PROXY", "http_proxy"])
-            && let Ok(proxy) = reqwest::Proxy::http(&url)
-        {
-            builder = builder.proxy(proxy.no_proxy(no_proxy));
-        }
+        let builder = crate::proxy::apply(reqwest::Client::builder())
+            .expect("the proxy variables were checked at startup");
         Self {
             client: builder
                 .build()

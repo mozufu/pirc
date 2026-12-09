@@ -786,9 +786,9 @@ impl Push {
     pub fn new(db: Arc<Db>, vapid: VapidKeys, subject: String, allow_http: bool) -> Self {
         // ring, as in pirc-providers: no aws-lc.
         let _ = rustls::crypto::ring::default_provider().install_default();
-        // Direct connections, as Node's fetch made them (no proxy variables).
-        let client = reqwest::Client::builder()
-            .no_proxy()
+        // The gateway's outbound proxy rule (`pirc_providers::proxy`).
+        let client = pirc_providers::proxy::apply(reqwest::Client::builder())
+            .expect("the proxy variables were checked at startup")
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("the HTTP client builds with the ring provider installed");

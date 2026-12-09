@@ -130,7 +130,8 @@ impl Inference {
     pub fn with_cache_retention(long: bool) -> Self {
         // ring, not aws-lc: no C toolchain for cmake/NASM, smaller binary.
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = reqwest::Client::builder()
+        let client = crate::proxy::apply(reqwest::Client::builder())
+            .expect("the proxy variables were checked at startup")
             .build()
             .expect("the HTTP client builds with the ring provider installed");
         Self {

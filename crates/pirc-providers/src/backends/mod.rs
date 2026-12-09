@@ -282,9 +282,9 @@ impl BackendService {
             return Err("Invalid backend credential store".to_owned());
         }
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let probe_client = reqwest::Client::builder()
+        let probe_client = crate::proxy::apply(reqwest::Client::builder())
+            .map_err(|error| format!("HTTP client: {error}"))?
             .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
             .build()
             .map_err(|error| format!("HTTP client: {error}"))?;
         let merged = Arc::new(merge(&baseline, &state));

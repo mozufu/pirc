@@ -99,8 +99,10 @@ impl Github {
                 attempt.stop()
             }
         });
-        let client = reqwest::Client::builder()
-            .no_proxy()
+        // The gateway's outbound proxy rule (`pirc_providers::proxy`); the
+        // redirect policy above still limits where a redirect may lead.
+        let client = pirc_providers::proxy::apply(reqwest::Client::builder())
+            .expect("the proxy variables were checked at startup")
             .redirect(policy)
             // A redirect target learns nothing about where it came from.
             .referer(false)

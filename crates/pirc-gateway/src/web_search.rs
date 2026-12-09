@@ -186,9 +186,9 @@ impl WebSearch {
     ) -> Self {
         // ring, not aws-lc (as pirc-providers).
         let _ = rustls::crypto::ring::default_provider().install_default();
-        // Direct connections, as Node's fetch made them (no proxy variables).
-        let client = reqwest::Client::builder()
-            .no_proxy()
+        // The gateway's outbound proxy rule (`pirc_providers::proxy`).
+        let client = pirc_providers::proxy::apply(reqwest::Client::builder())
+            .expect("the proxy variables were checked at startup")
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("the HTTP client builds with the ring provider installed");

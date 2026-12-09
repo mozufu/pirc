@@ -114,6 +114,9 @@ fn main() -> ExitCode {
 }
 
 async fn run(config: GatewayConfig, env: Env) -> Result<(), String> {
+    // Every outbound client follows one proxy rule; an invalid variable
+    // refuses the start here rather than silently connecting directly.
+    pirc_providers::proxy::check()?;
     pirc_config::registry::register_gateway(&config, &env)
         .map_err(|error| format!("cannot register gateway private directories: {error}"))?;
     // An invalid models file at startup is fatal; a missing one means no

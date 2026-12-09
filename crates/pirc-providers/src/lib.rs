@@ -17,6 +17,7 @@ mod http;
 mod inference;
 mod js;
 mod models_file;
+pub mod proxy;
 mod stream;
 
 pub use catalog::{

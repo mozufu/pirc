@@ -284,7 +284,7 @@ fixture; the spike report is accepted.
 
 ## Step 1 — Gateway checks for updates (done 2026-12-08)
 
-- Setting **Check for updates** (default on; interval 12 hours; a **Check now**
+- Setting **Check automatically** (default on; interval 12 hours; a **Check now**
   button). The Gateway fetches the release index and, for each version newer than
   its own, that release's `pirc-release.json`; validates them (step 0); and stores
   the accepted data and the check time. Requests are plain GETs with a generic user
@@ -311,7 +311,7 @@ fixture; the spike report is accepted.
   per newer release file; unauthenticated API limits (60 an hour per address) leave
   ample room at one check every 12 hours plus **Check now**. **Check now** is limited
   to once a minute.
-- The settings (**Check for updates**, **Also offer pre-releases**) are Gateway
+- The settings (**Check automatically**, **Also offer pre-releases**) are Gateway
   settings changed like the others; neither can install anything.
 - **As built (2026-12-08).** `crates/pirc-gateway/src/updates/`; the route list is in
   [Gateway and node](../docs/development/gateway-and-node.md#api). The settings and
@@ -365,7 +365,7 @@ in both languages; the `426` path is tested against a Gateway with another API
 version.
 
 - **As built (2026-12-09):**
-  - The About page also holds the Gateway's **Check for updates** and **Also offer
+  - The About page also holds the Gateway's **Check automatically** and **Also offer
     pre-releases** switches and **Check now** (owner, 2026-12-09).
   - **View release** opens the browser on Android and a new tab on Web. On macOS,
     or when no browser opens, it shows the address with **Copy** (owner,
