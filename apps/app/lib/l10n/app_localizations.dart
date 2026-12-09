@@ -7674,7 +7674,7 @@ abstract class AppLocalizations {
   /// No description provided for @updatesOff.
   ///
   /// In en, this message translates to:
-  /// **'Update checks are off.'**
+  /// **'Automatic update checks are off.'**
   String get updatesOff;
 
   /// No description provided for @updatesNewest.
@@ -7770,13 +7770,13 @@ abstract class AppLocalizations {
   /// No description provided for @updatesCheckSetting.
   ///
   /// In en, this message translates to:
-  /// **'Check for updates'**
+  /// **'Check automatically'**
   String get updatesCheckSetting;
 
   /// No description provided for @updatesCheckSettingNote.
   ///
   /// In en, this message translates to:
-  /// **'The Gateway asks GitHub every 12 hours.'**
+  /// **'The Gateway asks GitHub at start and every 12 hours. Check now still asks once when pressed, even when this is off.'**
   String get updatesCheckSettingNote;
 
   /// No description provided for @updatesPrereleaseSetting.

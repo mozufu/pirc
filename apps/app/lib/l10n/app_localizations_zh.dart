@@ -4267,7 +4267,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get updatesOff => '更新檢查已關閉。';
+  String get updatesOff => '自動檢查更新已關閉。';
 
   @override
   String updatesNewest(String version) {
@@ -4323,10 +4323,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updatesOpenAddress => '請在瀏覽器開啟這個網址：';
 
   @override
-  String get updatesCheckSetting => '檢查更新';
+  String get updatesCheckSetting => '自動檢查';
 
   @override
-  String get updatesCheckSettingNote => 'Gateway 每 12 小時向 GitHub 查詢一次。';
+  String get updatesCheckSettingNote =>
+      'Gateway 會在啟動時和每 12 小時向 GitHub 查詢一次。即使關閉，按下「立即檢查」仍會查詢一次。';
 
   @override
   String get updatesPrereleaseSetting => '也提供預發行版';

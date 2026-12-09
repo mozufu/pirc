@@ -2931,7 +2931,7 @@
       }
     }
   },
-  "updatesOff": "Update checks are off.",
+  "updatesOff": "Automatic update checks are off.",
   "updatesNewest": "pirc {version} is available",
   "@updatesNewest": {
     "placeholders": {
@@ -2975,8 +2975,8 @@
   "updatesViewRelease": "View release",
   "updatesReload": "Reload",
   "updatesOpenAddress": "Open this address in a browser:",
-  "updatesCheckSetting": "Check for updates",
-  "updatesCheckSettingNote": "The Gateway asks GitHub every 12 hours.",
+  "updatesCheckSetting": "Check automatically",
+  "updatesCheckSettingNote": "The Gateway asks GitHub at start and every 12 hours. Check now still asks once when pressed, even when this is off.",
   "updatesPrereleaseSetting": "Also offer pre-releases",
   "updatesCheckNow": "Check now",
   "updatesTooSoon": "Updates were checked less than a minute ago.",

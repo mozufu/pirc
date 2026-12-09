@@ -141,7 +141,7 @@ void main() {
             freshness: 'no_data',
             checkForUpdates: false,
           ),
-          'Update checks are off.',
+          'Automatic update checks are off.',
         ),
         (
           updatesJson(
@@ -149,7 +149,7 @@ void main() {
             nodes: sameVersionNodes,
             checkForUpdates: false,
           ),
-          'Update checks are off. Last good check:',
+          'Automatic update checks are off. Last good check:',
         ),
         // The Gateway said current, but that was nine days ago.
         (
@@ -234,6 +234,15 @@ void main() {
         overrides: [_clock],
       );
       final setting = find.byKey(const Key('updates-check-setting'));
+      // The switch is the automatic check; Check now still asks once.
+      expect(find.text('Check automatically'), findsOneWidget);
+      expect(
+        find.text(
+          'The Gateway asks GitHub at start and every 12 hours. Check now '
+          'still asks once when pressed, even when this is off.',
+        ),
+        findsOneWidget,
+      );
       await _tapVisible(tester, setting);
       await tester.pumpAndSettle();
       expect(gateway.sent('PATCH', '/api/updates/settings').single.json, {

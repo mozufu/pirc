@@ -4496,7 +4496,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get updatesOff => 'Update checks are off.';
+  String get updatesOff => 'Automatic update checks are off.';
 
   @override
   String updatesNewest(String version) {
@@ -4558,11 +4558,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updatesOpenAddress => 'Open this address in a browser:';
 
   @override
-  String get updatesCheckSetting => 'Check for updates';
+  String get updatesCheckSetting => 'Check automatically';
 
   @override
   String get updatesCheckSettingNote =>
-      'The Gateway asks GitHub every 12 hours.';
+      'The Gateway asks GitHub at start and every 12 hours. Check now still asks once when pressed, even when this is off.';
 
   @override
   String get updatesPrereleaseSetting => 'Also offer pre-releases';
