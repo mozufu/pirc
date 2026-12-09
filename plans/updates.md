@@ -299,7 +299,9 @@ fixture; the spike report is accepted.
 - **What each host reports.** The Gateway knows its own version, schema and install
   kind. A node sends its product version, role (`node` or `chat`), platform, schema
   number and install kind when it registers (node protocol 22); a node that does not
-  is shown as "version unknown" and is never counted as up to date.
+  is shown as "version unknown" and is never counted as up to date. A report that is
+  missing a field, has a field of another type or is not an object is dropped the
+  same way: the node still registers.
 - **Install kind** is fixed when the binary is built (`PIRC_INSTALL_KIND` at compile
   time): `archive` for the release archives, `nix` for the Nix package, `docker` for
   the images, and `source` for any other build. M10A shows the manual steps for that

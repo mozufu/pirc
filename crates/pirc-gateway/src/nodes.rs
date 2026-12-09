@@ -1787,6 +1787,60 @@ mod tests {
         }
     }
 
+    /// Register a node that sends `host` (when given) and return what the
+    /// Gateway lists for it, or `None` when it was not registered.
+    fn register_with_host(
+        app: &AppState,
+        node_id: &str,
+        host: Option<Value>,
+    ) -> Option<ConnectedNode> {
+        let (outbox, _receiver) = Outbox::detached();
+        let mut session = LinkSession {
+            app: app.clone(),
+            node_id: node_id.to_owned(),
+            link: Arc::new(Link { id: 1, outbox }),
+            registered: false,
+            seen: Arc::new(Mutex::new((Instant::now(), false))),
+        };
+        let mut frame = json!({ "type": "register", "role": "node",
+            "protocol": NODE_PROTOCOL_VERSION, "modes": [], "workspaces": [] });
+        if let Some(host) = host {
+            frame["host"] = host;
+        }
+        session.register(frame);
+        app.nodes.list().into_iter().find(|node| node.id == node_id)
+    }
+
+    /// The host report only tells update checks what a node runs: one that
+    /// is missing a field or has a wrong type is dropped, and the node still
+    /// registers, listed as "version unknown".
+    #[tokio::test]
+    async fn a_broken_host_report_leaves_the_node_registered_without_a_version() {
+        let (app, _dir) = crate::test_support::app_with_models(json!({}));
+        let good = serde_json::to_value(pirc_protocol::HostReport::this_binary(7)).unwrap();
+        let node = register_with_host(&app, "node-good", Some(good)).expect("registered");
+        assert_eq!(node.host, Some(pirc_protocol::HostReport::this_binary(7)));
+        let broken = [
+            json!({ "version": "x" }),
+            json!({}),
+            json!({ "version": 1, "platform": "linux-x86_64", "schema": 7,
+                "installKind": "archive" }),
+            json!({ "version": "x", "platform": "linux-x86_64", "schema": "7",
+                "installKind": "archive" }),
+            json!(null),
+            json!("0.10.0"),
+            json!([1, 2]),
+        ];
+        for (index, host) in broken.into_iter().enumerate() {
+            let id = format!("node-broken-{index}");
+            let node = register_with_host(&app, &id, Some(host.clone()))
+                .unwrap_or_else(|| panic!("{host} stopped the registration"));
+            assert_eq!(node.host, None, "{host}");
+        }
+        let node = register_with_host(&app, "node-silent", None).expect("registered");
+        assert_eq!(node.host, None);
+    }
+
     #[test]
     fn pending_requests_are_counted_per_node() {
         let mut state = State::default();

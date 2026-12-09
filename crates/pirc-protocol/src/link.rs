@@ -125,9 +125,26 @@ pub struct Registration {
     /// from the gateway, never from this advertisement.
     pub modes: Vec<ModeId>,
     /// What this node runs, for update checks (M10 step 1). A node that
-    /// leaves it out is shown as "version unknown".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// leaves it out, or sends something that is not a [`HostReport`] (a
+    /// field missing, of another type, or the whole value of another type),
+    /// is shown as "version unknown"; the registration itself still parses.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_host"
+    )]
     pub host: Option<HostReport>,
+}
+
+/// A host report that is a valid [`HostReport`], else `None`: a report must
+/// never make the registration fail, so a node built with more, fewer or
+/// differently typed fields still registers.
+fn lenient_host<'de, D>(deserializer: D) -> Result<Option<HostReport>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 /// The product version, platform, schema and install kind a binary reports
@@ -407,6 +424,70 @@ mod tests {
             json!({ "type": "reader_cancel", "requestId": "r" }),
         ] {
             round_trip::<NodeMessage>(&frame).unwrap_or_else(|error| panic!("{frame}: {error}"));
+        }
+    }
+
+    fn register_with_host(host: Option<Value>) -> Value {
+        let mut frame = json!({ "type": "register", "role": "node", "protocol": 22,
+            "modes": ["directory"], "workspaces": [] });
+        if let Some(host) = host {
+            frame["host"] = host;
+        }
+        frame
+    }
+
+    fn registered_host(frame: Value) -> Option<HostReport> {
+        match serde_json::from_value::<NodeMessage>(frame).expect("the register frame parses") {
+            NodeMessage::Register(registration) => registration.host,
+            other => panic!("register expected, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_valid_host_report_is_kept_and_round_trips() {
+        let host = json!({ "version": "0.10.0", "platform": "linux-x86_64", "schema": 7,
+            "installKind": "archive" });
+        let frame = register_with_host(Some(host));
+        round_trip::<NodeMessage>(&frame).unwrap();
+        assert_eq!(
+            registered_host(frame),
+            Some(HostReport {
+                version: "0.10.0".to_owned(),
+                platform: "linux-x86_64".to_owned(),
+                schema: 7,
+                install_kind: "archive".to_owned(),
+            })
+        );
+        // A field a later version adds is ignored, not an error.
+        let more = json!({ "version": "0.11.0", "platform": "macos-arm64", "schema": 8,
+            "installKind": "nix", "channel": "beta" });
+        assert!(registered_host(register_with_host(Some(more))).is_some());
+        assert!(registered_host(register_with_host(None)).is_none());
+    }
+
+    /// A host report only informs update checks: whatever is wrong with it,
+    /// the registration still parses, with no report.
+    #[test]
+    fn a_host_report_that_is_not_valid_never_fails_the_registration() {
+        for host in [
+            json!({ "version": "x" }),
+            json!({}),
+            json!({ "version": "0.10.0", "platform": "linux-x86_64", "schema": 7 }),
+            json!({ "version": 10, "platform": "linux-x86_64", "schema": 7,
+                "installKind": "archive" }),
+            json!({ "version": "0.10.0", "platform": "linux-x86_64", "schema": "7",
+                "installKind": "archive" }),
+            json!({ "version": "0.10.0", "platform": "linux-x86_64", "schema": 7.5,
+                "installKind": "archive" }),
+            json!({ "version": null, "platform": null, "schema": null, "installKind": null }),
+            json!(null),
+            json!("0.10.0"),
+            json!(7),
+            json!(["0.10.0"]),
+            json!(true),
+        ] {
+            let frame = register_with_host(Some(host.clone()));
+            assert_eq!(registered_host(frame), None, "{host}");
         }
     }
 
