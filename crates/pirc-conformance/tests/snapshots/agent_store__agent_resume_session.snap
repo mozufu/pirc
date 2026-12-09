@@ -845,7 +845,7 @@ expression: r.into_value()
           "estimatedInput": 2618,
           "remaining": 99860,
           "reportedInput": 140,
-          "scale": 0.053475935828877004
+          "scale": 0.05347593582887701
         },
         "version": 1
       },
