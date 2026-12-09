@@ -858,15 +858,16 @@ in
         # a new build of the same size would look unchanged to a conditional request.
         # sw.js is listed although no service worker is shipped: asking for it gets a
         # 404, not index.html.
-        locations."~ ^/(?:index\\.html|flutter_bootstrap\\.js|flutter\\.js|version\\.json|manifest\\.json|sw\\.js)$" = {
-          extraConfig = ''
-            auth_request /_pirc_auth;
-            ${staticHeaders}
-            add_header Cache-Control "no-cache" always;
-            etag off;
-            if_modified_since off;
-          '';
-        };
+        locations."~ ^/(?:index\\.html|flutter_bootstrap\\.js|flutter\\.js|version\\.json|manifest\\.json|sw\\.js)$" =
+          {
+            extraConfig = ''
+              auth_request /_pirc_auth;
+              ${staticHeaders}
+              add_header Cache-Control "no-cache" always;
+              etag off;
+              if_modified_since off;
+            '';
+          };
 
         locations."/" = {
           tryFiles = "$uri $uri/ /index.html";
