@@ -1,14 +1,15 @@
 # Nix integration
 
 - `packages.<system>.pirc-gateway`: `rustPlatform.buildRustPackage`, native
-  `bin/pirc-gateway` plus the static web bundle at `share/pirc/web` (also default).
+  `bin/pirc-gateway` plus the static web bundle at `share/pirc/web`, the Flutter Web
+  build of `apps/app` (also default). The old Svelte client in `apps/web` is not packaged.
 - `packages.<system>.pirc-node`: native `bin/pirc-node`; `pirc-node chat` selects
   the chat role. No separate chat package, Bun/Node runtime, srt or Playwright
   package. On Linux its wrapper supplies bubblewrap on PATH.
 - `overlays.default`: `pkgs.pirc-gateway` and `pkgs.pirc-node`.
 - `nixosModules.pirc` / `.default`: gateway and optional local node service.
-- `devShells.default`: Rust, clippy/rustfmt, Bun and Node for web development;
-  Linux also has bubblewrap and Chromium for native tests.
+- `devShells.default`: Rust, clippy/rustfmt, Bun, Node, Flutter (with its Dart SDK) and
+  JDK 17; Linux also has bubblewrap and Chromium for native tests.
 
 ```sh
 nix develop
@@ -20,10 +21,15 @@ nix build .#pirc-node -o result-node
 ./result-node/bin/pirc-node chat
 ```
 
-The gateway depends on the web build output, not its Bun build tool. Server
+The gateway depends on the web build output, not its build tools. Server
 sources are explicitly limited to `Cargo.toml`, `Cargo.lock` and `crates/`; local
-credentials/state never enter that build. The web source
-is separately allowlisted in `web.nix`.
+credentials/state never enter that build. The web source (the Dart workspace:
+`apps/app` and the packages it uses) is separately allowlisted in `web.nix`. The
+bundle is built with `flutter344.buildFlutterApplication` for the Web target, from the
+hosted packages `pubspec.lock` names, by the same `apps/app/tool/build_web.sh` that CI
+and the release script run (self-hosted CanvasKit and fonts, no service worker).
+Reading `pubspec.lock` is import-from-derivation, so evaluation builds a small
+YAML-to-JSON step.
 
 ## Module
 
@@ -65,8 +71,13 @@ old binary onto the new databases. See [Upgrades](../docs/deploy/upgrades.md).
 
 - After `Cargo.lock` changes, refresh `cargoHash` in `package.nix`; build gateway
   and node to verify it.
-- After `bun.lock` changes, refresh `nodeModulesHash` in `web.nix`: temporarily
-  use `lib.fakeHash`, build `.#pirc-gateway.web.nodeModules`, and record its hash.
-- `nix build .#pirc-gateway .#pirc-node` checks packaging and CLI install checks.
+- The web bundle has no hash of its own. If `pubspec.lock` ever gains a Git
+  dependency, add its hash to `gitHashes` in `web.nix` (temporarily use `lib.fakeHash`,
+  build `.#pirc-gateway.web`, and take the hash from the `got:` line). Updating Flutter
+  means updating the pinned nixpkgs input or the `flutter344` attribute to the same
+  version as the Client workflow's SDK commit, and running
+  `apps/app/tool/mirror_web_fonts.py --update` (see `apps/app/web/fonts`).
+- `nix build .#pirc-gateway .#pirc-node` checks packaging (including the Flutter Web
+  build) and CLI install checks.
   The full network/process/browser suite runs through `bun run check`, outside
   Nix's build sandbox; it is not silently replaced by the install checks.

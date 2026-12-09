@@ -1,21 +1,13 @@
 import { createHash } from 'node:crypto';
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  writeFileSync,
-} from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { checkVersions } from './version.js';
 import { copyNotices, copyProjectLicense } from './release-notices.js';
 
 const repo = path.resolve(import.meta.dir, '..');
 let root = repo;
-function run(args: string[], cwd = root): string {
-  const result = Bun.spawnSync(args, { cwd, stdout: 'pipe', stderr: 'pipe' });
+function run(args: string[], cwd = root, env?: Record<string, string | undefined>): string {
+  const result = Bun.spawnSync(args, { cwd, env, stdout: 'pipe', stderr: 'pipe' });
   if (result.exitCode) throw new Error(`${args[0]} failed: ${result.stderr.toString()}`);
   return result.stdout.toString().trim();
 }
@@ -29,6 +21,22 @@ const bun = process.execPath;
 const cargo = process.env.PIRC_RELEASE_CARGO;
 if (!cargo || !path.isAbsolute(cargo))
   throw new Error('Set PIRC_RELEASE_CARGO to a native cargo executable (absolute path)');
+// The Web bundle is the Flutter Web build of apps/app (plans/client.md, Web build).
+// Use the pinned Flutter SDK (docs/development/releasing.md); BUILD.json records it.
+const flutter = process.env.PIRC_RELEASE_FLUTTER;
+if (!flutter || !path.isAbsolute(flutter))
+  throw new Error('Set PIRC_RELEASE_FLUTTER to the Flutter executable (absolute path)');
+const flutterEnv = {
+  ...process.env,
+  PATH: `${path.dirname(flutter)}${path.delimiter}${process.env.PATH ?? ''}`,
+};
+// Recorded in BUILD.json; the SDK's install path is left out.
+const flutterInfo = JSON.parse(run([flutter, '--version', '--machine'], repo, flutterEnv));
+const flutterVersion = Object.fromEntries(
+  ['frameworkVersion', 'channel', 'frameworkRevision', 'engineRevision', 'dartSdkVersion'].map(
+    (key) => [key, flutterInfo[key]],
+  ),
+);
 const commit = run(['git', 'rev-parse', 'HEAD']);
 const epoch = Number(run(['git', 'show', '-s', '--format=%ct', 'HEAD']));
 mkdirSync(out, { recursive: true });
@@ -38,8 +46,10 @@ mkdirSync(source);
 run(['git', 'archive', '--format=tar', '--output=' + path.join(out, 'source.tar'), commit]);
 run(['tar', '-xf', path.join(out, 'source.tar'), '-C', source]);
 root = source;
-run([bun, 'install', '--frozen-lockfile', '--ignore-scripts']);
-run([bun, 'run', '--filter', '@pirc/web', 'build']);
+// Resolve the Dart workspace exactly as pubspec.lock records it, then build the bundle
+// with the same script CI uses (self-hosted CanvasKit and fonts, no service worker).
+run([flutter, 'pub', 'get', '--enforce-lockfile'], root, flutterEnv);
+run(['bash', path.join(root, 'apps/app/tool/build_web.sh'), '--no-pub'], root, flutterEnv);
 const roles = ['gateway', 'node'];
 // Pin the artifact directory even if the operator has CARGO_TARGET_DIR set.
 run([
@@ -64,8 +74,8 @@ for (const role of roles) {
       'Nonportable Nix-linked binary: rebuild with a native Rust toolchain and Apple SDK',
     );
 }
-if (!existsSync(path.join(root, 'apps/web/dist/index.html')))
-  throw new Error('Build the web client first');
+const webBuild = path.join(root, 'apps/app/build/web');
+if (!existsSync(path.join(webBuild, 'index.html'))) throw new Error('Build the web client first');
 const name = `pirc-v${version}-darwin-arm64`;
 const stage = path.join(out, name);
 mkdirSync(path.join(stage, 'bin'), { recursive: true });
@@ -75,42 +85,24 @@ for (const role of roles) {
     path.join(stage, 'bin', `pirc-${role}`),
   );
 }
-cpSync(path.join(root, 'apps/web/dist'), path.join(stage, 'share/pirc/web'), { recursive: true });
+cpSync(webBuild, path.join(stage, 'share/pirc/web'), { recursive: true });
 cpSync(path.join(root, 'docs'), path.join(stage, 'docs'), { recursive: true });
 for (const file of ['README.md', 'CHANGELOG.md'])
   cpSync(path.join(root, file), path.join(stage, file));
 copyProjectLicense(root, stage);
-// Preserve web/build dependency notices and the native crates' vendored licenses.
+// Preserve the Web bundle's notices (Flutter collects the licenses of the engine and
+// every Dart package it compiled in) and the native crates' vendored licenses. The
+// mirrored fonts' license sits in the bundle itself (share/pirc/web/fonts/LICENSE.txt).
 const notices = path.join(stage, 'third-party-notices');
-mkdirSync(notices);
-for (const entry of readdirSync(path.join(root, 'node_modules/.bun'))) {
-  const modules = path.join(root, 'node_modules/.bun', entry, 'node_modules');
-  if (!existsSync(modules)) continue;
-  const copyNotices = (dir: string, label: string) => {
-    for (const file of readdirSync(dir)) {
-      if (!/^(license|licence|notice|copying|copyright|third.?party.?notices)([._-]|$)/i.test(file))
-        continue;
-      const dest = path.join(notices, entry, label, file);
-      mkdirSync(path.dirname(dest), { recursive: true });
-      cpSync(path.join(dir, file), dest, { recursive: true, dereference: true });
-    }
-  };
-  for (const pkg of readdirSync(modules)) {
-    const dir = path.join(modules, pkg);
-    // Only the package installed by this store entry, not linked dependencies.
-    if (!realpathSync(dir).startsWith(path.resolve(modules) + path.sep)) continue;
-    if (pkg.startsWith('@')) {
-      for (const child of readdirSync(dir)) {
-        const sub = path.join(dir, child);
-        if (realpathSync(sub).startsWith(path.resolve(modules) + path.sep))
-          copyNotices(sub, pkg + '/' + child);
-      }
-    } else copyNotices(dir, pkg);
-  }
-}
+mkdirSync(path.join(notices, 'flutter-web'), { recursive: true });
+cpSync(path.join(webBuild, 'assets/NOTICES'), path.join(notices, 'flutter-web/NOTICES'));
+cpSync(
+  path.join(webBuild, 'fonts/LICENSE.txt'),
+  path.join(notices, 'flutter-web/FONTS-LICENSE.txt'),
+);
 writeFileSync(
   path.join(stage, 'RELEASE.txt'),
-  `pirc ${version}\nCommit: ${commit}\nmacOS ARM64; not Developer ID signed/notarized.\nAdd this archive's bin directory to PATH. Chat role: pirc-node chat.\nSee docs/development/releasing.md and docs/deploy/ before use.\nChromium/Chrome and optional ffmpeg are external dependencies.\nWeb assets: share/pirc/web (serve through your authenticated reverse proxy).\n`,
+  `pirc ${version}\nCommit: ${commit}\nmacOS ARM64; not Developer ID signed/notarized.\nAdd this archive's bin directory to PATH. Chat role: pirc-node chat.\nSee docs/development/releasing.md and docs/deploy/ before use.\nChromium/Chrome and optional ffmpeg are external dependencies.\nWeb assets: share/pirc/web, the Flutter Web build (serve through your authenticated reverse proxy; see docs/deploy/reverse-proxy.md).\n`,
 );
 // Cargo vendor provides the exact locked dependency sources and licenses.
 const vendor = path.join(out, 'cargo-vendor');
@@ -129,6 +121,7 @@ writeFileSync(
       cargo: run([cargo, '--version']),
       rustc: run(['rustc', '-vV']),
       bun: run([bun, '--version']),
+      flutter: flutterVersion,
       binaryBytes: Object.fromEntries(
         roles.map((role) => [
           `pirc-${role}`,

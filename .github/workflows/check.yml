@@ -97,12 +97,14 @@ jobs:
           PIRC_BROWSER_REQUIRED: '1'
 
   nix:
-    # The Nix packages' fixed-output hashes: cargoHash (nix/package.nix)
-    # must follow every Cargo.lock change, version bumps included, and
-    # nodeModulesHash (nix/web.nix) every bun.lock change. Building only the
-    # dependency derivations checks both without compiling the packages
-    # (a stale cargoHash once broke `nix build` of v0.4.1 unnoticed). Also
-    # evaluates both packages and checks the Nix formatting.
+    # The Nix packages' fixed-output hash: cargoHash (nix/package.nix)
+    # must follow every Cargo.lock change, version bumps included. Building
+    # only the vendored Rust dependencies checks it without compiling the
+    # packages (a stale cargoHash once broke `nix build` of v0.4.1 unnoticed).
+    # The Web bundle (nix/web.nix, the Flutter Web build of apps/app) has no
+    # hash of its own: it is built in full, which also catches a pubspec.lock
+    # change that needs a new Git hash. Also evaluates both packages and
+    # checks the Nix formatting.
     name: Nix hashes and evaluation
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -115,7 +117,7 @@ jobs:
           nix eval --raw .#pirc-node.drvPath
       - run: >-
           nix build --no-link --print-build-logs
-          .#pirc-gateway.cargoDeps .#pirc-node.cargoDeps .#pirc-gateway.web.nodeModules
+          .#pirc-gateway.cargoDeps .#pirc-node.cargoDeps .#pirc-gateway.web
 
   cargo-deny:
     # RustSec advisories, licenses and crate sources of the locked tree

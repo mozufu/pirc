@@ -20,7 +20,7 @@
             final.callPackage path (
               args
               // {
-                inherit (nixpkgs.legacyPackages.${final.stdenv.hostPlatform.system}) bun;
+                inherit (nixpkgs.legacyPackages.${final.stdenv.hostPlatform.system}) flutter344;
               }
             );
           role = "gateway";

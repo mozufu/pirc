@@ -37,3 +37,6 @@ DEPLOY.md
 # Dart pub workspace (root pubspec.yaml)
 /.dart_tool/
 /build/
+
+# The pinned Flutter SDK that CI checks out beside the sources.
+/.flutter-sdk/
