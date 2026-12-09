@@ -258,6 +258,17 @@ let
   );
 
   gatewayUpstream = "http://${cfg.listenAddress}:${toString cfg.port}";
+  # Response headers of the static app. `frame-ancestors` only works as a header
+  # (the page's own Content-Security-Policy is a <meta> element in the bundle's
+  # index.html). Each location that serves files repeats them: an add_header in a
+  # location replaces those of the enclosing blocks, and the gateway already sets
+  # its own headers on /api/.
+  staticHeaders = ''
+    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+  '';
 in
 {
   imports = [
@@ -838,19 +849,31 @@ in
           '';
         };
 
+        # The Flutter Web build has no content-hashed files: main.dart.js,
+        # flutter_bootstrap.js, canvaskit/, assets/ and fonts/ keep their names from
+        # build to build. So nothing is cached without revalidation (no-cache here and
+        # in the next location) and there is nothing to cache for long. The small
+        # entry files that say which build is current are also sent without
+        # validators: files in the Nix store all have the same modification time, so
+        # a new build of the same size would look unchanged to a conditional request.
+        # sw.js is listed although no service worker is shipped: asking for it gets a
+        # 404, not index.html.
+        locations."~ ^/(?:index\\.html|flutter_bootstrap\\.js|flutter\\.js|version\\.json|manifest\\.json|sw\\.js)$" = {
+          extraConfig = ''
+            auth_request /_pirc_auth;
+            ${staticHeaders}
+            add_header Cache-Control "no-cache" always;
+            etag off;
+            if_modified_since off;
+          '';
+        };
+
         locations."/" = {
           tryFiles = "$uri $uri/ /index.html";
           extraConfig = ''
             auth_request /_pirc_auth;
-            # Response headers of the static app. `frame-ancestors` only works as a
-            # header (the page's own Content-Security-Policy is a <meta> element in
-            # the bundle's index.html). Kept in this location: an add_header
-            # here replaces those of the enclosing blocks, and the gateway already
-            # sets its own headers on /api/.
-            add_header Content-Security-Policy "frame-ancestors 'none'" always;
-            add_header Referrer-Policy "no-referrer" always;
-            add_header X-Content-Type-Options "nosniff" always;
-            add_header X-Frame-Options "DENY" always;
+            ${staticHeaders}
+            add_header Cache-Control "no-cache" always;
           '';
         };
       };
