@@ -23,6 +23,12 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - Include the project AGPLv3 license in native/Web release archives and Nix packages, alongside existing third-party notices.
 - Pots and model approvals accept the `max` thinking level that sessions already accept.
 - Provider prompt caching works again after a conversation is compacted: the source envelope keeps the same boundary on every request of a session.
+- The Gateway answers an unknown route with 404 in its usual error body (`{"error":{"code":"not_found","message":…}}`) instead of a differently shaped one.
+- The Gateway reads and validates the models file before it opens the database, so a bad `models.json` fails startup at once with its own message. A schema migration logs one info line with the old and new version, and a node refused for another protocol logs a warning naming both versions (once a minute per node).
+- A node's attempt to connect to the Gateway gives up after 10 seconds instead of waiting for the kernel's retries. A node whose protocol the Gateway rejects retries with a delay that doubles from 6 seconds up to 5 minutes (it logs an error the first time and warnings after); the delay resets once the node registers.
+- The Web and Android apps' hints socket reconnects after any close except a refusal of credentials, and shows Connected only while it is open. The Gateway accepts the `client` query on that socket, since a browser cannot send the `X-Pirc-Client` header on a WebSocket.
+- A message a pot could not answer (for example because the model's context window is too small for the reserve) now gets a notice in its thread with the reason, instead of silence.
+- The node creates its private state directories with mode 0700 whatever its umask is, and starts the shells, terminals and tools it runs with default signal handling, so Ctrl-C works in a terminal of a node started by `nohup` or an init script.
 
 ### Security
 
@@ -65,6 +71,8 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 - Back up Gateway, Node and client draft state before the next upgrade. Gateway schema 1135 and Node schema 2104 include durable first-message preparation, attachments, admission, Stop/delete recovery and explicit retries. Web/Android recovery is integrated but remains gated pending full acceptance; private draft formats are version 3. The seven-day expiry applies only to unaccepted Gateway staging. Node protocol 22 requires updating Gateway and all Nodes together. A node now also reports its version, platform, schema and install kind when it registers; a node built before that is listed as "version unknown". Browser profiles of pots now live under `pots.d/` (temporary) and `pots.kept.d/` (kept); the earlier shared `pots` profile is not removed automatically and may hold logins, so delete it by hand. These changes are not part of the 0.10.0 tracking-only release.
 - A node whose token the gateway refuses now sees HTTP 401 on the handshake instead of a WebSocket close 4401; its log still says the gateway refused its credentials. Older nodes log the 401 as a connection error and keep retrying, so check `PIRC_NODE_ID` and `PIRC_NODE_TOKEN` if a node does not appear.
+- The Gateway now refuses to start when an entry of `PIRC_TRUSTED_PROXIES` is not an exact IP address: ranges such as `127.0.0.0/8` and host names are refused with a message naming the entry. They never matched a peer, so every request through such a setting was already refused; list the proxy's exact peer addresses (for example `127.0.0.1,::1`).
+- A browser WebSocket upgrade (the events, hints, terminal and browser-view sockets) without an `Origin` header is now refused with HTTP 403 before the upgrade, as one with a disallowed `Origin` already was. Make sure a reverse proxy passes `Origin` through unchanged. Connections that use a device token and node connections are unaffected.
 
 ## [0.10.0] - 2026-10-25
 

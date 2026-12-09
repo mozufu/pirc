@@ -41,6 +41,7 @@ pirc-node chat ──stdio JSONL──▶ pirc-node agent ──unix socket─�
 - Nodes connect **out** to `PIRC_DAEMON_URL`. Off loopback the link must be `wss://`; the proxy passes `/node/connect` through without forward auth.
 - Model providers are reached from the gateway only. A provider that listens on a node's `localhost` is unreachable; put it where the gateway can reach it.
 - Web search (`EXA_API_KEY`) runs on the gateway; the agents' browser runs on the node.
+- The gateway also reaches out to GitHub to check for new releases (`raw.githubusercontent.com`, `api.github.com`, `github.com` and their asset hosts), at start and every 12 hours while **Check for updates** is on. Nothing about the installation is sent, and it can be turned off; see [Update checks](gateway.md#update-checks).
 
 ## Supported layouts
 

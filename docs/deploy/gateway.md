@@ -27,6 +27,8 @@ The gateway trusts an identity header only when the TCP peer is a listed proxy. 
 | `PIRC_ALLOWED_HOSTS`   | yes      | —             | Exact `Host` values (include the port if browsers send one).                                                                                                                                           |
 | `PIRC_PROXY_SECRET`    | yes      | —             | Shared secret (≥ 32 characters) the proxy must send as `x-pirc-proxy-secret`; see below. Keep it in a secret file. `PIRC_PROXY_SECRET_REQUIRED=false` waives it, for development without a proxy only. |
 
+A browser WebSocket upgrade (the events, hints, terminal and browser-view sockets) must carry an allowed `Origin`: one without it is refused with HTTP 403, like one that is not listed. Browsers always send it, so the proxy must pass `Origin` through unchanged. Connections with a device token (which may omit `Origin`, but must not send a disallowed one) and node connections to `/node/connect` are not affected.
+
 ### Proxy shared secret
 
 The peer-address check alone cannot tell the proxy from any other process on the same host: with `PIRC_TRUSTED_PROXIES=127.0.0.1`, anything that can connect to the gateway port from loopback (an agent's shell on a co-located node, a stray script) could set `Host` and `x-pirc-user` and act as any allowed user. Set `PIRC_PROXY_SECRET` and have the proxy add `x-pirc-proxy-secret: <secret>` to every `/api/` request (overwriting whatever a client sent). Requests from a trusted address without the matching header are then refused as if they came from an untrusted address. The comparison is constant-time. The gateway refuses to start without it. Only for development with no proxy in front, `PIRC_PROXY_SECRET_REQUIRED=false` keeps the address-only check (with a startup warning).
@@ -107,6 +109,17 @@ starting the daemon.
 | `PIRC_ENVIRONMENT_SWITCHING`                      | `false`              | Let users confirm moving a conversation to another workspace on the same Node (revocation must be confirmed or explicitly acknowledged).                                        |
 | `PIRC_TRANSITION_AUTHORITY_SECONDS`               | unset                | How long a confirmed workspace switch may continue without any device holding control. Unset or 0 keeps this operation authority off.                                           |
 | `PIRC_UPDATES_GITHUB_BASE`                        | unset                | Tests only: read release information from a local stand-in at `http://127.0.0.1:<port>` or `http://[::1]:<port>` instead of GitHub. Anything else → the gateway does not start. |
+
+## Update checks
+
+The Gateway checks GitHub for new pirc releases and security advisories and shows what it found in **Settings → About and updates** and on `GET /api/updates`. It only reads and reports: nothing is downloaded or installed (see [Upgrades](upgrades.md) for the manual steps). Nodes make no such requests.
+
+- **When.** At start, unless a check ran in the last 12 hours (the time of the last attempt is kept in the state database), and then 12 hours after the last attempt while **Check for updates** is on. A check that failed is tried again after one hour. The setting is on by default.
+- **Where it connects.** Over HTTPS (port 443) to `raw.githubusercontent.com` (the release index), `api.github.com` (one request per newer version) and `github.com` (that version's `pirc-release.json`). A download may redirect to `objects.githubusercontent.com` or `release-assets.githubusercontent.com`. The Gateway follows at most three redirects, only to those five hosts over HTTPS, and treats any other target as unreachable. It connects directly: it does not use `HTTP_PROXY` or `HTTPS_PROXY`.
+- **What it sends.** Plain, unauthenticated GET requests with the fixed user agent `pirc-update-check`, an `Accept` header and GitHub's API version header; no referrer, cookies or token. Nothing about your installation (versions, nodes, host names, users) is in them.
+- **Turning it off.** Switch **Check for updates** off in **Settings → About and updates**, or send `PATCH /api/updates/settings` with `{ "revision": <current>, "checkForUpdates": false }`. The setting is kept in the state database and changed by any allowed user or paired device; there is no environment variable for it. Off stops the 12-hour timer, so the Gateway then makes no requests on its own.
+- **Check now.** **Check now** (`POST /api/updates/check`, at most once a minute) always reads GitHub once, also while **Check for updates** is off. It records the result but does not restart the timer: with the setting off, `nextCheckAt` stays `null` and no further check follows until you switch it on again.
+- **Restricted networks.** Allow the hosts above for the Gateway, or turn the checks off. A blocked check is recorded as `unreachable` (each request times out after 30 seconds) and the Gateway keeps working; the About page then shows that it could not check, and the last good result is marked stale after 7 days.
 
 ## Limits
 
