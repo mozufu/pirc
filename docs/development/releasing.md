@@ -13,7 +13,11 @@ Only release commits bump versions. Normal feature/fix commits update `CHANGELOG
 | Breaking changes or required migration               | MINOR + explicit migration notes | MAJOR + migration notes |
 | Docs/tests/internal refactors only                   | No release required              | No release required     |
 
-Use stable `MAJOR.MINOR.PATCH` versions and annotated `vMAJOR.MINOR.PATCH` tags. The helper deliberately does not support prereleases yet. A batch uses the highest required bump. Conventional Commits help identify changes, but release notes are reviewed by a human/agent, not copied automatically from commit subjects. Start 1.0 when ready to promise a stable compatibility contract.
+Use stable `MAJOR.MINOR.PATCH` versions and lightweight `vMAJOR.MINOR.PATCH` tags (see [Release tags](#release-tags)). The helper deliberately does not support prereleases yet. A batch uses the highest required bump. Conventional Commits help identify changes, but release notes are reviewed by a human/agent, not copied automatically from commit subjects. Start 1.0 when ready to promise a stable compatibility contract.
+
+## Release tags
+
+Release tags are **lightweight** (P54): `git tag v<version> <commit>`, then `git push origin v<version>`; the tag is only a name for the commit. `release-ci.ts prepare` refuses an annotated tag (`git cat-file -t refs/tags/<tag>` must say `commit`), refuses a tag that is not `v<version>` of the committed version, and refuses a commit that is not in `origin/main`. Never move or delete a pushed release tag; with immutable releases a tag that belonged to a published release can no longer be reused.
 
 ## Independent compatibility counters
 
@@ -65,9 +69,9 @@ Check that each command reports `1 passed` and wrote its file, and commit the fi
 4. Run `bun run check`. For Nix changes run `nixfmt --check nix/package.nix` and syntax/evaluation checks as available. If publishing an APK, run the Flutter analysis and Android JVM tests, build the `standard` and `tailscale` release APKs, and use the established signing identity; never substitute a debug APK for a signed release. Geometry-dependent Flutter widget tests require Arial/Menlo and are not run by the Linux Client workflow; validate those on macOS when they are in scope.
 5. Review and commit only release-owned changes with `chore(repo/release): release v<version>`.
 6. Build/package only from the committed, clean tree. For local macOS ARM64 assets, install a native Rust toolchain and Apple command-line tools, set `PIRC_RELEASE_CARGO` to cargo's absolute path, set `PIRC_RELEASE_FLUTTER` to the pinned Flutter 3.44.4 SDK's `flutter` executable (absolute path; the commit the Client workflow checks out), then run `bun scripts/package-release.ts` (requires Python 3). It exports the committed tree with `git archive`, resolves the Dart workspace from `pubspec.lock` (`flutter pub get --enforce-lockfile`), builds the Web bundle with `apps/app/tool/build_web.sh` and rebuilds the native binaries in a fresh directory, checks versions and native dependencies, then writes archives/checksums under ignored `dist/releases/`. `BUILD.json` records the commit, Rust/Cargo/Bun/Flutter versions, binary byte counts and commit epoch; tar/gzip metadata is normalized. This does not promise byte-identical compiler output across hosts. Inspect archive contents and smoke-test extracted binaries. Never include local config, state, credentials, or host-specific deployment notes.
-7. Push the release commit to `main` without force, then wait for that exact commit’s **Check** and **Client** workflows to pass. Only then create and push its annotated `v<version>` tag; this starts Release CI. If the remote moved, reconcile and test again before tagging. Do not push a new commit and its tag together: Release CI requires completed checks.
-8. Review the **draft** created by Release CI. For a manual release, create a draft for the existing tag (`--verify-tag`) with the reviewed changelog entry and intended assets. Verify asset names, checksums, tag commit and release notes, then publish. Do not silently replace published assets/tags; corrections get a new release.
-9. Verify the public release URL and uploaded assets; report any skipped platforms/checks. Publishing a release does not deploy it to running hosts.
+7. Push the release commit to `main` without force, then wait for that exact commit’s **Check** and **Client** workflows to pass. Only then create and push its lightweight `v<version>` tag ([Release tags](#release-tags)); this starts Release CI. If the remote moved, reconcile and test again before tagging. Do not push a new commit and its tag together: Release CI requires completed checks.
+8. Review the **draft** created by Release CI; CI has already re-downloaded its assets and checked them (see [Release files and the draft](#release-files-and-the-draft)). For a manual release, create a draft for the existing tag (`--verify-tag`) with the reviewed changelog entry and intended assets, including `pirc-release.json` and `SHA256SUMS` (written by `bun scripts/release-ci.ts manifest` over the final assets in `dist/ci/assets`), and run `scripts/release-ci.ts verify-draft` on it. Verify asset names, tag commit and release notes, then publish. Do not silently replace published assets/tags; a release published by mistake is [withdrawn, never edited](#withdrawing-a-release).
+9. After publishing, check the release with `gh release verify <tag>`, then add it to the index ([After publishing](#after-publishing-the-index-advisories-and-withdrawals)). Verify the public release URL and uploaded assets; report any skipped platforms/checks. Publishing a release does not deploy it to running hosts.
 
 ## Native macOS archive
 
@@ -144,12 +148,12 @@ still use the debug key. Forks must configure their own secrets.
    changelog review and local tests. Push the release commit to `main` **first**.
    Wait for that exact commit's **Check** workflow and **Client** workflow to
    pass. Older green checks or pull-request results do not satisfy this gate.
-2. Create an annotated `vMAJOR.MINOR.PATCH` tag on that tested commit and push the
+2. Create a lightweight `vMAJOR.MINOR.PATCH` tag on that tested commit and push the
    tag. This starts **Release**, including Android by default. Do not atomically
    push a new commit and its tag for this CI path: the commit's checks must already
    be green. Release CI requires the tag commit to be in `origin/main`, all
    manifests/locks to agree, and a nonempty dated changelog entry for the version.
-3. For an existing annotated tag, use **Actions → Release → Run workflow** on
+3. For an existing lightweight tag, use **Actions → Release → Run workflow** on
    `main`, enter the tag and choose whether to include Android. CLI equivalent:
 
    ```sh
@@ -167,16 +171,18 @@ still use the debug key. Forks must configure their own secrets.
    `standard` and `tailscale` release APKs, verifies both manifests, the ML Kit
    reflected constructors and the signing certificate, and publishes only the
    standard beta APK until M14. Final assembly checks the exact asset set and
-   hashes the downloaded bytes into a single `SHA256SUMS`:
+   hashes the downloaded bytes into `pirc-release.json` and `SHA256SUMS`:
    - `pirc-v<version>-darwin-arm64.tar.gz`
    - `pirc-web-v<version>.tar.gz`
    - `pirc-<version>-beta.apk` (when requested)
-   - `SHA256SUMS`
+   - `pirc-release.json` (see below)
+   - `SHA256SUMS` (every asset and `pirc-release.json`)
 
 5. Review the draft's changelog notes, tag commit, assets and signing certificate.
    Publish manually in GitHub after acceptance. Existing drafts/releases are not
    overwritten. A build failure creates no draft; CI artifacts expire after seven
-   days. If draft creation/upload is interrupted, inspect and remove only that
+   days. If draft creation/upload or the re-download check fails, the job stops
+   and a draft may remain: do not publish it. Inspect it and remove only that
    incomplete **draft** before retrying. Never delete/replace a published release
    to work around a failure; use a new version. If a tag was pushed before its
    checks completed, wait for green checks and rerun; do not move the tag.
@@ -184,3 +190,60 @@ still use the debug key. Forks must configure their own secrets.
 Creating workflows is separate from configuring repository secrets. The setup
 workflow must succeed in the target repository before the first signed Android
 CI release; no signing key is provisioned by committing this documentation.
+
+## Immutable releases
+
+pirc's integrity story (P28) rests on GitHub **immutable releases**: once a release is published, its assets and tag cannot change, and GitHub attaches a signed release attestation. The updater requires the flag; `release-info.ts add-release` refuses a release that does not report `immutable: true`.
+
+**Precondition, checked before the first release and before every dry run.** Confirm all three, and **stop and ask the owner** when any is missing; do not work around it, because the trust model is not built on a feature that is switched off:
+
+1. Immutable releases are available for the repository (`mozufu/pirc`, and the test repository used for the dry run).
+2. They are enabled in the repository the release is built in. The setting is **Settings → General → Releases → Enable release immutability** (repository administrators; also available at organization level). It applies only to releases published after it is on, so a release published earlier stays mutable. Agents do not change repository settings or create repositories: the owner does. The real repository is switched on in M14, before 0.11.0 is published.
+3. A test release there receives a release attestation: after publishing it, `gh release verify <tag>` succeeds.
+
+To see what GitHub says about a published release:
+
+```sh
+gh api repos/<owner>/<repo>/releases/tags/<tag> --jq '{immutable, draft, prerelease, published_at}'
+```
+
+## Release files and the draft
+
+After the final assets exist (the APKs signed), the last Release CI job writes two files beside them and uploads everything to one draft:
+
+- `pirc-release.json` (the release file; format in `plans/updates.md`, "Release information"): version, tag, commit, API version, node protocol, the migration paths of both schemas (`from` lists every schema number the build opens), `rewrites`, `chromiumMinimum`, every asset with its size and SHA-256, and `images`. Facts are read from the committed source, never typed in a workflow: `API_VERSION` (`crates/pirc-gateway/src/capabilities.rs`), `NODE_PROTOCOL_VERSION` (`crates/pirc-protocol/src/lib.rs`), each schema's `SCHEMA_VERSION` and steps (`db/schema.rs`, `store/schema.rs`), and the node's `CHROMIUM_MINIMUM` constant (exactly one under `crates/pirc-node/src`). `rewrites` is empty unless the committed `release/rewrites.json` lists `transcripts` and/or `uploads` for a migration that rewrites those files (P51). `images` is `[]` while no Docker image is built. The file's `url` is always the `mozufu/pirc` release page (P22), also in a test repository.
+- `SHA256SUMS`: one line for every asset and for `pirc-release.json`; `sha256sum -c SHA256SUMS` checks a download.
+
+The same job validates the release file with `pirc-release-info`, the Rust code the Gateway reads it with, then runs `scripts/release-ci.ts draft` (`verify-draft` repeats only the re-download check on an existing draft, against its own `SHA256SUMS` and `pirc-release.json`):
+
+1. It refuses to continue when a release for the tag already exists, draft or published. Nothing is ever uploaded to an existing release, and nothing in the workflow publishes, edits or replaces one.
+2. It creates the **draft** with all files in one `gh release create --draft --verify-tag` call.
+3. It reads the draft back through the API (it must still be a draft; names, sizes and digests must match the uploaded files), **downloads every asset again** and checks the downloaded bytes against `SHA256SUMS`, against `pirc-release.json` and against the files the build produced. A replaced, missing or extra asset fails the job. The release is offered to the owner to publish only after this passes.
+
+**Images (P47).** From the first release that ships Docker images, the job that builds them writes `dist/ci/images.json`, a list of `{ "name": …, "digest": "sha256:…" }` for every image it built (a built image without a digest is still listed, with no digest). The release file lists the digests, and the job refuses to finish when an image that was built has no valid digest in `pirc-release.json`, both when writing the file and after the re-download. With no `images.json` the check passes and `images` is `[]`.
+
+**Install hygiene.** Release builds install Dart packages with `flutter pub get --enforce-lockfile`, so `pubspec.lock` decides the versions. The release workflow runs no JavaScript install at all: the scripts use only Bun and Node built-ins. If a release build ever needs one, it must be `bun install --frozen-lockfile --ignore-scripts`, with an explicit reason for any package that needs its scripts. Every `uses:` in the release workflows is pinned to a full commit SHA (a local `./…` action is fine); `scripts/test/release-ci.test.ts` fails when one is not, when a `pub get` lacks `--enforce-lockfile`, or when the workflow publishes.
+
+## After publishing: the index, advisories and withdrawals
+
+1. Publish the draft in GitHub, then run `gh release verify <tag>` as the manual check of the release attestation (and `gh release verify-asset <tag> <file>` for a downloaded asset). The updater does not verify the attestation itself (P54).
+2. Add the release to the index: `bun scripts/release-info.ts add-release <tag>`. It reads the release from the GitHub API, refuses one that is a draft or not immutable, checks `pirc-release.json` against GitHub's digest and the whole resulting index with the Gateway's validator, and writes nothing when anything fails. Run `bun scripts/release-info.ts check` before pushing the index commit (P45), review the diff, and push to `main` under P11. CI holds no permission to push to `main`. Until the index lists a version, it is not offered; the waiting period (48 hours, 24 for a security fix) counts from `published_at`.
+3. **Add an advisory** (`add-advisory`, see the comment at the top of `scripts/release-info.ts`) when users of a published version need to know something without a new version: a security or compatibility problem, a bug with a workaround, or a host Chromium that has a known exploited bug (`security`, component `node`, `action: workaround`, `affected` covering every supported version). Say what is affected and what to do, never how to exploit it. A mistaken advisory is retracted (`retract-advisory <id>`), never deleted. Advisories and withdrawals take effect at each Gateway's next check.
+
+### Withdrawing a release
+
+`bun scripts/release-info.ts withdraw <version>` marks the version `withdrawn` in the index; a withdrawn version is never offered, and an update to it that has not started draining stops (plans/updates.md, step 6). Check the index and push it like any other index change. Do this for a release that was published by mistake or turned out to be bad, and say why in an advisory when users who installed it should act.
+
+A release published by mistake is **withdrawn, never edited**: do not delete the release, move its tag, replace an asset or change its notes. Immutability forbids it, and a tool that could would defeat the checks that rely on it. The fix is a new version.
+
+## Dry run in a test repository
+
+The owner creates the test repository and enables immutable releases in it; agents do not. The pipeline is accepted when all of the following hold (M10A "Done when"):
+
+- [ ] Precondition: immutable releases are enabled in the test repository and a test release there receives an attestation.
+- [ ] The workflow was run there for a pre-release version (for example `0.11.0-rc.1`, lightweight tag on a commit in the test repository's `main` that passed its checks) and produced a draft with the assets, `pirc-release.json` (with `images: []`) and `SHA256SUMS`; the **Re-download** step passed.
+- [ ] A replaced draft asset is caught: on the draft the workflow left, replace one asset with another file (for example `gh release upload <tag> <file> --clobber --repo <owner>/<test-repo>`; allowed only while it is a draft), then from the tagged checkout run `GITHUB_REPOSITORY=<owner>/<test-repo> RELEASE_TAG=<tag> RELEASE_ANDROID=<true|false> bun scripts/release-ci.ts verify-draft`; it must fail naming the asset. Delete that draft afterwards and publish a fresh one for the next item (the unit tests also cover this path with a fake API).
+- [ ] Publishing the draft gives an **immutable pre-release**, and `gh release verify <tag>` succeeds.
+- [ ] `add-release` works against the test release (`PIRC_RELEASE_INFO_REPOSITORY=<owner>/<test-repo> bun scripts/release-info.ts add-release <tag> --index <scratch copy of the index>`; never commit that index). Its refusal of a mutable release is proven by the script's tests, which fake the API; to see it for real, run it on a release published before immutability was enabled, if the test repository has one.
+- [ ] `release-info.ts check` and each edit command refuse an invalid index and write nothing.
+- [ ] After `withdraw <version>`, a Gateway at the next check no longer offers that version.
