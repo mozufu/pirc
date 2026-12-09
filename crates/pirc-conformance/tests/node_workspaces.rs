@@ -691,6 +691,15 @@ async fn node_workspaces_on_node() {
     )
     .unwrap();
     fs::create_dir_all(home.join("roled/.pirc/roles")).unwrap();
+    // The ledger key follows the nearest enclosing repository. Each workspace
+    // is its own repository, so the keys differ wherever the test runs: the
+    // run directory may lie inside the checkout (Linux) or outside any
+    // repository (macOS), and either would otherwise decide the keys.
+    for workspace in ["proj", "roled"] {
+        let git = home.join(workspace).join(".git");
+        fs::create_dir_all(git.join("refs")).unwrap();
+        fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    }
     fs::write(
         home.join("roled/.pirc/roles/reviewer.md"),
         "---\ndescription: Reviews changes.\n---\n\nReview the diff.\n",

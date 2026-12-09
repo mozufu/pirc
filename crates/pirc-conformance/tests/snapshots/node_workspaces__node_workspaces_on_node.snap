@@ -40,7 +40,7 @@ expression: t.into_value()
             "displayName": "Roled",
             "hostId": "test",
             "id": "<workspace:2>",
-            "ledgerKey": "<hex16:1>",
+            "ledgerKey": "<hex16:2>",
             "mode": "directory",
             "roles": [
               {
