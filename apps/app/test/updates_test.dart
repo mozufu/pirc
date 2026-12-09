@@ -374,7 +374,7 @@ void main() {
         expect(within('old', '120.0.6099.109'), findsOneWidget);
         expect(within('old', 'Older than 131.0.6778.0'), findsOneWidget);
         expect(
-          within('old', 'browser tools on this node are off'),
+          within('old', 'page reads (web_read) on this node are off'),
           findsOneWidget,
         );
         expect(within('unread', 'could not be read'), findsOneWidget);

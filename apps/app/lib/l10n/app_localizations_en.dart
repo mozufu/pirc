@@ -4459,12 +4459,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String aboutChromiumTooOld(String minimum) {
-    return 'Older than $minimum, the oldest this release starts. The browser tools on this node are off; everything else works.';
+    return 'Older than $minimum, the oldest this release starts. The browser tools and page reads (web_read) on this node are off; everything else works.';
   }
 
   @override
   String aboutChromiumUnknown(String minimum) {
-    return 'The version could not be read, and this release starts only $minimum or newer. The browser tools on this node are off; everything else works.';
+    return 'The version could not be read, and this release starts only $minimum or newer. The browser tools and page reads (web_read) on this node are off; everything else works.';
   }
 
   @override

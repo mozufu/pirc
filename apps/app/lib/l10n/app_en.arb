@@ -2900,7 +2900,7 @@
       }
     }
   },
-  "aboutChromiumTooOld": "Older than {minimum}, the oldest this release starts. The browser tools on this node are off; everything else works.",
+  "aboutChromiumTooOld": "Older than {minimum}, the oldest this release starts. The browser tools and page reads (web_read) on this node are off; everything else works.",
   "@aboutChromiumTooOld": {
     "placeholders": {
       "minimum": {
@@ -2908,7 +2908,7 @@
       }
     }
   },
-  "aboutChromiumUnknown": "The version could not be read, and this release starts only {minimum} or newer. The browser tools on this node are off; everything else works.",
+  "aboutChromiumUnknown": "The version could not be read, and this release starts only {minimum} or newer. The browser tools and page reads (web_read) on this node are off; everything else works.",
   "@aboutChromiumUnknown": {
     "placeholders": {
       "minimum": {

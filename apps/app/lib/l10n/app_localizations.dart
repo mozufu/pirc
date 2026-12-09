@@ -7613,13 +7613,13 @@ abstract class AppLocalizations {
   /// No description provided for @aboutChromiumTooOld.
   ///
   /// In en, this message translates to:
-  /// **'Older than {minimum}, the oldest this release starts. The browser tools on this node are off; everything else works.'**
+  /// **'Older than {minimum}, the oldest this release starts. The browser tools and page reads (web_read) on this node are off; everything else works.'**
   String aboutChromiumTooOld(String minimum);
 
   /// No description provided for @aboutChromiumUnknown.
   ///
   /// In en, this message translates to:
-  /// **'The version could not be read, and this release starts only {minimum} or newer. The browser tools on this node are off; everything else works.'**
+  /// **'The version could not be read, and this release starts only {minimum} or newer. The browser tools and page reads (web_read) on this node are off; everything else works.'**
   String aboutChromiumUnknown(String minimum);
 
   /// No description provided for @aboutInstallation.
