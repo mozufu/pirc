@@ -131,6 +131,43 @@ jobs:
         with:
           command: check advisories bans licenses sources
 
+  osv-advisories:
+    # Known advisories of the other ecosystems, as cargo deny does for Rust:
+    # the Dart and Flutter packages (pubspec.lock), the Bun lockfile (bun.lock)
+    # and the Android Gradle dependencies (the verification metadata lists every
+    # artifact the Android builds resolve, with checksums). Allowed exceptions
+    # are in osv-scanner.toml, each with a reason and an expiry date; an expired
+    # exception no longer hides its advisory. The scanner reads the lockfiles and
+    # asks the OSV database, so a new advisory can fail this job without a
+    # change to the repository.
+    name: OSV advisories (Dart, Bun, Gradle)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # osv-scanner v2.7.1, linux amd64. Update the version and the checksum
+      # together; the checksum is in the release's osv-scanner_SHA256SUMS.
+      OSV_SCANNER_VERSION: v2.7.1
+      OSV_SCANNER_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install osv-scanner (pinned by version and SHA-256)
+        run: |
+          curl --fail --silent --show-error --location \
+            --output "$RUNNER_TEMP/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/osv-scanner" | sha256sum --check --strict
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+      # Each lockfile is named, so a missing or renamed one fails the job instead
+      # of being skipped.
+      - name: Scan the lockfiles
+        run: >-
+          "$RUNNER_TEMP/osv-scanner" scan source
+          --config osv-scanner.toml
+          --no-resolve
+          --lockfile pubspec.lock
+          --lockfile bun.lock
+          --lockfile apps/app/android/gradle/verification-metadata.xml
+
   browser-renderer-sandbox:
     # The shipped Linux switches (renderer sandbox on) under NoNewPrivileges,
     # unprivileged: live renderers must have a nested PID namespace and added

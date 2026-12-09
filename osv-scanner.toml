@@ -1,0 +1,245 @@
+# osv-scanner policy for the non-Rust lockfiles (plans/updates.md, M10 step 7).
+# CI runs it in the Check workflow (job "OSV advisories"); the Rust workspace is
+# checked by cargo-deny (deny.toml). The job's `osv-scanner scan source` command
+# (.github/workflows/check.yml) runs the same way locally; the scanner is
+# downloaded from its GitHub release there, pinned by version and SHA-256.
+#
+# It reads pubspec.lock (Dart and Flutter packages), bun.lock (JavaScript) and
+# apps/app/android/gradle/verification-metadata.xml (Android Gradle
+# dependencies) against the OSV database. Every advisory fails the check unless
+# it is listed here.
+#
+# Every exception names its reason and an expiry date (effectiveUntil). Once the
+# date passes the advisory is reported again and the check fails: re-check the
+# exception and either renew it with a new reason and date or remove it.
+
+# The test runner of the Web client. Both advisories concern the Vite dev
+# server's WebSocket; pirc runs `vitest run` (no dev server, no network
+# listener) in CI and locally. The fix needs vitest 4, a major upgrade of the
+# test runner that is not part of this change.
+# Expires 2027-03-01: upgrade vitest or renew with a new reason.
+[[IgnoredVulns]]
+id = "GHSA-82fw-gwwq-j7x9"
+effectiveUntil = 2027-03-01
+reason = "vitest/@vitest/mocker: dev-server WebSocket issue, not reachable with `vitest run`; fixed only in vitest 4 (upgrade pending)"
+
+[[IgnoredVulns]]
+id = "GHSA-qxg6-89mg-rqv8"
+effectiveUntil = 2027-03-01
+reason = "@vitest/mocker: dev-server WebSocket issue, not reachable with `vitest run`; fixed only in vitest 4 (upgrade pending)"
+
+# tinypool 1.1.1 is vitest 3's worker pool. The advisories need
+# Object.prototype to be polluted first; only the test runner uses it. Fixed
+# in tinypool 2, which comes with vitest 4.
+# Expires 2027-03-01: upgrade vitest or renew with a new reason.
+[[IgnoredVulns]]
+id = "GHSA-5gmw-xhrv-c9v3"
+effectiveUntil = 2027-03-01
+reason = "tinypool (vitest 3 worker pool): needs prior Object.prototype pollution, test runner only; fixed in tinypool 2 with vitest 4 (upgrade pending)"
+
+[[IgnoredVulns]]
+id = "GHSA-85c8-ppgw-ccpr"
+effectiveUntil = 2027-03-01
+reason = "tinypool (vitest 3 worker pool): needs prior Object.prototype pollution, test runner only; fixed in tinypool 2 with vitest 4 (upgrade pending)"
+
+# basic-ftp 5.3.1 is a transitive dependency of the release tooling's model
+# catalog script (@mariozechner/pi-ai -> proxy-agent -> pac-proxy-agent ->
+# get-uri), which allows only basic-ftp 5.x. pirc never opens an FTP
+# connection; the fixes exist only in basic-ftp 6.
+# Expires 2027-03-01: renew once get-uri accepts basic-ftp 6.
+[[IgnoredVulns]]
+id = "GHSA-5pm8-86m8-9m6r"
+effectiveUntil = 2027-03-01
+reason = "basic-ftp: FTP client parser issue; pirc never uses FTP, get-uri allows only 5.x, fixed in 6.x"
+
+[[IgnoredVulns]]
+id = "GHSA-c475-qrg2-pj4r"
+effectiveUntil = 2027-03-01
+reason = "basic-ftp: FTP client parser issue; pirc never uses FTP, get-uri allows only 5.x, fixed in 6.x"
+
+[[IgnoredVulns]]
+id = "GHSA-r4jh-29pc-gfqr"
+effectiveUntil = 2027-03-01
+reason = "basic-ftp: FTP client login issue; pirc never uses FTP, get-uri allows only 5.x, fixed in 6.x"
+
+# katex 0.16.47 renders the Web client's formulas, and mermaid 11 depends on
+# katex ^0.16. The advisory (low severity) applies only when Object.prototype
+# has already been polluted by other code; fixed in 0.18.2.
+# Expires 2027-03-01: move to katex 0.18 or renew with a new reason.
+[[IgnoredVulns]]
+id = "GHSA-238p-pmpm-9mq7"
+effectiveUntil = 2027-03-01
+reason = "katex: read-side gadget that needs prior Object.prototype pollution; fixed in 0.18.2, which mermaid 11 does not accept (upgrade pending)"
+
+# The Android build. The verification metadata lists everything Gradle
+# resolves, which includes the build tools themselves (the Android Gradle
+# plugin 9.0.1, the Kotlin Gradle plugin and Flutter's Gradle plugin). The
+# packages below are resolved on the build machine only and are not part of the
+# APK (the shipped libraries are the ones in the `*ReleaseRuntimeClasspath`
+# configurations, which none of these appear in). Their versions follow the
+# Android Gradle plugin and the Flutter SDK, so a package is listed as a whole
+# until a toolchain update replaces it.
+# Expires 2027-03-01: re-check after the next Flutter SDK or Android Gradle
+# plugin update, or renew with a new reason.
+
+[[PackageOverrides]]
+name = "io.netty:netty-codec"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "io.netty:netty-codec-http"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "io.netty:netty-codec-http2"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "io.netty:netty-common"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "io.netty:netty-handler"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "io.netty:netty-handler-proxy"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "com.google.protobuf:protobuf-java"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "com.google.protobuf:protobuf-kotlin"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "org.apache.commons:commons-compress"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "org.apache.commons:commons-lang3"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "org.apache.httpcomponents:httpclient"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "org.bitbucket.b_c:jose4j"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "org.bouncycastle:bcpg-jdk18on"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "org.bouncycastle:bcpkix-jdk18on"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "org.bouncycastle:bcprov-jdk18on"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "org.jdom:jdom2"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "org.jetbrains.kotlin:kotlin-gradle-plugin"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "com.google.guava:guava"
+version = "32.0.1-jre"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "com.google.guava:guava"
+version = "33.3.1-jre"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "com.google.guava:guava"
+version = "33.4.8-jre"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+[[PackageOverrides]]
+name = "com.google.guava:guava"
+version = "33.6.0-jre"
+ecosystem = "Maven"
+ignore = true
+effectiveUntil = 2027-03-01
+reason = "Gradle build tooling (Android Gradle plugin 9.0.1 / Kotlin and Flutter Gradle plugins), not packaged in the APK; follows the next toolchain update"
+
+# guava 32.0.1-android is packaged in the APK: androidx.javascriptengine 1.1.1
+# (the newest stable release) depends on it. The advisory concerns Java
+# deserialization of Guava's compact collections; the app deserializes no
+# Java-serialized data from outside. The fix is guava 33.7.2-android, which
+# the app can force with a dependency constraint when the library is updated.
+# Expires 2027-03-01: constrain guava or renew with a new reason.
+[[IgnoredVulns]]
+id = "GHSA-xxph-c9ww-hj94"
+effectiveUntil = 2027-03-01
+reason = "guava 32.0.1-android (via androidx.javascriptengine 1.1.1): Java deserialization of compact collections; the app deserializes no Java-serialized data from outside; fixed in 33.7.2-android (constraint pending)"
