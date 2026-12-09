@@ -191,6 +191,66 @@ void main() {
     expect(report.nodes.last.host.version, isNull);
   });
 
+  test('a node\'s host Chromium is read, and a bad report is no report', () {
+    final report = UpdatesReport.fromJson(
+      _report(
+        nodes: [
+          {
+            'id': 'ok',
+            'role': 'node',
+            'chromium': {
+              'minimum': '131.0.6778.0',
+              'version': '131.0.6778.85',
+              'status': 'ok',
+            },
+          },
+          {
+            'id': 'old',
+            'role': 'node',
+            'chromium': {
+              'minimum': '131.0.6778.0',
+              'version': '120.0.6099.109',
+              'status': 'too_old',
+            },
+          },
+          {
+            'id': 'unread',
+            'role': 'node',
+            'chromium': {'minimum': '131.0.6778.0', 'status': 'unknown'},
+          },
+          {
+            'id': 'none',
+            'role': 'node',
+            'chromium': {'minimum': '131.0.6778.0', 'status': 'unavailable'},
+          },
+          {'id': 'silent', 'role': 'node', 'chromium': null},
+          {
+            'id': 'future',
+            'role': 'node',
+            'chromium': {'status': 'sandboxed'},
+          },
+          {'id': 'odd', 'role': 'node', 'chromium': 'x'},
+        ],
+      ),
+    );
+    final byId = {for (final node in report.nodes) node.id: node.chromium};
+    expect(byId['ok']!.status, ChromiumStatus.ok);
+    expect(byId['ok']!.version, '131.0.6778.85');
+    expect(byId['ok']!.minimum, '131.0.6778.0');
+    expect(byId['ok']!.blocked, isFalse);
+    expect(byId['old']!.status, ChromiumStatus.tooOld);
+    expect(byId['old']!.version, '120.0.6099.109');
+    expect(byId['old']!.blocked, isTrue);
+    expect(byId['unread']!.status, ChromiumStatus.unknown);
+    expect(byId['unread']!.version, isNull);
+    expect(byId['unread']!.blocked, isTrue);
+    expect(byId['none']!.status, ChromiumStatus.unavailable);
+    expect(byId['none']!.blocked, isFalse);
+    for (final id in ['silent', 'future', 'odd']) {
+      expect(byId[id], isNull, reason: id);
+    }
+  });
+
   test('an index this app cannot read needs a newer app', () {
     final report = UpdatesReport.fromJson(
       _report(index: {'format': 2, 'updatedAt': '2026-12-20T08:00:00Z'}),

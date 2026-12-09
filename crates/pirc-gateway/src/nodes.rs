@@ -989,6 +989,30 @@ fn valid_host(host: &pirc_protocol::HostReport) -> bool {
         && host.schema >= 0
 }
 
+/// A Chromium report the Gateway can show: versions are four numbers (a
+/// node that is not sure says none), as `pirc-release.json` writes them.
+/// One that is not valid is dropped alone, so the node still shows its
+/// version.
+fn valid_chromium(chromium: &pirc_protocol::ChromiumReport) -> bool {
+    let version = |text: &str| {
+        text.len() <= 32
+            && text.split('.').count() == 4
+            && text.split('.').all(|part| {
+                (1..=9).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit())
+            })
+    };
+    version(&chromium.minimum) && chromium.version.as_deref().is_none_or(version)
+}
+
+/// The report as registered: its Chromium part kept only when valid.
+fn sanitized_host(mut host: pirc_protocol::HostReport) -> Option<pirc_protocol::HostReport> {
+    if !valid_host(&host) {
+        return None;
+    }
+    host.chromium = host.chromium.filter(valid_chromium);
+    Some(host)
+}
+
 fn valid_registration(registration: &Registration) -> bool {
     let chars = |text: &str| text.chars().count();
     let role_name = |name: &str| {
@@ -1174,7 +1198,7 @@ impl LinkSession {
         self.touch(true);
         let stamp = now_ms();
         let node = ConnectedNode {
-            host: parsed.host.filter(valid_host),
+            host: parsed.host.and_then(sanitized_host),
             id: self.node_id.clone(),
             role: parsed.role,
             modes: parsed.modes,
@@ -1839,6 +1863,51 @@ mod tests {
         }
         let node = register_with_host(&app, "node-silent", None).expect("registered");
         assert_eq!(node.host, None);
+    }
+
+    /// The Chromium part of the host report (P53) is kept when it is valid
+    /// and dropped alone when it is not: the node keeps its version.
+    #[tokio::test]
+    async fn a_chromium_report_that_cannot_be_shown_is_dropped_alone() {
+        use pirc_protocol::{ChromiumReport, ChromiumStatus};
+        let (app, _dir) = crate::test_support::app_with_models(json!({}));
+        let report = |minimum: &str, version: Option<&str>| ChromiumReport {
+            minimum: minimum.into(),
+            version: version.map(Into::into),
+            status: ChromiumStatus::TooOld,
+        };
+        let register = |id: &str, chromium: ChromiumReport| {
+            let host = pirc_protocol::HostReport::this_binary(7).with_chromium(chromium);
+            register_with_host(&app, id, Some(serde_json::to_value(host).unwrap()))
+                .expect("registered")
+        };
+        let good = report("131.0.6778.0", Some("120.0.6099.109"));
+        assert_eq!(
+            register("chromium-good", good.clone())
+                .host
+                .unwrap()
+                .chromium,
+            Some(good)
+        );
+        for (index, bad) in [
+            report("131", None),
+            report("131.0.6778.0", Some("not a version")),
+            report("131.0.6778.0", Some("1.2.3.4.5")),
+            report("131.0.6778.0", Some(&"9".repeat(40))),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let node = register(&format!("chromium-bad-{index}"), bad.clone());
+            let host = node
+                .host
+                .unwrap_or_else(|| panic!("{bad:?} dropped the host"));
+            assert_eq!(host.chromium, None, "{bad:?}");
+            assert_eq!(host.version, pirc_protocol::host::PRODUCT_VERSION);
+        }
+        let plain = serde_json::to_value(pirc_protocol::HostReport::this_binary(7)).unwrap();
+        let node = register_with_host(&app, "chromium-silent", Some(plain)).expect("registered");
+        assert_eq!(node.host.unwrap().chromium, None);
     }
 
     #[test]

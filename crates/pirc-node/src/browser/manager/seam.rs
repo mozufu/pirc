@@ -20,6 +20,7 @@ use serde_json::Value;
 
 use super::LazyHosts;
 use crate::browser::BoxFuture;
+use crate::browser::chromium_version::{ChromiumVersion, read_version};
 use crate::browser::engine::context::{Context, LaunchOptions};
 use crate::browser::engine::frame::Frame;
 use crate::browser::engine::locator::{Locator, WaitState};
@@ -49,6 +50,19 @@ pub trait Launcher: Send + Sync {
         hosts: Arc<LazyHosts>,
         switches: &[&str],
     ) -> BoxFuture<'static, std::result::Result<ContextRef, String>>;
+
+    /// The version of the Chromium at `executable` (P53), read without
+    /// starting a browser; `env` is its whole environment. The error is the
+    /// reason it could not be read, on one line. A launcher without a
+    /// Chromium of its own (the manager's fakes) reports exactly the
+    /// minimum; [`ChromiumLauncher`] reads the real one.
+    fn version(
+        &self,
+        _executable: &Path,
+        _env: &BTreeMap<String, String>,
+    ) -> BoxFuture<'static, std::result::Result<ChromiumVersion, String>> {
+        Box::pin(async { Ok(ChromiumVersion::minimum()) })
+    }
 }
 
 /// The real Chromium ([`Context::launch`]).
@@ -81,6 +95,16 @@ impl Launcher for ChromiumLauncher {
             .await?;
             Ok(context as ContextRef)
         })
+    }
+
+    fn version(
+        &self,
+        executable: &Path,
+        env: &BTreeMap<String, String>,
+    ) -> BoxFuture<'static, std::result::Result<ChromiumVersion, String>> {
+        let executable = executable.to_owned();
+        let env = env.clone();
+        Box::pin(async move { read_version(&executable, &env).await })
     }
 }
 

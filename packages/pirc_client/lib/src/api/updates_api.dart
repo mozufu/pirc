@@ -51,16 +51,75 @@ class UpdatesGateway {
   final int? nodeProtocol;
 }
 
+/// Whether a node's host Chromium meets its release's minimum (P53).
+enum ChromiumStatus {
+  /// The minimum or newer.
+  ok('ok'),
+
+  /// Older: the node's browser tools fail.
+  tooOld('too_old'),
+
+  /// The version could not be read; treated as too old.
+  unknown('unknown'),
+
+  /// No Chromium was found, or the browser is turned off.
+  unavailable('unavailable');
+
+  const ChromiumStatus(this.wire);
+  final String wire;
+}
+
+/// The host Chromium a node reported (P53).
+@immutable
+class NodeChromium {
+  const NodeChromium({required this.status, this.version, this.minimum});
+
+  final ChromiumStatus status;
+
+  /// The Chromium's version, when it could be read.
+  final String? version;
+
+  /// The oldest Chromium the node's release starts.
+  final String? minimum;
+
+  /// The browser tools are off on this node for its Chromium.
+  bool get blocked =>
+      status == ChromiumStatus.tooOld || status == ChromiumStatus.unknown;
+
+  /// Null when the report is missing or of a status this app does not know.
+  static NodeChromium? _fromJson(Object? json) {
+    final wire = str(field(json, 'status'));
+    for (final status in ChromiumStatus.values) {
+      if (status.wire == wire) {
+        return NodeChromium(
+          status: status,
+          version: str(field(json, 'version')),
+          minimum: str(field(json, 'minimum')),
+        );
+      }
+    }
+    return null;
+  }
+}
+
 /// A connected node and what it reported.
 @immutable
 class UpdatesNode {
-  const UpdatesNode({required this.id, required this.role, required this.host});
+  const UpdatesNode({
+    required this.id,
+    required this.role,
+    required this.host,
+    this.chromium,
+  });
 
   final String id;
 
   /// `node` or `chat`.
   final String role;
   final HostVersion host;
+
+  /// The node's host Chromium; null from a node that does not report it.
+  final NodeChromium? chromium;
 
   /// The component advisories name this node by; null for a role this app
   /// does not know, which matches nothing.
@@ -247,6 +306,7 @@ class UpdatesReport {
               id: id,
               role: str(field(node, 'role')) ?? 'node',
               host: HostVersion._fromJson(node),
+              chromium: NodeChromium._fromJson(field(node, 'chromium')),
             ),
       ],
       settings: UpdateSettings._fromJson(field(json, 'settings')),

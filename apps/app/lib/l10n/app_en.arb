@@ -2892,6 +2892,30 @@
     }
   },
   "aboutVersionUnknown": "Version unknown",
+  "aboutNodeChromium": "Chromium on {id}",
+  "@aboutNodeChromium": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "aboutChromiumTooOld": "Older than {minimum}, the oldest this release starts. The browser tools on this node are off; everything else works.",
+  "@aboutChromiumTooOld": {
+    "placeholders": {
+      "minimum": {
+        "type": "String"
+      }
+    }
+  },
+  "aboutChromiumUnknown": "The version could not be read, and this release starts only {minimum} or newer. The browser tools on this node are off; everything else works.",
+  "@aboutChromiumUnknown": {
+    "placeholders": {
+      "minimum": {
+        "type": "String"
+      }
+    }
+  },
   "aboutInstallation": "This installation",
   "updatesTitle": "Updates",
   "updatesChecking": "Reading the update information…",

@@ -282,6 +282,9 @@ impl BrowserService for Tracked {
     fn enabled(&self) -> bool {
         self.inner.browser.enabled()
     }
+    fn chromium(&self) -> BoxFuture<'_, Option<pirc_protocol::ChromiumReport>> {
+        self.inner.browser.chromium()
+    }
     fn handle(
         &self,
         target: BrowserTarget,

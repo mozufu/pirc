@@ -23,6 +23,7 @@ pub mod reader;
 mod repo;
 mod socket_path;
 
+pub use host::{ChromiumReport, ChromiumStatus};
 pub use inference::{
     AssistantContent, AssistantDelta, AssistantMessage, INFERENCE_BUFFER_MAX_BYTES,
     INFERENCE_MAX_REQUESTS, INFERENCE_REQUEST_MAX_BYTES, INFERENCE_STREAM_MAX_BYTES,

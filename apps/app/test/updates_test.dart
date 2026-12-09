@@ -315,6 +315,76 @@ void main() {
       expect(find.byKey(const Key('updates-mixed')), findsNothing);
     });
 
+    appTest(
+      'a node whose Chromium is too old or unread says its browser is off',
+      (tester) async {
+        Map<String, Object?> node(String id, Map<String, Object?>? chromium) =>
+            {
+              'id': id,
+              'role': 'node',
+              'version': '0.10.0',
+              'platform': 'linux-x86_64',
+              'schema': 2104,
+              'installKind': 'nix',
+              'chromium': chromium,
+            };
+        await pumpApp(
+          tester,
+          gateway: _gateway(
+            updatesJson(
+              offers: false,
+              nodes: [
+                node('fine', {
+                  'minimum': '131.0.6778.0',
+                  'version': '131.0.6778.85',
+                  'status': 'ok',
+                }),
+                node('old', {
+                  'minimum': '131.0.6778.0',
+                  'version': '120.0.6099.109',
+                  'status': 'too_old',
+                }),
+                node('unread', {
+                  'minimum': '131.0.6778.0',
+                  'status': 'unknown',
+                }),
+                node('none', {
+                  'minimum': '131.0.6778.0',
+                  'status': 'unavailable',
+                }),
+                node('silent', null),
+              ],
+            ),
+          ),
+          location: '/settings/about',
+          overrides: [_clock],
+        );
+        Finder tile(String id) => find.byKey(ValueKey('about-chromium-$id'));
+        Finder within(String id, String text) =>
+            find.descendant(of: tile(id), matching: find.textContaining(text));
+        await tester.scrollUntilVisible(
+          tile('old'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        // A Chromium that meets the minimum shows only its version.
+        expect(within('fine', '131.0.6778.85'), findsOneWidget);
+        expect(within('fine', 'browser tools'), findsNothing);
+        // One that does not names the minimum and that the browser tools are off.
+        expect(within('old', '120.0.6099.109'), findsOneWidget);
+        expect(within('old', 'Older than 131.0.6778.0'), findsOneWidget);
+        expect(
+          within('old', 'browser tools on this node are off'),
+          findsOneWidget,
+        );
+        expect(within('unread', 'could not be read'), findsOneWidget);
+        expect(within('unread', '131.0.6778.0 or newer'), findsOneWidget);
+        // Without a Chromium or a report there is nothing to show.
+        expect(tile('none'), findsNothing);
+        expect(tile('silent'), findsNothing);
+      },
+    );
+
     appTest('a release for another client API says the app needs updating', (
       tester,
     ) async {

@@ -915,6 +915,16 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
     }
 }
 
+/// What this node tells the Gateway about itself, with the host Chromium
+/// against this release's minimum (P53) so About can show it.
+async fn host_report(node: &Node) -> HostReport {
+    let report = HostReport::this_binary(crate::store::SCHEMA_VERSION);
+    match node.browser.chromium().await {
+        Some(chromium) => report.with_chromium(chromium),
+        None => report,
+    }
+}
+
 /// The `register` frame: protocol, role and this node's workspaces, each
 /// directory workspace with the roles its agents can start in.
 async fn registration(node: &Node) -> Registration {
@@ -935,7 +945,7 @@ async fn registration(node: &Node) -> Registration {
         role: node.config.role,
         modes: node.config.modes.clone(),
         protocol: Some(i64::from(NODE_PROTOCOL_VERSION)),
-        host: Some(HostReport::this_binary(crate::store::SCHEMA_VERSION)),
+        host: Some(host_report(node).await),
         workspaces: workspaces
             .into_iter()
             .zip(details)

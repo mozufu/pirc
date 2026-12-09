@@ -734,6 +734,36 @@ async fn nodes_without_a_report_are_listed_as_unknown() {
     assert_eq!(reported["version"], pirc_protocol::host::PRODUCT_VERSION);
     assert_eq!(reported["schema"], 2104);
     assert_eq!(reported["installKind"], pirc_protocol::host::install_kind());
+    assert_eq!(reported["chromium"], Value::Null);
+    assert_eq!(unknown["chromium"], Value::Null);
+}
+
+/// The host Chromium a node reported is listed with the node (P53).
+#[tokio::test]
+async fn a_nodes_reported_chromium_is_listed_with_it() {
+    let (app, _dir) = app_with_models(json!({}));
+    let report = pirc_protocol::ChromiumReport {
+        minimum: "131.0.6778.0".into(),
+        version: Some("120.0.6099.109".into()),
+        status: pirc_protocol::ChromiumStatus::TooOld,
+    };
+    let node = crate::nodes::ConnectedNode {
+        id: "old-chromium".into(),
+        role: pirc_protocol::NodeRole::Node,
+        modes: Vec::new(),
+        workspaces: Vec::new(),
+        connected_at: 0,
+        last_seen_at: 0,
+        host: Some(pirc_protocol::HostReport::this_binary(2104).with_chromium(report)),
+        added: Default::default(),
+    };
+    app.nodes.set_test_node(node, |_| Err(ApiError::internal()));
+    let document = now_document(&app);
+    let listed = &document["nodes"][0];
+    assert_eq!(
+        listed["chromium"],
+        json!({ "minimum": "131.0.6778.0", "version": "120.0.6099.109", "status": "too_old" })
+    );
 }
 
 #[tokio::test]

@@ -331,6 +331,9 @@ fn document(app: &App, now: i64) -> ApiResult<Value> {
                 "platform": host.map(|host| &host.platform),
                 "schema": host.map(|host| host.schema),
                 "installKind": host.map(|host| &host.install_kind),
+                // The node's host Chromium against its release's minimum
+                // (P53); `null` from a node that does not report it.
+                "chromium": host.and_then(|host| host.chromium.as_ref()),
             })
         })
         .collect();

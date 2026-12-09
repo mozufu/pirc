@@ -60,6 +60,8 @@ class AboutPage extends ConsumerWidget {
                   node.host.version?.text ?? l10n.aboutVersionUnknown,
                 ),
               ),
+            for (final node in report?.nodes ?? const <UpdatesNode>[])
+              ?_chromiumTile(l10n, node),
           ],
         ),
         SettingsGroup(
@@ -104,6 +106,28 @@ class AboutPage extends ConsumerWidget {
           ],
         ),
       ],
+    );
+  }
+
+  /// The node's host Chromium against its release's minimum (P53); shown
+  /// when the node reported one that is there, and in warning colours when
+  /// the node's browser tools are off for it.
+  static Widget? _chromiumTile(AppLocalizations l10n, UpdatesNode node) {
+    final chromium = node.chromium;
+    if (chromium == null || chromium.status == ChromiumStatus.unavailable) {
+      return null;
+    }
+    final minimum = chromium.minimum ?? '';
+    return ListTile(
+      key: ValueKey('about-chromium-${node.id}'),
+      leading: chromium.blocked ? const Icon(Icons.warning_amber) : null,
+      title: Text(l10n.aboutNodeChromium(node.id)),
+      subtitle: switch (chromium.status) {
+        ChromiumStatus.tooOld => Text(l10n.aboutChromiumTooOld(minimum)),
+        ChromiumStatus.unknown => Text(l10n.aboutChromiumUnknown(minimum)),
+        _ => null,
+      },
+      trailing: Text(chromium.version ?? l10n.aboutVersionUnknown),
     );
   }
 

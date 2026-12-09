@@ -5,6 +5,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::host::ChromiumReport;
 use crate::inference::{AssistantDelta, InferenceErrorCode, InferenceRequest, Message};
 use crate::mode::{Mode, ModeId};
 use crate::models::Models;
@@ -156,17 +157,43 @@ pub struct HostReport {
     pub platform: String,
     pub schema: i64,
     pub install_kind: String,
+    /// The host Chromium against this release's minimum (P53). Absent from
+    /// nodes before it; a value that is not a [`ChromiumReport`] reads as
+    /// absent and never costs the rest of the report.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_chromium"
+    )]
+    pub chromium: Option<ChromiumReport>,
+}
+
+/// A Chromium report that is a valid [`ChromiumReport`], else `None`.
+fn lenient_chromium<'de, D>(deserializer: D) -> Result<Option<ChromiumReport>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 impl HostReport {
-    /// This binary's report, with the schema number of its own database.
+    /// This binary's report, with the schema number of its own database. It
+    /// says nothing about Chromium; a node adds that with
+    /// [`HostReport::with_chromium`].
     pub fn this_binary(schema: i64) -> Self {
         Self {
             version: crate::host::PRODUCT_VERSION.to_owned(),
             platform: crate::host::platform(),
             schema,
             install_kind: crate::host::install_kind().to_owned(),
+            chromium: None,
         }
+    }
+
+    pub fn with_chromium(mut self, chromium: ChromiumReport) -> Self {
+        self.chromium = Some(chromium);
+        self
     }
 }
 
@@ -456,6 +483,7 @@ mod tests {
                 platform: "linux-x86_64".to_owned(),
                 schema: 7,
                 install_kind: "archive".to_owned(),
+                chromium: None,
             })
         );
         // A field a later version adds is ignored, not an error.
@@ -463,6 +491,52 @@ mod tests {
             "installKind": "nix", "channel": "beta" });
         assert!(registered_host(register_with_host(Some(more))).is_some());
         assert!(registered_host(register_with_host(None)).is_none());
+    }
+
+    #[test]
+    fn a_chromium_report_round_trips_and_a_bad_one_costs_only_itself() {
+        use crate::host::{ChromiumReport, ChromiumStatus};
+        let host = |chromium: Value| {
+            json!({ "version": "0.11.0", "platform": "linux-x86_64", "schema": 7,
+                "installKind": "archive", "chromium": chromium })
+        };
+        let report = ChromiumReport {
+            minimum: "131.0.6778.0".to_owned(),
+            version: Some("120.0.6099.109".to_owned()),
+            status: ChromiumStatus::TooOld,
+        };
+        let sent = HostReport::this_binary(7).with_chromium(report.clone());
+        let wire = serde_json::to_value(&sent).unwrap();
+        assert_eq!(
+            wire["chromium"],
+            json!({ "minimum": "131.0.6778.0", "version": "120.0.6099.109",
+                "status": "too_old" })
+        );
+        assert_eq!(
+            registered_host(register_with_host(Some(wire))).and_then(|host| host.chromium),
+            Some(report)
+        );
+        // No version when none could be read.
+        let none = json!({ "minimum": "131.0.6778.0", "status": "unavailable" });
+        assert_eq!(
+            registered_host(register_with_host(Some(host(none)))).and_then(|host| host.chromium),
+            Some(ChromiumReport {
+                minimum: "131.0.6778.0".to_owned(),
+                version: None,
+                status: ChromiumStatus::Unavailable,
+            })
+        );
+        // Whatever else it is, the rest of the report is kept.
+        for bad in [
+            json!(null),
+            json!("131"),
+            json!({ "minimum": "131.0.6778.0", "status": "fresh" }),
+            json!({ "status": "ok" }),
+            json!({ "minimum": 131, "status": "ok" }),
+        ] {
+            let parsed = registered_host(register_with_host(Some(host(bad.clone()))));
+            assert_eq!(parsed.map(|host| host.chromium), Some(None), "{bad}");
+        }
     }
 
     /// A host report only informs update checks: whatever is wrong with it,

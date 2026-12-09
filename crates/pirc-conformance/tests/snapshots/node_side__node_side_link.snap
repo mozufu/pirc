@@ -13,6 +13,7 @@ expression: t.into_value()
   {
     "observed": {
       "host": {
+        "chromium": "<chromium>",
         "installKind": "<install-kind>",
         "platform": "<platform>",
         "schema": "<schema>",

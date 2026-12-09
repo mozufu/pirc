@@ -26,6 +26,8 @@
 //! The engine is reached through [`seam`] (TS's `settings.launch` test
 //! hook), so the session lifecycle is unit-tested with a fake context.
 
+#[cfg(test)]
+mod chromium_tests;
 mod input;
 mod ops;
 mod pot_profile;
@@ -51,6 +53,7 @@ use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
 use self::seam::{ChromiumLauncher, ContextRef, Launcher, PageRef};
+use super::chromium_version::{ChromiumVersion, Verdict};
 use super::hosts::HostGuard;
 use super::recording::Recording;
 use super::{BoxFuture, BrowserService, BrowserTarget, Detach, FrameSink, PotBrowser};
@@ -107,6 +110,7 @@ impl BrowserManager {
                 seq: AtomicU64::new(1),
                 sweeping: AtomicBool::new(false),
                 sweeper: Mutex::new(None),
+                chromium: Mutex::new(None),
             }),
         }
     }
@@ -115,6 +119,25 @@ impl BrowserManager {
 impl BrowserService for BrowserManager {
     fn enabled(&self) -> bool {
         self.inner.settings.enabled && self.inner.settings.executable.is_some()
+    }
+
+    fn chromium(&self) -> BoxFuture<'_, Option<pirc_protocol::ChromiumReport>> {
+        Box::pin(async move {
+            let minimum = ChromiumVersion::minimum();
+            let report = match &self.inner.settings.executable {
+                Some(executable) if self.inner.settings.enabled => self
+                    .inner
+                    .chromium_verdict(executable)
+                    .await
+                    .report(minimum),
+                _ => pirc_protocol::ChromiumReport {
+                    minimum: minimum.to_string(),
+                    version: None,
+                    status: pirc_protocol::ChromiumStatus::Unavailable,
+                },
+            };
+            Some(report)
+        })
     }
 
     fn handle(
@@ -623,6 +646,28 @@ pub(crate) struct Inner {
     seq: AtomicU64,
     sweeping: AtomicBool,
     sweeper: Mutex<Option<AbortHandle>>,
+    /// What reading the host Chromium's version last came to (P53).
+    chromium: Mutex<Option<Probed>>,
+}
+
+/// How long a Chromium whose version could not be read is left alone before
+/// it is read again.
+const UNREAD_RETRY: Duration = Duration::from_secs(60);
+
+/// The identity of an executable file: its path, and its size and
+/// modification time while it can be read.
+type FileId = (
+    std::path::PathBuf,
+    Option<(u64, Option<std::time::SystemTime>)>,
+);
+
+/// A read of the host Chromium's version. A version that was read stays
+/// while the executable file is the same, so an updated Chromium is seen
+/// without restarting the node.
+struct Probed {
+    file: FileId,
+    at: Instant,
+    verdict: Verdict,
 }
 
 impl Inner {
@@ -777,18 +822,25 @@ impl Inner {
         let Some(executable) = self.settings.executable.clone() else {
             return;
         };
-        let launching = self.launcher.launch(
-            &executable,
-            &profile,
-            self.viewport(),
-            self.env.clone(),
-            self.hosts.clone(),
-            &[],
-        );
-        // A panicking engine fails the launch instead of leaving it pending.
-        let result = tokio::spawn(launching)
-            .await
-            .unwrap_or_else(|error| Err(panicked(error).message));
+        // A Chromium older than this release's minimum is not started (P53).
+        let result = match self.chromium_refusal(&executable).await {
+            Some(reason) => Err(reason),
+            None => {
+                let launching = self.launcher.launch(
+                    &executable,
+                    &profile,
+                    self.viewport(),
+                    self.env.clone(),
+                    self.hosts.clone(),
+                    &[],
+                );
+                // A panicking engine fails the launch instead of leaving it
+                // pending.
+                tokio::spawn(launching)
+                    .await
+                    .unwrap_or_else(|error| Err(panicked(error).message))
+            }
+        };
         match result {
             Ok(context) => {
                 let weak = Arc::downgrade(&self);
@@ -819,6 +871,45 @@ impl Inner {
                 }
             }
         }
+    }
+
+    /// What reading the version of the Chromium at `executable` came to: the
+    /// earlier read of the same file while it holds (a read that failed is
+    /// repeated after [`UNREAD_RETRY`]), else a new one.
+    async fn chromium_verdict(&self, executable: &Path) -> Verdict {
+        let file: FileId = (
+            executable.to_owned(),
+            std::fs::metadata(executable)
+                .ok()
+                .map(|meta| (meta.len(), meta.modified().ok())),
+        );
+        if let Some(known) = &*lock(&self.chromium)
+            && known.file == file
+            && (!matches!(known.verdict, Verdict::Unknown(_)) || known.at.elapsed() < UNREAD_RETRY)
+        {
+            return known.verdict.clone();
+        }
+        let verdict = Verdict::of(
+            self.launcher.version(executable, &self.env).await,
+            ChromiumVersion::minimum(),
+        );
+        if let Verdict::Unknown(reason) = &verdict {
+            crate::log::warn(&format!("cannot read the version of Chromium: {reason}"));
+        }
+        *lock(&self.chromium) = Some(Probed {
+            file,
+            at: Instant::now(),
+            verdict: verdict.clone(),
+        });
+        verdict
+    }
+
+    /// Why the browser must not start on the Chromium at `executable`: it is
+    /// older than the minimum, or its version cannot be read (P53).
+    async fn chromium_refusal(&self, executable: &Path) -> Option<String> {
+        self.chromium_verdict(executable)
+            .await
+            .refusal(ChromiumVersion::minimum())
     }
 
     /// The context closed (Chromium exited, or we closed it): forget it if

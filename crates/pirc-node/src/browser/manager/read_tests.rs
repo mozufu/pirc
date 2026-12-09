@@ -24,6 +24,7 @@ use super::seam::{
     PageEvent, PageRef, Selector,
 };
 use super::{BrowserManager, LazyHosts};
+use crate::browser::chromium_version::ChromiumVersion;
 use crate::browser::engine::launch::DENY_PERMISSION_PROMPTS;
 use crate::browser::engine::screencast::ScreencastOptions;
 use crate::browser::engine::screenshot::ScreenshotOptions;
@@ -56,6 +57,8 @@ struct Browser {
     frames: Mutex<Vec<(String, Value)>>,
     running: AtomicUsize,
     most_running: AtomicUsize,
+    /// What the fake Chromium reports for `--version` (the minimum).
+    version: Mutex<Result<ChromiumVersion, String>>,
 }
 
 /// What one launch got.
@@ -93,6 +96,7 @@ impl Browser {
             ]),
             running: AtomicUsize::new(0),
             most_running: AtomicUsize::new(0),
+            version: Mutex::new(Ok(ChromiumVersion::minimum())),
         })
     }
 
@@ -334,6 +338,15 @@ impl Launcher for Arc<Browser> {
             gone: watch::channel(false).0,
         });
         Box::pin(async move { Ok(context as ContextRef) })
+    }
+
+    fn version(
+        &self,
+        _: &Path,
+        _: &BTreeMap<String, String>,
+    ) -> BoxFuture<'static, Result<ChromiumVersion, String>> {
+        let found = self.version.lock().unwrap().clone();
+        Box::pin(async move { found })
     }
 }
 
@@ -727,4 +740,33 @@ fn a_new_manager_removes_profiles_an_earlier_run_left() {
     );
     assert!(!profiles.path().join(READS_DIR).exists());
     assert!(workspace.exists(), "workspace profiles stay");
+}
+
+/// P53 keeps the browser tools off a Chromium older than the release's
+/// minimum; a page read, which the content reader's `web_read` makes in its
+/// own fresh browser, is not among them.
+#[tokio::test]
+async fn a_page_read_is_not_held_back_by_a_chromium_older_than_the_minimum() {
+    for found in [Ok("120.0.6099.109"), Err("--version printed nothing")] {
+        let f = Fixture::new();
+        *f.browser.version.lock().unwrap() = found
+            .map(|text| ChromiumVersion::parse(text).unwrap())
+            .map_err(str::to_owned);
+        let page = f.read("s", json!({ "url": PAGE })).await.unwrap().unwrap();
+        assert_eq!(page["finalUrl"], LANDED);
+        assert_eq!(f.browser.launches(), 1);
+        // The browser tools of the same node are held back.
+        let error = f
+            .manager
+            .handle(target("s"), "snapshot".into(), json!({}))
+            .await
+            .unwrap_err();
+        assert_eq!((error.status, &*error.code), (503, "runner_unavailable"));
+        assert!(
+            error.message.starts_with("Could not start the browser: "),
+            "{}",
+            error.message
+        );
+        assert_eq!(f.browser.launches(), 1, "no browser was started for it");
+    }
 }

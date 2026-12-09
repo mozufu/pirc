@@ -826,6 +826,18 @@ data, and post-commit recovery does not discard new writes.
   `chromiumMinimum` in `pirc-release.json` for display); a node whose host Chromium
   is older does not start it (P53): browser tools fail with the reason,
   About shows it, and the node keeps working otherwise.
+  _Implemented as:_ `CHROMIUM_MINIMUM` in
+  `crates/pirc-node/src/browser/chromium_version.rs` (131.0.6778.0, the value of the
+  test fixtures; the one declaration under `crates/pirc-node/src/`, which the release
+  workflow reads). The node reads `<chromium> --version` before it starts a browser
+  (no second launch; cached per executable file) and compares the four numbers one by
+  one. **A version that cannot be read is treated as too old** (fail closed: nothing
+  shows the minimum is met); the reason tells the owner to point
+  `PIRC_BROWSER_EXECUTABLE` at the binary itself. The node adds
+  `chromium: { minimum, version?, status }` to its host report (optional and lenient,
+  so no `NODE_PROTOCOL_VERSION` bump), `GET /api/updates` lists it per node, and About
+  shows it. Brave's `--version` is its own number, so it can pass although its Chromium
+  is older. `web_read` page reads are not gated (P53).
 - `releasing.md` gains: the precondition, enabling immutable releases, lightweight
   release tags, `gh release verify <tag>` as the owner's manual check, when to add
   an advisory, how to withdraw a release, and that a release published by mistake

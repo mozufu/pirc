@@ -4226,6 +4226,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutVersionUnknown => '版本不明';
 
   @override
+  String aboutNodeChromium(String id) {
+    return '$id 的 Chromium';
+  }
+
+  @override
+  String aboutChromiumTooOld(String minimum) {
+    return '比這個版本所能啟動的最舊版本 $minimum 還舊。這個節點的瀏覽器工具已停用，其餘功能照常運作。';
+  }
+
+  @override
+  String aboutChromiumUnknown(String minimum) {
+    return '讀不到版本，而這個版本只啟動 $minimum 或更新的 Chromium。這個節點的瀏覽器工具已停用，其餘功能照常運作。';
+  }
+
+  @override
   String get aboutInstallation => '目前的安裝';
 
   @override

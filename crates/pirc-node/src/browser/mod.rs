@@ -23,6 +23,7 @@
 //! `pirc_config::node`.
 
 pub mod assets;
+pub mod chromium_version;
 pub(crate) mod effects;
 pub mod engine;
 pub mod hosts;
@@ -127,6 +128,12 @@ pub trait BrowserService: Send + Sync {
 
     /// Node shutdown.
     fn shutdown(&self) -> BoxFuture<'_, ()>;
+
+    /// The host Chromium against this release's minimum (P53), for the host
+    /// report; `None` for a service that has none.
+    fn chromium(&self) -> BoxFuture<'_, Option<pirc_protocol::ChromiumReport>> {
+        Box::pin(async { None })
+    }
 }
 
 /// The answer to everything a node without a browser is asked.

@@ -13,6 +13,8 @@ Only release commits bump versions. Normal feature/fix commits update `CHANGELOG
 | Breaking changes or required migration               | MINOR + explicit migration notes | MAJOR + migration notes |
 | Docs/tests/internal refactors only                   | No release required              | No release required     |
 
+The oldest host Chromium a release's node starts (P53) is `CHROMIUM_MINIMUM` in `crates/pirc-node/src/browser/chromium_version.rs`, the only declaration of that name under `crates/pirc-node/src/`. Raise it in a normal commit, with a changelog line, when a Chromium fix matters. The release's `pirc-release.json` lists the same value as `chromiumMinimum`; the release workflow reads it from that declaration (a string literal of one to four dot-separated numbers, on one line), so a release never lists a value the node does not enforce.
+
 Use stable `MAJOR.MINOR.PATCH` versions and lightweight `vMAJOR.MINOR.PATCH` tags (see [Release tags](#release-tags)). The helper deliberately does not support prereleases yet. A batch uses the highest required bump. Conventional Commits help identify changes, but release notes are reviewed by a human/agent, not copied automatically from commit subjects. Start 1.0 when ready to promise a stable compatibility contract.
 
 ## Release tags

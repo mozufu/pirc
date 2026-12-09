@@ -157,6 +157,26 @@ async fn node_side_link() {
             .contains(&host["installKind"].as_str().unwrap_or("")),
         "{host:?}"
     );
+    // The host Chromium depends on the machine the test runs on (P53): its
+    // shape is what is recorded.
+    let chromium = host["chromium"]
+        .as_object()
+        .expect("the node reports its Chromium");
+    assert!(
+        chromium["minimum"].as_str().is_some_and(|minimum| {
+            minimum.split('.').count() == 4
+                && minimum
+                    .split('.')
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        }),
+        "{chromium:?}"
+    );
+    assert!(
+        ["ok", "too_old", "unknown", "unavailable"]
+            .contains(&chromium["status"].as_str().unwrap_or("")),
+        "{chromium:?}"
+    );
+    host.insert("chromium".into(), json!("<chromium>"));
     for (key, placeholder) in [
         ("version", "<version>"),
         ("platform", "<platform>"),

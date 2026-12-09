@@ -244,6 +244,17 @@ The node starts Chromium with its renderer sandbox on, and never retries a faile
 - **Linux:** Chromium's sandbox needs unprivileged user namespaces, or Chromium's setuid sandbox helper. Some distributions limit user namespaces per program. On Ubuntu 23.10 and later, AppArmor does this, and a Chromium without its own AppArmor profile (for example an unpacked Chrome for Testing) cannot start there. Give that Chromium an AppArmor profile ([below](#ubuntu-2310-and-later-an-apparmor-profile-for-chromium)). Do not turn the restriction off for the whole system. Chromium also refuses its sandbox when it runs as root, so run the node as an ordinary account. Two Linux checks passed with these switches on 2026-12-02: a native Ubuntu 22.04 CI job (unprivileged, `NoNewPrivileges`), and the NixOS module's `pkgs.chromium` under the real node service (`nix/browser-sandbox-test.nix`). Re-run both after each change to the switches.
 - **macOS:** if Chromium cannot start, use a supported Chrome or Chromium app.
 
+#### Minimum Chromium version
+
+Each release's node carries the oldest Chromium it starts (`CHROMIUM_MINIMUM` in `crates/pirc-node/src/browser/chromium_version.rs`, listed as `chromiumMinimum` in `pirc-release.json`; it is 131.0.6778.0 in this release). The owner raises it when a Chromium fix matters. Before the node starts a browser it runs `<chromium> --version` once (again only when the executable file changes) and compares the four numbers one by one. Nothing else is run before that check, and no browser is started to find the version.
+
+- **Too old:** the node does not start that Chromium. Agents' browser tools fail with "Could not start the browser: …" naming the version found and the minimum. Update Chromium, or set `PIRC_BROWSER_EXECUTABLE` to a newer one.
+- **Version cannot be read** (the program prints nothing like `Chromium 131.0.6778.85`, fails, or does not answer in 5 seconds, as a wrapper that does not pass `--version` on): treated as too old, because nothing shows the minimum is met. The reason says what was read. Point `PIRC_BROWSER_EXECUTABLE` at the Chromium binary itself. The read is repeated after a minute.
+- **Everything else keeps working.** The node stays connected and runs agents, terminals and files as before. The page reads of `web_read` start their own fresh browser and are not held back by this minimum, and `web_search` does not use a browser.
+- **About shows it.** **Settings → About and updates** lists each node's Chromium version, and for a node whose Chromium is too old or unread, that its browser tools are off. The node reports it when it connects, so a Chromium updated while the node runs is shown after the node reconnects (the browser tools use it at once).
+
+The check reads the browser's own `--version`. Brave prints its own version number there, so use Chrome or Chromium for the browser tools.
+
 #### Ubuntu 23.10 and later: an AppArmor profile for Chromium
 
 You need this only where AppArmor restricts unprivileged user namespaces. Check with `sysctl kernel.apparmor_restrict_unprivileged_userns`: `1` means restricted. Ubuntu ships profiles of this kind for several browsers, so look in `/etc/apparmor.d/` first. Other distributions, and NixOS, do not need it.

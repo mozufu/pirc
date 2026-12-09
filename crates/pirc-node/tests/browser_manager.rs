@@ -236,6 +236,88 @@ fn reports_no_browser_when_disabled() {
     assert!(BrowserManager::new(&config, &env).enabled());
 }
 
+/// A program at `path` that answers `--version` with `banner` and otherwise
+/// leaves a file `started` next to itself. It is written by a short-lived
+/// `sh`, as the crate's own tests do, so no write descriptor of this process
+/// is open when it is run.
+fn fake_chromium(path: &Path, banner: &str) {
+    use std::io::Write as _;
+    let script = format!(
+        "#!/bin/sh\n[ \"$1\" = \"--version\" ] && {{ echo '{banner}'; exit 0; }}\n\
+         touch \"$(dirname \"$0\")/started\"\nexit 1\n"
+    );
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+}
+
+/// P53 end to end with the real launcher: a Chromium whose `--version` is
+/// older than the release's minimum is never run for a browser, and the
+/// tool fails with the versions; the node's report says the same.
+#[tokio::test]
+async fn a_chromium_older_than_the_minimum_is_never_started() {
+    let root = tempfile::tempdir().unwrap();
+    let program = root.path().join("old-chromium");
+    fake_chromium(&program, "Chromium 120.0.6099.109 built on Debian");
+    let (config, env) = config(
+        root.path(),
+        &[("PIRC_BROWSER_EXECUTABLE", &program.display().to_string())],
+    );
+    let manager = BrowserManager::new(&config, &env);
+    let target = BrowserTarget {
+        session_id: "s".into(),
+        workspace_id: "w".into(),
+        root: root.path().to_owned(),
+        pot: None,
+    };
+    let error = refused(&manager, &target, "snapshot", json!({})).await;
+    assert_eq!((error.status, &*error.code), (503, "runner_unavailable"));
+    assert!(
+        error.message.starts_with("Could not start the browser: ")
+            && error.message.contains("120.0.6099.109")
+            && error.message.contains("131.0.6778.0"),
+        "{}",
+        error.message
+    );
+    assert!(!root.path().join("started").exists(), "the browser ran");
+    let report = manager.chromium().await.expect("a report");
+    assert_eq!(report.status, pirc_protocol::ChromiumStatus::TooOld);
+    assert_eq!(report.version.as_deref(), Some("120.0.6099.109"));
+    assert_eq!(report.minimum, "131.0.6778.0");
+    manager.shutdown().await;
+
+    // A version nobody can read is refused as well, and says why.
+    let silent = root.path().join("silent-chromium");
+    fake_chromium(&silent, "this is not a version");
+    let (config, env) = self::config(
+        root.path(),
+        &[("PIRC_BROWSER_EXECUTABLE", &silent.display().to_string())],
+    );
+    let manager = BrowserManager::new(&config, &env);
+    let error = refused(&manager, &target, "snapshot", json!({})).await;
+    assert!(
+        error.message.contains("could not be read") && error.message.contains("--version"),
+        "{}",
+        error.message
+    );
+    assert!(!root.path().join("started").exists(), "the browser ran");
+    assert_eq!(
+        manager.chromium().await.map(|report| report.status),
+        Some(pirc_protocol::ChromiumStatus::Unknown)
+    );
+    manager.shutdown().await;
+}
+
 fn config_with_executable(root: &Path) -> (NodeConfig, Env) {
     config(
         root,

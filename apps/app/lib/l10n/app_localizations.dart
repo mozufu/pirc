@@ -7604,6 +7604,24 @@ abstract class AppLocalizations {
   /// **'Version unknown'**
   String get aboutVersionUnknown;
 
+  /// No description provided for @aboutNodeChromium.
+  ///
+  /// In en, this message translates to:
+  /// **'Chromium on {id}'**
+  String aboutNodeChromium(String id);
+
+  /// No description provided for @aboutChromiumTooOld.
+  ///
+  /// In en, this message translates to:
+  /// **'Older than {minimum}, the oldest this release starts. The browser tools on this node are off; everything else works.'**
+  String aboutChromiumTooOld(String minimum);
+
+  /// No description provided for @aboutChromiumUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'The version could not be read, and this release starts only {minimum} or newer. The browser tools on this node are off; everything else works.'**
+  String aboutChromiumUnknown(String minimum);
+
   /// No description provided for @aboutInstallation.
   ///
   /// In en, this message translates to:
