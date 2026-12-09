@@ -215,6 +215,106 @@ fn rows_without_a_parent_from_before_do_not_stop_a_step() {
     assert_eq!(count(&connection, "children"), 5);
 }
 
+/// Schema 1 with `TEXT PRIMARY KEY` children: their rowids are not their keys.
+const TEXT_BASE: &str = "
+CREATE TABLE parents (id INTEGER PRIMARY KEY);
+CREATE TABLE items (
+ id TEXT PRIMARY KEY,
+ parent INTEGER NOT NULL REFERENCES parents(id)
+);";
+/// Rebuilds `items` the way the real table rebuilds do, copying in reverse
+/// key order so that rows get other rowids.
+const TEXT_REBUILD: &str = "
+CREATE TABLE items_next (
+ id TEXT PRIMARY KEY,
+ parent INTEGER NOT NULL REFERENCES parents(id),
+ note TEXT
+);
+INSERT INTO items_next (id, parent) SELECT id, parent FROM items ORDER BY id DESC;
+DROP TABLE items;
+ALTER TABLE items_next RENAME TO items;";
+
+/// A database at schema 1 with an orphan (`a-orphan`, rowid 1) before a valid row.
+fn text_keyed() -> Connection {
+    let connection = connection();
+    connection
+        .execute_batch(&format!(
+            "{TEXT_BASE}
+             INSERT INTO parents VALUES (1);
+             PRAGMA foreign_keys = OFF;
+             INSERT INTO items VALUES ('a-orphan', 99);
+             PRAGMA foreign_keys = ON;
+             INSERT INTO items VALUES ('b-fine', 1);
+             PRAGMA user_version = 1;"
+        ))
+        .unwrap();
+    connection
+}
+
+fn orphan_rowids(connection: &Connection) -> Vec<Option<i64>> {
+    let mut statement = connection
+        .prepare("SELECT rowid FROM pragma_foreign_key_check")
+        .unwrap();
+    statement
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+#[test]
+fn a_step_that_renumbers_the_rowids_of_old_orphans_still_passes() {
+    static REBUILD_ITEMS: Schema = Schema {
+        version: 2,
+        fresh: &[TEXT_BASE],
+        steps: &[Step {
+            from: 1,
+            sql: TEXT_REBUILD,
+        }],
+    };
+    let connection = text_keyed();
+    let before = orphan_rowids(&connection);
+    migrate(&connection, &REBUILD_ITEMS).unwrap();
+    assert_eq!(version(&connection), 2);
+    assert_eq!(count(&connection, "items"), 2);
+    let after = orphan_rowids(&connection);
+    assert_eq!(after.len(), 1);
+    assert_ne!(before, after, "the rebuild is meant to change the rowid");
+}
+
+#[test]
+fn a_step_that_rebuilds_a_table_and_adds_an_orphan_fails() {
+    static REBUILD_AND_BREAK: Schema = Schema {
+        version: 2,
+        fresh: &[TEXT_BASE],
+        steps: &[Step {
+            from: 1,
+            sql: "CREATE TABLE items_next (
+                   id TEXT PRIMARY KEY,
+                   parent INTEGER NOT NULL REFERENCES parents(id)
+                  );
+                  INSERT INTO items_next (id, parent) SELECT id, parent FROM items ORDER BY id DESC;
+                  INSERT INTO items_next (id, parent) VALUES ('c-new', 77);
+                  DROP TABLE items;
+                  ALTER TABLE items_next RENAME TO items;",
+        }],
+    };
+    let connection = text_keyed();
+    let error = migrate(&connection, &REBUILD_AND_BREAK).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::ForeignKeys {
+                from: 1,
+                violations: 1
+            }
+        ),
+        "{error}"
+    );
+    assert_eq!(version(&connection), 1);
+    assert_eq!(count(&connection, "items"), 2);
+}
+
 #[test]
 fn sql_for_a_new_database_that_leaves_rows_without_a_parent_is_refused() {
     static ORPHANS: Schema = Schema {

@@ -24,6 +24,7 @@
 //! `fixtures` feature has the harness that tests a step against a database
 //! recorded at a release.
 
+use std::collections::HashMap;
 use std::fmt;
 
 use rusqlite::Connection;
@@ -235,7 +236,7 @@ fn advance(connection: &Connection, schema: &Schema) -> Result<bool, Error> {
         .map_err(|_| Error::Invalid(format!("no step from {version}")))?];
     // Rows without a parent that the database already had (written before
     // foreign keys were on, say) are not the step's doing.
-    let orphans_before = orphans(connection)?;
+    let orphans_before = orphan_counts(connection)?;
     connection
         .execute_batch(step.sql)
         .map_err(|error| Error::Step {
@@ -249,10 +250,7 @@ fn advance(connection: &Connection, schema: &Schema) -> Result<bool, Error> {
         )));
     }
     set_user_version(connection, version + 1)?;
-    let violations = orphans(connection)?
-        .iter()
-        .filter(|orphan| !orphans_before.contains(orphan))
-        .count() as i64;
+    let violations = new_orphans(&orphans_before, &orphan_counts(connection)?);
     if violations > 0 {
         return Err(Error::ForeignKeys {
             from: version,
@@ -262,19 +260,42 @@ fn advance(connection: &Connection, schema: &Schema) -> Result<bool, Error> {
     Ok(true)
 }
 
-/// A row whose parent row is missing: table, rowid, parent table and foreign
-/// key, as `PRAGMA foreign_key_check` lists it.
-type Orphan = (String, Option<i64>, String, i64);
+/// Where a row lacks its parent row: child table, parent table and foreign
+/// key, as `PRAGMA foreign_key_check` lists them. The rowid is left out on
+/// purpose: a step that rebuilds a table (`CREATE x_next`, `INSERT ... SELECT`,
+/// `DROP x`, `RENAME`) can renumber the rowids of a table that is not keyed by
+/// an integer, so a rowid does not identify a row across a step.
+type Orphan = (String, String, i64);
 
-/// Rows whose parent row is missing, in the whole database.
+/// Rows whose parent row is missing, in the whole database: one entry per
+/// row of `PRAGMA foreign_key_check`.
 fn orphans(connection: &Connection) -> Result<Vec<Orphan>, Error> {
     let mut statement = connection.prepare("SELECT * FROM pragma_foreign_key_check")?;
     let rows = statement
-        .query_map([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })?
+        .query_map([], |row| Ok((row.get(0)?, row.get(2)?, row.get(3)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
+}
+
+/// How many rows lack their parent row, per [`Orphan`] group.
+fn orphan_counts(connection: &Connection) -> Result<HashMap<Orphan, i64>, Error> {
+    let mut counts = HashMap::new();
+    for orphan in orphans(connection)? {
+        *counts.entry(orphan).or_insert(0) += 1;
+    }
+    Ok(counts)
+}
+
+/// How many more rows lack their parent row after a step than before it,
+/// summed over the groups that grew. Counts are compared, not rows, so a
+/// step that repairs one row and breaks another of the same foreign key goes
+/// unnoticed; a step that keeps the old orphans (renumbered or not) and adds
+/// none passes.
+fn new_orphans(before: &HashMap<Orphan, i64>, after: &HashMap<Orphan, i64>) -> i64 {
+    after
+        .iter()
+        .map(|(group, count)| (count - before.get(group).copied().unwrap_or(0)).max(0))
+        .sum()
 }
 
 fn still_in_transaction(connection: &Connection, what: &str) -> Result<(), Error> {
