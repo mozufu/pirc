@@ -19,6 +19,11 @@
 //! At most [`READS_IN_FLIGHT_MAX`] reads run on the node at a time; a
 //! session's close and the node's shutdown abort its reads.
 //!
+//! A Chromium older than the release's minimum, or one whose version cannot
+//! be read, is not started for a read either (P53, the same check as a
+//! profile's launch): the read fails with 503 `runner_unavailable` and the
+//! reason, before any page is loaded.
+//!
 //! The whole result (text and links) goes to the runner, which keeps it
 //! from the agent unless the agent asked for the page itself (`raw`).
 
@@ -357,6 +362,11 @@ impl Inner {
             )
             .into());
         };
+        // A Chromium older than this release's minimum is not started (P53),
+        // by the same check as a profile's launch.
+        if let Some(reason) = self.chromium_refusal(&executable).await {
+            return Err(super::could_not_start(reason).into());
+        }
         // Started outside the request's effect scope, as a profile's launch.
         let launching = self.launcher.launch(
             &executable,

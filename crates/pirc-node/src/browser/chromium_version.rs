@@ -26,9 +26,10 @@ use pirc_protocol::{ChromiumReport, ChromiumStatus};
 
 /// The oldest host Chromium this release's node starts (P53).
 ///
-/// A node whose Chromium is older does not start it: the browser tools fail
-/// with the reason and About shows it; the node keeps working otherwise, and
-/// `web_read` and `web_search` are not gated by it. The release lists the same
+/// A node whose Chromium is older does not start it: the browser tools and
+/// `web_read` page reads (each starts the same Chromium) fail with the reason
+/// and About shows it; the node keeps working otherwise, and `web_search`,
+/// which starts no browser, is not affected. The release lists the same
 /// value as `chromiumMinimum` in `pirc-release.json`, for display; the
 /// release workflow reads it from this declaration, so keep it the only one
 /// under `crates/pirc-node/src/`, on one line, with a string literal of one

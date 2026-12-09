@@ -20,7 +20,7 @@ Each node gives its agents a real Chromium through [playwright-core](https://pla
 - **Recordings** are WebM files in `<workspace>/.pirc/recordings/`. Frames are repeated at 10 fps so videos play in real time, and recordings stop after 30 minutes. They play in the `browser_record` tool card (web) or open in the Android player, served with HTTP ranges from `/api/sessions/:id/browser/recording?path=…`.
 - **Node settings**:
 
-  A Chromium older than the release's minimum, or one that does not print its version for `--version`, is not started; the browser tools fail with the reason ([Minimum Chromium version](../deploy/sandbox-and-browser.md#minimum-chromium-version)).
+  A Chromium older than the release's minimum, or one that does not print its version for `--version`, is not started; the browser tools and `web_read` page reads fail with the reason ([Minimum Chromium version](../deploy/sandbox-and-browser.md#minimum-chromium-version)).
 
   | Variable                    | Meaning                                                    | Default                                                                                    |
   | --------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |

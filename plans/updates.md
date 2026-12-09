@@ -837,7 +837,7 @@ data, and post-commit recovery does not discard new writes.
   `chromium: { minimum, version?, status }` to its host report (optional and lenient,
   so no `NODE_PROTOCOL_VERSION` bump), `GET /api/updates` lists it per node, and About
   shows it. Brave's `--version` is its own number, so it can pass although its Chromium
-  is older. `web_read` page reads are not gated (P53).
+  is older. `web_read` page reads are gated too (P53), by the same check, since each starts the same Chromium.
 - `releasing.md` gains: the precondition, enabling immutable releases, lightweight
   release tags, `gh release verify <tag>` as the owner's manual check, when to add
   an advisory, how to withdraw a release, and that a release published by mistake

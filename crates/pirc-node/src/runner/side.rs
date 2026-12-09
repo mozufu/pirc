@@ -16,6 +16,7 @@ use tokio::sync::{oneshot, watch};
 
 use super::process::{Inner, NODE_DIALOG_PREFIX, Runner, SideRequest, session_root};
 use super::reducer::js_string;
+use crate::browser::manager::COULD_NOT_START;
 use crate::browser::manager::read::{self, READ_OP};
 use crate::browser::{BrowserService, BrowserTarget};
 use crate::error::{ApiError, ApiResult};
@@ -1237,7 +1238,8 @@ fn shown(url: &str) -> &str {
 /// and code, with a fixed message that names at most the address the agent
 /// asked for. A browser message can name addresses the page chose (a frame,
 /// a redirect hop), and on a digest read nothing the page chose reaches the
-/// agent.
+/// agent. The one message kept is that of a browser that was not started
+/// ([`COULD_NOT_START`]): it comes from before any page was loaded.
 fn digest_read_error(error: &ApiError, url: &str) -> ApiError {
     let url = shown(url);
     let message = match &*error.code {
@@ -1247,6 +1249,10 @@ fn digest_read_error(error: &ApiError, url: &str) -> ApiError {
             "The browser may not open {url}: it, or a page it loads or moves to, is on a \
              blocked host. Agent browsing is limited to public internet hosts."
         ),
+        // A browser that could not be started (a Chromium older than the
+        // minimum, P53) says why: that text is the node's own, from before
+        // any page was loaded.
+        "runner_unavailable" if error.message.starts_with(COULD_NOT_START) => error.message.clone(),
         "runner_unavailable" => "The browser is not available on this node".to_owned(),
         "conflict" => "The browser session is closing".to_owned(),
         "too_many_requests" => "Too many pages are being read on this node".to_owned(),
@@ -2150,6 +2156,17 @@ mod tests {
             r.agent.settled(&[]).await;
         }
         assert!(r.frames.try_recv().is_err(), "nothing for the reader");
+        // A browser that was not started says why, on a digest read too.
+        let refusal =
+            format!("{COULD_NOT_START}Chromium 120.0.6099.109 is older than 131.0.6778.0");
+        assert_eq!(
+            digest_read_error(
+                &ApiError::runner_unavailable(refusal.clone()),
+                "https://example.com/a"
+            )
+            .message,
+            refusal
+        );
         assert_eq!(
             digest_read_error(
                 &ApiError::new(500, "browser_error", "net::ERR at https://evil.example/"),

@@ -24,7 +24,7 @@ use super::seam::{
     PageEvent, PageRef, Selector,
 };
 use super::{BrowserManager, LazyHosts};
-use crate::browser::chromium_version::ChromiumVersion;
+use crate::browser::chromium_version::{CHROMIUM_MINIMUM, ChromiumVersion};
 use crate::browser::engine::launch::DENY_PERMISSION_PROMPTS;
 use crate::browser::engine::screencast::ScreencastOptions;
 use crate::browser::engine::screenshot::ScreenshotOptions;
@@ -742,31 +742,61 @@ fn a_new_manager_removes_profiles_an_earlier_run_left() {
     assert!(workspace.exists(), "workspace profiles stay");
 }
 
-/// P53 keeps the browser tools off a Chromium older than the release's
-/// minimum; a page read, which the content reader's `web_read` makes in its
-/// own fresh browser, is not among them.
+/// P53 keeps the host Chromium older than the release's minimum, or one whose
+/// version cannot be read, from starting: a page read, which starts its own
+/// fresh browser from the same executable, is refused with the same reason
+/// as the browser tools, before anything is launched.
 #[tokio::test]
-async fn a_page_read_is_not_held_back_by_a_chromium_older_than_the_minimum() {
-    for found in [Ok("120.0.6099.109"), Err("--version printed nothing")] {
+async fn a_page_read_is_refused_on_a_chromium_older_than_the_minimum() {
+    for (found, said) in [
+        (Ok("120.0.6099.109"), "120.0.6099.109"),
+        (
+            Err("--version printed nothing"),
+            "--version printed nothing",
+        ),
+    ] {
         let f = Fixture::new();
         *f.browser.version.lock().unwrap() = found
             .map(|text| ChromiumVersion::parse(text).unwrap())
             .map_err(str::to_owned);
-        let page = f.read("s", json!({ "url": PAGE })).await.unwrap().unwrap();
-        assert_eq!(page["finalUrl"], LANDED);
-        assert_eq!(f.browser.launches(), 1);
-        // The browser tools of the same node are held back.
         let error = f
+            .read("s", json!({ "url": PAGE }))
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!((error.status, &*error.code), (503, "runner_unavailable"));
+        assert!(
+            error.message.starts_with("Could not start the browser: ")
+                && error.message.contains(said)
+                && error.message.contains(CHROMIUM_MINIMUM),
+            "{}",
+            error.message
+        );
+        assert!(!error.message.contains('\n'));
+        assert_eq!(f.browser.launches(), 0, "no browser was started");
+        assert_eq!(f.browser.navigations.load(Ordering::SeqCst), 0);
+        assert_eq!(f.left(), 0, "the fresh profile is removed");
+        // The browser tools of the same node say the same.
+        let tools = f
             .manager
             .handle(target("s"), "snapshot".into(), json!({}))
             .await
             .unwrap_err();
-        assert_eq!((error.status, &*error.code), (503, "runner_unavailable"));
-        assert!(
-            error.message.starts_with("Could not start the browser: "),
-            "{}",
-            error.message
-        );
-        assert_eq!(f.browser.launches(), 1, "no browser was started for it");
+        assert_eq!(tools.message, error.message);
+        assert_eq!(f.browser.launches(), 0);
+        f.manager.shutdown().await;
+    }
+}
+
+/// A Chromium at or above the minimum reads pages as before.
+#[tokio::test]
+async fn a_page_read_works_on_a_chromium_at_or_above_the_minimum() {
+    for found in [CHROMIUM_MINIMUM, "131.0.6778.85", "140.0.1.2", "999.0.0.0"] {
+        let f = Fixture::new();
+        *f.browser.version.lock().unwrap() = Ok(ChromiumVersion::parse(found).unwrap());
+        let page = f.read("s", json!({ "url": PAGE })).await.unwrap().unwrap();
+        assert_eq!(page["finalUrl"], LANDED, "{found}");
+        assert_eq!(f.browser.launches(), 1, "{found}");
+        f.manager.shutdown().await;
     }
 }

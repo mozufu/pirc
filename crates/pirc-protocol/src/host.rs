@@ -24,7 +24,7 @@ pub struct ChromiumReport {
 pub enum ChromiumStatus {
     /// Its version is the minimum or newer.
     Ok,
-    /// Older than the minimum: the browser tools fail.
+    /// Older than the minimum: the browser tools and page reads fail.
     TooOld,
     /// Its version could not be read: treated as too old.
     Unknown,

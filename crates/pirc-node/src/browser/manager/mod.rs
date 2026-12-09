@@ -1487,10 +1487,14 @@ async fn wait_launch(mut launch: Launch) -> Result<ContextRef, String> {
 /// 503 "Could not start the browser: <first line of the reason>".
 fn could_not_start(reason: String) -> ApiError {
     ApiError::runner_unavailable(format!(
-        "Could not start the browser: {}",
+        "{COULD_NOT_START}{}",
         reason.split('\n').next().unwrap_or_default()
     ))
 }
+
+/// What the message of a browser that could not be started begins with
+/// (the node's own text, before any page is loaded).
+pub const COULD_NOT_START: &str = "Could not start the browser: ";
 
 /// A close request is not a close event. Retain uncertainty on timeout.
 async fn close_context(launch: Launch) -> ApiResult<()> {
