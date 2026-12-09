@@ -424,8 +424,9 @@ fn concurrent_opens_run_each_step_once() {
             .map(|_| {
                 scope.spawn(|| {
                     let connection = Connection::open(&path).unwrap();
+                    // A short busy timeout: the runner waits on its own.
                     connection
-                        .busy_timeout(std::time::Duration::from_secs(10))
+                        .busy_timeout(std::time::Duration::from_millis(1))
                         .unwrap();
                     connection
                         .pragma_update(None, "foreign_keys", true)
@@ -443,4 +444,72 @@ fn concurrent_opens_run_each_step_once() {
     assert_eq!(version(&connection), 3);
     assert_eq!(count(&connection, "steps_run"), 1);
     assert_eq!(count(&connection, "children"), 1);
+}
+
+fn timeout_of(connection: &Connection) -> i64 {
+    connection
+        .pragma_query_value(None, "busy_timeout", |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn it_waits_for_a_process_that_holds_the_write_lock_longer_than_the_busy_timeout() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("new.sqlite");
+    let peer = Connection::open(&path).unwrap();
+    peer.pragma_update(None, "journal_mode", "WAL").unwrap();
+    peer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .busy_timeout(std::time::Duration::from_millis(10))
+        .unwrap();
+
+    // The peer is creating the schema, slowly: far longer than the 10 ms the
+    // connection would wait for a lock on its own.
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        peer.execute_batch(&format!(
+            "{BASE} {REBUILD} {KIND} PRAGMA user_version = 3; COMMIT"
+        ))
+        .unwrap();
+    });
+    migrate(&connection, &SCHEMA).unwrap();
+    release.join().unwrap();
+
+    assert_eq!(version(&connection), 3);
+    assert_eq!(timeout_of(&connection), 10);
+}
+
+#[test]
+fn it_restores_the_busy_timeout_when_it_fails() {
+    let connection = connection();
+    connection
+        .busy_timeout(std::time::Duration::from_millis(1234))
+        .unwrap();
+    connection
+        .execute_batch("PRAGMA user_version = 99")
+        .unwrap();
+    assert!(matches!(
+        migrate(&connection, &SCHEMA),
+        Err(Error::Newer { version: 99 })
+    ));
+    assert_eq!(timeout_of(&connection), 1234);
+}
+
+#[test]
+fn a_current_database_needs_no_write_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("current.sqlite");
+    let first = Connection::open(&path).unwrap();
+    first.pragma_update(None, "journal_mode", "WAL").unwrap();
+    migrate(&first, &SCHEMA).unwrap();
+    // A running process in the middle of a long write.
+    first.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    let second = Connection::open(&path).unwrap();
+    second
+        .busy_timeout(std::time::Duration::from_millis(1))
+        .unwrap();
+    migrate(&second, &SCHEMA).unwrap();
+    assert_eq!(timeout_of(&second), 1);
 }

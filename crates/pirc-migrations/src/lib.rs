@@ -16,6 +16,14 @@
 //! database at the version before it. Foreign keys are off while a step runs
 //! (SQLite's procedure for rebuilding a table), and the step fails if it
 //! leaves a row without its parent row that the database did not have before.
+//! A database that is already at the binary's version is not locked at all, so
+//! a process starting beside a busy one never waits for its writes. One that
+//! is not waits for another process that is creating or stepping it up for up
+//! to [`MIGRATION_BUSY_TIMEOUT`], however short the connection's own busy
+//! timeout is: a peer's table rebuild, or its CPU starved, holds the write lock
+//! for longer than a request's few seconds, and giving up would fail a start
+//! that only had to wait.
+//!
 //! A new database is created in one transaction. The step's SQL must not
 //! begin or end a transaction itself: the runner refuses a step that ends
 //! its transaction, but cannot tell `COMMIT; BEGIN;` from nothing.
@@ -26,6 +34,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::time::Duration;
 
 use rusqlite::Connection;
 
@@ -154,14 +163,37 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
+/// How long [`migrate`] waits for another process's write lock when the
+/// connection's own busy timeout is shorter.
+pub const MIGRATION_BUSY_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Create the schema in a new database, step an older one up to
 /// [`Schema::version`], or refuse it. Call it outside a transaction; the
-/// connection's `foreign_keys` setting is the same afterwards.
+/// connection's `foreign_keys` and busy timeout settings are the same
+/// afterwards.
 pub fn migrate(connection: &Connection, schema: &Schema) -> Result<(), Error> {
     schema.check()?;
     if !connection.is_autocommit() {
         return Err(Error::Invalid("called inside a transaction".into()));
     }
+    // A database at this version needs no write lock; the check is a read.
+    // Anything else, including a newer schema, is decided under the lock.
+    if user_version(connection)? == schema.version {
+        return Ok(());
+    }
+    let timeout: i64 = connection.pragma_query_value(None, "busy_timeout", |row| row.get(0))?;
+    let timeout = Duration::from_millis(u64::try_from(timeout).unwrap_or(0));
+    if timeout >= MIGRATION_BUSY_TIMEOUT {
+        return migrate_with_foreign_keys_off(connection, schema);
+    }
+    connection.busy_timeout(MIGRATION_BUSY_TIMEOUT)?;
+    let result = migrate_with_foreign_keys_off(connection, schema);
+    let restored = connection.busy_timeout(timeout);
+    result?;
+    Ok(restored?)
+}
+
+fn migrate_with_foreign_keys_off(connection: &Connection, schema: &Schema) -> Result<(), Error> {
     let foreign_keys = foreign_keys(connection)?;
     if foreign_keys {
         connection.pragma_update(None, "foreign_keys", false)?;
