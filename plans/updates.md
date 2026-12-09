@@ -88,6 +88,19 @@ Examples of what the user sees (illustrative versions, not releases):
   period applies to **Update when idle**; **Update now** inside it shows how long
   ago the release was published and needs an extra confirmation.
 
+## Decisions (owner, 2026-12-09)
+
+- **The chat node joins the Compose file (P55).** The step 5a spike
+  ([docker-spike.md](docker-spike.md)) showed the agent sandbox and Chromium's
+  renderer sandbox passing their native tests in a container on Linux x86_64 and
+  arm64, with rootful and rootless Docker and Podman. The `chat` service runs with
+  the measured settings: Docker's default seccomp profile plus `clone`, `unshare`,
+  `mount`, `umount2`, `pivot_root` and `chroot`; an unmasked `/proc`; a fixed
+  non-root user with `no-new-privileges`, all capabilities dropped and a read-only
+  root file system; and `pirc-bwrap` where the host has AppArmor. On Ubuntu 24.04
+  as installed, rootful Docker needs that profile loaded on the host before the
+  container starts, so the install has a host step for it.
+
 ## Version model (existing, kept)
 
 - Product version: one SemVer for all parts (`package.json`; see
@@ -535,9 +548,10 @@ Outcome: either the chat node joins the Compose file with the measured settings,
 the Compose file holds only the Gateway and the docs say to run the chat node
 natively. The owner chooses from the spike's numbers.
 
-- **Spike (2026-12-09):** the harness is in `deploy/docker/spike/` and the report,
-  with the first host's numbers, in [docker-spike.md](docker-spike.md); the Linux
-  runners are measured by `.github/workflows/docker-spike.yml`, run by hand.
+- **Spike (done 2026-12-09):** the harness is in `deploy/docker/spike/` and the
+  report in [docker-spike.md](docker-spike.md); the Linux runners are measured by
+  `.github/workflows/docker-spike.yml`, run by hand. The owner chose the chat node
+  in Compose (P55).
 
 **5b Images.** `ghcr.io/mozufu/pirc-gateway` and `ghcr.io/mozufu/pirc-node` (chat
 uses the `chat` subcommand), `linux/amd64` and `linux/arm64`, built by Release CI from

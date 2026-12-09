@@ -217,6 +217,8 @@ and Compose have no narrower switch than unmasking all (Podman has
 
 ## The choice (owner)
 
+**Chosen 2026-12-09: A (P55).**
+
 - **A. The chat node joins the Compose file** with the narrow settings: the
   seccomp profile above, the unmasked `/proc`, a fixed non-root user with
   `no-new-privileges`, and `apparmor-pirc-bwrap` where the host has AppArmor
