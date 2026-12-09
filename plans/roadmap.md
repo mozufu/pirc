@@ -532,7 +532,8 @@ the backend milestones. Flutter comes from the Nix shell (`nix develop`, Flutter
      parameter, so opening an item never rebuilds the list; the scaffold keeps
      list, content and side pane under stable keys, so a resize moves them and keeps
      drafts and scroll positions. The Traditional Chinese catalog is `app_zh.arb`
-     (gen-l10n needs a base `zh` file) and `app_zh_TW.arb` inherits it. The app adds
+     (gen-l10n needs a base `zh` file); the app lists `zh_TW` as a supported locale on top
+     of it, so Flutter's own strings are Traditional too. The app adds
      the renderer's `RenderColors` from the tokens, mapping the five names the
      tokens call differently (`web.bg`, `web.line`, `web.muted`, `code.head`,
      `border.default`). Language and appearance are not stored yet (M6).

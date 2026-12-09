@@ -14,6 +14,15 @@ import 'preferences.dart';
 import 'render_bridge.dart';
 import 'router.dart';
 
+/// The app's locales: the generated catalogs (`en`, and `zh` in Traditional
+/// Chinese) plus `zh_TW`. `zh_TW` has no catalog of its own; the app's strings
+/// come from `zh`, while Flutter's Material and Cupertino strings resolve to
+/// their Traditional Chinese set, which plain `zh` (Simplified) would not.
+const supportedLocales = <Locale>[
+  ...AppLocalizations.supportedLocales,
+  Locale('zh', 'TW'),
+];
+
 class PircApp extends ConsumerWidget {
   const PircApp({super.key});
 
@@ -38,7 +47,7 @@ class PircApp extends ConsumerWidget {
       darkTheme: appTheme(Brightness.dark),
       themeMode: ref.watch(themeModeProvider),
       locale: localeFor(ref.watch(languageProvider)),
-      supportedLocales: AppLocalizations.supportedLocales,
+      supportedLocales: supportedLocales,
       localizationsDelegates: const [
         AppLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,

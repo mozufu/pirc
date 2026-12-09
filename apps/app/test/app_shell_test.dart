@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/cupertino.dart' show CupertinoLocalizations;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/calendar/calendar_screen.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/render_bridge.dart';
@@ -129,6 +131,29 @@ void main() {
     container.read(languageProvider.notifier).select('en');
     await tester.pumpAndSettle();
     expect(RenderL10n.language, 'en');
+  });
+
+  testWidgets('the language setting picks the app and the framework strings', (
+    tester,
+  ) async {
+    final container = await _pump(tester, width: 1300);
+    BuildContext context() => tester.element(find.byType(AdaptiveScaffold));
+
+    container.read(languageProvider.notifier).select('zh-TW');
+    await tester.pumpAndSettle();
+    // The app's own strings are the Chinese catalog.
+    expect(Localizations.localeOf(context()), const Locale('zh', 'TW'));
+    expect(AppLocalizations.of(context()).yesterday, '昨天');
+    // Flutter's strings are Traditional Chinese, not Simplified (确定).
+    expect(MaterialLocalizations.of(context()).okButtonLabel, '確定');
+    expect(MaterialLocalizations.of(context()).searchFieldLabel, '搜尋');
+    expect(CupertinoLocalizations.of(context()).alertDialogLabel, '警告');
+
+    container.read(languageProvider.notifier).select('en');
+    await tester.pumpAndSettle();
+    expect(Localizations.localeOf(context()), const Locale('en'));
+    expect(AppLocalizations.of(context()).yesterday, 'Yesterday');
+    expect(MaterialLocalizations.of(context()).okButtonLabel, 'OK');
   });
 
   testWidgets('light and dark both build', (tester) async {

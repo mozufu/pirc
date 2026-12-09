@@ -4400,8 +4400,3 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get updatesMixedVersions => '並非所有部分都執行同一個版本。請一起更新 Gateway、所有節點和 App。';
 }
-
-/// The translations for Chinese, as used in Taiwan (`zh_TW`).
-class AppLocalizationsZhTw extends AppLocalizationsZh {
-  AppLocalizationsZhTw() : super('zh_TW');
-}
