@@ -4,6 +4,8 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ## [Unreleased]
 
+## [0.11.0-dev.1] - 2026-12-09
+
 ### Added
 
 - Release versions may carry a stage: `0.11.0-dev.N`, `-alpha.N`, `-beta.N` or `-rc.N` (in that order, all before `0.11.0`). A staged version is published on GitHub as a pre-release and is offered only with **Also offer pre-releases** on; the updater, the apps and the release scripts read versions by one rule.

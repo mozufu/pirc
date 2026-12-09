@@ -1,0 +1,1426 @@
+-- A pirc schema fixture at schema version 1135 (pirc-migrations).
+-- Load it with fixture::load; it is data for tests, not a backup.
+CREATE TABLE workspaces (
+  id TEXT PRIMARY KEY, host_id TEXT NOT NULL, display_name TEXT NOT NULL,
+  canonical_path TEXT NOT NULL UNIQUE, defaults_json TEXT NOT NULL, created_at INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'directory',
+  -- The repository's normalized origin (pirc_protocol::normalize_origin), as the node reports it.
+  repo TEXT
+);
+CREATE TABLE checkpoint_workspace_owners (
+  workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+  owner_user TEXT
+);
+CREATE TABLE sessions (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), pi_session_id TEXT,
+  private_session_path TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+  name_source TEXT NOT NULL DEFAULT 'user', runner_state TEXT NOT NULL DEFAULT 'stopped',
+  runner_epoch INTEGER NOT NULL DEFAULT 0, partial_output_lost INTEGER NOT NULL DEFAULT 0,
+  node_id TEXT, owner_user TEXT, pinned_at INTEGER, settled_at INTEGER,
+  -- Unread: the agent finished something (activity_at) after the user last read it (read_at).
+  activity_at INTEGER, read_at INTEGER,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE commands (
+  id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), payload_hash TEXT NOT NULL,
+  payload_json TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT, error_text TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE leases (
+  session_id TEXT PRIMARY KEY REFERENCES sessions(id), client_id TEXT NOT NULL,
+  generation INTEGER NOT NULL, expires_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  owner_user TEXT
+, device_id TEXT);
+CREATE TABLE session_deletions (
+  session_id TEXT PRIMARY KEY, owner_user TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL,
+  -- Its workspace, so a workspace-wide cleanup also finds earlier session deletions.
+  workspace_id TEXT
+);
+CREATE TABLE workspace_deletions (
+  workspace_id TEXT PRIMARY KEY, owner_user TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE device_tokens (
+  id TEXT PRIMARY KEY, owner_user TEXT NOT NULL, name TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL,
+  -- After a rotation (devices.rs), the token it replaced works until the new
+  -- one is first used or `previous_expires_at`, whichever comes first.
+  previous_token_hash TEXT UNIQUE, previous_expires_at INTEGER
+);
+CREATE TABLE clients (
+  owner_user TEXT NOT NULL, client_id TEXT NOT NULL, device_id TEXT,
+  name TEXT CHECK(name IS NULL OR length(name) BETWEEN 1 AND 60),
+  user_agent TEXT, last_seen_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_user, client_id)
+);
+CREATE TABLE session_actions (
+  session_id TEXT NOT NULL, client_id TEXT NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY (session_id, client_id)
+);
+CREATE TABLE memory_entries (
+  id TEXT PRIMARY KEY, owner_user TEXT NOT NULL, kind TEXT NOT NULL, content TEXT NOT NULL,
+  status TEXT NOT NULL, revision INTEGER NOT NULL, origins_json TEXT NOT NULL,
+  sources_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  -- Creation provenance is immutable even when later revisions come from other chats.
+  created_by_session TEXT
+);
+CREATE TABLE memory_log (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, owner_user TEXT NOT NULL, entry_id TEXT NOT NULL,
+  revision INTEGER NOT NULL, op TEXT NOT NULL, content TEXT, origins_json TEXT NOT NULL,
+  sources_json TEXT NOT NULL, actor TEXT NOT NULL, at INTEGER NOT NULL
+);
+CREATE TABLE memory_proposals (
+  id TEXT PRIMARY KEY, owner_user TEXT NOT NULL, action TEXT NOT NULL, target_id TEXT,
+  target_revision INTEGER, content TEXT, content_hash TEXT, quote TEXT NOT NULL,
+  sources_json TEXT NOT NULL, session_id TEXT NOT NULL, status TEXT NOT NULL,
+  created_at INTEGER NOT NULL, decided_at INTEGER
+);
+CREATE TABLE memory_tombstones (
+  -- 'global' (Forget, session deletion) refuses the text from then on.
+  owner_user TEXT NOT NULL, scope_id TEXT NOT NULL DEFAULT 'global', content_hash TEXT NOT NULL,
+  forgotten_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_user, scope_id, content_hash)
+);
+CREATE TABLE memory_mirrors (
+  node_id TEXT NOT NULL, ledger_key TEXT NOT NULL, watermark INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL, digest TEXT, PRIMARY KEY (node_id, ledger_key)
+);
+CREATE TABLE memory_records (
+  node_id TEXT NOT NULL, ledger_key TEXT NOT NULL, id TEXT NOT NULL,
+  content TEXT NOT NULL, relevance TEXT NOT NULL, recorded_at TEXT NOT NULL,
+  git_json TEXT, source_ids_json TEXT NOT NULL, origins_json TEXT,
+  node_session_id TEXT, session_id TEXT, workspace_id TEXT, owner_user TEXT,
+  status TEXT NOT NULL,
+  -- Its workspace's repo when recorded, so clones find each other's notes.
+  repo TEXT,
+  PRIMARY KEY (node_id, ledger_key, id)
+);
+CREATE TABLE schedules (
+  id TEXT PRIMARY KEY, owner_user TEXT NOT NULL, workspace_id TEXT NOT NULL,
+  title TEXT NOT NULL, prompt TEXT NOT NULL, cron TEXT, run_at INTEGER,
+  timezone TEXT NOT NULL, model_json TEXT, thinking TEXT,
+  status TEXT NOT NULL, next_run_at INTEGER, created_by_session TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  -- Which runs push a notification.
+  notify TEXT NOT NULL DEFAULT 'all'
+, proposer_kind TEXT NOT NULL DEFAULT 'user'
+ CHECK(proposer_kind IN ('user','pot')), proposer_pot TEXT, proposer_trust TEXT NOT NULL DEFAULT 'clean'
+ CHECK(proposer_trust IN ('clean','external')));
+CREATE TABLE schedule_runs (
+  id TEXT PRIMARY KEY, schedule_id TEXT NOT NULL, owner_user TEXT NOT NULL,
+  due_at INTEGER NOT NULL, status TEXT NOT NULL, session_id TEXT, result TEXT,
+  started_at INTEGER, finished_at INTEGER, created_at INTEGER NOT NULL,
+  -- What started the run (calendar/schema.sql); NULL when unknown.
+  origin TEXT
+);
+CREATE TABLE schedule_proposals (
+  id TEXT PRIMARY KEY, owner_user TEXT NOT NULL, session_id TEXT NOT NULL,
+  schedule_id TEXT, spec_json TEXT NOT NULL, status TEXT NOT NULL,
+  expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL,
+  -- What approving does: 'save' creates or changes (schedule_id), 'delete' deletes schedule_id.
+  operation TEXT NOT NULL DEFAULT 'save'
+, context_trust TEXT
+ CHECK(context_trust IN ('clean','external')), proposer_pot TEXT);
+CREATE TABLE push_subscriptions (
+  id TEXT PRIMARY KEY, owner_user TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL, auth TEXT NOT NULL, kind TEXT NOT NULL, name TEXT,
+  device_id TEXT, created_at INTEGER NOT NULL, last_success_at INTEGER,
+  failures INTEGER NOT NULL DEFAULT 0,
+  -- Notification preferences (push/preferences.rs): a level per category,
+  -- quiet hours (local HH:MM, may cross midnight), the target's time zone,
+  -- what the lock screen shows and the local time of the daily summary.
+  levels_json TEXT NOT NULL DEFAULT '{}',
+  quiet_start TEXT, quiet_end TEXT,
+  time_zone TEXT NOT NULL DEFAULT 'UTC',
+  lock_screen TEXT NOT NULL DEFAULT 'title' CHECK(lock_screen IN ('hidden','title','full')),
+  digest_at TEXT NOT NULL DEFAULT '18:00',
+  revision INTEGER NOT NULL DEFAULT 1,
+  -- Summary moments (digest time, end of quiet hours) up to here are handled.
+  summary_mark INTEGER NOT NULL DEFAULT 0,
+  -- 1: a change ended quiet hours, so a summary is due at the next tick.
+  summary_now INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE push_digest_items (
+  id INTEGER PRIMARY KEY,
+  subscription_id TEXT NOT NULL REFERENCES push_subscriptions(id) ON DELETE CASCADE,
+  category TEXT NOT NULL, title TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE workspace_capabilities (
+  workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id), policy_json TEXT NOT NULL
+);
+CREATE TABLE workspace_removals (
+  workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+  owner_user TEXT NOT NULL, removed_at INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'removed' CHECK(status IN ('checking','removed')),
+  token TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE assistant_node (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), node_id TEXT NOT NULL);
+CREATE TABLE images (
+  id TEXT PRIMARY KEY, owner_user TEXT NOT NULL,
+  mime_type TEXT NOT NULL CHECK(mime_type IN ('image/png','image/jpeg','image/webp')),
+  bytes BLOB NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE user_profiles (
+  owner_user TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL CHECK(length(display_name) BETWEEN 1 AND 60),
+  avatar_color INTEGER NOT NULL DEFAULT 1 CHECK(avatar_color BETWEEN 1 AND 5),
+  avatar_image TEXT REFERENCES images(id) ON DELETE SET NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE calendar_events (
+  id TEXT PRIMARY KEY, owner_user TEXT NOT NULL, creation_key TEXT NOT NULL,
+  creation_hash TEXT NOT NULL, spec_json TEXT NOT NULL, revision INTEGER NOT NULL,
+  end_before TEXT, deleted INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  UNIQUE(owner_user, creation_key)
+);
+CREATE TABLE calendar_exceptions (
+  event_id TEXT NOT NULL REFERENCES calendar_events(id) ON DELETE CASCADE,
+  original_start TEXT NOT NULL, spec_json TEXT, cancelled INTEGER NOT NULL,
+  PRIMARY KEY(event_id, original_start)
+);
+CREATE TABLE calendar_permissions (
+  owner_user TEXT PRIMARY KEY, allow_read INTEGER NOT NULL DEFAULT 0,
+  allow_propose INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE calendar_proposals (
+  id TEXT PRIMARY KEY, owner_user TEXT NOT NULL, session_id TEXT NOT NULL,
+  event_id TEXT, expected_revision INTEGER, operation TEXT NOT NULL,
+  spec_json TEXT, scope TEXT NOT NULL DEFAULT 'series', occurrence TEXT,
+  request_hash TEXT NOT NULL,
+  status TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL,
+  decision TEXT, applied_event_id TEXT, result_json TEXT
+, context_trust TEXT
+ CHECK(context_trust IN ('clean','external')));
+CREATE TABLE calendar_reminder_deliveries (
+  event_id TEXT NOT NULL REFERENCES calendar_events(id) ON DELETE CASCADE,
+  occurrence_key TEXT NOT NULL, reminder_minutes INTEGER NOT NULL,
+  status TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(event_id, occurrence_key, reminder_minutes)
+);
+CREATE TABLE conversation_submissions (
+ owner_user TEXT NOT NULL, operation_id TEXT NOT NULL,
+ workspace_id TEXT NOT NULL, node_id TEXT NOT NULL, local_workspace_id TEXT NOT NULL,
+ session_id TEXT NOT NULL UNIQUE, node_operation_id TEXT NOT NULL UNIQUE,
+ command_id TEXT NOT NULL UNIQUE, submission_hash TEXT NOT NULL,
+ payload_json TEXT CHECK(payload_json IS NULL OR json_valid(payload_json)),
+ state TEXT NOT NULL CHECK(state IN ('preparing','cancelled')),
+ created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+ -- Staged attachment deadline and expiry (attachments.sql).
+ attachments_expires_at INTEGER, attachments_expired_at INTEGER,
+ PRIMARY KEY(owner_user,operation_id),
+ CHECK((state='preparing' AND payload_json IS NOT NULL) OR (state='cancelled' AND payload_json IS NULL))
+);
+CREATE TABLE conversation_submission_attachments (
+ owner_user TEXT NOT NULL, operation_id TEXT NOT NULL, attachment_id TEXT NOT NULL,
+ byte_size INTEGER NOT NULL CHECK(byte_size>0), sha256 TEXT NOT NULL,
+ created_at INTEGER NOT NULL,
+ PRIMARY KEY(owner_user,operation_id,attachment_id),
+ FOREIGN KEY(owner_user,operation_id) REFERENCES conversation_submissions(owner_user,operation_id)
+);
+CREATE TABLE conversation_submission_cleanup (
+ session_id TEXT PRIMARY KEY, owner_user TEXT NOT NULL, operation_id TEXT NOT NULL,
+ attachment_ids_json TEXT NOT NULL CHECK(json_valid(attachment_ids_json)),
+ created_at INTEGER NOT NULL, last_attempt_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE conversation_submission_acceptances (
+ owner_user TEXT NOT NULL, operation_id TEXT NOT NULL,
+ phase TEXT NOT NULL CHECK(phase IN ('accepted','ready','cancelled')),
+ accepted_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+ model_json TEXT CHECK(model_json IS NULL OR json_valid(model_json)), thinking TEXT,
+ node_session_id TEXT, upload_ids_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(upload_ids_json)),
+ last_error_code TEXT,
+ PRIMARY KEY(owner_user,operation_id),
+ FOREIGN KEY(owner_user,operation_id) REFERENCES conversation_submissions(owner_user,operation_id)
+);
+CREATE TABLE conversation_submission_dispatches (
+ owner_user TEXT NOT NULL,operation_id TEXT NOT NULL,command_id TEXT NOT NULL UNIQUE,
+ input_hash TEXT,
+ state TEXT NOT NULL CHECK(state IN ('dispatched','accepted','rejected','outcome_unknown','stopping','stopped','cancelled')),
+ outcome TEXT NOT NULL CHECK(outcome IN ('pending','admitted','not_admitted','outcome_unknown')),
+ stop_requested INTEGER NOT NULL DEFAULT 0 CHECK(stop_requested IN (0,1)),
+ stop_confirmed INTEGER NOT NULL DEFAULT 0 CHECK(stop_confirmed IN (0,1)),
+ admitted_at INTEGER, last_error_code TEXT,
+ created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+ PRIMARY KEY(owner_user,operation_id),
+ FOREIGN KEY(owner_user,operation_id) REFERENCES conversation_submissions(owner_user,operation_id),
+ CHECK(stop_confirmed<=stop_requested)
+);
+CREATE TABLE conversation_submission_remote_cleanup (
+ owner_user TEXT NOT NULL, operation_id TEXT NOT NULL,
+ session_id TEXT NOT NULL UNIQUE, node_id TEXT NOT NULL,
+ node_operation_id TEXT NOT NULL, local_workspace_id TEXT NOT NULL,
+ submission_hash TEXT NOT NULL, expected_node_session_id TEXT,
+ created_at INTEGER NOT NULL, last_attempt_at INTEGER NOT NULL DEFAULT 0,
+ last_error_code TEXT,
+ PRIMARY KEY(owner_user,operation_id)
+);
+CREATE TABLE conversation_submission_stop_controls (
+ owner_user TEXT NOT NULL, operation_id TEXT NOT NULL,
+ client_id TEXT NOT NULL, generation INTEGER NOT NULL CHECK(generation>0),
+ expires_at INTEGER NOT NULL,
+ PRIMARY KEY(owner_user,operation_id),
+ FOREIGN KEY(owner_user,operation_id) REFERENCES conversation_submissions(owner_user,operation_id)
+);
+CREATE TABLE conversation_submission_pending_stops (
+ owner_user TEXT NOT NULL, operation_id TEXT NOT NULL,
+ node_id TEXT NOT NULL, node_operation_id TEXT NOT NULL,
+ local_workspace_id TEXT NOT NULL, submission_hash TEXT NOT NULL,
+ created_at INTEGER NOT NULL, last_attempt_at INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(owner_user,operation_id),
+ FOREIGN KEY(owner_user,operation_id) REFERENCES conversation_submissions(owner_user,operation_id)
+);
+CREATE TABLE conversation_submission_retry_attempts (
+ owner_user TEXT NOT NULL, operation_id TEXT NOT NULL, retry_id TEXT NOT NULL,
+ command_id TEXT NOT NULL UNIQUE, previous_command_id TEXT NOT NULL,
+ attempt_number INTEGER NOT NULL CHECK(attempt_number>0),
+ created_at INTEGER NOT NULL,
+ PRIMARY KEY(owner_user,operation_id,retry_id),
+ UNIQUE(owner_user,operation_id,attempt_number),
+ FOREIGN KEY(owner_user,operation_id) REFERENCES conversation_submissions(owner_user,operation_id),
+ CHECK(command_id!=previous_command_id)
+);
+CREATE TABLE conversation_submission_retry_retirements (
+ owner_user TEXT NOT NULL, operation_id TEXT NOT NULL, retry_id TEXT NOT NULL,
+ previous_command_id TEXT NOT NULL, retired_at INTEGER NOT NULL,
+ PRIMARY KEY(owner_user,operation_id,retry_id),
+ FOREIGN KEY(owner_user,operation_id) REFERENCES conversation_submissions(owner_user,operation_id)
+);
+CREATE TABLE conversation_bindings (
+ session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+ membership_revision INTEGER NOT NULL DEFAULT 1 CHECK(typeof(membership_revision)='integer' AND membership_revision BETWEEN 1 AND 9007199254740991),
+ legacy_workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+ generation INTEGER NOT NULL DEFAULT 1 CHECK(typeof(generation)='integer' AND generation BETWEEN 1 AND 9007199254740991),
+ execution_workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+ node_id TEXT,
+ mode_id TEXT NOT NULL
+);
+CREATE TABLE binding_catalog_state (id INTEGER PRIMARY KEY CHECK(id=1), initialized INTEGER NOT NULL CHECK(initialized IN (0,1)));
+CREATE TABLE mode_policy_versions (
+ mode_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision BETWEEN 1 AND 9007199254740991),
+ mode_json TEXT CHECK(mode_json IS NULL OR json_valid(mode_json)),
+ PRIMARY KEY(mode_id,revision)
+);
+CREATE TABLE workspace_policy_versions (
+ workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+ revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision BETWEEN 1 AND 9007199254740991),
+ policy_json TEXT NOT NULL CHECK(json_valid(policy_json)),
+ PRIMARY KEY(workspace_id,revision)
+);
+CREATE TABLE conversation_project_memberships (
+ session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+ revision INTEGER NOT NULL DEFAULT 1 CHECK(typeof(revision)='integer' AND revision BETWEEN 1 AND 9007199254740991),
+ source_workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+ project_workspace_id TEXT REFERENCES workspaces(id),
+ resolution TEXT NOT NULL CHECK(resolution IN ('unresolved','none','member','mode_unavailable')),
+ CHECK(resolution!='member' OR project_workspace_id IS NOT NULL),
+ CHECK(resolution!='none' OR project_workspace_id IS NULL)
+);
+CREATE TABLE memory_version_contexts (
+ log_seq INTEGER PRIMARY KEY REFERENCES memory_log(seq) ON DELETE CASCADE,
+ origin_json TEXT NOT NULL CHECK(json_valid(origin_json) AND COALESCE(json_extract(origin_json,'$.version')=1,0))
+);
+CREATE TABLE memory_proposal_contexts (
+ proposal_id TEXT PRIMARY KEY REFERENCES memory_proposals(id) ON DELETE CASCADE,
+ origin_json TEXT NOT NULL CHECK(json_valid(origin_json) AND COALESCE(json_extract(origin_json,'$.version')=1,0))
+);
+CREATE TABLE command_environments (
+ command_id TEXT PRIMARY KEY REFERENCES commands(id) ON DELETE CASCADE,
+ binding_json TEXT NOT NULL CHECK(json_valid(binding_json) AND COALESCE(json_extract(binding_json,'$.version')=1,0))
+);
+CREATE TABLE conversation_transition_previews (
+ owner_user TEXT NOT NULL,
+ operation_id TEXT NOT NULL,
+ session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+ target_workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+ intent_hash TEXT NOT NULL,
+ plan_hash TEXT NOT NULL,
+ plan_json TEXT NOT NULL CHECK(json_valid(plan_json)),
+ created_at INTEGER NOT NULL,
+ PRIMARY KEY(owner_user,operation_id)
+);
+CREATE TABLE conversation_node_fences (
+ owner_user TEXT NOT NULL,
+ operation_id TEXT NOT NULL,
+ session_id TEXT NOT NULL,
+ intent_digest TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('fenced','installed','released','deleted')),
+ created_at INTEGER NOT NULL,
+ PRIMARY KEY(owner_user,operation_id)
+);
+CREATE TABLE conversation_transition_acceptances (
+ owner_user TEXT NOT NULL,
+ operation_id TEXT NOT NULL,
+ session_id TEXT NOT NULL,
+ intent_hash TEXT NOT NULL,
+ frozen_json TEXT,
+ state TEXT NOT NULL CHECK(state IN ('accepted','outcome_unknown','node_fenced','installed','released','deleted')),
+ created_at INTEGER NOT NULL,
+ CHECK((state='deleted' AND frozen_json IS NULL) OR (state!='deleted' AND frozen_json IS NOT NULL)),
+ PRIMARY KEY(owner_user,operation_id)
+);
+CREATE TABLE conversation_transition_progress (
+ owner_user TEXT NOT NULL,
+ operation_id TEXT NOT NULL,
+ session_id TEXT NOT NULL,
+ receipt_json TEXT NOT NULL CHECK(json_valid(receipt_json)),
+ updated_at INTEGER NOT NULL,
+ PRIMARY KEY(owner_user,operation_id)
+);
+CREATE TABLE conversation_operation_authorities (
+ owner_user TEXT NOT NULL,
+ operation_id TEXT NOT NULL,
+ session_id TEXT NOT NULL,
+ revision INTEGER NOT NULL CHECK(revision>=1),
+ token TEXT NOT NULL CHECK(length(token)=64),
+ deadline_at INTEGER NOT NULL,
+ issued_at INTEGER NOT NULL,
+ revoked_at INTEGER,
+ PRIMARY KEY(owner_user,operation_id,revision),
+ CHECK(deadline_at>issued_at)
+);
+CREATE TABLE conversation_authority_clock (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ max_seen_at INTEGER NOT NULL
+);
+CREATE TABLE conversation_transition_cancellations (
+ owner_user TEXT NOT NULL,
+ operation_id TEXT NOT NULL,
+ session_id TEXT NOT NULL,
+ client_id TEXT NOT NULL,
+ requested_at INTEGER NOT NULL,
+ PRIMARY KEY(owner_user,operation_id)
+);
+CREATE TABLE conversation_submission_reconcile_attempts (
+ owner_user TEXT NOT NULL, operation_id TEXT NOT NULL, attempted_at INTEGER NOT NULL,
+ PRIMARY KEY(owner_user,operation_id),
+ FOREIGN KEY(owner_user,operation_id) REFERENCES conversation_submissions(owner_user,operation_id)
+);
+CREATE TABLE conversation_submission_voids (
+ owner_user TEXT NOT NULL, operation_id TEXT NOT NULL, command_id TEXT NOT NULL UNIQUE,
+ input_hash TEXT NOT NULL,
+ requested_at INTEGER NOT NULL, last_attempt_at INTEGER,
+ -- NULL until the Node answers: 'voided' (never admitted, never will be) or
+ -- 'admission' (it holds an admission or rejection receipt instead).
+ result TEXT CHECK(result IN ('voided','admission')),
+ answered_at INTEGER,
+ PRIMARY KEY(owner_user,operation_id,command_id),
+ FOREIGN KEY(owner_user,operation_id) REFERENCES conversation_submissions(owner_user,operation_id),
+ CHECK((result IS NULL)=(answered_at IS NULL))
+);
+CREATE TABLE conversation_transition_voids (
+ owner_user TEXT NOT NULL, operation_id TEXT NOT NULL, session_id TEXT NOT NULL,
+ node_id TEXT NOT NULL, plan_hash TEXT NOT NULL,
+ requested_at INTEGER NOT NULL, last_attempt_at INTEGER,
+ -- NULL until the Node answers: 'voided' (never created, never will be). When the
+ -- Node holds the fence instead, nothing is recorded here: the fence is adopted.
+ result TEXT CHECK(result IN ('voided')),
+ answer_json TEXT CHECK(answer_json IS NULL OR json_valid(answer_json)),
+ answered_at INTEGER,
+ PRIMARY KEY(owner_user,operation_id),
+ FOREIGN KEY(owner_user,operation_id) REFERENCES conversation_transition_acceptances(owner_user,operation_id),
+ CHECK((result IS NULL)=(answered_at IS NULL) AND (result IS NULL)=(answer_json IS NULL))
+);
+CREATE TABLE usage_events (
+ id INTEGER PRIMARY KEY,
+ at INTEGER NOT NULL,
+ -- NULL when the Node session is unknown to the Gateway.
+ owner_user TEXT,
+ session_id TEXT,
+ node_id TEXT NOT NULL,
+ node_session TEXT NOT NULL,
+ actor_kind TEXT NOT NULL CHECK(actor_kind IN ('user','schedule','delegation','pot','system')),
+ actor_id TEXT,
+ causal_root TEXT,
+ purpose TEXT,
+ provider TEXT NOT NULL,
+ model TEXT NOT NULL,
+ auth_kind TEXT NOT NULL CHECK(auth_kind IN ('api_key','subscription','keyless')),
+ -- The subscription plan's name, for subscription requests.
+ plan TEXT,
+ input_tokens INTEGER NOT NULL CHECK(input_tokens>=0),
+ output_tokens INTEGER NOT NULL CHECK(output_tokens>=0),
+ cache_read_tokens INTEGER NOT NULL CHECK(cache_read_tokens>=0),
+ cache_write_tokens INTEGER NOT NULL CHECK(cache_write_tokens>=0),
+ -- Billed API cost; NULL for subscriptions and unpriced models.
+ cost_micros INTEGER CHECK(cost_micros IS NULL OR cost_micros>=0),
+ -- The same tokens at public API prices; NULL when unpriced.
+ api_equiv_micros INTEGER CHECK(api_equiv_micros IS NULL OR api_equiv_micros>=0),
+ pricing_revision TEXT,
+ outcome TEXT NOT NULL CHECK(outcome IN ('ok','error','aborted')),
+ CHECK(auth_kind!='subscription' OR (cost_micros IS NULL AND plan IS NOT NULL))
+);
+CREATE TABLE budget_reservations (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ pot_id TEXT NOT NULL,
+ node_id TEXT NOT NULL,
+ node_session TEXT NOT NULL,
+ month_start INTEGER NOT NULL,
+ month_end INTEGER NOT NULL,
+ day_start INTEGER NOT NULL,
+ day_end INTEGER NOT NULL,
+ -- The reserved upper bound, in micro-US-dollars and tokens.
+ money_micros INTEGER NOT NULL CHECK(money_micros>=0),
+ tokens INTEGER NOT NULL CHECK(tokens>=0),
+ -- Dollars per million tokens, at the accepted pricing revision.
+ input_price REAL NOT NULL CHECK(input_price>=0),
+ output_price REAL NOT NULL CHECK(output_price>=0),
+ cache_read_price REAL NOT NULL CHECK(cache_read_price>=0),
+ cache_write_price REAL NOT NULL CHECK(cache_write_price>=0),
+ pricing_revision TEXT NOT NULL,
+ state TEXT NOT NULL DEFAULT 'held' CHECK(state IN ('held','settled','charged')),
+ actual_money_micros INTEGER CHECK(actual_money_micros IS NULL OR actual_money_micros>=0),
+ actual_tokens INTEGER CHECK(actual_tokens IS NULL OR actual_tokens>=0),
+ created_at INTEGER NOT NULL,
+ settled_at INTEGER,
+ CHECK(state='held' OR settled_at IS NOT NULL)
+);
+CREATE TABLE pots (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 40),
+ avatar_color INTEGER NOT NULL DEFAULT 1 CHECK(avatar_color BETWEEN 1 AND 5),
+ avatar_upload TEXT,
+ -- The soul: how it speaks and behaves. Grants nothing.
+ personality TEXT NOT NULL DEFAULT '' CHECK(length(personality)<=8000),
+ intro TEXT NOT NULL DEFAULT '' CHECK(length(intro)<=200),
+ work_description TEXT NOT NULL DEFAULT '' CHECK(length(work_description)<=8000),
+ state TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active','paused','archived')),
+ revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>0),
+ created_at INTEGER NOT NULL,
+ updated_at INTEGER NOT NULL, combination_confirmed_revision INTEGER
+ CHECK(combination_confirmed_revision IS NULL OR combination_confirmed_revision>0),
+ UNIQUE(id, owner_user)
+);
+CREATE TABLE pot_responsibilities (
+ id TEXT PRIMARY KEY,
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 200),
+ detail TEXT NOT NULL DEFAULT '' CHECK(length(detail)<=2000),
+ position INTEGER NOT NULL
+);
+CREATE TABLE pot_permissions (
+ pot_id TEXT PRIMARY KEY REFERENCES pots(id) ON DELETE CASCADE,
+ reach TEXT NOT NULL DEFAULT 'answer' CHECK(reach IN ('answer','observe','work')),
+ dm_send TEXT NOT NULL DEFAULT 'all' CHECK(dm_send IN ('all','selected','off')),
+ dm_receive TEXT NOT NULL DEFAULT 'all' CHECK(dm_receive IN ('all','selected','off')),
+ max_concurrent_works INTEGER NOT NULL DEFAULT 1 CHECK(max_concurrent_works BETWEEN 0 AND 16),
+ -- Either may be off (NULL), never both (the service enforces it).
+ budget_money_month_micros INTEGER CHECK(budget_money_month_micros IS NULL OR budget_money_month_micros>=0),
+ budget_tokens_day INTEGER CHECK(budget_tokens_day IS NULL OR budget_tokens_day>=0)
+, trust_preset TEXT NOT NULL DEFAULT 'standard'
+ CHECK(trust_preset IN ('strict','standard','trusted')), keep_browser_logins INTEGER NOT NULL DEFAULT 0
+ CHECK(keep_browser_logins IN (0,1)));
+CREATE TABLE pot_observe_scopes (
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ kind TEXT NOT NULL CHECK(kind IN ('project','workspace','session','calendar','schedules')),
+ ref TEXT NOT NULL DEFAULT '',
+ lead INTEGER NOT NULL DEFAULT 0 CHECK(lead IN (0,1)),
+ PRIMARY KEY(pot_id, kind, ref)
+);
+CREATE TABLE pot_dm_peers (
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ peer_pot_id TEXT NOT NULL,
+ direction TEXT NOT NULL CHECK(direction IN ('send','receive')),
+ PRIMARY KEY(pot_id, peer_pot_id, direction),
+ CHECK(peer_pot_id!=pot_id)
+);
+CREATE TABLE pot_work_locations (
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ -- A project or a directory workspace the owner holds.
+ workspace_id TEXT NOT NULL,
+ access TEXT NOT NULL DEFAULT 'write' CHECK(access IN ('read','write')),
+ PRIMARY KEY(pot_id, workspace_id)
+);
+CREATE TABLE pot_models (
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ position INTEGER NOT NULL CHECK(position BETWEEN 0 AND 19),
+ provider TEXT NOT NULL,
+ model TEXT NOT NULL,
+ PRIMARY KEY(pot_id, position)
+);
+CREATE TABLE pot_work_models (
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ provider TEXT NOT NULL,
+ model TEXT NOT NULL,
+ mode TEXT NOT NULL CHECK(mode IN ('direct','ask')),
+ PRIMARY KEY(pot_id, provider, model)
+);
+CREATE TABLE pot_settings (
+ owner_user TEXT PRIMARY KEY,
+ cap_money_month_micros INTEGER NOT NULL DEFAULT 0 CHECK(cap_money_month_micros>=0),
+ cap_tokens_day INTEGER NOT NULL DEFAULT 0 CHECK(cap_tokens_day>=0),
+ on_exhausted TEXT NOT NULL DEFAULT 'ask' CHECK(on_exhausted IN ('pause_all','ask')),
+ activity_retention_days INTEGER NOT NULL DEFAULT 90 CHECK(activity_retention_days BETWEEN 1 AND 3650),
+ -- Count subscription usage at API-equivalent prices in money caps (P20).
+ count_subscription_money INTEGER NOT NULL DEFAULT 0 CHECK(count_subscription_money IN (0,1)),
+ loop_depth INTEGER NOT NULL DEFAULT 4 CHECK(loop_depth BETWEEN 1 AND 16),
+ loop_fanout INTEGER NOT NULL DEFAULT 4 CHECK(loop_fanout BETWEEN 1 AND 16),
+ loop_no_progress_wakes INTEGER NOT NULL DEFAULT 12 CHECK(loop_no_progress_wakes BETWEEN 2 AND 1000),
+ loop_no_progress_messages INTEGER NOT NULL DEFAULT 30 CHECK(loop_no_progress_messages BETWEEN 2 AND 10000),
+ -- Rate ceilings: delivery waits while a pair or root is over them.
+ loop_pair_messages_minute INTEGER NOT NULL DEFAULT 12 CHECK(loop_pair_messages_minute BETWEEN 1 AND 1000),
+ loop_pair_messages_hour INTEGER NOT NULL DEFAULT 120 CHECK(loop_pair_messages_hour BETWEEN 1 AND 100000),
+ loop_root_wakes_minute INTEGER NOT NULL DEFAULT 20 CHECK(loop_root_wakes_minute BETWEEN 1 AND 1000),
+ handback_cooldown_s INTEGER NOT NULL DEFAULT 3600 CHECK(handback_cooldown_s BETWEEN 0 AND 604800),
+ revision INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE pot_wakes (
+ id TEXT PRIMARY KEY,
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ owner_user TEXT NOT NULL,
+ source TEXT NOT NULL CHECK(source IN ('user','group','dm','event','approval','handover','reminder','review','budget')),
+ thread_id TEXT,
+ causal_root TEXT,
+ -- The root's first wake is depth 0; each pot message or work start adds one.
+ depth INTEGER NOT NULL DEFAULT 0 CHECK(depth>=0),
+ -- The pot whose message caused this wake, and that wake's id (fan-out).
+ from_pot TEXT,
+ caused_by TEXT,
+ -- Structured purpose (target, action, source) for repeated-purpose detection.
+ purpose_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(purpose_json)),
+ content TEXT NOT NULL CHECK(length(content) BETWEEN 1 AND 100000),
+ details_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(details_json)),
+ state TEXT NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','delivering','delivered','settled','failed')),
+ attempts INTEGER NOT NULL DEFAULT 0,
+ delivered_at INTEGER,
+ settled_at INTEGER,
+ reply TEXT,
+ error TEXT,
+ created_at INTEGER NOT NULL
+, origin TEXT NOT NULL DEFAULT 'unknown'
+ CHECK(origin IN ('user','pot','event','self','system','unknown')), input_trust TEXT NOT NULL DEFAULT 'external'
+ CHECK(input_trust IN ('clean','external')), run_trust TEXT
+ CHECK(run_trust IS NULL OR run_trust IN ('clean','external')));
+CREATE TABLE threads (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('direct','group','pot_dm')),
+ name TEXT NOT NULL DEFAULT '' CHECK(length(name)<=60),
+ avatar_color INTEGER CHECK(avatar_color IS NULL OR avatar_color BETWEEN 1 AND 5),
+ host_pot_id TEXT REFERENCES pots(id) ON DELETE SET NULL,
+ project_id TEXT,
+ -- The direct thread's pot, or a pot DM's two pots in order. Cleared when a
+ -- pot is deleted: the thread stays, named, until the retention removes it.
+ pot_a TEXT REFERENCES pots(id) ON DELETE SET NULL,
+ pot_b TEXT REFERENCES pots(id) ON DELETE SET NULL,
+ last_seq INTEGER NOT NULL DEFAULT 0,
+ -- The user's read position and a group's edit revision.
+ last_read_seq INTEGER NOT NULL DEFAULT 0,
+ revision INTEGER NOT NULL DEFAULT 1,
+ -- An uploaded picture (images.rs) instead of the colour.
+ avatar_image TEXT,
+ created_at INTEGER NOT NULL,
+ updated_at INTEGER NOT NULL,
+ CHECK(kind!='direct' OR pot_b IS NULL),
+ CHECK(kind!='pot_dm' OR pot_a IS NULL OR pot_b IS NULL OR pot_a<pot_b),
+ CHECK(kind!='group' OR (pot_a IS NULL AND pot_b IS NULL))
+);
+CREATE TABLE thread_members (
+ thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ PRIMARY KEY(thread_id, pot_id)
+);
+CREATE TABLE messages (
+ id TEXT PRIMARY KEY,
+ thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+ seq INTEGER NOT NULL,
+ author_kind TEXT NOT NULL CHECK(author_kind IN ('user','pot','system')),
+ author_id TEXT,
+ -- The author pot's name, kept once the pot is deleted.
+ author_name TEXT,
+ body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 32768),
+ mentions_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(mentions_json)),
+ all_mention INTEGER NOT NULL DEFAULT 0 CHECK(all_mention IN (0,1)),
+ causal_root TEXT,
+ created_at INTEGER NOT NULL,
+ -- A Gateway card (approval, budget request, work): a typed system message.
+ card_json TEXT CHECK(card_json IS NULL OR (json_valid(card_json) AND author_kind='system')), sender_trust TEXT
+ CHECK(sender_trust IS NULL OR sender_trust IN ('clean','external')),
+ UNIQUE(thread_id, seq),
+ CHECK(all_mention=0 OR author_kind='user')
+);
+CREATE TABLE pot_works (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ session_id TEXT NOT NULL UNIQUE,
+ workspace_id TEXT NOT NULL,
+ title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 200),
+ provider TEXT NOT NULL,
+ model TEXT NOT NULL,
+ thinking TEXT,
+ -- The root that started this work; its session's requests charge it.
+ causal_root TEXT,
+ -- taken_over: the user took it; the pot may no longer send into it.
+ state TEXT NOT NULL DEFAULT 'open' CHECK(state IN ('open','taken_over')),
+ created_at INTEGER NOT NULL,
+ updated_at INTEGER NOT NULL
+, trust TEXT NOT NULL DEFAULT 'external'
+ CHECK(trust IN ('clean','external')));
+CREATE TABLE pot_work_instructions (
+ id TEXT PRIMARY KEY,
+ work_id TEXT NOT NULL REFERENCES pot_works(id) ON DELETE CASCADE,
+ -- The root of the wake that sent it (work keeps charging its start root).
+ causal_root TEXT,
+ body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 32768),
+ state TEXT NOT NULL CHECK(state IN ('sending','delivered','refused','uncertain')),
+ error TEXT,
+ created_at INTEGER NOT NULL
+, trust TEXT NOT NULL DEFAULT 'external'
+ CHECK(trust IN ('clean','external')), pot_revision INTEGER, provider TEXT, model TEXT, thinking TEXT, claimed_at INTEGER, claim_refusal TEXT, sender_pot_id TEXT);
+CREATE TABLE pot_reminders (
+ id TEXT PRIMARY KEY,
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ owner_user TEXT NOT NULL,
+ note TEXT NOT NULL CHECK(length(note) BETWEEN 1 AND 4000),
+ due_at INTEGER NOT NULL,
+ state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','delivered')),
+ wake_id TEXT,
+ created_at INTEGER NOT NULL
+, trust TEXT NOT NULL DEFAULT 'external'
+ CHECK(trust IN ('clean','external')));
+CREATE TABLE pot_session_settings (
+ pot_id TEXT PRIMARY KEY REFERENCES pots(id) ON DELETE CASCADE,
+ provider TEXT NOT NULL,
+ model TEXT NOT NULL,
+ thinking TEXT NOT NULL,
+ updated_at INTEGER NOT NULL
+);
+CREATE TABLE budget_requests (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ window TEXT NOT NULL CHECK(window IN ('month','day')),
+ amount_micros INTEGER CHECK(amount_micros IS NULL OR amount_micros>=0),
+ tokens INTEGER CHECK(tokens IS NULL OR tokens>=0),
+ reason TEXT NOT NULL DEFAULT '' CHECK(length(reason)<=2000),
+ -- The causal root of the wake that asked; the answer continues it.
+ causal_root TEXT,
+ depth INTEGER NOT NULL DEFAULT 0 CHECK(depth>=0),
+ state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','approved','approved_amount','denied')),
+ approved_amount_micros INTEGER CHECK(approved_amount_micros IS NULL OR approved_amount_micros>=0),
+ approved_tokens INTEGER CHECK(approved_tokens IS NULL OR approved_tokens>=0),
+ created_at INTEGER NOT NULL,
+ answered_at INTEGER, context_trust TEXT NOT NULL DEFAULT 'external'
+ CHECK(context_trust IN ('clean','external')),
+ CHECK((amount_micros IS NULL) != (tokens IS NULL)),
+ CHECK(window!='month' OR (amount_micros IS NOT NULL AND amount_micros>0)),
+ CHECK(window!='day' OR (tokens IS NOT NULL AND tokens>0)),
+ CHECK(answered_at IS NULL OR state!='pending'),
+ CHECK(state='pending' OR approved_amount_micros IS NOT NULL OR approved_tokens IS NOT NULL OR state='denied')
+);
+CREATE TABLE obs_events (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ source_kind TEXT NOT NULL CHECK(source_kind IN ('session','schedule_run','calendar')),
+ source_ref TEXT NOT NULL,
+ condition_key TEXT NOT NULL,
+ occurrence_key TEXT NOT NULL,
+ source_revision TEXT,
+ created_at INTEGER NOT NULL,
+ UNIQUE(owner_user, source_kind, source_ref, condition_key, occurrence_key)
+);
+CREATE TABLE obs_targets (
+ event_id TEXT NOT NULL REFERENCES obs_events(id) ON DELETE CASCADE,
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ lead INTEGER NOT NULL DEFAULT 0 CHECK(lead IN (0,1)),
+ PRIMARY KEY(event_id, pot_id)
+);
+CREATE TABLE obs_observations (
+ id TEXT PRIMARY KEY,
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ event_id TEXT NOT NULL REFERENCES obs_events(id) ON DELETE CASCADE,
+ note TEXT NOT NULL CHECK(length(note) BETWEEN 1 AND 4000),
+ evidence_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(evidence_json)),
+ created_at INTEGER NOT NULL, trust TEXT NOT NULL DEFAULT 'external'
+ CHECK(trust IN ('clean','external')),
+ UNIQUE(pot_id, event_id)
+);
+CREATE TABLE obs_notifications (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ event_id TEXT NOT NULL REFERENCES obs_events(id) ON DELETE CASCADE,
+ -- The lead pot that notified; NULL for a merged notification.
+ issuer_pot_id TEXT REFERENCES pots(id) ON DELETE SET NULL,
+ observation_ids_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(observation_ids_json)),
+ state TEXT NOT NULL DEFAULT 'open' CHECK(state IN ('open','read')),
+ created_at INTEGER NOT NULL,
+ updated_at INTEGER NOT NULL,
+ UNIQUE(owner_user, event_id)
+);
+CREATE TABLE obs_dispatches (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ event_id TEXT NOT NULL REFERENCES obs_events(id) ON DELETE CASCADE,
+ purpose_key TEXT NOT NULL,
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ work_id TEXT,
+ state TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active','released')),
+ created_at INTEGER NOT NULL
+);
+CREATE TABLE pot_handovers (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ from_pot_id TEXT REFERENCES pots(id) ON DELETE SET NULL,
+ to_kind TEXT NOT NULL CHECK(to_kind IN ('pot','user')),
+ to_pot_id TEXT REFERENCES pots(id) ON DELETE SET NULL,
+ proposed_by TEXT NOT NULL CHECK(proposed_by IN ('user','pot')),
+ reason TEXT NOT NULL DEFAULT '' CHECK(length(reason)<=2000),
+ state TEXT NOT NULL DEFAULT 'proposed' CHECK(state IN ('proposed','applied','rejected')),
+ revision INTEGER NOT NULL DEFAULT 1,
+ created_at INTEGER NOT NULL,
+ applied_at INTEGER
+, context_trust TEXT NOT NULL DEFAULT 'external'
+ CHECK(context_trust IN ('clean','external')));
+CREATE TABLE pot_handover_items (
+ handover_id TEXT NOT NULL REFERENCES pot_handovers(id) ON DELETE CASCADE,
+ kind TEXT NOT NULL CHECK(kind IN ('responsibility','reminder','work','group_host')),
+ ref TEXT NOT NULL,
+ label TEXT NOT NULL,
+ -- How the item is recognised across handovers (loop-guard rule 1).
+ item_key TEXT NOT NULL,
+ fit TEXT NOT NULL CHECK(fit IN ('ok','narrowed','stop')),
+ reason TEXT,
+ PRIMARY KEY(handover_id, kind, ref)
+);
+CREATE TABLE causal_roots (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ origin_kind TEXT NOT NULL CHECK(origin_kind IN ('user_message','event','review','reminder')),
+ origin_ref TEXT NOT NULL,
+ -- Where the user sees it: the message's thread, else the initiator's direct thread.
+ thread_id TEXT,
+ initiator_pot TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ depth_limit INTEGER NOT NULL CHECK(depth_limit BETWEEN 1 AND 16),
+ fanout_limit INTEGER NOT NULL CHECK(fanout_limit BETWEEN 1 AND 16),
+ budget_money_micros INTEGER NOT NULL DEFAULT 0 CHECK(budget_money_micros>=0),
+ budget_tokens INTEGER NOT NULL DEFAULT 0 CHECK(budget_tokens>=0),
+ spent_money_micros INTEGER NOT NULL DEFAULT 0 CHECK(spent_money_micros>=0),
+ spent_tokens INTEGER NOT NULL DEFAULT 0 CHECK(spent_tokens>=0),
+ reserved_money_micros INTEGER NOT NULL DEFAULT 0 CHECK(reserved_money_micros>=0),
+ reserved_tokens INTEGER NOT NULL DEFAULT 0 CHECK(reserved_tokens>=0),
+ state TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active','suspended','stopped')),
+ -- Why the loop guard suspended it, and since when delivery has waited.
+ suspend_reason TEXT,
+ suspended_at INTEGER,
+ blocked_since INTEGER,
+ last_progress_at INTEGER NOT NULL,
+ created_at INTEGER NOT NULL
+);
+CREATE TABLE causal_root_events (
+ id TEXT PRIMARY KEY,
+ root_id TEXT NOT NULL REFERENCES causal_roots(id) ON DELETE CASCADE,
+ at INTEGER NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('wake','message','progress')),
+ -- The wake's receiver, or the message's sender.
+ pot_id TEXT NOT NULL,
+ -- The other pot of the pair (a wake's sender, a message's receiver).
+ peer_pot_id TEXT,
+ purpose_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(purpose_json))
+);
+CREATE TABLE root_reservations (
+ reservation_id TEXT PRIMARY KEY,
+ root_id TEXT NOT NULL REFERENCES causal_roots(id) ON DELETE CASCADE,
+ money_micros INTEGER NOT NULL CHECK(money_micros>=0),
+ tokens INTEGER NOT NULL CHECK(tokens>=0),
+ created_at INTEGER NOT NULL
+);
+CREATE TABLE pot_memory (
+ id TEXT PRIMARY KEY,
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ content TEXT NOT NULL CHECK(length(content) BETWEEN 1 AND 2000),
+ revision INTEGER NOT NULL DEFAULT 1,
+ created_at INTEGER NOT NULL,
+ updated_at INTEGER NOT NULL
+, trust TEXT NOT NULL DEFAULT 'external'
+ CHECK(trust IN ('clean','external')), wake_id TEXT, origin TEXT NOT NULL DEFAULT 'unknown'
+ CHECK(origin IN ('user','pot','event','self','system','unknown')), written_at INTEGER, promoted_revision INTEGER
+ CHECK(promoted_revision IS NULL OR promoted_revision>0));
+CREATE TABLE pot_outbound_allowlist (
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ -- An https:// URL prefix the pot may reach at external trust.
+ entry TEXT NOT NULL CHECK(length(entry) BETWEEN 9 AND 512),
+ PRIMARY KEY(pot_id, entry)
+);
+CREATE TABLE pot_past_sessions (
+ session_id TEXT PRIMARY KEY,
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ ended_at INTEGER NOT NULL
+);
+CREATE TABLE "pot_activity" (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ pot_id TEXT REFERENCES pots(id) ON DELETE SET NULL,
+ pot_name TEXT NOT NULL,
+ pot_avatar_color INTEGER NOT NULL,
+ at INTEGER NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN (
+  'created','updated','paused','resumed','archived','restored','deleted',
+  'dm','group_message','assign','work_opened','work_instruction','file_read',
+  'thinking_adjust','fallback','autonomy_changed','reminder_set','review',
+  'handover_proposed','awaiting_confirm','awaiting_approval','approval_answered',
+  'forwarded_to_user','budget_request','budget_exhausted','loop_guard',
+  'refused','effect_approval','trust_reset','context_external')),
+ counterpart_kind TEXT CHECK(counterpart_kind IS NULL OR counterpart_kind IN ('user','pot','work_session','workspace','system')),
+ counterpart_id TEXT,
+ summary TEXT NOT NULL CHECK(length(summary) BETWEEN 1 AND 400),
+ refs_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(refs_json)),
+ causal_root TEXT,
+ origin TEXT CHECK(origin IS NULL OR origin IN ('user','pot','event','self','system','unknown')),
+ trust TEXT CHECK(trust IS NULL OR trust IN ('clean','external')),
+ CHECK(counterpart_id IS NULL OR counterpart_kind IS NOT NULL)
+);
+CREATE TABLE pot_known_urls (
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ url TEXT NOT NULL CHECK(length(url) BETWEEN 8 AND 2048
+  AND (url GLOB 'http://*' OR url GLOB 'https://*')),
+ source TEXT NOT NULL CHECK(source IN ('user','search','digest')),
+ created_at INTEGER NOT NULL,
+ PRIMARY KEY(pot_id, url)
+);
+CREATE TABLE pot_reader_settings (
+ owner_user TEXT PRIMARY KEY,
+ provider TEXT CHECK(provider IS NULL OR length(provider) BETWEEN 1 AND 200),
+ model TEXT CHECK(model IS NULL OR length(model) BETWEEN 1 AND 500),
+ revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>0),
+ updated_at INTEGER NOT NULL,
+ CHECK((provider IS NULL) = (model IS NULL))
+);
+CREATE TABLE pot_work_tombstones (
+ session_id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ -- The work's trust when the pot was deleted; it only goes down.
+ trust TEXT NOT NULL DEFAULT 'external' CHECK(trust IN ('clean','external')),
+ title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 200),
+ -- What the pot was called, for the cards the work's calls make.
+ deleted_pot_name TEXT NOT NULL CHECK(length(deleted_pot_name) BETWEEN 1 AND 400),
+ created_at INTEGER NOT NULL
+);
+CREATE TABLE "effect_approvals" (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ pot_id TEXT REFERENCES pots(id) ON DELETE CASCADE,
+ -- A work session's call; NULL for the pot's own session.
+ session_id TEXT,
+ op TEXT NOT NULL CHECK(length(op) BETWEEN 1 AND 100),
+ args_digest TEXT NOT NULL CHECK(length(args_digest)=64),
+ args_preview TEXT NOT NULL CHECK(length(args_preview)<=4000),
+ args_json TEXT NOT NULL CHECK(length(args_json)<=262144),
+ target TEXT NOT NULL CHECK(length(target) BETWEEN 1 AND 600),
+ effect_class TEXT NOT NULL CHECK(effect_class IN
+  ('read','internal','reversible_effect','irreversible_or_outbound','raw_page_access')),
+ trust TEXT NOT NULL CHECK(trust IN ('clean','external')),
+ origin TEXT NOT NULL CHECK(origin IN ('user','pot','event','self','system','unknown')),
+ user_asked INTEGER NOT NULL DEFAULT 0 CHECK(user_asked IN (0,1)),
+ causal_root TEXT,
+ depth INTEGER NOT NULL DEFAULT 0 CHECK(depth>=0),
+ pot_revision INTEGER NOT NULL,
+ state TEXT NOT NULL DEFAULT 'pending'
+  CHECK(state IN ('pending','allowed_once','allowed_for','denied','used')),
+ grant_id TEXT,
+ deny_reason TEXT CHECK(deny_reason IS NULL OR length(deny_reason)<=2000),
+ created_at INTEGER NOT NULL,
+ answered_at INTEGER,
+ used_at INTEGER,
+ reason TEXT CHECK(reason IS NULL OR length(reason) BETWEEN 1 AND 500),
+ keeps_browser_logins INTEGER NOT NULL DEFAULT 0 CHECK(keeps_browser_logins IN (0,1)),
+ CHECK(deny_reason IS NULL OR state='denied'),
+ CHECK(answered_at IS NULL OR state!='pending'),
+ CHECK(used_at IS NULL OR state='used'),
+ CHECK(pot_id IS NOT NULL OR session_id IS NOT NULL)
+);
+CREATE TABLE "effect_grants" (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ pot_id TEXT REFERENCES pots(id) ON DELETE CASCADE,
+ scope_kind TEXT NOT NULL CHECK(scope_kind IN ('pot','work_session')),
+ scope_id TEXT NOT NULL,
+ effect_class TEXT NOT NULL CHECK(effect_class IN
+  ('read','internal','reversible_effect','irreversible_or_outbound','raw_page_access')),
+ target TEXT NOT NULL CHECK(length(target) BETWEEN 1 AND 600),
+ pot_revision INTEGER NOT NULL,
+ approval_id TEXT NOT NULL,
+ created_at INTEGER NOT NULL,
+ expires_at INTEGER NOT NULL,
+ reason TEXT CHECK(reason IS NULL OR length(reason) BETWEEN 1 AND 500),
+ CHECK(expires_at>created_at),
+ CHECK(pot_id IS NOT NULL OR scope_kind='work_session')
+);
+CREATE TABLE "pot_runtime" (
+ pot_id TEXT PRIMARY KEY REFERENCES pots(id) ON DELETE CASCADE,
+ thinking TEXT NOT NULL DEFAULT 'medium' CHECK(thinking IN ('off','minimal','low','medium','high','xhigh','max')),
+ thinking_auto INTEGER NOT NULL DEFAULT 0 CHECK(thinking_auto IN (0,1)),
+ -- Its persistent session on the chat node, once allocated.
+ session_id TEXT UNIQUE,
+ -- NULL turns autonomy reviews off; 172800 s is the 2-day default.
+ autonomy_interval_s INTEGER DEFAULT 172800 CHECK(autonomy_interval_s IS NULL OR autonomy_interval_s BETWEEN 3600 AND 31536000),
+ next_review_at INTEGER,
+ last_engaged_at INTEGER,
+ active_fallback INTEGER NOT NULL DEFAULT 0,
+ context_trust TEXT NOT NULL DEFAULT 'external'
+  CHECK(context_trust IN ('clean','external')),
+ context_external_since INTEGER,
+ context_started_at INTEGER
+, autonomy_trust TEXT NOT NULL DEFAULT 'external'
+ CHECK(autonomy_trust IN ('clean','external')), thinking_trust TEXT NOT NULL DEFAULT 'external'
+ CHECK(thinking_trust IN ('clean','external')));
+CREATE TABLE "model_approvals" (
+ id TEXT PRIMARY KEY,
+ owner_user TEXT NOT NULL,
+ pot_id TEXT NOT NULL REFERENCES pots(id) ON DELETE CASCADE,
+ work_title TEXT NOT NULL CHECK(length(work_title) BETWEEN 1 AND 200),
+ -- Where the work would run.
+ workspace_id TEXT NOT NULL CHECK(length(workspace_id) BETWEEN 1 AND 256),
+ provider TEXT NOT NULL CHECK(length(provider) BETWEEN 1 AND 100),
+ model TEXT NOT NULL CHECK(length(model) BETWEEN 1 AND 200),
+ thinking TEXT CHECK(thinking IS NULL OR thinking IN ('off','minimal','low','medium','high','xhigh','max')),
+ -- The causal root of the wake that asked, so the answer continues it.
+ causal_root TEXT,
+ depth INTEGER NOT NULL DEFAULT 0 CHECK(depth>=0),
+ -- The pot's reason for this start.
+ reason TEXT NOT NULL DEFAULT '' CHECK(length(reason)<=2000),
+ estimate_micros INTEGER NOT NULL DEFAULT 0 CHECK(estimate_micros>=0),
+ remaining_micros INTEGER CHECK(remaining_micros IS NULL OR remaining_micros>=0),
+ state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','allowed_once','denied','used')),
+ deny_reason TEXT CHECK(deny_reason IS NULL OR length(deny_reason)<=2000),
+ created_at INTEGER NOT NULL,
+ answered_at INTEGER,
+ used_at INTEGER,
+ instruction TEXT
+  CHECK(instruction IS NULL OR length(CAST(instruction AS BLOB)) BETWEEN 1 AND 32768),
+ instruction_digest TEXT
+  CHECK(instruction_digest IS NULL OR length(instruction_digest)=64),
+ pot_revision INTEGER,
+ context_trust TEXT NOT NULL DEFAULT 'external'
+  CHECK(context_trust IN ('clean','external')),
+ CHECK(deny_reason IS NULL OR state='denied'),
+ CHECK(answered_at IS NULL OR state!='pending'),
+ CHECK(used_at IS NULL OR state='used')
+);
+CREATE TABLE device_revocations (
+ device_id TEXT NOT NULL,
+ owner_user TEXT NOT NULL,
+ node_id TEXT NOT NULL,
+ created_at INTEGER NOT NULL,
+ PRIMARY KEY (device_id, node_id)
+);
+CREATE TABLE update_settings (
+ singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+ -- Check for updates every 12 hours.
+ check_enabled INTEGER NOT NULL DEFAULT 1 CHECK(check_enabled IN (0,1)),
+ -- Also offer versions GitHub marks as pre-releases (P52).
+ allow_prereleases INTEGER NOT NULL DEFAULT 0 CHECK(allow_prereleases IN (0,1)),
+ revision INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE update_check (
+ singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+ -- The accepted index as JSON; NULL before the first good check.
+ index_json TEXT,
+ -- A JSON array of {tag, file, github} for the releases newer than this
+ -- Gateway that the accepted index lists.
+ releases_json TEXT NOT NULL DEFAULT '[]',
+ -- A JSON array of the tags that check looked up (at most 10, stable
+ -- versions first); newer versions beyond them are neither offered nor
+ -- refused.
+ looked_up_json TEXT NOT NULL DEFAULT '[]',
+ last_attempt_at INTEGER,
+ last_good_at INTEGER,
+ -- 'ok', or why the last check could not use what it fetched.
+ last_result TEXT
+);
+INSERT INTO "workspaces"(rowid,"id","host_id","display_name","canonical_path","defaults_json","created_at","kind","repo") VALUES(1,'w1','n1','Project','/srv/project','{}',1,'directory','github.com/example/project');
+INSERT INTO "sessions"(rowid,"id","workspace_id","pi_session_id","private_session_path","name","name_source","runner_state","runner_epoch","partial_output_lost","node_id","owner_user","pinned_at","settled_at","activity_at","read_at","created_at","updated_at") VALUES(1,'s1','w1',NULL,'/state/sessions/s1.jsonl','Fix the build','user','stopped',0,0,'n1','alice',NULL,NULL,NULL,NULL,3,4);
+INSERT INTO "device_tokens"(rowid,"id","owner_user","name","token_hash","created_at","expires_at","last_used_at","previous_token_hash","previous_expires_at") VALUES(1,'d1','alice','Phone','fixture-hash-not-a-token',5,4102444800000,6,NULL,NULL);
+INSERT INTO "memory_entries"(rowid,"id","owner_user","kind","content","status","revision","origins_json","sources_json","created_at","updated_at","created_by_session") VALUES(1,'m1','alice','fact','Prefers short answers.','active',1,'[]','[]',7,7,NULL);
+INSERT INTO "memory_log"(rowid,"seq","owner_user","entry_id","revision","op","content","origins_json","sources_json","actor","at") VALUES(1,1,'alice','m1',1,'create','Prefers short answers.','[]','[]','user',7);
+INSERT INTO "conversation_bindings"(rowid,"session_id","membership_revision","legacy_workspace_id","generation","execution_workspace_id","node_id","mode_id") VALUES(1,'s1',1,'w1',1,'w1','n1','directory');
+INSERT INTO "binding_catalog_state"(rowid,"id","initialized") VALUES(1,1,0);
+INSERT INTO "workspace_policy_versions"(rowid,"workspace_id","revision","policy_json") VALUES(1,'w1',1,'{"version":1,"memory_search":true,"remote_recall":true,"schedules":true,"web_search":true}');
+INSERT INTO "conversation_project_memberships"(rowid,"session_id","revision","source_workspace_id","project_workspace_id","resolution") VALUES(1,'s1',1,'w1',NULL,'unresolved');
+INSERT INTO "pots"(rowid,"id","owner_user","name","avatar_color","avatar_upload","personality","intro","work_description","state","revision","created_at","updated_at","combination_confirmed_revision") VALUES(1,'p','alice','Pot',1,NULL,'','','','active',1,8,8,NULL);
+INSERT INTO "pot_permissions"(rowid,"pot_id","reach","dm_send","dm_receive","max_concurrent_works","budget_money_month_micros","budget_tokens_day","trust_preset","keep_browser_logins") VALUES(1,'p','answer','all','all',1,NULL,NULL,'standard',0);
+INSERT INTO "pot_reminders"(rowid,"id","pot_id","owner_user","note","due_at","state","wake_id","created_at","trust") VALUES(1,'r','p','alice','Check the build',9,'pending',NULL,8,'external');
+INSERT INTO "pot_activity"(rowid,"id","owner_user","pot_id","pot_name","pot_avatar_color","at","kind","counterpart_kind","counterpart_id","summary","refs_json","causal_root","origin","trust") VALUES(1,'a1','alice','p','Pot',1,8,'created',NULL,NULL,'Pot was created','{}',NULL,NULL,NULL);
+INSERT INTO "pot_runtime"(rowid,"pot_id","thinking","thinking_auto","session_id","autonomy_interval_s","next_review_at","last_engaged_at","active_fallback","context_trust","context_external_since","context_started_at","autonomy_trust","thinking_trust") VALUES(1,'p','medium',0,NULL,172800,NULL,NULL,0,'external',NULL,NULL,'external','external');
+INSERT INTO "update_settings"(rowid,"singleton","check_enabled","allow_prereleases","revision") VALUES(1,1,1,0,2);
+DELETE FROM sqlite_sequence;
+INSERT INTO "sqlite_sequence"("name","seq") VALUES('memory_log',1);
+CREATE INDEX sessions_node_id ON sessions(node_id);
+CREATE UNIQUE INDEX sessions_remote_identity ON sessions(node_id, pi_session_id) WHERE node_id IS NOT NULL;
+CREATE INDEX commands_session_status ON commands(session_id, status);
+CREATE INDEX device_tokens_owner ON device_tokens(owner_user);
+CREATE INDEX memory_entries_owner ON memory_entries(owner_user, kind, status);
+CREATE INDEX memory_entries_creator ON memory_entries(owner_user, created_by_session);
+CREATE INDEX memory_log_entry ON memory_log(entry_id, revision);
+CREATE INDEX memory_proposals_owner ON memory_proposals(owner_user, status);
+CREATE INDEX memory_records_owner ON memory_records(owner_user, status);
+CREATE INDEX memory_records_id ON memory_records(id);
+CREATE INDEX schedules_owner ON schedules(owner_user);
+CREATE INDEX schedules_due ON schedules(status, next_run_at);
+CREATE INDEX schedule_runs_schedule ON schedule_runs(schedule_id, created_at);
+CREATE INDEX schedule_runs_session ON schedule_runs(session_id, status);
+CREATE INDEX schedule_proposals_session ON schedule_proposals(session_id, status);
+CREATE INDEX push_subscriptions_owner ON push_subscriptions(owner_user);
+CREATE INDEX push_digest_items_subscription ON push_digest_items(subscription_id);
+CREATE INDEX images_owner ON images(owner_user);
+CREATE INDEX calendar_events_owner ON calendar_events(owner_user, deleted);
+CREATE INDEX calendar_proposals_session ON calendar_proposals(session_id, status);
+CREATE UNIQUE INDEX calendar_proposals_pending_request
+  ON calendar_proposals(owner_user, session_id, request_hash) WHERE status='pending';
+CREATE INDEX conversation_submissions_workspace ON conversation_submissions(workspace_id);
+CREATE TRIGGER submission_project_deletion AFTER INSERT ON workspace_deletions BEGIN
+ UPDATE conversation_submissions SET state='cancelled',payload_json=NULL,updated_at=NEW.created_at
+ WHERE workspace_id=NEW.workspace_id;
+END;
+CREATE TRIGGER submission_session_deletion AFTER INSERT ON session_deletions BEGIN
+ UPDATE conversation_submissions SET state='cancelled',payload_json=NULL,updated_at=NEW.created_at
+ WHERE session_id=NEW.session_id;
+END;
+CREATE TRIGGER submission_workspace_deleted AFTER DELETE ON workspaces BEGIN
+ UPDATE conversation_submissions SET state='cancelled',payload_json=NULL
+ WHERE workspace_id=OLD.id;
+END;
+CREATE TRIGGER submission_attachment_cancelled AFTER UPDATE OF state ON conversation_submissions
+ WHEN NEW.state='cancelled' AND OLD.state!='cancelled' BEGIN
+ INSERT INTO conversation_submission_cleanup(session_id,owner_user,operation_id,attachment_ids_json,created_at)
+ VALUES(NEW.session_id,NEW.owner_user,NEW.operation_id,
+   COALESCE((SELECT json_group_array(json_extract(value,'$.id')) FROM json_each(OLD.payload_json,'$.attachments')),'[]'),NEW.updated_at)
+ ON CONFLICT(session_id) DO NOTHING;
+ DELETE FROM conversation_submission_attachments WHERE owner_user=NEW.owner_user AND operation_id=NEW.operation_id;
+END;
+CREATE INDEX submission_attachment_expiry ON conversation_submissions(attachments_expires_at) WHERE state='preparing';
+CREATE TRIGGER submission_acceptance_cancelled AFTER UPDATE OF state ON conversation_submissions
+ WHEN NEW.state='cancelled' BEGIN
+ UPDATE conversation_submission_acceptances SET phase='cancelled',model_json=NULL,thinking=NULL,
+   upload_ids_json='[]',last_error_code=NULL,updated_at=NEW.updated_at
+ WHERE owner_user=NEW.owner_user AND operation_id=NEW.operation_id;
+END;
+CREATE TRIGGER submission_workspace_removed AFTER INSERT ON workspace_removals
+ WHEN NEW.status='removed' BEGIN
+ UPDATE conversation_submissions SET state='cancelled',payload_json=NULL,updated_at=NEW.removed_at
+ WHERE workspace_id=NEW.workspace_id AND NOT EXISTS(
+  SELECT 1 FROM conversation_submission_acceptances a
+  WHERE a.owner_user=conversation_submissions.owner_user AND a.operation_id=conversation_submissions.operation_id);
+END;
+CREATE TRIGGER submission_workspace_removal_completed AFTER UPDATE OF status ON workspace_removals
+ WHEN NEW.status='removed' BEGIN
+ UPDATE conversation_submissions SET state='cancelled',payload_json=NULL,updated_at=NEW.removed_at
+ WHERE workspace_id=NEW.workspace_id AND NOT EXISTS(
+  SELECT 1 FROM conversation_submission_acceptances a
+  WHERE a.owner_user=conversation_submissions.owner_user AND a.operation_id=conversation_submissions.operation_id);
+END;
+CREATE TRIGGER submission_dispatch_cancelled AFTER UPDATE OF state ON conversation_submissions
+ WHEN NEW.state='cancelled' BEGIN
+ UPDATE conversation_submission_dispatches SET state='cancelled',last_error_code=NULL,updated_at=NEW.updated_at
+ WHERE owner_user=NEW.owner_user AND operation_id=NEW.operation_id;
+END;
+CREATE TRIGGER submission_remote_cancelled AFTER UPDATE OF state ON conversation_submissions
+ WHEN NEW.state='cancelled' AND OLD.state!='cancelled' BEGIN
+ INSERT OR IGNORE INTO conversation_submission_remote_cleanup(owner_user,operation_id,session_id,node_id,node_operation_id,local_workspace_id,submission_hash,expected_node_session_id,created_at)
+ SELECT NEW.owner_user,NEW.operation_id,NEW.session_id,NEW.node_id,NEW.node_operation_id,NEW.local_workspace_id,NEW.submission_hash,a.node_session_id,NEW.updated_at
+ FROM conversation_submission_acceptances a WHERE a.owner_user=NEW.owner_user AND a.operation_id=NEW.operation_id;
+END;
+CREATE TRIGGER submission_pre_stop_cancelled AFTER UPDATE OF state ON conversation_submissions
+ WHEN NEW.state='cancelled' BEGIN
+ DELETE FROM conversation_submission_pending_stops WHERE owner_user=NEW.owner_user AND operation_id=NEW.operation_id;
+ DELETE FROM conversation_submission_stop_controls WHERE owner_user=NEW.owner_user AND operation_id=NEW.operation_id;
+END;
+CREATE INDEX conversation_bindings_workspace ON conversation_bindings(execution_workspace_id);
+CREATE TRIGGER conversation_binding_insert AFTER INSERT ON sessions BEGIN
+ INSERT INTO conversation_bindings(session_id,legacy_workspace_id,execution_workspace_id,node_id,mode_id)
+ SELECT NEW.id,NEW.workspace_id,NEW.workspace_id,NEW.node_id,kind
+ FROM workspaces WHERE id=NEW.workspace_id;
+END;
+CREATE TRIGGER conversation_binding_mapping AFTER UPDATE OF workspace_id,node_id,pi_session_id ON sessions
+ WHEN NEW.workspace_id IS NOT OLD.workspace_id OR NEW.node_id IS NOT OLD.node_id
+   OR (OLD.pi_session_id IS NOT NULL AND NEW.pi_session_id IS NOT OLD.pi_session_id)
+ BEGIN
+ UPDATE conversation_bindings SET
+   membership_revision=membership_revision+(NEW.workspace_id IS NOT OLD.workspace_id),
+   legacy_workspace_id=NEW.workspace_id,
+   generation=generation+1,execution_workspace_id=NEW.workspace_id,node_id=NEW.node_id,
+   mode_id=(SELECT kind FROM workspaces WHERE id=NEW.workspace_id)
+ WHERE session_id=NEW.id;
+END;
+CREATE TRIGGER conversation_binding_mode AFTER UPDATE OF kind ON workspaces
+ WHEN NEW.kind IS NOT OLD.kind BEGIN
+ UPDATE conversation_bindings SET generation=generation+1,
+   membership_revision=membership_revision+1,mode_id=NEW.kind
+ WHERE execution_workspace_id=NEW.id;
+END;
+CREATE VIEW current_mode_policies AS SELECT v.* FROM mode_policy_versions v
+ WHERE revision=(SELECT MAX(revision) FROM mode_policy_versions WHERE mode_id=v.mode_id);
+CREATE VIEW current_workspace_policies AS SELECT v.* FROM workspace_policy_versions v
+ WHERE revision=(SELECT MAX(revision) FROM workspace_policy_versions WHERE workspace_id=v.workspace_id);
+CREATE TRIGGER binding_workspace_policy_insert AFTER INSERT ON workspaces BEGIN
+ INSERT INTO workspace_policy_versions VALUES(NEW.id,1,'{"version":1,"memory_search":true,"remote_recall":true,"schedules":true,"web_search":true}');
+END;
+CREATE TRIGGER binding_workspace_policy_changed AFTER INSERT ON workspace_policy_versions
+ WHEN NEW.revision>1 BEGIN
+ UPDATE conversation_bindings SET generation=generation+1 WHERE execution_workspace_id=NEW.workspace_id;
+END;
+CREATE TRIGGER binding_capabilities_insert AFTER INSERT ON workspace_capabilities BEGIN
+ INSERT INTO workspace_policy_versions
+ SELECT NEW.workspace_id,revision+1,NEW.policy_json FROM current_workspace_policies
+ WHERE workspace_id=NEW.workspace_id AND policy_json IS NOT NEW.policy_json;
+END;
+CREATE TRIGGER binding_capabilities_update AFTER UPDATE ON workspace_capabilities BEGIN
+ INSERT INTO workspace_policy_versions
+ SELECT NEW.workspace_id,revision+1,NEW.policy_json FROM current_workspace_policies
+ WHERE workspace_id=NEW.workspace_id AND policy_json IS NOT NEW.policy_json;
+END;
+CREATE TRIGGER binding_capabilities_delete AFTER DELETE ON workspace_capabilities BEGIN
+ INSERT INTO workspace_policy_versions
+ SELECT OLD.workspace_id,revision+1,'{"version":1,"memory_search":true,"remote_recall":true,"schedules":true,"web_search":true}' FROM current_workspace_policies
+ WHERE workspace_id=OLD.workspace_id AND EXISTS(SELECT 1 FROM workspaces WHERE id=OLD.workspace_id) AND policy_json IS NOT '{"version":1,"memory_search":true,"remote_recall":true,"schedules":true,"web_search":true}';
+END;
+CREATE VIEW conversation_membership_targets AS
+ SELECT b.session_id,b.legacy_workspace_id AS source_workspace_id,
+ CASE WHEN state.initialized=0 THEN 'unresolved'
+      WHEN mode.mode_json IS NULL THEN 'mode_unavailable'
+      WHEN json_extract(mode.mode_json,'$.repository')=1
+       AND substr(w.id,1,length(w.host_id)+1)=w.host_id||':' THEN 'member'
+      ELSE 'none' END AS resolution,
+ CASE WHEN mode.mode_json IS NULL THEN
+        CASE WHEN previous.source_workspace_id=b.legacy_workspace_id THEN previous.project_workspace_id ELSE NULL END
+      WHEN json_extract(mode.mode_json,'$.repository')=1
+       AND substr(w.id,1,length(w.host_id)+1)=w.host_id||':' THEN w.id
+      ELSE NULL END AS project_workspace_id
+ FROM conversation_bindings b JOIN workspaces w ON w.id=b.legacy_workspace_id
+ CROSS JOIN binding_catalog_state state
+ LEFT JOIN current_mode_policies mode ON mode.mode_id=w.kind
+ LEFT JOIN conversation_project_memberships previous ON previous.session_id=b.session_id;
+CREATE TRIGGER binding_project_insert AFTER INSERT ON conversation_bindings BEGIN
+INSERT INTO conversation_project_memberships(session_id,source_workspace_id,project_workspace_id,resolution)
+ SELECT session_id,source_workspace_id,project_workspace_id,resolution FROM conversation_membership_targets WHERE session_id=NEW.session_id
+ ON CONFLICT(session_id) DO UPDATE SET
+   revision=conversation_project_memberships.revision+(
+     conversation_project_memberships.resolution!='unresolved' AND
+     (conversation_project_memberships.resolution IS NOT excluded.resolution
+       OR conversation_project_memberships.project_workspace_id IS NOT excluded.project_workspace_id)),
+   source_workspace_id=excluded.source_workspace_id,
+   project_workspace_id=excluded.project_workspace_id,resolution=excluded.resolution;
+END;
+CREATE TRIGGER binding_project_mapping AFTER UPDATE OF legacy_workspace_id,mode_id ON conversation_bindings BEGIN
+INSERT INTO conversation_project_memberships(session_id,source_workspace_id,project_workspace_id,resolution)
+ SELECT session_id,source_workspace_id,project_workspace_id,resolution FROM conversation_membership_targets WHERE session_id=NEW.session_id
+ ON CONFLICT(session_id) DO UPDATE SET
+   revision=conversation_project_memberships.revision+(
+     conversation_project_memberships.resolution!='unresolved' AND
+     (conversation_project_memberships.resolution IS NOT excluded.resolution
+       OR conversation_project_memberships.project_workspace_id IS NOT excluded.project_workspace_id)),
+   source_workspace_id=excluded.source_workspace_id,
+   project_workspace_id=excluded.project_workspace_id,resolution=excluded.resolution;
+END;
+CREATE TRIGGER binding_mode_policy_changed AFTER INSERT ON mode_policy_versions
+ WHEN (SELECT initialized FROM binding_catalog_state WHERE id=1)=1 BEGIN
+ UPDATE conversation_bindings SET generation=generation+1 WHERE mode_id=NEW.mode_id;
+END;
+CREATE TRIGGER binding_mode_policy_immutable BEFORE UPDATE ON mode_policy_versions BEGIN
+ SELECT RAISE(ABORT,'Mode policy versions are immutable');
+END;
+CREATE TRIGGER binding_mode_policy_retained BEFORE DELETE ON mode_policy_versions BEGIN
+ SELECT RAISE(ABORT,'Mode policy versions are retained');
+END;
+CREATE TRIGGER binding_workspace_policy_immutable BEFORE UPDATE ON workspace_policy_versions BEGIN
+ SELECT RAISE(ABORT,'Workspace policy versions are immutable');
+END;
+CREATE TRIGGER binding_workspace_policy_retained BEFORE DELETE ON workspace_policy_versions
+ WHEN EXISTS(SELECT 1 FROM workspaces WHERE id=OLD.workspace_id) BEGIN
+ SELECT RAISE(ABORT,'Workspace policy versions belong to the workspace');
+END;
+CREATE TRIGGER memory_version_context_immutable BEFORE UPDATE ON memory_version_contexts BEGIN
+ SELECT RAISE(ABORT,'Memory version origins are immutable');
+END;
+CREATE TRIGGER memory_proposal_context_immutable BEFORE UPDATE ON memory_proposal_contexts BEGIN
+ SELECT RAISE(ABORT,'Memory proposal origins are immutable');
+END;
+CREATE TRIGGER memory_version_context_scrub AFTER UPDATE OF content ON memory_log
+ WHEN NEW.content IS NULL BEGIN
+ DELETE FROM memory_version_contexts WHERE log_seq=NEW.seq;
+END;
+CREATE TRIGGER memory_proposal_context_scrub AFTER UPDATE OF quote,sources_json ON memory_proposals
+ WHEN NEW.quote='' AND NEW.sources_json='{}' BEGIN
+ DELETE FROM memory_proposal_contexts WHERE proposal_id=NEW.id;
+END;
+CREATE TRIGGER command_environment_immutable BEFORE UPDATE ON command_environments BEGIN
+ SELECT RAISE(ABORT,'Command environments are immutable');
+END;
+CREATE INDEX transition_previews_session ON conversation_transition_previews(session_id);
+CREATE TRIGGER transition_preview_immutable BEFORE UPDATE ON conversation_transition_previews BEGIN
+ SELECT RAISE(ABORT,'Transition previews are immutable');
+END;
+CREATE UNIQUE INDEX conversation_node_fence_active ON conversation_node_fences(session_id) WHERE state='fenced';
+CREATE TRIGGER conversation_node_fence_immutable BEFORE UPDATE OF owner_user,operation_id,session_id,intent_digest,created_at ON conversation_node_fences BEGIN
+ SELECT RAISE(ABORT,'Node fence identities are immutable');
+END;
+CREATE TRIGGER conversation_node_fence_retained BEFORE DELETE ON conversation_node_fences BEGIN
+ SELECT RAISE(ABORT,'Node fence receipts are retained');
+END;
+CREATE TRIGGER conversation_node_fence_closed BEFORE UPDATE OF state ON conversation_node_fences WHEN NEW.state!=OLD.state AND NOT(
+ (OLD.state='fenced' AND NEW.state IN ('installed','released'))
+ OR (NEW.state='deleted' AND NOT EXISTS(SELECT 1 FROM sessions WHERE id=OLD.session_id))) BEGIN
+ SELECT RAISE(ABORT,'A Node fence ends only by installation, release or canonical session deletion');
+END;
+CREATE UNIQUE INDEX conversation_transition_acceptance_active ON conversation_transition_acceptances(session_id) WHERE state NOT IN ('deleted','installed','released');
+CREATE TRIGGER conversation_transition_acceptance_immutable BEFORE UPDATE OF owner_user,operation_id,session_id,intent_hash,created_at ON conversation_transition_acceptances BEGIN
+ SELECT RAISE(ABORT,'Accepted transition identities are immutable');
+END;
+CREATE TRIGGER conversation_transition_acceptance_retained BEFORE DELETE ON conversation_transition_acceptances BEGIN
+ SELECT RAISE(ABORT,'Accepted transition identities are retained');
+END;
+CREATE TRIGGER conversation_transition_acceptance_session_deleted AFTER DELETE ON sessions BEGIN
+ UPDATE conversation_transition_acceptances SET state='deleted',frozen_json=NULL WHERE session_id=OLD.id;
+END;
+CREATE TRIGGER conversation_node_fence_session_deleted AFTER DELETE ON sessions BEGIN
+ UPDATE conversation_node_fences SET state='deleted' WHERE session_id=OLD.id;
+END;
+CREATE TRIGGER conversation_transition_progress_session_deleted AFTER DELETE ON sessions BEGIN
+ DELETE FROM conversation_transition_progress WHERE session_id=OLD.id;
+END;
+CREATE TRIGGER conversation_operation_authority_immutable BEFORE UPDATE ON conversation_operation_authorities
+WHEN NEW.token IS NOT OLD.token OR NEW.deadline_at IS NOT OLD.deadline_at OR NEW.revision IS NOT OLD.revision
+ OR NEW.issued_at IS NOT OLD.issued_at OR OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL BEGIN
+ SELECT RAISE(ABORT,'Operation authority is immutable except for one revocation');
+END;
+CREATE TRIGGER conversation_operation_authority_session_deleted AFTER DELETE ON sessions BEGIN
+ DELETE FROM conversation_operation_authorities WHERE session_id=OLD.id;
+END;
+CREATE TRIGGER conversation_transition_cancellation_immutable BEFORE UPDATE ON conversation_transition_cancellations BEGIN
+ SELECT RAISE(ABORT,'A cancellation intent is immutable');
+END;
+CREATE TRIGGER conversation_transition_cancellation_session_deleted AFTER DELETE ON sessions BEGIN
+ DELETE FROM conversation_transition_cancellations WHERE session_id=OLD.id;
+END;
+CREATE TRIGGER submission_void_needs_unadmitted_attempt BEFORE INSERT ON conversation_submission_voids
+WHEN NOT EXISTS(SELECT 1 FROM conversation_submission_dispatches d
+  WHERE d.owner_user=NEW.owner_user AND d.operation_id=NEW.operation_id AND d.command_id=NEW.command_id
+    AND d.input_hash=NEW.input_hash AND d.admitted_at IS NULL AND d.stop_requested=0
+    AND d.state IN ('dispatched','outcome_unknown')) BEGIN
+ SELECT RAISE(ABORT,'A void needs an unadmitted first-message attempt');
+END;
+CREATE TRIGGER submission_void_answered_once BEFORE UPDATE ON conversation_submission_voids
+WHEN OLD.result IS NOT NULL OR NEW.owner_user!=OLD.owner_user OR NEW.operation_id!=OLD.operation_id
+  OR NEW.command_id!=OLD.command_id OR NEW.input_hash!=OLD.input_hash OR NEW.requested_at!=OLD.requested_at BEGIN
+ SELECT RAISE(ABORT,'A first-message void request is answered once');
+END;
+CREATE TRIGGER submission_void_retained BEFORE DELETE ON conversation_submission_voids BEGIN
+ SELECT RAISE(ABORT,'A first-message void request is retained');
+END;
+CREATE TRIGGER submission_void_blocks_dispatch BEFORE INSERT ON conversation_submission_dispatches
+WHEN EXISTS(SELECT 1 FROM conversation_submission_voids WHERE command_id=NEW.command_id) BEGIN
+ SELECT RAISE(ABORT,'command_voided');
+END;
+CREATE TRIGGER submission_void_blocks_redispatch BEFORE UPDATE OF command_id,state ON conversation_submission_dispatches
+WHEN NEW.state='dispatched' AND (NEW.command_id!=OLD.command_id OR OLD.state!='dispatched')
+  AND EXISTS(SELECT 1 FROM conversation_submission_voids WHERE command_id=NEW.command_id) BEGIN
+ SELECT RAISE(ABORT,'command_voided');
+END;
+CREATE TRIGGER submission_void_blocks_command BEFORE INSERT ON commands
+WHEN EXISTS(SELECT 1 FROM conversation_submission_voids WHERE command_id=NEW.id) BEGIN
+ SELECT RAISE(ABORT,'command_voided');
+END;
+CREATE TRIGGER conversation_transition_void_needs_unknown_outcome BEFORE INSERT ON conversation_transition_voids
+WHEN NOT EXISTS(SELECT 1 FROM conversation_transition_acceptances a
+  WHERE a.owner_user=NEW.owner_user AND a.operation_id=NEW.operation_id AND a.session_id=NEW.session_id AND a.state='outcome_unknown')
+  OR NOT EXISTS(SELECT 1 FROM conversation_transition_cancellations c
+  WHERE c.owner_user=NEW.owner_user AND c.operation_id=NEW.operation_id AND c.session_id=NEW.session_id) BEGIN
+ SELECT RAISE(ABORT,'A void needs an unknown outcome and a recorded cancellation');
+END;
+CREATE TRIGGER conversation_transition_void_answered_once BEFORE UPDATE ON conversation_transition_voids
+WHEN OLD.result IS NOT NULL OR NEW.owner_user!=OLD.owner_user OR NEW.operation_id!=OLD.operation_id
+  OR NEW.session_id!=OLD.session_id OR NEW.node_id!=OLD.node_id OR NEW.plan_hash!=OLD.plan_hash
+  OR NEW.requested_at!=OLD.requested_at
+  OR (NEW.result IS NOT NULL AND NOT EXISTS(SELECT 1 FROM conversation_transition_acceptances a
+    WHERE a.owner_user=OLD.owner_user AND a.operation_id=OLD.operation_id AND a.state='outcome_unknown')) BEGIN
+ SELECT RAISE(ABORT,'A transition void request is answered once');
+END;
+CREATE TRIGGER conversation_transition_void_retained BEFORE DELETE ON conversation_transition_voids BEGIN
+ SELECT RAISE(ABORT,'A transition void request is retained');
+END;
+CREATE TRIGGER conversation_transition_acceptance_progress BEFORE UPDATE ON conversation_transition_acceptances WHEN
+ (NEW.frozen_json IS NOT OLD.frozen_json AND NOT(NEW.state='deleted' AND NEW.frozen_json IS NULL AND NOT EXISTS(SELECT 1 FROM sessions WHERE id=OLD.session_id))) OR
+ NOT(NEW.state=OLD.state OR (OLD.state='accepted' AND NEW.state='outcome_unknown') OR (OLD.state IN ('accepted','outcome_unknown') AND NEW.state='node_fenced')
+  OR (OLD.state='node_fenced' AND NEW.state IN ('installed','released')) OR (OLD.state='accepted' AND NEW.state='released')
+  OR (OLD.state='outcome_unknown' AND NEW.state='released' AND EXISTS(SELECT 1 FROM conversation_transition_voids v
+      WHERE v.owner_user=OLD.owner_user AND v.operation_id=OLD.operation_id AND v.session_id=OLD.session_id AND v.result='voided'))
+  OR (NEW.state='deleted' AND NOT EXISTS(SELECT 1 FROM sessions WHERE id=OLD.session_id))) BEGIN
+ SELECT RAISE(ABORT,'Accepted transitions cannot reopen or change intent');
+END;
+CREATE TRIGGER conversation_transition_void_blocks_fenced BEFORE UPDATE OF state ON conversation_transition_acceptances
+WHEN NEW.state='node_fenced' AND EXISTS(SELECT 1 FROM conversation_transition_voids v
+  WHERE v.owner_user=OLD.owner_user AND v.operation_id=OLD.operation_id AND v.result='voided') BEGIN
+ SELECT RAISE(ABORT,'A voided transition has no Node fence');
+END;
+CREATE TRIGGER conversation_transition_void_blocks_fence_receipt BEFORE INSERT ON conversation_node_fences
+WHEN EXISTS(SELECT 1 FROM conversation_transition_voids v
+  WHERE v.owner_user=NEW.owner_user AND v.operation_id=NEW.operation_id AND v.result='voided') BEGIN
+ SELECT RAISE(ABORT,'A voided transition has no Node fence');
+END;
+CREATE INDEX usage_events_owner_at ON usage_events(owner_user, at);
+CREATE INDEX usage_events_actor_at ON usage_events(actor_kind, actor_id, at);
+CREATE INDEX budget_reservations_owner ON budget_reservations(owner_user, month_start, day_start, state);
+CREATE INDEX budget_reservations_pot ON budget_reservations(pot_id, month_start, day_start, state);
+CREATE INDEX pots_owner ON pots(owner_user, state);
+CREATE INDEX pot_responsibilities_pot ON pot_responsibilities(pot_id, position);
+CREATE INDEX pot_wakes_pending ON pot_wakes(pot_id, state, created_at);
+CREATE UNIQUE INDEX pot_wakes_in_flight ON pot_wakes(pot_id) WHERE state IN ('delivering','delivered');
+CREATE UNIQUE INDEX threads_direct ON threads(owner_user, pot_a) WHERE kind='direct';
+CREATE UNIQUE INDEX threads_pot_dm ON threads(owner_user, pot_a, pot_b) WHERE kind='pot_dm';
+CREATE INDEX threads_owner ON threads(owner_user, updated_at);
+CREATE INDEX pot_works_pot ON pot_works(pot_id, state);
+CREATE INDEX pot_works_owner ON pot_works(owner_user, created_at DESC);
+CREATE INDEX pot_work_instructions_work ON pot_work_instructions(work_id, created_at);
+CREATE INDEX pot_reminders_due ON pot_reminders(state, due_at) WHERE state='pending';
+CREATE INDEX pot_reminders_pot ON pot_reminders(pot_id, state);
+CREATE INDEX budget_requests_owner ON budget_requests(owner_user, state, created_at DESC);
+CREATE UNIQUE INDEX budget_requests_open ON budget_requests(pot_id) WHERE state='pending';
+CREATE INDEX obs_events_created ON obs_events(created_at);
+CREATE INDEX obs_notifications_owner ON obs_notifications(owner_user, state, updated_at DESC);
+CREATE UNIQUE INDEX obs_dispatches_active ON obs_dispatches(owner_user, purpose_key) WHERE state='active';
+CREATE INDEX pot_handovers_owner ON pot_handovers(owner_user, state, created_at DESC);
+CREATE INDEX pot_handover_items_key ON pot_handover_items(item_key);
+CREATE INDEX causal_roots_owner ON causal_roots(owner_user, created_at DESC);
+CREATE INDEX causal_root_events_root ON causal_root_events(root_id, at);
+CREATE INDEX causal_root_events_pair ON causal_root_events(pot_id, peer_pot_id, at);
+CREATE INDEX root_reservations_root ON root_reservations(root_id);
+CREATE INDEX pot_memory_pot ON pot_memory(pot_id, created_at);
+CREATE INDEX pot_past_sessions_pot ON pot_past_sessions(pot_id);
+CREATE INDEX pot_activity_owner ON pot_activity(owner_user, at DESC);
+CREATE INDEX pot_activity_pot ON pot_activity(pot_id, at DESC);
+CREATE INDEX pot_known_urls_age ON pot_known_urls(pot_id, created_at);
+CREATE TRIGGER pot_known_urls_cap AFTER INSERT ON pot_known_urls BEGIN
+ DELETE FROM pot_known_urls WHERE rowid IN (
+  SELECT rowid FROM pot_known_urls WHERE pot_id=NEW.pot_id
+  ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET 1000
+ );
+END;
+CREATE INDEX pot_work_tombstones_owner ON pot_work_tombstones(owner_user, created_at);
+CREATE INDEX effect_approvals_owner ON effect_approvals(owner_user, state, created_at DESC);
+CREATE INDEX effect_approvals_pot ON effect_approvals(pot_id, state);
+CREATE INDEX effect_approvals_session ON effect_approvals(session_id) WHERE pot_id IS NULL;
+CREATE INDEX effect_grants_pot ON effect_grants(pot_id, expires_at);
+CREATE INDEX effect_grants_session ON effect_grants(scope_id) WHERE pot_id IS NULL;
+CREATE VIEW effect_approval_states AS
+ SELECT a.*, a.rowid AS approval_order, t.deleted_pot_name AS deleted_pot_name,
+ CASE WHEN a.state IN ('pending','allowed_once','allowed_for') AND (
+   (p.id IS NOT NULL AND a.pot_revision != p.revision)
+   OR a.created_at <= CAST(unixepoch('subsec') * 1000 AS INTEGER) - 86400000
+ ) THEN 'expired' ELSE a.state END AS effective_state
+ FROM effect_approvals a
+ LEFT JOIN pots p ON p.id=a.pot_id
+ LEFT JOIN pot_work_tombstones t ON a.pot_id IS NULL AND t.session_id=a.session_id;
+CREATE INDEX model_approvals_owner ON model_approvals(owner_user, state, created_at DESC);
+CREATE INDEX model_approvals_pot_pending ON model_approvals(pot_id, state) WHERE state='pending';
+CREATE VIEW model_approval_states AS
+ SELECT a.*, a.rowid AS approval_order,
+ CASE WHEN a.state IN ('pending','allowed_once') AND (
+   a.instruction IS NULL OR a.instruction_digest IS NULL OR a.pot_revision IS NULL
+   OR a.pot_revision != p.revision
+   OR a.created_at <= CAST(unixepoch('subsec') * 1000 AS INTEGER) - 86400000
+ ) THEN 'expired' ELSE a.state END AS effective_state
+ FROM model_approvals a JOIN pots p ON p.id=a.pot_id;
+PRAGMA user_version = 1135;

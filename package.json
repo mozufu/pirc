@@ -1,6 +1,6 @@
 {
   "name": "pirc",
-  "version": "0.10.0",
+  "version": "0.11.0-dev.1",
   "private": true,
   "description": "Private, forward-authenticated web client for persistent coding-agent sessions",
   "type": "module",
