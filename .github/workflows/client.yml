@@ -125,9 +125,10 @@ jobs:
           path: apps/app/build/app/reports/tests/testStandardDebugUnitTest/
           if-no-files-found: ignore
 
+      # The production bundle: the flags the release and the Nix package use.
       - name: Build for the Web
         working-directory: apps/app
-        run: flutter build web --no-pub
+        run: tool/build_web.sh --no-pub
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

@@ -33,3 +33,6 @@ scripts/catalog/providers.json
 
 # Design handoff from Claude Design, kept exactly as delivered.
 docs/design/
+
+# A template with {{placeholders}} that Flutter fills in at build time (not valid JavaScript).
+apps/app/web/flutter_bootstrap.js
