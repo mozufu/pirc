@@ -72,6 +72,11 @@ Examples of what the user sees (illustrative versions, not releases):
 - **Pre-releases are opt-in (P52).** A Gateway setting **Also offer pre-releases**
   (default off) lets an installation be offered versions GitHub marks as
   pre-releases (for example `0.12.0-rc.1`). With it off, they are never offered.
+- **Release versions carry an optional stage (P56).** `MAJOR.MINOR.PATCH` or
+  `MAJOR.MINOR.PATCH-dev.N`, `-alpha.N`, `-beta.N`, `-rc.N`, nothing else. A staged
+  version is a pre-release and a stable one is not, by that rule alone: GitHub's
+  `prerelease` flag (release CI creates the draft with `--prerelease`) and the index's
+  `prerelease` field are both derived from the version.
 - **A Chromium below the release's minimum is not started (P53).** The node keeps
   working, but its browser tools fail with the reason and About shows it; `web_read`
   and `web_search` do not use that browser and are unaffected.
@@ -103,7 +108,8 @@ Examples of what the user sees (illustrative versions, not releases):
 
 ## Version model (existing, kept)
 
-- Product version: one SemVer for all parts (`package.json`; see
+- Product version: one release version for all parts (`package.json`; the form,
+  its stages and their order are in P56 and
   [Versioning and releases](../docs/development/releasing.md)).
 - Client API: `API_VERSION` in `crates/pirc-gateway/src/capabilities.rs`; a client
   with another API version gets `426 client_upgrade_required`. A matching API
@@ -231,14 +237,24 @@ Release file (example):
   every supported version (the fix is outside pirc) and whose text says which
   Chromium version to update to. A Docker image that bundles Chromium gets a release
   with a new image instead. This is how M9 step 6 trade-off 1 is kept accepted.
-- **Versions and ranges.** Versions follow SemVer 2.0 precedence, pre-release
-  identifiers included (`0.12.0-rc.1` < `0.12.0`). `affected` is a list of ranges;
+- **Versions and ranges (P56).** A version is `MAJOR.MINOR.PATCH`, optionally
+  followed by `-dev.N`, `-alpha.N`, `-beta.N` or `-rc.N` (`N` a positive integer
+  without leading zeros). Anything else is refused: another stage text, `-dev`,
+  `-dev.0`, `-dev.01`, `-rc.1.2`, build metadata (`+x`), a leading `v`. Precedence
+  compares `MAJOR.MINOR.PATCH` numerically, then a release is newer than any staged
+  version of the same numbers, then the stage (`dev` < `alpha` < `beta` < `rc`, an
+  explicit order that plain SemVer, which sorts identifiers alphabetically, would not
+  give) and `N` numerically: `0.11.0-dev.128` < `0.11.0-alpha.1` < `0.11.0-beta.1` <
+  `0.11.0-rc.1` < `0.11.0`. Rust, Dart and the scripts implement exactly this and read
+  the same cases. `affected` is a list of ranges;
   each has an optional `from` (included) and an optional `before` (excluded), and a
   version is affected when it falls in any of them. Ranges are compared by precedence
   alone, so a pre-release inside a range is affected. There is no range syntax to
   parse, so Rust and Dart cannot disagree on it.
-- **Pre-releases (P52).** An index entry's `prerelease` must equal GitHub's
-  `prerelease` flag for that release, or the version is refused. With **Also offer
+- **Pre-releases (P52, P56).** An index entry's `prerelease` must equal GitHub's
+  `prerelease` flag for that release, or the version is refused; it must also be true
+  exactly when the version has a stage, or the index is refused (`add-release` takes
+  the value from the version and refuses a release whose GitHub flag differs). With **Also offer
   pre-releases** off, an installation is offered only stable versions; an
   installation already on a pre-release is offered the next stable version at or
   above it. With it on, pre-releases newer than the installed version are offered
@@ -248,8 +264,8 @@ Release file (example):
 ## Step 0 — Formats, parser and the attestation spike
 
 - **0a Formats.** Rust types and parsing in a new crate `crates/pirc-release-info`
-  (no network access; used by the Gateway and later the updater), SemVer precedence
-  and range matching, the URL rule and the consistency
+  (no network access; used by the Gateway and later the updater), version precedence
+  (P56) and range matching, the URL rule and the consistency
   rule. **Forward compatibility (P43):** every installed Gateway, old ones included,
   reads the same `release/index.json`, and old versions are the ones that most need
   an advisory. So the index parser ignores unknown fields and unknown values: an

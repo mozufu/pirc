@@ -2,7 +2,7 @@
 
 ## One product version
 
-The root `package.json` is the product version authority. Gateway, chat, node, web, the Flutter Android app, and Nix packages share its SemVer version. Rust binaries read the Cargo workspace version; the web manifest, Cargo workspace/lockfile, and Flutter app manifest are synchronized by `bun run version:bump <version>`. The Flutter app's `apps/app/pubspec.yaml` is the sole Android version metadata source: its SemVer must match the product version, and its `+<build>` number is the Android `versionCode`, incremented once for every product release whether or not that release includes an APK. Never reuse a published version or Android build number.
+The root `package.json` is the product version authority. Gateway, chat, node, web, the Flutter Android app, and Nix packages share its release version ([Version format](#version-format-and-stages)). Rust binaries read the Cargo workspace version; the web manifest, Cargo workspace/lockfile, and Flutter app manifest are synchronized by `bun run version:bump <version>`. The Flutter app's `apps/app/pubspec.yaml` is the sole Android version metadata source: its version must match the product version, and its `+<build>` number is the Android `versionCode`, incremented once for every product release (a staged one included) whether or not that release includes an APK. Never reuse a published version or Android build number.
 
 Only release commits bump versions. Normal feature/fix commits update `CHANGELOG.md` under **Unreleased** when they affect users. Document impact and migration, not an exhaustive git log. Do not fabricate historical releases.
 
@@ -15,17 +15,63 @@ Only release commits bump versions. Normal feature/fix commits update `CHANGELOG
 
 The oldest host Chromium a release's node starts (P53) is `CHROMIUM_MINIMUM` in `crates/pirc-node/src/browser/chromium_version.rs`, the only declaration of that name under `crates/pirc-node/src/`. Raise it in a normal commit, with a changelog line, when a Chromium fix matters. The release's `pirc-release.json` lists the same value as `chromiumMinimum`; the release workflow reads it from that declaration (a string literal of one to four dot-separated numbers, on one line), so a release never lists a value the node does not enforce.
 
-Use stable `MAJOR.MINOR.PATCH` versions and lightweight `vMAJOR.MINOR.PATCH` tags (see [Release tags](#release-tags)). The helper deliberately does not support prereleases yet. A batch uses the highest required bump. Conventional Commits help identify changes, but release notes are reviewed by a human/agent, not copied automatically from commit subjects. Start 1.0 when ready to promise a stable compatibility contract.
+Versions are `MAJOR.MINOR.PATCH`, optionally with a stage ([Version format](#version-format-and-stages)), and tags are lightweight `v<version>` tags (see [Release tags](#release-tags)). A batch uses the highest required bump. Conventional Commits help identify changes, but release notes are reviewed by a human/agent, not copied automatically from commit subjects. Start 1.0 when ready to promise a stable compatibility contract.
+
+## Version format and stages
+
+The owner decided (P56) that a release version has exactly one of these forms:
+
+| Form                        | Example          | Meaning                 |
+| --------------------------- | ---------------- | ----------------------- |
+| `MAJOR.MINOR.PATCH`         | `0.11.0`         | stable release          |
+| `MAJOR.MINOR.PATCH-dev.N`   | `0.11.0-dev.1`   | development pre-release |
+| `MAJOR.MINOR.PATCH-alpha.N` | `0.11.0-alpha.1` | alpha pre-release       |
+| `MAJOR.MINOR.PATCH-beta.N`  | `0.11.0-beta.1`  | beta pre-release        |
+| `MAJOR.MINOR.PATCH-rc.N`    | `0.11.0-rc.1`    | release candidate       |
+
+Every number has no leading zeros (and at most nine digits); `N` is a positive integer. Nothing else is a version: `0.11.0-dev`, `0.11.0-dev.0`, `0.11.0-dev.01`, `0.11.0-foo.1`, `0.11.0-rc.1.2`, `v0.11.0` and build metadata (`0.11.0+x`) are all refused, by `scripts/version.ts` (`parseVersion`), by `pirc-release-info` (Rust: the Gateway, the updater, the validator) and by `ReleaseVersion` in `packages/pirc_client` (the apps). The three read the same cases in `fixtures/release-info/cases.json`.
+
+**Order.** Compare `MAJOR.MINOR.PATCH` numerically. For equal numbers a stable version is newer than any staged one; among staged versions the stage decides, in the order **dev < alpha < beta < rc** (an explicit order: plain SemVer compares identifiers alphabetically and would put `dev` after `beta`, so no generic SemVer comparator is used), then `N` numerically:
+
+```
+0.10.0 < 0.11.0-dev.1 < 0.11.0-dev.128 < 0.11.0-alpha.1 < 0.11.0-beta.1 < 0.11.0-rc.1 < 0.11.0 < 0.11.1-dev.1
+```
+
+`bun run version:bump <version>` refuses a version that does not rise by this order, so a stage never goes backwards and the stable release is never followed by a stage of itself.
+
+**Pre-release flag.** A staged version is published on GitHub as a **pre-release**, a stable one is not, and the index entry's `prerelease` field equals GitHub's flag (P52). Both come from the version: `scripts/release-ci.ts draft` adds `--prerelease` to `gh release create` for a staged version only, `scripts/release-info.ts add-release` writes the field from the version and refuses a release whose GitHub flag disagrees, and the index parser refuses an entry whose `prerelease` does not match its version. Gateways offer a pre-release only with **Also offer pre-releases** on; an installation already on a staged version is offered the next stable version.
+
+**Android build number.** `apps/app/pubspec.yaml` reads `version: <version>+<build>`; Flutter makes the part before `+` the Android `versionName` (so `0.11.0-dev.1` is shown as it is) and `<build>` the `versionCode`. `<build>` is a counter that every bump raises by one, whatever the stage, and a bump must raise the version, so the `versionCode` rises along the whole sequence (`0.11.0-dev.1`, ..., `-rc.1`, `0.11.0`, ...) in the order the versions are cut. The code does not encode the version; a number once used is never reused, even for a version that is withdrawn.
+
+**Changelog.** A staged version has its own dated section, `## [0.11.0-dev.1] - 2026-12-09` (the version exactly as in the tag, without `v`), and `release-ci.ts prepare` refuses a tag whose version has no such non-empty section. It lists the changes since the previous version; the section of the stable release lists everything that changed since the previous stable release (copy from the sections of its stages), because that is what a user updating from the last stable version reads. Stage sections stay in the file.
+
+**Cutting a staged version.** Follow the [release checklist](#release-checklist); for `0.11.0-dev.N`:
+
+```sh
+# 1. CHANGELOG.md: move the reviewed Unreleased entries to "## [0.11.0-dev.N] - YYYY-MM-DD"
+bun run version:bump 0.11.0-dev.N        # also raises the Android build number by one
+bun install --lockfile-only
+cargo update --workspace
+bun run version:check
+# refresh cargoHash in nix/package.nix (checklist step 3), then
+bun run check
+git add -A && git commit -m "chore(repo/release): release v0.11.0-dev.N"
+git push origin main                      # wait for Check and Client on this exact commit
+git tag v0.11.0-dev.N <commit>            # lightweight, no -a / -s
+git push origin v0.11.0-dev.N             # starts Release CI: a draft, created with --prerelease
+```
+
+Publishing the draft in GitHub gives an immutable **pre-release**; then add it to the index (`bun scripts/release-info.ts add-release v0.11.0-dev.N`), which records `prerelease: true`. The schema fixtures of [Recording the fixtures](#recording-the-fixtures) are recorded for every release from 0.11.0 on, a staged one included, named with its version.
 
 ## Release tags
 
-Release tags are **lightweight** (P54): `git tag v<version> <commit>`, then `git push origin v<version>`; the tag is only a name for the commit. `release-ci.ts prepare` refuses an annotated tag (`git cat-file -t refs/tags/<tag>` must say `commit`), refuses a tag that is not `v<version>` of the committed version, and refuses a commit that is not in `origin/main`. Never move or delete a pushed release tag; with immutable releases a tag that belonged to a published release can no longer be reused.
+Release tags are **lightweight** (P54) and are `v<version>`, a stage included (`v0.11.0-rc.1`): `git tag v<version> <commit>`, then `git push origin v<version>`; the tag is only a name for the commit. `release-ci.ts prepare` refuses an annotated tag (`git cat-file -t refs/tags/<tag>` must say `commit`), refuses a tag that is not `v<version>` of the committed version, and refuses a commit that is not in `origin/main`. Never move or delete a pushed release tag; with immutable releases a tag that belonged to a published release can no longer be reused.
 
 ## Independent compatibility counters
 
 - `NODE_PROTOCOL_VERSION` changes only for incompatible gateway/node transport changes. Such upgrades require all nodes and the gateway to move together.
 - SQLite schemas keep their own version numbers (`user_version`), and each schema change moves one of them up by one (see [Schema migrations](#schema-migrations)). A product version does not imply rollback compatibility; back up state before upgrades.
-- Android `versionCode` is an install/update counter, not SemVer.
+- Android `versionCode` is an install/update counter, not a version (see [Version format](#version-format-and-stages)).
 
 ## Schema migrations
 
@@ -150,7 +196,7 @@ still use the debug key. Forks must configure their own secrets.
    changelog review and local tests. Push the release commit to `main` **first**.
    Wait for that exact commit's **Check** workflow and **Client** workflow to
    pass. Older green checks or pull-request results do not satisfy this gate.
-2. Create a lightweight `vMAJOR.MINOR.PATCH` tag on that tested commit and push the
+2. Create a lightweight `v<version>` tag (`vMAJOR.MINOR.PATCH`, with its stage if any) on that tested commit and push the
    tag. This starts **Release**, including Android by default. Do not atomically
    push a new commit and its tag for this CI path: the commit's checks must already
    be green. Release CI requires the tag commit to be in `origin/main`, all
@@ -219,7 +265,7 @@ After the final assets exist (the APKs signed), the last Release CI job writes t
 The same job validates the release file with `pirc-release-info`, the Rust code the Gateway reads it with, then runs `scripts/release-ci.ts draft` (`verify-draft` repeats only the re-download check on an existing draft, against its own `SHA256SUMS` and `pirc-release.json`):
 
 1. It refuses to continue when a release for the tag already exists, draft or published. Nothing is ever uploaded to an existing release, and nothing in the workflow publishes, edits or replaces one.
-2. It creates the **draft** with all files in one `gh release create --draft --verify-tag` call.
+2. It creates the **draft** with all files in one `gh release create --draft --verify-tag` call, with `--prerelease` added for a staged version (P56) so that GitHub's flag follows the version.
 3. It reads the draft back through the API (it must still be a draft; names, sizes and digests must match the uploaded files), **downloads every asset again** and checks the downloaded bytes against `SHA256SUMS`, against `pirc-release.json` and against the files the build produced. A replaced, missing or extra asset fails the job. The release is offered to the owner to publish only after this passes.
 
 **Images (P47).** From the first release that ships Docker images, the job that builds them writes `dist/ci/images.json`, a list of `{ "name": …, "digest": "sha256:…" }` for every image it built (a built image without a digest is still listed, with no digest). The release file lists the digests, and the job refuses to finish when an image that was built has no valid digest in `pirc-release.json`, both when writing the file and after the re-download. With no `images.json` the check passes and `images` is `[]`.

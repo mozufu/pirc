@@ -6,6 +6,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Added
 
+- Release versions may carry a stage: `0.11.0-dev.N`, `-alpha.N`, `-beta.N` or `-rc.N` (in that order, all before `0.11.0`). A staged version is published on GitHub as a pre-release and is offered only with **Also offer pre-releases** on; the updater, the apps and the release scripts read versions by one rule.
 - Explicit pots Start in Web and Android: authorize a written instruction in a dedicated same-workspace execution conversation, with backend-attributed “From pots” messages, progress/results, takeover fences and execution-scoped Stop. Tracking and reading still never execute work; autonomous observation/dispatch remain unavailable.
 - Durable one-shot dispatch identities and fail-closed recovery. Uncertain sends are never automatically replayed; pending Stop is reconciled when its Node reconnects.
 - The Gateway checks GitHub for new pirc releases and advisories every 12 hours and serves what it found, with its own version and each node's, on `GET /api/updates`; the Gateway settings `checkForUpdates` and `alsoOfferPrereleases` and a check on demand are in the API (`PATCH /api/updates/settings`, `POST /api/updates/check`). Nothing is installed. Requests are plain GETs that send nothing about your installation.
