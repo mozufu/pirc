@@ -143,6 +143,10 @@ async fn isolates_registered_nodes_gateway_and_tmp_without_breaking_own_state() 
     fs::create_dir_all(&b_cwd).unwrap();
     let gateway = root.join("gateway");
     fs::create_dir(&gateway).unwrap();
+    // A secret given as a file (`EXA_API_KEY_FILE`), in the home directory
+    // that the agents may read and write: the file alone is closed.
+    let secret_file = home.join("exa-key");
+    fs::write(&secret_file, "synthetic-secret").unwrap();
     let gateway_env = Env::new(
         [
             ("HOME", home.to_str().unwrap()),
@@ -157,9 +161,11 @@ async fn isolates_registered_nodes_gateway_and_tmp_without_breaking_own_state() 
             ("PIRC_ALLOWED_ORIGINS", "https://pirc.example"),
             ("PIRC_ALLOWED_HOSTS", "pirc.example"),
             ("PIRC_TIMEZONE", "UTC"),
+            ("EXA_API_KEY_FILE", secret_file.to_str().unwrap()),
         ],
         &root,
-    );
+    )
+    .with_secret_files();
     let gateway_config = pirc_config::GatewayConfig::load(&gateway_env).unwrap();
     pirc_config::registry::register_gateway(&gateway_config, &gateway_env).unwrap();
     let cache_files = [
@@ -197,6 +203,7 @@ async fn isolates_registered_nodes_gateway_and_tmp_without_breaking_own_state() 
         b.workspace_memory_dir.join("ledger.jsonl"),
         b_cwd.join("project-secret"),
         tmp(&b_run).join("secret"),
+        secret_file.clone(),
         gateway.join("backends/settings.json"),
         registry_file,
     ];

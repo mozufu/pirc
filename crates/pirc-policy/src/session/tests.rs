@@ -140,6 +140,29 @@ fn hides_pirc_state_and_credentials_but_gives_the_session_its_own_directories_ba
 }
 
 #[test]
+fn hides_a_private_file_but_not_its_directory() {
+    // A secret given as a file (`PIRC_NODE_TOKEN_FILE`) is registered as the
+    // file itself, wherever it is: in the home directory, or in a workspace.
+    let d = layout();
+    let in_home = p(&d.home, "node-token");
+    let in_workspace = p(&d.workspace, "token");
+    fs::write(&in_home, "secret").unwrap();
+    fs::write(&in_workspace, "secret").unwrap();
+    let mut input = input(&d, &d.workspace, json!({}));
+    input
+        .private_dirs
+        .extend([in_home.clone(), in_workspace.clone()]);
+    let SessionPolicy { paths, .. } = session_policy(&input).unwrap();
+    for file in [&in_home, &in_workspace] {
+        assert!(paths.deny_read.contains(file), "{file}");
+        assert!(!read_allowed(&paths, file), "{file}");
+        assert!(!write_allowed(&paths, file), "{file}");
+    }
+    assert!(read_allowed(&paths, &p(&d.home, "notes.md")));
+    assert!(write_allowed(&paths, &p(&d.workspace, "src/a.ts")));
+}
+
+#[test]
 fn a_temp_dir_in_a_private_parent_is_the_sessions_own() {
     let d = layout();
     // The node's private parent of every session's temp dir, inside a
