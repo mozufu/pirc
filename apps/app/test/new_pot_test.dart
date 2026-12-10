@@ -195,7 +195,7 @@ Map<String, Object?> _defaults({String name = 'Researcher'}) => {
     'thinkingAuto': false,
     'workModels': <Object?>[],
   },
-  'autonomy': {'intervalS': 172800},
+  'autonomy': {'intervalS': null},
   'trust': {
     'preset': 'standard',
     'outboundAllowlist': <Object?>[],
@@ -213,6 +213,35 @@ void main() {
       expect(fitThinking('high', const []), 'off');
       expect(fitThinking('off', ['low', 'medium', 'max']), 'medium');
       expect(fitThinking('off', ['high', 'max']), 'high');
+    });
+
+    test('the review default follows the reach until it is picked', () {
+      expect(defaultReviewIntervalS('answer'), isNull);
+      expect(defaultReviewIntervalS('observe'), 172800);
+      expect(defaultReviewIntervalS('work'), 172800);
+      var draft = const PotDraft();
+      expect(draft.reviewIntervalS, isNull);
+      draft = draft.withReach('work');
+      expect(draft.reviewIntervalS, 172800);
+      expect(draft.withReach('answer').reviewIntervalS, isNull);
+      draft = draft.withReview(86400).withReach('answer');
+      expect(draft.reviewIntervalS, 86400);
+      draft = draft.withReview(null).withReach('work');
+      expect(draft.reviewIntervalS, isNull);
+    });
+
+    test('a saved pot keeps its stored review when its reach is edited', () {
+      for (final (reach, interval) in [('answer', 172800), ('work', null)]) {
+        final pot = Pot.fromJson({
+          ...fullPotJson(potJson('p-x', 'X'), reach: reach),
+          'autonomy': {'intervalS': interval},
+        });
+        final draft = PotDraft.fromPot(pot);
+        expect(draft.reviewIntervalS, interval);
+        for (final other in ['answer', 'observe', 'work']) {
+          expect(draft.withReach(other).reviewIntervalS, interval);
+        }
+      }
     });
 
     test('a 400 is placed on the step it concerns', () {
@@ -450,8 +479,8 @@ void main() {
       await _type(tester, 'pot-name', 'Researcher');
       await _next(tester);
       await _next(tester);
-      // Only answer: nothing to observe, no work section; it still
-      // reviews itself, and that can be turned off.
+      // Only answer: nothing to observe, no work section; reviews start
+      // off and can be turned on.
       expect(find.byKey(const ValueKey('observe-off')), findsOneWidget);
       expect(find.byKey(const ValueKey('observe-calendar')), findsNothing);
       expect(find.text('Budget'), findsNothing);
@@ -474,6 +503,91 @@ void main() {
       expect(find.byKey(const ValueKey('dm-send-p-butler')), findsOneWidget);
       expect(find.byKey(const ValueKey('dm-send-p-old')), findsNothing);
     });
+
+    int? review(WidgetTester tester) => tester
+        .widget<Segmented<int?>>(find.byKey(const ValueKey('review')))
+        .selected;
+
+    Future<void> pickReview(WidgetTester tester, String label) => _tap(
+      tester,
+      find.descendant(
+        of: find.byKey(const ValueKey('review')),
+        matching: find.text(label),
+      ),
+    );
+
+    Future<void> toReach(WidgetTester tester) async {
+      await _type(tester, 'pot-name', 'Researcher');
+      await _next(tester);
+      await _next(tester);
+    }
+
+    appTest('the review starts off for a pot that only answers', (
+      tester,
+    ) async {
+      final (_, n, _) = await _pump(tester);
+      await toReach(tester);
+      expect(review(tester), isNull);
+      // Nothing about reviews or the capability combination to read yet.
+      expect(find.byKey(const ValueKey('review-note')), findsNothing);
+      expect(find.byKey(const ValueKey('combination-warning')), findsNothing);
+      expect(find.text('Budget'), findsNothing);
+      await _next(tester);
+      await _next(tester);
+      expect(find.byKey(const ValueKey('combination-warning')), findsNothing);
+      expect(n.created, [_defaults()]);
+      expect((n.created.single as Map)['autonomy'], {'intervalS': null});
+    });
+
+    appTest('the review default follows the reach until it is picked', (
+      tester,
+    ) async {
+      final (_, n, _) = await _pump(tester);
+      await toReach(tester);
+      await _tap(tester, find.byKey(const ValueKey('reach-observe')));
+      expect(review(tester), 172800);
+      expect(find.byKey(const ValueKey('review-note')), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('reach-work')));
+      expect(review(tester), 172800);
+      await _tap(tester, find.byKey(const ValueKey('reach-answer')));
+      expect(review(tester), isNull);
+      expect(find.byKey(const ValueKey('review-note')), findsNothing);
+      await _tap(tester, find.byKey(const ValueKey('reach-observe')));
+      expect(review(tester), 172800);
+      // A pick sticks: 1 week survives every later reach change.
+      await pickReview(tester, '1 week');
+      for (final reach in ['answer', 'work', 'answer', 'observe']) {
+        await _tap(tester, find.byKey(ValueKey('reach-$reach')));
+        expect(review(tester), 604800, reason: reach);
+      }
+      await _tap(tester, find.byKey(const ValueKey('reach-answer')));
+      await _next(tester);
+      await _next(tester);
+      expect((n.created.single as Map)['autonomy'], {'intervalS': 604800});
+    });
+
+    appTest(
+      'an explicit Off or an explicit review for an answer-only pot sticks',
+      (tester) async {
+        final (_, n, _) = await _pump(tester);
+        await toReach(tester);
+        // On for a pot that only answers is allowed.
+        await pickReview(tester, '1 day');
+        expect(review(tester), 86400);
+        expect(find.byKey(const ValueKey('review-note')), findsOneWidget);
+        await _tap(tester, find.byKey(const ValueKey('reach-work')));
+        expect(review(tester), 86400);
+        // An explicit Off on a work pot stays off after the reach changes.
+        await pickReview(tester, 'Off');
+        await _tap(tester, find.byKey(const ValueKey('reach-observe')));
+        expect(review(tester), isNull);
+        await _tap(tester, find.byKey(const ValueKey('reach-answer')));
+        await pickReview(tester, '1 day');
+        await _next(tester);
+        await _next(tester);
+        expect((n.created.single as Map)['autonomy'], {'intervalS': 86400});
+      },
+    );
 
     appTest('the last budget limit on cannot be turned off', (tester) async {
       await _pump(tester);

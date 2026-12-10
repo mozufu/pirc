@@ -1255,7 +1255,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
                   title: title,
                   subtitle: detail,
                   selected: _draft.reach == reach,
-                  onTap: () => _set(_draft.copyWith(reach: reach)),
+                  onTap: () => _set(_draft.withReach(reach)),
                 ),
             ],
           ),
@@ -1345,7 +1345,8 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
               : l10n.potDmNote(name),
         ),
         if (_draft.mayWork) ..._workSection(l10n, name),
-        // Every pot reviews itself, whatever its reach (pots.md, Autonomy).
+        // Any pot may review itself, whatever its reach (pots.md, Autonomy);
+        // an answer-only pot starts with it off (P61).
         ..._reviewSection(l10n),
         ..._trustSection(l10n, name),
         if (widget.allowlist) ..._outboundSection(l10n, name),
@@ -1443,10 +1444,13 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
           SegmentedItem(reviewIntervals[3], l10n.potReviewWeek),
         ],
         selected: _draft.reviewIntervalS,
-        onSelected: (value) => _set(_draft.copyWith(reviewIntervalS: value)),
+        onSelected: (value) => _set(_draft.withReview(value)),
       ),
     ),
-    GroupNote(l10n.potReviewNote),
+    // An answer-only pot with reviews off starts nothing by itself: the
+    // note describes what a review does, so it waits until one is on.
+    if (_draft.reach != 'answer' || _draft.reviewIntervalS != null)
+      GroupNote(l10n.potReviewNote, key: const ValueKey('review-note')),
   ];
 
   /// The trust preset: what it does at external trust (security.md,

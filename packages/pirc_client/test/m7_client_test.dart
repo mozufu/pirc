@@ -199,7 +199,26 @@ void main() {
         'thinkingAuto': false,
         'workModels': <Object?>[],
       });
-      expect(body['autonomy'], {'intervalS': 172800});
+      // Not named: the Gateway picks the default of the reach.
+      expect(body.containsKey('autonomy'), isFalse);
+    });
+
+    test('create sends an explicit review interval, also off', () async {
+      for (final interval in [86400, null]) {
+        final (api, transport) = _answering({'pot': _potJson()}, status: 201);
+        await PotsApi(api).create(
+          PotInput(
+            profile: _input.profile,
+            work: _input.work,
+            permissions: _input.permissions,
+            models: _input.models,
+            autonomy: PotAutonomy(intervalS: interval),
+          ),
+        );
+        expect((transport.requests.single.json! as Map)['autonomy'], {
+          'intervalS': interval,
+        });
+      }
     });
 
     test('update sends only the given sections with the revision', () async {

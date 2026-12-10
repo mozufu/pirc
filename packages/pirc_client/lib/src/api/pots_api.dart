@@ -597,7 +597,7 @@ class PotInput {
     required this.work,
     required this.permissions,
     required this.models,
-    this.autonomy = const PotAutonomy(),
+    this.autonomy,
     this.trust = const PotTrust(),
   });
 
@@ -605,7 +605,11 @@ class PotInput {
   final PotWorkSection work;
   final PotPermissions permissions;
   final PotModels models;
-  final PotAutonomy autonomy;
+
+  /// The review interval. Left null it is not sent, and the Gateway applies
+  /// the default of the reach: off for a pot that only answers, 2 days for
+  /// the others. `PotAutonomy(intervalS: null)` is an explicit off.
+  final PotAutonomy? autonomy;
   final PotTrust trust;
 
   Map<String, Object?> toJson() => {
@@ -613,7 +617,7 @@ class PotInput {
     'work': work.toJson(),
     'permissions': permissions.toJson(),
     'models': models.toJson(),
-    'autonomy': autonomy.toJson(),
+    'autonomy': ?autonomy?.toJson(),
     'trust': trust.toJson(),
   };
 }

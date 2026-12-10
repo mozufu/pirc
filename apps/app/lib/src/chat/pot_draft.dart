@@ -16,6 +16,11 @@ enum PersonalityTemplate { rigorous, concise, friendly, custom }
 /// Autonomy review intervals of step ③: off, 1 day, 2 days, 1 week.
 const reviewIntervals = <int?>[null, 86400, 172800, 604800];
 
+/// The review a new pot starts with for [reach] (P61): off while it only
+/// answers (it does not start on its own), every 2 days otherwise. The
+/// Gateway applies the same default when a create request names none.
+int? defaultReviewIntervalS(String reach) => reach == 'answer' ? null : 172800;
+
 /// Step indexes of the pot form (0-based).
 abstract final class PotStep {
   static const look = 0;
@@ -68,7 +73,8 @@ class PotDraft {
     this.moneyMicros = 20000000,
     this.tokensOn = true,
     this.tokens = 2000000,
-    this.reviewIntervalS = 172800,
+    this.reviewIntervalS,
+    this.reviewPicked = false,
     this.main,
     this.fallbacks = const [],
     this.thinking = 'medium',
@@ -110,6 +116,7 @@ class PotDraft {
       tokensOn: p.budgetTokensDay != null,
       tokens: p.budgetTokensDay ?? 2000000,
       reviewIntervalS: pot.autonomy.intervalS,
+      reviewPicked: true,
       main: pot.models.main,
       fallbacks: pot.models.fallbacks,
       thinking: pot.models.thinking,
@@ -160,8 +167,14 @@ class PotDraft {
   /// Tokens per day (0 while the field is not a positive number).
   final int tokens;
 
-  /// Seconds between autonomy reviews; null turns them off.
+  /// Seconds between autonomy reviews; null turns them off. A new draft
+  /// starts at the default of its reach (off: it only answers).
   final int? reviewIntervalS;
+
+  /// The user picked the review interval: changing reach no longer moves
+  /// it. False in a new pot until the first pick; true for a saved pot,
+  /// whose stored value a reach change must not touch.
+  final bool reviewPicked;
 
   /// Null until the model list arrives (then the Gateway's default).
   final PotModelChoice? main;
@@ -202,6 +215,7 @@ class PotDraft {
     bool? tokensOn,
     int? tokens,
     Object? reviewIntervalS = _keep,
+    bool? reviewPicked,
     Object? main = _keep,
     List<PotModelChoice>? fallbacks,
     String? thinking,
@@ -236,6 +250,7 @@ class PotDraft {
     reviewIntervalS: identical(reviewIntervalS, _keep)
         ? this.reviewIntervalS
         : reviewIntervalS as int?,
+    reviewPicked: reviewPicked ?? this.reviewPicked,
     main: identical(main, _keep) ? this.main : main as PotModelChoice?,
     fallbacks: fallbacks ?? this.fallbacks,
     thinking: thinking ?? this.thinking,
@@ -245,6 +260,20 @@ class PotDraft {
     outboundAllowlist: outboundAllowlist ?? this.outboundAllowlist,
     keepBrowserLogins: keepBrowserLogins ?? this.keepBrowserLogins,
   );
+
+  /// This draft with [reach] chosen: until the user picks a review interval
+  /// themselves, the review follows the default of the new reach.
+  PotDraft withReach(String reach) => copyWith(
+    reach: reach,
+    reviewIntervalS: reviewPicked
+        ? reviewIntervalS
+        : defaultReviewIntervalS(reach),
+  );
+
+  /// This draft with the review interval the user picked; it stays through
+  /// later reach changes.
+  PotDraft withReview(int? intervalS) =>
+      copyWith(reviewIntervalS: intervalS, reviewPicked: true);
 
   /// The main model set to [model], its thinking level fitted to the
   /// levels [model] accepts.
@@ -385,6 +414,7 @@ class PotDraft {
       tokensOn: other.tokensOn,
       tokens: other.tokens,
       reviewIntervalS: other.reviewIntervalS,
+      reviewPicked: other.reviewPicked,
       trustPreset: other.trustPreset,
       outboundAllowlist: other.outboundAllowlist,
       keepBrowserLogins: other.keepBrowserLogins,
