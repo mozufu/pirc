@@ -157,7 +157,7 @@ class ManagementApi {
   }) async => ManagementGrantToken.fromJson(
     await api.post(_path(id, 'claim'), {
       'verifier': verifier,
-      if (digest != null) 'digest': digest,
+      'digest': ?digest,
     }),
   );
 
