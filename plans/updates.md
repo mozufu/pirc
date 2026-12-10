@@ -314,7 +314,7 @@ fixture; the spike report is accepted.
 ## Step 1 — Gateway checks for updates (done 2026-12-08)
 
 - Setting **Check automatically** (default on; interval 12 hours; a **Check now**
-  button). The Gateway fetches the release index and, for each version newer than
+  button that reads GitHub once also while the setting is off, P58). The Gateway fetches the release index and, for each version newer than
   its own, that release's `pirc-release.json`; validates them (step 0); and stores
   the accepted data and the check time. Requests are plain GETs with a generic user
   agent and send nothing about the installation.
@@ -845,14 +845,13 @@ data, and post-commit recovery does not discard new writes.
 
 ## Step 7 — Release pipeline (M10A)
 
-- **Owner setup first.** The owner creates the test repository for the dry run and
-  enables immutable releases in it; agents do not create repositories or change
+- **Owner setup first.** The dry run uses `mozufu/pirc` itself (P59). The owner
+  enables immutable releases there; agents do not create repositories or change
   repository settings.
-- **Precondition, checked first.** Confirm that immutable releases are available
-  for `mozufu/pirc` and enabled in the test repository used for the dry run, and
-  that a test release there receives a release attestation. If either is missing,
-  stop and ask the owner; the trust model of P28 is not built on a feature that is
-  off. The real repository is switched on in M14, before 0.11.0 is published.
+- **Precondition, checked first.** Confirm that immutable releases are enabled for
+  `mozufu/pirc` and that a release there receives a release attestation. If either
+  is missing, stop and ask the owner; the trust model of P28 is not built on a
+  feature that is off.
 - **Uploads only while a draft.** Nothing is uploaded after publishing (a later
   upload is refused and would not be covered by the attestation).
 - **Release CI** builds from the tag. After the final assets exist (the APKs
@@ -904,12 +903,20 @@ data, and post-commit recovery does not discard new writes.
   an advisory, how to withdraw a release, and that a release published by mistake
   is withdrawn, never edited.
 
-**Done when:** a dry run in a test repository publishes an immutable pre-release
+**Done when:** a dry run in `mozufu/pirc` (P59) publishes an immutable pre-release
 with `images: []` whose attestation verifies with `gh release verify`; the re-download check catches a replaced draft asset;
 `add-release` refuses a mutable release; each edit command refuses to write an
 invalid index and `release-info.ts check` refuses one (P45); a
 withdrawn version stops being offered at the next check. M10A can then be accepted
 without M10B.
+
+**Progress (2026-12-10).** Built: the release file and `SHA256SUMS`, the draft-only
+upload with the re-download check, P47, install hygiene, advisories for Dart, Bun and
+Gradle with Gradle verification, P53 and P56. `v0.11.0-dev.1` went through Release CI
+and was published as a pre-release with immutable releases off. Left for
+`0.11.0-dev.2` after the owner enables immutable releases: `gh release verify`,
+`add-release` on the real release, a replaced draft asset caught by `verify-draft`,
+and a withdrawn version no longer offered.
 
 **Not in M10:** installing the Android APK from inside the app, delta updates,
 automatic updates without consent, updating Nix installations, a Docker image for

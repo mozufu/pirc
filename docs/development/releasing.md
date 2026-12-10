@@ -244,7 +244,7 @@ pirc's integrity story (P28) rests on GitHub **immutable releases**: once a rele
 
 **Precondition, checked before the first release and before every dry run.** Confirm all three, and **stop and ask the owner** when any is missing; do not work around it, because the trust model is not built on a feature that is switched off:
 
-1. Immutable releases are available for the repository (`mozufu/pirc`, and the test repository used for the dry run).
+1. Immutable releases are enabled for `mozufu/pirc` (P59).
 2. They are enabled in the repository the release is built in. The setting is **Settings → General → Releases → Enable release immutability** (repository administrators; also available at organization level). It applies only to releases published after it is on, so a release published earlier stays mutable. Agents do not change repository settings or create repositories: the owner does. The real repository is switched on in M14, before 0.11.0 is published.
 3. A test release there receives a release attestation: after publishing it, `gh release verify <tag>` succeeds.
 
@@ -283,14 +283,14 @@ The same job validates the release file with `pirc-release-info`, the Rust code 
 
 A release published by mistake is **withdrawn, never edited**: do not delete the release, move its tag, replace an asset or change its notes. Immutability forbids it, and a tool that could would defeat the checks that rely on it. The fix is a new version.
 
-## Dry run in a test repository
+## Dry run in the repository
 
-The owner creates the test repository and enables immutable releases in it; agents do not. The pipeline is accepted when all of the following hold (M10A "Done when"):
+The dry run uses `mozufu/pirc` itself (P59); the owner enables immutable releases there, agents do not. `v0.11.0-dev.1` was published as a pre-release before immutable releases were on and covers the build, the signed APK, the release file, the draft and the **Re-download** step. The pipeline is accepted when all of the following hold (M10A "Done when"):
 
-- [ ] Precondition: immutable releases are enabled in the test repository and a test release there receives an attestation.
-- [ ] The workflow was run there for a pre-release version (for example `0.11.0-rc.1`, lightweight tag on a commit in the test repository's `main` that passed its checks) and produced a draft with the assets, `pirc-release.json` (with `images: []`) and `SHA256SUMS`; the **Re-download** step passed.
-- [ ] A replaced draft asset is caught: on the draft the workflow left, replace one asset with another file (for example `gh release upload <tag> <file> --clobber --repo <owner>/<test-repo>`; allowed only while it is a draft), then from the tagged checkout run `GITHUB_REPOSITORY=<owner>/<test-repo> RELEASE_TAG=<tag> RELEASE_ANDROID=<true|false> bun scripts/release-ci.ts verify-draft`; it must fail naming the asset. Delete that draft afterwards and publish a fresh one for the next item (the unit tests also cover this path with a fake API).
+- [ ] Precondition: immutable releases are enabled for `mozufu/pirc`.
+- [x] The workflow ran for a pre-release version (`v0.11.0-dev.1`, a lightweight tag on a `main` commit that passed its checks) and produced a draft with the assets, `pirc-release.json` (with `images: []`) and `SHA256SUMS`; the **Re-download** step passed.
+- [ ] The workflow ran for `0.11.0-dev.2` with immutable releases on. Before publishing, a replaced draft asset is caught: replace one asset with another file (`gh release upload <tag> <file> --clobber`; allowed only while it is a draft), then from the tagged checkout run `GITHUB_REPOSITORY=mozufu/pirc RELEASE_TAG=<tag> RELEASE_ANDROID=<true|false> bun scripts/release-ci.ts verify-draft`; it must fail naming the asset. Delete that draft and the tag, push the tag again and let the workflow make a fresh draft (the unit tests also cover this path with a fake API).
 - [ ] Publishing the draft gives an **immutable pre-release**, and `gh release verify <tag>` succeeds.
-- [ ] `add-release` works against the test release (`PIRC_RELEASE_INFO_REPOSITORY=<owner>/<test-repo> bun scripts/release-info.ts add-release <tag> --index <scratch copy of the index>`; never commit that index). Its refusal of a mutable release is proven by the script's tests, which fake the API; to see it for real, run it on a release published before immutability was enabled, if the test repository has one.
+- [ ] `add-release v0.11.0-dev.2` adds it to the index (`prerelease: true`, offered only with **Also offer pre-releases** on), and `add-release v0.11.0-dev.1` is refused because that release is mutable.
 - [ ] `release-info.ts check` and each edit command refuse an invalid index and write nothing.
-- [ ] After `withdraw <version>`, a Gateway at the next check no longer offers that version.
+- [ ] After `withdraw 0.11.0-dev.2`, a Gateway with **Also offer pre-releases** on no longer offers that version at its next check.
