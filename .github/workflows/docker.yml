@@ -1,8 +1,10 @@
 name: Docker images
 
-# plans/updates.md step 5b: build the Gateway and Node release images on
-# Linux x86_64 and run deploy/docker/smoke.sh on them. Nothing is pushed;
-# Release CI builds and pushes the release images from the tag.
+# plans/updates.md steps 5b and 5c: build the Gateway and Node release images
+# on Linux x86_64, run deploy/docker/smoke.sh on them and the Compose install
+# (deploy/docker/compose-test.sh) with them, and check that the committed
+# seccomp profile is the generated one. Nothing is pushed; Release CI builds
+# and pushes the release images from the tag.
 on:
   push:
     branches: [main]
@@ -48,3 +50,14 @@ jobs:
         run: |
           sudo apparmor_parser -r -W deploy/docker/apparmor-pirc-bwrap
           deploy/docker/smoke.sh localhost/pirc-gateway:check localhost/pirc-node:check
+      - name: Compose install
+        run: deploy/docker/compose-test.sh localhost/pirc-gateway:check localhost/pirc-node:check
+      # compose.yaml's profile is Docker's pinned default plus the calls the
+      # spike measured (plans/docker-spike.md), written by seccomp.py.
+      - name: The seccomp profile is the generated one
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/moby/profiles/refs/tags/seccomp/v0.3.0/seccomp/default.json -o "$RUNNER_TEMP/default.json"
+          python3 -I deploy/docker/spike/seccomp.py "$RUNNER_TEMP/default.json" "$RUNNER_TEMP/seccomp-chat.json" \
+            chroot clone mount pivot_root umount2 unshare
+          diff -u deploy/docker/seccomp-chat.json "$RUNNER_TEMP/seccomp-chat.json"
