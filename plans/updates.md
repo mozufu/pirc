@@ -576,18 +576,56 @@ system; state only in named volumes (`/var/lib/pirc/gateway`, `/var/lib/pirc/cha
 secrets through files (`*_FILE` variables), never baked in. The release file
 (`pirc-release.json`) lists each image digest.
 
-_Progress:_ secrets through files are done. `<NAME>_FILE` is read for a fixed
-list, `pirc_config::FILE_SECRETS` (`PIRC_NODE_TOKENS`, `PIRC_NODE_TOKEN`,
-`PIRC_PROXY_SECRET`, `PIRC_VAPID_PRIVATE_KEY`, `EXA_API_KEY`), never for every
-name ending in `_FILE`. `Env::from_process` reads the files once, so every reader
-of the environment sees the same values; both configurations refuse to start
-when both forms are set or a file cannot be read. The node and the gateway
-register each file in the private-directory registry, so the sandbox closes it to
-agents wherever it is (a Compose secret under `/run/secrets` included). Rules:
-[Secrets in files](../docs/deploy/secrets.md#secrets-in-files). Still to do for
-5b: the image files, the Release CI job that builds and pushes them and writes
-`dist/ci/images.json` (the manifest side already refuses a built image without a
-digest, P47), and a CI build check.
+_Progress:_ the images and their CI are built; the owner turns on pushing them.
+
+- **Secrets through files.** `<NAME>_FILE` is read for a fixed list,
+  `pirc_config::FILE_SECRETS` (`PIRC_NODE_TOKENS`, `PIRC_NODE_TOKEN`,
+  `PIRC_PROXY_SECRET`, `PIRC_VAPID_PRIVATE_KEY`, `EXA_API_KEY`), never for every
+  name ending in `_FILE`. `Env::from_process` reads the files once, so every reader
+  of the environment sees the same values; both configurations refuse to start
+  when both forms are set or a file cannot be read. The node and the gateway
+  register each file in the private-directory registry, so the sandbox closes it to
+  agents wherever it is (a Compose secret under `/run/secrets` included; tested on
+  macOS and in CI's native Linux sandbox job). Rules:
+  [Secrets in files](../docs/deploy/secrets.md#secrets-in-files).
+- **Images.** `deploy/docker/Containerfile`, targets `gateway` and `node`, context
+  limited to the Rust workspace and `LICENSE` by `Containerfile.dockerignore`.
+  Builder `rust:1.98.1-slim-trixie` and runtime `debian:trixie-slim`, both by digest
+  (the same Debian release, so glibc matches); `RUSTUP_TOOLCHAIN` instead of
+  `rust-toolchain.toml`, so no component is downloaded. The builder checks each
+  binary's `--version` against the workspace version and collects the notices of
+  every locked crate by the archives' rule. Both images: user 10001, `tini` as
+  PID 1, `ca-certificates` (TLS roots come from the system), `HOME` and
+  `PIRC_STATE_DIR` at `/var/lib/pirc/<gateway|chat>` (created 0700 for 10001, so a
+  new named volume gets that owner and the root file system can be read-only),
+  OCI labels. Gateway: `PIRC_HOST=0.0.0.0`, port 8787, about 190 MB. Node: `chat` by
+  default, bubblewrap, Debian's Chromium (`PIRC_BROWSER_EXECUTABLE`; the build fails
+  below `CHROMIUM_MINIMUM`), Liberation and Noto CJK fonts, git, curl, ssh; no
+  ffmpeg (a browser recording then fails and says so); about 1.5 GB unpacked,
+  mostly Chromium. Proxy trust and the proxy secret stay at their defaults; Compose
+  sets them.
+- **Smoke test** `deploy/docker/smoke.sh`: versions and user; the gateway on a fresh
+  volume, read-only root, secrets as files, `/api/health` asked as the proxy asks;
+  the chat node's sandbox ready under the P55 settings and refused under Docker's
+  defaults with the node still running. Passed on OrbStack (arm64, not a supported
+  host); the **Docker images** workflow (`docker.yml`, on changes under
+  `deploy/docker/`, `Cargo.lock` or the workflow, and by hand) runs it on Ubuntu
+  24.04 x86_64 with `apparmor-pirc-bwrap` loaded.
+- **Release CI.** Off by default: only a run started by hand with `images` on
+  builds them, so the `0.11.0-dev.2` dry run keeps `images: []` (P59). Then
+  `images` builds and smoke-tests on native x86_64 and arm64 runners and pushes
+  `<version>-<arch>`; `images-index` joins them into `<version>`, checks both
+  platforms and writes the index digests to `dist/ci/images.json`
+  (`ghcr.io/mozufu/pirc-gateway`, `ghcr.io/mozufu/pirc-node`, the names of the
+  `pirc-release-info` fixtures). The draft needs that job, and refuses to start
+  without both digests (P47 covers a listed image without one).
+
+Still to do for 5b: the owner's choice of the release from which images are built
+by default, and making the GHCR packages public. Open for 5c: how the chat node
+reaches the Gateway (plain `ws://` off loopback needs the development-only
+override; sharing the Gateway's network namespace keeps it on loopback), a health
+check that does not need the proxy's identity, and moving `apparmor-pirc-bwrap`
+out of `spike/`.
 
 **5c Compose.** `deploy/docker/compose.yaml` and `.env.example`: `gateway`, `chat`
 (per 5a) and `updater` in M10. Use a local test client and disposable credentials
