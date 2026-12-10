@@ -608,9 +608,11 @@ _Progress:_ the images and their CI are built; the owner turns on pushing them.
   volume, read-only root, secrets as files, `/api/health` asked as the proxy asks;
   the chat node's sandbox ready under the P55 settings and refused under Docker's
   defaults with the node still running. Passed on OrbStack (arm64, not a supported
-  host); the **Docker images** workflow (`docker.yml`, on changes under
+  host). The **Docker images** workflow (`docker.yml`, on changes under
   `deploy/docker/`, `Cargo.lock` or the workflow, and by hand) runs it on Ubuntu
-  24.04 x86_64 with `apparmor-pirc-bwrap` loaded.
+  24.04 x86_64 with `apparmor-pirc-bwrap` loaded; its first run built both images
+  (Chromium 156 there) and stopped at a listing command, so the first passing run
+  on Ubuntu is still to come.
 - **Release CI.** Off by default: only a run started by hand with `images` on
   builds them, so the `0.11.0-dev.2` dry run keeps `images: []` (P59). Then
   `images` builds and smoke-tests on native x86_64 and arm64 runners and pushes
@@ -631,8 +633,8 @@ v2 phone pairing and the complete install. The identity provider and TLS stay th
 user's choice; the example binds to loopback. A new guide `docs/deploy/docker.md`
 (Linux hosts only).
 
-_Progress:_ built and accepted on OrbStack; the Compose check in CI runs it on
-Ubuntu 24.04. Files in `deploy/docker/`: `compose.yaml`, `gateway.env.example`,
+_Progress:_ built; the acceptance test passes on OrbStack (arm64, not a supported
+host), and its first run on Ubuntu 24.04 in `docker.yml` is still to come. Files in `deploy/docker/`: `compose.yaml`, `gateway.env.example`,
 `chat.env.example` and `pirc-images.env.example` (named so, not `.env.example`:
 `--env-file pirc-images.env` replaces Compose's `.env`, so only the image
 variables are interpolated and the settings are each service's `env_file`),
@@ -668,7 +670,13 @@ guide is [Docker Compose](../docs/deploy/docker.md). Measured and chosen:
   disposable secrets, acting as the proxy through the published port: the chat node
   linked (`nodes: 1`), its sandbox ready, a request without the secret refused, and
   linked again after the updater's `up -d --no-deps --force-recreate gateway` and a
-  restart, with the chat container unchanged.
+  restart, with the chat container unchanged; after a change to `net` and a plain
+  `up -d` (Compose recreates `net`, `gateway` and `chat` together); and, in CI only,
+  after a restart of the Docker daemon, as on a reboot. CI also checks that Docker
+  refuses the chat container when `pirc-bwrap` is not loaded.
+- **Shared namespace.** `gateway` and `chat` also share abstract Unix sockets
+  (scoped to the network namespace): none at idle (OrbStack); not yet checked while
+  the chat node's Chromium runs.
 - **For 5d:** the files are relative to the project directory, so the updater
   container must see that directory at the same absolute path, and `net` is not
   part of a plan.
