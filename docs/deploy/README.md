@@ -13,6 +13,7 @@ These pages describe how to run pirc outside a development checkout. Each page c
 | [Reverse proxy](reverse-proxy.md)             | Forward auth, the routes that bypass it, static web serving, nginx and Traefik examples                           |
 | [Secrets](secrets.md)                         | Which secrets exist, where each one lives, how to generate and rotate them                                        |
 | [NixOS](nixos.md)                             | The `services.pirc` module: options, accounts, remote nodes, upgrading                                            |
+| [Docker Compose](docker.md)                   | The Gateway and the chat node on Docker Compose, for a Linux host                                                 |
 | [macOS node](macos-node.md)                   | A launchd node on a Mac, with or without Nix                                                                      |
 | [Upgrades](upgrades.md)                       | The 0.11.0 fresh start, upgrade order and the node protocol, downgrade, the TLS trust update                      |
 | [Backup and recovery](backup-and-recovery.md) | What to back up per process, restore, crash semantics, manual database surgery                                    |
