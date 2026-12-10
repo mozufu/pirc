@@ -1515,7 +1515,7 @@ fn a_database_from_a_newer_gateway_is_refused_and_left_untouched() {
     assert_eq!(version, newer);
 }
 
-/// S10 (plans/m8-step8-acceptance.md): a Gateway restart, a Node going away and
+/// S10 (plans/archive/m8-step8-acceptance.md): a Gateway restart, a Node going away and
 /// coming back are runner bookkeeping. They must not move a session's last
 /// activity, which the Work list shows and orders by; a finished run or a
 /// question does.

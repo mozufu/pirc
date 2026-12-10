@@ -1222,8 +1222,8 @@ an agent never runs it.
 moved fixtures (`3ac162b9`), and the core of the document runtime (`31731564`). The rest
 of step 6 (navigation, the window manager, the document view and the app wiring) waits,
 because 0.11.0 has no place that opens a script document (owner decision, 2026-11-27; see
-[m8-step6-port.md](m8-step6-port.md)). The owner first confirmed sections A–D of
-[step 8](m8-step8-acceptance.md), authorized the cutover, and on 2026-11-28
+[m8-step6-port.md](archive/m8-step6-port.md)). The owner first confirmed sections A–D of
+[step 8](archive/m8-step8-acceptance.md), authorized the cutover, and on 2026-11-28
 confirmed that E–F also passed on a physical device. Optional G1 is not recorded
 as passed. Step 9 removed the old app in `34a49c41`, after verifying both debug
 builds and the new signed release build in CI. At the cutover revision,
@@ -1633,7 +1633,7 @@ that commit.
 **Acceptance and validation**
 
 - **M8 (closed)** Required physical Android acceptance A–F is recorded in the
-  [checklist](m8-step8-acceptance.md). Optional public-relay test G1 is not
+  [checklist](archive/m8-step8-acceptance.md). Optional public-relay test G1 is not
   recorded as passed. Cross-device Web/Android acceptance remains in M11.
 - **M11** Real Web Push delivery remains unverified; third-party relay testing is
   not run without the owner's authorization.

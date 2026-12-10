@@ -1,6 +1,6 @@
 # M8 step 6: port of the old document runtime (working note)
 
-A working note for the rest of [roadmap](roadmap.md) M8 step 6. Delete it when step 6
+A working note for the rest of [roadmap](../roadmap.md) M8 step 6. Delete it when step 6
 closes. Part 1 is commit `3ac162b9`.
 
 **Groups B and C are on hold: pirc 0.11.0 has no entry point for script documents (owner

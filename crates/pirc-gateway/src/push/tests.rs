@@ -1428,7 +1428,7 @@ fn a_payload_stays_within_one_record() {
     assert!(!read(&tight)["body"].as_str().unwrap().is_empty());
 }
 
-/// S3 (plans/m8-step8-acceptance.md): a push made from a name carries its
+/// S3 (plans/archive/m8-step8-acceptance.md): a push made from a name carries its
 /// words as `text: {key, args}` beside the English title and body.
 #[test]
 fn a_named_push_carries_its_text() {

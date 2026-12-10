@@ -1,6 +1,6 @@
 # M8 step 8: device acceptance record
 
-A record for [roadmap](roadmap.md) M8 step 8, the owner's acceptance on a physical
+A record for [roadmap](../roadmap.md) M8 step 8, the owner's acceptance on a physical
 Android phone with a real account. A skipped check is not a pass (N8).
 
 **Owner acceptance (2026-11-28):** sections A–F passed on a physical device,
@@ -20,7 +20,7 @@ it. The owner confirmed F separately on a physical phone.
 - **APKs**, built from the same revision in `apps/app/build/app/outputs/flutter-apk/`:
   - `app-standard-debug.apk`: debug build, for most checks.
   - `app-standard-release.apk`: use the configured signing key for the release
-    checks (see [Release setup](../docs/development/releasing.md)). Local release
+    checks (see [Release setup](../../docs/development/releasing.md)). Local release
     builds without that key use the debug key and are not the CI-signed APK.
   - Both have the ID `org.mozufu.pirc` (no debug suffix). In-place installs also
     require matching signing certificates; moving from a debug-key APK to the
