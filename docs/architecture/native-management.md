@@ -36,6 +36,20 @@ credential also prevents grant use.
   `devices:pair` creates a pairing (`POST /api/devices`) and `devices:revoke`
   revokes one (`DELETE /api/devices/:id`); none implies another. Neither substitutes for
   normal device authentication or proxy identity.
+- A grant may be **bound** to one stored object (`binding`: `kind` `update_plan`
+  or `export_selection`, the object's `digest`, and a plain-text `summary`
+  written by the Gateway from that object; never from client text). Only a
+  Gateway feature that holds the object opens such a request, so no request body
+  can carry a binding, and the capabilities of a bound grant (`updates:apply`,
+  `exports:create`) are refused in an ordinary request. The approval screen shows
+  the summary as plain text (hidden and direction characters as escapes). The
+  requesting device claims it once and must send the `digest` it saw in the claim
+  (`409` if it differs, `400` if missing; an ordinary request refuses a digest).
+  The claimed grant opens no management route; it is spent once by the Gateway
+  feature that holds the object, which names the object's kind and digest: a
+  different object is `409` and leaves the grant unused, an expired, revoked or
+  spent grant is `403`, and a spent request reads `used`. Expiry and device
+  revocation work as for any grant.
 - Android uses monotonic remaining lifetime, clears access immediately on local
   revoke/pairing changes, and attempts old-account remote cleanup independently.
   Offline cleanup cannot promise server confirmation; the UI says so and server

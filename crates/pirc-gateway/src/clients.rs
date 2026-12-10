@@ -551,7 +551,7 @@ mod rotation_tests {
             .unwrap();
         let granted = app
             .management
-            .claim("alice", &device.id, &grant.request.id, &verifier)
+            .claim("alice", &device.id, &grant.request.id, &verifier, None)
             .unwrap();
         app.db
             .lock()

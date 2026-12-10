@@ -6,8 +6,15 @@
 //! that has no token yet asks, a browser approves, and the app claims a
 //! device token with its verifier and the confirmation code.
 
+// The producers (the update coordinator, M13 exports) arrive in later steps;
+// until then only tests call the binding entry points.
+#[allow(dead_code)]
+mod binding;
 mod pairing;
 
+use binding::{Binding, check_claim_digest};
+#[allow(unused_imports)] // Public for the producers of later steps.
+pub use binding::{BindingKind, BindingView, BoundObject, ObjectDigest};
 pub use pairing::is_anonymous_route;
 
 use std::collections::HashMap;
@@ -56,6 +63,22 @@ pub enum ManagementCapability {
     /// lifetime in [`ManagementRequestView::pairing`].
     #[serde(rename = "devices:pair")]
     DevicesPair,
+    /// Apply one prepared update plan. Only a bound grant
+    /// ([`BindingKind::UpdatePlan`]) carries it.
+    #[serde(rename = "updates:apply")]
+    UpdatesApply,
+    /// Create one export of an exact selection. Only a bound grant
+    /// ([`BindingKind::ExportSelection`]) carries it.
+    #[serde(rename = "exports:create")]
+    ExportsCreate,
+}
+
+impl ManagementCapability {
+    /// True for a capability that exists only as part of a bound grant: an
+    /// ordinary request for it is refused.
+    pub fn requires_binding(self) -> bool {
+        matches!(self, Self::UpdatesApply | Self::ExportsCreate)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -65,6 +88,8 @@ pub enum ManagementRequestStatus {
     Approved,
     Denied,
     Claimed,
+    /// A bound grant that was spent on its object.
+    Used,
     Revoked,
     Expired,
 }
@@ -81,6 +106,10 @@ pub struct ManagementRequestView {
     /// Lifetime of a device this grant could pair; present with `devices:pair`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pairing: Option<PairingTerms>,
+    /// What a bound grant approves: the object's kind and digest and the
+    /// summary the Gateway wrote from it. Absent for an ordinary grant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub binding: Option<BindingView>,
 }
 
 /// What approving `devices:pair` allows: each new device lives this long.
@@ -106,6 +135,8 @@ pub struct ManagementGrant {
     pub expires_at: i64,
     pub server_now: i64,
     pub capabilities: Vec<ManagementCapability>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub binding: Option<BindingView>,
 }
 
 /// An authorizer for requests that normally reject device bearer tokens.
@@ -140,6 +171,8 @@ struct ManagementRequest {
     device_name: String,
     challenge: String,
     capabilities: Vec<ManagementCapability>,
+    /// The object a bound grant is for; none for an ordinary request.
+    binding: Option<Binding>,
     status: ManagementRequestStatus,
     created_at: i64,
     request_expires_at: i64,
@@ -161,6 +194,7 @@ impl ManagementRequest {
                 .capabilities
                 .contains(&ManagementCapability::DevicesPair)
                 .then_some(terms),
+            binding: self.binding.as_ref().map(Binding::view),
         }
     }
 
@@ -356,6 +390,26 @@ impl NativeManagementGrants {
         capabilities: Vec<ManagementCapability>,
         replace: bool,
     ) -> ApiResult<ManagementRequestCreated> {
+        // A capability that exists only for a bound grant is never granted
+        // without the object it is bound to.
+        if capabilities
+            .iter()
+            .any(|capability| capability.requires_binding())
+        {
+            return Err(ApiError::invalid_input());
+        }
+        self.create_with(owner, device_id, challenge, capabilities, replace, None)
+    }
+
+    fn create_with(
+        &self,
+        owner: &str,
+        device_id: &str,
+        challenge: &str,
+        capabilities: Vec<ManagementCapability>,
+        replace: bool,
+        binding: Option<Binding>,
+    ) -> ApiResult<ManagementRequestCreated> {
         if !valid_hex_sha256(challenge)
             || capabilities.is_empty()
             || capabilities.len() > 2
@@ -432,6 +486,7 @@ impl NativeManagementGrants {
             device_name: device.name,
             challenge: challenge.to_owned(),
             capabilities: capabilities.clone(),
+            binding,
             status: ManagementRequestStatus::Pending,
             created_at: stamp,
             request_expires_at,
@@ -500,6 +555,7 @@ impl NativeManagementGrants {
         device_id: &str,
         id: &str,
         verifier: &str,
+        digest: Option<&str>,
     ) -> ApiResult<ManagementGrant> {
         let stamp = self.stamp();
         let mut state = self.lock();
@@ -523,6 +579,7 @@ impl NativeManagementGrants {
                 "Management verifier is invalid",
             ));
         }
+        check_claim_digest(request.binding.as_ref(), digest)?;
 
         // The state mutex makes claim consumption atomic, including concurrent
         // redemptions from duplicate HTTP requests.
@@ -533,14 +590,18 @@ impl NativeManagementGrants {
         let token_hash = sha256_hex(&token);
         let server_now = self.stamp();
         let expires_at = server_now.saturating_add(MANAGEMENT_GRANT_TTL_MS);
-        let (capabilities, request_id) = {
+        let (capabilities, binding, request_id) = {
             let request = state.requests.get_mut(id).ok_or_else(request_not_found)?;
             request.status = ManagementRequestStatus::Claimed;
             request.challenge.clear();
             request.grant_token_hash = Some(token_hash.clone());
             request.grant_expires_at = Some(expires_at);
             request.cleanup_at = expires_at.saturating_add(TERMINAL_RETENTION_MS);
-            (request.capabilities.clone(), request.id.clone())
+            (
+                request.capabilities.clone(),
+                request.binding.as_ref().map(Binding::view),
+                request.id.clone(),
+            )
         };
         state.grant_index.insert(token_hash, request_id);
         Ok(ManagementGrant {
@@ -548,6 +609,7 @@ impl NativeManagementGrants {
             expires_at,
             server_now,
             capabilities,
+            binding,
         })
     }
 
@@ -603,7 +665,9 @@ impl ManagementGrantAuthorizer for NativeManagementGrants {
         let Some(request) = state.requests.get(&request_id) else {
             return false;
         };
+        // A bound grant is spent only through `redeem_bound`, on its object.
         request.is_management()
+            && request.binding.is_none()
             && request.status == ManagementRequestStatus::Claimed
             && request.owner == user
             && request.device_id == device_id
@@ -697,6 +761,10 @@ struct CreateBody {
 #[serde(deny_unknown_fields)]
 struct ClaimBody {
     verifier: String,
+    /// The digest of a bound request's object, as the request showed it;
+    /// required for a bound request and refused for an ordinary one.
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 fn body_value<T: Serialize>(value: &T) -> Value {
@@ -783,12 +851,18 @@ async fn claim(
         .as_deref()
         .ok_or_else(|| ApiError::new(403, "forbidden", "A paired device is required"))?;
     let body: ClaimBody = body.parse()?;
-    if !valid_verifier(&body.verifier) {
+    if !valid_verifier(&body.verifier)
+        || body.digest.as_deref().is_some_and(|d| !valid_hex_sha256(d))
+    {
         return Err(ApiError::invalid_input());
     }
-    let grant = app
-        .management
-        .claim(&identity.user, device_id, &id, &body.verifier)?;
+    let grant = app.management.claim(
+        &identity.user,
+        device_id,
+        &id,
+        &body.verifier,
+        body.digest.as_deref(),
+    )?;
     Ok(ok(body_value(&grant)))
 }
 
@@ -873,7 +947,9 @@ mod tests {
         secret: &str,
     ) -> ManagementGrant {
         management.decide(owner, None, id, true).unwrap();
-        management.claim(owner, device_id, id, secret).unwrap()
+        management
+            .claim(owner, device_id, id, secret, None)
+            .unwrap()
     }
 
     #[test]
@@ -918,12 +994,12 @@ mod tests {
         );
         assert!(
             management
-                .claim("owner", &other.id, &created.request.id, &secret)
+                .claim("owner", &other.id, &created.request.id, &secret, None)
                 .is_err()
         );
         assert_eq!(
             management
-                .claim("owner", &phone.id, &created.request.id, &secret)
+                .claim("owner", &phone.id, &created.request.id, &secret, None)
                 .unwrap_err()
                 .status,
             409
@@ -933,13 +1009,13 @@ mod tests {
             .unwrap();
         assert_eq!(
             management
-                .claim("owner", &phone.id, &created.request.id, &verifier())
+                .claim("owner", &phone.id, &created.request.id, &verifier(), None)
                 .unwrap_err()
                 .status,
             403
         );
         let redeemed = management
-            .claim("owner", &phone.id, &created.request.id, &secret)
+            .claim("owner", &phone.id, &created.request.id, &secret, None)
             .unwrap();
         assert!(valid_grant_token(&redeemed.token));
         assert_eq!(
@@ -949,7 +1025,7 @@ mod tests {
         assert_eq!(redeemed.capabilities, vec![ManagementCapability::Providers]);
         assert!(
             management
-                .claim("owner", &phone.id, &created.request.id, &secret)
+                .claim("owner", &phone.id, &created.request.id, &secret, None)
                 .is_err()
         );
         assert_eq!(
@@ -1071,6 +1147,7 @@ mod tests {
                 &phone.id,
                 &replacement.request.id,
                 &replacement_secret,
+                None,
             )
             .unwrap();
         clock.fetch_add(MANAGEMENT_GRANT_TTL_MS, Ordering::SeqCst);

@@ -266,6 +266,7 @@ impl NativeManagementGrants {
                 device_name: device_name.to_owned(),
                 challenge: challenge.to_owned(),
                 capabilities: Vec::new(),
+                binding: None,
                 status: ManagementRequestStatus::Pending,
                 created_at: stamp,
                 request_expires_at,
