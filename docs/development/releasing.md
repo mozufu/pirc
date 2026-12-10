@@ -207,6 +207,9 @@ still use the debug key. Forks must configure their own secrets.
    gh workflow run release.yml --ref main --repo iceice666/pirc -f tag=v0.8.0 -F android=true
    ```
 
+   Add `-F images=true` to build and push the Docker images too
+   ([Release files and the draft](#release-files-and-the-draft)).
+
    The version is an example; choose the actual next reviewed version. Disabling
    Android produces only native/Web assets and does not require signing secrets.
    Do not reuse an existing published version or Android build number.
@@ -268,6 +271,14 @@ The same job validates the release file with `pirc-release-info`, the Rust code 
 3. It reads the draft back through the API (it must still be a draft; names, sizes and digests must match the uploaded files), **downloads every asset again** and checks the downloaded bytes against `SHA256SUMS`, against `pirc-release.json` and against the files the build produced. A replaced, missing or extra asset fails the job. The release is offered to the owner to publish only after this passes.
 
 **Images (P47).** From the first release that ships Docker images, the job that builds them writes `dist/ci/images.json`, a list of `{ "name": …, "digest": "sha256:…" }` for every image it built (a built image without a digest is still listed, with no digest). The release file lists the digests, and the job refuses to finish when an image that was built has no valid digest in `pirc-release.json`, both when writing the file and after the re-download. With no `images.json` the check passes and `images` is `[]`.
+
+**Docker images (M10 step 5b).** The images `ghcr.io/mozufu/pirc-gateway` and `ghcr.io/mozufu/pirc-node` are built from `deploy/docker/Containerfile` only when the workflow is run by hand with the `images` input on (`-F images=true`); a tag push builds none, so `images` stays `[]` until the owner turns them on. With it on:
+
+- **Docker images** builds both images on native Linux x86_64 and arm64 runners from the tagged commit, runs `deploy/docker/smoke.sh` on them (versions, user 10001, the Gateway's health on a fresh volume with secrets as files, the chat node's sandbox ready under the P55 settings and refused under Docker's defaults), and pushes `<version>-amd64` and `<version>-arm64`.
+- **Docker image indexes and digests** joins each image's two architectures into `<version>`, checks that the index holds `linux/amd64` and `linux/arm64`, and writes the index digests to `dist/ci/images.json`.
+- **Release files** refuses to start without both digests, and the draft is not made when an image job failed.
+- Images are pushed when they are built, before the draft is reviewed; they are not published with the release. Compose and the updater use the digests from `pirc-release.json`, never a tag.
+- The first push creates the packages in GHCR as **private**. Making them public and linking them to the repository is the owner's step, once.
 
 **Install hygiene.** Release builds install Dart packages with `flutter pub get --enforce-lockfile`, so `pubspec.lock` decides the versions. The release workflow runs no JavaScript install at all: the scripts use only Bun and Node built-ins. If a release build ever needs one, it must be `bun install --frozen-lockfile --ignore-scripts`, with an explicit reason for any package that needs its scripts. Every `uses:` in the release workflows is pinned to a full commit SHA (a local `./…` action is fine); `scripts/test/release-ci.test.ts` fails when one is not, when a `pub get` lacks `--enforce-lockfile`, or when the workflow publishes.
 

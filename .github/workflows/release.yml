@@ -13,6 +13,10 @@ on:
         description: Include signed Android beta APK (run Release setup first)
         default: true
         type: boolean
+      images:
+        description: Build and push the Docker images and list their digests (M10 step 5b; off until the owner turns it on)
+        default: false
+        type: boolean
 
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
@@ -34,6 +38,7 @@ jobs:
       tag: ${{ steps.metadata.outputs.tag }}
       commit: ${{ steps.metadata.outputs.commit }}
       android: ${{ steps.metadata.outputs.android }}
+      images: ${{ steps.images.outputs.images }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -50,6 +55,12 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           RELEASE_ANDROID: ${{ github.event_name == 'push' || inputs.android }}
         run: bun scripts/release-ci.ts prepare
+      # Images only when asked for by hand; a tag push builds none (images: []).
+      - name: Docker images requested
+        id: images
+        env:
+          RELEASE_IMAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.images }}
+        run: echo "images=$RELEASE_IMAGES" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-metadata
@@ -181,11 +192,128 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/pirc-release.keystore" "$RUNNER_TEMP/pirc-signing.csr" "$RUNNER_TEMP/pirc-signing.der"
 
+  images:
+    needs: prepare
+    if: needs.prepare.outputs.images == 'true'
+    name: Docker images (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    # Native runners: a fat-LTO release build under emulation takes hours.
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - name: Build the images from the tagged commit
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          REVISION: ${{ needs.prepare.outputs.commit }}
+        run: |
+          set -euo pipefail
+          for target in gateway node; do
+            docker build -f deploy/docker/Containerfile --target "$target" \
+              --build-arg "VERSION=$VERSION" --build-arg "REVISION=$REVISION" \
+              -t "localhost/pirc-$target:release" .
+          done
+      # Ubuntu 24.04 restricts unprivileged user namespaces; the chat node's
+      # sandbox needs the pirc-bwrap profile on such a host (P55).
+      - name: Smoke-test the images
+        run: |
+          sudo apparmor_parser -r -W deploy/docker/spike/apparmor-pirc-bwrap
+          deploy/docker/smoke.sh localhost/pirc-gateway:release localhost/pirc-node:release
+      - name: Push this architecture's images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          mkdir -p dist/ci/images
+          for target in gateway node; do
+            ref="$registry/pirc-$target:$VERSION-$ARCH"
+            docker tag "localhost/pirc-$target:release" "$ref"
+            docker push "$ref"
+            digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" \
+              | grep "^$registry/pirc-$target@" | head -n 1 | cut -d@ -f2)
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            echo "$digest" > "dist/ci/images/pirc-$target-$ARCH"
+          done
+          docker logout ghcr.io
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-images-${{ matrix.arch }}
+          path: dist/ci/images/
+          if-no-files-found: error
+          retention-days: 7
+
+  images-index:
+    needs: [prepare, images]
+    if: needs.prepare.outputs.images == 'true'
+    name: Docker image indexes and digests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: release-images-*
+          merge-multiple: true
+          path: dist/ci/images
+      # One index per image over both architectures; images.json lists each
+      # index digest, which pirc-release.json then carries (P47).
+      - name: Join the architectures and write images.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          entries=()
+          for target in gateway node; do
+            name="$registry/pirc-$target"
+            docker buildx imagetools create -t "$name:$VERSION" \
+              "$name@$(cat "dist/ci/images/pirc-$target-amd64")" \
+              "$name@$(cat "dist/ci/images/pirc-$target-arm64")"
+            digest=$(docker buildx imagetools inspect "$name:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            platforms=$(docker buildx imagetools inspect "$name@$digest" --format '{{json .Manifest}}' \
+              | jq -r '[.manifests[].platform | select(.os == "linux") | "\(.os)/\(.architecture)"] | sort | join(",")')
+            test "$platforms" = "linux/amd64,linux/arm64"
+            entries+=("$(jq -cn --arg name "$name" --arg digest "$digest" '{name: $name, digest: $digest}')")
+          done
+          mkdir -p dist/ci
+          printf '%s\n' "${entries[@]}" | jq -s . > dist/ci/images.json
+          cat dist/ci/images.json
+          docker logout ghcr.io
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-images
+          path: dist/ci/images.json
+          if-no-files-found: error
+          retention-days: 7
+
   draft:
-    needs: [prepare, native, android]
+    needs: [prepare, native, android, images-index]
     if: >-
       always() && needs.prepare.result == 'success' && needs.native.result == 'success' &&
-      (needs.android.result == 'success' || needs.android.result == 'skipped')
+      (needs.android.result == 'success' || needs.android.result == 'skipped') &&
+      (needs.images-index.result == 'success' ||
+      (needs.images-index.result == 'skipped' && needs.prepare.outputs.images != 'true'))
     name: Release files, draft and re-download check
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -217,15 +345,25 @@ jobs:
         with:
           name: release-android
           path: dist/ci/assets
-      # A job that builds Docker images (from the first release that ships them) uploads
-      # its digests as dist/ci/images.json, one {name, digest} per built image; this job
-      # refuses to go on when a built image has no digest in pirc-release.json (P47).
+      # The images-index job uploads the digests as dist/ci/images.json, one {name,
+      # digest} per built image; manifest refuses to go on when a built image has no
+      # digest in pirc-release.json (P47). Without images, pirc-release.json has none.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.prepare.outputs.images == 'true'
+        with:
+          name: release-images
+          path: dist/ci
       - name: Write pirc-release.json and SHA256SUMS from the final assets
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           RELEASE_ANDROID: ${{ needs.prepare.outputs.android }}
+          RELEASE_IMAGES: ${{ needs.prepare.outputs.images }}
         run: |
           set -euo pipefail
+          # Requested images must be listed: a missing file would mean images: [].
+          if [ "$RELEASE_IMAGES" = true ]; then
+            test "$(jq length dist/ci/images.json)" = 2
+          fi
           bun scripts/release-ci.ts manifest
           cd dist/ci/assets
           sha256sum -c SHA256SUMS

@@ -1,0 +1,50 @@
+name: Docker images
+
+# plans/updates.md step 5b: build the Gateway and Node release images on
+# Linux x86_64 and run deploy/docker/smoke.sh on them. Nothing is pushed;
+# Release CI builds and pushes the release images from the tag.
+on:
+  push:
+    branches: [main]
+    paths:
+      - deploy/docker/**
+      - Cargo.lock
+      - .github/workflows/docker.yml
+  pull_request:
+    paths:
+      - deploy/docker/**
+      - Cargo.lock
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: Build and smoke-test the images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          set -euo pipefail
+          for target in gateway node; do
+            docker build -f deploy/docker/Containerfile --target "$target" \
+              --build-arg "VERSION=check" --build-arg "REVISION=$GITHUB_SHA" \
+              -t "localhost/pirc-$target:check" .
+          done
+          docker image ls localhost/pirc-gateway:check localhost/pirc-node:check
+      # Ubuntu 24.04 restricts unprivileged user namespaces; the chat node's
+      # sandbox needs the pirc-bwrap profile on such a host (P55).
+      - name: Smoke test
+        run: |
+          sudo apparmor_parser -r -W deploy/docker/spike/apparmor-pirc-bwrap
+          deploy/docker/smoke.sh localhost/pirc-gateway:check localhost/pirc-node:check
