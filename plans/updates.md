@@ -576,6 +576,19 @@ system; state only in named volumes (`/var/lib/pirc/gateway`, `/var/lib/pirc/cha
 secrets through files (`*_FILE` variables), never baked in. The release file
 (`pirc-release.json`) lists each image digest.
 
+_Progress:_ secrets through files are done. `<NAME>_FILE` is read for a fixed
+list, `pirc_config::FILE_SECRETS` (`PIRC_NODE_TOKENS`, `PIRC_NODE_TOKEN`,
+`PIRC_PROXY_SECRET`, `PIRC_VAPID_PRIVATE_KEY`, `EXA_API_KEY`), never for every
+name ending in `_FILE`. `Env::from_process` reads the files once, so every reader
+of the environment sees the same values; both configurations refuse to start
+when both forms are set or a file cannot be read. The node and the gateway
+register each file in the private-directory registry, so the sandbox closes it to
+agents wherever it is (a Compose secret under `/run/secrets` included). Rules:
+[Secrets in files](../docs/deploy/secrets.md#secrets-in-files). Still to do for
+5b: the image files, the Release CI job that builds and pushes them and writes
+`dist/ci/images.json` (the manifest side already refuses a built image without a
+digest, P47), and a CI build check.
+
 **5c Compose.** `deploy/docker/compose.yaml` and `.env.example`: `gateway`, `chat`
 (per 5a) and `updater` in M10. Use a local test client and disposable credentials
 for Compose acceptance; do not depend on the old Web app or on production pairing.
