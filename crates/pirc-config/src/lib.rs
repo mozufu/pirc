@@ -20,11 +20,13 @@ pub mod modes;
 pub mod node;
 pub mod private_files;
 pub mod registry;
+mod secret_files;
 pub mod text;
 
 pub use node::{
     BrowserSettings, ConfigWorkspace, NodeConfig, POTS_WORKSPACE_ID, SandboxSettings, Viewport,
 };
+pub use secret_files::FILE_SECRETS;
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 /// Node transport frames are capped at 16 MiB; a base64 upload (4/3 larger) must fit in one.
@@ -51,9 +53,13 @@ fn error<T>(message: impl Into<String>) -> Result<T, ConfigError> {
 pub struct Env {
     vars: BTreeMap<String, String>,
     cwd: PathBuf,
+    /// What [`Env::with_secret_files`] could not read.
+    secret_file_errors: Vec<String>,
 }
 
 impl Env {
+    /// The process environment, with the secrets given as files read in
+    /// ([`Env::with_secret_files`]).
     pub fn from_process() -> Self {
         Self {
             vars: std::env::vars_os()
@@ -62,7 +68,9 @@ impl Env {
                 })
                 .collect(),
             cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/")),
+            secret_file_errors: Vec::new(),
         }
+        .with_secret_files()
     }
 
     /// A test environment: these variables, relative paths resolved against `cwd`.
@@ -76,6 +84,7 @@ impl Env {
                 .map(|(name, value)| (name.to_owned(), value.to_owned()))
                 .collect(),
             cwd: cwd.into(),
+            secret_file_errors: Vec::new(),
         }
     }
 
@@ -276,6 +285,7 @@ pub struct GatewayConfig {
 impl GatewayConfig {
     /// Read the configuration and create the state directories (mode 0700).
     pub fn load(env: &Env) -> Result<Self, ConfigError> {
+        env.check_secret_files()?;
         for legacy in ["PIRC_WORKSPACES", "PIRC_NODE_ID"] {
             if env.get(legacy).is_some_and(|value| !value.is_empty()) {
                 return error(format!(
@@ -717,6 +727,60 @@ mod tests {
         fails(
             &[("PIRC_DEVICE_TOKEN_IDLE_DAYS", "40")],
             "cannot exceed PIRC_DEVICE_TOKEN_MAX_DAYS",
+        );
+    }
+
+    #[test]
+    fn secrets_from_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let state = state.to_str().unwrap();
+        let tokens = dir.path().join("tokens");
+        std::fs::write(&tokens, format!("{TOKENS}\n")).unwrap();
+        let secret = dir.path().join("proxy");
+        std::fs::write(&secret, "abcdef0123456789abcdef0123456789\n").unwrap();
+        let config = GatewayConfig::load(
+            &base(
+                state,
+                &[
+                    ("PIRC_NODE_TOKENS", ""),
+                    ("PIRC_NODE_TOKENS_FILE", tokens.to_str().unwrap()),
+                    ("PIRC_PROXY_SECRET", ""),
+                    ("PIRC_PROXY_SECRET_FILE", secret.to_str().unwrap()),
+                ],
+            )
+            .with_secret_files(),
+        )
+        .unwrap();
+        assert_eq!(config.node_tokens["n1"], "0123456789abcdef0123456789abcdef");
+        assert_eq!(
+            config.auth.proxy_secret.as_deref(),
+            Some("abcdef0123456789abcdef0123456789")
+        );
+        let error = GatewayConfig::load(
+            &base(state, &[("PIRC_PROXY_SECRET_FILE", "missing")]).with_secret_files(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.0,
+            "Set PIRC_PROXY_SECRET or PIRC_PROXY_SECRET_FILE, not both"
+        );
+        let error = GatewayConfig::load(
+            &base(
+                state,
+                &[
+                    ("PIRC_PROXY_SECRET", ""),
+                    ("PIRC_PROXY_SECRET_FILE", "missing"),
+                ],
+            )
+            .with_secret_files(),
+        )
+        .unwrap_err();
+        assert!(
+            error
+                .0
+                .starts_with("PIRC_PROXY_SECRET_FILE: cannot read /work/missing: "),
+            "{error}"
         );
     }
 

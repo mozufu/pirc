@@ -209,6 +209,9 @@ pub fn node_private_dirs(config: &NodeConfig, env: &Env) -> Vec<PathBuf> {
     if let Some(dir) = env.get("CREDENTIALS_DIRECTORY").filter(|s| !s.is_empty()) {
         dirs.push(env.resolve(dir));
     }
+    // Secrets given as files (`PIRC_NODE_TOKEN_FILE`): the file itself, not
+    // its directory, which may be the home directory.
+    dirs.extend(env.secret_files());
     dirs
 }
 
@@ -228,8 +231,8 @@ pub fn register_node(config: &NodeConfig, env: &Env, temp_parent: Option<&Path>)
     )
 }
 
-/// Gateway credentials/uploads and a separately configured database are private
-/// too. Register before opening stores or accepting connections.
+/// Gateway credentials/uploads, a separately configured database and the
+/// gateway's secret files are private too. Register before opening stores or accepting connections.
 pub fn register_gateway(config: &GatewayConfig, env: &Env) -> io::Result<()> {
     Registry::open(env)?.update(
         &key("gateway", "gateway", &config.state_dir),
@@ -237,15 +240,19 @@ pub fn register_gateway(config: &GatewayConfig, env: &Env) -> io::Result<()> {
             version: 1,
             kind: "gateway".into(),
             id: "gateway".into(),
-            private_dirs: paths([
-                config.state_dir.clone(),
-                config.uploads_dir.clone(),
-                config
-                    .database_path
-                    .parent()
-                    .unwrap_or(Path::new("/"))
-                    .to_path_buf(),
-            ])?,
+            private_dirs: paths(
+                [
+                    config.state_dir.clone(),
+                    config.uploads_dir.clone(),
+                    config
+                        .database_path
+                        .parent()
+                        .unwrap_or(Path::new("/"))
+                        .to_path_buf(),
+                ]
+                .into_iter()
+                .chain(env.secret_files()),
+            )?,
         },
     )
 }
@@ -335,7 +342,16 @@ mod tests {
         node.browser.profiles_dir = env.resolve("separate-browser");
         node.workspace_memory_dir = env.resolve("separate-memory");
         node.database_path = env.resolve("separate-db/node.sqlite");
-        register_node(&node, &env, Some(&env.resolve("temp-parent"))).unwrap();
+        fs::write(env.resolve("node-token"), &node.node_token).unwrap();
+        let node_env = Env::new(
+            env.vars()
+                .filter(|(name, _)| *name != "PIRC_NODE_TOKEN")
+                .chain([("PIRC_NODE_TOKEN_FILE", "node-token")])
+                .collect::<Vec<_>>(),
+            env.resolve("."),
+        )
+        .with_secret_files();
+        register_node(&node, &node_env, Some(&env.resolve("temp-parent"))).unwrap();
         let snapshot = private_dirs(&env).unwrap();
         for name in [
             "state",
@@ -345,6 +361,7 @@ mod tests {
             "separate-memory",
             "separate-db",
             "temp-parent",
+            "node-token",
         ] {
             assert!(
                 snapshot.contains(&env.resolve(name).display().to_string()),
@@ -365,16 +382,17 @@ mod tests {
                 ("PIRC_STATE_DIR", "gateway-state"),
                 ("PIRC_TIMEZONE", "UTC"),
                 ("HOME", env.home().to_str().unwrap()),
+                ("EXA_API_KEY_FILE", "exa-key"),
             ],
             env.resolve("."),
         );
+        fs::write(env.resolve("exa-key"), "key\n").unwrap();
+        let gateway_env = gateway_env.with_secret_files();
         let gateway = GatewayConfig::load(&gateway_env).unwrap();
         register_gateway(&gateway, &gateway_env).unwrap();
-        assert!(
-            private_dirs(&env)
-                .unwrap()
-                .contains(&gateway.state_dir.display().to_string())
-        );
+        let snapshot = private_dirs(&env).unwrap();
+        assert!(snapshot.contains(&gateway.state_dir.display().to_string()));
+        assert!(snapshot.contains(&env.resolve("exa-key").display().to_string()));
         for file in fs::read_dir(root(&env)).unwrap().map(|e| e.unwrap().path()) {
             assert_eq!(file.metadata().unwrap().mode() & 0o777, 0o600);
             if file.extension().is_some_and(|e| e == "json") {

@@ -136,6 +136,7 @@ impl NodeConfig {
     /// Read the configuration for `role` and create the state directories
     /// (state, uploads and sessions, mode 0700).
     pub fn load(env: &Env, role: NodeRole) -> Result<Self, ConfigError> {
+        env.check_secret_files()?;
         if env.get("PIRC_CHAT").is_some() {
             return error(
                 "PIRC_CHAT was removed; run `pirc-node chat` for the chat role or `pirc-node` for a coding node",

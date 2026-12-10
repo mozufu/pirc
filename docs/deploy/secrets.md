@@ -26,12 +26,30 @@ openssl rand -base64 36        # a node token or the proxy secret (48 chars, ≥
 
 The gateway rejects node tokens shorter than 32 characters and duplicated tokens, and a `PIRC_PROXY_SECRET` shorter than 32 characters. The NixOS module generates the local node's token itself (`/var/lib/pirc/daemon/local-node-token`, 0600, owned by the gateway account) and merges it into `PIRC_NODE_TOKENS` at start.
 
+## Secrets in files
+
+Five secrets can also be given as a file: set `<NAME>_FILE` to the file's path instead of `<NAME>`. This is how Docker and Compose pass secrets (`/run/secrets/<name>`), and it keeps the value out of the process environment and `docker inspect`.
+
+| Variable                 | File variable                 |
+| ------------------------ | ----------------------------- |
+| `PIRC_NODE_TOKENS`       | `PIRC_NODE_TOKENS_FILE`       |
+| `PIRC_NODE_TOKEN`        | `PIRC_NODE_TOKEN_FILE`        |
+| `PIRC_PROXY_SECRET`      | `PIRC_PROXY_SECRET_FILE`      |
+| `PIRC_VAPID_PRIVATE_KEY` | `PIRC_VAPID_PRIVATE_KEY_FILE` |
+| `EXA_API_KEY`            | `EXA_API_KEY_FILE`            |
+
+- The file is read once, at start; line breaks at its end are removed, so `openssl rand -base64 36 > file` works. A relative path is resolved against the working directory.
+- Setting both `<NAME>` and `<NAME>_FILE`, a missing or unreadable file, a file that is not UTF-8 text and a file larger than 64 KiB stop the start with the variable's name. An empty file counts as unset, as an empty variable does.
+- Only these five names are read this way. Other variables that end in `_FILE` (`PIRC_MODELS_FILE`, `SSL_CERT_FILE`) keep their own meaning. Provider keys use `apiKeyFile` in `models.json`.
+- The node and the gateway register each such file as private: the sandbox closes it to agents, terminals and commands wherever it is, as it closes `PIRC_STATE_DIR`.
+- Rotating a file secret works like rotating the variable: change the file, then restart.
+
 ## Placement rules
 
 - **Never in the Nix store**: not in `services.pirc.models` as a literal `apiKey`, not in `services.pirc.environment`, not in `agentConfig.env`, not in a workspace's `defaults`. Use `environmentFile` (systemd `KEY=value`), `apiKeyFile`, or `apiKeyCommand`.
 - **Never in Git**: `.env`, `DEPLOY.md`-style host notes with tokens, `agent.env`. The repository's `.gitignore` covers `.env*` and `DEPLOY.md`; check yours.
 - **Gateway secrets are the gateway account's**: on NixOS the gateway runs as `pirc-gateway` and the node as `pirc`, so an `apiKeyFile` must be readable by `pirc-gateway` (sops-nix: `owner = "pirc-gateway"`), and the node never receives the gateway's `environmentFile`.
-- **Node secrets stay out of agents' reads**: the sandbox denies `PIRC_STATE_DIR` and the systemd credentials directory by default; so does `~/.local/pirc-node` (where the macOS layout keeps `agent.env`; never `PIRC_STATE_DIR`, see [Node configuration](node.md#state)). If the node's env file lives anywhere else, add that directory to `sandbox.filesystem.denyRead`.
+- **Node secrets stay out of agents' reads**: the sandbox denies `PIRC_STATE_DIR`, the systemd credentials directory and every [secret file](#secrets-in-files) by default; so does `~/.local/pirc-node` (where the macOS layout keeps `agent.env`; never `PIRC_STATE_DIR`, see [Node configuration](node.md#state)). If the node's env file lives anywhere else, add that directory to `sandbox.filesystem.denyRead`.
 - **Logs**: the gateway logs classification only for provider errors, never bodies or tokens. Do not raise the log level of a proxy so that it logs `Authorization` headers.
 
 ## Rotation
