@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../format.dart';
+import '../plain_text.dart';
 import '../work/work_data.dart';
 import 'chat_list_screen.dart';
 import 'decision_sheet.dart';
@@ -100,8 +101,8 @@ String prettyArgs(String args) {
     final c = args[i];
     if (inString) {
       final unit = c.codeUnitAt(0);
-      if (!escaped && _hiddenUnit(unit)) {
-        out.write(_jsonEscape(unit));
+      if (!escaped && hiddenUnit(unit)) {
+        out.write(unitEscape(unit));
         continue;
       }
       if (!escaped &&
@@ -110,8 +111,8 @@ String prettyArgs(String args) {
           (args.codeUnitAt(i + 1) & 0xff80) == 0xdc00) {
         // A Unicode tag character (U+E0000 to U+E007F): invisible.
         out
-          ..write(_jsonEscape(unit))
-          ..write(_jsonEscape(args.codeUnitAt(i + 1)));
+          ..write(unitEscape(unit))
+          ..write(unitEscape(args.codeUnitAt(i + 1)));
         i++;
         continue;
       }
@@ -162,22 +163,6 @@ String prettyArgs(String args) {
   }
   return out.toString();
 }
-
-/// Format and other invisible characters that can hide or reorder text:
-/// soft hyphen, Arabic letter mark, Mongolian vowel separator, zero-width
-/// characters, direction marks, embeddings, overrides and isolates, invisible
-/// operators and the byte order mark.
-bool _hiddenUnit(int unit) =>
-    unit == 0x00ad ||
-    unit == 0x061c ||
-    unit == 0x180e ||
-    (unit >= 0x200b && unit <= 0x200f) ||
-    (unit >= 0x202a && unit <= 0x202e) ||
-    (unit >= 0x2060 && unit <= 0x2064) ||
-    (unit >= 0x2066 && unit <= 0x206f) ||
-    unit == 0xfeff;
-
-String _jsonEscape(int unit) => '\\u${unit.toRadixString(16).padLeft(4, '0')}';
 
 final _digestMatches = Expando<bool>('argsDigest');
 

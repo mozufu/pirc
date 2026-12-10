@@ -955,6 +955,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get capabilityDevicesPair => '配對可以使用這個 Gateway 的新裝置';
 
   @override
+  String get capabilityUpdatesApply => '套用下方說明的更新';
+
+  @override
+  String get capabilityExportsCreate => '建立下方說明的匯出';
+
+  @override
+  String get approvalBoundUpdatePlan => '一份更新計畫';
+
+  @override
+  String get approvalBoundExportSelection => '一份匯出選取範圍';
+
+  @override
+  String approvalBoundDigest(String digest) {
+    return '指紋：$digest';
+  }
+
+  @override
+  String get approvalBoundOnce => '這個核准只能用一次，而且只對這裡說明的內容有效。';
+
+  @override
+  String get approvalBoundUnreadable =>
+      '這個請求的內容，這個版本的 App 無法顯示，因此不能在這裡核准。請更新 App 後再請求一次。';
+
+  @override
   String approvalTitle(String device) {
     return '$device 請求存取';
   }

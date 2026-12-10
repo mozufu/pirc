@@ -999,6 +999,31 @@ class AppLocalizationsEn extends AppLocalizations {
       'Pair new devices that can use this Gateway';
 
   @override
+  String get capabilityUpdatesApply => 'Apply the update described below';
+
+  @override
+  String get capabilityExportsCreate => 'Create the export described below';
+
+  @override
+  String get approvalBoundUpdatePlan => 'One update plan';
+
+  @override
+  String get approvalBoundExportSelection => 'One export selection';
+
+  @override
+  String approvalBoundDigest(String digest) {
+    return 'Fingerprint: $digest';
+  }
+
+  @override
+  String get approvalBoundOnce =>
+      'This approval works once, and only for exactly what is described here.';
+
+  @override
+  String get approvalBoundUnreadable =>
+      'This request is for something this version of the app cannot show, so it cannot be approved here. Update the app and ask again.';
+
+  @override
   String approvalTitle(String device) {
     return '$device asks for access';
   }

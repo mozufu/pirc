@@ -11,6 +11,7 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../format.dart';
+import '../plain_text.dart';
 import 'management_access.dart';
 
 /// Paired devices and the revocations a node has not applied yet, read with
@@ -376,10 +377,16 @@ class _NameDialogState extends State<_NameDialog> {
   }
 }
 
+/// The capabilities that exist only as part of a bound grant: a request for
+/// one without its binding cannot be shown, so it is not offered for approval.
+const _boundCapabilities = {'updates:apply', 'exports:create'};
+
 /// The Web build's approval screen (`/?nativeManagement=<id>`): the device,
 /// each capability in its own words, the pairing lifetime for
-/// `devices:pair`, and Approve or Deny. The Gateway accepts these two calls
-/// only from a browser identity.
+/// `devices:pair`, for a bound grant the object it is for (its kind, the
+/// summary the Gateway wrote and a short fingerprint, all as plain text), and
+/// Approve or Deny. The Gateway accepts these two calls only from a browser
+/// identity.
 class ManagementApprovalScreen extends ConsumerStatefulWidget {
   const ManagementApprovalScreen({super.key, required this.requestId});
   final String requestId;
@@ -425,55 +432,108 @@ class _ManagementApprovalScreenState
       'devices:read' => l10n.capabilityDevicesRead,
       'devices:revoke' => l10n.capabilityDevicesRevoke,
       'devices:pair' => l10n.capabilityDevicesPair,
+      'updates:apply' => l10n.capabilityUpdatesApply,
+      'exports:create' => l10n.capabilityExportsCreate,
       _ => c,
     };
+    String? bindingKind(ManagementBinding b) => switch (b.kind) {
+      'update_plan' => l10n.approvalBoundUpdatePlan,
+      'export_selection' => l10n.approvalBoundExportSelection,
+      _ => null,
+    };
     final Widget body = switch (request) {
-      AsyncValue(:final value?) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(l10n.approvalTitle(value.deviceName), style: text.titleLarge),
-          const SizedBox(height: 12),
-          for (final c in value.capabilities)
-            ListTile(
-              leading: const Icon(LucideIcons.keyRound),
-              title: Text(capability(c)),
-              subtitle: c == 'devices:pair' && value.pairingMaxDays != null
-                  ? Text(
-                      l10n.approvalPairingLifetime(
-                        value.pairingIdleDays ?? 0,
-                        value.pairingMaxDays!,
-                      ),
-                    )
-                  : null,
-            ),
-          const SizedBox(height: 12),
-          Text(l10n.approvalGrantLifetime, style: text.bodySmall),
-          const SizedBox(height: 16),
-          if (_decided != null)
-            Text(
-              _decided!.status == 'approved'
-                  ? l10n.approvalApproved
-                  : l10n.approvalDenied,
-              style: text.titleMedium,
-            )
-          else if (value.status != 'pending')
-            Text(l10n.approvalNotPending, style: text.titleMedium)
-          else
-            Row(
-              children: [
-                OutlinedButton(
-                  onPressed: _busy ? null : () => _decide(false),
-                  child: Text(l10n.approvalDeny),
+      AsyncValue(:final value?) => Builder(
+        builder: (context) {
+          final binding = value.binding;
+          // A bound capability without a readable binding, or a binding of a
+          // kind this version does not know, is never approved blind.
+          final unreadable =
+              (binding == null &&
+                  value.capabilities.any(_boundCapabilities.contains)) ||
+              (binding != null && bindingKind(binding) == null);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.approvalTitle(value.deviceName),
+                style: text.titleLarge,
+              ),
+              const SizedBox(height: 12),
+              for (final c in value.capabilities)
+                ListTile(
+                  leading: const Icon(LucideIcons.keyRound),
+                  title: Text(capability(c)),
+                  subtitle: c == 'devices:pair' && value.pairingMaxDays != null
+                      ? Text(
+                          l10n.approvalPairingLifetime(
+                            value.pairingIdleDays ?? 0,
+                            value.pairingMaxDays!,
+                          ),
+                        )
+                      : null,
                 ),
-                const SizedBox(width: 12),
-                FilledButton(
-                  onPressed: _busy ? null : () => _decide(true),
-                  child: Text(l10n.approvalApprove),
+              if (binding != null && !unreadable) ...[
+                const SizedBox(height: 12),
+                Text(bindingKind(binding)!, style: text.titleSmall),
+                const SizedBox(height: 4),
+                // Plain text only: no Markdown, no links, hidden and direction
+                // characters as escapes. The words come from the Gateway.
+                Text(
+                  plainText(binding.summary),
+                  key: const Key('approval-binding-summary'),
+                  style: text.bodyMedium,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n.approvalBoundDigest(
+                    plainText(
+                      binding.digest.length > 16
+                          ? binding.digest.substring(0, 16)
+                          : binding.digest,
+                    ),
+                  ),
+                  key: const Key('approval-binding-digest'),
+                  style: text.bodySmall,
                 ),
               ],
-            ),
-          if (_error != null) Text(_error!, style: text.bodySmall),
-        ],
+              const SizedBox(height: 12),
+              Text(l10n.approvalGrantLifetime, style: text.bodySmall),
+              if (binding != null && !unreadable)
+                Text(l10n.approvalBoundOnce, style: text.bodySmall),
+              const SizedBox(height: 16),
+              if (unreadable)
+                Text(
+                  l10n.approvalBoundUnreadable,
+                  key: const Key('approval-binding-unreadable'),
+                  style: text.titleMedium,
+                )
+              else if (_decided != null)
+                Text(
+                  _decided!.status == 'approved'
+                      ? l10n.approvalApproved
+                      : l10n.approvalDenied,
+                  style: text.titleMedium,
+                )
+              else if (value.status != 'pending')
+                Text(l10n.approvalNotPending, style: text.titleMedium)
+              else
+                Row(
+                  children: [
+                    OutlinedButton(
+                      onPressed: _busy ? null : () => _decide(false),
+                      child: Text(l10n.approvalDeny),
+                    ),
+                    const SizedBox(width: 12),
+                    FilledButton(
+                      onPressed: _busy ? null : () => _decide(true),
+                      child: Text(l10n.approvalApprove),
+                    ),
+                  ],
+                ),
+              if (_error != null) Text(_error!, style: text.bodySmall),
+            ],
+          );
+        },
       ),
       AsyncValue(:final error?) when error is! NotConnected => Text(
         l10n.approvalMissing,

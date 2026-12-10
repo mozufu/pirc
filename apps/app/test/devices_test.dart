@@ -63,6 +63,9 @@ class _Management {
   String status = 'pending';
   String? claimedWith;
 
+  /// `binding` of a bound grant's request (updates.md step 6b).
+  Map<String, Object?>? binding;
+
   Map<String, Object?> _request(String status, List capabilities) => {
     'id': 'req1',
     'status': status,
@@ -72,6 +75,7 @@ class _Management {
     'capabilities': capabilities,
     if (capabilities.contains('devices:pair'))
       'pairing': {'idleDays': 30, 'maxDays': 90},
+    if (binding != null) 'binding': binding,
   };
 }
 
@@ -331,6 +335,139 @@ void main() {
       );
       expect(find.text('Pixel asks for access'), findsNothing);
       expect(m.gateway.requests.any((r) => r.path.contains('req1')), isFalse);
+    });
+  });
+
+  group('the approval screen for a bound grant (Web build)', () {
+    final digest = 'ab12cd34ef56' * 5 + 'abcd';
+    String char(int code) => String.fromCharCode(code);
+
+    Future<_Management> open(
+      WidgetTester tester, {
+      required Map<String, Object?>? binding,
+      List<String> capabilities = const ['updates:apply'],
+    }) async {
+      final m = _Management()
+        ..created = {'capabilities': capabilities}
+        ..binding = binding;
+      m.gateway.json['POST /api/native-management/requests/req1/approve'] =
+          (_) => m._request('approved', capabilities);
+      await pumpApp(
+        tester,
+        gateway: m.gateway,
+        web: true,
+        saved: Saved.unpaired(),
+        location: '/?nativeManagement=req1',
+      );
+      return m;
+    }
+
+    Map<String, Object?> plan(String summary, {String kind = 'update_plan'}) =>
+        {'kind': kind, 'digest': digest, 'summary': summary};
+
+    appTest('shows the kind, the Gateway summary and a fingerprint, and '
+        'approves with no client text', (tester) async {
+      final m = await open(
+        tester,
+        binding: plan('Update to 0.12.0\n2 hosts: gateway, node-1'),
+      );
+      expect(find.text('Apply the update described below'), findsOneWidget);
+      expect(find.text('One update plan'), findsOneWidget);
+      expect(
+        find.text('Update to 0.12.0\n2 hosts: gateway, node-1'),
+        findsOneWidget,
+      );
+      expect(find.text('Fingerprint: ${digest.substring(0, 16)}'), findsOne);
+      expect(
+        find.text(
+          'This approval works once, and only for exactly what is described '
+          'here.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+      expect(find.text('Approved. Go back to the app.'), findsOneWidget);
+      // The browser sends nothing the Gateway could take as the summary.
+      final approve = m.gateway.requests.singleWhere(
+        (r) => r.path.endsWith('/approve'),
+      );
+      expect(approve.json, anyOf(isNull, isEmpty));
+    });
+
+    appTest('an export selection reads in its own words', (tester) async {
+      await open(
+        tester,
+        binding: plan('Export 3 conversations', kind: 'export_selection'),
+        capabilities: const ['exports:create'],
+      );
+      expect(find.text('Create the export described below'), findsOneWidget);
+      expect(find.text('One export selection'), findsOneWidget);
+      expect(find.text('Export 3 conversations'), findsOneWidget);
+      expect(find.text('Approve'), findsOneWidget);
+    });
+
+    appTest('the summary is plain text: no Markdown, HTML or link, and '
+        'hidden characters show as escapes', (tester) async {
+      final summary =
+          '**Update** [now](https://evil.example/x) <b>bold</b> '
+          'https://evil.example\n'
+          'to ${char(0x202e)}0.12.0${char(0x200b)}${char(0xfeff)}'
+          '${char(0x1b)}[31m${String.fromCharCodes([0xdb40, 0xdc41])}';
+      await open(tester, binding: plan(summary));
+      final shown = tester.widget<Text>(
+        find.byKey(const Key('approval-binding-summary')),
+      );
+      expect(
+        shown.data,
+        '**Update** [now](https://evil.example/x) <b>bold</b> '
+        'https://evil.example\n'
+        r'to \u202e0.12.0\u200b\ufeff\u001b[31m\udb40\udc41',
+      );
+      expect(shown.textSpan, isNull, reason: 'a plain Text, no rich spans');
+      // Nothing on the screen can be tapped as a link, and no hidden
+      // character reaches a widget.
+      for (final widget in tester.widgetList<Text>(find.byType(Text))) {
+        final units = (widget.data ?? '').codeUnits;
+        for (final hidden in [0x202e, 0x200b, 0xfeff, 0x1b, 0xdb40]) {
+          expect(units, isNot(contains(hidden)), reason: '$hidden');
+        }
+      }
+      expect(find.byType(InkWell), findsWidgets); // the buttons only
+      expect(find.text('[now](https://evil.example/x)'), findsNothing);
+    });
+
+    appTest('a kind this version does not know cannot be approved', (
+      tester,
+    ) async {
+      await open(tester, binding: plan('Do something', kind: 'rotate_keys'));
+      expect(
+        find.byKey(const Key('approval-binding-unreadable')),
+        findsOneWidget,
+      );
+      expect(find.text('Approve'), findsNothing);
+      expect(find.text('Do something'), findsNothing);
+    });
+
+    appTest('a bound capability without its binding cannot be approved', (
+      tester,
+    ) async {
+      await open(tester, binding: null);
+      expect(
+        find.byKey(const Key('approval-binding-unreadable')),
+        findsOneWidget,
+      );
+      expect(find.text('Approve'), findsNothing);
+    });
+
+    appTest('a grant without a binding shows none of this', (tester) async {
+      await open(tester, binding: null, capabilities: const ['providers']);
+      expect(find.byKey(const Key('approval-binding-summary')), findsNothing);
+      expect(
+        find.byKey(const Key('approval-binding-unreadable')),
+        findsNothing,
+      );
+      expect(find.text('Approve'), findsOneWidget);
     });
   });
 

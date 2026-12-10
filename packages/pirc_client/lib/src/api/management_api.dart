@@ -3,6 +3,36 @@ import 'package:meta/meta.dart';
 import '../api_client.dart';
 import '../json.dart';
 
+/// What a bound management grant approves: one stored object, named by its
+/// kind and digest, with the summary the Gateway wrote from it. The summary
+/// is untrusted display text: show it as plain text only.
+@immutable
+class ManagementBinding {
+  const ManagementBinding({
+    required this.kind,
+    required this.digest,
+    required this.summary,
+  });
+
+  /// Null when the binding is missing a part, so a half-known binding is never
+  /// shown as an approval.
+  static ManagementBinding? fromJson(Object? json) {
+    final kind = str(field(json, 'kind'));
+    final digest = str(field(json, 'digest'));
+    final summary = str(field(json, 'summary'));
+    if (kind == null || digest == null || summary == null) return null;
+    return ManagementBinding(kind: kind, digest: digest, summary: summary);
+  }
+
+  /// `update_plan` or `export_selection`.
+  final String kind;
+
+  /// The SHA-256 of the object's canonical form, lower-case hex. A claim
+  /// names it.
+  final String digest;
+  final String summary;
+}
+
 /// A native management request as the Gateway shows it
 /// (`/api/native-management/requests/{id}`).
 @immutable
@@ -16,6 +46,7 @@ class ManagementRequest {
     required this.capabilities,
     this.pairingIdleDays,
     this.pairingMaxDays,
+    this.binding,
     this.verificationPath,
   });
 
@@ -31,19 +62,24 @@ class ManagementRequest {
     ],
     pairingIdleDays: number(field(field(json, 'pairing'), 'idleDays')),
     pairingMaxDays: number(field(field(json, 'pairing'), 'maxDays')),
+    binding: ManagementBinding.fromJson(field(json, 'binding')),
     verificationPath: str(field(json, 'verificationPath')),
   );
 
   final String id;
 
-  /// pending, approved, denied, claimed, revoked or expired.
+  /// pending, approved, denied, claimed, used, revoked or expired.
   final String status;
   final int expiresAt;
   final int serverNow;
   final String deviceName;
 
-  /// `providers`, `devices:read`, `devices:revoke`, `devices:pair`.
+  /// `providers`, `devices:read`, `devices:revoke`, `devices:pair`, and for a
+  /// bound grant `updates:apply` or `exports:create`.
   final List<String> capabilities;
+
+  /// The object a bound grant is for; null for an ordinary grant.
+  final ManagementBinding? binding;
 
   /// The lifetime of a device this grant could pair (`devices:pair`).
   final int? pairingIdleDays;
@@ -62,6 +98,7 @@ class ManagementGrantToken {
     required this.expiresAt,
     required this.serverNow,
     required this.capabilities,
+    this.binding,
   });
 
   factory ManagementGrantToken.fromJson(Object? json) => ManagementGrantToken(
@@ -72,12 +109,16 @@ class ManagementGrantToken {
       for (final c in array(field(json, 'capabilities')) ?? const [])
         if (c is String) c,
     ],
+    binding: ManagementBinding.fromJson(field(json, 'binding')),
   );
 
   final String token;
   final int expiresAt;
   final int serverNow;
   final List<String> capabilities;
+
+  /// The object the grant is bound to; null for an ordinary grant.
+  final ManagementBinding? binding;
 }
 
 /// `/api/native-management/requests`: a paired app asks, a browser approves,
@@ -107,10 +148,18 @@ class ManagementApi {
   Future<ManagementRequest> view(String id) async =>
       ManagementRequest.fromJson(await api.get(_path(id)));
 
-  Future<ManagementGrantToken> claim(String id, String verifier) async =>
-      ManagementGrantToken.fromJson(
-        await api.post(_path(id, 'claim'), {'verifier': verifier}),
-      );
+  /// A bound request is claimed with the digest it showed
+  /// ([ManagementRequest.binding]); an ordinary one without.
+  Future<ManagementGrantToken> claim(
+    String id,
+    String verifier, {
+    String? digest,
+  }) async => ManagementGrantToken.fromJson(
+    await api.post(_path(id, 'claim'), {
+      'verifier': verifier,
+      if (digest != null) 'digest': digest,
+    }),
+  );
 
   Future<ManagementRequest> cancel(String id) async =>
       ManagementRequest.fromJson(await api.delete(_path(id)));

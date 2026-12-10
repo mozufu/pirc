@@ -165,7 +165,7 @@ class ManagementAccess extends Notifier<AccessState> {
           );
         case 'denied':
           _end(AccessPhase.denied);
-        case 'expired' || 'revoked' || 'claimed':
+        case 'expired' || 'revoked' || 'claimed' || 'used':
           _end(AccessPhase.expired);
       }
     } on ApiError catch (error) {

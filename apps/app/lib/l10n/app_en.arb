@@ -633,6 +633,20 @@
   "capabilityDevicesRead": "See the list of paired devices",
   "capabilityDevicesRevoke": "Remove paired devices",
   "capabilityDevicesPair": "Pair new devices that can use this Gateway",
+  "capabilityUpdatesApply": "Apply the update described below",
+  "capabilityExportsCreate": "Create the export described below",
+  "approvalBoundUpdatePlan": "One update plan",
+  "approvalBoundExportSelection": "One export selection",
+  "approvalBoundDigest": "Fingerprint: {digest}",
+  "@approvalBoundDigest": {
+    "placeholders": {
+      "digest": {
+        "type": "String"
+      }
+    }
+  },
+  "approvalBoundOnce": "This approval works once, and only for exactly what is described here.",
+  "approvalBoundUnreadable": "This request is for something this version of the app cannot show, so it cannot be approved here. Update the app and ask again.",
   "approvalTitle": "{device} asks for access",
   "@approvalTitle": {
     "placeholders": {

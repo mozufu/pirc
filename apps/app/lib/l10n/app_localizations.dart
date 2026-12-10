@@ -1796,6 +1796,48 @@ abstract class AppLocalizations {
   /// **'Pair new devices that can use this Gateway'**
   String get capabilityDevicesPair;
 
+  /// No description provided for @capabilityUpdatesApply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply the update described below'**
+  String get capabilityUpdatesApply;
+
+  /// No description provided for @capabilityExportsCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Create the export described below'**
+  String get capabilityExportsCreate;
+
+  /// No description provided for @approvalBoundUpdatePlan.
+  ///
+  /// In en, this message translates to:
+  /// **'One update plan'**
+  String get approvalBoundUpdatePlan;
+
+  /// No description provided for @approvalBoundExportSelection.
+  ///
+  /// In en, this message translates to:
+  /// **'One export selection'**
+  String get approvalBoundExportSelection;
+
+  /// No description provided for @approvalBoundDigest.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint: {digest}'**
+  String approvalBoundDigest(String digest);
+
+  /// No description provided for @approvalBoundOnce.
+  ///
+  /// In en, this message translates to:
+  /// **'This approval works once, and only for exactly what is described here.'**
+  String get approvalBoundOnce;
+
+  /// No description provided for @approvalBoundUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'This request is for something this version of the app cannot show, so it cannot be approved here. Update the app and ask again.'**
+  String get approvalBoundUnreadable;
+
   /// No description provided for @approvalTitle.
   ///
   /// In en, this message translates to:
