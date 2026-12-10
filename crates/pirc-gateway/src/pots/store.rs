@@ -273,22 +273,59 @@ fn outbound_entry(entry: &str) -> ApiResult<String> {
 }
 
 /// Everything a pot is created with (the four steps of the design).
+///
+/// A request that leaves `autonomy` out gets the review default of its
+/// reach ([`default_autonomy`]); `{"intervalS": null}` is an explicit off.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", from = "PotInputWire")]
 pub struct PotInput {
     pub profile: Profile,
     pub work: Work,
     pub permissions: Permissions,
     pub models: Models,
-    #[serde(default = "default_autonomy")]
     pub autonomy: Autonomy,
-    #[serde(default)]
     pub trust: TrustSettings,
 }
 
-fn default_autonomy() -> Autonomy {
+/// What a create request carries: [`PotInput`] with the review interval
+/// still optional, so the default can follow the reach.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PotInputWire {
+    profile: Profile,
+    work: Work,
+    permissions: Permissions,
+    models: Models,
+    autonomy: Option<Autonomy>,
+    #[serde(default)]
+    trust: TrustSettings,
+}
+
+impl From<PotInputWire> for PotInput {
+    fn from(wire: PotInputWire) -> Self {
+        let autonomy = wire
+            .autonomy
+            .unwrap_or_else(|| default_autonomy(wire.permissions.reach));
+        PotInput {
+            profile: wire.profile,
+            work: wire.work,
+            permissions: wire.permissions,
+            models: wire.models,
+            autonomy,
+            trust: wire.trust,
+        }
+    }
+}
+
+/// The review a new pot gets when the request names none (2026-12-10, P61):
+/// a pot that only answers does not start on its own (off); the others
+/// review every 2 days.
+pub fn default_autonomy(reach: Reach) -> Autonomy {
     Autonomy {
-        interval_s: Some(172_800),
+        interval_s: match reach {
+            Reach::Answer => None,
+            Reach::Observe | Reach::Work => Some(172_800),
+        },
     }
 }
 

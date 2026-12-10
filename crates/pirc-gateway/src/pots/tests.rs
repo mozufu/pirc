@@ -1,6 +1,6 @@
 use super::store::*;
 use crate::db::{Db, Store};
-use serde_json::json;
+use serde_json::{Value, json};
 
 mod admission;
 mod browser_profiles;
@@ -77,6 +77,66 @@ fn a_pot_is_created_with_every_section_and_reads_back_the_same() {
     assert_eq!(read(&conn, "bob", &pot.id).unwrap_err().status, 404);
     assert!(list(&conn, "bob").unwrap().is_empty());
     assert_eq!(list(&conn, "alice").unwrap(), vec![pot]);
+}
+
+/// A create request for `reach` with `autonomy` as given (absent when
+/// `None`), the other sections valid for that reach.
+fn create_body(reach: &str, autonomy: Option<Value>) -> Value {
+    let mut body = serde_json::to_value(input("Default")).unwrap();
+    let permissions = body["permissions"].as_object_mut().unwrap();
+    permissions.insert("reach".into(), json!(reach));
+    if reach != "work" {
+        permissions.insert("workLocations".into(), json!([]));
+        body["models"]["workModels"] = json!([]);
+    }
+    if reach == "answer" {
+        body["permissions"]["observe"] = json!([]);
+    }
+    let sections = body.as_object_mut().unwrap();
+    sections.remove("autonomy");
+    if let Some(autonomy) = autonomy {
+        sections.insert("autonomy".into(), autonomy);
+    }
+    body
+}
+
+#[test]
+fn the_review_default_follows_the_reach_and_an_explicit_value_is_kept() {
+    let db = db();
+    let mut conn = db.lock();
+    let mut made = |reach: &str, autonomy: Option<Value>| {
+        let input: PotInput = serde_json::from_value(create_body(reach, autonomy)).unwrap();
+        let pot = create(&mut conn, "alice", input).unwrap();
+        let stored: Option<i64> = conn
+            .query_row(
+                "SELECT autonomy_interval_s FROM pot_runtime WHERE pot_id=?1",
+                [&pot.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, pot.input.autonomy.interval_s.map(|s| s as i64));
+        pot.input.autonomy.interval_s
+    };
+    // Left out: a pot that only answers does not review, the others do.
+    assert_eq!(made("answer", None), None);
+    assert_eq!(made("observe", None), Some(172_800));
+    assert_eq!(made("work", None), Some(172_800));
+    // `autonomy: null` is the same as leaving it out.
+    assert_eq!(made("answer", Some(Value::Null)), None);
+    assert_eq!(made("work", Some(Value::Null)), Some(172_800));
+    // An explicit value is kept, for every reach: review on for an answer-only
+    // pot is allowed, and an explicit off stays off.
+    assert_eq!(
+        made("answer", Some(json!({ "intervalS": 86_400 }))),
+        Some(86_400)
+    );
+    assert_eq!(
+        made("work", Some(json!({ "intervalS": 604_800 }))),
+        Some(604_800)
+    );
+    assert_eq!(made("work", Some(json!({ "intervalS": null }))), None);
+    assert_eq!(made("observe", Some(json!({ "intervalS": null }))), None);
+    assert_eq!(made("answer", Some(json!({ "intervalS": null }))), None);
 }
 
 #[test]
