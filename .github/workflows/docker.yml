@@ -41,7 +41,7 @@ jobs:
               --build-arg "VERSION=check" --build-arg "REVISION=$GITHUB_SHA" \
               -t "localhost/pirc-$target:check" .
           done
-          docker image ls localhost/pirc-gateway:check localhost/pirc-node:check
+          docker image ls --filter 'reference=localhost/pirc-*:check'
       # Ubuntu 24.04 restricts unprivileged user namespaces; the chat node's
       # sandbox needs the pirc-bwrap profile on such a host (P55).
       - name: Smoke test
