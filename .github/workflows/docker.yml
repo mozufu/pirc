@@ -52,6 +52,17 @@ jobs:
           deploy/docker/smoke.sh localhost/pirc-gateway:check localhost/pirc-node:check
       - name: Compose install
         run: deploy/docker/compose-test.sh localhost/pirc-gateway:check localhost/pirc-node:check
+        env:
+          # Also restart the runner's Docker daemon, as a reboot would.
+          PIRC_COMPOSE_TEST_DAEMON_RESTART: '1'
+      # docs/deploy/docker.md: on an AppArmor host, Docker refuses a container
+      # whose profile is not loaded (rather than running it unconfined).
+      - name: Without the AppArmor profile the chat container does not start
+        run: |
+          sudo apparmor_parser -R deploy/docker/apparmor-pirc-bwrap
+          if docker run --rm --security-opt apparmor=pirc-bwrap --entrypoint true localhost/pirc-node:check; then
+            echo "a container started with an unloaded AppArmor profile"; exit 1
+          fi
       # compose.yaml's profile is Docker's pinned default plus the calls the
       # spike measured (plans/docker-spike.md), written by seccomp.py.
       - name: The seccomp profile is the generated one
