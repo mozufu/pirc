@@ -53,7 +53,7 @@ jobs:
         run: PIRC_SPIKE_TAG=docker-restricted "$SPIKE" docker
       - name: Rootful Docker, AppArmor candidate profile
         run: |
-          sudo apparmor_parser -r -W deploy/docker/spike/apparmor-pirc-bwrap
+          sudo apparmor_parser -r -W deploy/docker/apparmor-pirc-bwrap
           PIRC_SPIKE_TAG=docker-restricted-pirc-bwrap PIRC_SPIKE_APPARMOR=pirc-bwrap "$SPIKE" docker narrow narrow-masked proc
       - name: Rootful Docker, userns restriction off
         run: |

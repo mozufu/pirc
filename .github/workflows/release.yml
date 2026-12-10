@@ -240,7 +240,7 @@ jobs:
       # sandbox needs the pirc-bwrap profile on such a host (P55).
       - name: Smoke-test the images
         run: |
-          sudo apparmor_parser -r -W deploy/docker/spike/apparmor-pirc-bwrap
+          sudo apparmor_parser -r -W deploy/docker/apparmor-pirc-bwrap
           deploy/docker/smoke.sh localhost/pirc-gateway:release localhost/pirc-node:release
       - name: Push this architecture's images
         env:

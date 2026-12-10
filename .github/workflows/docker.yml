@@ -46,5 +46,5 @@ jobs:
       # sandbox needs the pirc-bwrap profile on such a host (P55).
       - name: Smoke test
         run: |
-          sudo apparmor_parser -r -W deploy/docker/spike/apparmor-pirc-bwrap
+          sudo apparmor_parser -r -W deploy/docker/apparmor-pirc-bwrap
           deploy/docker/smoke.sh localhost/pirc-gateway:check localhost/pirc-node:check

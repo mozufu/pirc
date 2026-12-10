@@ -15,7 +15,7 @@
 #
 # Where the host has AppArmor, the narrow run uses the profile named by
 # PIRC_SMOKE_APPARMOR (default pirc-bwrap: load
-# deploy/docker/spike/apparmor-pirc-bwrap with apparmor_parser first).
+# deploy/docker/apparmor-pirc-bwrap with apparmor_parser first).
 set -euo pipefail
 gateway=${1:?gateway image}
 node=${2:?node image}

@@ -14,7 +14,8 @@ an install.
   under each level of container settings, and the level `proc`, what an
   unmasked `/proc` lets the node's user and container root read or write;
   `seccomp.py` writes the seccomp levels from Docker's pinned default profile;
-  `apparmor-pirc-bwrap` is the AppArmor candidate.
+  the AppArmor candidate it measured is now the install's profile,
+  `../apparmor-pirc-bwrap`.
 - `compose-check.sh`: the updater's path, the Compose CLI in a container with
   the Docker socket recreating one service from an image-digest file.
 

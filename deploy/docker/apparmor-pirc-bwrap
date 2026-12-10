@@ -1,12 +1,13 @@
-# The AppArmor candidate of the Docker spike (plans/updates.md step 5a):
-# Docker's own default profile (moby/profiles apparmor/v0.1.0 template.go,
+# The AppArmor profile of the chat node's container (P55; measured by the
+# Docker spike, plans/docker-spike.md): Docker's own default profile (moby/profiles apparmor/v0.1.0 template.go,
 # Apache-2.0) with the changes bubblewrap needs and nothing else:
 #   - "deny mount," is replaced by "mount," and "pivot_root,": bubblewrap
 #     builds the sandbox's file system in its own mount namespace;
 #   - "userns," is added: bubblewrap makes the sandbox's user namespace, which
 #     Ubuntu's kernel.apparmor_restrict_unprivileged_userns otherwise refuses.
 # The abi line keeps "userns," from being dropped by an older default ABI.
-# Load with: sudo apparmor_parser -r -W apparmor-pirc-bwrap
+# Load on the host before the chat container starts (docs/deploy/docker.md):
+#   sudo apparmor_parser -r -W apparmor-pirc-bwrap
 abi <abi/4.0>,
 #include <tunables/global>
 
