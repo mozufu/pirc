@@ -23,7 +23,7 @@ Rules that hold for every route:
 
 ## Web bundle
 
-The gateway does not serve the Web client; a static web server behind the proxy does. The Web client is the Flutter Web build of `apps/app`. It is the only Web client this Gateway accepts: the old Svelte client (`apps/web`) sends no `X-Pirc-Client` header, so the Gateway answers its API calls `426 client_upgrade_required` ([Client version](../development/gateway-and-node.md#client-version)). It is no longer packaged and stays in the repository only until the Web cutover (M11, see the [roadmap](../../plans/roadmap.md)) deletes it.
+The gateway does not serve the Web client; a static web server behind the proxy does. The Web client is the Flutter Web build of `apps/app`. It is the only Web client this Gateway accepts: the old Svelte client (deleted from the repository on 2026-12-10) sent no `X-Pirc-Client` header, so the Gateway answers a leftover copy's API calls `426 client_upgrade_required` ([Client version](../development/gateway-and-node.md#client-version)).
 
 Where the bundle is:
 

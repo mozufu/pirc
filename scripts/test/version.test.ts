@@ -17,24 +17,16 @@ afterEach(() => {
 function fixture() {
   const root = mkdtempSync(path.join(tmpdir(), 'pirc-version-'));
   dirs.push(root);
-  for (const file of ['package.json', 'apps/web/package.json']) {
-    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    writeFileSync(path.join(root, file), JSON.stringify({ name: 'test', version: '0.1.0' }));
-  }
+  writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({ name: 'test', version: '0.1.0' }),
+  );
   mkdirSync(path.join(root, 'apps/app'), { recursive: true });
   writeFileSync(path.join(root, 'apps/app/pubspec.yaml'), 'name: pirc_app\nversion: 0.1.0+7\n');
   mkdirSync(path.join(root, 'apps/app/lib/src/settings'), { recursive: true });
   writeFileSync(
     path.join(root, 'apps/app/lib/src/settings/settings_widgets.dart'),
     "const appVersion = '0.1.0';\n",
-  );
-  writeFileSync(
-    path.join(root, 'bun.lock'),
-    JSON.stringify({
-      workspaces: {
-        'apps/web': { name: 'w', version: '0.1.0' },
-      },
-    }),
   );
   writeFileSync(
     path.join(root, 'Cargo.toml'),
@@ -57,13 +49,10 @@ it('uses the Flutter manifest as Android version metadata and increments its bui
   expect(
     readFileSync(path.join(root, 'apps/app/lib/src/settings/settings_widgets.dart'), 'utf8'),
   ).toBe("const appVersion = '0.2.0';\n");
-  expect(() => checkVersions(root)).toThrow('Lockfile mismatch');
   const cargoToml = readFileSync(path.join(root, 'Cargo.toml'), 'utf8');
   expect(cargoToml).toContain('authors = ["a"]\nversion = "0.2.0"');
   // Only [workspace.package] follows the product version.
   expect(cargoToml).toContain('[workspace.dependencies]\nversion = "9"');
-  const lock = path.join(root, 'bun.lock');
-  writeFileSync(lock, readFileSync(lock, 'utf8').replaceAll('0.1.0', '0.2.0'));
   // Registry dependencies keep their own versions; workspace packages follow.
   expect(() => checkVersions(root)).toThrow('Lockfile mismatch: pirc-node');
   const cargoLock = path.join(root, 'Cargo.lock');
@@ -76,9 +65,9 @@ it('rejects mismatches and malformed versions without writing', () => {
   for (const version of ['v0.2.0', '0.02.0', '0.2', '-1.2.0'])
     expect(() => parseVersion(version)).toThrow();
   const root = fixture();
-  writeFileSync(path.join(root, 'apps/web/package.json'), JSON.stringify({ version: '0.9.0' }));
+  writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version: '0.9.0' }));
   expect(() => bumpVersion(root, '1.0.0')).toThrow('mismatch');
-  expect(JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version).toBe('0.1.0');
+  expect(JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version).toBe('0.9.0');
   const appVersion = fixture();
   writeFileSync(
     path.join(appVersion, 'apps/app/lib/src/settings/settings_widgets.dart'),
@@ -193,16 +182,15 @@ it('derives the pre-release flag from the version', () => {
   expect(() => isPrerelease('0.11.0-dev')).toThrow();
 });
 
-/** What `bun install --lockfile-only` and `cargo update --workspace` do. */
+/** What `cargo update --workspace` does. */
 function syncLocks(root: string, next: string): void {
-  for (const file of ['bun.lock', 'Cargo.lock'])
-    writeFileSync(
-      path.join(root, file),
-      readFileSync(path.join(root, file), 'utf8').replace(
-        /("version":\s*"|\nversion = ")(0\.1\.0|0\.2\.0[^"]*)(?=")/g,
-        `$1${next}`,
-      ),
-    );
+  writeFileSync(
+    path.join(root, 'Cargo.lock'),
+    readFileSync(path.join(root, 'Cargo.lock'), 'utf8').replace(
+      /(\nversion = ")(0\.1\.0|0\.2\.0[^"]*)(?=")/g,
+      `$1${next}`,
+    ),
+  );
 }
 
 it('bumps to a staged version, keeps the build number rising and refuses to go back', () => {

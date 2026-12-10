@@ -73,10 +73,42 @@ git show b32b0554:apps/android/tool/parity/vendor/canvas-text-fixture-font/Robot
 
 The old Android JVM first-send helper, the V3 App cells and the native conformance
 test were retired with the same cutover because they compiled Kotlin from the
-deleted client. The Web first-send acceptance and V3 Web cells remain current.
+deleted client. The Web first-send acceptance and V3 Web cells drove the Svelte
+client and were retired when that client was deleted (see
+[Removed Svelte Web client](#removed-svelte-web-client)).
 The old acceptance instructions are available at
 `git show b32b0554:docs/development/first-send-acceptance.md`; marking those
 fixtures removed does not record them as passed.
+
+## Removed Svelte Web client
+
+The old Svelte Web client (`apps/web`, package `@pirc/web`) was deleted on
+2026-12-10. The Gateway had refused it with HTTP 426 since the Flutter client
+shipped, and release archives and the Nix package carry the Flutter Web build of
+`apps/app` (see [Releasing](releasing.md)). The last `main` commit containing it is
+`065e35606760022ae19707bd41805135ed3d69c0` (the published `v0.11.0-dev.1`); read it
+without restoring the files:
+
+```sh
+git ls-tree -r --name-only 065e3560 -- apps/web
+git show 065e3560:apps/web/README.md
+git show 065e3560:apps/web/src/lib/markdown.ts
+```
+
+Removed with it, because they could only drive that client:
+
+- the Web first-send acceptance (`scripts/first-send-browser.mjs`,
+  `scripts/first-send-races.mjs`, `crates/pirc-conformance/tests/conversation_web_client.rs`);
+  its instructions are `git show 065e3560:docs/development/first-send-acceptance.md`;
+- the cross-layer checks V1 (`scripts/e2e/v1-hostile-forms.mjs`) and V3
+  (`scripts/e2e/v3-compat.mjs`) and the dedicated test-browser helpers they used
+  (`scripts/e2e/test_browser.mjs`, `install_test_browser.mjs`);
+- the `@pirc/web` Bun workspace, its dependencies in `bun.lock`, the `typecheck` and Web
+  test steps of `bun run check`, and the `osv-scanner.toml` exceptions for its packages.
+
+The fixtures under `fixtures/mobile-parity/` and `fixtures/timeline/` stay: the Dart
+tests read them. Their `apps/web` mentions are the provenance of the captured values,
+not paths that exist.
 
 ## Upgrade notes before 0.11.0
 

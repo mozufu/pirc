@@ -4,6 +4,10 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ## [Unreleased]
 
+### Removed
+
+- The old Svelte Web client (`apps/web`) is deleted from the source tree. It was already refused by the Gateway with `426` and not packaged; the Web bundle is the Flutter Web build of the app.
+
 ## [0.11.0-dev.1] - 2026-12-09
 
 ### Added

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-const manifests = ['package.json', 'apps/web/package.json'];
+const manifest = 'package.json';
 const mobile = 'apps/app/pubspec.yaml';
 const appVersion = 'apps/app/lib/src/settings/settings_widgets.dart';
 /**
@@ -111,24 +111,10 @@ function field(text: string, pattern: RegExp): string {
 }
 export function checkVersions(root: string): string {
   const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
-  const version = JSON.parse(read(manifests[0]!)).version as string;
+  const version = JSON.parse(read(manifest)).version as string;
   parseVersion(version);
-  for (const file of manifests.slice(1))
-    if (JSON.parse(read(file)).version !== version) throw new Error(`Version mismatch: ${file}`);
   if (mobileVersion(read(mobile)).version !== version) throw new Error('Flutter version mismatch');
   if (dartAppVersion(read(appVersion)) !== version) throw new Error('App version mismatch');
-  // Bun's lockfile is JSONC; inspect only workspace headers, not dependency versions.
-  const lock = read('bun.lock');
-  for (const workspace of ['apps/web']) {
-    const escaped = workspace.replaceAll('/', '\\/');
-    if (
-      field(
-        lock,
-        new RegExp('"' + escaped + '":\\s*\\{\\s*"name":\\s*"[^"]+",\\s*"version":\\s*"([^"]+)"'),
-      ) !== version
-    )
-      throw new Error(`Lockfile mismatch: ${workspace}; run bun install --lockfile-only`);
-  }
   if (cargoVersion(read(cargo)) !== version) throw new Error(`Version mismatch: ${cargo}`);
   for (const [name, locked] of cargoLockVersions(read(cargoLock)))
     if (locked !== version)
@@ -148,12 +134,9 @@ export function bumpVersion(root: string, next: string): void {
   const cargoLines = read(cargo).split('\n');
   const cargoLine = cargoVersionLine(cargoLines);
   // Validate every input before writing anything. No git/network/release side effects.
-  const changes = manifests.map((file) => {
-    const manifest = JSON.parse(read(file));
-    manifest.version = next;
-    return [file, JSON.stringify(manifest, null, 2) + '\n'] as const;
-  });
-  for (const [file, content] of changes) writeFileSync(path.join(root, file), content);
+  const manifestJson = JSON.parse(read(manifest));
+  manifestJson.version = next;
+  writeFileSync(path.join(root, manifest), JSON.stringify(manifestJson, null, 2) + '\n');
   writeFileSync(
     path.join(root, appVersion),
     appVersionText.replace(/(^|\n)const appVersion = '[^']+';/, `$1const appVersion = '${next}';`),
@@ -175,7 +158,7 @@ if (import.meta.main) {
   else if (command === 'bump' && version && !extra.length) {
     bumpVersion(root, version);
     console.log(
-      `Bumped to ${version} (Android build ${mobileVersion(readFileSync(path.join(root, mobile), 'utf8')).code}). Run bun install --lockfile-only and cargo update --workspace, then bun run version:check.`,
+      `Bumped to ${version} (Android build ${mobileVersion(readFileSync(path.join(root, mobile), 'utf8')).code}). Run cargo update --workspace, then bun run version:check.`,
     );
   } else throw new Error('Usage: bun scripts/version.ts check | bump <version>');
 }

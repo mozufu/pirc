@@ -23,8 +23,6 @@ Text from agents, tools and workspace files is shown, but it is not the app. The
 - **The page has a Content-Security-Policy** (a `<meta>` element written into `index.html` by the build) that allows its own scripts and styles and images only from itself or inline, as a second line behind the sanitiser; the static server adds `frame-ancestors 'none'`, `X-Frame-Options`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff` ([reverse proxy](../deploy/reverse-proxy.md#security-response-headers)). `form-action` is not set: forms in messages may submit to other sites by design.
 - **Pages learn about new releases.** Each build gives `sw.js` its own bytes so that an open page is offered the update, and a request the Gateway refuses as out of date shows a reload prompt.
 
-Browser checks for these rules are in `apps/web/tool/browser/` (see the web [README](../../apps/web/README.md#browser-checks)).
-
 ## S10: host replacement of Linux protected paths
 
 **High risk, accepted by the user on 2026-10-12; not fixed.** Linux can detach another mount namespace's bind mount when the host unlinks or atomically replaces the protected file. A running sandbox may then see the replacement through its writable parent without the original read/write restriction.

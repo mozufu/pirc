@@ -23,7 +23,8 @@ class _TexCase {
 
 // KaTeX reference: apps/web/node_modules/katex 0.16.47, rendered with the
 // same options as apps/web/src/lib/markdown.ts (strict: ignore, maxExpand: 500,
-// throwOnError: false, trust: false). The cline and multicolumn expressions
+// throwOnError: false, trust: false); both are deleted, see commit `065e3560`.
+// The cline and multicolumn expressions
 // produce KaTeX's red unsupported-command rendering, not a .katex-error span.
 const _cases = <_TexCase>[
   _TexCase('mathchoice-inline', r'\mathchoice{D}{T}{S}{SS}', display: false),

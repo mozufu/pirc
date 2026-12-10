@@ -2,7 +2,7 @@
 
 - `packages.<system>.pirc-gateway`: `rustPlatform.buildRustPackage`, native
   `bin/pirc-gateway` plus the static web bundle at `share/pirc/web`, the Flutter Web
-  build of `apps/app` (also default). The old Svelte client in `apps/web` is not packaged.
+  build of `apps/app` (also default).
 - `packages.<system>.pirc-node`: native `bin/pirc-node`; `pirc-node chat` selects
   the chat role. No separate chat package, Bun/Node runtime, srt or Playwright
   package. On Linux its wrapper supplies bubblewrap on PATH.

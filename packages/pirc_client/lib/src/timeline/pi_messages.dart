@@ -1,5 +1,6 @@
 /// Agent RPC messages (pi-ai compatible) as timeline messages; a port of
-/// `apps/web/src/lib/pi-messages.ts` (and `core/timeline/PiMessages.kt`).
+/// `apps/web/src/lib/pi-messages.ts` (and `core/timeline/PiMessages.kt`), both
+/// deleted; see commit `065e3560`.
 /// Tool results fold into the assistant turn that issued the call, so the
 /// timeline reads as conversation, not a raw log.
 library;

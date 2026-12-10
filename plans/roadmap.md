@@ -149,7 +149,7 @@ and not patched in the meantime.
      each with its own confirmation text; pairing says it adds a long-lived device and
      shows its lifetime.
 8. **Old-client code that only served deleted paths** is not edited; `apps/web` and
-   `apps/android` are deleted wholesale in M8/M11.
+   `apps/android` are deleted wholesale in M8/M11 (`apps/web` done 2026-12-10).
 9. **Conformance and CI repair.** Done: the conformance suite is verified on Linux
    through a temporary survey workflow, 193 tests pass. Device-token requests send
    `X-Pirc-Client`; follow-up commands name their binding; chat workspaces are
@@ -1445,8 +1445,8 @@ Choices made while building, to confirm in step 8:
      that the import-graph test still finds no tier-3 file in the chat surface.
    - Move `apps/android/tool/parity/fixtures/` to `packages/pirc_render/test/fixtures/parity/`
      and change the four tests that read it. The `apps/web/tool/parity/*.mjs`
-     scripts, which write to `apps/android/build/parity`, are left broken until M11
-     deletes `apps/web` (P13, P14).
+     scripts, which write to `apps/android/build/parity`, were left broken until M11
+     deleted `apps/web` (P13, P14; done 2026-12-10).
      Done when: the moved tier-3 tests pass with `-t tier3`; new default-suite safety
      tests show that a message document gets no token, no Gateway cookie and no
      storage of another message; the import-graph test passes.
@@ -1556,8 +1556,7 @@ the Flutter Web build is what the release archives and the Nix package ship
 `'wasm-unsafe-eval'` and no inline scripts is in `apps/app/web/index.html`; the nginx
 module sends `Cache-Control: no-cache` and drops validators from the entry files; the
 deploy docs describe the bundle. Details and what is still open:
-[client.md](client.md#web-build-m11). `apps/web` is no longer packaged but still in the
-tree. The hand-written service worker and Web Push were **not** done: the app has no
+[client.md](client.md#web-build-m11). `apps/web` was deleted on 2026-12-10 (see below). The hand-written service worker and Web Push were **not** done: the app has no
 Web Push yet, so they stay in M11 with Web Push itself.
 
 Outline: Flutter Web build (self-hosted CanvasKit and fonts, CSP with
@@ -1571,7 +1570,7 @@ the `pirc://pair` token link, the Devices page "Pair a new device"); device acce
 of answering the same question on Web and on the phone at the same time (moved from
 M8, whose Web is the old `apps/web`, not kept working with the rewritten Gateway);
 Nix packaging and nginx headers (done early); delete `apps/web`, its `csp-policy.ts` and
-`sw.js`. Add the production Flutter Web
+`sw.js` (`apps/web` deleted 2026-12-10; the hand-written service worker is not ported yet). Add the production Flutter Web
 service to M10's Compose setup and verify fresh install, v2 phone pairing, and an
 M10B update between two local test builds on Compose with the Web service, without
 regressing either, including the real browser approval of a bound `updates:apply`

@@ -17,7 +17,6 @@ packages/pirc_client/        API models, transport, timeline reducer, repositori
 packages/pirc_ui/            design tokens, theme, shared components, adaptive scaffold
 packages/pirc_render/        chat content: Markdown, code, math, tables, images, HTML (static and forms), Mermaid
 packages/pirc_render_document/  fetched documents and the script runtime (Android only; tier 3 lives here)
-apps/web/                    old web app; no longer packaged; M11 deletes it
 ```
 
 The new app's Android application ID and macOS bundle ID are `org.mozufu.pirc`
@@ -207,7 +206,7 @@ Marked **done** below; the rest stays for M11.
   registers none. The hand-written `sw.js` (build ID, Web Push handlers, shell caching
   that refuses login redirects, click routing) is only needed once the app implements
   Web Push, which it does not (push is UnifiedPush on Android). When Web Push is added
-  in M11, port the old `apps/web/public/sw.js` with its cache rules rewritten for
+  in M11, port the old `apps/web/public/sw.js` (deleted 2026-12-10; see `065e3560`) with its cache rules rewritten for
   Flutter's output; until then a browser that still holds the old client's worker only
   gets network passthrough.
 - **Done.** nginx: `Cache-Control: no-cache` for every file (Flutter's output has no

@@ -4,22 +4,17 @@
   "private": true,
   "description": "Private, forward-authenticated web client for persistent coding-agent sessions",
   "type": "module",
-  "workspaces": [
-    "apps/web"
-  ],
   "scripts": {
     "dev": "cargo run -p pirc-gateway --",
     "dev:node": "cargo run -p pirc-node --",
     "dev:chat": "cargo run -p pirc-node -- chat",
-    "dev:web": "bun run --filter @pirc/web dev",
-    "build": "bun run --filter @pirc/web build && cargo build --locked --release -p pirc-gateway -p pirc-node",
-    "typecheck": "bun run --filter @pirc/web typecheck",
-    "test": "bun test scripts/test && bun run --filter @pirc/web test",
+    "build": "cargo build --locked --release -p pirc-gateway -p pirc-node",
+    "test": "bun test scripts/test",
     "format": "prettier --write . && cargo fmt --all",
     "format:check": "prettier --check .",
     "version:check": "bun scripts/version.ts check",
     "version:bump": "bun scripts/version.ts bump",
-    "check": "bun run version:check && bun run catalog:check && bun run browser-assets:check && bun run format:check && bun run check:rust && bun run typecheck && bun run test && bun run build && bun run test:conformance",
+    "check": "bun run version:check && bun run catalog:check && bun run browser-assets:check && bun run format:check && bun run check:rust && bun run test && bun run build && bun run test:conformance",
     "check:rust": "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && env -u PIRC_CONFORMANCE_BIN_DIR -u PIRC_CONFORMANCE_REQUIRED cargo test --locked --workspace --no-fail-fast",
     "test:conformance": "bun scripts/conformance.ts",
     "catalog:check": "bun scripts/model-catalog.ts --check",
@@ -34,7 +29,6 @@
     "playwright-core": "1.63.0",
     "@types/bun": "^1.2.0",
     "prettier": "3.6.2",
-    "prettier-plugin-svelte": "3.4.0",
     "typescript": "5.9.3"
   },
   "engines": {

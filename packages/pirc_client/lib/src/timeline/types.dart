@@ -1,4 +1,5 @@
-/// The chat timeline, ported from the web client (`apps/web/src/lib/types.ts`).
+/// The chat timeline, ported from the web client (`apps/web/src/lib/types.ts`,
+/// deleted; see commit `065e3560`).
 /// Timestamps are epoch milliseconds. The shared fixtures in `fixtures/timeline`
 /// pin this port to the web implementation; change them together.
 library;

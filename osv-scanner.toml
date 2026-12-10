@@ -13,35 +13,6 @@
 # date passes the advisory is reported again and the check fails: re-check the
 # exception and either renew it with a new reason and date or remove it.
 
-# The test runner of the Web client. Both advisories concern the Vite dev
-# server's WebSocket; pirc runs `vitest run` (no dev server, no network
-# listener) in CI and locally. The fix needs vitest 4, a major upgrade of the
-# test runner that is not part of this change.
-# Expires 2027-03-01: upgrade vitest or renew with a new reason.
-[[IgnoredVulns]]
-id = "GHSA-82fw-gwwq-j7x9"
-effectiveUntil = 2027-03-01
-reason = "vitest/@vitest/mocker: dev-server WebSocket issue, not reachable with `vitest run`; fixed only in vitest 4 (upgrade pending)"
-
-[[IgnoredVulns]]
-id = "GHSA-qxg6-89mg-rqv8"
-effectiveUntil = 2027-03-01
-reason = "@vitest/mocker: dev-server WebSocket issue, not reachable with `vitest run`; fixed only in vitest 4 (upgrade pending)"
-
-# tinypool 1.1.1 is vitest 3's worker pool. The advisories need
-# Object.prototype to be polluted first; only the test runner uses it. Fixed
-# in tinypool 2, which comes with vitest 4.
-# Expires 2027-03-01: upgrade vitest or renew with a new reason.
-[[IgnoredVulns]]
-id = "GHSA-5gmw-xhrv-c9v3"
-effectiveUntil = 2027-03-01
-reason = "tinypool (vitest 3 worker pool): needs prior Object.prototype pollution, test runner only; fixed in tinypool 2 with vitest 4 (upgrade pending)"
-
-[[IgnoredVulns]]
-id = "GHSA-85c8-ppgw-ccpr"
-effectiveUntil = 2027-03-01
-reason = "tinypool (vitest 3 worker pool): needs prior Object.prototype pollution, test runner only; fixed in tinypool 2 with vitest 4 (upgrade pending)"
-
 # basic-ftp 5.3.1 is a transitive dependency of the release tooling's model
 # catalog script (@mariozechner/pi-ai -> proxy-agent -> pac-proxy-agent ->
 # get-uri), which allows only basic-ftp 5.x. pirc never opens an FTP
@@ -61,15 +32,6 @@ reason = "basic-ftp: FTP client parser issue; pirc never uses FTP, get-uri allow
 id = "GHSA-r4jh-29pc-gfqr"
 effectiveUntil = 2027-03-01
 reason = "basic-ftp: FTP client login issue; pirc never uses FTP, get-uri allows only 5.x, fixed in 6.x"
-
-# katex 0.16.47 renders the Web client's formulas, and mermaid 11 depends on
-# katex ^0.16. The advisory (low severity) applies only when Object.prototype
-# has already been polluted by other code; fixed in 0.18.2.
-# Expires 2027-03-01: move to katex 0.18 or renew with a new reason.
-[[IgnoredVulns]]
-id = "GHSA-238p-pmpm-9mq7"
-effectiveUntil = 2027-03-01
-reason = "katex: read-side gadget that needs prior Object.prototype pollution; fixed in 0.18.2, which mermaid 11 does not accept (upgrade pending)"
 
 # The Android build. The verification metadata lists everything Gradle
 # resolves, which includes the build tools themselves (the Android Gradle

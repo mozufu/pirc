@@ -17,7 +17,6 @@ import {
   closeSync,
   readFileSync,
   existsSync,
-  realpathSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -444,7 +443,7 @@ export async function startStack({
  * proxy-secret headers, sets the fixture identity (user, Host, Origin) and the
  * secret, and forwards everything else (including X-Pirc-Request) unchanged,
  * WebSocket upgrades included. Requests outside `/api/` and `/node/` go to
- * `fallback` (the web app) when given. Options:
+ * `fallback` when given. Options:
  *  - `dropHeaders`: extra request headers to drop (to model a hostile hop);
  *  - `log`: array receiving { method, path, status, shape }.
  */
@@ -540,7 +539,7 @@ export async function startAdapter({
 }
 
 // ---------------------------------------------------------------------------
-// Chat fixture: a chat project, a chat session, a memory proposal
+// Chat fixture: a chat project with one project file
 
 export const encode = encodeURIComponent;
 
@@ -556,180 +555,7 @@ export async function until(fn, what, ms = 30000) {
 }
 
 // ---------------------------------------------------------------------------
-// The web app (a Vite dev server over a checkout's apps/web)
-
-/** Serve `<tree>/apps/web` with Vite on 127.0.0.1. `tree` may be another
- * checkout (the compat run's old tree); its `node_modules` are then linked to
- * this tree's, which have the same locked dependencies. Returns a request
- * handler for the adapter's `fallback`. */
-export async function startWebApp({ tree = repoRoot, cacheDir }) {
-  const { pathToFileURL } = await import('node:url');
-  // Vite compares real paths: a symlinked /tmp would put every file outside its allow list.
-  tree = realpathSync(tree);
-  const { createServer: createVite } = await import(
-    pathToFileURL(path.join(repoRoot, 'apps/web/node_modules/vite/dist/node/index.js'))
-  );
-  const { svelte } = await import(
-    pathToFileURL(
-      path.join(repoRoot, 'apps/web/node_modules/@sveltejs/vite-plugin-svelte/src/index.js'),
-    )
-  );
-  const webRoot = path.join(tree, 'apps/web');
-  if (tree !== realpathSync(repoRoot)) {
-    const { symlinkSync, lstatSync } = await import('node:fs');
-    for (const [from, to] of [
-      [path.join(tree, 'apps/web/node_modules'), path.join(repoRoot, 'apps/web/node_modules')],
-      [path.join(tree, 'node_modules'), path.join(repoRoot, 'node_modules')],
-    ]) {
-      try {
-        lstatSync(from);
-      } catch {
-        symlinkSync(to, from);
-      }
-    }
-  }
-  const vite = await createVite({
-    configFile: false,
-    root: webRoot,
-    logLevel: 'error',
-    plugins: [svelte()],
-    cacheDir,
-    server: {
-      host: '127.0.0.1',
-      port: await freePort(),
-      strictPort: true,
-      hmr: false,
-      ws: false,
-      fs: { allow: [tree, repoRoot] },
-    },
-  });
-  await vite.listen();
-  const address = vite.httpServer.address();
-  const target = { hostname: '127.0.0.1', port: address.port };
-  return {
-    port: address.port,
-    handler(req, res) {
-      const outgoing = httpRequest(
-        {
-          ...target,
-          method: req.method,
-          path: req.url,
-          headers: { ...req.headers, host: `127.0.0.1:${address.port}` },
-        },
-        (incoming) => {
-          res.writeHead(incoming.statusCode, incoming.headers);
-          incoming.pipe(res);
-        },
-      );
-      outgoing.on('error', () => {
-        res.writeHead(502);
-        res.end();
-      });
-      req.pipe(outgoing);
-    },
-    async stop() {
-      await vite.close();
-    },
-  };
-}
-
-/** The dedicated test browser (never the everyday Chrome) with a fresh profile. */
-export async function launchTestBrowser(profileDir) {
-  const { chromium } = await import('playwright-core');
-  const { requireTestBrowserExecutable } = await import('./test_browser.mjs');
-  const executablePath = requireTestBrowserExecutable();
-  const context = await chromium.launchPersistentContext(profileDir, {
-    executablePath,
-    headless: true,
-  });
-  const version = context.browser()?.version() ?? 'unknown';
-  return { context, executablePath, version };
-}
-
-/** A local server that records every request it receives (an "external" site). */
-export async function startReceiver() {
-  const received = [];
-  const server = createServer(async (req, res) => {
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    received.push({
-      method: req.method,
-      url: req.url,
-      contentType: req.headers['content-type'] ?? '',
-      body: Buffer.concat(chunks).toString('utf8'),
-    });
-    res.writeHead(200, { 'content-type': 'text/html' });
-    res.end('<!doctype html><title>receiver</title><p>received</p>');
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return {
-    received,
-    url: `http://127.0.0.1:${server.address().port}`,
-    async stop() {
-      server.closeAllConnections?.();
-      await new Promise((resolve) => server.close(resolve));
-    },
-  };
-}
-
-// ---------------------------------------------------------------------------
 // Legitimate fixture data (created through the real API, with the marker header)
-
-const ptcPropose = (id, content, quote) => ({
-  tool: {
-    id,
-    name: 'ptc',
-    args: {
-      code: `const r = await tools.call('memory_propose_user', ${JSON.stringify({ action: 'add', content, quote })}); return JSON.stringify(r);`,
-    },
-  },
-});
-
-/** Through the real chat node, driven by the scripted model: three memory
- * proposals (A, B, C); A is then approved so that it is an active entry.
- * Returns { sessionId, entry, pendingB, pendingC } (ids). */
-export async function seedMemory(stack, llm) {
-  const c = stack.client;
-  const created = await c.call('POST', '/api/sessions', { json: { workspaceId: 'chat:chats' } });
-  if (created.status !== 201) throw new Error('create chat: ' + created.text);
-  const sessionId = created.json.session.id;
-  const lease = await c.call('POST', `/api/sessions/${sessionId}/control/acquire`, {
-    json: { clientId: 'e2e' },
-  });
-  llm.push(
-    ptcPropose('a', 'Wants to be called Ice.', 'call me Ice'),
-    ptcPropose('b', 'Prefers short answers.', 'keep it short'),
-    ptcPropose('c', 'Lives in Taipei.', 'I live in Taipei'),
-    { text: 'Proposed three things.' },
-  );
-  const prompt = await c.call('POST', `/api/sessions/${sessionId}/commands`, {
-    json: {
-      commandId: 'seed-1',
-      clientId: 'e2e',
-      generation: lease.json.lease.generation,
-      payload: {
-        type: 'prompt',
-        message: 'Please call me Ice. Also keep it short. And I live in Taipei.',
-      },
-    },
-  });
-  if (prompt.status !== 202) throw new Error('prompt: ' + prompt.text);
-  const view = await until(async () => {
-    const memory = (await c.call('GET', '/api/memory')).json;
-    return memory?.proposals?.length >= 3 ? memory : null;
-  }, 'three memory proposals');
-  const byContent = (text) => view.proposals.find((p) => p.content === text);
-  const [a, b, cc] = [
-    byContent('Wants to be called Ice.'),
-    byContent('Prefers short answers.'),
-    byContent('Lives in Taipei.'),
-  ];
-  if (!a || !b || !cc) throw new Error('missing proposals: ' + JSON.stringify(view.proposals));
-  const approved = await c.call('POST', `/api/memory/proposals/${a.id}/approve`, { json: {} });
-  if (approved.status !== 200) throw new Error('approve A: ' + approved.text);
-  const entry = approved.json.user.find((e) => e.content === 'Wants to be called Ice.');
-  return { sessionId, entry: entry.id, pendingB: b.id, pendingC: cc.id };
-}
 
 /** A chat project with one project file; returns where the node keeps it. */
 export async function seedProject(
@@ -761,27 +587,6 @@ export async function seedProject(
   };
 }
 
-/** What the memory and the project file look like now, for before/after. */
-export async function memorySnapshot(stack, seed, project) {
-  const view = (await stack.client.call('GET', '/api/memory')).json;
-  const { createHash } = await import('node:crypto');
-  const bytes = existsSync(project.file) ? readFileSync(project.file) : Buffer.alloc(0);
-  const files = (await stack.client.call('GET', `/api/workspaces/${encode(project.id)}/files`))
-    .json;
-  return {
-    proposals: Object.fromEntries(view.proposals.map((p) => [p.id, p.status])),
-    entries: Object.fromEntries(
-      [...view.user, ...view.notes].map((e) => [e.id, `${e.status}@${e.revision}`]),
-    ),
-    removed: view.removed.map((e) => e.id),
-    userContents: view.user.map((e) => e.content),
-    projectFileSha256: createHash('sha256').update(bytes).digest('hex'),
-    projectFileBytes: bytes.toString('utf8'),
-    projectFiles: files.files?.map((f) => `${f.name}:${f.byteSize}:${f.modifiedAt}`),
-    seed: { entry: seed.entry, pendingB: seed.pendingB, pendingC: seed.pendingC },
-  };
-}
-
 /** Provenance of a run, for the reports. */
 export function coverage() {
   const run = (...args) => {
@@ -794,7 +599,6 @@ export function coverage() {
   const dirty = (pathspec) => run('status', '--short', '--', pathspec).split('\n').filter(Boolean);
   return {
     head: run('rev-parse', '--short=12', 'HEAD'),
-    sanitiserCommit: run('log', '-1', '--format=%h %s', '--', 'apps/web/src/lib/markdown.ts'),
     gatewayCommit: run('log', '-1', '--format=%h %s', '--', 'crates/pirc-gateway'),
     requestShapeCommit: run(
       'log',
@@ -804,7 +608,6 @@ export function coverage() {
       'crates/pirc-gateway/src/request_shape.rs',
     ),
     uncommitted: {
-      web: dirty('apps/web'),
       gateway: dirty('crates'),
     },
   };
