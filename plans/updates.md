@@ -610,9 +610,8 @@ _Progress:_ the images and their CI are built; the owner turns on pushing them.
   defaults with the node still running. Passed on OrbStack (arm64, not a supported
   host). The **Docker images** workflow (`docker.yml`, on changes under
   `deploy/docker/`, `Cargo.lock` or the workflow, and by hand) runs it on Ubuntu
-  24.04 x86_64 with `apparmor-pirc-bwrap` loaded; its first run built both images
-  (Chromium 156 there) and stopped at a listing command, so the first passing run
-  on Ubuntu is still to come.
+  24.04 x86_64 with `apparmor-pirc-bwrap` loaded; passed there on 2026-12-11
+  (Chromium 156). arm64 runs only in Release CI with images on.
 - **Release CI.** Off by default: only a run started by hand with `images` on
   builds them, so the `0.11.0-dev.2` dry run keeps `images: []` (P59). Then
   `images` builds and smoke-tests on native x86_64 and arm64 runners and pushes
@@ -633,8 +632,10 @@ v2 phone pairing and the complete install. The identity provider and TLS stay th
 user's choice; the example binds to loopback. A new guide `docs/deploy/docker.md`
 (Linux hosts only).
 
-_Progress:_ built; the acceptance test passes on OrbStack (arm64, not a supported
-host), and its first run on Ubuntu 24.04 in `docker.yml` is still to come. Files in `deploy/docker/`: `compose.yaml`, `gateway.env.example`,
+_Progress:_ built; the acceptance test passed on Ubuntu 24.04 x86_64 with rootful
+Docker in `docker.yml` (2026-12-11, the daemon restart included) and on OrbStack
+(arm64, not a supported host). Not measured: rootless Docker and Podman, arm64 on a
+supported host. Files in `deploy/docker/`: `compose.yaml`, `gateway.env.example`,
 `chat.env.example` and `pirc-images.env.example` (named so, not `.env.example`:
 `--env-file pirc-images.env` replaces Compose's `.env`, so only the image
 variables are interpolated and the settings are each service's `env_file`),
