@@ -912,8 +912,9 @@ components.
   told at the start of its next run (no extra wake). Owner-wide caps in Settings →
   pots: 0 means no owner-wide cap.
 - **Defaults of a new pot**: reach "only answer"; observe nothing; DM send and
-  receive "all"; no work locations; 2 concurrent works; autonomy review every 2 days
-  (the toggle in step ③ can turn it off); main model = the Gateway's default model
+  receive "all"; no work locations; 2 concurrent works; autonomy review off while
+  reach is "only answer", every 2 days for the other reaches (P61; the default follows
+  the reach until the user picks an interval, and step ③ can change it either way); main model = the Gateway's default model
   (`GET /api/models` `defaultModel`), thinking Medium, no fallbacks, no work models.
 - **"Waiting on you"** for a pot is `needsYou` from `GET /api/pots` (pending model
   approvals, open budget requests, handovers it proposed, suspended causal roots it
@@ -1027,7 +1028,7 @@ components.
    `GET /api/sessions`); DM send and receive, each all / selected / off, with a pot
    picker for selected; when reach is "start work": work locations (workspace and
    read/write), max concurrent works (0–16), budgets (two limits with their switches, per the settled rule); autonomy review interval
-   (off, 1 day, 2 days, 1 week). ④ main model and fallbacks from `GET /api/models`, thinking (the model's levels), "adjust by itself", and when reach is "start work" the work models,
+   (off, 1 day, 2 days, 1 week; the default is off for "only answer", 2 days otherwise, P61). ④ main model and fallbacks from `GET /api/models`, thinking (the model's levels), "adjust by itself", and when reach is "start work" the work models,
    each direct or ask; otherwise the explanation text instead. "Create" posts the
    whole input once and opens the new pot's conversation. A backend 400 shows its
    message on the step it concerns; nothing is lost on Back.

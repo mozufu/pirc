@@ -50,7 +50,7 @@ not JSON blobs. Names are indicative.
 | `pot_dm_peers`           | `pot_id`, `peer_pot_id`, `direction` (`send`/`receive`): used when the matching rule is `selected`                                                                                                                                       |
 | `pot_work_locations`     | `pot_id`, `project_id` or `node_id`+`path`, `access` (`read`/`write`)                                                                                                                                                                    |
 | `pot_models`             | `pot_id`, `position` (0 = primary, 1… = fallbacks), `provider`, `model`                                                                                                                                                                  |
-| `pot_runtime`            | `pot_id`, `thinking`, `thinking_auto`, `session_id` (its persistent session), `autonomy_interval_s` (null = off; default 172800), `next_review_at`, `last_engaged_at`, `active_fallback`                                                 |
+| `pot_runtime`            | `pot_id`, `thinking`, `thinking_auto`, `session_id` (its persistent session), `autonomy_interval_s` (null = off; default 172800, answer-only: off, P61), `next_review_at`, `last_engaged_at`, `active_fallback`                          |
 | `pot_work_models`        | `pot_id`, `provider`, `model`, `mode` (`direct`/`ask`)                                                                                                                                                                                   |
 | `threads`                | `id`, `kind` (`direct` user↔pot, `group`, `pot_dm` pot↔pot), `name`, `avatar`, `host_pot_id` (groups), `project_id` (optional group binding), `created_at`                                                                             |
 | `thread_members`         | `thread_id`, `member_kind` (`user`/`pot`), `member_id`, `joined_at`, `left_at`                                                                                                                                                           |
@@ -115,8 +115,13 @@ the target. Both are checked when the request is made and again when the work st
 - **Autonomy review**: if `autonomy_interval_s` is set and the pot has not been engaged
   (no user message, no assigned work, no wake other than reviews) since
   `last_engaged_at + interval`, the Gateway delivers an `autonomy_review` wake. The
-  default interval for a new pot is 2 days; the user can turn it off at creation or
-  later. The pot may call `set_autonomy(interval | off, reason)` to change its own
+  default interval for a new pot follows its reach (P61): off for "only answer" (it
+  does not start anything on its own), 2 days for "observe" and "work". In the create
+  form the default follows the reach choice until the user picks an interval; a create
+  request that names none (`autonomy` absent) gets the same default from the Gateway.
+  The user can turn it on or off at creation or later (a review on an answer-only pot
+  is allowed: it wakes the pot to look back, and counts as unattended in the
+  capability combination). Pots that exist are not changed. The pot may call `set_autonomy(interval | off, reason)` to change its own
   interval (P2); this is logged.
 - **Self-scheduling**: `remind_me(at, note)` creates a pot-owned reminder (a schedule
   whose target is the pot's own session) so the pot can plan work toward a deadline.

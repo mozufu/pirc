@@ -8,6 +8,10 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 - Management grants can be bound to one stored object (an update plan or an export selection, `plans/updates.md` step 6b). The browser approval shows a summary the Gateway wrote from that object, the requesting device claims the grant once and must name the object's digest, and the grant is spent once, only for an object with the same digest. A grant without a binding is unchanged. Nothing creates a bound grant yet; updates and exports will.
 
+### Changed
+
+- A new pot that only answers now starts with its automatic review off, instead of every 2 days; "Watch and suggest" and "Can start work" keep 2 days. In the create form the review follows the reach you pick until you choose a review interval yourself; after that, changing the reach leaves your choice alone. You can still turn the review on for a pot that only answers. `POST /api/pots` applies the same default when `autonomy` is left out. Pots that already exist are not changed.
+
 ### Removed
 
 - The old Svelte Web client (`apps/web`) is deleted from the source tree. It was already refused by the Gateway with `426` and not packaged; the Web bundle is the Flutter Web build of the app.
