@@ -214,6 +214,17 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.commit }}
           persist-credentials: false
+      # The push below moves the version's tags in GHCR, so it runs only for a
+      # version without a published release (the draft job refuses a draft too,
+      # but after the push). Anything but "not found" stops the job.
+      - name: Refuse a version that is already released
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          status=$(gh api -i "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" 2> /dev/null | head -n 1 | awk '{print $2}' || true)
+          test "$status" = 404 || { echo "$RELEASE_TAG has a release or the check failed (HTTP ${status:-none})"; exit 1; }
       - name: Build the images from the tagged commit
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
