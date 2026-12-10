@@ -687,6 +687,51 @@ grant without a binding works as today. **Acceptance:** M10B tests the binding a
 the API level and the approval screen with widget tests (it was built in M6); the
 real browser approval is accepted in M11, where the Web build ships.
 
+_Implemented as (the mechanism; no update plan or export exists yet):_ the Gateway
+grants live in memory, so there is no schema change and no migration.
+`crates/pirc-gateway/src/management/binding.rs` holds the mechanism; a Gateway
+feature that owns a stored object implements `BoundObject` (kind, digest,
+display summary) and calls `create_bound` to open the request and `redeem_bound`
+to spend the grant. A request body never carries a binding: `POST
+/api/native-management/requests` still refuses unknown fields, and the two bound
+capabilities (`updates:apply`, `exports:create`) cannot be asked for without an
+object (`400`). The kind fixes the one capability the grant carries. Choices the
+plan left open:
+
+- **Digest.** SHA-256 in lower-case hex of the object's canonical JSON (keys
+  sorted, integral numbers as integers: the Gateway's `payload_hash`, the form that
+  identifies a command), or any 64-hex digest another component computed (the
+  update plan digest of step 6.2, which the coordinator owns; its encoding is
+  decided with 6a, not here). The kind is compared as well, so the same bytes under
+  another kind never match.
+- **Summary.** Written by the producer from the stored object. At most 1000
+  characters and 16 lines, plain text, no control characters except line breaks and
+  no direction, zero-width or tag characters. A summary that breaks a rule is
+  **refused (an internal error, logged), not shortened**, so the owner never
+  approves text that differs from what the object produced. The App also shows
+  hidden characters as escapes and renders the text without Markdown, HTML or links.
+- **Where the check sits.** The browser sees `binding` on the request
+  (`GET`, `approve`, `deny`). The claim by the requesting device must name the
+  digest it saw (`digest`, required for a bound request and refused for an
+  ordinary one; a wrong digest is `409` and uses nothing up). The grant then works
+  only through `redeem_bound(owner, device, token, object)`, the call the consent
+  token exchange (items 2 and 3) makes with the plan it holds: it needs a live
+  grant of that owner and device whose binding has the same kind and digest, and
+  **spends it** (the request ends as `used`). A different object is `409` and
+  leaves the grant as it was; an expired, revoked or already used grant is `403`.
+  A bound grant is never accepted as `X-Pirc-Management` on any route, and an
+  ordinary grant is never accepted for an object. Lifetimes are those of an
+  ordinary grant (request 5 minutes, grant 15 minutes); the 15-minute and
+  chosen-deadline lifetimes of the consent token (item 3) belong to that token.
+- **App.** The approval screen shows the kind, the summary and the first 16
+  characters of the digest. A bound capability without a binding, or a kind this
+  version does not know, is not offered for approval.
+
+Progress: the binding is built and tested at the API level (Gateway, Dart client)
+and with App widget tests. Still to do for 6b: nothing in the mechanism; the
+update plan producer, the consent token exchange and the real browser approval
+(M11) come with 6a, item 2 and M11.
+
 An installation without a registered updater uses M10A guidance. In system mode,
 Gateway and Node processes have no write access to their binaries; in same-user
 mode they do (see above). A separately managed
