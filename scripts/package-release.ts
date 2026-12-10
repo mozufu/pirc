@@ -11,6 +11,13 @@ function run(args: string[], cwd = root, env?: Record<string, string | undefined
   if (result.exitCode) throw new Error(`${args[0]} failed: ${result.stderr.toString()}`);
   return result.stdout.toString().trim();
 }
+/** The JSON object of a `--machine` output, without any banner printed around it. */
+function machineJson(output: string): Record<string, unknown> {
+  const start = output.indexOf('{');
+  const end = output.lastIndexOf('}');
+  if (start < 0 || end < start) throw new Error(`No JSON object in: ${output.slice(0, 200)}`);
+  return JSON.parse(output.slice(start, end + 1));
+}
 if (process.platform !== 'darwin' || process.arch !== 'arm64')
   throw new Error('Package on macOS ARM64 only');
 if (run(['git', 'status', '--porcelain'])) throw new Error('Commit changes before packaging');
@@ -31,7 +38,10 @@ const flutterEnv = {
   PATH: `${path.dirname(flutter)}${path.delimiter}${process.env.PATH ?? ''}`,
 };
 // Recorded in BUILD.json; the SDK's install path is left out.
-const flutterInfo = JSON.parse(run([flutter, '--version', '--machine'], repo, flutterEnv));
+// A fresh SDK checkout downloads its Dart SDK on the first command and prints the
+// progress on stdout, so run it once before asking for the machine-readable version.
+run([flutter, '--version'], repo, flutterEnv);
+const flutterInfo = machineJson(run([flutter, '--version', '--machine'], repo, flutterEnv));
 const flutterVersion = Object.fromEntries(
   ['frameworkVersion', 'channel', 'frameworkRevision', 'engineRevision', 'dartSdkVersion'].map(
     (key) => [key, flutterInfo[key]],
