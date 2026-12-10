@@ -39,3 +39,10 @@ DEPLOY.md
 
 # The pinned Flutter SDK that CI checks out beside the sources.
 /.flutter-sdk/
+
+# Docker Compose install files written next to deploy/docker/compose.yaml
+deploy/docker/gateway.env
+deploy/docker/chat.env
+deploy/docker/pirc-images.env
+deploy/docker/pirc-images.env.previous
+deploy/docker/secrets/

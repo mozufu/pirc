@@ -1,0 +1,111 @@
+# pirc on Docker Compose, for an always-on Linux host (plans/updates.md step 5c;
+# guide: docs/deploy/docker.md). Run from this directory, always with the image
+# file, so that a manual update and the updater do the same thing (P46):
+#
+#   docker compose --env-file pirc-images.env up -d
+#
+# Only the image variables are read from pirc-images.env; your settings are in
+# gateway.env and chat.env, your secrets in secrets/ (./init-secrets.sh).
+#
+# Services:
+# - net: holds the network namespace that gateway and chat share. The chat node
+#   then reaches the Gateway on loopback (plain ws:// is refused off loopback),
+#   and recreating either service does not cut the link. It runs `sleep` as
+#   nobody and is never part of an update.
+# - gateway: the Gateway, published on the host's loopback only; put your
+#   reverse proxy (TLS, identity provider) in front of 127.0.0.1:8787.
+# - chat: the chat node with its agent sandbox (P55: the seccomp profile, an
+#   unmasked /proc and the pirc-bwrap AppArmor profile where the host has
+#   AppArmor). Without them it keeps running but starts no agent.
+# The updater joins in step 5d.
+
+name: pirc
+
+services:
+  net:
+    image: docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+    command: [sleep, infinity]
+    init: true
+    user: '65534:65534'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    networks: [pirc]
+    ports:
+      - 127.0.0.1:8787:8787
+
+  gateway:
+    image: ${PIRC_GATEWAY_IMAGE:?set in pirc-images.env}
+    network_mode: service:net
+    depends_on: [net]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    env_file: [gateway.env]
+    environment:
+      PIRC_NODE_TOKENS_FILE: /run/secrets/node_tokens
+      PIRC_PROXY_SECRET_FILE: /run/secrets/proxy_secret
+      # The address your reverse proxy's connections to the published port
+      # come from: the gateway of the pirc network below (rootful Docker).
+      PIRC_TRUSTED_PROXIES: 10.247.0.1
+    secrets: [node_tokens, proxy_secret]
+    volumes:
+      - gateway:/var/lib/pirc/gateway
+      # Providers from a models.json (otherwise Settings → Model backends):
+      # - ./models.json:/etc/pirc/models.json:ro
+    # and in gateway.env: PIRC_MODELS_FILE=/etc/pirc/models.json
+
+  chat:
+    image: ${PIRC_NODE_IMAGE:?set in pirc-images.env}
+    command: [chat]
+    network_mode: service:net
+    depends_on: [net, gateway]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      # Docker's default profile plus clone, unshare, mount, umount2,
+      # pivot_root and chroot (plans/docker-spike.md).
+      - seccomp=./seccomp-chat.json
+      # The sandbox mounts its own /proc, which a masked /proc refuses.
+      - systempaths=unconfined
+      # Load ./apparmor-pirc-bwrap on the host first; ignored without AppArmor.
+      - apparmor=pirc-bwrap
+    tmpfs: ['/tmp:exec,mode=1777']
+    env_file: [chat.env]
+    environment:
+      PIRC_NODE_ID: chat
+      PIRC_NODE_TOKEN_FILE: /run/secrets/node_token
+      PIRC_DAEMON_URL: ws://127.0.0.1:8787
+    secrets: [node_token]
+    volumes:
+      - chat:/var/lib/pirc/chat
+
+networks:
+  pirc:
+    ipam:
+      config:
+        # Change both addresses and PIRC_TRUSTED_PROXIES together if this
+        # range is taken on your host.
+        - subnet: 10.247.0.0/29
+          gateway: 10.247.0.1
+
+volumes:
+  gateway:
+  chat:
+
+# Written by ./init-secrets.sh. Compose mounts the files as they are, so they
+# must be readable by the containers' user (10001): the script makes them 0644
+# inside the 0700 directory secrets/.
+secrets:
+  node_tokens:
+    file: ./secrets/node_tokens.json
+  proxy_secret:
+    file: ./secrets/proxy_secret
+  node_token:
+    file: ./secrets/node_token
