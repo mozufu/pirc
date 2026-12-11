@@ -744,8 +744,9 @@ updater compose update <version>` (also `status`, `rollback`). Choices made here
   unless GitHub is a stand-in too. `compose-test.sh` serves releases made from the
   images under test through a local registry and static files: a withdrawn release
   is refused with nothing changed, an update with the chat node linked again, a
-  release whose Gateway does not start returns by itself, and a rollback. Passed on
-  OrbStack; its first Ubuntu run in `docker.yml` is still to come.
+  release whose Gateway does not start returns by itself, and a rollback, with the
+  image file's owner and mode kept. Passed on OrbStack and on Ubuntu 24.04 x86_64
+  in `docker.yml` (2026-12-11).
 
 - **Known limits.** The image pins Debian's Docker CLI and Compose, and the
   updater never updates itself (6a adds that): a host Docker that raises its
