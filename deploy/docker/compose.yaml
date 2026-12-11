@@ -6,6 +6,9 @@
 #
 # Only the image variables are read from pirc-images.env; your settings are in
 # gateway.env and chat.env, your secrets in secrets/ (./init-secrets.sh).
+# Update with the updater, from this directory:
+#
+#   docker compose --env-file pirc-images.env run --rm updater compose update <version>
 #
 # Services:
 # - net: holds the network namespace that gateway and chat share. The chat node
@@ -17,7 +20,9 @@
 # - chat: the chat node with its agent sandbox (P55: the seccomp profile, an
 #   unmasked /proc and the pirc-bwrap AppArmor profile where the host has
 #   AppArmor). Without them it keeps running but starts no agent.
-# The updater joins in step 5d.
+# - updater: run by hand (above), never started by `up`. It checks the release
+#   on GitHub itself, pulls the images by digest, rewrites pirc-images.env
+#   (keeping pirc-images.env.previous) and recreates gateway and chat.
 
 name: pirc
 
@@ -85,6 +90,28 @@ services:
     secrets: [node_token]
     volumes:
       - chat:/var/lib/pirc/chat
+
+  updater:
+    image: ${PIRC_UPDATER_IMAGE:?set in pirc-images.env}
+    profiles: [updater]
+    # Holding the Docker socket is root on the host with rootful Docker (P46):
+    # only this service gets it. It reaches GitHub and the registry from the
+    # default bridge, outside the pirc network.
+    network_mode: bridge
+    cap_drop: [ALL]
+    # To rewrite pirc-images.env in your directory and keep its owner.
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    volumes:
+      # Rootless Docker: set DOCKER_SOCKET to your socket, for example
+      # $XDG_RUNTIME_DIR/docker.sock.
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      # The install at the same path as on the host, so that compose.yaml's
+      # relative paths name the same files when the updater runs Compose. The
+      # updater refuses to work if this is not where the install was started.
+      - .:${PWD:?run from the install directory}
+    working_dir: ${PWD:?run from the install directory}
 
 networks:
   pirc:

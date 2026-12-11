@@ -1,21 +1,27 @@
 name: Docker images
 
-# plans/updates.md steps 5b and 5c: build the Gateway and Node release images
-# on Linux x86_64, run deploy/docker/smoke.sh on them and the Compose install
-# (deploy/docker/compose-test.sh) with them, and check that the committed
-# seccomp profile is the generated one. Nothing is pushed; Release CI builds
-# and pushes the release images from the tag.
+# plans/updates.md steps 5b, 5c and 5d: build the Gateway, Node and updater
+# release images on Linux x86_64, run deploy/docker/smoke.sh on them and the
+# Compose install with its updater (deploy/docker/compose-test.sh), and check
+# that the committed seccomp profile is the generated one. Nothing is pushed;
+# Release CI builds and pushes the release images from the tag.
 on:
   push:
     branches: [main]
     paths:
       - deploy/docker/**
       - Cargo.lock
+      - crates/pirc-updater/**
+      - crates/pirc-release-fetch/**
+      - crates/pirc-release-info/**
       - .github/workflows/docker.yml
   pull_request:
     paths:
       - deploy/docker/**
       - Cargo.lock
+      - crates/pirc-updater/**
+      - crates/pirc-release-fetch/**
+      - crates/pirc-release-info/**
       - .github/workflows/docker.yml
   workflow_dispatch:
 
@@ -38,7 +44,7 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          for target in gateway node; do
+          for target in gateway node updater; do
             docker build -f deploy/docker/Containerfile --target "$target" \
               --build-arg "VERSION=check" --build-arg "REVISION=$GITHUB_SHA" \
               -t "localhost/pirc-$target:check" .
@@ -51,7 +57,9 @@ jobs:
           sudo apparmor_parser -r -W deploy/docker/apparmor-pirc-bwrap
           deploy/docker/smoke.sh localhost/pirc-gateway:check localhost/pirc-node:check
       - name: Compose install
-        run: deploy/docker/compose-test.sh localhost/pirc-gateway:check localhost/pirc-node:check
+        run: |
+          deploy/docker/compose-test.sh localhost/pirc-gateway:check localhost/pirc-node:check \
+            localhost/pirc-updater:check
         env:
           # Also restart the runner's Docker daemon, as a reboot would.
           PIRC_COMPOSE_TEST_DAEMON_RESTART: '1'

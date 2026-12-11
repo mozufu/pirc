@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Acceptance test of compose.yaml (plans/updates.md step 5c) on a Linux host
-# with Docker and the Compose plugin, with locally built images:
+# Acceptance test of compose.yaml (plans/updates.md steps 5c and 5d) on a
+# Linux host with Docker and the Compose plugin, with locally built images:
 #
-#   deploy/docker/compose-test.sh <gateway image> <node image>
+#   deploy/docker/compose-test.sh <gateway image> <node image> <updater image>
 #
 # Runs a copy of the install in a temporary directory with disposable
 # secrets, as the guide does (docs/deploy/docker.md), and checks, acting as
@@ -15,21 +15,31 @@
 # - after a change to `net` (its published port) and a plain `up -d`, which
 #   recreates `net`, the chat node is linked again;
 # - with PIRC_COMPOSE_TEST_DAEMON_RESTART=1 (CI: it restarts the host's Docker
-#   with sudo), after the Docker daemon restarts, as on a reboot.
-# Uses the published ports 127.0.0.1:8787 and 18787 and the network
+#   with sudo), after the Docker daemon restarts, as on a reboot;
+# - the updater, with a local registry and a GitHub stand-in serving releases
+#   made from the images under test (1.0.0 installed, 1.0.1, a 1.0.2 whose
+#   Gateway does not start, a withdrawn 1.0.3): it refuses the withdrawn
+#   release and changes nothing, updates to 1.0.1 with the chat node linked
+#   again, returns to 1.0.1 by itself when 1.0.2 fails, and rolls back to
+#   1.0.0.
+# Uses the published ports 127.0.0.1:8787, 18787 and 15000 and the network
 # 10.247.0.0/29, so do not run it next to a pirc install. Where the host has
 # AppArmor, load deploy/docker/apparmor-pirc-bwrap first.
 set -euo pipefail
 gateway=${1:?gateway image}
 node=${2:?node image}
+updater=${3:?updater image}
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 project=pirc-test-$$
 port=8787
 failures=0
 compose() { docker compose -p "$project" --project-directory "$work" --env-file "$work/pirc-images.env" "$@"; }
+registry=127.0.0.1:15000
+helpers=(pirc-test-registry-$$ pirc-test-github-$$)
 cleanup() {
   compose down -v > /dev/null 2>&1 || true
+  docker rm -f "${helpers[@]}" > /dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -47,7 +57,8 @@ sed -e 's|^PIRC_ALLOWED_USERS=.*|PIRC_ALLOWED_USERS=test-user|' \
 sed -e 's|^PIRC_ALLOWED_USERS=.*|PIRC_ALLOWED_USERS=test-user|' \
   -e 's|^PIRC_BROWSER_BLOCK_HOSTS=.*|PIRC_BROWSER_BLOCK_HOSTS=pirc.test|' \
   "$here/chat.env.example" > "$work/chat.env"
-printf 'PIRC_GATEWAY_IMAGE=%s\nPIRC_NODE_IMAGE=%s\n' "$gateway" "$node" > "$work/pirc-images.env"
+printf 'PIRC_GATEWAY_IMAGE=%s\nPIRC_NODE_IMAGE=%s\nPIRC_UPDATER_IMAGE=%s\n' \
+  "$gateway" "$node" "$updater" > "$work/pirc-images.env"
 "$work/init-secrets.sh" > /dev/null
 
 compose up -d --quiet-pull 2>&1 | tail -n 3
@@ -109,6 +120,80 @@ if [ "${PIRC_COMPOSE_TEST_DAEMON_RESTART:-}" = 1 ]; then
   linked "after the Docker daemon restarted"
   compose ps --format '{{.Service}} {{.State}}'
 fi
+
+# -- The updater (step 5d) ---------------------------------------------------
+docker run -d --name "${helpers[0]}" -p "$registry:5000" \
+  docker.io/library/registry:3@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5 > /dev/null
+for _ in $(seq 1 30); do curl -fs "http://$registry/v2/" > /dev/null && break; sleep 1; done
+release_image() { # base image, version, name[, Dockerfile line]: pushes, prints name@digest
+  local tag="$registry/pirc-$3:$2"
+  printf 'FROM %s\nLABEL org.opencontainers.image.version=%s\n%s\n' "$1" "$2" "${4:-}" |
+    docker build -q -t "$tag" - > /dev/null
+  docker push -q "$tag" > /dev/null
+  docker image inspect --format '{{index .RepoDigests 0}}' "$tag"
+}
+g100=$(release_image "$gateway" 1.0.0 gateway)
+n100=$(release_image "$node" 1.0.0 node)
+g101=$(release_image "$gateway" 1.0.1 gateway)
+n101=$(release_image "$node" 1.0.1 node)
+g102=$(release_image "$gateway" 1.0.2 gateway 'ENTRYPOINT ["false"]')
+n102=$(release_image "$node" 1.0.2 node)
+u=$(release_image "$updater" 1.0.0 updater)
+printf 'PIRC_GATEWAY_IMAGE=%s\nPIRC_NODE_IMAGE=%s\nPIRC_UPDATER_IMAGE=%s\n' "$g100" "$n100" "$u" \
+  > "$work/pirc-images.env"
+compose up -d 2>&1 | tail -n 2
+linked "1.0.0 installed from the local registry"
+
+# GitHub's three places, as files: the index, the Releases API answer and the
+# release file, whose digest the API answer gives. Published three days ago.
+python3 -I "$here/updater-test-github.py" "$work/github" "$g101" "$n101" "$g102" "$n102"
+docker run -d --name "${helpers[1]}" -v "$work/github:/www:ro" \
+  docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
+  httpd -f -p 127.0.0.1:8080 -h /www > /dev/null
+# The updater joins the stand-in's network namespace, so GitHub is on its
+# loopback as PIRC_UPDATES_GITHUB_BASE requires.
+printf '%s\n' 'services:' '  updater:' "    network_mode: container:${helpers[1]}" \
+  '    environment:' '      PIRC_UPDATES_GITHUB_BASE: http://127.0.0.1:8080' \
+  "      PIRC_UPDATER_REGISTRY: $registry" > "$work/updater-test.yaml"
+run_updater() { # arguments after `pirc-updater compose`
+  (cd "$work" && docker compose -p "$project" --env-file pirc-images.env -f compose.yaml \
+    -f updater-test.yaml run --rm --quiet-pull updater compose "$@")
+}
+running() { # service version
+  [ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' \
+    "$(compose ps -q "$1")")" = "$2" ]
+}
+names() { grep -q "$1" "$work/pirc-images.env"; }
+
+cp "$work/pirc-images.env" "$work/before"
+refused=$(run_updater update 1.0.3 2>&1 || true)
+if grep -q '^error: 1.0.3 was withdrawn' <<< "$refused" && cmp -s "$work/before" "$work/pirc-images.env"; then
+  pass "updater: a withdrawn release is refused and nothing is changed"
+else
+  fail "updater: the withdrawn release was not refused, or the image file changed"
+  echo "$refused"
+fi
+if run_updater update 1.0.1 --settle 10 && running gateway 1.0.1 && running chat 1.0.1 &&
+  names "$g101" && grep -q "$g100" "$work/pirc-images.env.previous"; then
+  pass "updater: updated to 1.0.1 and kept the 1.0.0 images to return to"
+else
+  fail "updater: the update to 1.0.1 did not complete"
+fi
+linked "after the update to 1.0.1"
+if ! run_updater update 1.0.2 --settle 10 && running gateway 1.0.1 && names "$g101" &&
+  grep -q "$g100" "$work/pirc-images.env.previous"; then
+  pass "updater: 1.0.2 did not start and the install runs 1.0.1 again"
+else
+  fail "updater: a failed update did not return to 1.0.1"
+fi
+linked "after the failed update to 1.0.2"
+if run_updater rollback --settle 10 && running gateway 1.0.0 && running chat 1.0.0 &&
+  names "$g100"; then
+  pass "updater: rolled back to 1.0.0"
+else
+  fail "updater: the rollback to 1.0.0 did not complete"
+fi
+linked "after the rollback to 1.0.0"
 
 if [ "$failures" = 0 ]; then
   echo "all checks passed"
