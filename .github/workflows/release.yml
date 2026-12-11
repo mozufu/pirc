@@ -252,7 +252,7 @@ jobs:
           REVISION: ${{ needs.prepare.outputs.commit }}
         run: |
           set -euo pipefail
-          for target in gateway node; do
+          for target in gateway node updater; do
             docker build -f deploy/docker/Containerfile --target "$target" \
               --build-arg "VERSION=$VERSION" --build-arg "REVISION=$REVISION" \
               -t "localhost/pirc-$target:release" .
@@ -263,6 +263,9 @@ jobs:
         run: |
           sudo apparmor_parser -r -W deploy/docker/apparmor-pirc-bwrap
           deploy/docker/smoke.sh localhost/pirc-gateway:release localhost/pirc-node:release
+          test "$(docker run --rm localhost/pirc-updater:release --version)" = "$VERSION"
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
       - name: Push this architecture's images
         env:
           GH_TOKEN: ${{ github.token }}
@@ -273,7 +276,7 @@ jobs:
           registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           mkdir -p dist/ci/images
-          for target in gateway node; do
+          for target in gateway node updater; do
             ref="$registry/pirc-$target:$VERSION-$ARCH"
             docker tag "localhost/pirc-$target:release" "$ref"
             docker push "$ref"
@@ -316,7 +319,7 @@ jobs:
           registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           entries=()
-          for target in gateway node; do
+          for target in gateway node updater; do
             name="$registry/pirc-$target"
             docker buildx imagetools create -t "$name:$VERSION" \
               "$name@$(cat "dist/ci/images/pirc-$target-amd64")" \
@@ -400,7 +403,7 @@ jobs:
           set -euo pipefail
           # Requested images must be listed: a missing file would mean images: [].
           if [ "$RELEASE_IMAGES" = true ]; then
-            test "$(jq length dist/ci/images.json)" = 2
+            test "$(jq length dist/ci/images.json)" = 3
           fi
           bun scripts/release-ci.ts manifest
           cd dist/ci/assets

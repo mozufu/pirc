@@ -293,11 +293,11 @@ The same job validates the release file with `pirc-release-info`, the Rust code 
 
 **Images (P47).** From the first release that ships Docker images, the job that builds them writes `dist/ci/images.json`, a list of `{ "name": …, "digest": "sha256:…" }` for every image it built (a built image without a digest is still listed, with no digest). The release file lists the digests, and the job refuses to finish when an image that was built has no valid digest in `pirc-release.json`, both when writing the file and after the re-download. With no `images.json` the check passes and `images` is `[]`.
 
-**Docker images (M10 step 5b).** The images `ghcr.io/mozufu/pirc-gateway` and `ghcr.io/mozufu/pirc-node` are built from `deploy/docker/Containerfile` only when the workflow is run by hand with the `images` input on (`-F images=true`); a tag push builds none, so `images` stays `[]` until the owner turns them on. With it on:
+**Docker images (M10 steps 5b and 5d).** The images `ghcr.io/mozufu/pirc-gateway`, `ghcr.io/mozufu/pirc-node` and `ghcr.io/mozufu/pirc-updater` are built from `deploy/docker/Containerfile` only when the workflow is run by hand with the `images` input on (`-F images=true`); a tag push builds none, so `images` stays `[]` until the owner turns them on. With it on:
 
-- **Docker images** builds both images on native Linux x86_64 and arm64 runners from the tagged commit, runs `deploy/docker/smoke.sh` on them (versions, user 10001, the Gateway's health on a fresh volume with secrets as files, the chat node's sandbox ready under the P55 settings and refused under Docker's defaults), and pushes `<version>-amd64` and `<version>-arm64`.
+- **Docker images** builds the three images on native Linux x86_64 and arm64 runners from the tagged commit, runs `deploy/docker/smoke.sh` on the Gateway and Node images (versions, user 10001, the Gateway's health on a fresh volume with secrets as files, the chat node's sandbox ready under the P55 settings and refused under Docker's defaults) and checks the updater's version, and pushes `<version>-amd64` and `<version>-arm64`.
 - **Docker image indexes and digests** joins each image's two architectures into `<version>`, checks that the index holds `linux/amd64` and `linux/arm64`, and writes the index digests to `dist/ci/images.json`.
-- **Release files** refuses to start without both digests, and the draft is not made when an image job failed.
+- **Release files** refuses to start without the three digests, and the draft is not made when an image job failed.
 - Images are pushed when they are built, before the draft is reviewed; they are not published with the release. Compose and the updater use the digests from `pirc-release.json`, never a tag.
 - The first push creates the packages in GHCR as **private**. Making them public and linking them to the repository is the owner's step, once.
 
