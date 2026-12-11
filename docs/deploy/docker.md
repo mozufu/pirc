@@ -21,7 +21,7 @@ Not yet part of this install: the Web app and phone pairing on Compose (M11), an
 
 Sharing one network namespace keeps the node link on loopback, where plain `ws://` is allowed, and lets either service be recreated without cutting the link. Agents do not share it: each runs in the sandbox's own network namespace, behind the node's proxy.
 
-Both images run as user 10001 with a read-only root file system, no capabilities and `no-new-privileges`. `HOME` and the state are in the volume (`/var/lib/pirc/gateway`, `/var/lib/pirc/chat`). Images are referenced by digest only, from `pirc-images.env`.
+The Gateway and Node images run as user 10001 with a read-only root file system, no capabilities and `no-new-privileges`. `HOME` and the state are in the volume (`/var/lib/pirc/gateway`, `/var/lib/pirc/chat`). Images are referenced by digest only, from `pirc-images.env`. The updater runs as root in its container with only the `CHOWN` and `DAC_OVERRIDE` capabilities, to rewrite `pirc-images.env` in your directory and keep its owner.
 
 The chat node also gets (P55, measured in [the Docker spike](../../plans/docker-spike.md)):
 
@@ -133,6 +133,6 @@ What it does not do yet (step 6):
 - **No coordination with remote nodes:** update them yourself ([Upgrades](upgrades.md)).
 - It is never started by the Gateway or the App, and it has no listener. Running it is your consent to the update.
 
-The updater holds the Docker socket, which with rootful Docker is root on the host (P46). It sees your install directory at the same path as on the host (`${PWD}` in `compose.yaml`), so run it from that directory; it refuses to work from anywhere else. With rootless Docker, set `DOCKER_SOCKET` to your socket. It changes only `pirc-images.env` (keeping its owner and mode) and the services `gateway` and `chat` of this project, and only to images named `ghcr.io/mozufu/pirc-gateway` and `ghcr.io/mozufu/pirc-node`. It never changes its own image line: to update the updater, put the new `pirc-updater` digest from `pirc-release.json` into `pirc-images.env` yourself.
+The updater holds the Docker socket, which with rootful Docker is root on the host (P46). It sees your install directory at the same path as on the host (`${PWD}` in `compose.yaml`), so run it from that directory; it refuses to work from anywhere else. With rootless Docker, set `DOCKER_SOCKET` to your socket. It writes only `pirc-images.env` (keeping its owner and mode), `pirc-images.env.previous` and its lock file `pirc-updater.lock` in the install directory, and changes only the services `gateway` and `chat` of this project, and only to images named `ghcr.io/mozufu/pirc-gateway` and `ghcr.io/mozufu/pirc-node`. It never changes its own image line: to update the updater, put the new `pirc-updater` digest from `pirc-release.json` into `pirc-images.env` yourself.
 
 To update without the updater: do what it does. Put the new digests into `pirc-images.env` (keep the old file) and run `docker compose --env-file pirc-images.env up -d`. Data is kept across updates from 0.11.0 on ([Upgrades](upgrades.md)).
