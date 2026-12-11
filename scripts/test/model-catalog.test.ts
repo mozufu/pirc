@@ -4,8 +4,18 @@ import { test } from 'node:test';
 import { openCodeCatalog, pinnedOpenCodeCatalog } from '../opencode-catalog.ts';
 import { snapshot } from '../model-catalog.ts';
 
+type Metadata = Parameters<typeof openCodeCatalog>[0];
+type SourceModel = Metadata[string]['models'][string];
+
+/** The entry with `id`; fails the test when it is missing. */
+function entry<T extends { id?: unknown }>(entries: T[], id: string): T {
+  const found = entries.find((m) => m.id === id);
+  assert(found, `missing entry ${id}`);
+  return found;
+}
+
 const base = 'https://opencode.ai/inference/openai/v1';
-const model = (npm, extra = {}) => ({
+const model = (npm: string, extra: Partial<SourceModel> = {}): SourceModel => ({
   name: 'Test model',
   reasoning: true,
   provider: { npm, api: npm === '@ai-sdk/anthropic' ? base.replace('openai', 'anthropic') : base },
@@ -13,7 +23,7 @@ const model = (npm, extra = {}) => ({
   modalities: { input: ['text', 'image', 'pdf'] },
   ...extra,
 });
-function sources() {
+function sources(): Metadata {
   return {
     opencode: {
       npm: '@ai-sdk/openai-compatible',
@@ -76,9 +86,9 @@ test('models absent from the official live list are not advertised', () => {
 });
 
 test('source endpoints and limits fail closed instead of guessing request metadata', () => {
-  for (const change of [
+  const changes: ((m: SourceModel) => void)[] = [
     (m) => {
-      m.provider.api = 'https://other.example/v1';
+      m.provider = { ...m.provider, api: 'https://other.example/v1' };
     },
     (m) => {
       m.limit.output = 0;
@@ -89,7 +99,8 @@ test('source endpoints and limits fail closed instead of guessing request metada
     (m) => {
       m.modalities.input = ['audio'];
     },
-  ]) {
+  ];
+  for (const change of changes) {
     const metadata = sources();
     change(metadata.opencode.models.chat);
     assert.throws(() => openCodeCatalog(metadata, live()));
@@ -112,8 +123,8 @@ test('snapshot preserves same-API compatibility while replacing stale limits', (
     (p) => (p === 'other' ? [{ ...previous, id: 'other' }] : p === 'opencode' ? [previous] : []),
     fresh,
   );
-  const result = JSON.parse(generated);
-  const chat = result.providers.opencode.find((m) => m.id === 'chat');
+  const result = JSON.parse(generated) as { providers: Record<string, Record<string, unknown>[]> };
+  const chat = entry(result.providers.opencode, 'chat');
   assert.equal(chat.contextWindow, 1000000);
   assert.deepEqual(chat.compat, {
     thinkingFormat: 'deepseek',
@@ -122,7 +133,7 @@ test('snapshot preserves same-API compatibility while replacing stale limits', (
   assert.deepEqual(chat.thinkingLevelMap, { high: 'high' });
   assert(!('cost' in chat));
   assert.equal(result.providers.other[0].contextWindow, 10);
-  assert(!('thinkingLevelMap' in fresh.opencode.find((m) => m.id === 'chat')));
+  assert(!('thinkingLevelMap' in entry(fresh.opencode, 'chat')));
   assert.equal(
     snapshot(
       'test',
@@ -150,7 +161,7 @@ test('a protocol change does not carry old API-specific compatibility', () => {
       fresh,
     ),
   );
-  assert(!('compat' in result.providers.opencode.find((m) => m.id === 'anthropic')));
+  assert(!('compat' in entry(result.providers.opencode, 'anthropic')));
 });
 
 test('pinning records source hashes and explicit unsupported omissions', () => {
@@ -166,11 +177,16 @@ test('pinning records source hashes and explicit unsupported omissions', () => {
 });
 
 test('the committed catalog has new Go models with all three supported wire APIs', () => {
-  const pin = JSON.parse(readFileSync(new URL('../catalog/opencode.json', import.meta.url)));
+  const pin = JSON.parse(
+    readFileSync(new URL('../catalog/opencode.json', import.meta.url), 'utf8'),
+  ) as {
+    providers: Record<string, { id: string; api: string }[]>;
+    omitted: Record<string, { id: string }[]>;
+  };
   const byId = new Map(pin.providers['opencode-go'].map((m) => [m.id, m]));
-  assert.equal(byId.get('gpt-6-luna').api, 'openai-responses');
-  assert.equal(byId.get('claude-haiku-5-5').api, 'anthropic-messages');
-  assert.equal(byId.get('deepseek-v4.1-flash').api, 'openai-completions');
+  assert.equal(byId.get('gpt-6-luna')?.api, 'openai-responses');
+  assert.equal(byId.get('claude-haiku-5-5')?.api, 'anthropic-messages');
+  assert.equal(byId.get('deepseek-v4.1-flash')?.api, 'openai-completions');
   assert(!byId.has('glm-5'));
   assert(!byId.has('gemini-4-argon-contributor'));
   assert(pin.omitted['opencode-go'].some((m) => m.id === 'gemini-4-argon-contributor'));

@@ -115,7 +115,7 @@ const cases = JSON.parse(
 
 it('parses the five forms of a release version', () => {
   expect(parseVersion('0.11.0')).toEqual({ major: 0, minor: 11, patch: 0, number: 0 });
-  for (const stage of ['dev', 'alpha', 'beta', 'rc'])
+  for (const stage of ['dev', 'alpha', 'beta', 'rc'] as const)
     expect(parseVersion(`0.11.0-${stage}.12`)).toEqual({
       major: 0,
       minor: 11,

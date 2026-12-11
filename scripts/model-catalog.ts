@@ -78,7 +78,7 @@ export function snapshot(
     kept[provider] = entries.map(({ cost, ...rest }) => {
       const model: Record<string, unknown> = { ...rest, ...(price(cost) ?? {}) };
       const old = legacy.get(String(model.id));
-      if (openCode[provider] && old?.api === model.api) {
+      if (old && openCode[provider] && old.api === model.api) {
         // Retain pi-ai's tested wire compatibility, without retaining stale limits.
         for (const key of ['compat', 'headers', 'thinkingLevelMap']) {
           if (old[key])
