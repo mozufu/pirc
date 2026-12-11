@@ -117,6 +117,24 @@ During the rewrite, each step runs only fast, targeted checks. Full acceptance r
 
 Tests with real models are separate, because they need credentials and cost money. The automated suite runs the real agent against a scripted fake OpenAI/Anthropic SSE server.
 
+### Machine resources
+
+Tests use debug builds; the release profile (fat LTO, one codegen unit) is only for packaging. Measured on an Apple Silicon Mac with 10 cores:
+
+| What                                                                   | Disk   | Peak memory | Time                    |
+| ---------------------------------------------------------------------- | ------ | ----------- | ----------------------- |
+| `cargo test -p pirc-gateway --bin pirc-gateway --no-run`, clean        | 3.4 GB | 2.7 GB      | 66 s                    |
+| the same with `-j 1`                                                   | 3.4 GB | 2.5 GB      | 180 s                   |
+| the same with `CARGO_PROFILE_DEV_DEBUG=0`                              | 2.0 GB | 2.4 GB      | 54 s                    |
+| running the Gateway tests (808)                                        |        | 0.25 GB     | 6 s; 24 s with 1 thread |
+| `cargo clippy --workspace --all-targets` plus `cargo test --workspace` | 16 GB  | 3.2 GB      | 354 s for the tests     |
+
+- The memory peak of a build is the one `rustc` that compiles the `pirc-gateway` tests. `-j 1` does not lower it, so a machine with less than 3 GB of free memory needs swap, or prebuilt test binaries from a bigger machine.
+- Of the 16 GB, `target/debug/incremental` is 6.4 GB. Deleting it is safe, and `CARGO_INCREMENTAL=0` stops it from growing.
+- If `/tmp` or the home disk is small, or the repository is on a slow disk, put the build elsewhere: `export CARGO_TARGET_DIR=/path/with/space/pirc-target`. Everything above is under that directory; `cargo clean` removes it.
+- On a small machine, build with `cargo build -j 1`, run `cargo test -- --test-threads=1`, and test one crate (`-p pirc-gateway`) or one filter (`cargo test -p pirc-gateway --bin pirc-gateway pots::tests::gate`) at a time.
+- The repository's `.cargo/config.toml` builds the bundled SQLite without its global allocation counter (`SQLITE_DEFAULT_MEMSTATUS=0`). With the counter, every parse and allocation of the parallel tests waits for one mutex: the Gateway tests took 426 s (2503 s of CPU time inside the kernel) instead of 6 s. If tests are slow with a high system time, check that `LIBSQLITE3_FLAGS` is not set to something else in your shell.
+
 ## Nix and deployment
 
 [`flake.nix`](flake.nix) and [`nix/`](nix/README.md) provide packages, a development shell and a NixOS module:
