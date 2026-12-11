@@ -160,7 +160,7 @@ The node executable supports the internal `agent` and `ptc-guest` commands and r
 | `PIRC_AGENT_ARGS`                                 | `["agent"]`       | JSON array placed before the agent flags.                                                                                                                                                           |
 | `PIRC_CONFIG_DIR`                                 | `~/.config/.pirc` | The agent config directory (below).                                                                                                                                                                 |
 | `PIRC_TERMINALS`                                  | `true`            | Side-panel shells: isolated-work terminals in the sandbox, reviewed host-management terminals as the node account outside it ([Side-panel terminals](sandbox-and-browser.md#side-panel-terminals)). |
-| `PIRC_TERMINAL_SHELL`                             | `$SHELL`          | Shell for those terminals.                                                                                                                                                                          |
+| `PIRC_TERMINAL_SHELL`                             | `$SHELL`          | Shell for those terminals. Set it under systemd: `$SHELL` is then the account's shell, `/usr/sbin/nologin` for a system account.                                                                    |
 | `PIRC_AGENT_ENV_ALLOW`                            | —                 | Comma-separated variables of the node's environment passed on to agents anyway (e.g. `GITHUB_TOKEN`).                                                                                               |
 | `PIRC_LEASE_TTL_MS`                               | `30000`           | Control-lease heartbeat timeout.                                                                                                                                                                    |
 | `PIRC_INTERACTION_TTL_MS`                         | `3600000`         | How long an unanswered question stays pending.                                                                                                                                                      |
@@ -261,12 +261,14 @@ Workspaces may add `<workspace>/.pirc/config.json` with only `allowedPaths`, `en
 
 ```sh
 PIRC_NODE_ID=workstation
-PIRC_NODE_TOKEN=…            # ≥ 32 random characters, matching the gateway's PIRC_NODE_TOKENS
+# At least 32 random characters, matching the gateway's PIRC_NODE_TOKENS. Comments go on
+# their own line: systemd reads a trailing comment as part of the value.
+PIRC_NODE_TOKEN=…
 PIRC_DAEMON_URL=wss://pirc.example.ts.net
 PIRC_ALLOWED_USERS=alice@example.com
 PIRC_STATE_DIR=/var/lib/pirc-node
 PIRC_CONFIG_DIR=/etc/pirc/agent
-PIRC_WORKSPACES=[]
+PIRC_WORKSPACES='[]'
 ```
 
 Keep the file readable by the node account only (`0600`), and list its directory in `sandbox.filesystem.denyRead` when it sits outside `PIRC_STATE_DIR` ([Sandbox and browser](sandbox-and-browser.md)).

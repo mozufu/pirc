@@ -93,7 +93,7 @@ There is no Compose health check yet: `/api/health` answers only the proxy.
 ## Settings and models
 
 - Gateway settings: `gateway.env` ([Gateway](gateway.md)); chat node settings: `chat.env` ([Node](node.md)). `compose.yaml` sets the node ID (`chat`), the Gateway URL, the trusted proxy and the secret files. Recreate the service after a change: `docker compose --env-file pirc-images.env up -d`.
-- Model backends: add them in **Settings → Model backends**. For a `models.json`, mount it read-only into the Gateway and set `PIRC_MODELS_FILE` (both lines are in `compose.yaml`, commented), and give API keys as files (`apiKeyFile`) or another Compose secret.
+- Model backends: add them in **Settings → AI → Model providers and default model**. For a `models.json`, mount it read-only into the Gateway and set `PIRC_MODELS_FILE` (both lines are in `compose.yaml`, commented), and give API keys as files (`apiKeyFile`) or another Compose secret.
 - `EXA_API_KEY` (web search): add a Compose secret for the Gateway and set `EXA_API_KEY_FILE` in `gateway.env`.
 - Browser recordings need ffmpeg, which the node image does not have: a recording fails and says so.
 

@@ -54,7 +54,7 @@ Generate secrets with `openssl rand -base64 36`. The NixOS module generates the 
 
 The gateway runs every model request; nodes never see keys or endpoints. Backends come from two places, both on the gateway:
 
-1. **Web Settings → Model backends**: subscription logins (Claude Pro/Max, GitHub Copilot, ChatGPT/Codex) and API-key or keyless custom endpoints. Stored in `$PIRC_STATE_DIR/backends/settings.json` (0600), no restart needed.
+1. **Settings → AI → Model providers and default model**: subscription logins (Claude Pro/Max, GitHub Copilot, ChatGPT/Codex) and API-key or keyless custom endpoints. Stored in `$PIRC_STATE_DIR/backends/settings.json` (0600), no restart needed.
 2. **`models.json`** (`PIRC_MODELS_FILE`, default `$PIRC_CONFIG_DIR/models.json`, i.e. `~/.config/.pirc/models.json`): file-managed providers, read-only in the web UI.
 
 ```json
