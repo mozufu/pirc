@@ -8,7 +8,7 @@ pirc's Gateway and chat node on Docker Compose, for an always-on **Linux** host.
 
 **Docker is a way to install pirc, not a security layer (P36).** The boundary around agents is the agent sandbox (bubblewrap), the same as on a native install. The container settings below exist so that bubblewrap can run inside the container; without them the chat node keeps running but starts no agent.
 
-Not yet part of this install: the Web app and phone pairing on Compose (M11), and updates through the updater (M10 step 5d; until then, [update by hand](#updating)).
+Not yet part of this install: the Web app and phone pairing on Compose (M11), and the coordinated update of step 6 (drain, backup, consent from the App). Until then the [updater](#updating) is run by hand.
 
 ## What runs
 
@@ -17,6 +17,7 @@ Not yet part of this install: the Web app and phone pairing on Compose (M11), an
 | `net`     | Debian, pinned                | Holds the network namespace that `gateway` and `chat` share, and publishes the Gateway on `127.0.0.1:8787`. Runs `sleep` as `nobody`; never updated.    |
 | `gateway` | `ghcr.io/mozufu/pirc-gateway` | The Gateway. State in the volume `pirc_gateway`.                                                                                                        |
 | `chat`    | `ghcr.io/mozufu/pirc-node`    | The chat node (`pirc-node chat`), with bubblewrap, Chromium and fonts. Connects to the Gateway on the shared loopback. State in the volume `pirc_chat`. |
+| `updater` | `ghcr.io/mozufu/pirc-updater` | Run by hand to update ([Updating](#updating)); `up` never starts it. The only service with the Docker socket.                                           |
 
 Sharing one network namespace keeps the node link on loopback, where plain `ws://` is allowed, and lets either service be recreated without cutting the link. Agents do not share it: each runs in the sandbox's own network namespace, behind the node's proxy.
 
@@ -57,7 +58,7 @@ cp pirc-images.env.example pirc-images.env
 ./init-secrets.sh
 ```
 
-- In `pirc-images.env`, put the two image digests from the release's `pirc-release.json` (`images`): `ghcr.io/mozufu/pirc-gateway@sha256:…` and `ghcr.io/mozufu/pirc-node@sha256:…`. Never a tag.
+- In `pirc-images.env`, put the three image digests from the release's `pirc-release.json` (`images`): `ghcr.io/mozufu/pirc-gateway@sha256:…`, `ghcr.io/mozufu/pirc-node@sha256:…` and `ghcr.io/mozufu/pirc-updater@sha256:…`. Never a tag.
 - `init-secrets.sh` writes `secrets/node_token`, `secrets/node_tokens.json` (the same token as the Gateway's `PIRC_NODE_TOKENS`) and `secrets/proxy_secret`, once. The directory is `0700`; the files are `0644` so that the containers' user can read them, because Compose mounts them as they are. The Gateway and the node read them through `<NAME>_FILE` ([Secrets in files](secrets.md#secrets-in-files)), and the node closes them to agents.
 - `gateway.env`, `chat.env`, `pirc-images.env` and `secrets/` hold your settings and secrets: keep them out of Git (a checkout ignores them).
 
@@ -107,4 +108,31 @@ The state is in two named volumes, `pirc_gateway` and `pirc_chat`. Back them up 
 
 ## Updating
 
-Until the updater (step 5d), update by hand: read the release's notes and advisories, back up, put the new digests from its `pirc-release.json` into `pirc-images.env` (keep the old file), and run the same `up` command. Compose recreates the Gateway and the chat node; the node reconnects on its own. Data is kept across updates from 0.11.0 on ([Upgrades](upgrades.md)). To go back before any new writes, restore the old `pirc-images.env` and the backup.
+Run the updater from the install directory, as a user who may use Docker:
+
+```sh
+docker compose --env-file pirc-images.env run --rm updater compose status
+docker compose --env-file pirc-images.env run --rm updater compose update <version>
+```
+
+Before it changes anything, the updater checks the release on GitHub itself and takes nothing from the Gateway:
+
+- the release is in the release index and not withdrawn;
+- GitHub reports it as immutable;
+- its `pirc-release.json` matches GitHub's digest and the index entry;
+- it is newer than what runs;
+- a pre-release needs `--prereleases` (P52);
+- inside the waiting period (48 hours after publishing, 24 for a security fix) it needs `--now` and says how long ago the release was published (P54).
+
+It then pulls the Gateway and Node images by the digests in that file and checks their version. It writes them into `pirc-images.env` and keeps the old file as `pirc-images.env.previous`. It recreates `gateway`, then `chat`, each alone, the same as `docker compose --env-file pirc-images.env up -d --no-deps <service>`. Each must keep running its new image for 30 seconds (`--settle`). If one does not, the updater puts the old images back and recreates both again. `compose rollback` returns to the images in `pirc-images.env.previous`.
+
+What it does not do yet (step 6):
+
+- **No drain:** replies in progress, side-panel terminals and browsers end when their service restarts. Update when pirc is idle.
+- **No backup:** back up first ([State and backups](#state-and-backups)). A Gateway or Node that has migrated its database refuses to start on an older version. A return to the old images after a migration then fails and says so. Restore the backup for that.
+- **No coordination with remote nodes:** update them yourself ([Upgrades](upgrades.md)).
+- It is never started by the Gateway or the App, and it has no listener. Running it is your consent to the update.
+
+The updater holds the Docker socket, which with rootful Docker is root on the host (P46). It sees your install directory at the same path as on the host (`${PWD}` in `compose.yaml`), so run it from that directory; it refuses to work from anywhere else. With rootless Docker, set `DOCKER_SOCKET` to your socket. It changes only `pirc-images.env` (keeping its owner and mode) and the services `gateway` and `chat` of this project, and only to images named `ghcr.io/mozufu/pirc-gateway` and `ghcr.io/mozufu/pirc-node`. It never changes its own image line: to update the updater, put the new `pirc-updater` digest from `pirc-release.json` into `pirc-images.env` yourself.
+
+To update without the updater: do what it does. Put the new digests into `pirc-images.env` (keep the old file) and run `docker compose --env-file pirc-images.env up -d`. Data is kept across updates from 0.11.0 on ([Upgrades](upgrades.md)).
