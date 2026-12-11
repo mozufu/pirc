@@ -11,6 +11,7 @@ use pirc_release_info::{Version, github_stand_in};
 mod compose;
 mod docker;
 mod images;
+mod journal;
 mod target;
 
 const USAGE: &str = "usage:

@@ -1,0 +1,16 @@
+[package]
+name = "pirc-update-plan"
+description = "The update plan shared by the updater and the Gateway (M10 step 6): its fields, its digest and its states (no network, no clock)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+
+[lints]
+workspace = true

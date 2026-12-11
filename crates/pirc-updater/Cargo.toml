@@ -17,6 +17,7 @@ tokio = { version = "1", features = ["rt"] }
 
 pirc-release-fetch = { path = "../pirc-release-fetch" }
 pirc-release-info = { path = "../pirc-release-info" }
+pirc-update-plan = { path = "../pirc-update-plan" }
 
 [lints]
 workspace = true

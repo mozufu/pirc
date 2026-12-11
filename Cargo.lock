@@ -2284,11 +2284,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pirc-update-plan"
+version = "0.11.0-dev.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "pirc-updater"
 version = "0.11.0-dev.1"
 dependencies = [
  "pirc-release-fetch",
  "pirc-release-info",
+ "pirc-update-plan",
  "serde_json",
  "tokio",
 ]

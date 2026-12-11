@@ -124,4 +124,31 @@ mod tests {
             payload_hash(&json!({ "a": 2 }))
         );
     }
+
+    /// The update plan's digest (crates/pirc-update-plan, step 6) is this
+    /// same hash, so a bound grant (6b) and the updater agree on it. The
+    /// plan crate's own test checks the same plan and value.
+    #[test]
+    fn the_update_plan_digest_is_the_payload_hash() {
+        let plan = json!({
+            "format": 1,
+            "id": "upd_0123456789abcdef0123456789abcdef",
+            "action": "update",
+            "consent": "owner_cli",
+            "install": { "kind": "compose", "project": "pirc", "dir": "/srv/pirc" },
+            "fromVersion": "0.11.0",
+            "toVersion": "0.11.1",
+            "release": { "tag": "v0.11.1", "publishedAt": "2026-12-01T00:00:00Z" },
+            "changes": [{
+                "component": "gateway",
+                "from": "ghcr.io/mozufu/pirc-gateway@sha256:11",
+                "to": "ghcr.io/mozufu/pirc-gateway@sha256:22"
+            }],
+            "createdAt": "2026-12-04T00:00:00Z"
+        });
+        assert_eq!(
+            payload_hash(&plan),
+            "7130349b39d618c9d4f653286ece83a0d1288e2d96557c39638bb80407864f05"
+        );
+    }
 }
