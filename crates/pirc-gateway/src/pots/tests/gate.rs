@@ -596,7 +596,9 @@ fn a_grant_covers_the_same_kind_of_call_toward_the_same_target_until_it_ends() {
     ));
     // Nor after it expires.
     conn.execute(
-        "UPDATE effect_grants SET expires_at=?2 WHERE id=?1",
+        // `created_at` moves back too: the table requires expires_at>created_at,
+        // and a fast run creates the grant in the same millisecond.
+        "UPDATE effect_grants SET created_at=?2-1, expires_at=?2 WHERE id=?1",
         params![grant.id, crate::util::now_ms() - 1],
     )
     .unwrap();

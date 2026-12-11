@@ -83,14 +83,35 @@ impl Db {
         Ok(Self(Mutex::new(connection)))
     }
 
-    /// An in-memory database (tests).
+    /// An in-memory database (tests). The schema is created once per test
+    /// process, in a template, and each database is a page copy of it:
+    /// creating the schema takes about 50 ms even with an optimized SQLite,
+    /// and most tests open one. Tests of `create_schema` itself open their
+    /// own connections.
     #[cfg(test)]
     pub fn memory() -> Self {
-        let connection = Connection::open_in_memory().unwrap();
+        static TEMPLATE: std::sync::OnceLock<Mutex<Connection>> = std::sync::OnceLock::new();
+        let template = TEMPLATE.get_or_init(|| {
+            let connection = Connection::open_in_memory().unwrap();
+            connection
+                .pragma_update(None, "foreign_keys", "ON")
+                .unwrap();
+            create_schema(&connection, Path::new(":memory:")).unwrap();
+            Mutex::new(connection)
+        });
+        let mut connection = Connection::open_in_memory().unwrap();
+        {
+            let template = template
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            rusqlite::backup::Backup::new(&template, &mut connection)
+                .unwrap()
+                .run_to_completion(i32::MAX, Duration::ZERO, None)
+                .unwrap();
+        }
         connection
             .pragma_update(None, "foreign_keys", "ON")
             .unwrap();
-        create_schema(&connection, Path::new(":memory:")).unwrap();
         Self(Mutex::new(connection))
     }
 
