@@ -126,6 +126,14 @@ Before it changes anything, the updater checks the release on GitHub itself and 
 
 It then pulls the Gateway and Node images by the digests in that file and checks their version. It writes them into `pirc-images.env` and keeps the old file as `pirc-images.env.previous`. It recreates `gateway`, then `chat`, each alone, the same as `docker compose --env-file pirc-images.env up -d --no-deps <service>`. Each must keep running its new image for 30 seconds (`--settle`). If one does not, the updater puts the old images back and recreates both again. `compose rollback` returns to the images in `pirc-images.env.previous`.
 
+Each update or rollback is a plan with its own ID, recorded step by step in the updater's journal, in the volume `pirc_updater`, which only the updater mounts. If the updater is stopped part-way, for example by a reboot, the next update or rollback finds the plan and finishes it first:
+
+- **before anything was swapped**, the plan is aborted;
+- **after the services came up**, it is done;
+- **in between**, the old images and `pirc-images.env.previous` are put back.
+
+That run then stops and says so; run the command again. `compose status` shows the last plan and its state. Keep the volume: `docker compose down -v` deletes it.
+
 What it does not do yet (step 6):
 
 - **No drain:** replies in progress, side-panel terminals and browsers end when their service restarts. Update when pirc is idle.
