@@ -20,11 +20,12 @@ import {
   gatewayClient,
   makeTempDir,
   removeDir,
-  seedProject,
+  startIdleSession,
   stopAllProcesses,
   http,
-  encode,
   PROXY_SECRET,
+  CLIENT_HEADER,
+  CLIENT_ID,
   coverage,
 } from './lib.mjs';
 
@@ -45,7 +46,7 @@ async function main() {
       root,
       bins,
       llm,
-      nodes: [{ id: 'chat', kind: 'chat' }],
+      nodes: [{ id: 'test', kind: 'directory' }],
       proxySecret: PROXY_SECRET,
     });
     const log = [];
@@ -58,10 +59,11 @@ async function main() {
     });
     const direct = gatewayClient(stack.base);
     const through = (adapter) => {
-      // The client as a browser or the App would be: no identity, no secret.
+      // The client as a browser or the App would be: no identity, no secret,
+      // but its own X-Pirc-Client (the proxy forwards it and never adds it).
       const call = (method, route, { json, raw, contentType, marker, headers = {} } = {}) => {
         // A browser sends its own Origin on writes; the proxy passes it on.
-        const h = { origin: adapter.url, ...headers };
+        const h = { origin: adapter.url, [CLIENT_HEADER]: CLIENT_ID, ...headers };
         let body;
         if (json !== undefined) {
           body = Buffer.from(JSON.stringify(json));
@@ -80,17 +82,19 @@ async function main() {
     const client = through(proxy);
     const lossyClient = through(lossy);
 
-    const s = await client.call('POST', '/api/sessions', { json: { workspaceId: 'chat:chats' } });
+    // A session to write to: made through the first-send steps, straight at the
+    // Gateway (it is not what is under test).
+    const id = await startIdleSession(stack.client, 'test:test', 'e2e-v2-first');
+    results.check('a session to write to (first send, fenced by a Stop)', !!id, id);
+    // The proxy does not stand in for the client's own header.
+    const bare = await http('GET', proxy.url + '/api/sessions', {
+      headers: { origin: proxy.url, accept: 'application/json' },
+    });
     results.check(
-      'JSON write through the proxy (no marker): create session',
-      s.status === 201,
-      `status ${s.status}`,
+      'a client without X-Pirc-Client is refused 426 through the proxy (the proxy does not add it)',
+      bare.status === 426 && bare.json?.error?.code === 'client_upgrade_required',
+      `status ${bare.status} ${bare.json?.error?.code ?? ''}`,
     );
-    const id = s.json?.session?.id;
-    const project = await (async () => {
-      // seedProject talks to the Gateway directly; the project route is then exercised through the proxy.
-      return seedProject(stack);
-    })();
 
     const row = async (label, expectedStatus, promise, expectedCode) => {
       const r = await promise;
@@ -177,37 +181,10 @@ async function main() {
     );
     void img;
     await row(
-      'project file write with marker -> 201',
-      201,
-      client.call('POST', project.route, {
-        raw: 'v2 bytes',
-        contentType: 'text/plain',
-        marker: '1',
-      }),
-    );
-    await row(
-      'project file write without marker -> 415',
-      415,
-      client.call('POST', project.route, { raw: 'nope', contentType: 'text/plain' }),
-      'request_shape_required',
-    );
-    await row(
       'form-style write (urlencoded) without marker -> 415',
       415,
-      client.call('POST', project.route, {
-        raw: 'a=1',
-        contentType: 'application/x-www-form-urlencoded',
-      }),
+      client.call('POST', up, { raw: 'a=1', contentType: 'application/x-www-form-urlencoded' }),
       'request_shape_required',
-    );
-    await row(
-      'DELETE with marker -> 204',
-      204,
-      client.call(
-        'DELETE',
-        `/api/workspaces/${encode(project.id)}/files?name=${encode(project.name)}`,
-        { marker: '1' },
-      ),
     );
     // Identity and proxy hygiene
     await row(
@@ -244,6 +221,11 @@ async function main() {
       415,
       lossyClient.call('POST', up, { raw: 'x', contentType: 'text/plain', marker: '1' }),
       'request_shape_required',
+    );
+    await row(
+      'DELETE with marker -> 204',
+      204,
+      client.call('DELETE', `/api/sessions/${id}`, { marker: '1' }),
     );
     // The proxy really forwarded the header (the Gateway-visible request is what the log saw).
     const marked = log.filter((e) => e.method !== 'GET' && e.marker === '1').length;

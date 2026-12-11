@@ -28,6 +28,25 @@ export const HOST = 'test.example';
 export const ORIGIN = 'https://test.example';
 export const NODE_TOKEN = 'e2e-node-token-0123456789abcdef0123';
 export const PROXY_SECRET = 'e2e-proxy-secret-0123456789abcdef';
+
+/** The client API version the Gateway serves, read from its source so the
+ * checks follow it (`API_VERSION` in crates/pirc-gateway/src/capabilities.rs). */
+export const API_VERSION = (() => {
+  const source = readFileSync(
+    path.join(repoRoot, 'crates/pirc-gateway/src/capabilities.rs'),
+    'utf8',
+  );
+  const match = /pub const API_VERSION: u32 = (\d+);/.exec(source);
+  if (!match) throw new Error('API_VERSION not found in crates/pirc-gateway/src/capabilities.rs');
+  return Number(match[1]);
+})();
+/** The `X-Pirc-Client: <app>/<version>` the Gateway requires on `/api/*`
+ * (capabilities.rs: one header, app of letters, digits, `-_.`, up to 40
+ * characters; health, capabilities and updates are exempt). It belongs to the
+ * client: a reverse proxy forwards it unchanged and must not add it. */
+export const CLIENT_HEADER = 'x-pirc-client';
+export const CLIENT_ID = `e2e/${API_VERSION}`;
+
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const git = (...args) =>
@@ -182,6 +201,7 @@ export function gatewayClient(base, extra = {}) {
     host: HOST,
     origin: ORIGIN,
     'x-pirc-user': USER,
+    [CLIENT_HEADER]: CLIENT_ID,
     ...extra,
   };
   const call = (method, route, { json, raw, contentType, headers = {}, marker = true } = {}) => {
@@ -555,36 +575,46 @@ export async function until(fn, what, ms = 30000) {
 }
 
 // ---------------------------------------------------------------------------
-// Legitimate fixture data (created through the real API, with the marker header)
+// Legitimate fixture data (created through the real API)
 
-/** A chat project with one project file; returns where the node keeps it. */
-export async function seedProject(
-  stack,
-  name = 'target.txt',
-  content = 'ORIGINAL PROJECT FILE v1\n',
-) {
-  const c = stack.client;
-  const created = await c.call('POST', '/api/workspaces', {
-    json: { nodeId: 'chat', kind: 'chat', displayName: 'Trip' },
-  });
-  if (created.status !== 201) throw new Error('create project: ' + created.text);
-  const id = created.json.workspace.id;
-  const local = id.replace(/^chat:/, '');
-  const uploaded = await c.call(
-    'POST',
-    `/api/workspaces/${encode(id)}/files?filename=${encode(name)}`,
-    {
-      raw: content,
-      contentType: 'text/plain',
-    },
-  );
-  if (uploaded.status !== 201) throw new Error('project file: ' + uploaded.text);
-  return {
-    id,
-    name,
-    file: path.join(stack.stateDir('chat'), 'chat', local, 'files', name),
-    route: `/api/workspaces/${encode(id)}/files?filename=${encode(name)}`,
+/** A conversation in `workspaceId` with its first message fenced by a Stop, so
+ * the session is usable at once and no model is called (the first-send steps:
+ * prepare, accept, materialize, acquire the lease, Stop, dispatch). Returns the
+ * session id. `client` is a `gatewayClient`. */
+export async function startIdleSession(client, workspaceId, operationId) {
+  const clientId = 'e2e';
+  const step = async (method, route, json, what = `${method} ${route}`) => {
+    const reply = await client.call(method, route, json === undefined ? {} : { json });
+    if (reply.status < 200 || reply.status > 299)
+      throw new Error(`${what}: ${reply.status} ${reply.text}`);
+    return reply.json;
   };
+  const submission = `/api/conversation-submissions/${encode(operationId)}`;
+  const prepared = await step('POST', '/api/conversation-submissions/prepare', {
+    operationId,
+    submission: { workspaceId, message: 'e2e first message', attachments: [] },
+  });
+  const sessionId = prepared.preparation.sessionId;
+  await step('POST', `${submission}/accept`);
+  const ready = await step('POST', `${submission}/materialize`);
+  if (ready.preparation?.state !== 'ready')
+    throw new Error('first send did not materialize: ' + JSON.stringify(ready));
+  const base = `/api/sessions/${encode(sessionId)}`;
+  const lease = await step('POST', `${base}/control/acquire`, { clientId });
+  const generation = lease.lease.generation;
+  await step('POST', `${base}/commands`, {
+    commandId: `${operationId}-stop`,
+    clientId,
+    generation,
+    payload: { type: 'stop' },
+  });
+  await step('POST', `${submission}/dispatch`, { clientId, generation });
+  await until(
+    async () => (await step('GET', submission)).preparation?.state === 'stopped',
+    'the first message to be fenced',
+  );
+  await step('POST', `${base}/control/release`, { clientId, generation });
+  return sessionId;
 }
 
 /** Provenance of a run, for the reports. */

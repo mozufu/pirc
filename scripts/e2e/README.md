@@ -21,8 +21,10 @@ overrides): the nodes bind a Unix socket below them and macOS limits that path t
 - Not real: a nginx, Caddy or Traefik (none is installed; installing one needs the owner's approval), a browser, an
   APK, an emulator or a device.
 
-Known gap: `v2-proxy.mjs` predates the Gateway's `X-Pirc-Client` rule (`426 client_upgrade_required`), and its
-clients send no such header, so it fails at its first call. This was already so before `apps/web` was deleted.
+Clients of these checks send `X-Pirc-Client: e2e/<API_VERSION>` themselves (`gatewayClient` and the client in
+`v2-proxy.mjs`); `API_VERSION` is read from `crates/pirc-gateway/src/capabilities.rs`. The proxy forwards the header
+unchanged and does not add it, so a client without it is refused `426 client_upgrade_required` through the proxy too
+(one of the checks).
 
 ## V2 `v2-proxy.mjs`, `v2-proxy-config.mjs`: a reverse proxy and `X-Pirc-Request`
 
