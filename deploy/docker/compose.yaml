@@ -111,6 +111,9 @@ services:
       # relative paths name the same files when the updater runs Compose. The
       # updater refuses to work if this is not where the install was started.
       - .:${PWD:?run from the install directory}
+      # The updater's journal of plans, outside anything an update or a
+      # rollback restores; only the updater mounts it.
+      - updater:/var/lib/pirc/updater
     working_dir: ${PWD:?run from the install directory}
 
 networks:
@@ -125,6 +128,7 @@ networks:
 volumes:
   gateway:
   chat:
+  updater:
 
 # Written by ./init-secrets.sh. Compose mounts the files as they are, so they
 # must be readable by the containers' user (10001): the script makes them 0644

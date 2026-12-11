@@ -185,6 +185,28 @@ else
   fail "updater: the withdrawn release was not refused, or the image file changed"
   echo "$refused"
 fi
+# An updater killed while the new Gateway settles: the next run finds its
+# plan in the journal and rolls it back, and does nothing else.
+run_updater update 1.0.1 --settle 300 > "$work/killed.log" 2>&1 &
+killed_run=$!
+for _ in $(seq 1 120); do running gateway 1.0.1 2> /dev/null && break; sleep 1; done
+docker kill "$(docker ps -q --filter "label=com.docker.compose.project=$project" \
+  --filter label=com.docker.compose.service=updater)" > /dev/null
+wait "$killed_run" || true
+killed_plan=$(grep -o 'upd_[0-9a-f]*' "$work/killed.log" | head -n 1)
+reconciled=$(run_updater update 1.0.1 --settle 10 2>&1 || true)
+if grep -q "plan $killed_plan was interrupted while restarting; the install runs 1.0.0 again" \
+  <<< "$reconciled" && running gateway 1.0.0 && names "$g100" &&
+  [ ! -e "$work/pirc-images.env.previous" ] &&
+  run_updater status 2>&1 | grep -q "last plan: $killed_plan (update 1.0.0 → 1.0.1), rolled_back"; then
+  pass "updater: a killed update ($killed_plan) is rolled back by the next run, which does nothing else"
+else
+  fail "updater: a killed update was not reconciled"
+  cat "$work/killed.log"
+  echo "$reconciled"
+fi
+linked "after the killed update was rolled back"
+
 if run_updater update 1.0.1 --settle 10 && running gateway 1.0.1 && running chat 1.0.1 &&
   names "$g101" && grep -q "$g100" "$work/pirc-images.env.previous"; then
   pass "updater: updated to 1.0.1 and kept the 1.0.0 images to return to"

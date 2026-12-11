@@ -12,6 +12,7 @@ on:
       - deploy/docker/**
       - Cargo.lock
       - crates/pirc-updater/**
+      - crates/pirc-update-plan/**
       - crates/pirc-release-fetch/**
       - crates/pirc-release-info/**
       - .github/workflows/docker.yml
@@ -20,6 +21,7 @@ on:
       - deploy/docker/**
       - Cargo.lock
       - crates/pirc-updater/**
+      - crates/pirc-update-plan/**
       - crates/pirc-release-fetch/**
       - crates/pirc-release-info/**
       - .github/workflows/docker.yml
