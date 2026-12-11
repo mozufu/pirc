@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { releaseInfoBinary } from './release-info-bin.js';
 
 const repo = path.resolve(import.meta.dir, '../..');
 const script = path.join(repo, 'scripts/release-info.ts');
@@ -73,16 +74,9 @@ const server = Bun.serve({
 });
 const githubBase = `http://127.0.0.1:${server.port}`;
 
-let binary = process.env.PIRC_RELEASE_INFO_BIN ?? '';
+let binary = '';
 beforeAll(() => {
-  if (binary) return;
-  const build = Bun.spawnSync(['cargo', 'build', '--locked', '-q', '-p', 'pirc-release-info'], {
-    cwd: repo,
-    stderr: 'inherit',
-  });
-  if (build.exitCode !== 0) throw new Error('cannot build pirc-release-info');
-  const target = process.env.CARGO_TARGET_DIR ?? path.join(repo, 'target');
-  binary = path.join(target, 'debug', 'pirc-release-info');
+  binary = releaseInfoBinary(repo);
 }, 600_000);
 afterAll(() => {
   server.stop(true);

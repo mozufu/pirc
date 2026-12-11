@@ -30,19 +30,13 @@ import {
   type Facts,
 } from '../release-files.js';
 import { TARGETS } from '../release-target.js';
+import { releaseInfoBinary } from './release-info-bin.js';
 
 const repo = path.resolve(import.meta.dir, '../..');
 
 // The Rust validator is the code the Gateway reads the file with.
 beforeAll(() => {
-  if (process.env.PIRC_RELEASE_INFO_BIN) return;
-  const build = Bun.spawnSync(['cargo', 'build', '--locked', '-q', '-p', 'pirc-release-info'], {
-    cwd: repo,
-    stderr: 'inherit',
-  });
-  if (build.exitCode !== 0) throw new Error('cannot build pirc-release-info');
-  const target = process.env.CARGO_TARGET_DIR ?? path.join(repo, 'target');
-  process.env.PIRC_RELEASE_INFO_BIN = path.join(target, 'debug', 'pirc-release-info');
+  process.env.PIRC_RELEASE_INFO_BIN = releaseInfoBinary(repo);
 }, 600_000);
 
 const dirs: string[] = [];
