@@ -20,6 +20,9 @@ FROM docker.io/library/rust:1.98.1-slim-trixie@sha256:4cd829461bd5c4d511c32e269d
 ENV RUSTUP_TOOLCHAIN=1.98.1 CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never
 WORKDIR /src
 COPY Cargo.toml Cargo.lock LICENSE ./
+# The repository's cargo settings: SQLite built without its global allocation
+# statistics (SQLITE_DEFAULT_MEMSTATUS=0), as in every other build.
+COPY .cargo/config.toml .cargo/config.toml
 COPY crates crates
 RUN set -eu; \
     rustc -V; cargo -V; \

@@ -37,6 +37,10 @@ rustPlatform.buildRustPackage {
   # Reported to update checks (`/api/updates`): updates of a Nix install are
   # the user's, so pirc shows the release and the commands only.
   env.PIRC_INSTALL_KIND = "nix";
+  # The same SQLite build as every other build (.cargo/config.toml, which the
+  # Nix build does not read): no global allocation statistics, whose mutex
+  # every connection of every thread takes.
+  env.LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0";
   cargoTestFlags = [
     "-p"
     "pirc-${role}"
