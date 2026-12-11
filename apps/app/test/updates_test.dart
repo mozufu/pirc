@@ -647,6 +647,47 @@ void main() {
       expect(links.opened.single.path, '/mozufu/pirc/releases/tag/v0.12.2');
     });
 
+    appTest(
+      'a newer Gateway on a pre-release links it while pre-releases are not offered',
+      (tester) async {
+        final links = FakeAppLinks();
+        final json = updatesJson(gatewayVersion: '0.13.0-rc.1');
+        ((json['index']! as Map<String, Object?>)['releases']! as List).add({
+          'version': '0.13.0-rc.1',
+          'tag': 'v0.13.0-rc.1',
+          'publishedAt': '2026-12-19T09:00:00Z',
+          'status': 'supported',
+          'prerelease': true,
+          'summary': {'en': 'A candidate.'},
+        });
+        expect(
+          (json['settings']! as Map<String, Object?>)['alsoOfferPrereleases'],
+          isFalse,
+        );
+        final gateway = _gateway(json)
+          ..capabilities = capabilitiesJson(apiVersion: 3);
+        await pumpApp(
+          tester,
+          gateway: gateway,
+          overrides: [_clock],
+          links: links,
+        );
+        expect(
+          find.text(
+            'Your Gateway runs pirc 0.13.0-rc.1. Install the app from that '
+            'release to continue.',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('upgrade-view-release')));
+        await tester.pumpAndSettle();
+        expect(
+          links.opened.single.path,
+          '/mozufu/pirc/releases/tag/v0.13.0-rc.1',
+        );
+      },
+    );
+
     appTest('an older Gateway is told to update to this app\'s version', (
       tester,
     ) async {

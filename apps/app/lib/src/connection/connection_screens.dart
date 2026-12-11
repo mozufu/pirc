@@ -550,11 +550,13 @@ class UpgradeScreen extends ConsumerWidget {
     // An older Gateway: the release of this app's version updates it (an
     // older app often cannot be installed over a newer one). A newer one:
     // the release of its own version has the app that speaks its API.
+    // Either version is already installed, so a pre-release is linked even
+    // while pre-releases are not offered.
     final older = capabilities != null && capabilities.apiVersion < apiVersion;
     final url = releaseUrl(
       report,
       older ? appReleaseVersion : version,
-      ownVersion: older,
+      ownVersion: true,
     );
     if (capabilities == null || version == null || (!older && url == null)) {
       return BlockingPage(

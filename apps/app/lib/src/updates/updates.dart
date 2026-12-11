@@ -96,9 +96,9 @@ String releaseLanguage(BuildContext context) =>
 
 /// The release page of [version] when the index lists it as a release the
 /// installation may be offered: not withdrawn, and a pre-release only while
-/// **Also offer pre-releases** is on. [ownVersion] is for the version this app
-/// itself runs: a pre-release app is not hidden from its own Gateway's page
-/// because the setting is off.
+/// **Also offer pre-releases** is on. [ownVersion] is for a version this
+/// installation already runs (this app's, or the Gateway's own): a pre-release
+/// it runs is linked even while the setting is off.
 String? releaseUrl(
   UpdatesReport? report,
   ReleaseVersion? version, {
