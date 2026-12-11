@@ -25,6 +25,23 @@ pub fn check_release_url(url: &str, tag: &str) -> Result<(), ParseError> {
     }
 }
 
+/// A local stand-in for every GitHub host, for tests on this host only:
+/// `http://127.0.0.1:<port>` or `http://[::1]:<port>` (a trailing `/` is
+/// dropped), nothing else. Release information is otherwise only ever read
+/// from GitHub (P22). The Gateway (`PIRC_UPDATES_GITHUB_BASE`) and the
+/// updater apply this same rule.
+pub fn github_stand_in(value: &str) -> Option<String> {
+    let port = value
+        .strip_prefix("http://127.0.0.1:")
+        .or_else(|| value.strip_prefix("http://[::1]:"))
+        .map(|port| port.strip_suffix('/').unwrap_or(port))?;
+    let valid = !port.is_empty()
+        && port.len() <= 5
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && port.parse::<u16>().is_ok_and(|port| port > 0);
+    valid.then(|| value.trim_end_matches('/').to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

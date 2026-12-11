@@ -387,20 +387,9 @@ fn updates_github_base(value: Option<&str>) -> Result<Option<String>, ConfigErro
     let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
-    let port = value
-        .strip_prefix("http://127.0.0.1:")
-        .or_else(|| value.strip_prefix("http://[::1]:"))
-        .map(|port| port.strip_suffix('/').unwrap_or(port));
-    match port {
-        Some(port)
-            if !port.is_empty()
-                && port.len() <= 5
-                && port.bytes().all(|b| b.is_ascii_digit())
-                && port.parse::<u16>().is_ok_and(|port| port > 0) =>
-        {
-            Ok(Some(value.trim_end_matches('/').to_owned()))
-        }
-        _ => error(
+    match pirc_release_info::github_stand_in(value) {
+        Some(base) => Ok(Some(base)),
+        None => error(
             "PIRC_UPDATES_GITHUB_BASE may only name a local test server: \
              http://127.0.0.1:<port> or http://[::1]:<port>",
         ),

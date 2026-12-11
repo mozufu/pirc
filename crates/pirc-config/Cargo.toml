@@ -23,6 +23,7 @@ url = "2"
 regex-lite = "0.1"
 
 pirc-protocol = { path = "../pirc-protocol" }
+pirc-release-info = { path = "../pirc-release-info" }
 
 [dev-dependencies]
 tempfile = "3"

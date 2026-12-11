@@ -1,0 +1,20 @@
+[package]
+name = "pirc-release-fetch"
+description = "Reading release information from GitHub (P22): the index, one release's API answer and its checked pirc-release.json"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# The same TLS setup as pirc-providers (ring, no aws-lc).
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json.workspace = true
+sha2 = "0.10"
+
+pirc-release-info = { path = "../pirc-release-info" }
+
+[lints]
+workspace = true

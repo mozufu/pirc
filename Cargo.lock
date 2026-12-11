@@ -2057,6 +2057,7 @@ dependencies = [
  "iana-time-zone",
  "indexmap",
  "pirc-protocol",
+ "pirc-release-info",
  "regex-lite",
  "rustix",
  "serde",
@@ -2113,6 +2114,7 @@ dependencies = [
  "pirc-node",
  "pirc-protocol",
  "pirc-providers",
+ "pirc-release-fetch",
  "pirc-release-info",
  "regex-lite",
  "reqwest",
@@ -2252,6 +2254,17 @@ dependencies = [
  "rquickjs",
  "seccompiler",
  "serde_json",
+]
+
+[[package]]
+name = "pirc-release-fetch"
+version = "0.11.0-dev.1"
+dependencies = [
+ "pirc-release-info",
+ "reqwest",
+ "rustls",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

@@ -24,5 +24,5 @@ pub use index::{
 };
 pub use release::{Asset, Image, ReleaseFile, Rewrite, SchemaPath, parse_release_file};
 pub use time::Timestamp;
-pub use url::{RELEASES_URL_PREFIX, check_release_url, release_page_url};
+pub use url::{RELEASES_URL_PREFIX, check_release_url, github_stand_in, release_page_url};
 pub use version::{Range, Stage, Version};

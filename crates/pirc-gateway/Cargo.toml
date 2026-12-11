@@ -45,6 +45,7 @@ pirc-config = { path = "../pirc-config" }
 pirc-migrations = { path = "../pirc-migrations" }
 pirc-protocol = { path = "../pirc-protocol" }
 pirc-providers = { path = "../pirc-providers" }
+pirc-release-fetch = { path = "../pirc-release-fetch" }
 pirc-release-info = { path = "../pirc-release-info" }
 
 [dev-dependencies]
