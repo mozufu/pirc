@@ -828,6 +828,46 @@ system|user` writes the unit (or LaunchAgent) for itself, records the service na
   the `updater` service and restores the previous digest on the same failure. Each
   updater can read the journal format of the previous release.
 
+_Progress (first part: the plan and the journal):_ built for the Compose updater
+of 5d.
+
+- **The plan** is `crates/pirc-update-plan`, shared by the updater and the Gateway:
+  the fixed fields the owner approves (ID `upd_<32 hex>`, action, consent kind,
+  install, from and to versions, the checked release, the changed components and
+  their artifact digests, creation time), with states, snapshots and receipts
+  recorded beside it, never in it. **Digest (decided here, for the owner to
+  accept):** SHA-256 of the plan's JSON with keys sorted, the Gateway's
+  `payload_hash` rule, so a bound grant (6b) and the updater compute the same
+  value; one test vector is checked in both crates.
+- **States** are step 6's list plus `aborted`, `expired`, `rolling_back`,
+  `rolled_back` and `recovery_required`, as a transition table with tests. A plan
+  the owner ran by hand (`owner_cli`) may go from `ready` to `swapping` and from
+  `committed` to `done`; a plan approved by a bound grant may not, so the socket
+  API cannot skip consent, drain or backup.
+- **The journal** is one append-only file per plan, flushed before each step, in the
+  updater's state directory (`PIRC_UPDATER_STATE_DIR`, by default
+  `/var/lib/pirc/updater`; on Compose the volume `updater`, mounted only by the
+  updater). It holds the plan, its digest (checked on reading) and the
+  previous-images file to put back. A torn last line is ignored; damage, two
+  unfinished plans or a newer format stop the updater.
+- **Reconciling:** a run that finds an unfinished plan finishes it and does
+  nothing else: aborted before any swap, done after the commit, rolled back in
+  between (`recovery_required` if that fails, retried by the next run).
+  `compose-test.sh` kills the updater while the new Gateway settles and checks
+  that the next run rolls back the same plan.
+- **Consent (proposed, for the owner to decide before the socket is built):** the
+  Gateway spends the bound grant (`redeem_bound`) and passes the plan's ID and
+  digest with the owner's choice (**Update now**, or **Update when idle** and its
+  deadline) over the updater's socket. The updater accepts that once, only for a
+  `ready` plan it prepared itself with the same digest, and records it in the
+  journal. No separate secret travels: the socket is a file in a volume shared
+  only by the Gateway and the updater (never the chat node, which shares the
+  Gateway's network namespace), and P37 does not defend against a compromised
+  Gateway.
+
+Still to do for 6a: the socket and plan API, the Gateway's drain fence, backups,
+native modes, participants and updating the updater.
+
 **6b Bound management grants (P48).** Updates and exports (M13) both need an
 approval for one exact thing, so the management grant
 ([native management authorization](../docs/architecture/native-management.md)) gains
