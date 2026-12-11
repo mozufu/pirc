@@ -215,7 +215,13 @@ fn write_like(path: &Path, text: &str, like: &Path) -> Result<(), String> {
     )
     .map_err(failed)?;
     // The owner keeps editing rights on files the updater rewrites as root.
-    let _ = chown(&temporary, Some(metadata.uid()), Some(metadata.gid()));
+    if let Err(error) = chown(&temporary, Some(metadata.uid()), Some(metadata.gid())) {
+        eprintln!(
+            "warning: {name} could not keep its owner {}:{} ({error}); give it back with chown",
+            metadata.uid(),
+            metadata.gid()
+        );
+    }
     fs::rename(&temporary, path).map_err(failed)?;
     if let Some(dir) = path.parent() {
         File::open(dir)
