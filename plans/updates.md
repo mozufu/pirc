@@ -1000,6 +1000,20 @@ data, and post-commit recovery does not discard new writes.
   release tags, `gh release verify <tag>` as the owner's manual check, when to add
   an advisory, how to withdraw a release, and that a release published by mistake
   is withdrawn, never edited.
+- _Linux archives (2026-12-11, P62):_ a release also ships
+  `pirc-v<version>-linux-x86_64.tar.gz` and `pirc-v<version>-linux-arm64.tar.gz`
+  (platforms `linux-x86_64` and `linux-arm64` in `pirc-release.json`), laid out like
+  the macOS archive (`bin/`, `share/pirc/web`, notices, `RELEASE.txt`, `BUILD.json`)
+  and built with `PIRC_INSTALL_KIND=archive`. `linux-archives.yml` builds each on a
+  native runner (`ubuntu-24.04`, `ubuntu-24.04-arm`) with cargo and rustc from the
+  official Rust image on Debian 12, pinned by digest, so the binaries need glibc 2.36
+  or newer; the build fails when a binary needs a higher `GLIBC_` symbol version. The
+  Web bundle is built once, by the macOS job: the Linux jobs unpack its `pirc-web`
+  archive instead of running Flutter, so all three archives carry the same bytes. The
+  smoke test runs both binaries on the runner (Ubuntu 24.04), outside the build
+  container. Release CI calls the workflow; run by hand on `main` it builds the same
+  archives as workflow artifacts and creates no release. Unpacking and the systemd
+  unit for these archives belong to step 6a.
 
 **Done when:** a dry run in `mozufu/pirc` (P59) publishes an immutable pre-release
 with `images: []` whose attestation verifies with `gh release verify`; the re-download check catches a replaced draft asset;

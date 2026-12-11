@@ -27,7 +27,7 @@ The gateway does not serve the Web client; a static web server behind the proxy 
 
 Where the bundle is:
 
-- **Release archives**: `share/pirc/web` in `pirc-v<version>-darwin-arm64.tar.gz`, and `web/` in `pirc-web-v<version>.tar.gz`.
+- **Release archives**: `share/pirc/web` in `pirc-v<version>-darwin-arm64.tar.gz`, `pirc-v<version>-linux-x86_64.tar.gz` and `pirc-v<version>-linux-arm64.tar.gz` (the same files in each), and `web/` in `pirc-web-v<version>.tar.gz`.
 - **Nix**: the gateway package's `share/pirc/web`, which the [NixOS module](nixos.md)'s virtual host serves.
 - **From source**: `apps/app/tool/build_web.sh` (needs the Flutter SDK the repository pins, and Python 3) writes `apps/app/build/web`. It runs `flutter build web --release --no-web-resources-cdn --pwa-strategy=none` and checks that the fallback fonts are mirrored.
 
