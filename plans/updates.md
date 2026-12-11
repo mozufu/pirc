@@ -707,6 +707,49 @@ commands or deployment definitions. The Gateway never holds the Docker
 socket and agents never see either socket. The updater stays minimal, has its
 own tests and is re-reviewed before release (M14).
 
+_Progress (first part, run by the owner):_ `crates/pirc-updater` and the
+`pirc-updater` image, run as `docker compose --env-file pirc-images.env run --rm
+updater compose update <version>` (also `status`, `rollback`). Choices made here
+(the owner may revisit):
+
+- **No control socket or plan API yet.** Apply needs the consent token bound to a
+  plan (P37, step 6 item 2), which does not exist; an API without it would accept a
+  Gateway connection as consent. Running the updater by hand is the owner's consent.
+  The long-running service, its socket shared with the Gateway, the plan, drain and
+  backup come with 6a.
+- **Shared GitHub reads.** The Gateway's fetcher moved to `crates/pirc-release-fetch`
+  (the Gateway keeps its proxy rule through a client hook); the stand-in rule of
+  `PIRC_UPDATES_GITHUB_BASE` moved to `pirc_release_info::github_stand_in`. The
+  updater decides with `evaluate_offers` for the one version named: in the index and
+  not withdrawn, immutable, consistent, newer; pre-releases need `--prereleases`; the
+  waiting period needs `--now` and prints the hours since publishing.
+- **The image file.** `pirc-images.env` gains `PIRC_UPDATER_IMAGE`, required (its
+  service's image is interpolated on every Compose call). The updater rewrites only
+  the Gateway and Node lines, never its own, and refuses any other line or an image
+  not named `ghcr.io/mozufu/pirc-{gateway,node,updater}`. Files are replaced
+  atomically with the old owner and mode; `pirc-images.env.previous` is the one to
+  return to, and a failed update leaves it as it was.
+- **Same path.** The service mounts the install at `${PWD}` and the updater sets
+  `PWD` for its own Compose calls; it refuses to work unless a gateway container of
+  exactly one project was started from that directory, and it recreates only
+  `gateway` then `chat` of that project.
+- **Health, for now:** each service must keep running its new image for 30 s
+  without a restart, else the previous images come back. The Gateway's
+  `/api/health` answers only the proxy; health from the Gateway comes with 6a.
+- **Image:** Debian's `docker-cli` (26.1.5) and `docker-compose` (2.26.1), 285 MB;
+  root in the container with `CHOWN` and `DAC_OVERRIDE` only (the socket is root
+  anyway); `profiles: [updater]`, so `up` never starts it. Release CI builds, smoke-
+  checks and pushes it with the others (three images in `images.json`).
+- **Test stand-ins:** `PIRC_UPDATER_REGISTRY` (a loopback registry) is refused
+  unless GitHub is a stand-in too. `compose-test.sh` serves releases made from the
+  images under test through a local registry and static files: a withdrawn release
+  is refused with nothing changed, an update with the chat node linked again, a
+  release whose Gateway does not start returns by itself, and a rollback. Passed on
+  OrbStack; its first Ubuntu run in `docker.yml` is still to come.
+
+Still to do for 5d: the parts above that need step 6, and the update test of
+step 6 on Compose.
+
 **Done when:** the spike report is accepted; a fresh `docker compose up` gives a
 working Gateway and the supported Node setup for the local test client; the update
 test of step 6 passes on Compose. Production Web and phone pairing are M11 gates.
