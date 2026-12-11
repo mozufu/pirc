@@ -5,6 +5,7 @@ Start with the [project README](../README.md) for the security model, requiremen
 | I want to…                                 | Start here                                                                  |
 | ------------------------------------------ | --------------------------------------------------------------------------- |
 | Configure or use an agent                  | [User guides](guides/README.md)                                             |
+| Install pirc on a Linux host               | [Linux quick start](deploy/quickstart-linux.md)                             |
 | Deploy, upgrade or recover an installation | [Deployment guide](deploy/README.md)                                        |
 | Understand implementation boundaries       | [Architecture references](architecture/README.md)                           |
 | Build the new interface                    | [Design handoff (direction E)](design/README.md)                            |

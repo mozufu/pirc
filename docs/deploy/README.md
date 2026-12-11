@@ -2,10 +2,11 @@
 
 [All documentation](../README.md) · [User guides](../guides/README.md)
 
-These pages describe how to run pirc outside a development checkout. Each page covers one concern; read them in order the first time, then use them as reference.
+These pages describe how to run pirc outside a development checkout. On a Linux host, start with the [Linux quick start](quickstart-linux.md): one path from a blank host to your first pot, with every setting and check in one place. The other pages each cover one concern; use them as reference.
 
 | Page                                          | Covers                                                                                                            |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| [Linux quick start](quickstart-linux.md)      | Start here: a blank Debian 12 or Ubuntu 24.04 host to the first pot, with every setting and check in one place    |
 | [Topology](topology.md)                       | The processes, who talks to whom, what runs where, and which layouts are supported                                |
 | [Gateway](gateway.md)                         | `pirc-gateway`: every environment variable, the state directory, model backends, signals                          |
 | [Node](node.md)                               | `pirc-node` / `pirc-node chat`: every environment variable, the agent config directory, workspaces, the chat node |

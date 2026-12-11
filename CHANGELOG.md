@@ -6,6 +6,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Added
 
+- A Linux quick start, [`docs/deploy/quickstart-linux.md`](docs/deploy/quickstart-linux.md): one path from a blank Debian 12 or Ubuntu 24.04 host to the first pot, with the accounts, environment files, systemd units, nginx and Authelia settings, and every environment check in one place.
 - Management grants can be bound to one stored object (an update plan or an export selection, `plans/updates.md` step 6b). The browser approval shows a summary the Gateway wrote from that object, the requesting device claims the grant once and must name the object's digest, and the grant is spent once, only for an object with the same digest. A grant without a binding is unchanged. Nothing creates a bound grant yet; updates and exports will.
 
 ### Changed
