@@ -119,6 +119,27 @@ jobs:
           path: dist/releases/v${{ needs.prepare.outputs.version }}/*.tar.gz
           if-no-files-found: error
           retention-days: 7
+      # The Linux archives reuse this very bundle (linux job below), so every archive and
+      # pirc-web carry the same bytes and the Linux jobs need no Flutter.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-web
+          path: dist/releases/v${{ needs.prepare.outputs.version }}/pirc-web-v${{ needs.prepare.outputs.version }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  # linux-archives.yml builds both archives, each on a native runner in a Debian 12
+  # container, from the commit the tag names; it uploads release-linux-x86_64 and
+  # release-linux-arm64. The same workflow can be run by hand on main to try the build.
+  linux:
+    needs: [prepare, native]
+    name: Linux archives
+    permissions:
+      contents: read
+    uses: ./.github/workflows/linux-archives.yml
+    with:
+      commit: ${{ needs.prepare.outputs.commit }}
+      web-artifact: release-web
 
   android:
     needs: prepare
@@ -319,9 +340,10 @@ jobs:
           retention-days: 7
 
   draft:
-    needs: [prepare, native, android, images-index]
+    needs: [prepare, native, linux, android, images-index]
     if: >-
       always() && needs.prepare.result == 'success' && needs.native.result == 'success' &&
+      needs.linux.result == 'success' &&
       (needs.android.result == 'success' || needs.android.result == 'skipped') &&
       (needs.images-index.result == 'success' ||
       (needs.images-index.result == 'skipped' && needs.prepare.outputs.images != 'true'))
@@ -350,6 +372,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-native
+          path: dist/ci/assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: release-linux-*
+          merge-multiple: true
           path: dist/ci/assets
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: needs.prepare.outputs.android == 'true'

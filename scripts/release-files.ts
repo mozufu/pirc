@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runValidator } from './release-info.js';
+import { TARGETS } from './release-target.js';
 import { isPrerelease, parseVersion } from './version.js';
 
 export const RELEASE_FILE = 'pirc-release.json';
@@ -217,9 +218,13 @@ export function requireImageDigests(
 
 // -- Writing the files -------------------------------------------------------
 
-/** The platform an asset is for, as the updater names it (`macos-arm64`, like the Gateway's own). */
+/**
+ * The platform an asset is for, as the updater names it (`macos-arm64`, `linux-x86_64`,
+ * `linux-arm64`, like the Gateway's own): the native archives are `pirc-v<version>-<target>.tar.gz`.
+ */
 export function assetPlatform(name: string): string {
-  if (name.endsWith('-darwin-arm64.tar.gz')) return 'macos-arm64';
+  const target = TARGETS.find((candidate) => name.endsWith(`-${candidate.name}.tar.gz`));
+  if (target) return target.platform;
   if (/^pirc-web-v.+\.tar\.gz$/.test(name)) return 'web';
   if (name.endsWith('.apk')) return 'android';
   throw new Error(`no platform known for asset ${name}`);

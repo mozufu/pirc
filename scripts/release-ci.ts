@@ -23,6 +23,7 @@ import {
   writeReleaseFiles,
   type Facts,
 } from './release-files.js';
+import { TARGETS, nativeArchiveName } from './release-target.js';
 import { checkVersions, isPrerelease, parseVersion } from './version.js';
 
 export function releaseNotes(changelog: string, version: string): string {
@@ -69,7 +70,7 @@ export function requiredWorkflows(android: boolean): string[] {
 export function assetNames(version: string, android: boolean): string[] {
   parseVersion(version);
   return [
-    `pirc-v${version}-darwin-arm64.tar.gz`,
+    ...TARGETS.map((target) => nativeArchiveName(version, target)),
     `pirc-web-v${version}.tar.gz`,
     ...(android ? [`pirc-${version}-beta.apk`] : []),
   ];
@@ -279,7 +280,7 @@ if (import.meta.main) {
     }
     let notes = releaseNotes(readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'), version);
     notes +=
-      '\n## Build assets\n\nmacOS ARM64 binaries are not Developer ID signed or notarized. Web static files are included separately. `SHA256SUMS` and `pirc-release.json` list every asset with its size and SHA-256.\n';
+      '\n## Build assets\n\nmacOS ARM64 binaries are not Developer ID signed or notarized. The Linux archives (x86_64 and arm64) are built on Debian 12 and need glibc 2.36 or newer. Web static files are included separately. `SHA256SUMS` and `pirc-release.json` list every asset with its size and SHA-256.\n';
     notes += android
       ? '\nAndroid APK: standard flavor (`org.mozufu.pirc`), signed with the configured CI identity. This does not certify physical-device or remote-push acceptance.\n'
       : '\nAndroid APK was not requested for this release.\n';

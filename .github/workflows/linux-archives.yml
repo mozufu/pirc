@@ -1,0 +1,164 @@
+name: Linux archives
+
+# The Linux release archives, pirc-v<version>-linux-x86_64.tar.gz and
+# pirc-v<version>-linux-arm64.tar.gz (plans/updates.md, step 7; docs/development/releasing.md).
+#
+# Called by Release (release.yml) for the tagged commit, with the Web bundle the
+# macOS job built, so the Linux jobs need no Flutter and every archive carries the
+# same bundle bytes. Run by hand on main (`gh workflow run linux-archives.yml --ref main`)
+# it builds the same archives for the current commit and keeps them as workflow
+# artifacts: no release, no draft, no upload anywhere else. Without a bundle from
+# the caller it builds one first (the `web` job).
+#
+# The binaries are built with cargo and rustc of a Debian 12 container, pinned by
+# digest in scripts/release-container-tool.sh, on native runners (no emulation), so
+# they need glibc 2.36 or newer. The packaging, the smoke test and the check of the
+# glibc symbol versions run on the runner itself (Ubuntu 24.04).
+on:
+  workflow_call:
+    inputs:
+      commit:
+        description: The commit to build (the Release workflow passes the tagged one)
+        required: true
+        type: string
+      web-artifact:
+        description: Artifact of the calling run that holds pirc-web-v<version>.tar.gz; empty builds the bundle here
+        required: false
+        default: ''
+        type: string
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Only when no caller supplied the bundle (a run by hand).
+  web:
+    if: inputs.web-artifact == ''
+    name: Web bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      # cargo vendor, for the Rust notices in the pirc-web archive.
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: 1.98.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: flutter/flutter
+          ref: ad70ec4617166f1c38e5d2bfd388af71fda14f06
+          path: .flutter-sdk
+          # Flutter reads its version from the git history; shallow is 0.0.0-unknown.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build the Web bundle from committed source
+        run: |
+          set -euo pipefail
+          export PIRC_RELEASE_CARGO="$(command -v cargo)"
+          export PIRC_RELEASE_FLUTTER="$GITHUB_WORKSPACE/.flutter-sdk/bin/flutter"
+          bun scripts/package-release.ts web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linux-web
+          path: dist/releases/v*/pirc-web-v*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  archive:
+    needs: web
+    # The web job is skipped when the caller built the bundle.
+    if: ${{ !cancelled() && (needs.web.result == 'success' || needs.web.result == 'skipped') }}
+    name: Linux ${{ matrix.target }} archive
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-24.04
+            machine: x86_64
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+            machine: aarch64
+    # Native runners: a fat-LTO release build under emulation takes hours.
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ inputs.web-artifact || 'linux-web' }}
+          path: ${{ runner.temp }}/web
+      - name: Build from committed source in the Debian 12 container
+        env:
+          MACHINE: ${{ matrix.machine }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$MACHINE"
+          shopt -s nullglob
+          web=("$RUNNER_TEMP"/web/pirc-web-v*.tar.gz)
+          test "${#web[@]}" = 1
+          # cargo and rustc run in the pinned container; the rest of the packaging
+          # and every run of a built binary happen here on the runner.
+          tools="$RUNNER_TEMP/release-tools"
+          mkdir "$tools"
+          for tool in cargo rustc; do
+            ln -s "$GITHUB_WORKSPACE/scripts/release-container-tool.sh" "$tools/$tool"
+          done
+          export PIRC_RELEASE_CARGO="$tools/cargo"
+          export PIRC_RELEASE_RUSTC="$tools/rustc"
+          export PIRC_RELEASE_WEB_ARCHIVE="${web[0]}"
+          bun scripts/package-release.ts
+      # Outside the build container: the archive is unpacked and run on the runner's
+      # own Ubuntu 24.04, which is not the Debian the binaries were built on.
+      - name: Smoke-test the archive on the runner
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version package.json)"
+          . /etc/os-release
+          echo "Running on $PRETTY_NAME, $(getconf GNU_LIBC_VERSION)"
+          cd "dist/releases/v$version"
+          sha256sum -c SHA256SUMS
+          mkdir smoke
+          tar -xzf "pirc-v$version-$TARGET.tar.gz" -C smoke
+          archive="smoke/pirc-v$version-$TARGET"
+          test "$("$archive/bin/pirc-gateway" --version)" = "$version"
+          test "$("$archive/bin/pirc-node" --version)" = "$version"
+          test -s "$archive/share/pirc/web/index.html"
+          test -s "$archive/share/pirc/web/main.dart.js"
+          test -s "$archive/share/pirc/web/canvaskit/canvaskit.wasm"
+          for file in LICENSE README.md CHANGELOG.md RELEASE.txt BUILD.json \
+            third-party-notices/flutter-web/NOTICES third-party-notices/pirc-node-NOTICE; do
+            test -s "$archive/$file"
+          done
+          test -n "$(find "$archive/third-party-notices/rust" -type f -print -quit)"
+          # The Web bundle is the one in the pirc-web archive: same files, same bytes.
+          mkdir web
+          tar -xzf "$RUNNER_TEMP"/web/pirc-web-v*.tar.gz -C web
+          diff -r "web/pirc-web-v$version/web" "$archive/share/pirc/web"
+          # The glibc the binaries need, from the extracted files, against the ceiling.
+          file "$archive"/bin/*
+          objdump -p "$archive"/bin/* | grep -E 'NEEDED|RUNPATH|RPATH' | sort -u
+          bun "$GITHUB_WORKSPACE/scripts/release-target.ts" glibc "$archive"/bin/pirc-gateway "$archive"/bin/pirc-node
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/releases/v*/pirc-v*-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7

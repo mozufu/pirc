@@ -29,6 +29,7 @@ import {
   verifyDownloadedAssets,
   type Facts,
 } from '../release-files.js';
+import { TARGETS } from '../release-target.js';
 
 const repo = path.resolve(import.meta.dir, '../..');
 
@@ -182,7 +183,9 @@ it('writes SHA256SUMS over the assets and the release file, and a release file t
       images: [],
     });
     expect(file.assets.map((a: any) => a.platform).sort()).toEqual(
-      android ? ['android', 'macos-arm64', 'web'] : ['macos-arm64', 'web'],
+      android
+        ? ['android', 'linux-arm64', 'linux-x86_64', 'macos-arm64', 'web']
+        : ['linux-arm64', 'linux-x86_64', 'macos-arm64', 'web'],
     );
     for (const asset of file.assets) {
       const bytes = readFileSync(path.join(dir, asset.name));
@@ -431,7 +434,7 @@ it('reads the real Gateway and node schema paths', () => {
 });
 
 it('the release workflows pin actions, install without surprises and never publish', () => {
-  for (const name of ['release.yml', 'release-setup.yml']) {
+  for (const name of ['release.yml', 'release-setup.yml', 'linux-archives.yml']) {
     const text = readFileSync(path.join(repo, '.github/workflows', name), 'utf8');
     for (const line of text.split('\n')) {
       const uses = /^\s*-?\s*uses:\s*(\S+)/.exec(line)?.[1];
@@ -450,6 +453,33 @@ it('the release workflows pin actions, install without surprises and never publi
   // The release is created as a draft; nothing edits, publishes or replaces one.
   expect(release).toContain('release-ci.ts draft');
   expect(release).not.toMatch(/--draft=false|release (edit|delete|upload)|--clobber|--latest/);
+});
+
+it('the Linux archives workflow only builds, and the release waits for both archives', () => {
+  const linux = readFileSync(path.join(repo, '.github/workflows/linux-archives.yml'), 'utf8');
+  // Run by hand on main it must not make or change a release or write to the repository.
+  expect(linux).not.toMatch(
+    /gh release|release-ci\.ts|GH_TOKEN|contents:\s*write|packages:\s*write/,
+  );
+  expect(linux).toMatch(/\bworkflow_call:/);
+  expect(linux).toMatch(/\bworkflow_dispatch:/);
+  // The matrix names the targets the asset list expects, on native runners (no emulation).
+  for (const target of TARGETS.filter((candidate) => candidate.os === 'linux'))
+    expect(linux).toContain(`target: ${target.name}`);
+  expect(linux).toContain('runner: ubuntu-24.04\n');
+  expect(linux).toContain('runner: ubuntu-24.04-arm\n');
+  // Each job's archive is uploaded under the name the release's draft job downloads by pattern.
+  expect(linux).toContain('name: release-${{ matrix.target }}');
+  const release = readFileSync(path.join(repo, '.github/workflows/release.yml'), 'utf8');
+  expect(release).toContain('uses: ./.github/workflows/linux-archives.yml');
+  expect(release).toContain('pattern: release-linux-*');
+  expect(release).toMatch(/needs: \[prepare, native, linux, android, images-index\]/);
+  expect(release).toContain("needs.linux.result == 'success'");
+  // The container is pinned by digest, like deploy/docker/Containerfile.
+  const tool = readFileSync(path.join(repo, 'scripts/release-container-tool.sh'), 'utf8');
+  expect(tool).toMatch(
+    /^image=docker\.io\/library\/rust:1\.98\.1-slim-bookworm@sha256:[0-9a-f]{64}$/m,
+  );
 });
 
 /** A fake `gh` that plays the release API: one repository, releases made by `release create`. */
@@ -548,6 +578,8 @@ it('the release file of a staged version validates and carries its version and t
   }
   expect(assetNames('0.11.0-dev.1', false)).toEqual([
     'pirc-v0.11.0-dev.1-darwin-arm64.tar.gz',
+    'pirc-v0.11.0-dev.1-linux-x86_64.tar.gz',
+    'pirc-v0.11.0-dev.1-linux-arm64.tar.gz',
     'pirc-web-v0.11.0-dev.1.tar.gz',
   ]);
 });
