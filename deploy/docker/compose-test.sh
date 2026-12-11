@@ -164,6 +164,18 @@ running() { # service version
     "$(compose ps -q "$1")")" = "$2" ]
 }
 names() { grep -q "$1" "$work/pirc-images.env"; }
+owner() { python3 -I -c 'import os, sys; s = os.stat(sys.argv[1]); print(s.st_uid, s.st_gid, oct(s.st_mode))' "$1"; }
+
+# Compose fills in PWD (the updater's mount and working directory) when the
+# caller's environment has none, as under sudo, cron or systemd.
+if (cd "$work" && env -u PWD docker compose -p "$project" --env-file pirc-images.env \
+  --profile updater config --quiet); then
+  pass "compose.yaml reads without PWD in the environment"
+else
+  fail "compose.yaml needs PWD in the environment"
+fi
+chmod 0640 "$work/pirc-images.env"
+owned=$(owner "$work/pirc-images.env")
 
 cp "$work/pirc-images.env" "$work/before"
 refused=$(run_updater update 1.0.3 2>&1 || true)
@@ -176,6 +188,9 @@ fi
 if run_updater update 1.0.1 --settle 10 && running gateway 1.0.1 && running chat 1.0.1 &&
   names "$g101" && grep -q "$g100" "$work/pirc-images.env.previous"; then
   pass "updater: updated to 1.0.1 and kept the 1.0.0 images to return to"
+  [ "$(owner "$work/pirc-images.env")" = "$owned" ] &&
+    pass "updater: pirc-images.env kept its owner and mode ($owned)" ||
+    fail "updater: pirc-images.env is now $(owner "$work/pirc-images.env"), was $owned"
 else
   fail "updater: the update to 1.0.1 did not complete"
 fi
@@ -190,6 +205,9 @@ linked "after the failed update to 1.0.2"
 if run_updater rollback --settle 10 && running gateway 1.0.0 && running chat 1.0.0 &&
   names "$g100"; then
   pass "updater: rolled back to 1.0.0"
+  [ "$(owner "$work/pirc-images.env")" = "$owned" ] &&
+    pass "updater: pirc-images.env still has its owner and mode after the rollback" ||
+    fail "updater: pirc-images.env is now $(owner "$work/pirc-images.env"), was $owned"
 else
   fail "updater: the rollback to 1.0.0 did not complete"
 fi
