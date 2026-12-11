@@ -1,0 +1,22 @@
+[package]
+name = "pirc-updater"
+description = "pirc's updater (M10 step 5d, first part): checks a release on GitHub itself and swaps the Compose install's image digests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "pirc-updater"
+path = "src/main.rs"
+
+[dependencies]
+serde_json.workspace = true
+tokio = { version = "1", features = ["rt"] }
+
+pirc-release-fetch = { path = "../pirc-release-fetch" }
+pirc-release-info = { path = "../pirc-release-info" }
+
+[lints]
+workspace = true

@@ -1,6 +1,7 @@
 {
   "binaries": {
     "pirc-gateway": 20971520,
-    "pirc-node": 33554432
+    "pirc-node": 33554432,
+    "pirc-updater": 6291456
   }
 }

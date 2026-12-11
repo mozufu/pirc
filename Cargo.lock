@@ -2284,6 +2284,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pirc-updater"
+version = "0.11.0-dev.1"
+dependencies = [
+ "pirc-release-fetch",
+ "pirc-release-info",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "pkcs8"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
