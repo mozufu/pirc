@@ -26,6 +26,11 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# The bundled SQLite at opt-level 0 parses SQL about 2.5 times slower, and most
+# tests create a schema (the Gateway tests: 64 s instead of 139 s on one thread).
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
 # Shipped bytes are the goal of the rewrite: see docs/development/historical-records.md.
 [profile.release]
 lto = "fat"

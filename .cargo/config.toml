@@ -1,0 +1,10 @@
+[env]
+# SQLite keeps allocation statistics behind one global mutex by default
+# (SQLITE_DEFAULT_MEMSTATUS=1). Every statement parse and every allocation of
+# every connection takes it, so tests that run in parallel spend most of their
+# time in the kernel waiting for it: on a 10-core Mac the Gateway tests took
+# 426 s (2503 s of system time) and 37 s without it. SQLite
+# recommends turning it off for multi-threaded programs; the only thing lost
+# is sqlite3_memory_used() and the soft heap limit, which nothing here uses.
+# A LIBSQLITE3_FLAGS set in the shell still wins (no `force`).
+LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"
