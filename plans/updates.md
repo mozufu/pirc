@@ -747,6 +747,16 @@ updater compose update <version>` (also `status`, `rollback`). Choices made here
   release whose Gateway does not start returns by itself, and a rollback. Passed on
   OrbStack; its first Ubuntu run in `docker.yml` is still to come.
 
+- **Known limits.** The image pins Debian's Docker CLI and Compose, and the
+  updater never updates itself (6a adds that): a host Docker that raises its
+  minimum API version, or newer `compose.yaml` syntax, will need a new updater
+  image put in by hand. The test pushes single-platform digests; pulling by a
+  release's multi-architecture index digest is first exercised by the first image
+  release. Not yet run: real GitHub over HTTPS from the image, arm64, rootless
+  Docker (`DOCKER_SOCKET`), and the Release CI image jobs with the updater.
+  Compose supplies `PWD` itself when the environment has none (sudo, cron), checked
+  in the test.
+
 Still to do for 5d: the parts above that need step 6, and the update test of
 step 6 on Compose.
 
