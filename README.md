@@ -9,7 +9,7 @@ A private, self-hosted workspace for persistent coding-agent sessions and named 
 > - The 0.11.0 cutover does not migrate state from 0.10.x or earlier and does not support old clients. Updates starting from 0.11.0 will keep state.
 > - Parts of this repository still describe or contain the old product. The old parts are deleted milestone by milestone.
 >
-> For a working version, use the last stable release, [`v0.10.0`](CHANGELOG.md#0100---2026-10-25). The current state and the next steps are in [Open work](plans/README.md) and the [roadmap status table](plans/roadmap.md#status).
+> For a working version, use the last stable release, [`v0.10.0`](CHANGELOG.md#0100---2026-10-25). To try or test the rewrite, use a pre-release tag (such as `v0.11.0-dev.1`) or a named commit rather than the tip of `main`, so that a failure points at one known state. The current state and the next steps are in [Open work](plans/README.md) and the [roadmap status table](plans/roadmap.md#status).
 
 ## What pirc 0.11.0 keeps and what it changes
 
@@ -139,7 +139,7 @@ To install on a Linux host (Debian 12 or Ubuntu 24.04), follow the [Linux quick 
 - [Changelog](CHANGELOG.md) and [release policy](docs/development/releasing.md)
 - [Historical records](docs/development/historical-records.md): plans and designs from before the rewrite
 
-Some guides still describe releases before 0.11.0. M14 updates `README.md` and `docs/` for the release.
+Each milestone updates the pages its changes touch. Some guides may still describe releases before 0.11.0; M14 checks every page against the release.
 
 ## License
 
