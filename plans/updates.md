@@ -709,8 +709,8 @@ own tests and is re-reviewed before release (M14).
 
 _Progress (first part, run by the owner):_ `crates/pirc-updater` and the
 `pirc-updater` image, run as `docker compose --env-file pirc-images.env run --rm
-updater compose update <version>` (also `status`, `rollback`). Choices made here
-(the owner may revisit):
+updater compose update <version>` (also `status`, `rollback`). Choices made here,
+accepted by the owner on 2026-12-12:
 
 - **No control socket or plan API yet.** Apply needs the consent token bound to a
   plan (P37, step 6 item 2), which does not exist; an API without it would accept a
