@@ -643,7 +643,7 @@ variables are interpolated and the settings are each service's `env_file`),
 it is the generated one) and `apparmor-pirc-bwrap` (moved out of `spike/`). The
 guide is [Docker Compose](../docs/deploy/docker.md). Measured and chosen:
 
-- **The node link (chosen in 5c; the owner may revisit).** With
+- **The node link (owner accepted, 2026-12-11).** With
   `network_mode: service:gateway` the link works, but restarting or recreating the
   Gateway leaves the chat container with a dead loopback until it is recreated too,
   which breaks P46's one-service recreate. A service `net` (pinned Debian, `sleep`
