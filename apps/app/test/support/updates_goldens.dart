@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/settings/settings_widgets.dart' show appVersion;
 
 import 'chat_fixtures.dart';
 import 'fonts.dart';
 import 'harness.dart';
 import 'updates_fixture.dart';
 
-FakeGateway _withUpdates(FakeGateway gateway) {
+FakeGateway _withUpdates(FakeGateway gateway, {String? gatewayVersion}) {
   gateway.json['GET /api/updates'] = (_) => updatesJson(
+    gatewayVersion: gatewayVersion ?? appVersion,
     advisories: [
       advisoryJson('PIRC-1', components: ['gateway', 'node']),
     ],
@@ -27,7 +29,9 @@ void updatesGoldens(String language, {String? textFont}) {
     'updates_upgrade': (
       null,
       () =>
-          _withUpdates(FakeGateway())
+          // A newer Gateway on a listed stable release, so the page names it
+          // and links its release whatever version the app itself is.
+          _withUpdates(FakeGateway(), gatewayVersion: '0.12.2')
             ..capabilities = capabilitiesJson(apiVersion: 3),
     ),
   };
