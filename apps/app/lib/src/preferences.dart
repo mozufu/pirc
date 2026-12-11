@@ -136,10 +136,15 @@ class TimeZoneNotifier extends Notifier<String?> {
   }
 }
 
+/// The one Chinese locale of the app: Traditional Chinese as written in
+/// Taiwan. Its strings come from the `zh` catalog, and Flutter's Material,
+/// Cupertino and `intl` data resolve to their Traditional Chinese set.
+const traditionalChinese = Locale('zh', 'TW');
+
 /// The locale for [language]; null lets Flutter match the system locale.
 Locale? localeFor(String? language) => switch (language) {
   'en' => const Locale('en'),
-  'zh-TW' => const Locale('zh', 'TW'),
+  'zh-TW' => traditionalChinese,
   _ => null,
 };
 

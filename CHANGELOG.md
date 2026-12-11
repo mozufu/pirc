@@ -14,6 +14,10 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 - A new pot that only answers now starts with its automatic review off, instead of every 2 days; "Watch and suggest" and "Can start work" keep 2 days. In the create form the review follows the reach you pick until you choose a review interval yourself; after that, changing the reach leaves your choice alone. You can still turn the review on for a pot that only answers. `POST /api/pots` applies the same default when `autonomy` is left out. Pots that already exist are not changed.
 
+### Fixed
+
+- On a device set to Simplified Chinese (zh-CN, zh-Hans, zh-SG) or plain Chinese, the app's own text was Traditional Chinese but Flutter's built-in strings (dialog buttons such as OK and Cancel, search, tooltips, date pickers) and weekday and month names were Simplified. Every Chinese system locale, Hong Kong and Macau included, now shows Traditional Chinese (Taiwan) for both. The app has no Simplified Chinese text.
+
 ### Removed
 
 - The old Svelte Web client (`apps/web`) is deleted from the source tree. It was already refused by the Gateway with `426` and not packaged; the Web bundle is the Flutter Web build of the app.

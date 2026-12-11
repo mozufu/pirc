@@ -23,6 +23,21 @@ const supportedLocales = <Locale>[
   Locale('zh', 'TW'),
 ];
 
+/// Resolves the system's preferred [locales] to one of [supported]. The app
+/// has Traditional Chinese only, so every Chinese locale (`zh`, `zh-CN`,
+/// `zh-Hans`, `zh-SG`, `zh-HK`, `zh-TW`, ...) becomes [traditionalChinese];
+/// without it a plain `zh` (Simplified in Flutter's own strings and in
+/// `intl`) would be picked for `zh-CN` or `zh-Hans`. Hong Kong and Macau use
+/// the Taiwan set too. Everything else follows Flutter's own matching.
+Locale resolveLocale(List<Locale>? locales, Iterable<Locale> supported) {
+  for (final locale in locales ?? const <Locale>[]) {
+    if (locale.languageCode == 'zh') return traditionalChinese;
+    // A language the app has ends the search, as in Flutter's own matching.
+    if (supported.any((s) => s.languageCode == locale.languageCode)) break;
+  }
+  return basicLocaleListResolution(locales, supported);
+}
+
 class PircApp extends ConsumerWidget {
   const PircApp({super.key});
 
@@ -48,6 +63,7 @@ class PircApp extends ConsumerWidget {
       themeMode: ref.watch(themeModeProvider),
       locale: localeFor(ref.watch(languageProvider)),
       supportedLocales: supportedLocales,
+      localeListResolutionCallback: resolveLocale,
       localizationsDelegates: const [
         AppLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,
