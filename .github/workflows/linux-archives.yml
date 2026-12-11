@@ -66,10 +66,14 @@ jobs:
           export PIRC_RELEASE_CARGO="$(command -v cargo)"
           export PIRC_RELEASE_FLUTTER="$GITHUB_WORKSPACE/.flutter-sdk/bin/flutter"
           bun scripts/package-release.ts web
+          # Flat, as release.yml's release-web: a wildcard in a directory name would keep
+          # that directory inside the artifact.
+          mkdir -p dist/upload
+          cp dist/releases/v*/pirc-web-v*.tar.gz dist/upload/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: linux-web
-          path: dist/releases/v*/pirc-web-v*.tar.gz
+          path: dist/upload/pirc-web-v*.tar.gz
           if-no-files-found: error
           retention-days: 7
 
@@ -111,7 +115,11 @@ jobs:
           test "$(uname -m)" = "$MACHINE"
           shopt -s nullglob
           web=("$RUNNER_TEMP"/web/pirc-web-v*.tar.gz)
-          test "${#web[@]}" = 1
+          if [ "${#web[@]}" != 1 ]; then
+            echo "Expected one pirc-web archive in $RUNNER_TEMP/web:" >&2
+            find "$RUNNER_TEMP/web" >&2
+            exit 1
+          fi
           # cargo and rustc run in the pinned container; the rest of the packaging
           # and every run of a built binary happen here on the runner.
           tools="$RUNNER_TEMP/release-tools"
@@ -156,9 +164,12 @@ jobs:
           file "$archive"/bin/*
           objdump -p "$archive"/bin/* | grep -E 'NEEDED|RUNPATH|RPATH' | sort -u
           bun "$GITHUB_WORKSPACE/scripts/release-target.ts" glibc "$archive"/bin/pirc-gateway "$archive"/bin/pirc-node
+          # Flat, so the draft job finds the archive at the top of dist/ci/assets.
+          mkdir -p "$GITHUB_WORKSPACE/dist/upload"
+          cp "pirc-v$version-$TARGET.tar.gz" "$GITHUB_WORKSPACE/dist/upload/"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-${{ matrix.target }}
-          path: dist/releases/v*/pirc-v*-${{ matrix.target }}.tar.gz
+          path: dist/upload/pirc-v*-${{ matrix.target }}.tar.gz
           if-no-files-found: error
           retention-days: 7
