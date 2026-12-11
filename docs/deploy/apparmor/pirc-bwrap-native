@@ -1,0 +1,13 @@
+# pirc: let bubblewrap, the program of the node's agent sandbox, create user
+# namespaces where AppArmor restricts them (Ubuntu 23.10 and later).
+# Install it as /etc/apparmor.d/pirc-bwrap-native. Use the path that
+# `readlink -f "$(command -v bwrap)"` prints on the node's PATH if it is not
+# /usr/bin/bwrap.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile pirc-bwrap-native /usr/bin/bwrap flags=(unconfined) {
+  userns,
+
+  include if exists <local/pirc-bwrap-native>
+}

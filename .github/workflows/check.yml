@@ -216,7 +216,8 @@ jobs:
     # sandbox_linux_*.rs and sandbox_network.rs): bubblewrap, uid 0 in user
     # namespaces, container root in rootless podman with bubblewrap nested,
     # and the proxy end to end through curl, ssh and nc. The check job has no
-    # bubblewrap, so these tests skip there.
+    # bubblewrap, so these tests skip there. Ubuntu's user-namespace restriction
+    # is on for the host-side cases, with the documented bubblewrap profile.
     name: Native sandbox (bubblewrap, uid 0, podman)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -230,18 +231,44 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap podman uidmap libcap2-bin util-linux git git-lfs curl openssh-client netcat-openbsd
-      # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor,
-      # which stops bubblewrap and `unshare -r` for the runner's user.
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      # The image the podman cases run in (Ubuntu 24.04, as the runner, so
-      # the test binaries' glibc matches, with bubblewrap).
-      - run: >-
-          podman build -t localhost/pirc-bwrap-test:latest
-          -f crates/pirc-node/tests/fixtures/bwrap.Containerfile
-          crates/pirc-node/tests/fixtures
-      - run: >-
+      # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor. A native
+      # node there needs the per-program profile of
+      # docs/deploy/sandbox-and-browser.md (docs/deploy/apparmor/pirc-bwrap-native),
+      # not the system-wide setting turned off. The restriction is set on
+      # explicitly, so these steps hold whatever the runner image ships.
+      - name: Bubblewrap is refused under the user-namespace restriction without a profile
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          test "$(readlink -f "$(command -v bwrap)")" = /usr/bin/bwrap
+          if sudo grep -q 'bwrap' /sys/kernel/security/apparmor/profiles; then
+            echo "an AppArmor profile for bwrap is already loaded:"
+            sudo grep 'bwrap' /sys/kernel/security/apparmor/profiles
+            exit 1
+          fi
+          cd /
+          if out="$(bwrap --unshare-all --ro-bind / / --dev /dev true 2>&1)"; then
+            echo "bwrap worked without a profile: the restriction is not in force"; exit 1
+          fi
+          echo "refused, as expected: $out"
+      # The very file the docs tell admins to install, on the runner's bwrap path.
+      # The check is the command of check 1 in docs/deploy/quickstart-linux.md;
+      # the second run has no-new-privileges as the node's unit does.
+      - name: Bubblewrap works with the documented AppArmor profile
+        run: |
+          sudo install -m 0644 docs/deploy/apparmor/pirc-bwrap-native /etc/apparmor.d/pirc-bwrap-native
+          sudo apparmor_parser -r /etc/apparmor.d/pirc-bwrap-native
+          sudo grep -q '^pirc-bwrap-native (unconfined)$' /sys/kernel/security/apparmor/profiles
+          cd /
+          bwrap --unshare-all --ro-bind / / --dev /dev true && echo sandbox-ok
+          setpriv --no-new-privs bwrap --unshare-all --ro-bind / / --dev /dev true && echo sandbox-ok-nnp
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+      # The native sandbox for real, with the restriction on and the profile
+      # loaded. The uid 0 and podman cases below run with the restriction off.
+      - name: Native sandbox tests under the restriction with the profile
+        run: >-
           cargo test -p pirc-node
-          --test sandbox_native --test sandbox_registry --test sandbox_persistence --test agent_process_privacy --test sandbox_linux_uid0
+          --test sandbox_native --test sandbox_registry --test sandbox_persistence --test agent_process_privacy
           --test sandbox_linux_readonly --test sandbox_linux_agent
           --test sandbox_linux_panel_git --test sandbox_network --test sandbox_linux_processes
           -- --nocapture
@@ -259,3 +286,17 @@ jobs:
           PIRC_CONFORMANCE_BIN_DIR: target/debug
           PIRC_CONFORMANCE_REQUIRED: '1'
           PIRC_CHECKPOINT_NATIVE_REQUIRED: '1'
+      # Container root in rootless podman runs bubblewrap nested, as a process
+      # no profile names, so the restriction is lifted for the cases below. This
+      # is the test host's setting, not what the docs ask of an admin.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # The image the podman cases run in (Ubuntu 24.04, as the runner, so
+      # the test binaries' glibc matches, with bubblewrap).
+      - run: >-
+          podman build -t localhost/pirc-bwrap-test:latest
+          -f crates/pirc-node/tests/fixtures/bwrap.Containerfile
+          crates/pirc-node/tests/fixtures
+      - name: Native sandbox as uid 0 (user namespaces, rootless podman)
+        run: cargo test -p pirc-node --test sandbox_linux_uid0 -- --nocapture
+        env:
+          PIRC_PROCESS_SCOPE_REQUIRED: '1'

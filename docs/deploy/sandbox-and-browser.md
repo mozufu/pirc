@@ -19,17 +19,51 @@ Agents cannot reach the input or output of either kind.
 
 Neither role ships srt, Node or socat. What the host must provide:
 
-| Platform            | Needs                                                                                                                                        |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Nix package / NixOS | The node wrapper supplies bubblewrap on Linux; no JS runtime.                                                                                |
-| Other Linux         | `bubblewrap` from the distribution and unprivileged user namespaces (Ubuntu 24.04: `sysctl kernel.apparmor_restrict_unprivileged_userns=0`). |
-| macOS               | Nothing: Seatbelt (`sandbox-exec`) is part of macOS.                                                                                         |
+| Platform            | Needs                                                                                                                                                                                                                   |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nix package / NixOS | The node wrapper supplies bubblewrap on Linux; no JS runtime.                                                                                                                                                           |
+| Other Linux         | `bubblewrap` from the distribution and unprivileged user namespaces. Ubuntu 23.10 and later restrict them with AppArmor: install [a profile for bubblewrap](#ubuntu-2310-and-later-an-apparmor-profile-for-bubblewrap). |
+| macOS               | Nothing: Seatbelt (`sandbox-exec`) is part of macOS.                                                                                                                                                                    |
 
 The sandbox is mandatory and cannot be turned off. The node probes the native backend at start-up (the log says `agent sandbox ready` or why not) and again before starting an agent while the last probe failed. When the native backend cannot sandbox on the host, **no agent starts**: sending a prompt fails with the reason. `PIRC_SANDBOX=off` makes the node refuse to start, and `"enabled"` in the `sandbox` settings is ignored with a warning.
 
 | Variable           | Default        | Meaning                                                                      |
 | ------------------ | -------------- | ---------------------------------------------------------------------------- |
 | `PIRC_SANDBOX_SRT` | unset (native) | Development-only external srt-compatible stand-in; do not set in production. |
+
+#### Ubuntu 23.10 and later: an AppArmor profile for bubblewrap
+
+You need this only where AppArmor restricts unprivileged user namespaces, which Ubuntu 24.04 does by default (23.10 has it as an option). Check with `sysctl kernel.apparmor_restrict_unprivileged_userns`: `1` means restricted. Without a profile, bubblewrap cannot set up the sandbox for the node's account (an error about a uid map, namespaces or the loopback device), the node logs `agent sandbox unavailable, no agent can start`, and no agent starts. Debian and NixOS do not restrict them and need nothing.
+
+Do not turn the restriction off for the whole system (`kernel.apparmor_restrict_unprivileged_userns=0`) to fix this. That lifts it for every program of every user. The profile below lifts it for bubblewrap only.
+
+1. Find the bubblewrap the node uses: the first `bwrap` on the node's `PATH` (the node log says `agent sandbox ready: bubblewrap: <path>`). The profile must name the real program, with symbolic links resolved: `readlink -f "$(command -v bwrap)"`. On Ubuntu it is `/usr/bin/bwrap`.
+2. Write `/etc/apparmor.d/pirc-bwrap-native`. This is the file [`docs/deploy/apparmor/pirc-bwrap-native`](apparmor/pirc-bwrap-native) of the repository, which CI loads under Ubuntu's restriction and runs the native sandbox tests with. Use another path in place of `/usr/bin/bwrap` if step 1 printed one:
+
+   ```text
+   # pirc: let bubblewrap, the program of the node's agent sandbox, create user
+   # namespaces where AppArmor restricts them (Ubuntu 23.10 and later).
+   # Install it as /etc/apparmor.d/pirc-bwrap-native. Use the path that
+   # `readlink -f "$(command -v bwrap)"` prints on the node's PATH if it is not
+   # /usr/bin/bwrap.
+   abi <abi/4.0>,
+   include <tunables/global>
+
+   profile pirc-bwrap-native /usr/bin/bwrap flags=(unconfined) {
+     userns,
+
+     include if exists <local/pirc-bwrap-native>
+   }
+   ```
+
+3. Load it: `sudo apparmor_parser -r /etc/apparmor.d/pirc-bwrap-native`. It is loaded again at each boot.
+4. Check it: `sudo grep pirc-bwrap-native /sys/kernel/security/apparmor/profiles` prints `pirc-bwrap-native (unconfined)`. Then run the bubblewrap test of the [Linux quick start](quickstart-linux.md#5-checks) (check 1) as the node's account: it prints `sandbox-ok`. Restart the node, and its log says `agent sandbox ready`.
+
+**What it allows.** Anyone who can run that `bwrap` on the host, not only the node's account, can create user namespaces with it, and gets the rights inside them that bubblewrap asks for. That is the trade-off. It is narrower than the system-wide setting, which allows every program of every user, and it is the kind of profile Ubuntu itself ships for Flatpak. The profile does not confine bubblewrap or what it starts (`unconfined`); the agent sandbox is bubblewrap's own, as without AppArmor. It changes nothing for other programs. On a host where local accounts must not have user namespaces at all, do not install it; the native agent sandbox then cannot run there.
+
+**Other bubblewrap profiles.** Ubuntu's `apparmor-profiles` package carries a `bwrap-userns-restrict` profile (not loaded by default on 24.04), meant for desktop programs: it removes capabilities from everything bubblewrap starts. Load only one of the two: both name the same program. pirc has not been tested with Ubuntu's.
+
+**Chromium is separate.** The node starts Chromium beside the agent sandbox, never inside it, so the bubblewrap profile does not cover it and Chromium still needs its own where it is restricted ([below](#ubuntu-2310-and-later-an-apparmor-profile-for-chromium)).
 
 ### Same-account nodes and gateway
 
