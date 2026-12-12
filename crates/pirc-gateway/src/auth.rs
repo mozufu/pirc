@@ -86,10 +86,12 @@ fn latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&byte| char::from(byte)).collect()
 }
 
-/// The peer address as Node.js prints it (`::ffff:127.0.0.1` for an IPv4
-/// peer of a dual-stack listener).
+/// The peer address as it is compared with `PIRC_TRUSTED_PROXIES`. A
+/// dual-stack listener (`PIRC_HOST=::`) reports an IPv4 peer as an
+/// IPv4-mapped address (`::ffff:127.0.0.1`); it is looked up as the plain
+/// IPv4 address, which is how the configured entries are stored too.
 pub fn peer_address(ip: IpAddr) -> String {
-    ip.to_string()
+    pirc_config::canonical_address(ip).to_string()
 }
 
 fn digest(value: &str) -> [u8; 32] {
@@ -477,6 +479,49 @@ mod tests {
         ("origin", "https://a.example"),
         ("x-pirc-user", "u@example.com"),
     ];
+
+    /// What `RequestInfo::peer` holds for a socket peer, as the router builds it.
+    fn peer_of(text: &str) -> String {
+        peer_address(text.parse::<IpAddr>().unwrap())
+    }
+
+    #[test]
+    fn an_ipv4_mapped_peer_is_the_ipv4_peer() {
+        // A dual-stack listener sees nginx on 127.0.0.1 as ::ffff:127.0.0.1.
+        let mapped = peer_of("::ffff:127.0.0.1");
+        assert_eq!(mapped, "127.0.0.1");
+        assert!(check(&mapped, BROWSER, "/api/x", None, true).is_ok());
+        // A configured mapped entry is stored as the IPv4 address.
+        let mut configured = config(None);
+        configured.trusted_proxies = ["::ffff:10.0.0.7"]
+            .iter()
+            .map(|entry| peer_of(entry))
+            .collect();
+        let headers = headers(BROWSER);
+        let trusted = |peer: String| {
+            trusted_proxy_and_host(
+                &RequestInfo {
+                    peer: &peer,
+                    headers: &headers,
+                    path: "/api/x",
+                    method: &Method::GET,
+                },
+                &configured,
+            )
+            .is_ok()
+        };
+        assert!(trusted(peer_of("10.0.0.7")));
+        assert!(trusted(peer_of("::ffff:10.0.0.7")));
+        // ::1 is not 127.0.0.1, and an untrusted mapped peer is still refused.
+        for refused in ["::1", "::ffff:10.0.0.1", "10.0.0.1", "::ffff:7f00:2"] {
+            let peer = peer_of(refused);
+            assert_eq!(
+                check(&peer, BROWSER, "/api/x", None, false).unwrap_err().0,
+                "unauthenticated",
+                "{refused}"
+            );
+        }
+    }
 
     #[test]
     fn forward_auth() {

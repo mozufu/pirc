@@ -135,14 +135,22 @@ fn csv(value: Option<&str>) -> impl Iterator<Item = String> + '_ {
         .map(str::to_owned)
 }
 
+/// An address in its canonical form: an IPv4-mapped IPv6 address
+/// (`::ffff:127.0.0.1`, how a dual-stack listener sees an IPv4 peer) becomes
+/// the plain IPv4 address. Every other address, `::1` included, is unchanged.
+pub fn canonical_address(address: std::net::IpAddr) -> std::net::IpAddr {
+    address.to_canonical()
+}
+
 /// `PIRC_TRUSTED_PROXIES`: the exact peer addresses of the proxy. A request's
 /// peer is compared as an address, so a range (`127.0.0.0/8`) or a host name
 /// can never match; it is refused here with a message that says what to list.
-/// Each address is stored the way a peer address prints.
+/// Each address is stored in canonical form (see [`canonical_address`]), the
+/// way a peer address is looked up, so `::ffff:127.0.0.1` names `127.0.0.1`.
 fn trusted_proxies(value: Option<&str>) -> Result<HashSet<String>, ConfigError> {
     csv(value)
         .map(|entry| match entry.parse::<std::net::IpAddr>() {
-            Ok(address) => Ok(address.to_string()),
+            Ok(address) => Ok(canonical_address(address).to_string()),
             Err(_) => error(format!(
                 "PIRC_TRUSTED_PROXIES entry \"{entry}\" is not an IP address: list the proxy's \
                  exact peer addresses (for example 127.0.0.1,::1); ranges such as 127.0.0.0/8 \
@@ -634,6 +642,18 @@ mod tests {
         let mut proxies: Vec<_> = config.auth.trusted_proxies.iter().cloned().collect();
         proxies.sort();
         assert_eq!(proxies, ["10.0.0.5", "::1"]);
+        // An IPv4-mapped entry names the IPv4 address; `::1` stays distinct.
+        let config = GatewayConfig::load(&base(
+            dir,
+            &[(
+                "PIRC_TRUSTED_PROXIES",
+                "::ffff:127.0.0.1, ::1, ::ffff:7f00:2",
+            )],
+        ))
+        .unwrap();
+        let mut proxies: Vec<_> = config.auth.trusted_proxies.iter().cloned().collect();
+        proxies.sort();
+        assert_eq!(proxies, ["127.0.0.1", "127.0.0.2", "::1"]);
         for refused in ["127.0.0.0/8", "127.0.0.1,localhost", "::1/128", "proxy"] {
             let error =
                 GatewayConfig::load(&base(dir, &[("PIRC_TRUSTED_PROXIES", refused)])).unwrap_err();
