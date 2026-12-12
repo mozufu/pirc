@@ -28,6 +28,10 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 - The old Svelte Web client (`apps/web`) is deleted from the source tree. It was already refused by the Gateway with `426` and not packaged; the Web bundle is the Flutter Web build of the app.
 
+### Upgrade notes
+
+- A Docker Compose install made before `pirc-updater` existed needs one more line in `pirc-images.env`: `PIRC_UPDATER_IMAGE=ghcr.io/mozufu/pirc-updater@sha256:<digest>` from the release's `pirc-release.json`. Without it the new `compose.yaml` refuses every `docker compose` command, `up` included ([Docker Compose](docs/deploy/docker.md#updating)).
+
 ## [0.11.0-dev.1] - 2026-12-09
 
 ### Added
@@ -106,6 +110,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 - A node whose token the gateway refuses now sees HTTP 401 on the handshake instead of a WebSocket close 4401; its log still says the gateway refused its credentials. Older nodes log the 401 as a connection error and keep retrying, so check `PIRC_NODE_ID` and `PIRC_NODE_TOKEN` if a node does not appear.
 - The Gateway now refuses to start when an entry of `PIRC_TRUSTED_PROXIES` is not an exact IP address: ranges such as `127.0.0.0/8` and host names are refused with a message naming the entry. They never matched a peer, so every request through such a setting was already refused; list the proxy's exact peer addresses (for example `127.0.0.1,::1`).
 - A browser WebSocket upgrade (the events, hints, terminal and browser-view sockets) without an `Origin` header is now refused with HTTP 403 before the upgrade, as one with a disallowed `Origin` already was. Make sure a reverse proxy passes `Origin` through unchanged. Connections that use a device token and node connections are unaffected.
+- Every outbound connection of the Gateway now follows `HTTPS_PROXY`/`HTTP_PROXY` (or `ALL_PROXY`) and `NO_PROXY`. Web Push and web search used to connect directly; with a proxy set, add hosts that must stay direct to `NO_PROXY`, for example a UnifiedPush or ntfy server on your own network ([Outbound proxy](docs/deploy/gateway.md#outbound-proxy)).
 
 ## [0.10.0] - 2026-10-25
 

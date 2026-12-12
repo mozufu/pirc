@@ -108,6 +108,8 @@ The state is in two named volumes, `pirc_gateway` and `pirc_chat`. Back them up 
 
 ## Updating
 
+An install made before the updater existed has two lines in `pirc-images.env`. Add the third, `PIRC_UPDATER_IMAGE=ghcr.io/mozufu/pirc-updater@sha256:…` with the digest from the release's `pirc-release.json` (as in `pirc-images.env.example`), before using the new `compose.yaml`: without it every `docker compose` command, `up` included, stops with `set in pirc-images.env`.
+
 Run the updater from the install directory, as a user who may use Docker:
 
 ```sh
