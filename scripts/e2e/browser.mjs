@@ -1,0 +1,238 @@
+/** A real headless Chrome or Chromium, driven over the DevTools protocol, for
+ * the cross-layer checks that need a browser (scripts/e2e/README.md).
+ *
+ * No npm dependency: the browser is the one installed on the machine
+ * (`PIRC_E2E_CHROME`, else a common macOS or Linux path), started with a fresh
+ * profile directory and a debugging port the browser picks itself; the
+ * protocol is spoken over the WebSocket built into Node (22 and later).
+ */
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { sleep } from './lib.mjs';
+
+const CANDIDATES = [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+  '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/snap/bin/chromium',
+];
+
+/** The browser executable to use, or undefined when there is none. */
+export function findChrome() {
+  const chosen = process.env.PIRC_E2E_CHROME;
+  if (chosen) return existsSync(chosen) ? chosen : undefined;
+  return CANDIDATES.find((candidate) => existsSync(candidate));
+}
+
+/** One DevTools connection (the browser's, or a page's through `sessionId`). */
+class Cdp {
+  constructor(socket) {
+    this.socket = socket;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.listeners = new Set();
+    socket.addEventListener('message', (event) => {
+      const message = JSON.parse(String(event.data));
+      if (message.id !== undefined) {
+        const waiting = this.pending.get(message.id);
+        if (!waiting) return;
+        this.pending.delete(message.id);
+        if (message.error)
+          waiting.reject(new Error(`${waiting.method}: ${JSON.stringify(message.error)}`));
+        else waiting.resolve(message.result);
+      } else {
+        for (const listener of this.listeners) listener(message);
+      }
+    });
+    socket.addEventListener('close', () => {
+      for (const waiting of this.pending.values()) waiting.reject(new Error('connection closed'));
+      this.pending.clear();
+    });
+  }
+  send(method, params = {}, sessionId) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject, method });
+      this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  }
+  on(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+}
+
+/** A page of the browser: navigation, script evaluation and a log of every
+ * request the page made (method, URL, headers, status, response body). */
+class Page {
+  constructor(cdp, sessionId) {
+    this.cdp = cdp;
+    this.sessionId = sessionId;
+    this.requests = new Map();
+    cdp.on((message) => {
+      if (message.sessionId !== sessionId) return;
+      const { method, params } = message;
+      if (method === 'Network.requestWillBeSent') {
+        this.requests.set(params.requestId, {
+          id: params.requestId,
+          method: params.request.method,
+          url: params.request.url,
+          type: params.type,
+          headers: params.request.headers,
+          postData: params.request.postData,
+          done: false,
+        });
+      } else if (method === 'Network.requestWillBeSentExtraInfo') {
+        const entry = this.requests.get(params.requestId);
+        if (entry) entry.wireHeaders = params.headers;
+      } else if (method === 'Network.responseReceived') {
+        const entry = this.requests.get(params.requestId);
+        if (entry) entry.status = params.response.status;
+      } else if (method === 'Network.loadingFinished') {
+        const entry = this.requests.get(params.requestId);
+        if (entry) entry.done = true;
+      } else if (method === 'Network.loadingFailed') {
+        const entry = this.requests.get(params.requestId);
+        if (entry) {
+          entry.done = true;
+          entry.failed = params.errorText;
+        }
+      }
+    });
+  }
+  send(method, params) {
+    return this.cdp.send(method, params, this.sessionId);
+  }
+  /** The requests made since `mark` (a value of `mark()`). */
+  mark() {
+    return this.requests.size;
+  }
+  since(mark) {
+    return [...this.requests.values()].slice(mark);
+  }
+  /** Open `url` and wait for its load event (`wait: false`: only for the navigation to start). */
+  async goto(url, { timeout = 15000, wait = true } = {}) {
+    const loaded = new Promise((resolve) => {
+      const stop = this.cdp.on((message) => {
+        if (message.sessionId === this.sessionId && message.method === 'Page.loadEventFired') {
+          stop();
+          resolve();
+        }
+      });
+    });
+    const result = await this.send('Page.navigate', { url });
+    if (result.errorText) throw new Error(`navigation to ${url} failed: ${result.errorText}`);
+    // A page that submits a form at once may never reach its own load event.
+    if (!wait) return;
+    await Promise.race([
+      loaded,
+      sleep(timeout).then(() => {
+        throw new Error(`timed out loading ${url}`);
+      }),
+    ]);
+  }
+  /** Wait for a request matching `predicate` (among those since `mark`) to finish. */
+  async finished(mark, predicate, { timeout = 15000 } = {}) {
+    const deadline = Date.now() + timeout;
+    for (;;) {
+      const hit = this.since(mark).find((entry) => entry.done && predicate(entry));
+      if (hit) return hit;
+      if (Date.now() > deadline) return undefined;
+      await sleep(25);
+    }
+  }
+  async body(entry) {
+    try {
+      const result = await this.send('Network.getResponseBody', { requestId: entry.id });
+      return result.base64Encoded ? Buffer.from(result.body, 'base64').toString() : result.body;
+    } catch {
+      return undefined;
+    }
+  }
+  /** Run an expression in the page; a promise is awaited; the value is returned. */
+  async evaluate(expression) {
+    const result = await this.send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (result.exceptionDetails)
+      throw new Error('page script failed: ' + JSON.stringify(result.exceptionDetails));
+    return result.result.value;
+  }
+}
+
+/** Start the browser headless with a fresh profile under `profileDir`. */
+export async function launchChrome(executablePath, profileDir) {
+  mkdirSync(profileDir, { recursive: true });
+  const args = [
+    '--headless=new',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${profileDir}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-extensions',
+    '--disable-background-networking',
+    '--disable-sync',
+    '--disable-component-update',
+    '--password-store=basic',
+    '--use-mock-keychain',
+    ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+    'about:blank',
+  ];
+  const child = spawn(executablePath, args, { stdio: 'ignore' });
+  let exited = false;
+  child.on('exit', () => {
+    exited = true;
+  });
+  const portFile = path.join(profileDir, 'DevToolsActivePort');
+  const deadline = Date.now() + 30000;
+  while (!existsSync(portFile)) {
+    if (exited) throw new Error('the browser exited during startup');
+    if (Date.now() > deadline) {
+      child.kill('SIGKILL');
+      throw new Error('the browser did not open its debugging port');
+    }
+    await sleep(50);
+  }
+  const [port, socketPath] = readFileSync(portFile, 'utf8').trim().split('\n');
+  const socket = new WebSocket(`ws://127.0.0.1:${port}${socketPath}`);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', () => reject(new Error('the debugging socket failed')), {
+      once: true,
+    });
+  });
+  const cdp = new Cdp(socket);
+  const { product } = await cdp.send('Browser.getVersion');
+  return {
+    executablePath,
+    version: product,
+    /** A new tab with the network log on. */
+    async newPage() {
+      const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+      const page = new Page(cdp, sessionId);
+      await page.send('Page.enable');
+      await page.send('Network.enable');
+      await page.send('Runtime.enable');
+      return page;
+    },
+    async close() {
+      try {
+        await cdp.send('Browser.close');
+      } catch {
+        /* already gone */
+      }
+      socket.close();
+      for (let i = 0; i < 100 && !exited; i++) await sleep(50);
+      if (!exited) child.kill('SIGKILL');
+    },
+  };
+}

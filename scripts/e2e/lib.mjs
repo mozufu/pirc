@@ -465,7 +465,12 @@ export async function startStack({
  * WebSocket upgrades included. Requests outside `/api/` and `/node/` go to
  * `fallback` when given. Options:
  *  - `dropHeaders`: extra request headers to drop (to model a hostile hop);
- *  - `log`: array receiving { method, path, status, shape }.
+ *  - `log`: array receiving { method, path, status, shape };
+ *  - `originOf`: 'any' (default) sets the Origin of every request that has one
+ *    to the fixture origin; 'own' does so only for requests whose Origin is
+ *    this adapter's own address (a page it served) and passes any other
+ *    Origin on unchanged, as a real proxy does, so a request from another
+ *    site reaches the Gateway as what it is.
  */
 export async function startAdapter({
   gateway,
@@ -475,7 +480,9 @@ export async function startAdapter({
   dropHeaders = [],
   log = [],
   rewriteHostOrigin = true,
+  originOf = 'any',
 }) {
+  let ownOrigin;
   const target = new URL(gateway);
   const strip = new Set([
     'x-pirc-user',
@@ -494,7 +501,8 @@ export async function startAdapter({
     out['x-pirc-user'] = identity.user;
     if (rewriteHostOrigin) {
       out.host = identity.host;
-      if (original.origin) out.origin = identity.origin;
+      if (original.origin && (originOf === 'any' || original.origin === ownOrigin))
+        out.origin = identity.origin;
     }
     if (proxySecret) out['x-pirc-proxy-secret'] = proxySecret;
     return out;
@@ -547,9 +555,10 @@ export async function startAdapter({
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
+  ownOrigin = `http://127.0.0.1:${port}`;
   return {
     port,
-    url: `http://127.0.0.1:${port}`,
+    url: ownOrigin,
     log,
     async stop() {
       for (const socket of sockets) socket.destroy();

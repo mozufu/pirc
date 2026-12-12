@@ -100,8 +100,9 @@ Removed with it, because they could only drive that client:
 - the Web first-send acceptance (`scripts/first-send-browser.mjs`,
   `scripts/first-send-races.mjs`, `crates/pirc-conformance/tests/conversation_web_client.rs`);
   its instructions are `git show 065e3560:docs/development/first-send-acceptance.md`;
-- the cross-layer checks V1 (`scripts/e2e/v1-hostile-forms.mjs`) and V3
-  (`scripts/e2e/v3-compat.mjs`) and the dedicated test-browser helpers they used
+- the cross-layer check V3 (`scripts/e2e/v3-compat.mjs`), the Svelte-client version of V1
+  (`scripts/e2e/v1-hostile-forms.mjs` as of commit `4df09fe2^`; V1 now exists again
+  without a client of ours) and the dedicated test-browser helpers they used
   (`scripts/e2e/test_browser.mjs`, `install_test_browser.mjs`);
 - the `@pirc/web` Bun workspace, its dependencies in `bun.lock`, the `typecheck` and Web
   test steps of `bun run check`, and the `osv-scanner.toml` exceptions for its packages.

@@ -846,6 +846,15 @@ The rows for the old Svelte Web client (Markdown and HTML, forms, remote media a
 the content security policy, pinned by `web:` tests) were removed on 2026-12-10 with
 `apps/web`; the tests remain in commit `065e3560`.
 
+The request-shape rule (every state-changing request carries `X-Pirc-Request` or is
+strict JSON, so a page that rides the user's session cannot use a plain HTML form) is
+checked in a real browser, with no client of ours involved, by
+`scripts/e2e/v1-hostile-forms.mjs`: auto-submitting forms of every encoding from the
+app's own origin and from another origin against a pot-creating, a settings-changing
+and other state-changing routes, all refused with the state unchanged, and the same
+requests made the legitimate way succeeding as a control. The Gateway's own cases are
+in `request_shape/tests.rs`.
+
 ### Separate enforcement paths
 
 Each path is tested on its own; a test of one does not stand in for another.
