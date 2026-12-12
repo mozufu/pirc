@@ -215,28 +215,27 @@ impl Cluster {
             &env,
         );
 
-        let node = if options.without_node {
-            None
-        } else {
-            Some(Self::spawn_node(
-                bin_dir,
-                &root,
-                &format!("ws://127.0.0.1:{port}"),
-                &options.node(),
-            ))
-        };
-
         let mut cluster = Self {
-            node,
+            node: None,
             gateway,
             llm,
             port,
             models_file: models,
             dir,
         };
-        cluster
-            .wait_ready(if options.without_node { 0 } else { 1 })
-            .await?;
+        // The node starts once the gateway answers: one that connects first is
+        // refused and retries only after its reconnect delay (3 s), which was
+        // most of what a test spent starting its cluster.
+        cluster.wait_ready(0).await?;
+        if !options.without_node {
+            cluster.node = Some(Self::spawn_node(
+                bin_dir,
+                &root,
+                &format!("ws://127.0.0.1:{port}"),
+                &options.node(),
+            ));
+            cluster.wait_ready(1).await?;
+        }
         Ok(cluster)
     }
 
