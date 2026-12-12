@@ -21,6 +21,7 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ### Fixed
 
+- Settings → About and updates (and `GET /api/updates`) now follow a Chromium that is installed or upgraded while the node runs. The node told the Gateway about its host Chromium only when it connected, so the old status stayed until the node reconnected. The node now looks at its Chromium every hour and after each browser launch check, and tells the Gateway when the status changed; an open About page refreshes. It needs no node protocol bump, and no Chromium is started for it.
 - On a device set to Simplified Chinese (zh-CN, zh-Hans, zh-SG) or plain Chinese, the app's own text was Traditional Chinese but Flutter's built-in strings (dialog buttons such as OK and Cancel, search, tooltips, date pickers) and weekday and month names were Simplified. Every Chinese system locale, Hong Kong and Macau included, now shows Traditional Chinese (Taiwan) for both. The app has no Simplified Chinese text.
 - The page that asks to update the app links the release a newer Gateway runs even when that release is a pre-release and pre-releases are not offered: it is already installed, so the link is not an offer.
 

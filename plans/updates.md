@@ -356,7 +356,7 @@ fixture; the spike report is accepted.
   failed release lookup keeps that version's earlier facts and does not hold back the
   index; a failed check is tried again after an hour; an index dated more than a day
   ahead is refused. The host report rides on node protocol 22 as an optional field,
-  so a node built before it is listed as "version unknown". Platforms use the
+  so a node built before it is listed as "version unknown". A node whose Chromium changed while it stays connected sends the report again on a `heartbeat` frame (the optional `host` field; see P53). Platforms use the
   release asset names (`<os>-<arch>`, `macos-arm64`, `linux-x86_64`). The Nix package
   is built with `PIRC_INSTALL_KIND=nix`; the archive and Docker builds set theirs in
   step 7 and step 5.
@@ -1088,7 +1088,16 @@ data, and post-commit recovery does not discard new writes.
   `PIRC_BROWSER_EXECUTABLE` at the binary itself. The node adds
   `chromium: { minimum, version?, status }` to its host report (optional and lenient,
   so no `NODE_PROTOCOL_VERSION` bump), `GET /api/updates` lists it per node, and About
-  shows it. Brave's `--version` is its own number, so it can pass although its Chromium
+  shows it. The status follows a Chromium installed or upgraded while the node stays
+  connected: the node looks at the executable every hour (`CHROMIUM_RECHECK_MS`; a
+  `stat`, with `--version` run only when the file changed) and whenever a launch check
+  read the version anew, and sends the report again only when the Chromium part
+  changed. It travels as an optional `host` field of the existing `heartbeat` frame:
+  no new message type, so no bump; a Gateway of protocol 22 without the field reads it
+  as a plain heartbeat, and a node without it simply never sends one. The Gateway
+  checks it as the registration's, replaces only the stored Chromium status, ignores a
+  report that is not valid without closing the link, and sends `updates_changed` so an
+  open About page reads again. Brave's `--version` is its own number, so it can pass although its Chromium
   is older. `web_read` page reads are gated too (P53), by the same check, since each starts the same Chromium.
 - `releasing.md` gains: the precondition, enabling immutable releases, lightweight
   release tags, `gh release verify <tag>` as the owner's manual check, when to add
