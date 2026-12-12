@@ -2,7 +2,8 @@
 //! Playwright 1.63.0 before the Rust port) replayed against
 //! the Rust engine: every case of `cases/` runs in a new page of one
 //! context launched as `browser.ts` launches it (viewport 1280x800, the
-//! host guard with loopback allowed, the action overlay with 600 ms), the
+//! host guard with loopback allowed, the action overlay with 600 ms, or a
+//! shorter hold in all but one case, see `OVERLAY_MS`), the
 //! pages served as the fixtures' README says, and what each step returns
 //! must equal `expected/` (only `{{HOST_A}}`/`{{HOST_B}}` are normalized).
 //! The goldens are Linux recordings; on macOS, the steps that Playwright
@@ -37,6 +38,16 @@ use tokio::net::{TcpListener, TcpStream};
 
 /// `browser.ts`'s action timeout.
 const ACTION_TIMEOUT: u64 = 10_000;
+
+/// `browser.ts`'s action overlay, which also holds every input action back by
+/// that long. The overlay is on in every case, but the hold is what made the
+/// corpus take over a minute (about 0.9 s per click with `settle`): only
+/// [`FULL_OVERLAY_CASE`] runs with the real 600 ms; the others hold for
+/// [`SHORT_OVERLAY_MS`], which still shows and removes the overlay around
+/// each action. What a step returns does not depend on how long it is held.
+const OVERLAY_MS: u64 = 600;
+const SHORT_OVERLAY_MS: u64 = 100;
+const FULL_OVERLAY_CASE: &str = "pointer";
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/browser")
@@ -595,7 +606,16 @@ async fn run_case(context: &Context, name: &str, port: u16) -> Result<Vec<Value>
     )
     .unwrap();
     let page = context.new_page().await.map_err(|e| e.message)?;
-    screencast::show_actions(&page, Some(ShowActions { duration: ms(600) }));
+    screencast::show_actions(
+        &page,
+        Some(ShowActions {
+            duration: ms(if name == FULL_OVERLAY_CASE {
+                OVERLAY_MS
+            } else {
+                SHORT_OVERLAY_MS
+            }),
+        }),
+    );
     let mut runner = Runner {
         page: page.clone(),
         host_a: format!("127.0.0.1:{port}"),
