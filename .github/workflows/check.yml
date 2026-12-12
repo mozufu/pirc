@@ -17,7 +17,7 @@ jobs:
   check:
     name: bun run check
     runs-on: ubuntu-latest
-    # Native unit/integration tests, tooling checks and Rust-only conformance.
+    # Tooling checks, Rust lint and unit/integration tests (`bun run check:base`).
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -27,8 +27,6 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
 
-      # Native runtime: fmt, clippy, unit tests and the conformance
-      # suite, which drives the built executables.
       # Pinned (currently the flake's toolchain): a new clippy lint must not
       # fail CI on unchanged code (clippy runs with -D warnings).
       - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
@@ -45,55 +43,15 @@ jobs:
         continue-on-error: true
         run: bun scripts/release-info.ts check
 
-      # The Azure mirror can throttle browser/ffmpeg dependencies for many
-      # minutes. Use Ubuntu's upstream archive with the same signed packages.
-      # Newer runner images use a mirror+file source pointing at apt-mirrors.txt.
-      - name: Use Ubuntu archive for browser dependencies
-        run: |
-          for source in /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
-            if [ -f "$source" ]; then
-              sudo sed -E -i 's|https?://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' "$source"
-            fi
-          done
-
-      # The browser conformance scenarios (crates/pirc-conformance/tests/node_browser.rs)
-      # and the pirc-node browser tests need a Chromium and, for recordings,
-      # ffmpeg; they skip without them, except under PIRC_BROWSER_REQUIRED=1
-      # (below), where a missing one fails them.
-      # Chrome for Testing of the dev shell's Chromium version, which the
-      # snapshots were recorded with. The tests hand it to the node under
-      # test as PIRC_BROWSER_EXECUTABLE (its environment is cleared).
-      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2
-        id: chrome
-        with:
-          chrome-version: 153.0.8010.47
-          install-dependencies: true
-      # The node always starts Chromium with its renderer sandbox, which needs
-      # user namespaces. Ubuntu 24.04 allows them only to programs whose
-      # AppArmor profile says so. Give this one Chromium the profile that
-      # docs/deploy/sandbox-and-browser.md tells admins to install; the
-      # system-wide restriction stays on. Fails if AppArmor is missing.
-      - name: Allow Chromium's renderer sandbox under AppArmor
+      # Chromium for the pirc-node browser tests, with its sandbox profile, and ffmpeg.
+      - uses: ./.github/actions/browser-deps
+        id: browser
+      # Everything but the release build and the conformance suite, which
+      # run in the release job below, on the release executables it builds
+      # for the size budget anyway.
+      - run: bun run check:base
         env:
-          CHROME: ${{ steps.chrome.outputs.chrome-path }}
-        run: |
-          chrome="$(readlink -f "$CHROME")"
-          sudo tee /etc/apparmor.d/pirc-chromium > /dev/null <<EOF
-          abi <abi/4.0>,
-          include <tunables/global>
-
-          profile pirc-chromium $chrome flags=(unconfined) {
-            userns,
-
-            include if exists <local/pirc-chromium>
-          }
-          EOF
-          sudo apparmor_parser -r /etc/apparmor.d/pirc-chromium
-          sudo grep -q '^pirc-chromium (unconfined)$' /sys/kernel/security/apparmor/profiles
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: bun run check
-        env:
-          PIRC_BROWSER_EXECUTABLE: ${{ steps.chrome.outputs.chrome-path }}
+          PIRC_BROWSER_EXECUTABLE: ${{ steps.browser.outputs.chrome-path }}
           PIRC_BROWSER_REQUIRED: '1'
 
   nix:
@@ -195,10 +153,15 @@ jobs:
         env:
           PIRC_BROWSER_EXECUTABLE: ${{ steps.chrome.outputs.chrome-path }}
 
-  size:
-    name: Rust executable sizes
+  release:
+    # The release executables (lto = "fat", so the slowest build here) are
+    # built once and used twice: against their size budget, then by the
+    # conformance suite (crates/pirc-conformance), which drives the built
+    # pirc-gateway and pirc-node and compares them with the Linux snapshots.
+    # Together with the check job this is all of `bun run check`.
+    name: Release executables (size budget, conformance)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -210,6 +173,15 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
       # Fails when a release executable exceeds crates/size-budget.json.
       - run: bun run size:check
+      # The conformance suite runs what `bun run build` builds; when its
+      # package selection resolves the same features this is a no-op.
+      - run: bun run build
+      - uses: ./.github/actions/browser-deps
+        id: browser
+      - run: bun run test:conformance
+        env:
+          PIRC_BROWSER_EXECUTABLE: ${{ steps.browser.outputs.chrome-path }}
+          PIRC_BROWSER_REQUIRED: '1'
 
   sandbox-podman:
     # The native Linux sandbox for real (crates/pirc-node/tests/sandbox_native.rs,

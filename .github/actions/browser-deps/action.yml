@@ -1,0 +1,63 @@
+name: Browser test dependencies
+description: >-
+  Install the Chromium the browser tests and conformance snapshots were recorded
+  with, allow its renderer sandbox under AppArmor, and install ffmpeg.
+outputs:
+  chrome-path:
+    description: Path of the installed Chrome for Testing executable.
+    value: ${{ steps.chrome.outputs.chrome-path }}
+runs:
+  using: composite
+  steps:
+    # The Azure mirror can throttle browser/ffmpeg dependencies for many
+    # minutes. Use Ubuntu's upstream archive with the same signed packages.
+    # Newer runner images use a mirror+file source pointing at apt-mirrors.txt.
+    - name: Use Ubuntu archive for browser dependencies
+      shell: bash
+      run: |
+        for source in /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+          if [ -f "$source" ]; then
+            sudo sed -E -i 's|https?://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' "$source"
+          fi
+        done
+
+    # The browser conformance scenarios (crates/pirc-conformance/tests/node_browser.rs)
+    # and the pirc-node browser tests need a Chromium and, for recordings,
+    # ffmpeg; they skip without them, except under PIRC_BROWSER_REQUIRED=1,
+    # where a missing one fails them.
+    # Chrome for Testing of the dev shell's Chromium version, which the
+    # snapshots were recorded with. The tests hand it to the node under
+    # test as PIRC_BROWSER_EXECUTABLE (its environment is cleared).
+    - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2
+      id: chrome
+      with:
+        chrome-version: 153.0.8010.47
+        install-dependencies: true
+
+    # The node always starts Chromium with its renderer sandbox, which needs
+    # user namespaces. Ubuntu 24.04 allows them only to programs whose
+    # AppArmor profile says so. Give this one Chromium the profile that
+    # docs/deploy/sandbox-and-browser.md tells admins to install; the
+    # system-wide restriction stays on. Fails if AppArmor is missing.
+    - name: Allow Chromium's renderer sandbox under AppArmor
+      shell: bash
+      env:
+        CHROME: ${{ steps.chrome.outputs.chrome-path }}
+      run: |
+        chrome="$(readlink -f "$CHROME")"
+        sudo tee /etc/apparmor.d/pirc-chromium > /dev/null <<EOF
+        abi <abi/4.0>,
+        include <tunables/global>
+
+        profile pirc-chromium $chrome flags=(unconfined) {
+          userns,
+
+          include if exists <local/pirc-chromium>
+        }
+        EOF
+        sudo apparmor_parser -r /etc/apparmor.d/pirc-chromium
+        sudo grep -q '^pirc-chromium (unconfined)$' /sys/kernel/security/apparmor/profiles
+
+    - name: Install ffmpeg
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg

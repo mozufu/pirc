@@ -111,7 +111,7 @@ SQLite is bundled. The node embeds QuickJS for programmatic tool calling; this i
 bun run check
 ```
 
-`bun run check` checks product versions, generated assets, formatting, Rust lint and tests, the strict TypeScript check of the tooling in `scripts/` (`bun run typecheck`), and release builds. It ends with the conformance suite (`crates/pirc-conformance`). This suite starts the built `pirc-gateway` and `pirc-node` and compares their HTTP and WebSocket behavior with committed snapshots. The snapshots are from Linux, so the suite is skipped on other platforms. After an intended change, run `bun run conformance:record` and review the snapshot diff before you commit it.
+`bun run check` checks product versions, generated assets, formatting, Rust lint and tests, the strict TypeScript check of the tooling in `scripts/` (`bun run typecheck`), and release builds. It ends with the conformance suite (`crates/pirc-conformance`). This suite starts the built `pirc-gateway` and `pirc-node` and compares their HTTP and WebSocket behavior with committed snapshots. The snapshots are from Linux, so the suite is skipped on other platforms. `bun run check:base` is everything before the release build. CI runs it in one job, and the release build, its size budget and the conformance suite in another. After an intended change, run `bun run conformance:record` and review the snapshot diff before you commit it.
 
 During the rewrite, each step runs only fast, targeted checks. Full acceptance runs happen when the owner asks for them. See the [working rules](plans/README.md#working-rules).
 
