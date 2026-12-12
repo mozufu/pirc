@@ -63,8 +63,12 @@ const EXITED_RETENTION: Duration = Duration::from_secs(30 * 60);
 const INPUT_MAX_UNITS: usize = 65_536;
 /// What the PTY may still hold when the shell exits.
 const DRAIN: Duration = Duration::from_millis(50);
-/// SIGHUP, then SIGKILL this much later.
+/// SIGHUP, then SIGKILL this much later. Unit tests shorten it: every stopped
+/// terminal otherwise waits the whole interval before it is reaped.
+#[cfg(not(test))]
 const KILL_GRACE: Duration = Duration::from_secs(2);
+#[cfg(test)]
+const KILL_GRACE: Duration = Duration::from_millis(200);
 
 /// `TerminalInfo`, as the REST routes and the `ready` frame show it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
