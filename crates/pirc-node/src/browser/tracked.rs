@@ -285,6 +285,9 @@ impl BrowserService for Tracked {
     fn chromium(&self) -> BoxFuture<'_, Option<pirc_protocol::ChromiumReport>> {
         self.inner.browser.chromium()
     }
+    fn chromium_reads(&self) -> Option<std::sync::Arc<tokio::sync::Notify>> {
+        self.inner.browser.chromium_reads()
+    }
     fn handle(
         &self,
         target: BrowserTarget,

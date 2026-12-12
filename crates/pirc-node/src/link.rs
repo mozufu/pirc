@@ -65,6 +65,12 @@ pub const PROTOCOL_MISMATCH_RETRY_MAX_MS: u64 = 300_000;
 /// `heartbeat` interval while the socket is open (the gateway drops a
 /// node silent for 45 s).
 pub const HEARTBEAT_MS: u64 = 15_000;
+/// How often a connected node looks at the host Chromium again, so the
+/// Gateway's About page follows an install or upgrade (P53) even when no
+/// browser is used. The look is a `stat` of the executable: the version is
+/// read again (`--version`) only when the file changed, or an unreadable one
+/// has been left alone for a minute, so an hour costs a few syscalls.
+pub const CHROMIUM_RECHECK_MS: u64 = 3_600_000;
 /// How long the link may hear nothing from the gateway (no message, no
 /// WebSocket Ping or Pong) before it counts as dead and is closed to
 /// reconnect. Each heartbeat goes out with a WebSocket Ping and is answered
@@ -443,6 +449,7 @@ struct LinkTiming {
     connect: Duration,
     heartbeat: Duration,
     idle: Duration,
+    chromium_recheck: Duration,
 }
 
 impl Default for LinkTiming {
@@ -451,6 +458,7 @@ impl Default for LinkTiming {
             connect: Duration::from_millis(CONNECT_TIMEOUT_MS),
             heartbeat: Duration::from_millis(HEARTBEAT_MS),
             idle: Duration::from_millis(LINK_IDLE_MS),
+            chromium_recheck: Duration::from_millis(CHROMIUM_RECHECK_MS),
         }
     }
 }
@@ -541,12 +549,24 @@ async fn connect(
         registration = registration(node) => registration,
         () = stopped(terminated) => return Ended::default(),
     };
+    // What the Gateway was last told about Chromium: this registration's.
+    let mut told = registration
+        .host
+        .as_ref()
+        .and_then(|host| host.chromium.clone());
     let (mut sink, mut stream) = socket.split();
     let mut queue = node.link.open();
     let id = queue.id;
     node.link.send(&NodeMessage::Register(registration));
     let start = tokio::time::Instant::now() + timing.heartbeat;
     let mut heartbeat = tokio::time::interval_at(start, timing.heartbeat);
+    // A look at the host Chromium on a slow timer, and whenever its version
+    // was read anew (a launch check); each tells the Gateway only a change.
+    let mut recheck = tokio::time::interval_at(
+        tokio::time::Instant::now() + timing.chromium_recheck,
+        timing.chromium_recheck,
+    );
+    let chromium_reads = node.browser.chromium_reads();
     // The last time anything came from the gateway (or the node finished
     // handling it: its own slowness is not the network's); the link is dead
     // `timing.idle` after it.
@@ -582,7 +602,7 @@ async fn connect(
                 }
             }
             _ = heartbeat.tick(), if !closing => {
-                node.link.send(&NodeMessage::Heartbeat);
+                node.link.send(&NodeMessage::Heartbeat { host: None });
                 // The transport-level probe: the peer's library answers it
                 // with a Pong without the gateway's code being involved.
                 match write_within(&mut sink, Message::Ping(Default::default()), &mut silence).await {
@@ -596,6 +616,19 @@ async fn connect(
                         break;
                     }
                 }
+            }
+            () = async {
+                tokio::select! {
+                    _ = recheck.tick() => {}
+                    () = chromium_read(chromium_reads.as_deref()) => {}
+                }
+            }, if !closing => {
+                // Looking may run `--version` (a few seconds at most): that
+                // time is the node's own, not the network's silence.
+                let looking = tokio::time::Instant::now();
+                tell_chromium_change(node, &mut told).await;
+                let extended = silence.deadline() + looking.elapsed();
+                silence.as_mut().reset(extended);
             }
             () = &mut silence, if !closing => {
                 warn_silent(heard);
@@ -925,6 +958,44 @@ async fn host_report(node: &Node) -> HostReport {
     }
 }
 
+/// Resolves when the browser read the host Chromium's version anew; never
+/// for a node whose browser does not.
+async fn chromium_read(reads: Option<&tokio::sync::Notify>) {
+    match reads {
+        Some(reads) => reads.notified().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// The frame that tells the Gateway the host Chromium is now `now`, or
+/// `None` when it is what `told` says (or nothing is known). It is a
+/// heartbeat carrying the host report: no new message type and no protocol
+/// bump, since a Gateway that does not know the field reads it as a plain
+/// heartbeat.
+fn chromium_change(
+    now: Option<pirc_protocol::ChromiumReport>,
+    told: &Option<pirc_protocol::ChromiumReport>,
+) -> Option<NodeMessage> {
+    let now = now.filter(|now| told.as_ref() != Some(now))?;
+    Some(NodeMessage::Heartbeat {
+        host: Some(HostReport::this_binary(crate::store::SCHEMA_VERSION).with_chromium(now)),
+    })
+}
+
+/// Look at the host Chromium and tell the Gateway if it changed since the
+/// last time it was told. The look reuses the browser's own read of the
+/// version, so it starts no Chromium.
+async fn tell_chromium_change(node: &Node, told: &mut Option<pirc_protocol::ChromiumReport>) {
+    let Some(frame) = chromium_change(node.browser.chromium().await, told) else {
+        return;
+    };
+    if node.link.send(&frame)
+        && let NodeMessage::Heartbeat { host: Some(host) } = frame
+    {
+        *told = host.chromium;
+    }
+}
+
 /// The `register` frame: protocol, role and this node's workspaces, each
 /// directory workspace with the roles its agents can start in.
 async fn registration(node: &Node) -> Registration {
@@ -1170,6 +1241,7 @@ mod tests {
             connect: Duration::from_secs(5),
             heartbeat: Duration::from_millis(50),
             idle: Duration::from_millis(400),
+            chromium_recheck: Duration::from_millis(60),
         }
     }
 
@@ -1259,6 +1331,136 @@ mod tests {
         assert!(pings >= 10, "{pings} pings");
     }
 
+    fn chromium(
+        status: pirc_protocol::ChromiumStatus,
+        version: Option<&str>,
+    ) -> pirc_protocol::ChromiumReport {
+        pirc_protocol::ChromiumReport {
+            minimum: "131.0.6778.0".into(),
+            version: version.map(Into::into),
+            status,
+        }
+    }
+
+    /// Only a change is told: the same status, or none known, sends nothing.
+    #[test]
+    fn a_chromium_change_is_told_once_and_the_same_status_never() {
+        use pirc_protocol::ChromiumStatus::{Ok, TooOld};
+        let old = chromium(TooOld, Some("120.0.6099.109"));
+        let new = chromium(Ok, Some("140.0.7339.80"));
+        assert_eq!(chromium_change(Some(old.clone()), &Some(old.clone())), None);
+        assert_eq!(chromium_change(None, &Some(old.clone())), None);
+        assert_eq!(chromium_change(None, &None), None);
+        let told = |frame: Option<NodeMessage>| match frame {
+            Some(NodeMessage::Heartbeat { host: Some(host) }) => host,
+            other => panic!("a heartbeat with a host report expected, got {other:?}"),
+        };
+        let host = told(chromium_change(Some(new.clone()), &Some(old.clone())));
+        assert_eq!(host.chromium, Some(new.clone()));
+        assert_eq!(host.version, pirc_protocol::host::PRODUCT_VERSION);
+        // A report where none was told before is a change too.
+        assert_eq!(
+            told(chromium_change(Some(old.clone()), &None)).chromium,
+            Some(old)
+        );
+        assert_eq!(chromium_change(Some(new.clone()), &Some(new)), None);
+    }
+
+    /// A program that answers `--version` with `banner`, written by a
+    /// short-lived `sh` so that no write descriptor of this process is open
+    /// when it runs.
+    fn fake_chromium(path: &std::path::Path, banner: &str) {
+        use std::io::Write as _;
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "sh"])
+            .arg(path)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(format!("#!/bin/sh\necho '{banner}'\n").as_bytes())
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+    }
+
+    /// The host Chromium is upgraded while the node stays connected: the
+    /// Gateway is told once, by a heartbeat that carries the host report,
+    /// and an unchanged Chromium is never told again.
+    #[tokio::test]
+    async fn an_upgraded_chromium_is_told_to_a_connected_gateway_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("chromium");
+        fake_chromium(&program, "Chromium 120.0.6099.109 built on Debian");
+        let executable = program.display().to_string();
+        let f = crate::workspace_memory::tests::Fixture::with_env(&[
+            ("PIRC_BROWSER", "true"),
+            ("PIRC_BROWSER_EXECUTABLE", &executable),
+        ])
+        .await;
+        let (listener, url) = fake_gateway().await;
+        let (frames_tx, mut frames) = mpsc::unbounded_channel::<Value>();
+        // Reads every frame (so each Ping is answered) and passes it on.
+        let gateway = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            while let Some(Ok(message)) = socket.next().await {
+                if let Message::Text(text) = message {
+                    let _ = frames_tx.send(serde_json::from_str(&text).unwrap());
+                }
+            }
+        });
+        let node = f.node.clone();
+        let mut terminated = f.node.terminated();
+        let link =
+            tokio::spawn(async move { connect(&node, &url, &mut terminated, quick()).await });
+        let register = tokio::time::timeout(Duration::from_secs(10), frames.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(register["type"], "register");
+        assert_eq!(register["host"]["chromium"]["status"], "too_old");
+        // The host reports of the heartbeats that follow.
+        let reports = |frames: &mut mpsc::UnboundedReceiver<Value>| {
+            let mut reports = Vec::new();
+            while let Ok(frame) = frames.try_recv() {
+                assert_eq!(frame["type"], "heartbeat", "{frame}");
+                if let Some(host) = frame.get("host") {
+                    reports.push(host.clone());
+                }
+            }
+            reports
+        };
+        // Several re-checks and heartbeats later, nothing was told.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(reports(&mut frames), Vec::<Value>::new());
+        // The admin installs a newer Chromium (a shorter banner: the file
+        // differs in size as well as in time).
+        fake_chromium(&program, "Chromium 140.0.7339.80");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                if !frames.is_empty() {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("nothing was sent after the upgrade");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let told = reports(&mut frames);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["chromium"]["status"], "ok");
+        assert_eq!(told[0]["chromium"]["version"], "140.0.7339.80");
+        assert_eq!(told[0]["version"], pirc_protocol::host::PRODUCT_VERSION);
+        assert!(!link.is_finished());
+        f.node.close().await;
+        let _ = tokio::time::timeout(Duration::from_secs(5), link).await;
+        gateway.abort();
+    }
+
     fn register() -> NodeMessage {
         NodeMessage::Register(Registration {
             role: NodeRole::Node,
@@ -1272,14 +1474,14 @@ mod tests {
     #[tokio::test]
     async fn frames_follow_the_socket() {
         let link = LinkSender::new();
-        assert!(!link.send(&NodeMessage::Heartbeat));
+        assert!(!link.send(&NodeMessage::Heartbeat { host: None }));
         let mut first = link.open();
         assert!(link.send(&register()));
-        assert!(!link.send_agent_frame(&NodeMessage::Heartbeat));
-        assert!(!link.send_inference(&NodeMessage::Heartbeat));
+        assert!(!link.send_agent_frame(&NodeMessage::Heartbeat { host: None }));
+        assert!(!link.send_inference(&NodeMessage::Heartbeat { host: None }));
         link.set_registered(first.id);
         assert!(link.is_registered());
-        assert!(link.send_agent_frame(&NodeMessage::Heartbeat));
+        assert!(link.send_agent_frame(&NodeMessage::Heartbeat { host: None }));
         assert_eq!(link.buffered_amount(), 93);
         let frame = first.recv().await.unwrap();
         assert!(frame.starts_with(r#"{"type":"register""#));
@@ -1293,7 +1495,7 @@ mod tests {
         assert!(first.recv().await.is_none());
         assert!(!link.close(first.id));
         assert!(link.close(second.id));
-        assert!(!link.send(&NodeMessage::Heartbeat));
+        assert!(!link.send(&NodeMessage::Heartbeat { host: None }));
     }
 
     #[test]
@@ -1443,6 +1645,6 @@ mod tests {
         };
         assert!(!link.send_agent_frame(&huge));
         drop(queue);
-        assert!(!link.send(&NodeMessage::Heartbeat));
+        assert!(!link.send(&NodeMessage::Heartbeat { host: None }));
     }
 }

@@ -134,6 +134,14 @@ pub trait BrowserService: Send + Sync {
     fn chromium(&self) -> BoxFuture<'_, Option<pirc_protocol::ChromiumReport>> {
         Box::pin(async { None })
     }
+
+    /// Woken each time the host Chromium's version was read anew (a browser
+    /// launch or a report found the executable file changed), so the node
+    /// can tell the Gateway at once instead of at its next scheduled
+    /// re-check. `None` for a service that never reads one.
+    fn chromium_reads(&self) -> Option<std::sync::Arc<tokio::sync::Notify>> {
+        None
+    }
 }
 
 /// The answer to everything a node without a browser is asked.

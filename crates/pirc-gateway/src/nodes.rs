@@ -1004,6 +1004,27 @@ fn valid_chromium(chromium: &pirc_protocol::ChromiumReport) -> bool {
     version(&chromium.minimum) && chromium.version.as_deref().is_none_or(version)
 }
 
+impl ConnectedNode {
+    /// Take the Chromium status of a host report a node sent after it
+    /// registered (P53), checked as the registration's is. Only the Chromium
+    /// part follows: what the binary is does not change while it runs. A
+    /// report that is not valid, or has no valid Chromium part, changes
+    /// nothing. True when the stored status changed.
+    fn follow_chromium(&mut self, host: pirc_protocol::HostReport) -> bool {
+        let Some(chromium) = sanitized_host(host).and_then(|host| host.chromium) else {
+            return false;
+        };
+        let Some(known) = self.host.as_mut() else {
+            return false;
+        };
+        if known.chromium.as_ref() == Some(&chromium) {
+            return false;
+        }
+        known.chromium = Some(chromium);
+        true
+    }
+}
+
 /// The report as registered: its Chromium part kept only when valid.
 fn sanitized_host(mut host: pirc_protocol::HostReport) -> Option<pirc_protocol::HostReport> {
     if !valid_host(&host) {
@@ -1251,10 +1272,21 @@ impl LinkSession {
             NodeMessage::ModelCancel { request_id } => {
                 app.nodes.cancel_inference(node_id, &request_id);
             }
-            NodeMessage::Heartbeat => {
+            NodeMessage::Heartbeat { host } => {
                 self.touch(true);
-                if let Some(connection) = app.nodes.lock().connections.get_mut(node_id) {
-                    connection.node.last_seen_at = now_ms();
+                let changed = {
+                    let mut state = app.nodes.lock();
+                    state
+                        .connections
+                        .get_mut(node_id)
+                        .is_some_and(|connection| {
+                            connection.node.last_seen_at = now_ms();
+                            host.is_some_and(|host| connection.node.follow_chromium(host))
+                        })
+                };
+                // An open About page reads the new status again.
+                if changed {
+                    app.updates_changed();
                 }
                 self.send(json!({ "type": "heartbeat_ack" }));
             }
@@ -1818,7 +1850,19 @@ mod tests {
         node_id: &str,
         host: Option<Value>,
     ) -> Option<ConnectedNode> {
-        let (outbox, _receiver) = Outbox::detached();
+        registered_session(app, node_id, host).1
+    }
+
+    /// The session of a node that registered with `host`, and what the
+    /// Gateway lists for it.
+    fn registered_session(
+        app: &AppState,
+        node_id: &str,
+        host: Option<Value>,
+    ) -> (LinkSession, Option<ConnectedNode>) {
+        let (outbox, receiver) = Outbox::detached();
+        // The frames a test does not look at.
+        std::mem::forget(receiver);
         let mut session = LinkSession {
             app: app.clone(),
             node_id: node_id.to_owned(),
@@ -1832,7 +1876,8 @@ mod tests {
             frame["host"] = host;
         }
         session.register(frame);
-        app.nodes.list().into_iter().find(|node| node.id == node_id)
+        let node = app.nodes.list().into_iter().find(|node| node.id == node_id);
+        (session, node)
     }
 
     /// The host report only tells update checks what a node runs: one that
@@ -1908,6 +1953,109 @@ mod tests {
         let plain = serde_json::to_value(pirc_protocol::HostReport::this_binary(7)).unwrap();
         let node = register_with_host(&app, "chromium-silent", Some(plain)).expect("registered");
         assert_eq!(node.host.unwrap().chromium, None);
+    }
+
+    /// A heartbeat that carries a host report (P53) replaces the node's
+    /// stored Chromium status while it stays connected, tells open About
+    /// pages once, and is checked as the registration's is: a malformed one
+    /// is ignored and the link stays open.
+    #[tokio::test]
+    async fn a_heartbeat_with_a_chromium_status_replaces_the_stored_one() {
+        use pirc_protocol::{ChromiumReport, ChromiumStatus};
+        let (app, _dir) = crate::test_support::app_with_models(json!({}));
+        let report = |version: &str, status| ChromiumReport {
+            minimum: "131.0.6778.0".into(),
+            version: Some(version.into()),
+            status,
+        };
+        let host = |chromium: ChromiumReport| {
+            serde_json::to_value(pirc_protocol::HostReport::this_binary(7).with_chromium(chromium))
+                .unwrap()
+        };
+        let old = report("120.0.6099.109", ChromiumStatus::TooOld);
+        let (mut session, node) = registered_session(&app, "follow", Some(host(old.clone())));
+        assert_eq!(node.unwrap().host.unwrap().chromium, Some(old.clone()));
+        let hints = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let _guard = app.hints.updates.add((), {
+            let hints = hints.clone();
+            Arc::new(move || {
+                hints.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            })
+        });
+        let stored = || {
+            app.nodes
+                .list()
+                .into_iter()
+                .find(|node| node.id == "follow")
+                .and_then(|node| node.host)
+        };
+        let heartbeat = |session: &mut LinkSession, frame: Value| {
+            session.handle(Received::Text(frame.to_string()));
+        };
+
+        // The admin upgraded Chromium: the new status replaces the old one.
+        let new = report("140.0.7339.80", ChromiumStatus::Ok);
+        heartbeat(
+            &mut session,
+            json!({ "type": "heartbeat", "host": host(new.clone()) }),
+        );
+        assert_eq!(stored().unwrap().chromium, Some(new.clone()));
+        assert_eq!(hints.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // The same status again changes nothing and tells nobody.
+        heartbeat(
+            &mut session,
+            json!({ "type": "heartbeat", "host": host(new.clone()) }),
+        );
+        // A plain heartbeat is still a heartbeat.
+        heartbeat(&mut session, json!({ "type": "heartbeat" }));
+        assert_eq!(hints.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        // A report that is not valid is ignored, and the link stays open.
+        let mut wrong_version = host(new.clone());
+        wrong_version["chromium"]["version"] = json!("not a version");
+        let mut no_chromium = host(new.clone());
+        no_chromium.as_object_mut().unwrap().remove("chromium");
+        for bad in [
+            json!(null),
+            json!("host"),
+            json!({ "version": "x" }),
+            wrong_version,
+            no_chromium,
+            host(report("1.2.3", ChromiumStatus::Ok)),
+        ] {
+            heartbeat(&mut session, json!({ "type": "heartbeat", "host": bad }));
+            assert_eq!(stored().unwrap().chromium, Some(new.clone()), "{bad}");
+            assert!(session.link.outbox.is_open(), "{bad} closed the link");
+        }
+        assert_eq!(hints.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // Only the Chromium part follows: the rest of the report stays.
+        let mut other = host(old.clone());
+        other["version"] = json!("9.9.9");
+        heartbeat(&mut session, json!({ "type": "heartbeat", "host": other }));
+        let host = stored().unwrap();
+        assert_eq!(host.chromium, Some(old));
+        assert_eq!(host.version, pirc_protocol::host::PRODUCT_VERSION);
+    }
+
+    /// A node that registered without a usable report stays "version
+    /// unknown": a heartbeat does not make one.
+    #[tokio::test]
+    async fn a_heartbeat_does_not_give_a_node_without_a_report_one() {
+        let (app, _dir) = crate::test_support::app_with_models(json!({}));
+        let (mut session, node) = registered_session(&app, "silent", None);
+        assert!(node.unwrap().host.is_none());
+        let chromium = pirc_protocol::ChromiumReport {
+            minimum: "131.0.6778.0".into(),
+            version: None,
+            status: pirc_protocol::ChromiumStatus::Unavailable,
+        };
+        let host = pirc_protocol::HostReport::this_binary(7).with_chromium(chromium);
+        session.handle(Received::Text(
+            json!({ "type": "heartbeat", "host": host }).to_string(),
+        ));
+        assert!(session.link.outbox.is_open());
+        let node = app.nodes.list().into_iter().find(|n| n.id == "silent");
+        assert!(node.unwrap().host.is_none());
     }
 
     #[test]

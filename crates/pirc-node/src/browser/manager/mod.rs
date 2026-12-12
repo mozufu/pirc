@@ -111,6 +111,7 @@ impl BrowserManager {
                 sweeping: AtomicBool::new(false),
                 sweeper: Mutex::new(None),
                 chromium: Mutex::new(None),
+                chromium_read: Arc::new(tokio::sync::Notify::new()),
             }),
         }
     }
@@ -138,6 +139,10 @@ impl BrowserService for BrowserManager {
             };
             Some(report)
         })
+    }
+
+    fn chromium_reads(&self) -> Option<Arc<tokio::sync::Notify>> {
+        Some(self.inner.chromium_read.clone())
     }
 
     fn handle(
@@ -648,6 +653,9 @@ pub(crate) struct Inner {
     sweeper: Mutex<Option<AbortHandle>>,
     /// What reading the host Chromium's version last came to (P53).
     chromium: Mutex<Option<Probed>>,
+    /// Woken after each new read of that version
+    /// ([`BrowserService::chromium_reads`]).
+    chromium_read: Arc<tokio::sync::Notify>,
 }
 
 /// How long a Chromium whose version could not be read is left alone before
@@ -901,6 +909,7 @@ impl Inner {
             at: Instant::now(),
             verdict: verdict.clone(),
         });
+        self.chromium_read.notify_one();
         verdict
     }
 

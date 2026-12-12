@@ -227,3 +227,31 @@ async fn the_report_says_what_was_found() {
         wanted(ChromiumStatus::Unavailable, None)
     );
 }
+
+/// The node hears of a version that was read anew (a launch check or a
+/// report that found the executable changed), so it can tell the Gateway
+/// at once; an answer from the earlier read wakes nobody.
+#[tokio::test]
+async fn a_new_read_of_the_version_wakes_the_node_and_a_remembered_one_does_not() {
+    let launcher = Versioned::of(Ok("131.0.6778.85"));
+    let (manager, _profiles) = manager(&launcher, true, Some("/fake/chromium"));
+    let reads = manager.chromium_reads().expect("a manager reads versions");
+    let woken = |reads: &Arc<tokio::sync::Notify>| {
+        let reads = reads.clone();
+        async move {
+            tokio::time::timeout(Duration::from_millis(50), reads.notified())
+                .await
+                .is_ok()
+        }
+    };
+    assert!(!woken(&reads).await, "nothing was read yet");
+    // A browser launch is the first read.
+    let _ = browse(&manager, "snapshot").await;
+    assert_eq!(launcher.reads.load(Ordering::SeqCst), 1);
+    assert!(woken(&reads).await, "the launch check read the version");
+    // Later launches and reports use that read.
+    let _ = browse(&manager, "snapshot").await;
+    manager.chromium().await;
+    assert_eq!(launcher.reads.load(Ordering::SeqCst), 1);
+    assert!(!woken(&reads).await, "nothing was read anew");
+}

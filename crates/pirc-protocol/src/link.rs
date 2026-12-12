@@ -32,7 +32,21 @@ pub enum NodeMessage {
     ModelCancel {
         request_id: String,
     },
-    Heartbeat,
+    /// The keepalive. It may also carry a [`HostReport`] when the node's
+    /// Chromium status changed while connected, so the Gateway's view follows
+    /// it without a new registration (P53). An older Gateway of the same
+    /// protocol ignores the extra field and answers as usual, and the field
+    /// is left out of every ordinary heartbeat, so it needs no protocol
+    /// bump. A value that is not a valid [`HostReport`] reads as absent and
+    /// never closes the link.
+    Heartbeat {
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "lenient_host"
+        )]
+        host: Option<HostReport>,
+    },
     /// The answer to a gateway `request`.
     Response {
         request_id: String,
@@ -536,6 +550,65 @@ mod tests {
         ] {
             let parsed = registered_host(register_with_host(Some(host(bad.clone()))));
             assert_eq!(parsed.map(|host| host.chromium), Some(None), "{bad}");
+        }
+    }
+
+    fn heartbeat_host(frame: Value) -> Option<HostReport> {
+        match serde_json::from_value::<NodeMessage>(frame).expect("the heartbeat parses") {
+            NodeMessage::Heartbeat { host } => host,
+            other => panic!("heartbeat expected, got {other:?}"),
+        }
+    }
+
+    /// The Chromium status follows a change while the node is connected
+    /// (P53) on the heartbeat, with no protocol bump: a heartbeat without a
+    /// report is the frame of every earlier node, and a gateway that does
+    /// not know the field reads the new frame as a plain heartbeat.
+    #[test]
+    fn a_heartbeat_may_carry_a_host_report_and_needs_no_protocol_bump() {
+        use crate::host::{ChromiumReport, ChromiumStatus};
+        let plain = json!({ "type": "heartbeat" });
+        round_trip::<NodeMessage>(&plain).unwrap();
+        assert_eq!(heartbeat_host(plain), None);
+        assert_eq!(
+            serde_json::to_value(NodeMessage::Heartbeat { host: None }).unwrap(),
+            json!({ "type": "heartbeat" })
+        );
+        let report = ChromiumReport {
+            minimum: "131.0.6778.0".to_owned(),
+            version: Some("140.0.7339.80".to_owned()),
+            status: ChromiumStatus::Ok,
+        };
+        let sent = NodeMessage::Heartbeat {
+            host: Some(HostReport::this_binary(7).with_chromium(report.clone())),
+        };
+        let wire = serde_json::to_value(&sent).unwrap();
+        round_trip::<NodeMessage>(&wire).unwrap();
+        assert_eq!(
+            heartbeat_host(wire.clone()).and_then(|host| host.chromium),
+            Some(report)
+        );
+        // The frame as a gateway of this protocol without the field reads it:
+        // a unit variant, extra fields ignored.
+        #[derive(Debug, PartialEq, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum Earlier {
+            Heartbeat,
+        }
+        assert_eq!(
+            serde_json::from_value::<Earlier>(wire).unwrap(),
+            Earlier::Heartbeat
+        );
+        // Whatever else the field holds, it is a heartbeat that says nothing.
+        for bad in [
+            json!(null),
+            json!("host"),
+            json!(7),
+            json!({ "version": "x" }),
+            json!({ "version": 1, "platform": "p", "schema": 1, "installKind": "k" }),
+        ] {
+            let frame = json!({ "type": "heartbeat", "host": bad });
+            assert_eq!(heartbeat_host(frame), None, "{bad}");
         }
     }
 
