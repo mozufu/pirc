@@ -31,6 +31,22 @@ all = { level = "warn", priority = -1 }
 [profile.dev.package.libsqlite3-sys]
 opt-level = 3
 
+# The same for the crates that dominate the slowest unit tests, which hash, scan
+# and parse tens of megabytes of journals and session logs: SHA-256 (soft
+# implementation, unoptimized), memchr and serde_json (journal parsing) and
+# regex-lite (the recap scan). Only the dev and test profiles are affected.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.memchr]
+opt-level = 3
+
+[profile.dev.package.serde_json]
+opt-level = 3
+
+[profile.dev.package.regex-lite]
+opt-level = 3
+
 # Shipped bytes are the goal of the rewrite: see docs/development/historical-records.md.
 [profile.release]
 lto = "fat"
