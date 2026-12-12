@@ -92,6 +92,56 @@ pub fn browser_executable() -> Option<PathBuf> {
     })
 }
 
+/// The Chromium as the scenarios start it: on macOS behind a one-line wrapper
+/// that gives it an English UI, elsewhere itself.
+///
+/// The snapshots hold Chromium's English page text (an error page inside a
+/// blocked frame). Linux Chromium takes its language from `LANGUAGE`/`LANG`,
+/// which the node clears; macOS Chromium takes it from the user's
+/// `AppleLanguages` and ignores `--lang` and its `intl.app_locale` setting,
+/// so a Mac with another system language renders another text. Only the
+/// argument `-AppleLanguages '(en-US)'` overrides that, and the browser then
+/// counts its value as a second page to open, which headless Chromium refuses:
+/// the wrapper drops the initial `about:blank` the node adds, and the value
+/// takes its place as the one (inert) initial page. This is the test
+/// fixture's only; the node starts the user's Chromium as it always did.
+pub fn english_ui(executable: PathBuf) -> PathBuf {
+    if !cfg!(target_os = "macos") {
+        return executable;
+    }
+    // The tests of one process write it one at a time.
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _writing = WRITING.lock().unwrap();
+    let quoted = executable.display().to_string().replace('\'', "'\\''");
+    let script = format!(
+        "#!/bin/sh\n\
+         # Test fixture: Chromium with an English UI on a Mac of another language.\n\
+         for argument; do\n\
+         \tshift\n\
+         \t[ \"$argument\" = about:blank ] || set -- \"$@\" \"$argument\"\n\
+         done\n\
+         exec '{quoted}' -AppleLanguages '(en-US)' \"$@\"\n"
+    );
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("browser-english-ui");
+    std::fs::create_dir_all(&dir).unwrap();
+    // One file per Chromium, with fixed content, written whole and then
+    // moved over any earlier one: a parallel test binary never executes a
+    // half-written script.
+    let mut hasher = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(&executable, &mut hasher);
+    let name = format!("chromium-{:016x}.sh", std::hash::Hasher::finish(&hasher));
+    let wrapper = dir.join(name);
+    let partial = wrapper.with_extension(format!("{}.partial", std::process::id()));
+    std::fs::write(&partial, script).unwrap();
+    std::fs::set_permissions(
+        &partial,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    std::fs::rename(&partial, &wrapper).unwrap();
+    wrapper
+}
+
 /// `ffmpeg` for recordings: `PIRC_FFMPEG`, else `ffmpeg` on `PATH`.
 pub fn ffmpeg() -> Option<PathBuf> {
     match std::env::var_os("PIRC_FFMPEG").filter(|p| !p.is_empty()) {
@@ -267,6 +317,7 @@ pub async fn start(chat_node: bool, extra: &[(&'static str, String)]) -> Option<
         );
         return None;
     };
+    let executable = english_ui(executable);
     let site = Site::start().await;
     let server = FakeGateway::bind().await;
     let node = LoneNode::start_with(
