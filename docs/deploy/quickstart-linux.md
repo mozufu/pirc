@@ -386,6 +386,9 @@ server {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     include /etc/nginx/pirc-proxy-secret.conf;
     proxy_read_timeout 1h;
+    # Uploads: nginx refuses bodies over 1 MiB by default; the Gateway allows up
+    # to PIRC_UPLOAD_MAX_BYTES (10 MiB by default, at most 11 MiB).
+    client_max_body_size 12m;
   }
 
   location / {

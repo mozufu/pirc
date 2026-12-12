@@ -835,6 +835,9 @@ in
               lib.toLower (builtins.replaceStrings [ "-" ] [ "_" ] cfg.nginx.authUserResponseHeader)
             };
             proxy_set_header ${cfg.identityHeader} $pirc_user;
+            # Uploads: the Gateway takes up to PIRC_UPLOAD_MAX_BYTES, at most
+            # 11 MiB (pirc-config MAX_UPLOAD_BYTES), plus the multipart framing.
+            client_max_body_size 12m;
             ${lib.optionalString useProxySecret ''
               # A glob: build-time validation (no secret there) passes. Should the
               # snippet ever be missing, the gateway refuses every request.

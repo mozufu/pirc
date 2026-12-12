@@ -16,6 +16,8 @@ Rules that hold for every route:
 - Always overwrite the identity header. A client-supplied `x-pirc-user` must never reach the gateway; on the device-token and node routes it must be removed. The gateway refuses a request carrying both a device token and an identity header (fail-closed), but that only protects you if the header is absent when it should be.
 - Add `x-pirc-proxy-secret: <secret>` (the gateway's `PIRC_PROXY_SECRET`) to every `/api/` request, browser and device-token alike (see [below](#proxy-shared-secret)).
 - Pass `Host` and `Origin` through unchanged; the gateway compares them exactly against `PIRC_ALLOWED_HOSTS` and `PIRC_ALLOWED_ORIGINS`.
+- Pass the client's `X-Pirc-Request` and `X-Pirc-Client` headers through unchanged, and never add them: the gateway refuses a state-changing request without `X-Pirc-Request`, which an HTML form cannot send, so a proxy that adds it would let a hostile page's form through.
+- Allow request bodies of at least 12 MiB on `/api/` (`client_max_body_size 12m;` in nginx, whose default is 1 MiB): uploads go up to `PIRC_UPLOAD_MAX_BYTES`, at most 11 MiB, plus the multipart framing.
 - Use TLS end to end from the client to the proxy. The proxy → gateway hop is plain HTTP on loopback or a private interface.
 - Do not expose the gateway or the proxy on the public Internet (no Tailscale Funnel). Forward auth is a second factor for a private network, not an Internet-facing login.
 - Static serving: send `Cache-Control: no-cache` (store, but revalidate) with every file. The Flutter Web build has no content-hashed file names (`main.dart.js`, `flutter_bootstrap.js`, `canvaskit/` and `assets/` keep their names from build to build), so nothing may be cached for long, and a stale entry file would pair a new page with old code. See [Web bundle](#web-bundle).
@@ -91,6 +93,7 @@ server {
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_read_timeout 1h;
+    client_max_body_size 12m;   # uploads: PIRC_UPLOAD_MAX_BYTES is at most 11 MiB
   }
 
   # Remote nodes only.
