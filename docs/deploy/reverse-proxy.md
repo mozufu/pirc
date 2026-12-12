@@ -36,7 +36,7 @@ Serve that directory at `/` with a fallback to `index.html` (the app routes in t
 - **Self-hosted engine and fonts.** CanvasKit is in `canvaskit/`, not loaded from `gstatic.com`. Text uses Roboto; the Noto fonts for Chinese (Noto Sans TC), emoji, symbols and math are in `fonts/` (the engine's fallback fonts, mirrored; their license is `fonts/LICENSE.txt`). The page loads nothing from another host. Text in other scripts, such as Arabic or Devanagari, and the Japanese or Korean variants of Han characters, draw as empty boxes: they are not mirrored, to avoid a third-party request.
 - **No inline scripts.** The Flutter loader's configuration is the external `flutter_bootstrap.js`. The page's [content security policy](#security-response-headers) is the old client's plus `'wasm-unsafe-eval'` for CanvasKit.
 - **No service worker.** Flutter's generated worker is disabled, and the app registers none: it does not use Web Push (phones get push through UnifiedPush). Nothing is cached offline. A browser that visited the old client may still hold its service worker, which only passes page requests to the network; clearing site data for the host removes it.
-- **No content-hashed files**, so nothing may be cached without revalidation (see [Routes](#routes)). Entry files whose bytes change with every build (`index.html`, `flutter_bootstrap.js`, `flutter.js`, `version.json`, `manifest.json`) should also go without `ETag` and `Last-Modified` when the server cannot tell builds apart by modification time, as with files in the Nix store.
+- **No content-hashed files**, so nothing may be cached without revalidation (see [Routes](#routes)). When the server cannot tell builds apart by modification time, as with files in the Nix store (every file there has the same fixed time), send every file of the bundle without `ETag` and `If-Modified-Since` handling (nginx: `etag off; if_modified_since off;`): the validators nginx derives from the time and the size would otherwise let a new build of the same size answer `304` and the browser keep the old bytes, for `main.dart.js` and the assets as much as for the entry files. The release archives do not need this: every file in them carries the time of the release's commit, so two releases differ in their validators when extracted with the times kept (the default of `tar`).
 - **Size.** The bundle is about 56 MB, 37 MB of it `canvaskit/` (CanvasKit builds for several browsers and modes; a browser fetches one). A first load in Chrome transfers about 20 MB uncompressed: `main.dart.js` 10 MB, CanvasKit 5.8 MB, and 4 MB of icon and math fonts. Enable compression for `.js`, `.wasm`, `.json` and font files (the app and CanvasKit shrink to about a third), and serve `.wasm` as `application/wasm` (nginx and Caddy do by default).
 
 ## Device tokens
@@ -103,9 +103,11 @@ server {
     proxy_read_timeout 1h;
   }
 
-  # The Flutter Web build has no hashed file names: revalidate everything. The
-  # entry files also go without validators, which matters when a file's
-  # modification time never changes (the Nix store); drop the last two lines if yours does.
+  # The Flutter Web build has no hashed file names: revalidate everything. Both
+  # locations also go without validators, which matters when a file's
+  # modification time never changes (the Nix store); drop the `etag` and
+  # `if_modified_since` lines of both if yours does (a release archive extracted
+  # with `tar` keeps its commit time, which differs between releases).
   location ~ ^/(?:index\.html|flutter_bootstrap\.js|flutter\.js|version\.json|manifest\.json|sw\.js)$ {
     auth_request /_pirc_auth;
     add_header Content-Security-Policy "frame-ancestors 'none'" always;
@@ -127,6 +129,8 @@ server {
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
     add_header Cache-Control "no-cache" always;
+    etag off;
+    if_modified_since off;
   }
 }
 ```

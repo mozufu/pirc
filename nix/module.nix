@@ -269,6 +269,14 @@ let
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
   '';
+  # How the static app is cached: revalidate every time, and with nothing to
+  # validate against. A conditional request is then always answered in full; see
+  # the comment at the entry-files location.
+  staticCaching = ''
+    add_header Cache-Control "no-cache" always;
+    etag off;
+    if_modified_since off;
+  '';
 in
 {
   imports = [
@@ -851,11 +859,12 @@ in
 
         # The Flutter Web build has no content-hashed files: main.dart.js,
         # flutter_bootstrap.js, canvaskit/, assets/ and fonts/ keep their names from
-        # build to build. So nothing is cached without revalidation (no-cache here and
-        # in the next location) and there is nothing to cache for long. The small
-        # entry files that say which build is current are also sent without
-        # validators: files in the Nix store all have the same modification time, so
-        # a new build of the same size would look unchanged to a conditional request.
+        # build to build. So nothing is cached without revalidation (no-cache) and
+        # there is nothing to cache for long. Every file is also sent without
+        # validators (staticCaching): files in the Nix store all have the same
+        # modification time, so the ETag and Last-Modified nginx derives from it and
+        # the size would let a conditional request keep the old bytes of a new build
+        # of the same size (main.dart.js, an asset or an entry file alike).
         # sw.js is listed although no service worker is shipped: asking for it gets a
         # 404, not index.html.
         locations."~ ^/(?:index\\.html|flutter_bootstrap\\.js|flutter\\.js|version\\.json|manifest\\.json|sw\\.js)$" =
@@ -863,9 +872,7 @@ in
             extraConfig = ''
               auth_request /_pirc_auth;
               ${staticHeaders}
-              add_header Cache-Control "no-cache" always;
-              etag off;
-              if_modified_since off;
+              ${staticCaching}
             '';
           };
 
@@ -874,7 +881,7 @@ in
           extraConfig = ''
             auth_request /_pirc_auth;
             ${staticHeaders}
-            add_header Cache-Control "no-cache" always;
+            ${staticCaching}
           '';
         };
       };
