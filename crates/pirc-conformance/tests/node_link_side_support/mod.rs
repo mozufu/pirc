@@ -73,11 +73,24 @@ pub fn settled_in(session: &str) -> impl Fn(&Value) -> bool + '_ {
 pub struct Gateway {
     pub link: NodeLink,
     requests: usize,
+    answers_user_memory: bool,
 }
 
 impl Gateway {
     pub fn new(link: NodeLink) -> Self {
-        Self { link, requests: 0 }
+        Self {
+            link,
+            requests: 0,
+            answers_user_memory: false,
+        }
+    }
+
+    /// Answer a coding session's `assistant.context` with a user who has no
+    /// approved memory. Unanswered, the agent waits 3 s for it on every run
+    /// before it starts without USER (and says so in a notification).
+    pub fn with_empty_user_memory(mut self) -> Self {
+        self.answers_user_memory = true;
+        self
     }
 
     pub fn next_id(&mut self) -> String {
@@ -191,8 +204,10 @@ impl Gateway {
                             "workspace.mirrorState",
                             "history.authority",
                             "command.authority",
+                            "assistant.context",
                         ]
                         .contains(&f["op"].as_str().unwrap_or(""))
+                        && (f["op"] != "assistant.context" || self.answers_user_memory)
                 }) {
                     self.link.skipped.remove(i)
                 } else {
@@ -203,6 +218,13 @@ impl Gateway {
                         .contains(&frame["op"].as_str().unwrap_or(""))
                 {
                     self.link.send(&json!({"type":"agent_response","requestId":frame["requestId"],"status":200,"body":{"result":{"owner":USER,"version":2,"watermark":0,"digest":null,"legacyProjection":""}}})).await;
+                    continue;
+                }
+                if self.answers_user_memory
+                    && frame["type"] == "agent_request"
+                    && frame["op"] == "assistant.context"
+                {
+                    self.link.send(&json!({"type":"agent_response","requestId":frame["requestId"],"status":200,"body":{"result":{"enabled":true,"user":[],"notes":null,"workspaces":null}}})).await;
                     continue;
                 }
                 if frame["type"] == "agent_request" && frame["op"] == "command.authority" {

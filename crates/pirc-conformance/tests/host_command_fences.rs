@@ -93,7 +93,7 @@ async fn approved_host_commands_settle_before_stop_and_transition_acknowledgemen
     ) else {
         return;
     };
-    let mut gw = Gateway::new(server.accept().await);
+    let mut gw = Gateway::new(server.accept().await).with_empty_user_memory();
     gw.link.recv().await;
     gw.link
         .send(&registered(models("fake", "fake-model", "low"), json!({})))
@@ -188,7 +188,7 @@ async fn approved_host_commands_settle_before_stop_and_transition_acknowledgemen
         "Drain must await its owned host leader"
     );
     node.restart(false);
-    let mut gw = Gateway::new(server.accept().await);
+    let mut gw = Gateway::new(server.accept().await).with_empty_user_memory();
     gw.link.recv().await;
     gw.link
         .send(&registered(models("fake", "fake-model", "low"), json!({})))
@@ -223,7 +223,7 @@ async fn crash_lost_host_observation_does_not_skip_terminal_shutdown_on_drain() 
     ) else {
         return;
     };
-    let mut gw = Gateway::new(server.accept().await);
+    let mut gw = Gateway::new(server.accept().await).with_empty_user_memory();
     gw.link.recv().await;
     gw.link
         .send(&registered(models("fake", "fake-model", "low"), json!({})))
@@ -237,7 +237,7 @@ async fn crash_lost_host_observation_does_not_skip_terminal_shutdown_on_drain() 
     // from that historical journal.
     node.restart(true);
     drop(gw);
-    let mut gw = Gateway::new(server.accept().await);
+    let mut gw = Gateway::new(server.accept().await).with_empty_user_memory();
     gw.link.recv().await;
     gw.link
         .send(&registered(models("fake", "fake-model", "low"), json!({})))
@@ -304,7 +304,7 @@ async fn crash_lost_host_observation_does_not_skip_terminal_shutdown_on_drain() 
     );
     node.restart(false);
     drop(gw);
-    let mut gw = Gateway::new(server.accept().await);
+    let mut gw = Gateway::new(server.accept().await).with_empty_user_memory();
     gw.link.recv().await;
     gw.link
         .send(&registered(models("fake", "fake-model", "low"), json!({})))
