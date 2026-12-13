@@ -8,7 +8,7 @@ pirc's Gateway and chat node on Docker Compose, for an always-on **Linux** host.
 
 **Docker is a way to install pirc, not a security layer (P36).** The boundary around agents is the agent sandbox (bubblewrap), the same as on a native install. The container settings below exist so that bubblewrap can run inside the container; without them the chat node keeps running but starts no agent.
 
-Not yet part of this install: the Web app and phone pairing on Compose (M11), and the coordinated update of step 6 (drain, backup, the App's update sheet). The updater already answers the Gateway on its [control socket](#the-control-socket), but nothing prepared there is applied yet. Until then the [updater](#updating) is run by hand.
+Not yet part of this install: the Web app and phone pairing on Compose (M11), and the coordinated update of step 6 (drain, backup, the App's update sheet). The updater already answers the Gateway on its [control socket](#the-control-socket) and drains it for an approved plan, but nothing prepared there is applied yet. Until then the [updater](#updating) is run by hand.
 
 ## What runs
 
@@ -141,7 +141,7 @@ What it does not do yet (step 6):
 - **No drain:** replies in progress, side-panel terminals and browsers end when their service restarts. Update when pirc is idle.
 - **No backup:** back up first ([State and backups](#state-and-backups)). A Gateway or Node that has migrated its database refuses to start on an older version. A return to the old images after a migration then fails and says so. Restore the backup for that.
 - **No coordination with remote nodes:** update them yourself ([Upgrades](upgrades.md)).
-- Nothing the Gateway asks on the control socket swaps an image yet. An update is run by hand, and running it is your consent to the update.
+- Nothing the Gateway asks on the control socket swaps an image yet: an approved plan drains the Gateway and then ends with nothing changed. An update is run by hand, and running it is your consent to the update.
 
 The updater holds the Docker socket, which with rootful Docker is root on the host (P46). It sees your install directory at the same path as on the host (`${PWD}` in `compose.yaml`), so run it from that directory; it refuses to work from anywhere else. With rootless Docker, set `DOCKER_SOCKET` to your socket. It writes only `pirc-images.env` (keeping its owner and mode), `pirc-images.env.previous` and its lock file `pirc-updater.lock` in the install directory, and changes only the services `gateway` and `chat` of this project, and only to images named `ghcr.io/mozufu/pirc-gateway` and `ghcr.io/mozufu/pirc-node`. It never changes its own image line: to update the updater, put the new `pirc-updater` digest from `pirc-release.json` into `pirc-images.env` yourself.
 
@@ -154,11 +154,14 @@ On the socket the Gateway can only:
 - ask for the plan in progress and the last one;
 - ask the updater to prepare an update to a version. The updater checks that release on GitHub itself, as above, and pulls its images by digest. The plan is then `ready`. Nothing is stopped or changed while preparing. Pre-releases follow the Gateway's **Also offer pre-releases** setting;
 - pass on your consent, after the Gateway has spent a management grant you approved in the browser for that plan's digest. The updater takes it once, only for a `ready` plan it prepared itself with the same digest. **Update when idle** is refused while the release is in its waiting period; there only **Update now** is possible;
-- cancel a plan that has not started.
+- tell the updater that pirc is idle, or that it has drained (below);
+- cancel a plan that has not started backing up.
 
-A `ready` plan that is not approved within 20 minutes expires. An approved plan expires at its deadline: 15 minutes for **Update now**, or the time you chose for **Update when idle** (24 hours unless you choose, at most 7 days). **Until the Gateway can drain (step 6), an approved plan waits and then expires: nothing prepared through the socket is applied yet.**
+A `ready` plan that is not approved within 20 minutes expires. An approved plan must start draining before its deadline, or it expires: 15 minutes for **Update now**, or the time you chose for **Update when idle** (24 hours unless you choose, at most 7 days).
 
-Only one plan exists at a time. A run by hand ends a plan that was prepared through the Gateway and has not started; that run then stops and says so, so run it again. If the updater restarts, a plan it was preparing is aborted, and a plan that waits for you keeps waiting until it expires.
+**The drain.** With **Update now** the updater starts at once; with **Update when idle** it waits until the Gateway reports that nothing has run for a few seconds. It first reads the release on GitHub again: a release that was withdrawn or changed since the plan was prepared ends the plan. The plan is then `draining`, and the Gateway puts up its drain fence: it starts no run until the plan ends. A message you send is refused with `409 update_draining` (send it again afterwards), a first message stays unsent, and pot wakes and schedules wait; a schedule that falls due during the update runs when it is over. A Stop always goes through. The Gateway waits until no run is in progress (a run waiting for your answer counts as done: the restart ends the question; for 5 minutes after a node's link dropped during a run, that run counts as going on) and tells the updater. If that takes more than 10 minutes, the plan is cancelled, or after the extra time you chose (**stop at the next tool boundary** cancels at 10 minutes for now). The fence is kept in the Gateway's database, so a Gateway restarted during the update starts fenced; it stays up while the updater cannot be reached. **Backing up and swapping are not built yet: a drained plan ends as `aborted` with nothing changed, and the fence is lifted.**
+
+Only one plan exists at a time. A run by hand ends a plan that was prepared through the Gateway and has not started; that run then stops and says so, so run it again. If the updater restarts, a plan it was preparing is aborted, an **Update now** plan starts draining again, and a plan that waits or drains keeps doing so until its deadline.
 
 An install made before the control socket existed: the new `compose.yaml` starts the updater with `docker compose --env-file pirc-images.env up -d`. Its `PIRC_UPDATER_IMAGE` must be one with the control socket (the first release that ships images has it); an older updater image exits at once and restarts. Run that from the install directory, as for the updater.
 
