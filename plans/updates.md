@@ -1117,8 +1117,35 @@ service managers; not yet run against a real systemd or launchd.
 - **Not covered:** a native Gateway host must register the chat node, because both
   are backed up; Nix installs stay manual (P31).
 
-Still to do for 6a: participants and updating the updater; and the forward-auth
-confirmation for Web-only owners (P37).
+_Progress (ninth part: updating the updater, 2026-12-13):_ built and tested with
+stand-ins for Docker, the service managers and the socket.
+
+- **Compose.** The release's `pirc-updater` image is recorded when a plan is
+  prepared (`updater-next`). After the plan is `done`, the updater pulls it and
+  starts a one-off container of the `updater` service from it (`docker compose run`,
+  detached, named `pirc-updater-swap`) that runs `compose update-updater`. The helper
+  takes the install lock, refuses while a plan is under way or for an image other
+  than the recorded one, rewrites only `PIRC_UPDATER_IMAGE`, recreates `updater` and
+  waits 60 seconds for `status` on the socket; otherwise it writes the previous image
+  back.
+- **Native.** The updater starts from `<root>/updater`, which only this step moves
+  and pruning keeps. Same-user mode starts the job with `systemd-run --user` or, on
+  launchd, as a process in its own group (the LaunchAgent sets
+  `AbandonProcessGroup`). The job runs the new binary, which first reads the
+  registration and the journal.
+- **System mode, the owner's choice:** the polkit rule stays limited to the pirc
+  services; the updater logs the root command instead of updating itself.
+- **Not built:** a systemd `OnFailure=` fallback unit. The 60-second check runs in
+  the job, which outlives the updater it replaces; a new updater that crashes later
+  is restarted by `Restart=on-failure` (systemd) or `KeepAlive` (launchd), and the
+  previous one is put back by hand.
+- **Journal formats:** journals written by 0.11.0 are kept as test fixtures
+  (`crates/pirc-updater/src/journal_fixtures`), so a later updater that cannot read
+  them fails CI.
+- **A try is made once** per updater image or version (`updater-attempt`).
+
+Still to do for 6a: participants; and the forward-auth confirmation for Web-only
+owners (P37).
 
 **6b Bound management grants (P48).** Updates and exports (M13) both need an
 approval for one exact thing, so the management grant

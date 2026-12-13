@@ -33,7 +33,8 @@ not by the updater.
 
 **Layout.** The updater needs the archive unpacked as `<root>/releases/<version>/`
 with a link `<root>/current` to it, and every unit or LaunchAgent must start its
-executable from `<root>/current/bin/`. An update unpacks the new release beside the
+executable from `<root>/current/bin/`. The updater itself starts from a link of its
+own, `<root>/updater`, which `install` makes. An update unpacks the new release beside the
 old one, backs up the state, moves `current` to it and restarts the services, the
 Gateway first. If a service does not keep running for the settle time (30 seconds),
 `current` goes back and the state is restored. The two newest releases, and the one
@@ -84,6 +85,16 @@ the polkit rule). It starts nothing: it prints the command that starts the updat
 `pirc-updater uninstall` removes the unit, the rule and the registration; the
 releases, the journal and the snapshots stay. The Gateway and the chat node must
 both be registered for an update, because both are backed up.
+
+**The updater itself.** A plan never replaces the updater. Once a plan is done, a
+same-user updater starts a job outside its own service (a transient systemd unit, or
+a process its LaunchAgent leaves running) from the new release's binary. The job
+reads the registration and the journal, points `<root>/updater` at the new release,
+restarts the updater and keeps it if it answers on its socket within 60 seconds;
+otherwise the previous updater runs again. In system mode the polkit rule lets the
+updater restart only the pirc services, so it logs a command for you to run as root:
+`<root>/releases/<version>/bin/pirc-updater native update-updater --system --to
+<version>`.
 
 **Update.** Set `PIRC_UPDATER_SOCKET` for the Gateway to the socket the updater
 unit names (`$XDG_RUNTIME_DIR/pirc-updater/control.sock` in same-user mode on

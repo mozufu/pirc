@@ -188,6 +188,10 @@ While the Gateway drains, the Chat and Work tabs show a banner, and a message yo
 
 The Web app cannot approve an update yet: the approval needs a paired app.
 
+### The updater itself
+
+A plan never replaces the updater: it keeps `PIRC_UPDATER_IMAGE`. When it prepares a plan, the updater notes the `pirc-updater` image that the release lists, checked on GitHub with the others. Once the plan is done, it pulls that image by digest and starts a one-off container of the `updater` service from it, named `pirc-updater-swap` (`docker compose run --detach --rm`). That container takes the install lock and reads the journal (an updater must read what the previous one wrote). It writes the new `PIRC_UPDATER_IMAGE` into `pirc-images.env` and recreates `updater`. If the new updater does not answer on the control socket within 60 seconds, it writes the previous image back and recreates `updater` again. `pirc-images.env.previous` is not touched. A failed try is not repeated for the same image; the updater log (`docker compose --env-file pirc-images.env logs updater`) says what happened.
+
 ### Updating without the updater
 
 To update without the updater: do what it does. Put the new digests into `pirc-images.env` (keep the old file) and run `docker compose --env-file pirc-images.env up -d`. Data is kept across updates from 0.11.0 on ([Upgrades](upgrades.md)).
