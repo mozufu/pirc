@@ -65,6 +65,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/updates/plan", get(read).post(prepare))
         .route("/api/updates/plan/approval", post(approval))
         .route("/api/updates/plan/consent", post(consent))
+        .route("/api/updates/plan/browser-consent", post(browser_consent))
         .route("/api/updates/plan/cancel", post(cancel))
         .route("/api/updates/plan/renew", post(renew))
 }
@@ -246,7 +247,8 @@ impl CheckedPlan {
     /// What the updater would refuse in a consent, checked before the grant
     /// is spent, so a choice the owner cannot make does not cost an
     /// approval. The updater checks all of it again on its own clock.
-    fn check_consent(&self, body: &ConsentBody, now: i64) -> ApiResult<()> {
+    fn check_consent(&self, choices: &Choices, now: i64) -> ApiResult<()> {
+        let body = choices;
         let refused = |message: &str| Err(ApiError::new(422, "update_refused", message));
         let time = |text: &Option<String>| {
             text.as_deref()
@@ -502,6 +504,26 @@ struct ConsentBody {
     overrun: Overrun,
 }
 
+/// What the owner chose for an approved plan.
+struct Choices {
+    choice: Choice,
+    deadline: Option<String>,
+    overrun: Overrun,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BrowserConsentBody {
+    plan_id: String,
+    digest: String,
+    /// The plan's target version, as the owner confirmed it.
+    confirm_version: String,
+    choice: Choice,
+    #[serde(default)]
+    deadline: Option<String>,
+    overrun: Overrun,
+}
+
 /// `POST /api/updates/plan/consent`: spends the bound grant on the ready
 /// plan and passes the owner's choice to the coordinator, which accepts it
 /// once. A grant spent on a plan the updater then refuses (it expired in
@@ -513,24 +535,74 @@ async fn consent(
 ) -> ApiResult<HttpResponse> {
     let device_id = device_of(&identity)?;
     let body: ConsentBody = body.parse()?;
+    let choices = Choices {
+        choice: body.choice,
+        deadline: body.deadline,
+        overrun: body.overrun,
+    };
     let plan = active(&app).await?;
     plan.ready(&body.plan_id, &body.digest)?;
-    plan.check_consent(&body, crate::util::now_ms().div_euclid(1000))?;
+    plan.check_consent(&choices, crate::util::now_ms().div_euclid(1000))?;
     // Nodes may have been registered since the plan was prepared; checked
     // before the grant is spent.
     super::nodes_left::check(&app, &plan.plan.to_version)?;
     app.management
         .redeem_bound(&identity.user, device_id, &body.grant, &plan)?;
-    let request = Op::Consent(ConsentRequest {
-        plan: plan.plan.id.clone(),
-        digest: plan.digest.as_str().to_owned(),
+    send_consent(&app, &plan, choices).await
+}
+
+/// `POST /api/updates/plan/browser-consent`: the owner's consent from the
+/// browser itself, for an owner with no paired device (P37: "the equivalent
+/// forward-auth confirmation"). Only a forward-auth identity, with the
+/// allowed-Origin checks every browser change has, never a device; the
+/// request names the plan's digest and repeats its target version, which
+/// the Web app asks the owner to confirm. The checks are those of
+/// [`consent`] but for the grant, which the browser approval stands for.
+async fn browser_consent(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<HttpResponse> {
+    if identity.device_id.is_some() {
+        return Err(ApiError::new(
+            403,
+            "forbidden",
+            "A browser identity is required",
+        ));
+    }
+    let body: BrowserConsentBody = body.parse()?;
+    let choices = Choices {
         choice: body.choice,
         deadline: body.deadline,
         overrun: body.overrun,
+    };
+    let plan = active(&app).await?;
+    plan.ready(&body.plan_id, &body.digest)?;
+    if body.confirm_version != plan.plan.to_version {
+        return Err(ApiError::new(
+            409,
+            "conflict",
+            "The confirmed version is not the plan's",
+        ));
+    }
+    plan.check_consent(&choices, crate::util::now_ms().div_euclid(1000))?;
+    super::nodes_left::check(&app, &plan.plan.to_version)?;
+    send_consent(&app, &plan, choices).await
+}
+
+/// Passes the owner's choice on, sending it again while the updater answers
+/// busy.
+async fn send_consent(app: &App, plan: &CheckedPlan, choices: Choices) -> ApiResult<HttpResponse> {
+    let request = Op::Consent(ConsentRequest {
+        plan: plan.plan.id.clone(),
+        digest: plan.digest.as_str().to_owned(),
+        choice: choices.choice,
+        deadline: choices.deadline,
+        overrun: choices.overrun,
     });
     let mut tries = 0;
     let response = loop {
-        match ask_app(&app, request.clone(), SHORT).await {
+        match ask_app(app, request.clone(), SHORT).await {
             Err(error) if error.code == "updater_busy" && tries < BUSY_RETRIES => {
                 tries += 1;
                 tokio::time::sleep(BUSY_PAUSE).await;
@@ -539,7 +611,7 @@ async fn consent(
         }
     };
     // **Update now** drains at once: the watch looks without waiting.
-    super::drain::wake(&app);
+    super::drain::wake(app);
     app.updates_changed();
     Ok(ok(plan_answer(response)?))
 }

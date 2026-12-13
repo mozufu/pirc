@@ -741,3 +741,66 @@ async fn an_update_that_would_leave_a_node_behind_is_refused() {
         .await;
     assert_eq!(code, 422, "{refused}");
 }
+
+/// An owner with no paired device consents in the browser itself (P37):
+/// never from a device, only for the plan's digest and confirmed version.
+#[tokio::test]
+async fn a_web_only_owner_consents_in_the_browser() {
+    let f = fixture(true).await;
+    let (code, prepared) = f
+        .browser(
+            "POST",
+            "/api/updates/plan",
+            Some(json!({ "version": "0.11.1" })),
+        )
+        .await;
+    assert_eq!(code, 202, "{prepared}");
+    let digest = plan().digest().0;
+    let body = |digest: &str, version: &str| {
+        json!({
+            "planId": plan().id,
+            "digest": digest,
+            "confirmVersion": version,
+            "choice": "now",
+            "overrun": { "kind": "cancel" },
+        })
+    };
+    let path = "/api/updates/plan/browser-consent";
+    // A paired device takes the bound grant instead.
+    let (code, refused) = f.device("POST", path, Some(body(&digest, "0.11.1"))).await;
+    assert_eq!(code, 403, "{refused}");
+    // Another digest, or a version the owner did not confirm.
+    let (code, _) = f
+        .browser("POST", path, Some(body(&"a".repeat(64), "0.11.1")))
+        .await;
+    assert_eq!(code, 409);
+    let (code, _) = f.browser("POST", path, Some(body(&digest, "0.11.2"))).await;
+    assert_eq!(code, 409);
+    // A grant has no place here.
+    let mut with_grant = body(&digest, "0.11.1");
+    with_grant["grant"] = json!("x");
+    let (code, _) = f.browser("POST", path, Some(with_grant)).await;
+    assert_eq!(code, 400);
+    assert!(
+        !f.sent().iter().any(|sent| sent["op"] == "consent"),
+        "nothing was consented yet"
+    );
+
+    let (code, consented) = f.browser("POST", path, Some(body(&digest, "0.11.1"))).await;
+    assert_eq!(code, 200, "{consented}");
+    assert_eq!(consented["plan"]["state"], "consented");
+    assert_eq!(
+        f.sent().last().unwrap(),
+        &json!({
+            "op": "consent",
+            "plan": plan().id,
+            "digest": digest,
+            "choice": "now",
+            "deadline": null,
+            "overrun": { "kind": "cancel" },
+        })
+    );
+    // Once only.
+    let (code, _) = f.browser("POST", path, Some(body(&digest, "0.11.1"))).await;
+    assert_eq!(code, 409);
+}
