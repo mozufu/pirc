@@ -40,8 +40,9 @@ use pirc_update_plan::socket::{
 use pirc_update_plan::{Consent, Plan, State};
 
 use crate::compose::{self, Install, LOCK, Options};
-use crate::images::FILE;
+use crate::images::{FILE, Images};
 use crate::journal::{Entry, Journal, now};
+use crate::native::{self, Native};
 
 /// How long one connection may take to send its request or read the answer.
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -56,11 +57,49 @@ pub struct ServeOptions {
     pub owner: Option<(u32, u32)>,
     pub compose: Options,
     pub github_base: Option<String>,
+    /// A native install's state directory; `None` serves the Compose
+    /// install in the working directory.
+    pub native: Option<PathBuf>,
+}
+
+/// Makes the service manager's commands for each opened native install.
+type Runners = Arc<dyn Fn() -> Box<dyn native::service::Runner + Send> + Send + Sync>;
+
+/// What kind of install the server updates.
+enum Kind {
+    Compose,
+    Native,
+}
+
+/// The install opened for one piece of work, holding its lock.
+enum Held {
+    Compose(Install),
+    Native(Box<Native>),
+}
+
+/// What a prepared plan still downloads.
+enum Fetch {
+    Images(Images),
+    Archive(pirc_release_info::Asset),
+}
+
+/// A checked update, before it is recorded.
+struct Prepared {
+    plan: Plan,
+    keep: Option<String>,
+    waiting_until: Timestamp,
+    snapshot_transcripts: bool,
+    fetch: Fetch,
 }
 
 struct Server {
     state_dir: PathBuf,
-    install_dir: PathBuf,
+    /// The lock a run by hand holds while it works.
+    lock: PathBuf,
+    kind: Kind,
+    /// The service manager's commands, for a native install (a stand-in in
+    /// tests).
+    runner: Runners,
     compose: Options,
     github_base: Option<String>,
     /// One writer of the journal at a time within this process; the install
@@ -113,17 +152,29 @@ fn internal(problem: impl Into<String>) -> Failure {
 }
 
 pub fn serve(options: ServeOptions) -> Result<(), String> {
-    let install_dir =
-        std::env::current_dir().map_err(|error| format!("no working directory: {error}"))?;
-    if !install_dir.join(FILE).is_file() {
-        return Err(format!(
-            "no {FILE} in {}: run the updater from the install directory",
-            install_dir.display()
-        ));
-    }
+    let (kind, state_dir, lock) = match options.native {
+        Some(state_dir) => {
+            native::Registration::read(&state_dir)?;
+            let lock = state_dir.join(native::LOCK);
+            (Kind::Native, state_dir, lock)
+        }
+        None => {
+            let install_dir = std::env::current_dir()
+                .map_err(|error| format!("no working directory: {error}"))?;
+            if !install_dir.join(FILE).is_file() {
+                return Err(format!(
+                    "no {FILE} in {}: run the updater from the install directory",
+                    install_dir.display()
+                ));
+            }
+            (Kind::Compose, compose::state_dir(), install_dir.join(LOCK))
+        }
+    };
     let server = Arc::new(Server {
-        state_dir: compose::state_dir(),
-        install_dir,
+        state_dir,
+        lock,
+        kind,
+        runner: Arc::new(|| Box::new(native::service::System)),
         compose: options.compose,
         github_base: options.github_base,
         writing: Mutex::new(()),
@@ -179,13 +230,13 @@ fn bind(path: &Path, owner: Option<(u32, u32)>) -> Result<UnixListener, String> 
 
 /// The install lock, held while this process writes the journal, so a run
 /// by hand never works beside it.
-fn hold_install(dir: &Path) -> Result<File, Failure> {
+fn hold_install(path: &Path) -> Result<File, Failure> {
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join(LOCK))
-        .map_err(|error| internal(format!("cannot open {LOCK}: {error}")))?;
+        .open(path)
+        .map_err(|error| internal(format!("cannot open {}: {error}", path.display())))?;
     lock.try_lock().map_err(|_| {
         Failure::new(
             Failure::BUSY,
@@ -195,7 +246,145 @@ fn hold_install(dir: &Path) -> Result<File, Failure> {
     Ok(lock)
 }
 
+fn runtime() -> Result<tokio::runtime::Runtime, String> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("cannot start: {error}"))
+}
+
 impl Server {
+    /// Opens the install, holding its lock.
+    fn open(&self) -> Result<Held, String> {
+        match self.kind {
+            Kind::Compose => Install::open().map(Held::Compose),
+            Kind::Native => Native::open_with(&self.state_dir, (self.runner)(), native::PAUSE)
+                .map(|native| Held::Native(Box::new(native))),
+        }
+    }
+
+    fn github(&self) -> Github {
+        Github::new(self.github_base.clone(), crate::USER_AGENT, |builder| {
+            builder
+        })
+    }
+
+    fn native_options(&self, prereleases: bool) -> native::Options {
+        native::Options {
+            allow_prereleases: prereleases,
+            inside_waiting_period: true,
+            settle: self.compose.settle,
+            backup: true,
+        }
+    }
+
+    /// Reads the release of `wanted` on GitHub and checks it for the
+    /// install: the plan, approved through the Gateway.
+    fn check(&self, held: &Held, wanted: &Version, prereleases: bool) -> Result<Prepared, String> {
+        let github = self.github();
+        match held {
+            Held::Compose(install) => {
+                let current = install.read(FILE)?;
+                current.check_names(&self.compose.registry)?;
+                let options = Options {
+                    allow_prereleases: prereleases,
+                    // The owner decides inside the waiting period, with
+                    // **Update now** only (P54); consent checks it.
+                    inside_waiting_period: true,
+                    settle: self.compose.settle,
+                    registry: self.compose.registry.clone(),
+                    backup: true,
+                };
+                let checked = runtime()?.block_on(compose::check_update(
+                    install,
+                    &current,
+                    &github,
+                    wanted,
+                    &options,
+                    Consent::BoundGrant,
+                ))?;
+                Ok(Prepared {
+                    plan: checked.plan,
+                    keep: compose::kept(install),
+                    waiting_until: checked.waiting_until,
+                    snapshot_transcripts: checked.snapshot_transcripts,
+                    fetch: Fetch::Images(checked.next),
+                })
+            }
+            Held::Native(native) => {
+                let checked = runtime()?.block_on(native.check_update(
+                    &github,
+                    wanted,
+                    &self.native_options(prereleases),
+                    Consent::BoundGrant,
+                ))?;
+                Ok(Prepared {
+                    plan: checked.plan,
+                    keep: None,
+                    waiting_until: checked.waiting_until,
+                    snapshot_transcripts: checked.snapshot_transcripts,
+                    fetch: Fetch::Archive(checked.archive),
+                })
+            }
+        }
+    }
+
+    /// Downloads what a prepared plan installs; nothing the services run
+    /// is changed.
+    fn fetch(&self, held: &Held, fetch: &Fetch, plan: &Plan) -> Result<(), String> {
+        match (held, fetch) {
+            (Held::Compose(_), Fetch::Images(next)) => {
+                compose::pull(next, &plan.to_version, Some(PULL_LIMIT))
+            }
+            (Held::Native(native), Fetch::Archive(archive)) => {
+                runtime()?.block_on(native.fetch(&self.github(), plan, archive))
+            }
+            _ => Err("the plan does not fit the install".to_owned()),
+        }
+    }
+
+    /// What a prepared plan downloaded is still here.
+    fn still_fetched(&self, held: &Held, plan: &Plan) -> Result<(), String> {
+        match held {
+            Held::Compose(_) => compose::still_pulled(plan),
+            Held::Native(native) => match native.releases.has(&plan.to_version) {
+                true => Ok(()),
+                false => Err(format!(
+                    "{} is no longer unpacked: prepare the update again",
+                    plan.to_version
+                )),
+            },
+        }
+    }
+
+    /// Runs a drained plan: backs up, swaps and commits, or puts back.
+    fn apply_granted(&self, held: &Held, entry: &mut Entry) -> Result<(), String> {
+        match held {
+            Held::Compose(install) => compose::apply_granted(install, entry, self.compose.settle),
+            Held::Native(native) => {
+                let checked = native
+                    .releases
+                    .current()
+                    .and_then(|current| match current == entry.plan.from_version {
+                        true => Ok(()),
+                        false => Err(format!(
+                            "the install runs {current}, not {}, since the plan was prepared",
+                            entry.plan.from_version
+                        )),
+                    })
+                    .and_then(|()| self.still_fetched(held, &entry.plan));
+                match checked {
+                    Ok(()) => native.apply(entry, self.compose.settle, true),
+                    Err(problem) => {
+                        let problem = format!("{problem}; nothing was changed");
+                        entry.record(State::Aborted, &problem)?;
+                        Err(problem)
+                    }
+                }
+            }
+        }
+    }
+
     fn writing(&self) -> MutexGuard<'_, ()> {
         self.writing
             .lock()
@@ -279,7 +468,7 @@ impl Server {
     /// Runs `act` on the journal as its only writer.
     fn locked<T>(&self, act: impl FnOnce(&Journal) -> Result<T, Failure>) -> Result<T, Failure> {
         let _writing = self.writing();
-        let _install = hold_install(&self.install_dir)?;
+        let _install = hold_install(&self.lock)?;
         act(&self.journal()?)
     }
 
@@ -291,7 +480,7 @@ impl Server {
         let wanted = Version::parse(bare)
             .map_err(|_| Failure::new(Failure::INVALID, format!("`{version}` is not a version")))?;
         let _writing = self.writing();
-        let install = Install::open().map_err(|problem| {
+        let install = self.open().map_err(|problem| {
             if problem.starts_with("another pirc-updater") {
                 Failure::new(Failure::BUSY, problem)
             } else {
@@ -308,59 +497,30 @@ impl Server {
                 ),
             ));
         }
-        let current = install
-            .read(FILE)
-            .map_err(|problem| Failure::new(Failure::REFUSED, problem))?;
-        current
-            .check_names(&self.compose.registry)
-            .map_err(|problem| Failure::new(Failure::REFUSED, problem))?;
-        let options = Options {
-            allow_prereleases: prereleases,
-            // The owner decides inside the waiting period, with **Update
-            // now** only (P54); consent checks it.
-            inside_waiting_period: true,
-            settle: self.compose.settle,
-            registry: self.compose.registry.clone(),
-            backup: true,
-        };
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| internal(format!("cannot start: {error}")))?;
-        let github = Github::new(self.github_base.clone(), crate::USER_AGENT, |builder| {
-            builder
-        });
-        let checked = runtime
-            .block_on(compose::check_update(
-                &install,
-                &current,
-                &github,
-                &wanted,
-                &options,
-                Consent::BoundGrant,
-            ))
+        let checked = self
+            .check(&install, &wanted, prereleases)
             .map_err(|problem| Failure::new(Failure::REFUSED, problem))?;
         let id = checked.plan.id.clone();
-        let to_version = checked.plan.to_version.clone();
+        let plan = checked.plan.clone();
         let entry = journal
             .begin(
                 checked.plan,
-                compose::kept(&install),
+                checked.keep,
                 Some(checked.waiting_until),
                 checked.snapshot_transcripts,
             )
             .map_err(internal)?;
         log(&format!(
-            "plan {id}: preparing the update from {} to {to_version}",
-            entry.plan.from_version
+            "plan {id}: preparing the update from {} to {}",
+            entry.plan.from_version, entry.plan.to_version
         ));
         let view = entry.view();
         let server = self.clone();
-        let next = checked.next;
+        let fetch = checked.fetch;
         self.pulling.store(true, Ordering::SeqCst);
         std::thread::spawn(move || {
             let pulling = Pulling(server.clone());
-            let pulled = compose::pull(&next, &to_version, Some(PULL_LIMIT));
+            let pulled = server.fetch(&install, &fetch, &plan);
             let _writing = server.writing();
             let finished = server
                 .journal()
@@ -392,7 +552,7 @@ impl Server {
     /// downloaded; the owner approves it as a new plan.
     fn renew(self: &Arc<Self>, plan: &str, digest: &str) -> Result<PlanView, Failure> {
         let _writing = self.writing();
-        let install = Install::open().map_err(|problem| {
+        let install = self.open().map_err(|problem| {
             if problem.starts_with("another pirc-updater") {
                 Failure::new(Failure::BUSY, problem)
             } else {
@@ -401,7 +561,7 @@ impl Server {
         })?;
         let journal = self.journal()?;
         let mut entry = renewable(&journal, plan, digest, now())?;
-        compose::still_pulled(&entry.plan)
+        self.still_fetched(&install, &entry.plan)
             .map_err(|problem| Failure::new(Failure::REFUSED, problem))?;
         self.recheck(&install, &entry.plan)
             .map_err(|problem| Failure::new(Failure::REFUSED, problem))?;
@@ -437,7 +597,7 @@ impl Server {
     /// the worker runs (it holds the lock) is answered with the plan.
     fn on_drained(self: &Arc<Self>, plan: &str) -> Result<PlanView, Failure> {
         let _writing = self.writing();
-        let install = match Install::open() {
+        let install = match self.open() {
             Ok(install) => install,
             Err(problem) => {
                 let entry = named(&self.journal()?, plan)?;
@@ -465,7 +625,7 @@ impl Server {
                 log(&format!("plan {id}: backing up and swapping"));
                 // Nothing else writes the journal meanwhile: every other
                 // writer needs the install lock this worker holds.
-                match compose::apply_granted(&install, &mut entry, server.compose.settle) {
+                match server.apply_granted(&install, &mut entry) {
                     Ok(()) => log(&format!("plan {id} is done")),
                     Err(problem) => log(&format!("plan {id}: {problem}")),
                 }
@@ -483,7 +643,7 @@ impl Server {
         else {
             return Ok(());
         };
-        let install = Install::open()?;
+        let install = self.open()?;
         let rechecked = self.recheck(&install, &entry.plan);
         let _writing = self.writing();
         let journal = self.journal().map_err(|failure| failure.message)?;
@@ -495,35 +655,13 @@ impl Server {
 
     /// The release of `plan` read on GitHub again: the plan must come out
     /// the same but for its ID and creation time.
-    fn recheck(&self, install: &Install, plan: &Plan) -> Result<(), String> {
+    fn recheck(&self, install: &Held, plan: &Plan) -> Result<(), String> {
         let wanted = Version::parse(&plan.to_version)
             .map_err(|_| format!("the plan's version {} does not parse", plan.to_version))?;
-        let current = install.read(FILE)?;
-        let options = Options {
-            // The version is the plan's own, which was allowed when it was
-            // prepared; the waiting period was checked at consent.
-            allow_prereleases: true,
-            inside_waiting_period: true,
-            settle: self.compose.settle,
-            registry: self.compose.registry.clone(),
-            backup: true,
-        };
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| format!("cannot start: {error}"))?;
-        let github = Github::new(self.github_base.clone(), crate::USER_AGENT, |builder| {
-            builder
-        });
-        let checked = runtime
-            .block_on(compose::check_update(
-                install,
-                &current,
-                &github,
-                &wanted,
-                &options,
-                Consent::BoundGrant,
-            ))
+        // The version is the plan's own, which was allowed when it was
+        // prepared; the waiting period was checked at consent.
+        let checked = self
+            .check(install, &wanted, true)
             .map_err(|problem| format!("the release was checked again and refused: {problem}"))?;
         if same_plan(&checked.plan, plan) {
             Ok(())
@@ -534,9 +672,12 @@ impl Server {
 
     /// Finishes or rolls back a plan left under way, as a run by hand would.
     fn reconcile(&self, active: Entry) {
-        let recovered = Install::open().and_then(|install| {
-            let current = install.read(FILE)?;
-            compose::reconcile(&install, active, &current, self.compose.settle, true)
+        let recovered = self.open().and_then(|held| match held {
+            Held::Compose(install) => {
+                let current = install.read(FILE)?;
+                compose::reconcile(&install, active, &current, self.compose.settle, true)
+            }
+            Held::Native(native) => native.reconcile(active, self.compose.settle, true),
         });
         match recovered {
             Ok(done) => log(&done),
@@ -571,7 +712,7 @@ impl Server {
         {
             return;
         }
-        let Ok(_install) = hold_install(&self.install_dir) else {
+        let Ok(_install) = hold_install(&self.lock) else {
             // A run by hand owns the plan.
             return;
         };

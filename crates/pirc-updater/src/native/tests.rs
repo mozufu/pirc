@@ -8,7 +8,8 @@ use super::*;
 /// A service manager stand-in: every service runs in process 7 unless its
 /// name is in `failing` while `current` names `failing_on`; commands are
 /// recorded.
-struct Services {
+#[derive(Clone)]
+pub(crate) struct Services {
     root: PathBuf,
     commands: Arc<Mutex<Vec<String>>>,
     failing: Option<(&'static str, &'static str)>,
@@ -41,12 +42,12 @@ impl Runner for Services {
     }
 }
 
-struct Fixture {
+pub(crate) struct Fixture {
     _dir: tempfile::TempDir,
-    state: PathBuf,
-    root: PathBuf,
+    pub state: PathBuf,
+    pub root: PathBuf,
     gateway_db: PathBuf,
-    commands: Arc<Mutex<Vec<String>>>,
+    pub commands: Arc<Mutex<Vec<String>>>,
 }
 
 fn rows(path: &Path) -> i64 {
@@ -56,7 +57,7 @@ fn rows(path: &Path) -> i64 {
         .unwrap()
 }
 
-fn fixture() -> Fixture {
+pub(crate) fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("pirc");
     for version in ["0.11.0", "0.11.1"] {
@@ -111,7 +112,16 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
-    fn open(&self, failing: Option<(&'static str, &'static str)>) -> Native {
+    pub fn runner(&self) -> Services {
+        Services {
+            root: self.root.clone(),
+            commands: self.commands.clone(),
+            failing: None,
+            gateway_db: self.gateway_db.clone(),
+        }
+    }
+
+    pub fn open(&self, failing: Option<(&'static str, &'static str)>) -> Native {
         Native::open_with(
             &self.state,
             Box::new(Services {
@@ -125,7 +135,7 @@ impl Fixture {
         .unwrap()
     }
 
-    fn plan(&self, native: &Native, consent: Consent) -> Entry {
+    pub fn plan(&self, native: &Native, consent: Consent) -> Entry {
         let plan = Plan {
             format: PLAN_FORMAT,
             id: new_id().unwrap(),

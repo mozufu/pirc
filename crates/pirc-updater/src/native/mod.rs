@@ -37,12 +37,12 @@ use service::{Manager, Runner};
 const REGISTRATION: &str = "native.json";
 const REGISTRATION_FORMAT: u64 = 1;
 /// The lock a run holds, in the state directory.
-const LOCK: &str = "native.lock";
+pub const LOCK: &str = "native.lock";
 /// The release `current` named before the last update, in the state
 /// directory: what `native rollback` returns to.
 const PREVIOUS: &str = "native-previous";
 /// How often a settling service is looked at.
-const PAUSE: Duration = Duration::from_secs(1);
+pub const PAUSE: Duration = Duration::from_secs(1);
 
 /// The updater's state directory: `PIRC_UPDATER_STATE_DIR`, else
 /// `/var/lib/pirc-updater` in system mode and the user's state directory in
@@ -810,4 +810,4 @@ pub fn status(state_dir: &Path) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

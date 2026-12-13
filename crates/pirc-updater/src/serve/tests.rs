@@ -441,7 +441,9 @@ fn an_expired_plan_is_renewed_for_a_new_approval() {
 fn server(scratch: &Scratch) -> Arc<Server> {
     Arc::new(Server {
         state_dir: scratch.0.join("state"),
-        install_dir: scratch.0.clone(),
+        lock: scratch.0.join(LOCK),
+        kind: Kind::Compose,
+        runner: Arc::new(|| Box::new(native::service::System)),
         compose: Options {
             allow_prereleases: false,
             inside_waiting_period: false,
@@ -534,7 +536,7 @@ fn the_socket_is_owner_only_and_answers_one_request_per_connection() {
     let answer = ask(&path, &long);
     assert_eq!(answer["error"]["code"], "invalid");
     // While another process holds the install lock, nothing is written.
-    let held = hold_install(&scratch.0).unwrap();
+    let held = hold_install(&scratch.0.join(LOCK)).unwrap();
     let cancel_line = format!(
         "{{\"protocol\":1,\"request\":{{\"op\":\"cancel\",\"plan\":\"{}\"}}}}\n",
         entry.plan.id
@@ -559,7 +561,7 @@ fn the_timer_ends_a_preparing_plan_no_worker_pulls_for() {
     server.tick();
     assert_eq!(journal.active().unwrap().unwrap().state, State::Preparing);
     server.pulling.store(false, Ordering::SeqCst);
-    let held = hold_install(&scratch.0).unwrap();
+    let held = hold_install(&scratch.0.join(LOCK)).unwrap();
     server.tick();
     assert_eq!(journal.active().unwrap().unwrap().state, State::Preparing);
     drop(held);
@@ -579,5 +581,59 @@ fn a_plan_file_not_yet_written_is_not_read() {
     assert_eq!(
         status(&journal).unwrap().active.unwrap().state,
         State::Ready
+    );
+}
+
+/// A native install's plan approved through the Gateway: drained, it is
+/// applied by the native updater, and the install runs the new release.
+#[test]
+fn a_native_plan_is_applied_once_the_gateway_drained() {
+    let f = crate::native::tests::fixture();
+    let id = {
+        let native = f.open(None);
+        f.plan(&native, Consent::BoundGrant).plan.id
+    };
+    let services = f.runner();
+    let server = Arc::new(Server {
+        state_dir: f.state.clone(),
+        lock: f.state.join(crate::native::LOCK),
+        kind: Kind::Native,
+        runner: Arc::new(move || Box::new(services.clone())),
+        compose: Options {
+            allow_prereleases: false,
+            inside_waiting_period: false,
+            settle: Duration::ZERO,
+            registry: crate::REGISTRY.to_owned(),
+            backup: true,
+        },
+        github_base: None,
+        writing: Mutex::new(()),
+        pulling: AtomicBool::new(false),
+        starting: AtomicBool::new(false),
+        applying: AtomicBool::new(false),
+    });
+    let journal = Journal::open(&f.state).unwrap();
+    let entry = journal.active().unwrap().unwrap();
+    consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
+    start_or_end(&journal, &id, Ok(()), now()).unwrap();
+    assert_eq!(server.on_drained(&id).unwrap().state, State::BackingUp);
+    for _ in 0..200 {
+        if !server.applying.load(Ordering::SeqCst) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let last = journal.last().unwrap().unwrap();
+    assert_eq!(
+        (last.plan.id.as_str(), last.state),
+        (id.as_str(), State::Done),
+        "{}",
+        last.note
+    );
+    assert_eq!(
+        crate::native::releases::Releases::new(&f.root)
+            .current()
+            .unwrap(),
+        "0.11.1"
     );
 }

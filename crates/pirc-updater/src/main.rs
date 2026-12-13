@@ -31,6 +31,7 @@ const USAGE: &str = "usage:
   pirc-updater native status [--system]
   pirc-updater native update <version> [--system] [--prereleases] [--now] [--settle <seconds>] [--no-backup]
   pirc-updater native rollback [--system] [--settle <seconds>] [--no-backup]
+  pirc-updater native serve --socket <path> [--system] [--socket-owner <uid>:<gid>] [--settle <seconds>]
   pirc-updater --version
 Run compose commands from the install directory (docs/deploy/docker.md); native installs
 are in docs/deploy/upgrades.md.";
@@ -140,7 +141,7 @@ impl Command {
         let action = match words.next() {
             Some("status") => Action::Status,
             Some("rollback") => Action::Rollback,
-            Some("serve") if native.is_none() => Action::Serve {
+            Some("serve") => Action::Serve {
                 socket: PathBuf::from(DEFAULT_SOCKET),
                 owner: None,
             },
@@ -260,7 +261,25 @@ fn run(command: Command) -> Result<(), String> {
                 .build()
                 .map_err(|error| format!("cannot start: {error}"))?
                 .block_on(native::update(&state_dir, &version, &options)),
-            Action::Serve { .. } => Err("native serve is not built yet".to_owned()),
+            Action::Serve { socket, owner } => {
+                if socket.as_path() == std::path::Path::new(DEFAULT_SOCKET) {
+                    return Err("native serve needs --socket <path>".to_owned());
+                }
+                let (github, registry) = stand_ins()?;
+                serve::serve(serve::ServeOptions {
+                    socket,
+                    owner,
+                    compose: compose::Options {
+                        allow_prereleases: false,
+                        inside_waiting_period: false,
+                        settle: command.settle,
+                        registry,
+                        backup: true,
+                    },
+                    github_base: github,
+                    native: Some(state_dir),
+                })
+            }
         };
     }
     let (github, registry) = stand_ins()?;
@@ -279,6 +298,7 @@ fn run(command: Command) -> Result<(), String> {
             owner,
             compose: options,
             github_base: github,
+            native: None,
         }),
         Action::Update(version) => {
             let runtime = tokio::runtime::Builder::new_current_thread()
