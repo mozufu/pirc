@@ -20,9 +20,11 @@
 # - chat: the chat node with its agent sandbox (P55: the seccomp profile, an
 #   unmasked /proc and the pirc-bwrap AppArmor profile where the host has
 #   AppArmor). Without them it keeps running but starts no agent.
-# - updater: run by hand (above), never started by `up`. It checks the release
-#   on GitHub itself, pulls the images by digest, rewrites pirc-images.env
-#   (keeping pirc-images.env.previous) and recreates gateway and chat.
+# - updater: started by `up`, it answers only the Gateway, on a Unix socket in
+#   the volume updater-socket (plans/updates.md step 6a); nothing prepared there
+#   is applied yet. Run by hand (above), it checks the release on GitHub
+#   itself, pulls the images by digest, rewrites pirc-images.env (keeping
+#   pirc-images.env.previous) and recreates gateway and chat.
 
 name: pirc
 
@@ -56,9 +58,14 @@ services:
       # The address your reverse proxy's connections to the published port
       # come from: the gateway of the pirc network below (rootful Docker).
       PIRC_TRUSTED_PROXIES: 10.247.0.1
+      # The updater's control socket (plans/updates.md step 6a).
+      PIRC_UPDATER_SOCKET: /run/pirc-updater/updater.sock
     secrets: [node_tokens, proxy_secret]
     volumes:
       - gateway:/var/lib/pirc/gateway
+      # Only the Gateway and the updater mount the socket's volume, never the
+      # chat node; read-only here, so the Gateway cannot replace the socket.
+      - updater-socket:/run/pirc-updater:ro
       # Providers from a models.json (otherwise Settings → Model backends):
       # - ./models.json:/etc/pirc/models.json:ro
     # and in gateway.env: PIRC_MODELS_FILE=/etc/pirc/models.json
@@ -93,7 +100,12 @@ services:
 
   updater:
     image: ${PIRC_UPDATER_IMAGE:?set in pirc-images.env}
-    profiles: [updater]
+    # Serves the Gateway's plan requests on a Unix socket (step 6a); it has no
+    # network listener. Run by hand, it updates as before:
+    # docker compose --env-file pirc-images.env run --rm updater compose update <version>
+    command: [compose, serve, --socket-owner, "10001:10001"]
+    init: true
+    restart: unless-stopped
     # Holding the Docker socket is root on the host with rootful Docker (P46):
     # only this service gets it. It reaches GitHub and the registry from the
     # default bridge, outside the pirc network.
@@ -114,6 +126,8 @@ services:
       # The updater's journal of plans, outside anything an update or a
       # rollback restores; only the updater mounts it.
       - updater:/var/lib/pirc/updater
+      # Its control socket, owned by the Gateway's user (10001), mode 0600.
+      - updater-socket:/run/pirc-updater
     working_dir: ${PWD:?run from the install directory}
 
 networks:
@@ -129,6 +143,7 @@ volumes:
   gateway:
   chat:
   updater:
+  updater-socket:
 
 # Written by ./init-secrets.sh. Compose mounts the files as they are, so they
 # must be readable by the containers' user (10001): the script makes them 0644
