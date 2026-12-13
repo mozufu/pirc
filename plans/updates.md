@@ -964,9 +964,9 @@ reply. Choices made here, for the owner to accept:
   drain waits for it. A plan the Gateway cannot parse leaves the fence as it is;
   without an updater configured, a fence left over is lifted at start.
 - **Overrun.** At `until` the timer aborts the plan: at the limit for **cancel**,
-  after the extra minutes for **wait**. **Stop at the next tool boundary** needs
-  the node to stop a run there, which it cannot yet, so it cancels at the limit
-  for now. The owner can cancel a `draining` plan.
+  after the extra minutes for **wait**. **Stop at the next tool boundary** asks the
+  runs to stop there and aborts 5 minutes after the limit (seventh part, below).
+  The owner can cancel a `draining` plan.
 - A drained plan is backed up and applied (fourth part, below);
   `compose-test.sh` checks that a consented plan fences the Gateway, is drained
   and lifts the fence.
@@ -1064,9 +1064,29 @@ to accept:
   consented as before. Gateway route `POST /api/updates/plan/renew`; App action
   **Approve the update to … again**.
 
-Still to do for 6a: native modes, participants and updating the updater; stopping
-runs at the next tool boundary (the node); and the forward-auth confirmation for
-Web-only owners (P37).
+_Progress (seventh part: stopping at the next tool boundary, 2026-12-13):_ built.
+
+- **Agent.** The RPC command `abort_at_tool_boundary` lets the running tool call
+  finish, then aborts the run: the calls after it in the same reply are recorded as
+  not run and no further model request is made. With no call running (a model
+  request, a wait) the run is aborted at once; with no run nothing happens. How an
+  abort is written to the transcript is unchanged.
+- **Node.** `POST /api/sessions/:id/stop-at-tool-boundary` checks ownership like
+  every session route and sends the command to a live runner, past an execution
+  fence as `abort` is. Host commands are left alone: the drain waits for them as
+  for any run.
+- **Gateway.** While the plan approved through a bound grant is `draining` past its
+  `limit` with the overrun `tool_boundary`, the drain watch asks the node of each
+  session with a run in progress, in the session owner's name, and asks again every
+  30 seconds. A node without the route answers `404`, which is ignored; queued
+  messages are left queued (a run they start is asked again).
+- **Updater.** For `tool_boundary`, `until` is the limit plus
+  `TOOL_BOUNDARY_GRACE_SECONDS` (5 minutes); then the plan is aborted as before.
+- **For the owner to accept:** the 5-minute grace, and that a run's queued
+  follow-up messages are kept rather than cleared.
+
+Still to do for 6a: native modes, participants and updating the updater; and the
+forward-auth confirmation for Web-only owners (P37).
 
 **6b Bound management grants (P48).** Updates and exports (M13) both need an
 approval for one exact thing, so the management grant
