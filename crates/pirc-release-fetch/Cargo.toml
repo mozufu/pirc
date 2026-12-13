@@ -16,5 +16,9 @@ sha2 = "0.10"
 
 pirc-release-info = { path = "../pirc-release-info" }
 
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "net", "rt", "io-util"] }
+
 [lints]
 workspace = true

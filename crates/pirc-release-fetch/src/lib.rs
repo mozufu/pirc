@@ -47,6 +47,10 @@ pub enum Failure {
     OlderIndex,
     /// The index is dated more than a day ahead of this Gateway's clock.
     FutureIndex,
+    /// A downloaded asset's size or SHA-256 differs from the release file's.
+    Mismatch,
+    /// The downloaded asset could not be written.
+    Write,
 }
 
 impl Failure {
@@ -59,6 +63,8 @@ impl Failure {
             Self::InvalidRelease => "invalid_release",
             Self::OlderIndex => "older_index",
             Self::FutureIndex => "future_index",
+            Self::Mismatch => "mismatch",
+            Self::Write => "write",
         }
     }
 }
@@ -149,6 +155,11 @@ impl Github {
     fn release_file_url(&self, tag: &str) -> String {
         let web = self.base.as_deref().unwrap_or(WEB_BASE);
         format!("{web}/{REPOSITORY}/releases/download/{tag}/pirc-release.json")
+    }
+
+    fn asset_url(&self, tag: &str, name: &str) -> String {
+        let web = self.base.as_deref().unwrap_or(WEB_BASE);
+        format!("{web}/{REPOSITORY}/releases/download/{tag}/{name}")
     }
 
     /// The body of a 2xx answer; `None` for 404.
@@ -282,10 +293,153 @@ impl Github {
     }
 }
 
+/// How long one asset download may take.
+const ASSET_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+impl Github {
+    /// Downloads the release asset `name` of `tag` into the new file `to`
+    /// (created here, never replaced) and checks it against the size and
+    /// SHA-256 the checked release file lists (`sha256`, lower-case hex).
+    /// Nothing larger than `size` is read; on any failure the file is
+    /// removed. A missing asset is [`Failure::HttpStatus`].
+    pub async fn asset(
+        &self,
+        tag: &str,
+        name: &str,
+        size: u64,
+        sha256: &str,
+        to: &std::path::Path,
+    ) -> Result<(), Failure> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(to)
+            .map_err(|_| Failure::Write)?;
+        // Only the file created here is removed.
+        let result = self.download(tag, name, size, sha256, &mut file).await;
+        if result.is_err() {
+            drop(file);
+            let _ = std::fs::remove_file(to);
+        }
+        result
+    }
+
+    async fn download(
+        &self,
+        tag: &str,
+        name: &str,
+        size: u64,
+        sha256: &str,
+        file: &mut std::fs::File,
+    ) -> Result<(), Failure> {
+        use std::io::Write as _;
+        let mut response = self
+            .client
+            .get(self.asset_url(tag, name))
+            .header("accept", "application/octet-stream")
+            .header("user-agent", self.user_agent)
+            .timeout(ASSET_TIMEOUT)
+            .send()
+            .await
+            .map_err(|_| Failure::Unreachable)?;
+        let status = response.status().as_u16();
+        if (300..400).contains(&status) {
+            return Err(Failure::Unreachable);
+        }
+        if !(200..300).contains(&status) {
+            return Err(Failure::HttpStatus);
+        }
+        if response
+            .content_length()
+            .is_some_and(|length| length > size)
+        {
+            return Err(Failure::TooLarge);
+        }
+        let mut hasher = Sha256::new();
+        let mut read: u64 = 0;
+        while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Unreachable)? {
+            read += chunk.len() as u64;
+            if read > size {
+                return Err(Failure::TooLarge);
+            }
+            hasher.update(&chunk);
+            file.write_all(&chunk).map_err(|_| Failure::Write)?;
+        }
+        if read != size || hex(&hasher.finalize()) != sha256 {
+            return Err(Failure::Mismatch);
+        }
+        file.sync_all().map_err(|_| Failure::Write)?;
+        Ok(())
+    }
+}
+
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
     bytes.iter().fold(String::new(), |mut text, byte| {
         let _ = write!(text, "{byte:02x}");
         text
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// A stand-in GitHub that serves `body` for every request.
+    async fn serve(body: &'static [u8]) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request).await;
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes()).await;
+                let _ = stream.write_all(body).await;
+            }
+        });
+        format!("http://{address}")
+    }
+
+    #[tokio::test]
+    async fn an_asset_is_kept_only_when_its_size_and_digest_match() {
+        let base = serve(b"archive bytes").await;
+        let github = Github::new(Some(base), "pirc-test", |builder| builder);
+        let dir = tempfile::tempdir().unwrap();
+        let sha = hex(&Sha256::digest(b"archive bytes"));
+
+        let good = dir.path().join("good.tar.gz");
+        github
+            .asset("v1.0.0", "a.tar.gz", 13, &sha, &good)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&good).unwrap(), b"archive bytes");
+
+        let wrong = dir.path().join("wrong.tar.gz");
+        let other = hex(&Sha256::digest(b"other"));
+        assert_eq!(
+            github.asset("v1.0.0", "a.tar.gz", 13, &other, &wrong).await,
+            Err(Failure::Mismatch)
+        );
+        assert!(!wrong.exists());
+
+        let short = dir.path().join("short.tar.gz");
+        assert_eq!(
+            github.asset("v1.0.0", "a.tar.gz", 5, &sha, &short).await,
+            Err(Failure::TooLarge)
+        );
+        assert!(!short.exists());
+
+        // An existing file is never replaced.
+        assert_eq!(
+            github.asset("v1.0.0", "a.tar.gz", 13, &sha, &good).await,
+            Err(Failure::Write)
+        );
+        assert_eq!(std::fs::read(&good).unwrap(), b"archive bytes");
+    }
 }
