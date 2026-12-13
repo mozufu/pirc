@@ -143,6 +143,10 @@ pub fn node_name(registry: &str) -> String {
     format!("{registry}/pirc-node")
 }
 
+pub fn updater_name(registry: &str) -> String {
+    format!("{registry}/pirc-updater")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

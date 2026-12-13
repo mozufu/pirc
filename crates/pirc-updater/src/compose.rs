@@ -208,6 +208,55 @@ impl Install {
     }
 }
 
+impl Install {
+    /// Writes `PIRC_UPDATER_IMAGE` and nothing else in the image file.
+    pub fn write_updater(&self, updater: &ImageRef) -> Result<(), String> {
+        let images = Images {
+            updater: updater.clone(),
+            ..self.read(FILE)?
+        };
+        let current = self.dir.join(FILE);
+        write_like(
+            &current,
+            &images.render("The updater was updated by pirc-updater."),
+            &current,
+        )
+    }
+}
+
+/// `pirc-updater compose update-updater --to <image>`: run in a one-off
+/// container of the `updater` service from the new image, started by the
+/// updater once a plan is done (compose_self.rs).
+pub fn update_updater(args: &[String]) -> Result<(), String> {
+    let to = match args {
+        [flag, image] if flag == "--to" => ImageRef::parse(image)?,
+        _ => return Err("update-updater takes --to <image>@<digest>".to_owned()),
+    };
+    let (_, registry) = crate::stand_ins()?;
+    if to.name != crate::images::updater_name(&registry) {
+        return Err(format!("{to} is not a {registry}/pirc-updater image"));
+    }
+    let install = Install::open()?;
+    let current = install.read(FILE)?;
+    current.check_names(&registry)?;
+    let state = state_dir();
+    let journal = Journal::open(&state)?;
+    let socket = std::path::PathBuf::from(pirc_update_plan::socket::DEFAULT_SOCKET);
+    let write = |image: &ImageRef| install.write_updater(image);
+    let recreate = || docker::up(&install.project, "updater");
+    let healthy = || crate::native::selfupdate::answers(&socket);
+    let swap = crate::compose_self::Swap {
+        state_dir: &state,
+        write: &write,
+        recreate: &recreate,
+        healthy: &healthy,
+        within: crate::compose_self::HEALTHY_WITHIN,
+        pause: Duration::from_secs(1),
+    };
+    println!("{}", swap.run(&journal, &current.updater, &to)?);
+    Ok(())
+}
+
 /// Writes `path` atomically with the mode and owner of `like`.
 fn write_like(path: &Path, text: &str, like: &Path) -> Result<(), String> {
     let name = path
@@ -630,6 +679,8 @@ pub fn kept(install: &Install) -> Option<String> {
 pub struct Checked {
     pub plan: Plan,
     pub next: Images,
+    /// The release's updater, installed after the plan is done.
+    pub updater: Option<ImageRef>,
     /// When the release's waiting period ends.
     pub waiting_until: Timestamp,
     /// The waiting period is not over.
@@ -685,6 +736,7 @@ pub async fn check_update(
     Ok(Checked {
         plan,
         next,
+        updater: target.updater,
         waiting_until: Timestamp::from_unix(target.published_at.unix() + target.wait_hours * 3600),
         early: target.early,
         snapshot_transcripts: target.rewrites,
@@ -726,6 +778,9 @@ pub async fn update(github: &Github, wanted: &Version, options: &Options) -> Res
         Consent::OwnerCli,
     )
     .await?;
+    if let Some(updater) = &checked.updater {
+        crate::compose_self::record_next(&state_dir(), &checked.plan.to_version, updater)?;
+    }
     let plan = &checked.plan;
     println!(
         "plan {}: update {} from {} to {} (published {}{})",

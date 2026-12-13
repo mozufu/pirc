@@ -110,6 +110,37 @@ pub fn up(project: &str, service: &str) -> Result<(), String> {
     ))
 }
 
+/// Starts a one-off container of the `updater` service from `image`, in the
+/// background, running `args`: the helper that updates the updater
+/// (compose_self.rs). It is not part of the service, so recreating the
+/// service does not stop it.
+pub fn run_helper(project: &str, image: &str, name: &str, args: &[&str]) -> Result<(), String> {
+    let mut rest = vec![
+        "run",
+        "--detach",
+        "--rm",
+        "--no-deps",
+        "--pull",
+        "never",
+        "--name",
+        name,
+        "updater",
+    ];
+    rest.extend_from_slice(args);
+    let compose_args = compose(project, &rest);
+    let status = docker(&compose_args)
+        // The shell's value wins over the image file's.
+        .env("PIRC_UPDATER_IMAGE", image)
+        .stdin(Stdio::null())
+        .status()
+        .map_err(|error| format!("cannot run docker: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("docker compose run {name} failed ({status})"))
+    }
+}
+
 /// Stops `services` (their containers stay, to be recreated by [`up`]).
 pub fn stop(project: &str, services: &[&str]) -> Result<(), String> {
     let mut rest = vec!["stop"];

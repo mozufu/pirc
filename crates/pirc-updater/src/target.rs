@@ -9,7 +9,7 @@ use pirc_release_info::{
     Timestamp, Version, VersionOffer, evaluate_offers,
 };
 
-use crate::images::{ImageRef, gateway_name, node_name};
+use crate::images::{ImageRef, gateway_name, node_name, updater_name};
 
 /// What the Compose install runs (for advisories and the waiting period).
 const COMPONENTS: [Component; 2] = [Component::Gateway, Component::Chat];
@@ -32,6 +32,9 @@ pub struct Target {
     pub version: Version,
     pub gateway: ImageRef,
     pub node: ImageRef,
+    /// The release's updater, which the updater installs after the plan
+    /// (never in it); none when the release lists no updater image.
+    pub updater: Option<ImageRef>,
     pub published_at: Timestamp,
     /// The waiting period this release has (48 hours, 24 for a security fix).
     pub wait_hours: i64,
@@ -71,6 +74,7 @@ pub fn choose(
         version: wanted.clone(),
         gateway: image(gateway_name(request.registry))?,
         node: image(node_name(request.registry))?,
+        updater: image(updater_name(request.registry)).ok(),
         published_at: offer.published_at,
         wait_hours: offer.wait_hours,
         early: !offer.ready,

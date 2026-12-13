@@ -13,6 +13,7 @@ use pirc_update_plan::socket::DEFAULT_SOCKET;
 
 mod backup;
 mod compose;
+mod compose_self;
 mod docker;
 mod images;
 mod journal;
@@ -33,6 +34,7 @@ const USAGE: &str = "usage:
   pirc-updater native rollback [--system] [--settle <seconds>] [--no-backup]
   pirc-updater native serve --socket <path> [--system] [--socket-owner <uid>:<gid>] [--settle <seconds>]
   pirc-updater native update-updater --to <version> [--system]
+  pirc-updater compose update-updater --to <image>@<digest>   (started by the updater itself)
   pirc-updater --version
 Run compose commands from the install directory (docs/deploy/docker.md); native installs
 are in docs/deploy/upgrades.md.";
@@ -52,6 +54,9 @@ fn main() -> ExitCode {
         Some("uninstall") => return finish(uninstall(&args[1..])),
         Some("native") if args.get(1).map(String::as_str) == Some("update-updater") => {
             return finish(update_updater(&args[2..]));
+        }
+        Some("compose") if args.get(1).map(String::as_str) == Some("update-updater") => {
+            return finish(compose::update_updater(&args[2..]));
         }
         _ => {}
     }

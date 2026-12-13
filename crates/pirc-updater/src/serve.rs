@@ -316,6 +316,13 @@ impl Server {
                     &options,
                     Consent::BoundGrant,
                 ))?;
+                if let Some(updater) = &checked.updater {
+                    crate::compose_self::record_next(
+                        &self.state_dir,
+                        &checked.plan.to_version,
+                        updater,
+                    )?;
+                }
                 Ok(Prepared {
                     plan: checked.plan,
                     keep: compose::kept(install),
@@ -744,9 +751,10 @@ impl Server {
     /// A native updater updates itself once a plan is done (never during
     /// one): the job runs outside this process, which it restarts.
     fn update_itself(&self) {
-        let Kind::Native = self.kind else {
+        if let Kind::Compose = self.kind {
+            self.update_compose_updater();
             return;
-        };
+        }
         let Ok(registration) = native::Registration::read(&self.state_dir) else {
             return;
         };
@@ -769,6 +777,49 @@ impl Server {
         if let Err(problem) = native::selfupdate::start_job(&registration, &to) {
             log(&problem);
         }
+    }
+
+    /// A Compose updater updates itself once a plan is done: a one-off
+    /// container from the new image does it (compose_self.rs).
+    fn update_compose_updater(&self) {
+        let Ok(journal) = self.journal() else {
+            return;
+        };
+        let Ok(current) = fs::read_to_string(FILE)
+            .map_err(|error| error.to_string())
+            .and_then(|text| Images::parse(&text))
+        else {
+            return;
+        };
+        let Some(image) = crate::compose_self::due(&self.state_dir, &journal, &current) else {
+            return;
+        };
+        let attempt = self.state_dir.join(crate::compose_self::ATTEMPT_FILE);
+        if let Err(problem) = native::write_private(&attempt, &format!("{image}\nstarting\n")) {
+            log(&format!(
+                "cannot record the updater's own update: {problem}"
+            ));
+            return;
+        }
+        log(&format!("updating the updater to {image}"));
+        let reference = image.to_string();
+        std::thread::spawn(move || {
+            let started = Install::open().and_then(|install| {
+                let project = install.project.clone();
+                // The helper takes the lock itself.
+                drop(install);
+                crate::docker::pull_within(&reference, PULL_LIMIT)?;
+                crate::docker::run_helper(
+                    &project,
+                    &reference,
+                    crate::compose_self::HELPER,
+                    &["compose", "update-updater", "--to", &reference],
+                )
+            });
+            if let Err(problem) = started {
+                log(&format!("cannot update the updater: {problem}"));
+            }
+        });
     }
 
     fn tick(self: &Arc<Self>) {
