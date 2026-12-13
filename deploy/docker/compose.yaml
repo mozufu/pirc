@@ -21,9 +21,10 @@
 #   unmasked /proc and the pirc-bwrap AppArmor profile where the host has
 #   AppArmor). Without them it keeps running but starts no agent.
 # - updater: started by `up`, it answers only the Gateway, on a Unix socket in
-#   the volume updater-socket (plans/updates.md step 6a); nothing prepared there
-#   is applied yet. Run by hand (above), it checks the release on GitHub
-#   itself, pulls the images by digest, rewrites pirc-images.env (keeping
+#   the volume updater-socket (plans/updates.md step 6a), and applies an update
+#   you approved there once the Gateway has drained. Run by hand (above), it
+#   checks the release on GitHub itself, pulls the images by digest, backs up
+#   the state of gateway and chat, rewrites pirc-images.env (keeping
 #   pirc-images.env.previous) and recreates gateway and chat.
 
 name: pirc
@@ -111,10 +112,14 @@ services:
     # default bridge, outside the pirc network.
     network_mode: bridge
     cap_drop: [ALL]
-    # To rewrite pirc-images.env in your directory and keep its owner.
+    # To rewrite pirc-images.env in your directory and keep its owner, and to
+    # read the services' owner-only volumes for a backup and give what a
+    # restore writes back to their user.
     cap_add: [CHOWN, DAC_OVERRIDE]
     security_opt: [no-new-privileges:true]
     read_only: true
+    # SQLite's temporary files while it copies a database for a backup.
+    tmpfs: ['/tmp:mode=1777']
     volumes:
       # Rootless Docker: set DOCKER_SOCKET to your socket, for example
       # $XDG_RUNTIME_DIR/docker.sock.
@@ -128,6 +133,11 @@ services:
       - updater:/var/lib/pirc/updater
       # Its control socket, owned by the Gateway's user (10001), mode 0600.
       - updater-socket:/run/pirc-updater
+      # The Gateway's and the chat node's state, at their own paths: backed
+      # up before each update and restored if it rolls back (step 6a). The
+      # snapshots stay in the volume `updater`.
+      - gateway:/var/lib/pirc/gateway
+      - chat:/var/lib/pirc/chat
     working_dir: ${PWD:?run from the install directory}
 
 networks:

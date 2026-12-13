@@ -147,7 +147,11 @@ RUN set -eu; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates docker-cli docker-compose; \
     rm -rf /var/lib/apt/lists/*; \
-    docker --version; docker compose version
+    docker --version; docker compose version; \
+    install -d -m 0700 -o 10001 -g 10001 /var/lib/pirc/gateway /var/lib/pirc/chat
+# The updater mounts the Gateway's and the chat node's volumes to back them
+# up (step 6a). Should it mount a new one first, the volume takes these
+# directories' owner, the services' user, as it would from their own images.
 COPY --from=build /out/bin/pirc-updater /usr/local/bin/pirc-updater
 COPY --from=build /out/notices /usr/share/doc/pirc
 ENTRYPOINT ["pirc-updater"]
