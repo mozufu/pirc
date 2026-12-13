@@ -23,6 +23,76 @@ Later updates from an installed 0.11.0 keep data through supported forward
 migrations ([update plan](../../plans/updates.md#step-3--schema-migrations-from-the-release-on)).
 Upgrade notes for older releases are in [historical records](../development/historical-records.md#upgrade-notes-before-0110).
 
+## Native installs: the updater
+
+On a native install (a release archive run by systemd or launchd), `pirc-updater`
+updates the Gateway, the chat node and nodes on the same host to a release it checks
+on GitHub itself. It ships in every archive as `bin/pirc-updater`. Without it,
+update by hand as in the next section. Nix and NixOS installs are updated by Nix,
+not by the updater.
+
+**Layout.** The updater needs the archive unpacked as `<root>/releases/<version>/`
+with a link `<root>/current` to it, and every unit or LaunchAgent must start its
+executable from `<root>/current/bin/`. An update unpacks the new release beside the
+old one, backs up the state, moves `current` to it and restarts the services, the
+Gateway first. If a service does not keep running for the settle time (30 seconds),
+`current` goes back and the state is restored. The two newest releases, and the one
+before the last update, are kept.
+
+**Two modes.**
+
+- **Same-user mode** (Linux user units, macOS LaunchAgents). The updater runs as
+  the user who runs pirc. It gives the drain, the backup and the rollback, but no
+  separation: a pirc process can rewrite its own executables, as it can without an
+  updater. This is the only mode on macOS.
+- **System mode** (Linux system units; recommended for an always-on server). The
+  updater runs as the `pirc-updater` account, which owns `<root>`; the services run
+  as `pirc` and can only read their executables. The updater runs with the `pirc`
+  group, so it can back up and restore the services' state, and the control
+  socket `/run/pirc-updater/control.sock` (mode `0660`) lets in only the `pirc`
+  group. A polkit rule lets `pirc-updater` start, stop and restart the registered
+  units and nothing else. Each service unit must have `User=pirc` and
+  `UMask=0007`, so what it writes stays readable by its group.
+
+**Register each service once.** Same-user mode, as that user:
+
+```sh
+<root>/current/bin/pirc-updater install --mode user --root <root> \
+  --service gateway --name pirc-gateway.service --state <the Gateway's PIRC_STATE_DIR>
+<root>/current/bin/pirc-updater install --mode user --root <root> \
+  --service chat --name pirc-chat.service --state <the chat node's PIRC_STATE_DIR>
+```
+
+On macOS `--name` is the LaunchAgent's label, and the plist must be in
+`~/Library/LaunchAgents/<label>.plist`. A coding node on the same host is
+registered with `--service node` and no `--state`. For system mode, create the
+accounts first, then run the same commands as root with `--mode system`:
+
+```sh
+useradd --system --user-group --home-dir /var/lib/pirc --shell /usr/sbin/nologin pirc
+useradd --system --user-group --home-dir /var/lib/pirc-updater --shell /usr/sbin/nologin pirc-updater
+```
+
+To start a new install from an archive, add `--archive
+pirc-v<version>-<target>.tar.gz` to the first `install`: it unpacks the archive
+into `releases/` and makes the `current` link. `install` checks that the unit
+starts from `<root>/current/bin/` and that the service manager knows it, records
+the registration in the updater's own state directory (`~/.local/state/pirc-updater`,
+`~/Library/Application Support/pirc-updater` on macOS, `/var/lib/pirc-updater` in
+system mode), and writes the updater's own unit or LaunchAgent (and in system mode
+the polkit rule). It starts nothing: it prints the command that starts the updater.
+`pirc-updater uninstall` removes the unit, the rule and the registration; the
+releases, the journal and the snapshots stay. The Gateway and the chat node must
+both be registered for an update, because both are backed up.
+
+**Update.** Set `PIRC_UPDATER_SOCKET` for the Gateway to the socket the updater
+unit names (`$XDG_RUNTIME_DIR/pirc-updater/control.sock` in same-user mode on
+Linux, `~/Library/Application Support/pirc-updater/control.sock` on macOS,
+`/run/pirc-updater/control.sock` in system mode) and restart it. Then the App's
+**Settings → About and updates → Install an update** works as on a Compose install.
+By hand: `pirc-updater native update <version>`, `native status` and `native
+rollback` (add `--system` in system mode, run as `pirc-updater`).
+
 ## Upgrade order and the node protocol
 
 The Gateway and every node (the chat node, each coding node, local and remote) must run the same node protocol. The number is `NODE_PROTOCOL_VERSION` in `crates/pirc-protocol/src/lib.rs`; it is 22 in this release. Both executables carry it.

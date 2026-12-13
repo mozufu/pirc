@@ -1089,8 +1089,36 @@ _Progress (seventh part: stopping at the next tool boundary, 2026-12-13):_ built
 - **For the owner to accept:** the 5-minute grace, and keeping queued messages
   (the other choice, holding them, would lose them when the runner restarts).
 
-Still to do for 6a: native modes, participants and updating the updater; and the
-forward-auth confirmation for Web-only owners (P37).
+_Progress (eighth part: native modes, 2026-12-13):_ built and tested with stand-in
+service managers; not yet run against a real systemd or launchd.
+
+- **Archive.** Every native archive holds `bin/pirc-updater`. The updater downloads
+  the archive for its platform, checked against the release file's size and
+  SHA-256 (`pirc-release-fetch`), and unpacks only directories and regular files
+  under its one top directory into `releases/<version>/`.
+- **Plan.** `Install::Native { mode, root, platform, services }`; the plan's change
+  is the archive (`v<from>` to `sha256:<hex>`). The journal, its states, the
+  snapshots and the socket protocol are the Compose updater's.
+- **Apply.** Back up, move `current` (a new link renamed over it), restart the
+  Gateway, then the chat node, then nodes, each checked to keep one process for the
+  settle time; on failure `current` goes back and the state is restored. A plan
+  left under way is reconciled at start as on Compose.
+- **Install.** `pirc-updater install` registers one service at a time (role, unit or
+  label, state directory), checks that it starts from `<root>/current/bin/` and
+  that its manager knows it, and writes the updater's own unit or LaunchAgent; in
+  system mode also a polkit rule for `start`, `stop` and `restart` of exactly the
+  registered units. It never starts or enables anything.
+- **System mode, the owner's choices.** The updater runs as `pirc-updater` with the
+  `pirc` group: `install` gives each registered state directory to that group
+  (group read and write, directories setgid) and requires `User=pirc` and
+  `UMask=0007` in each service unit; a restore that may not give a file to `pirc`
+  gives it to the group. The control socket is `0660`, so only the `pirc` group
+  (the Gateway, and nodes on the same host) can connect.
+- **Not covered:** a native Gateway host must register the chat node, because both
+  are backed up; Nix installs stay manual (P31).
+
+Still to do for 6a: participants and updating the updater; and the forward-auth
+confirmation for Web-only owners (P37).
 
 **6b Bound management grants (P48).** Updates and exports (M13) both need an
 approval for one exact thing, so the management grant
