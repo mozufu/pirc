@@ -27,7 +27,10 @@
 #   through it and cancels the plan;
 # - an update approved through the Gateway (step 6a): it drains the Gateway
 #   behind its fence, backs up, updates to 1.0.1 and lifts the fence; 1.0.2
-#   fails, and 1.0.1 and its state come back, the fence lifted.
+#   fails, and 1.0.1 and its state come back, the fence lifted;
+# - the updater updating itself after a plan is done (step 6a): the 1.0.1
+#   release first lists an updater that never answers, which is replaced and
+#   then put back; then one that works, which stays.
 # Uses the published ports 127.0.0.1:8787, 18787 and 15000 and the network
 # 10.247.0.0/29, so do not run it next to a pirc install. Where the host has
 # AppArmor, load deploy/docker/apparmor-pirc-bwrap first.
@@ -96,6 +99,8 @@ linked() { # label
 }
 
 linked "fresh install"
+# The node logs its verdict just after it links, so wait for it.
+for _ in $(seq 1 30); do compose logs chat 2>&1 | grep -q 'agent sandbox ready' && break; sleep 1; done
 if compose logs chat 2>&1 | grep -q 'agent sandbox ready'; then
   pass "chat node: agent sandbox ready"
 else
@@ -133,8 +138,8 @@ fi
 docker run -d --name "${helpers[0]}" -p "$registry:5000" \
   docker.io/library/registry:3@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5 > /dev/null
 for _ in $(seq 1 30); do curl -fs "http://$registry/v2/" > /dev/null && break; sleep 1; done
-release_image() { # base image, version, name[, Dockerfile line]: pushes, prints name@digest
-  local tag="$registry/pirc-$3:$2"
+release_image() { # base image, version, name[, Dockerfile line[, tag suffix]]: pushes, prints name@digest
+  local tag="$registry/pirc-$3:$2${5:+-$5}"
   printf 'FROM %s\nLABEL org.opencontainers.image.version=%s\n%s\n' "$1" "$2" "${4:-}" |
     docker build -q -t "$tag" - > /dev/null
   docker push -q "$tag" > /dev/null
@@ -147,6 +152,12 @@ n101=$(release_image "$node" 1.0.1 node)
 g102=$(release_image "$gateway" 1.0.2 gateway 'ENTRYPOINT ["false"]')
 n102=$(release_image "$node" 1.0.2 node)
 u=$(release_image "$updater" 1.0.0 updater)
+# The updaters 1.0.1 lists: first one whose `compose serve` never answers on
+# the socket (its other commands, the swap helper among them, work), then one
+# that works.
+u101bad=$(release_image "$updater" 1.0.1 updater \
+  'ENTRYPOINT ["sh", "-c", "case $2 in serve) exec sleep infinity ;; esac; exec pirc-updater \"$@\"", "pirc-updater"]' bad)
+u101=$(release_image "$updater" 1.0.1 updater)
 printf 'PIRC_GATEWAY_IMAGE=%s\nPIRC_NODE_IMAGE=%s\nPIRC_UPDATER_IMAGE=%s\n' "$g100" "$n100" "$u" \
   > "$work/pirc-images.env"
 compose up -d 2>&1 | tail -n 2
@@ -154,7 +165,7 @@ linked "1.0.0 installed from the local registry"
 
 # GitHub's three places, as files: the index, the Releases API answer and the
 # release file, whose digest the API answer gives. Published three days ago.
-python3 -I "$here/updater-test-github.py" "$work/github" "$g101" "$n101" "$g102" "$n102"
+python3 -I "$here/updater-test-github.py" "$work/github" "$g101" "$n101" "$g102" "$n102" "$u101bad"
 docker run -d --name "${helpers[1]}" -v "$work/github:/www:ro" \
   docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
   httpd -f -p 127.0.0.1:8080 -h /www > /dev/null
@@ -187,7 +198,21 @@ fi
 
 # -- The control socket (step 6a), through the Gateway ---------------------------
 # The updater service, with the stand-ins, answers the Gateway on its socket.
-compose -f "$work/compose.yaml" -f "$work/updater-test.yaml" up -d updater 2>&1 | tail -n 1
+# As compose.override.yaml, so the Compose the updater runs itself (its own
+# update) reads the stand-ins too.
+cp "$work/updater-test.yaml" "$work/compose.override.yaml"
+compose up -d updater 2>&1 | tail -n 1
+# The updater's own update after a plan is done: waits until the try of
+# `image` ended, prints how.
+self_updated() { # image
+  local tried=""
+  for _ in $(seq 1 300); do
+    tried=$(compose exec -T updater cat /var/lib/pirc/updater/updater-attempt 2> /dev/null || true)
+    case $tried in "$1"$'\n'done* | "$1"$'\n'"rolled back"*) break ;; esac
+    sleep 1
+  done
+  sed -n 2p <<< "$tried"
+}
 api() { # method path [body]: prints the answer's body and then its status, as the proxy
   docker run --rm --network host -v "$work/secrets/proxy_secret:/proxy_secret:ro" \
     --entrypoint bash "$node" -c 'curl -sS -X "$2" -H "Host: pirc.test" \
@@ -276,6 +301,16 @@ if run_updater update 1.0.1 --settle 10 && running gateway 1.0.1 && running chat
 else
   fail "updater: the update to 1.0.1 did not complete"
 fi
+# The updater 1.0.1 lists never answers: it is put back.
+outcome=$(self_updated "$u101bad")
+answers=$(api GET /api/updates/plan)
+if [ "$outcome" = "rolled back" ] && names "$u" && ! names "$u101bad" &&
+  grep -q '"available":true' <<< "$answers"; then
+  pass "updater: its own update to an updater that never answers was put back"
+else
+  fail "updater: its own update to a broken updater ended ${outcome:-unknown}"
+  compose logs --tail 30 updater
+fi
 linked "after the update to 1.0.1"
 failed=$(run_updater update 1.0.2 --settle 10 2>&1 || true)
 if grep -q "state from before plan upd_[0-9a-f]* is restored" <<< "$failed" &&
@@ -330,6 +365,8 @@ update_through_gateway() { # version: prints the last answer of GET /api/updates
   done
   echo "$seen"
 }
+# 1.0.1 now lists an updater that works.
+python3 -I "$here/updater-test-github.py" "$work/github" "$g101" "$n101" "$g102" "$n102" "$u101"
 seen=$(update_through_gateway 1.0.1)
 fenced=$(cat "$work/fenced")
 granted=$(grep -o '"id":"upd_[0-9a-f]*"' <<< "$seen" | head -n 1 | cut -d '"' -f 4 || true)
@@ -351,6 +388,17 @@ if [ -n "$granted" ] && grep -q "^$granted\$" <<< "$snapshots" &&
 else
   fail "update through the Gateway: no snapshot of ${granted:-the plan}, or more than three"
   echo "$snapshots"
+fi
+outcome=$(self_updated "$u101")
+answers=$(api GET /api/updates/plan)
+if [ "$outcome" = done ] && names "$u101" &&
+  [ "$(docker inspect --format '{{.Image}}' "$(compose ps -q updater)")" = \
+    "$(docker image inspect --format '{{.Id}}' "$u101")" ] &&
+  grep -q '"available":true' <<< "$answers"; then
+  pass "updater: after the plan was done it updated itself to the 1.0.1 updater, which answers"
+else
+  fail "updater: its own update to the 1.0.1 updater ended ${outcome:-unknown}"
+  compose logs --tail 30 updater
 fi
 seen=$(update_through_gateway 1.0.2)
 fenced=$(cat "$work/fenced")
