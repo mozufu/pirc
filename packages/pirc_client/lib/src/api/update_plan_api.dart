@@ -261,6 +261,10 @@ class UpdatePlanView {
         'draining',
       }.contains(state);
 
+  /// It expired before it started: the owner can approve the same plan
+  /// again without preparing it (P37), within a day.
+  bool get renewable => plan.boundGrant && state == 'expired';
+
   /// Inside the release's waiting period at [now].
   bool inWaitingPeriod(DateTime now) =>
       waitingUntil == null || now.isBefore(waitingUntil!);
@@ -368,6 +372,18 @@ class UpdatePlanApi {
       ),
     );
   }
+
+  /// Makes the last plan, which expired before it started, `ready` again
+  /// for a new approval (P37); nothing is downloaded.
+  Future<UpdatePlanView> renew({
+    required String planId,
+    required String digest,
+  }) async => UpdatePlanView.fromJson(
+    field(
+      await api.post('$_base/renew', {'planId': planId, 'digest': digest}),
+      'plan',
+    ),
+  );
 
   /// **Not now**, or a cancel before backing up.
   Future<UpdatePlanView> cancel(String planId) async => UpdatePlanView.fromJson(

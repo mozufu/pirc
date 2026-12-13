@@ -4844,4 +4844,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get composerUpdateDraining =>
       'pirc is updating, so this message was not sent. It stays here: send it again when the update is done.';
+
+  @override
+  String updatePlanRenew(String version) {
+    return 'Approve the update to $version again';
+  }
 }

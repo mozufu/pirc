@@ -341,6 +341,31 @@ void main() {
       );
     });
 
+    appTest('an expired plan is approved again without preparing it', (
+      tester,
+    ) async {
+      final plan = _gateway()..last = _view('expired');
+      plan.gateway.json['POST /api/updates/plan/renew'] = (_) {
+        plan.active = _view('ready');
+        plan.last = null;
+        return {'plan': plan.active};
+      };
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(find.textContaining('expired before it started'), findsOneWidget);
+      await _tapVisible(tester, find.byKey(const Key('update-plan-renew')));
+      expect(plan.body('POST', '/api/updates/plan/renew'), {
+        'planId': _id,
+        'digest': _digest,
+      });
+      expect(plan.gateway.sent('POST', '/api/updates/plan'), isEmpty);
+      expect(find.byKey(const Key('update-approve')), findsOneWidget);
+    });
+
     appTest('a plan run by hand is shown but never approved or cancelled', (
       tester,
     ) async {

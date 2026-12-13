@@ -1350,5 +1350,6 @@
   "updateSheetPlanChanged": "計畫已變更，請重新檢視。",
   "updateSheetWebOnly": "請從已配對的 App 核准更新。",
   "updateDrainingBanner": "pirc 正在更新。新訊息和工作會等更新完成後再開始。",
-  "composerUpdateDraining": "pirc 正在更新，所以這則訊息沒有送出。訊息保留在這裡，更新完成後請再送一次。"
+  "composerUpdateDraining": "pirc 正在更新，所以這則訊息沒有送出。訊息保留在這裡，更新完成後請再送一次。",
+  "updatePlanRenew": "再次核准更新到 {version}"
 }

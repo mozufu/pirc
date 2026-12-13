@@ -4601,4 +4601,9 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get composerUpdateDraining =>
       'pirc 正在更新，所以這則訊息沒有送出。訊息保留在這裡，更新完成後請再送一次。';
+
+  @override
+  String updatePlanRenew(String version) {
+    return '再次核准更新到 $version';
+  }
 }

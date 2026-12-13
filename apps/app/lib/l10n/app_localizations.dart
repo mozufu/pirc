@@ -8209,6 +8209,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'pirc is updating, so this message was not sent. It stays here: send it again when the update is done.'**
   String get composerUpdateDraining;
+
+  /// No description provided for @updatePlanRenew.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve the update to {version} again'**
+  String updatePlanRenew(String version);
 }
 
 class _AppLocalizationsDelegate

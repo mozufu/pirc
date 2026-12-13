@@ -3249,5 +3249,13 @@
   "updateSheetPlanChanged": "The plan changed. Review it again.",
   "updateSheetWebOnly": "Approve updates from a paired app.",
   "updateDrainingBanner": "pirc is updating. New messages and runs wait until it is done.",
-  "composerUpdateDraining": "pirc is updating, so this message was not sent. It stays here: send it again when the update is done."
+  "composerUpdateDraining": "pirc is updating, so this message was not sent. It stays here: send it again when the update is done.",
+  "updatePlanRenew": "Approve the update to {version} again",
+  "@updatePlanRenew": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  }
 }

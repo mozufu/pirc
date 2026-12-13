@@ -107,6 +107,13 @@ class UpdatePlanSection extends ConsumerWidget {
               key: const Key('update-plan-last'),
               title: Text(planStateText(context, ref, last)),
             ),
+          if (last != null && last.renewable)
+            ListTile(
+              key: const Key('update-plan-renew'),
+              leading: const Icon(Icons.refresh),
+              title: Text(l10n.updatePlanRenew(last.plan.toVersion)),
+              onTap: () => unawaited(_renew(context, ref, last)),
+            ),
           if (offer != null)
             ListTile(
               key: const Key('update-plan-prepare'),
@@ -131,6 +138,22 @@ class UpdatePlanSection extends ConsumerWidget {
       context,
       ref,
       () => UpdatePlanApi(api).prepare(version),
+    );
+    ref.invalidate(updatePlanProvider);
+    if (ok && context.mounted) await showUpdateSheet(context);
+  }
+
+  static Future<void> _renew(
+    BuildContext context,
+    WidgetRef ref,
+    UpdatePlanView view,
+  ) async {
+    final api = ref.read(connectionProvider).connection?.api;
+    if (api == null) return;
+    final ok = await _guard(
+      context,
+      ref,
+      () => UpdatePlanApi(api).renew(planId: view.plan.id, digest: view.digest),
     );
     ref.invalidate(updatePlanProvider);
     if (ok && context.mounted) await showUpdateSheet(context);

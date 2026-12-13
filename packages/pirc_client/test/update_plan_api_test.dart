@@ -75,9 +75,23 @@ void main() {
       expect(status.active, isNull);
     });
 
-    test('a plan run by hand is never cancelled from the app', () {
+    test('a plan run by hand is never cancelled or renewed from the app', () {
       final view = UpdatePlanView.fromJson(_view(consent: 'owner_cli'));
       expect(view.cancellable, isFalse);
+      expect(
+        UpdatePlanView.fromJson(
+          _view(state: 'expired', consent: 'owner_cli'),
+        ).renewable,
+        isFalse,
+      );
+      expect(
+        UpdatePlanView.fromJson(_view(state: 'expired')).renewable,
+        isTrue,
+      );
+      expect(
+        UpdatePlanView.fromJson(_view(state: 'aborted')).renewable,
+        isFalse,
+      );
     });
 
     test('reads the recorded consent and the drain', () {
@@ -161,6 +175,7 @@ void main() {
         overrun: const UpdateOverrun.toolBoundary(),
       );
       await api.cancel(_id);
+      await api.renew(planId: _id, digest: _digest);
       expect(
         [for (final r in transport.requests) r.json],
         [
@@ -180,8 +195,10 @@ void main() {
             'overrun': {'kind': 'tool_boundary'},
           },
           {'planId': _id},
+          {'planId': _id, 'digest': _digest},
         ],
       );
+      expect(transport.requests.last.path, '/api/updates/plan/renew');
     });
 
     test('Update now takes no deadline', () {
