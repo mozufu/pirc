@@ -25,7 +25,7 @@ use pirc_update_plan::socket::{
     Choice, ConsentRequest, Failure, MAX_EXTRA_MINUTES, MAX_LINE_BYTES, Op, Overrun, PlanView,
     Request, Response, Status, WHEN_IDLE_MAX_SECONDS,
 };
-use pirc_update_plan::{Action, Consent, Install, Plan, State as PlanState};
+use pirc_update_plan::{Action, Consent, Install, NativeMode, Plan, State as PlanState};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -329,6 +329,23 @@ fn summary(plan: &Plan) -> String {
     match &plan.install {
         Install::Compose { project, dir } => {
             lines.push(format!("Docker Compose project {project} in {dir}."));
+        }
+        Install::Native {
+            mode,
+            root,
+            platform,
+            services,
+        } => {
+            let who = match mode {
+                NativeMode::User => "run by the user who runs pirc",
+                NativeMode::System => "run by the pirc-updater account",
+            };
+            lines.push(format!("Native install in {root} ({platform}), {who}."));
+            let names: Vec<&str> = services
+                .iter()
+                .map(|service| service.name.as_str())
+                .collect();
+            lines.push(format!("Services restarted: {}.", names.join(", ")));
         }
     }
     if let Some(release) = &plan.release {

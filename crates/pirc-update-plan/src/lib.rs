@@ -48,6 +48,46 @@ pub enum Install {
     /// A Docker Compose install: its project and the directory it was
     /// started from.
     Compose { project: String, dir: String },
+    /// A native archive install (step 6a): `releases/<version>/` under
+    /// `root` and the `current` link the services start from.
+    Native {
+        mode: NativeMode,
+        root: String,
+        /// The archive's platform, as the release file names it
+        /// (`linux-x86_64`, `linux-arm64`, `macos-arm64`).
+        platform: String,
+        /// The services on this host the plan restarts.
+        services: Vec<Service>,
+    },
+}
+
+/// Who runs the native updater (P46).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NativeMode {
+    /// The user who runs pirc (systemd user units, LaunchAgents): no
+    /// privilege separation.
+    User,
+    /// A dedicated `pirc-updater` account owns the install; the services
+    /// run as `pirc`.
+    System,
+}
+
+/// A service a native plan restarts: what it runs and its unit (systemd)
+/// or label (launchd).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Service {
+    pub role: Role,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Gateway,
+    Chat,
+    Node,
 }
 
 /// One component the plan replaces, from one artifact to another (for
@@ -335,6 +375,48 @@ mod tests {
         assert_ne!(other.digest(), plan.digest());
         assert_eq!(Plan::from_value(value).unwrap(), plan);
     }
+
+    /// A native plan: its own vector, so its encoding is fixed too.
+    #[test]
+    fn a_native_plan_has_a_fixed_encoding() {
+        let mut plan = sample();
+        plan.install = Install::Native {
+            mode: NativeMode::User,
+            root: "/home/pirc/.local/pirc".to_owned(),
+            platform: "linux-x86_64".to_owned(),
+            services: vec![
+                Service {
+                    role: Role::Gateway,
+                    name: "pirc-gateway.service".to_owned(),
+                },
+                Service {
+                    role: Role::Chat,
+                    name: "pirc-chat.service".to_owned(),
+                },
+            ],
+        };
+        plan.changes = vec![Change {
+            component: "archive".to_owned(),
+            from: "v0.11.0".to_owned(),
+            to: "sha256:22".to_owned(),
+        }];
+        let value = serde_json::to_value(&plan).unwrap();
+        assert_eq!(
+            value["install"],
+            json!({
+                "kind": "native", "mode": "user", "root": "/home/pirc/.local/pirc",
+                "platform": "linux-x86_64",
+                "services": [
+                    {"role": "gateway", "name": "pirc-gateway.service"},
+                    {"role": "chat", "name": "pirc-chat.service"}
+                ]
+            })
+        );
+        assert_eq!(plan.digest().0, NATIVE_DIGEST);
+        assert_eq!(Plan::from_value(value).unwrap(), plan);
+    }
+
+    const NATIVE_DIGEST: &str = "19a4ff940a6543e1b7d327b5ae3cb105f08916fdb0ae520103b74ee76331a4a1";
 
     #[test]
     fn newer_or_unknown_plans_are_refused() {

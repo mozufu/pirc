@@ -150,5 +150,21 @@ mod tests {
             payload_hash(&plan),
             "7130349b39d618c9d4f653286ece83a0d1288e2d96557c39638bb80407864f05"
         );
+        // A native plan (step 6a), the plan crate's second vector.
+        let mut native = plan;
+        native["install"] = json!({
+            "kind": "native", "mode": "user", "root": "/home/pirc/.local/pirc",
+            "platform": "linux-x86_64",
+            "services": [
+                { "role": "gateway", "name": "pirc-gateway.service" },
+                { "role": "chat", "name": "pirc-chat.service" }
+            ]
+        });
+        native["changes"] =
+            json!([{ "component": "archive", "from": "v0.11.0", "to": "sha256:22" }]);
+        assert_eq!(
+            payload_hash(&native),
+            "19a4ff940a6543e1b7d327b5ae3cb105f08916fdb0ae520103b74ee76331a4a1"
+        );
     }
 }
