@@ -114,6 +114,35 @@ pub fn pull(reference: &str) -> Result<(), String> {
     visible(&["pull", "--quiet", reference])
 }
 
+/// `docker pull`, stopped when it takes longer than `limit` (a registry that
+/// stops answering must not hold the install lock for ever).
+pub fn pull_within(reference: &str, limit: std::time::Duration) -> Result<(), String> {
+    let mut child = docker(&["pull", "--quiet", reference])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        // Docker's reason for a failure goes to the service's log.
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|error| format!("cannot run docker: {error}"))?;
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => return Err(format!("docker pull {reference} failed ({status})")),
+            Ok(None) if start.elapsed() >= limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!(
+                    "docker pull {reference} took longer than {} minutes",
+                    limit.as_secs() / 60
+                ));
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(500)),
+            Err(error) => return Err(format!("cannot wait for docker pull: {error}")),
+        }
+    }
+}
+
 /// A local image: its ID and its version label.
 pub struct Image {
     pub id: String,

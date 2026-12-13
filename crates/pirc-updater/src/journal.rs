@@ -4,10 +4,11 @@
 //! before the updater acts on it, so after a crash or a kill the next run
 //! finds the plan and reconciles it instead of starting a second one.
 //!
-//! Each line is one JSON record. The first holds the plan, its digest and
-//! what to put back on a rollback; the others hold a state and a note. A
-//! last line cut short by a crash is ignored; any other unreadable line, or
-//! a record of a newer format, stops the updater.
+//! Each line is one JSON record. The first holds the plan, its digest, what
+//! to put back on a rollback and when the release's waiting period ends; the
+//! others hold a state and a note, and the consent record holds the owner's
+//! choice (6a). A last line cut short by a crash is ignored; any other
+//! unreadable line, or a record of a newer format, stops the updater.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -16,8 +17,9 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use pirc_release_info::Timestamp;
-use pirc_update_plan::{FORMAT, Plan, State};
-use serde_json::{Value, json};
+use pirc_update_plan::socket::{Choice, ConsentRecord, PlanView, READY_LIFETIME_SECONDS};
+use pirc_update_plan::{Consent, FORMAT, Plan, State};
+use serde_json::{Map, Value, json};
 
 /// Where the journal lives unless `PIRC_UPDATER_STATE_DIR` says otherwise.
 pub const DEFAULT_STATE_DIR: &str = "/var/lib/pirc/updater";
@@ -35,6 +37,13 @@ pub struct Entry {
     /// the plan is rolled back (none: there was no such file).
     pub keep: Option<String>,
     pub state: State,
+    /// When the state was recorded (RFC 3339) and its note.
+    pub updated_at: String,
+    pub note: String,
+    /// When the release's waiting period ends (RFC 3339), for an update.
+    pub waiting_until: Option<String>,
+    /// The owner's consent, once recorded (a plan approved by a bound grant).
+    pub consent: Option<ConsentRecord>,
     seq: u64,
 }
 
@@ -70,7 +79,12 @@ impl Journal {
 
     /// Records a new plan in `preparing`. Refused while another plan is
     /// active.
-    pub fn begin(&self, plan: Plan, keep: Option<String>) -> Result<Entry, String> {
+    pub fn begin(
+        &self,
+        plan: Plan,
+        keep: Option<String>,
+        waiting_until: Option<Timestamp>,
+    ) -> Result<Entry, String> {
         if let Some(active) = self.active()? {
             return Err(format!(
                 "plan {} is still {}: one plan at a time",
@@ -78,14 +92,17 @@ impl Journal {
             ));
         }
         let path = self.dir.join(format!("{}.jsonl", plan.id));
+        let at = now().to_rfc3339();
+        let waiting_until = waiting_until.map(Timestamp::to_rfc3339);
         let record = json!({
             "format": FORMAT,
             "seq": 1,
-            "at": now().to_rfc3339(),
+            "at": at,
             "state": State::Preparing,
             "plan": plan,
             "digest": plan.digest(),
             "keep": keep,
+            "waitingUntil": waiting_until,
         });
         let mut file = OpenOptions::new()
             .create_new(true)
@@ -102,6 +119,10 @@ impl Journal {
             plan,
             keep,
             state: State::Preparing,
+            updated_at: at,
+            note: String::new(),
+            waiting_until,
+            consent: None,
             seq: 1,
         })
     }
@@ -117,8 +138,18 @@ impl Journal {
             if path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
                 continue;
             }
-            let modified = fs::metadata(&path)
-                .and_then(|metadata| metadata.modified())
+            let metadata = fs::metadata(&path).ok();
+            // A plan another process has just created and not yet written:
+            // its writer holds the install lock, and a reader without it
+            // (`status`) sees it on its next read.
+            if metadata
+                .as_ref()
+                .is_some_and(|metadata| metadata.len() == 0)
+            {
+                continue;
+            }
+            let modified = metadata
+                .and_then(|metadata| metadata.modified().ok())
                 .unwrap_or(UNIX_EPOCH);
             entries.push((modified, Entry::read(&path)?));
         }
@@ -179,6 +210,16 @@ impl Entry {
                 .get("seq")
                 .and_then(Value::as_u64)
                 .ok_or_else(|| at("no sequence number"))?;
+            let text_of = |key: &str| record.get(key).and_then(Value::as_str).map(str::to_owned);
+            let updated_at = text_of("at").unwrap_or_default();
+            let note = text_of("note").unwrap_or_default();
+            let consent = match record.get("consent") {
+                None | Some(Value::Null) => None,
+                Some(consent) => Some(
+                    serde_json::from_value::<ConsentRecord>(consent.clone())
+                        .map_err(|error| at(&format!("the consent does not parse: {error}")))?,
+                ),
+            };
             match &mut entry {
                 None => {
                     let plan = Plan::from_value(record.get("plan").cloned().unwrap_or_default())
@@ -188,12 +229,13 @@ impl Entry {
                     }
                     entry = Some(Entry {
                         path: path.to_owned(),
-                        keep: record
-                            .get("keep")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned),
+                        keep: text_of("keep"),
+                        waiting_until: text_of("waitingUntil"),
                         plan,
                         state,
+                        updated_at,
+                        note,
+                        consent,
                         seq,
                     });
                 }
@@ -202,6 +244,11 @@ impl Entry {
                         return Err(at("out of sequence"));
                     }
                     entry.state = state;
+                    entry.updated_at = updated_at;
+                    entry.note = note;
+                    if consent.is_some() {
+                        entry.consent = consent;
+                    }
                     entry.seq = seq;
                 }
             }
@@ -211,27 +258,86 @@ impl Entry {
 
     /// Records `next` before the updater acts on it.
     pub fn record(&mut self, next: State, note: &str) -> Result<(), String> {
+        self.append(next, note, None)
+    }
+
+    /// Records the owner's consent: the plan becomes `consented`.
+    pub fn record_consent(&mut self, consent: ConsentRecord) -> Result<(), String> {
+        let note = match consent.choice {
+            Choice::Now => "approved by the owner: update now",
+            Choice::WhenIdle => "approved by the owner: update when idle",
+        };
+        self.append(State::Consented, note, Some(consent))
+    }
+
+    fn append(
+        &mut self,
+        next: State,
+        note: &str,
+        consent: Option<ConsentRecord>,
+    ) -> Result<(), String> {
         if !self.state.may_become(next, self.plan.consent) {
             return Err(format!(
                 "plan {} cannot go from {} to {next}",
                 self.plan.id, self.state
             ));
         }
-        let record = json!({
-            "format": FORMAT,
-            "seq": self.seq + 1,
-            "at": now().to_rfc3339(),
-            "state": next,
-            "note": note,
-        });
+        let at = now().to_rfc3339();
+        let mut record = Map::new();
+        record.insert("format".to_owned(), json!(FORMAT));
+        record.insert("seq".to_owned(), json!(self.seq + 1));
+        record.insert("at".to_owned(), json!(at));
+        record.insert("state".to_owned(), json!(next));
+        record.insert("note".to_owned(), json!(note));
+        if let Some(consent) = &consent {
+            record.insert("consent".to_owned(), json!(consent));
+        }
         let mut file = OpenOptions::new()
             .append(true)
             .open(&self.path)
             .map_err(|error| format!("cannot open {}: {error}", self.path.display()))?;
-        write_line(&mut file, &record, &self.path)?;
+        write_line(&mut file, &Value::Object(record), &self.path)?;
         self.state = next;
+        self.updated_at = at;
+        self.note = note.to_owned();
+        if consent.is_some() {
+            self.consent = consent;
+        }
         self.seq += 1;
         Ok(())
+    }
+
+    /// When a plan waiting for the owner ends by itself: a `ready` plan
+    /// prepared for a bound grant 20 minutes after it became ready, a
+    /// consented one at its consent's deadline.
+    pub fn expires_at(&self) -> Option<Timestamp> {
+        if self.plan.consent != Consent::BoundGrant {
+            return None;
+        }
+        match self.state {
+            State::Ready => Timestamp::parse(&self.updated_at)
+                .ok()
+                .map(|at| Timestamp::from_unix(at.unix() + READY_LIFETIME_SECONDS)),
+            State::Consented | State::WaitingIdle => self
+                .consent
+                .as_ref()
+                .and_then(|consent| Timestamp::parse(&consent.deadline).ok()),
+            _ => None,
+        }
+    }
+
+    /// The plan as the control socket shows it.
+    pub fn view(&self) -> PlanView {
+        PlanView {
+            plan: serde_json::to_value(&self.plan).expect("a plan serializes"),
+            digest: self.plan.digest().0,
+            state: self.state,
+            updated_at: self.updated_at.clone(),
+            note: self.note.clone(),
+            waiting_until: self.waiting_until.clone(),
+            expires_at: self.expires_at().map(Timestamp::to_rfc3339),
+            consent: self.consent.clone(),
+        }
     }
 }
 
@@ -281,7 +387,9 @@ mod tests {
     fn a_plan_is_recorded_and_read_back() {
         let dir = scratch();
         let journal = Journal::open(&dir).unwrap();
-        let mut entry = journal.begin(plan(), Some("kept".to_owned())).unwrap();
+        let mut entry = journal
+            .begin(plan(), Some("kept".to_owned()), None)
+            .unwrap();
         entry.record(State::Ready, "").unwrap();
         entry.record(State::Swapping, "").unwrap();
         // Not allowed from swapping: refused and not written.
@@ -293,7 +401,7 @@ mod tests {
         // One plan at a time.
         assert!(
             journal
-                .begin(plan(), None)
+                .begin(plan(), None, None)
                 .unwrap_err()
                 .contains("one plan at a time")
         );
@@ -301,7 +409,7 @@ mod tests {
         entry.record(State::RolledBack, "").unwrap();
         assert!(journal.active().unwrap().is_none());
         assert_eq!(journal.last().unwrap().unwrap().state, State::RolledBack);
-        journal.begin(plan(), None).unwrap();
+        journal.begin(plan(), None, None).unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -309,7 +417,7 @@ mod tests {
     fn a_torn_last_line_is_ignored_and_damage_is_not() {
         let dir = scratch();
         let journal = Journal::open(&dir).unwrap();
-        let mut entry = journal.begin(plan(), None).unwrap();
+        let mut entry = journal.begin(plan(), None, None).unwrap();
         entry.record(State::Ready, "").unwrap();
         let path = entry.path.clone();
         let mut file = OpenOptions::new().append(true).open(&path).unwrap();
@@ -324,7 +432,7 @@ mod tests {
     fn a_newer_format_or_a_changed_plan_is_refused() {
         let dir = scratch();
         let journal = Journal::open(&dir).unwrap();
-        let entry = journal.begin(plan(), None).unwrap();
+        let entry = journal.begin(plan(), None, None).unwrap();
         let text = fs::read_to_string(&entry.path).unwrap();
         fs::write(&entry.path, text.replace("\"1.0.1\"", "\"9.9.9\"")).unwrap();
         assert!(journal.active().unwrap_err().contains("digest"));

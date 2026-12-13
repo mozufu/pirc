@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use pirc_release_fetch::Github;
-use pirc_release_info::{ReleaseFacts, Version, parse_index};
+use pirc_release_info::{ReleaseFacts, Timestamp, Version, parse_index};
 use pirc_update_plan::{
     Action, Change, Consent, FORMAT as PLAN_FORMAT, Install as InstallKind, Plan, Release, State,
 };
@@ -27,7 +27,7 @@ use crate::target::{self, Request};
 /// The services the updater recreates, in order; `net` holds the network
 /// namespace and is never part of an update.
 const SERVICES: [&str; 2] = ["gateway", "chat"];
-const LOCK: &str = "pirc-updater.lock";
+pub const LOCK: &str = "pirc-updater.lock";
 
 pub struct Options {
     pub allow_prereleases: bool,
@@ -39,15 +39,15 @@ pub struct Options {
 }
 
 /// The install in the current directory.
-struct Install {
-    dir: PathBuf,
-    project: String,
+pub struct Install {
+    pub dir: PathBuf,
+    pub project: String,
     /// Held while the updater works, so two runs never overlap.
     _lock: File,
 }
 
 impl Install {
-    fn open() -> Result<Self, String> {
+    pub fn open() -> Result<Self, String> {
         let dir =
             std::env::current_dir().map_err(|error| format!("no working directory: {error}"))?;
         if !dir.join(FILE).is_file() {
@@ -99,7 +99,7 @@ impl Install {
         })
     }
 
-    fn read(&self, name: &str) -> Result<Images, String> {
+    pub fn read(&self, name: &str) -> Result<Images, String> {
         let text = fs::read_to_string(self.dir.join(name))
             .map_err(|error| format!("cannot read {name}: {error}"))?;
         Images::parse(&text).map_err(|error| format!("{name}: {error}"))
@@ -107,7 +107,7 @@ impl Install {
 
     /// The version both services run; they must run the images of the
     /// image file and agree.
-    fn installed(&self, images: &Images) -> Result<Version, String> {
+    pub fn installed(&self, images: &Images) -> Result<Version, String> {
         let mut versions = Vec::new();
         for (service, image) in SERVICES.iter().zip([&images.gateway, &images.node]) {
             let container = docker::container(&self.project, service)?
@@ -262,7 +262,7 @@ async fn read_release(
     Ok((index, facts))
 }
 
-fn state_dir() -> PathBuf {
+pub fn state_dir() -> PathBuf {
     std::env::var_os("PIRC_UPDATER_STATE_DIR")
         .filter(|dir| !dir.is_empty())
         .map_or_else(|| PathBuf::from(DEFAULT_STATE_DIR), PathBuf::from)
@@ -344,7 +344,7 @@ fn plan_images(plan: &Plan, to: bool, updater: &ImageRef) -> Result<Images, Stri
 /// swapped it is aborted; after the commit it is done; in between, the
 /// images it replaced and the previous-images file it found are put back.
 /// Returns what happened.
-fn reconcile(
+pub fn reconcile(
     install: &Install,
     mut entry: Entry,
     current: &Images,
@@ -359,6 +359,14 @@ fn reconcile(
         ));
     }
     if !state.is_changing() {
+        if entry.plan.consent == Consent::BoundGrant {
+            // Prepared through the Gateway and not started: a run by hand
+            // replaces it.
+            entry.record(State::Aborted, "ended by a run of the updater by hand")?;
+            return Ok(format!(
+                "plan {id}, prepared through the Gateway, was {state}; it is aborted"
+            ));
+        }
         entry.record(State::Aborted, "interrupted before anything was swapped")?;
         return Ok(format!(
             "plan {id} was interrupted while {state}, before anything was swapped; it is aborted"
@@ -463,7 +471,7 @@ fn apply(
     }
 }
 
-fn changes(current: &Images, next: &Images) -> Vec<Change> {
+pub fn changes(current: &Images, next: &Images) -> Vec<Change> {
     vec![
         Change {
             component: "gateway".to_owned(),
@@ -478,7 +486,7 @@ fn changes(current: &Images, next: &Images) -> Vec<Change> {
     ]
 }
 
-fn compose_install(install: &Install) -> InstallKind {
+pub fn compose_install(install: &Install) -> InstallKind {
     InstallKind::Compose {
         project: install.project.clone(),
         dir: install.dir.display().to_string(),
@@ -486,17 +494,32 @@ fn compose_install(install: &Install) -> InstallKind {
 }
 
 /// The previous-images file as it is now, kept in the journal.
-fn kept(install: &Install) -> Option<String> {
+pub fn kept(install: &Install) -> Option<String> {
     fs::read_to_string(install.dir.join(PREVIOUS)).ok()
 }
 
-/// `pirc-updater compose update <version>`.
-pub async fn update(github: &Github, wanted: &Version, options: &Options) -> Result<(), String> {
-    let install = Install::open()?;
-    let current = install.read(FILE)?;
-    current.check_names(&options.registry)?;
-    let journal = open_journal(&install, &current, options.settle)?;
-    let installed = install.installed(&current)?;
+/// An update the updater has checked: the plan to record and the images it
+/// leads to.
+pub struct Checked {
+    pub plan: Plan,
+    pub next: Images,
+    /// When the release's waiting period ends.
+    pub waiting_until: Timestamp,
+    /// The waiting period is not over.
+    pub early: bool,
+}
+
+/// Reads the release of `wanted` on GitHub and checks it as step 0 says,
+/// for the install running `current`; the plan is approved by `consent`.
+pub async fn check_update(
+    install: &Install,
+    current: &Images,
+    github: &Github,
+    wanted: &Version,
+    options: &Options,
+    consent: Consent,
+) -> Result<Checked, String> {
+    let installed = install.installed(current)?;
     let (index, facts) = read_release(github, wanted).await?;
     let target = target::choose(
         &index,
@@ -519,24 +542,71 @@ pub async fn update(github: &Github, wanted: &Version, options: &Options) -> Res
         format: PLAN_FORMAT,
         id: new_id()?,
         action: Action::Update,
-        consent: Consent::OwnerCli,
-        install: compose_install(&install),
+        consent,
+        install: compose_install(install),
         from_version: installed.to_string(),
         to_version: target.version.to_string(),
         release: Some(Release {
             tag: format!("v{}", target.version),
             published_at: target.published_at.to_rfc3339(),
         }),
-        changes: changes(&current, &next),
+        changes: changes(current, &next),
         created_at: now().to_rfc3339(),
     };
+    Ok(Checked {
+        plan,
+        next,
+        waiting_until: Timestamp::from_unix(target.published_at.unix() + target.wait_hours * 3600),
+        early: target.early,
+    })
+}
+
+/// Pulls the images of `next` by digest and checks that each is labelled
+/// `version`; each pull is stopped after `limit`, when one is given. Nothing
+/// is started or changed.
+pub fn pull(next: &Images, version: &str, limit: Option<Duration>) -> Result<(), String> {
+    for image in [&next.gateway, &next.node] {
+        match limit {
+            Some(limit) => docker::pull_within(&image.to_string(), limit)?,
+            None => docker::pull(&image.to_string())?,
+        }
+        let pulled = docker::image(&image.to_string())?;
+        if pulled.version.as_deref() != Some(version) {
+            return Err(format!(
+                "{image} is labelled {}, not {version}",
+                pulled.version.as_deref().unwrap_or("without a version"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `pirc-updater compose update <version>`.
+pub async fn update(github: &Github, wanted: &Version, options: &Options) -> Result<(), String> {
+    let install = Install::open()?;
+    let current = install.read(FILE)?;
+    current.check_names(&options.registry)?;
+    let journal = open_journal(&install, &current, options.settle)?;
+    let checked = check_update(
+        &install,
+        &current,
+        github,
+        wanted,
+        options,
+        Consent::OwnerCli,
+    )
+    .await?;
+    let plan = &checked.plan;
     println!(
-        "plan {}: update {} from {installed} to {} (published {}{})",
+        "plan {}: update {} from {} to {} (published {}{})",
         plan.id,
         install.project,
-        target.version,
-        target.published_at.to_rfc3339(),
-        if target.early {
+        plan.from_version,
+        plan.to_version,
+        plan.release
+            .as_ref()
+            .map_or("", |release| release.published_at.as_str()),
+        if checked.early {
             ", inside its waiting period"
         } else {
             ""
@@ -544,32 +614,25 @@ pub async fn update(github: &Github, wanted: &Version, options: &Options) -> Res
     );
     println!(
         "this updater does not drain or back up yet: replies in progress end, and returning \
-         to {installed} keeps no data written after a migration (back up first, see \
-         docs/deploy/docker.md)"
+         to {} keeps no data written after a migration (back up first, see \
+         docs/deploy/docker.md)",
+        plan.from_version
     );
-    let mut entry = journal.begin(plan, kept(&install))?;
-    for image in [&next.gateway, &next.node] {
-        let checked = docker::pull(&image.to_string())
-            .and_then(|()| docker::image(&image.to_string()))
-            .and_then(|pulled| {
-                if pulled.version.as_deref() == Some(&target.version.to_string()) {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "{image} is labelled {}, not {}",
-                        pulled.version.as_deref().unwrap_or("without a version"),
-                        target.version
-                    ))
-                }
-            });
-        if let Err(problem) = checked {
-            entry.record(State::Aborted, &problem)?;
-            return Err(format!("{problem}: nothing was changed"));
-        }
+    let to_version = plan.to_version.clone();
+    let mut entry = journal.begin(checked.plan, kept(&install), Some(checked.waiting_until))?;
+    if let Err(problem) = pull(&checked.next, &to_version, None) {
+        entry.record(State::Aborted, &problem)?;
+        return Err(format!("{problem}: nothing was changed"));
     }
     entry.record(State::Ready, "")?;
-    apply(&install, &mut entry, &current, &next, options.settle)?;
-    println!("updated to {}", target.version);
+    apply(
+        &install,
+        &mut entry,
+        &current,
+        &checked.next,
+        options.settle,
+    )?;
+    println!("updated to {to_version}");
     Ok(())
 }
 
@@ -611,7 +674,7 @@ pub fn rollback(options: &Options) -> Result<(), String> {
         "plan {}: return {} to {}, {}",
         plan.id, install.project, previous.gateway, previous.node
     );
-    let mut entry = journal.begin(plan, kept(&install))?;
+    let mut entry = journal.begin(plan, kept(&install), None)?;
     entry.record(State::Ready, "")?;
     apply(&install, &mut entry, &current, &previous, options.settle)?;
     println!("the install runs {}", entry.plan.to_version);

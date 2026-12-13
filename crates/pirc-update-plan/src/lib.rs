@@ -1,8 +1,11 @@
 //! The update plan (M10 step 6): one immutable plan per attempt, owned by
 //! the coordinator (the updater on the Gateway host), shown by the Gateway
 //! and approved by digest (6b). This crate holds what both sides must agree
-//! on: the plan's fields, its digest and the states a plan moves through.
-//! The coordinator's journal, which records the states, is the updater's.
+//! on: the plan's fields, its digest, the states a plan moves through and
+//! the messages of the updater's control socket ([`socket`]). The
+//! coordinator's journal, which records the states, is the updater's.
+
+pub mod socket;
 
 use std::fmt;
 
@@ -175,7 +178,9 @@ pub enum State {
     Done,
     /// Stopped before anything was swapped; nothing changed.
     Aborted,
-    /// The deadline of an **Update when idle** passed; nothing changed.
+    /// A deadline passed before anything changed: a `ready` plan was not
+    /// approved in time, or a consented one did not start draining before
+    /// its consent's deadline.
     Expired,
     RollingBack,
     RolledBack,

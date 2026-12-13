@@ -1,23 +1,28 @@
 //! `pirc-updater`: updates a pirc install to a release it has checked on
 //! GitHub itself (M10 step 5d, first part: the Compose install, run by the
-//! owner). See docs/deploy/docker.md.
+//! owner), and serves the coordinator's control socket to the Gateway (step
+//! 6a). See docs/deploy/docker.md.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use pirc_release_fetch::Github;
 use pirc_release_info::{Version, github_stand_in};
+use pirc_update_plan::socket::DEFAULT_SOCKET;
 
 mod compose;
 mod docker;
 mod images;
 mod journal;
+mod serve;
 mod target;
 
 const USAGE: &str = "usage:
   pirc-updater compose status
   pirc-updater compose update <version> [--prereleases] [--now] [--settle <seconds>]
   pirc-updater compose rollback [--settle <seconds>]
+  pirc-updater compose serve [--socket <path>] [--socket-owner <uid>:<gid>] [--settle <seconds>]
   pirc-updater --version
 Run it from the install directory (docs/deploy/docker.md).";
 const USER_AGENT: &str = "pirc-updater";
@@ -51,6 +56,11 @@ enum Action {
     Status,
     Update(Version),
     Rollback,
+    /// The control socket for the Gateway (6a).
+    Serve {
+        socket: PathBuf,
+        owner: Option<(u32, u32)>,
+    },
 }
 
 struct Command {
@@ -69,6 +79,10 @@ impl Command {
         let action = match words.next() {
             Some("status") => Action::Status,
             Some("rollback") => Action::Rollback,
+            Some("serve") => Action::Serve {
+                socket: PathBuf::from(DEFAULT_SOCKET),
+                owner: None,
+            },
             Some("update") => {
                 let version = words.next().ok_or("update needs a version")?;
                 let version = version.strip_prefix('v').unwrap_or(version);
@@ -89,6 +103,27 @@ impl Command {
             match word {
                 "--prereleases" if updating => command.prereleases = true,
                 "--now" if updating => command.now = true,
+                "--socket" => match &mut command.action {
+                    Action::Serve { socket, .. } => {
+                        let path = words.next().ok_or("--socket takes a path")?;
+                        if !path.starts_with('/') {
+                            return Err("--socket takes an absolute path".to_owned());
+                        }
+                        *socket = PathBuf::from(path);
+                    }
+                    _ => return Err("--socket is for serve".to_owned()),
+                },
+                "--socket-owner" => match &mut command.action {
+                    Action::Serve { owner, .. } => {
+                        let ids = words
+                            .next()
+                            .and_then(|ids| ids.split_once(':'))
+                            .and_then(|(uid, gid)| Some((uid.parse().ok()?, gid.parse().ok()?)))
+                            .ok_or("--socket-owner takes <uid>:<gid>")?;
+                        *owner = Some(ids);
+                    }
+                    _ => return Err("--socket-owner is for serve".to_owned()),
+                },
                 "--settle" if !matches!(command.action, Action::Status) => {
                     let seconds = words
                         .next()
@@ -152,6 +187,12 @@ fn run(command: Command) -> Result<(), String> {
     match command.action {
         Action::Status => compose::status(&options),
         Action::Rollback => compose::rollback(&options),
+        Action::Serve { socket, owner } => serve::serve(serve::ServeOptions {
+            socket,
+            owner,
+            compose: options,
+            github_base: github,
+        }),
         Action::Update(version) => {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()

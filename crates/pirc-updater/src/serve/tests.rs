@@ -1,0 +1,390 @@
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
+
+use pirc_update_plan::{Action, Change, FORMAT, Install as InstallKind, Plan, Release};
+use serde_json::{Value, json};
+
+use super::*;
+use crate::journal::new_id;
+
+const HOUR: i64 = 3600;
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    /// A short directory under /tmp: a socket path must fit in about 100
+    /// bytes, which the Nix shell's TMPDIR does not leave.
+    fn new() -> Self {
+        let dir = PathBuf::from("/tmp").join(&new_id().unwrap()[..12]);
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn plan(consent: Consent) -> Plan {
+    Plan {
+        format: FORMAT,
+        id: new_id().unwrap(),
+        action: Action::Update,
+        consent,
+        install: InstallKind::Compose {
+            project: "pirc".to_owned(),
+            dir: "/srv/pirc".to_owned(),
+        },
+        from_version: "1.0.0".to_owned(),
+        to_version: "1.0.1".to_owned(),
+        release: Some(Release {
+            tag: "v1.0.1".to_owned(),
+            published_at: "2026-12-01T00:00:00Z".to_owned(),
+        }),
+        changes: vec![Change {
+            component: "gateway".to_owned(),
+            from: "a".to_owned(),
+            to: "b".to_owned(),
+        }],
+        created_at: now().to_rfc3339(),
+    }
+}
+
+/// A plan in `ready`, its waiting period over `waited` seconds ago.
+fn ready(journal: &Journal, consent: Consent, waited: i64) -> Entry {
+    let waiting_until = Timestamp::from_unix(now().unix() - waited);
+    let mut entry = journal
+        .begin(plan(consent), None, Some(waiting_until))
+        .unwrap();
+    if consent == Consent::BoundGrant {
+        entry.record(State::Ready, "").unwrap();
+    }
+    entry
+}
+
+fn request(entry: &Entry, choice: Choice) -> ConsentRequest {
+    ConsentRequest {
+        plan: entry.plan.id.clone(),
+        digest: entry.plan.digest().0,
+        choice,
+        deadline: None,
+        overrun: Overrun::Cancel,
+    }
+}
+
+fn at(offset: i64) -> Timestamp {
+    Timestamp::from_unix(now().unix() + offset)
+}
+
+fn code(result: Result<PlanView, Failure>) -> String {
+    result.unwrap_err().code
+}
+
+#[test]
+fn consent_is_recorded_once_for_the_ready_plan_with_its_digest() {
+    let scratch = Scratch::new();
+    let journal = Journal::open(&scratch.0).unwrap();
+    let entry = ready(&journal, Consent::BoundGrant, HOUR);
+    let mut wrong = request(&entry, Choice::Now);
+    wrong.digest = "0".repeat(64);
+    assert_eq!(code(consent(&journal, &wrong, now())), Failure::CONFLICT);
+    wrong = request(&entry, Choice::Now);
+    wrong.plan = new_id().unwrap();
+    assert_eq!(code(consent(&journal, &wrong, now())), Failure::NOT_FOUND);
+    // Refusals changed nothing.
+    assert_eq!(journal.active().unwrap().unwrap().state, State::Ready);
+
+    let view = consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
+    assert_eq!(view.state, State::Consented);
+    let record = view.consent.unwrap();
+    assert_eq!(record.choice, Choice::Now);
+    let deadline = Timestamp::parse(&record.deadline).unwrap();
+    assert!((deadline.unix() - now().unix() - UPDATE_NOW_SECONDS).abs() <= 2);
+    assert_eq!(view.expires_at.as_deref(), Some(record.deadline.as_str()));
+    // Read back from disk, and never accepted twice.
+    let active = journal.active().unwrap().unwrap();
+    assert_eq!(active.consent.unwrap().overrun, Overrun::Cancel);
+    assert_eq!(
+        code(consent(&journal, &request(&entry, Choice::Now), now())),
+        Failure::CONFLICT
+    );
+}
+
+#[test]
+fn a_plan_run_by_hand_or_not_ready_takes_no_consent() {
+    let scratch = Scratch::new();
+    let journal = Journal::open(&scratch.0).unwrap();
+    let mut entry = ready(&journal, Consent::OwnerCli, HOUR);
+    entry.record(State::Ready, "").unwrap();
+    assert_eq!(
+        code(consent(&journal, &request(&entry, Choice::Now), now())),
+        Failure::CONFLICT
+    );
+    assert_eq!(code(cancel(&journal, &entry.plan.id)), Failure::CONFLICT);
+    entry.record(State::Aborted, "").unwrap();
+
+    let preparing = journal
+        .begin(plan(Consent::BoundGrant), None, Some(at(-HOUR)))
+        .unwrap();
+    assert_eq!(
+        code(consent(&journal, &request(&preparing, Choice::Now), now())),
+        Failure::CONFLICT
+    );
+    assert_eq!(
+        code(cancel(&journal, &preparing.plan.id)),
+        Failure::CONFLICT
+    );
+}
+
+#[test]
+fn update_when_idle_waits_for_the_waiting_period_and_a_bounded_deadline() {
+    let scratch = Scratch::new();
+    let journal = Journal::open(&scratch.0).unwrap();
+    // Inside the waiting period: only Update now.
+    let early = ready(&journal, Consent::BoundGrant, -HOUR);
+    let refused = consent(&journal, &request(&early, Choice::WhenIdle), now()).unwrap_err();
+    assert_eq!(refused.code, Failure::REFUSED);
+    assert!(
+        refused.message.contains("only Update now"),
+        "{}",
+        refused.message
+    );
+    let mut with_deadline = request(&early, Choice::Now);
+    with_deadline.deadline = Some(at(HOUR).to_rfc3339());
+    assert_eq!(
+        code(consent(&journal, &with_deadline, now())),
+        Failure::INVALID
+    );
+    assert_eq!(
+        consent(&journal, &request(&early, Choice::Now), now())
+            .unwrap()
+            .state,
+        State::Consented
+    );
+    cancel(&journal, &early.plan.id).unwrap();
+
+    let entry = ready(&journal, Consent::BoundGrant, HOUR);
+    for (deadline, extra) in [
+        (Some(at(-60)), 30),
+        (Some(at(WHEN_IDLE_MAX_SECONDS + 60)), 30),
+        (Some(Timestamp::from_unix(0)), 30),
+        (None, 0),
+        (None, MAX_EXTRA_MINUTES + 1),
+    ] {
+        let mut wrong = request(&entry, Choice::WhenIdle);
+        wrong.deadline = deadline.map(Timestamp::to_rfc3339);
+        wrong.overrun = Overrun::Wait {
+            extra_minutes: extra,
+        };
+        assert_eq!(
+            code(consent(&journal, &wrong, now())),
+            Failure::INVALID,
+            "{deadline:?} {extra}"
+        );
+    }
+    let mut good = request(&entry, Choice::WhenIdle);
+    good.overrun = Overrun::Wait { extra_minutes: 30 };
+    let record = consent(&journal, &good, now()).unwrap().consent.unwrap();
+    let deadline = Timestamp::parse(&record.deadline).unwrap();
+    assert!((deadline.unix() - now().unix() - WHEN_IDLE_DEFAULT_SECONDS).abs() <= 2);
+}
+
+#[test]
+fn plans_waiting_for_the_owner_expire() {
+    let scratch = Scratch::new();
+    let journal = Journal::open(&scratch.0).unwrap();
+    let entry = ready(&journal, Consent::BoundGrant, HOUR);
+    // Approved too late: the plan ends and says so.
+    let late = consent(&journal, &request(&entry, Choice::Now), at(21 * 60)).unwrap_err();
+    assert_eq!(late.code, Failure::CONFLICT);
+    assert!(late.message.contains("expired"));
+    assert!(journal.active().unwrap().is_none());
+    assert_eq!(journal.last().unwrap().unwrap().state, State::Expired);
+
+    let entry = ready(&journal, Consent::BoundGrant, HOUR);
+    consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
+    let active = journal.active().unwrap().unwrap();
+    assert!(!settle_waiting(active, at(10 * 60)).unwrap());
+    let active = journal.active().unwrap().unwrap();
+    assert!(settle_waiting(active, at(16 * 60)).unwrap());
+    let last = journal.last().unwrap().unwrap();
+    assert_eq!(last.state, State::Expired);
+    assert!(last.note.contains("deadline"));
+
+    // A plan left while preparing is aborted at start; one run by hand is
+    // left to its own run.
+    let preparing = journal
+        .begin(plan(Consent::BoundGrant), None, None)
+        .unwrap();
+    assert!(settle_waiting(preparing, now()).unwrap());
+    assert_eq!(journal.last().unwrap().unwrap().state, State::Aborted);
+    let by_hand = journal.begin(plan(Consent::OwnerCli), None, None).unwrap();
+    assert!(!settle_waiting(by_hand, at(HOUR)).unwrap());
+}
+
+#[test]
+fn cancel_ends_a_plan_before_it_starts() {
+    let scratch = Scratch::new();
+    let journal = Journal::open(&scratch.0).unwrap();
+    let entry = ready(&journal, Consent::BoundGrant, HOUR);
+    let status_before = status(&journal).unwrap();
+    assert_eq!(status_before.active.unwrap().state, State::Ready);
+    assert!(status_before.last.is_none());
+    consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
+    assert_eq!(
+        code(cancel(&journal, &new_id().unwrap())),
+        Failure::NOT_FOUND
+    );
+    let view = cancel(&journal, &entry.plan.id).unwrap();
+    assert_eq!(view.state, State::Aborted);
+    assert_eq!(view.note, "cancelled by the owner");
+    // The consent stays on the record.
+    assert!(view.consent.is_some());
+    let status_after = status(&journal).unwrap();
+    assert!(status_after.active.is_none());
+    assert_eq!(status_after.last.unwrap().state, State::Aborted);
+}
+
+fn server(scratch: &Scratch) -> Arc<Server> {
+    Arc::new(Server {
+        state_dir: scratch.0.join("state"),
+        install_dir: scratch.0.clone(),
+        compose: Options {
+            allow_prereleases: false,
+            inside_waiting_period: false,
+            settle: Duration::from_secs(1),
+            registry: crate::REGISTRY.to_owned(),
+        },
+        github_base: None,
+        writing: Mutex::new(()),
+        pulling: AtomicBool::new(false),
+    })
+}
+
+fn ask(socket: &Path, line: &[u8]) -> Value {
+    let mut stream = UnixStream::connect(socket).unwrap();
+    stream.write_all(line).unwrap();
+    let mut answer = String::new();
+    BufReader::new(stream).read_line(&mut answer).unwrap();
+    serde_json::from_str(&answer).unwrap()
+}
+
+#[test]
+fn the_socket_is_owner_only_and_answers_one_request_per_connection() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("u.sock");
+    // Never another kind of file.
+    fs::write(&path, "x").unwrap();
+    assert!(bind(&path, None).unwrap_err().contains("not a socket"));
+    fs::remove_file(&path).unwrap();
+    let listener = bind(&path, None).unwrap();
+    drop(listener);
+    // A socket an earlier run left is replaced.
+    let listener = bind(&path, None).unwrap();
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let server = server(&scratch);
+    let journal = Journal::open(&server.state_dir).unwrap();
+    let entry = ready(&journal, Consent::BoundGrant, HOUR);
+    let serving = server.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            serving.answer(stream.unwrap());
+        }
+    });
+
+    let answer = ask(&path, b"{\"protocol\":1,\"request\":{\"op\":\"status\"}}\n");
+    assert_eq!(answer["protocol"], 1);
+    assert_eq!(answer["status"]["active"]["state"], "ready");
+    assert_eq!(answer["status"]["active"]["digest"], entry.plan.digest().0);
+    assert_eq!(
+        answer["status"]["active"]["plan"]["id"],
+        json!(entry.plan.id)
+    );
+    // Another protocol, garbage, unknown fields and requests the updater
+    // never takes.
+    for (line, expected) in [
+        (
+            "{\"protocol\":2,\"request\":{\"op\":\"status\"}}\n",
+            "protocol",
+        ),
+        ("not json\n", "invalid"),
+        (
+            "{\"protocol\":1,\"request\":{\"op\":\"status\",\"image\":\"x\"}}\n",
+            "invalid",
+        ),
+        (
+            "{\"protocol\":1,\"request\":{\"op\":\"apply\",\"plan\":\"x\"}}\n",
+            "invalid",
+        ),
+        (
+            "{\"protocol\":1,\"request\":{\"op\":\"prepare\",\"version\":\"latest\"}}\n",
+            "invalid",
+        ),
+    ] {
+        let answer = ask(&path, line.as_bytes());
+        assert_eq!(answer["error"]["code"], expected, "{line}");
+    }
+    // Consent through the socket, then a request too long to read.
+    let consent_line =
+        serde_json::to_string(&Request::new(Op::Consent(request(&entry, Choice::Now)))).unwrap()
+            + "\n";
+    let answer = ask(&path, consent_line.as_bytes());
+    assert_eq!(answer["plan"]["state"], "consented", "{answer}");
+    let mut long = vec![b' '; MAX_LINE_BYTES + 10];
+    long.push(b'\n');
+    let answer = ask(&path, &long);
+    assert_eq!(answer["error"]["code"], "invalid");
+    // While another process holds the install lock, nothing is written.
+    let held = hold_install(&scratch.0).unwrap();
+    let cancel_line = format!(
+        "{{\"protocol\":1,\"request\":{{\"op\":\"cancel\",\"plan\":\"{}\"}}}}\n",
+        entry.plan.id
+    );
+    let answer = ask(&path, cancel_line.as_bytes());
+    assert_eq!(answer["error"]["code"], "busy");
+    drop(held);
+    let answer = ask(&path, cancel_line.as_bytes());
+    assert_eq!(answer["plan"]["state"], "aborted", "{answer}");
+}
+
+#[test]
+fn the_timer_ends_a_preparing_plan_no_worker_pulls_for() {
+    let scratch = Scratch::new();
+    let server = server(&scratch);
+    let journal = Journal::open(&server.state_dir).unwrap();
+    let left = journal
+        .begin(plan(Consent::BoundGrant), None, None)
+        .unwrap();
+    // While a worker pulls (it holds the install lock), the plan stays.
+    server.pulling.store(true, Ordering::SeqCst);
+    server.tick();
+    assert_eq!(journal.active().unwrap().unwrap().state, State::Preparing);
+    server.pulling.store(false, Ordering::SeqCst);
+    let held = hold_install(&scratch.0).unwrap();
+    server.tick();
+    assert_eq!(journal.active().unwrap().unwrap().state, State::Preparing);
+    drop(held);
+    server.tick();
+    let last = journal.last().unwrap().unwrap();
+    assert_eq!(last.plan.id, left.plan.id);
+    assert_eq!(last.state, State::Aborted);
+}
+
+#[test]
+fn a_plan_file_not_yet_written_is_not_read() {
+    let scratch = Scratch::new();
+    let journal = Journal::open(&scratch.0).unwrap();
+    fs::write(scratch.0.join("journal").join("upd_x.jsonl"), "").unwrap();
+    assert!(status(&journal).unwrap().active.is_none());
+    ready(&journal, Consent::BoundGrant, HOUR);
+    assert_eq!(
+        status(&journal).unwrap().active.unwrap().state,
+        State::Ready
+    );
+}
