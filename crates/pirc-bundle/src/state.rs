@@ -32,7 +32,8 @@ impl GatewayState {
         removed_on_error(root, writer, |writer| {
             writer.add_database(Self::DATABASE, &self.database_path, "gateway", true)?;
             for name in Self::FILES {
-                add_if_present(writer, name, &self.state_dir.join(name), true)?;
+                // Nothing on the way under the state directory is followed.
+                writer.add_file_beneath(name, &self.state_dir, name, true)?;
             }
             Ok(())
         })
@@ -60,7 +61,8 @@ impl NodeState {
     /// database and the workspace memory ledgers, plus the transcripts and
     /// uploads when `with_transcripts_and_uploads` (the target release
     /// declares that it rewrites them, P51). Pots' working files (`chat/`),
-    /// browser profiles and the sandbox cache are not part of it.
+    /// browser profiles and the sandbox cache are not part of it. A link at
+    /// a tree's root or at the database is refused: the node owns them.
     pub fn write_snapshot(
         &self,
         root: &Path,
@@ -75,10 +77,15 @@ impl NodeState {
         let writer = BundleWriter::create(root, Kind::Snapshot, self.role, product_version)?;
         removed_on_error(root, writer, |writer| {
             writer.add_database("node.sqlite", &self.database_path, "node", false)?;
-            writer.add_tree("workspace-memory", &self.workspace_memory_dir, false)?;
+            writer.add_tree_following(
+                "workspace-memory",
+                &self.workspace_memory_dir,
+                false,
+                false,
+            )?;
             if with_transcripts_and_uploads {
-                writer.add_tree("sessions", &self.sessions_dir, false)?;
-                writer.add_tree("uploads", &self.uploads_dir, false)?;
+                writer.add_tree_following("sessions", &self.sessions_dir, false, false)?;
+                writer.add_tree_following("uploads", &self.uploads_dir, false, false)?;
             }
             Ok(())
         })
@@ -96,16 +103,4 @@ fn removed_on_error(
         let _ = std::fs::remove_dir_all(root);
     }
     result
-}
-
-fn add_if_present(
-    writer: &mut BundleWriter,
-    name: &str,
-    source: &Path,
-    secret: bool,
-) -> Result<()> {
-    match std::fs::symlink_metadata(source) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        _ => writer.add_file(name, source, secret),
-    }
 }

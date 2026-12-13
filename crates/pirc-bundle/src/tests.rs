@@ -812,3 +812,222 @@ fn an_archive_beyond_the_limits_or_with_other_headers_is_refused() {
         assert!(!destination.exists());
     }
 }
+
+#[test]
+fn a_gateway_snapshot_is_restored_over_later_writes_and_a_stale_wal() {
+    let g = gateway();
+    let root = g.out.join("snapshot");
+    g.state.write_snapshot(&root, "0.10.0").unwrap();
+    // The update writes on: a row (left in the WAL), a changed file, a new
+    // state file.
+    g.writer
+        .execute("INSERT INTO notes (body) VALUES ('after')", [])
+        .unwrap();
+    write(&g.state.state_dir.join("vapid.json"), "{\"key\":\"new\"}");
+    write(&g.state.state_dir.join("local-node-token"), "new token");
+    drop(g.writer);
+    // A crash of the new version leaves its WAL beside the database.
+    let wal = g.state.state_dir.join("gateway.sqlite-wal");
+    write(&wal, "not a WAL of the snapshot");
+
+    let bundle = Bundle::open(&root).unwrap();
+    g.state.restore_snapshot(&bundle, None).unwrap();
+    assert!(!wal.exists());
+    let restored = Connection::open(&g.state.database_path).unwrap();
+    let bodies: Vec<String> = restored
+        .prepare("SELECT body FROM notes ORDER BY id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(bodies, ["kept", "also kept"]);
+    let version: i64 = restored
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 1135);
+    assert_eq!(
+        std::fs::read_to_string(g.state.state_dir.join("vapid.json")).unwrap(),
+        "{\"key\":\"made-up\"}"
+    );
+    assert!(!g.state.state_dir.join("local-node-token").exists());
+    assert_eq!(mode(&g.state.database_path), 0o600);
+    // Nothing is left beside the files.
+    let names: Vec<String> = std::fs::read_dir(&g.state.state_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with('.'))
+        .collect();
+    assert!(names.is_empty(), "{names:?}");
+
+    // A node's snapshot is not the Gateway's.
+    let node = NodeState {
+        role: Role::Chat,
+        database_path: g.out.join("node.sqlite"),
+        workspace_memory_dir: g.out.join("memory"),
+        sessions_dir: g.out.join("sessions"),
+        uploads_dir: g.out.join("uploads"),
+    };
+    assert!(node.restore_snapshot(&bundle, false, None).is_err());
+}
+
+#[test]
+fn a_node_snapshot_is_restored_with_its_trees_and_leaves_transcripts_unless_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    let database_path = state.join("gateway.sqlite");
+    let writer = database(&database_path, 2104);
+    write(
+        &state.join("workspace-memory/repo-a/ledger.jsonl"),
+        "{\"n\":1}\n",
+    );
+    write(&state.join("sessions/s1/session.jsonl"), "before\n");
+    write(&state.join("uploads/u1.png"), "before");
+    let node = NodeState {
+        role: Role::Chat,
+        database_path: database_path.clone(),
+        workspace_memory_dir: state.join("workspace-memory"),
+        sessions_dir: state.join("sessions"),
+        uploads_dir: state.join("uploads"),
+    };
+    let plain = dir.path().join("plain");
+    let full = dir.path().join("full");
+    node.write_snapshot(&plain, "0.10.0", false).unwrap();
+    node.write_snapshot(&full, "0.10.0", true).unwrap();
+    let change = |writer: &Connection| {
+        writer
+            .execute("INSERT INTO notes (body) VALUES ('after')", [])
+            .unwrap();
+        write(
+            &state.join("workspace-memory/repo-a/ledger.jsonl"),
+            "{\"n\":2}\n",
+        );
+        write(&state.join("workspace-memory/repo-new/x.md"), "new");
+        write(&state.join("sessions/s1/session.jsonl"), "after\n");
+    };
+    let rows = |path: &Path| -> i64 {
+        Connection::open(path)
+            .unwrap()
+            .query_row("SELECT count(*) FROM notes", [], |row| row.get(0))
+            .unwrap()
+    };
+
+    change(&writer);
+    node.restore_snapshot(&Bundle::open(&plain).unwrap(), false, None)
+        .unwrap();
+    assert_eq!(rows(&database_path), 2);
+    assert_eq!(
+        files(&state.join("workspace-memory")),
+        [("repo-a/ledger.jsonl".to_owned(), b"{\"n\":1}\n".to_vec())]
+    );
+    assert_eq!(mode(&state.join("workspace-memory")), 0o700);
+    // Not in this snapshot: the transcripts stay as the update left them.
+    assert_eq!(
+        std::fs::read_to_string(state.join("sessions/s1/session.jsonl")).unwrap(),
+        "after\n"
+    );
+
+    let writer = Connection::open(&database_path).unwrap();
+    change(&writer);
+    drop(writer);
+    node.restore_snapshot(&Bundle::open(&full).unwrap(), true, None)
+        .unwrap();
+    assert_eq!(rows(&database_path), 2);
+    assert_eq!(
+        std::fs::read_to_string(state.join("sessions/s1/session.jsonl")).unwrap(),
+        "before\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(state.join("uploads/u1.png")).unwrap(),
+        "before"
+    );
+
+    // A restore cut short leaves its directories beside the tree; the next
+    // one replaces them.
+    std::fs::create_dir(state.join(".workspace-memory.restoring")).unwrap();
+    std::fs::create_dir(state.join(".workspace-memory.replaced")).unwrap();
+    node.restore_snapshot(&Bundle::open(&plain).unwrap(), false, None)
+        .unwrap();
+    assert!(!state.join(".workspace-memory.restoring").exists());
+    assert!(!state.join(".workspace-memory.replaced").exists());
+}
+
+#[test]
+fn a_snapshot_or_a_restore_never_follows_a_link_the_service_planted() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let elsewhere = dir.path().join("elsewhere");
+    write(&elsewhere.join("secret.txt"), "not the node's");
+    let _writer = database(&elsewhere.join("other.sqlite"), 1);
+    std::fs::create_dir_all(&state).unwrap();
+    let node = NodeState {
+        role: Role::Chat,
+        database_path: state.join("gateway.sqlite"),
+        workspace_memory_dir: state.join("workspace-memory"),
+        sessions_dir: state.join("sessions"),
+        uploads_dir: state.join("uploads"),
+    };
+    // A database that is a link to another database.
+    std::os::unix::fs::symlink(elsewhere.join("other.sqlite"), &node.database_path).unwrap();
+    assert!(
+        node.write_snapshot(&dir.path().join("a"), "0.10.0", false)
+            .is_err()
+    );
+    std::fs::remove_file(&node.database_path).unwrap();
+    let _own = database(&node.database_path, 2);
+    // A tree whose root is a link.
+    std::os::unix::fs::symlink(&elsewhere, &node.workspace_memory_dir).unwrap();
+    assert!(
+        node.write_snapshot(&dir.path().join("b"), "0.10.0", false)
+            .is_err()
+    );
+    std::fs::remove_file(&node.workspace_memory_dir).unwrap();
+    node.write_snapshot(&dir.path().join("c"), "0.10.0", false)
+        .unwrap();
+    let bundle = Bundle::open(&dir.path().join("c")).unwrap();
+
+    // The Gateway's state directory holds a link where a parent is.
+    let g = gateway();
+    let root = g.out.join("snapshot");
+    g.state.write_snapshot(&root, "0.10.0").unwrap();
+    std::fs::remove_dir_all(g.state.state_dir.join("backends")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, g.state.state_dir.join("backends")).unwrap();
+    let refused = g
+        .state
+        .restore_snapshot(&Bundle::open(&root).unwrap(), None)
+        .unwrap_err();
+    assert!(refused.to_string().contains("not followed"), "{refused}");
+    assert!(!elsewhere.join("settings.json").exists());
+    assert!(!elsewhere.join(".settings.json.restoring").exists());
+    drop(bundle);
+}
+
+#[test]
+fn a_gateway_snapshot_does_not_follow_a_linked_directory_on_the_way() {
+    let g = gateway();
+    let elsewhere = g.out.join("elsewhere");
+    write(
+        &elsewhere.join("settings.json"),
+        "{\"not\":\"the gateway's\"}",
+    );
+    std::fs::remove_dir_all(g.state.state_dir.join("backends")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, g.state.state_dir.join("backends")).unwrap();
+    let refused = g
+        .state
+        .write_snapshot(&g.out.join("snapshot"), "0.10.0")
+        .unwrap_err();
+    assert!(refused.to_string().contains("link"), "{refused}");
+    // Without the directory, the snapshot holds the other files.
+    std::fs::remove_file(g.state.state_dir.join("backends")).unwrap();
+    let manifest = g
+        .state
+        .write_snapshot(&g.out.join("snapshot-2"), "0.10.0")
+        .unwrap();
+    assert!(
+        manifest
+            .parts
+            .iter()
+            .all(|part| part.path != "backends/settings.json")
+    );
+}

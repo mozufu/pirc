@@ -159,6 +159,60 @@ impl BundleWriter {
         self.add_open_file(path, file, source, secret)
     }
 
+    /// Copy the file `relative` (names separated by `/`) under the directory
+    /// `root` as the part `path`, opening every directory on the way and the
+    /// file itself without following a link; `root` is followed (it is the
+    /// configured directory). Returns false, adding nothing, if a name on the
+    /// way is missing.
+    pub(crate) fn add_file_beneath(
+        &mut self,
+        path: &str,
+        root: &Path,
+        relative: &str,
+        secret: bool,
+    ) -> Result<bool> {
+        let shown = root.join(relative);
+        let missing = |error: rustix::io::Errno| error == rustix::io::Errno::NOENT;
+        let mut directory = match rustix::fs::open(
+            root,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) {
+            Ok(directory) => directory,
+            Err(error) if missing(error) => return Ok(false),
+            Err(error) => return Err(io(root)(error.into())),
+        };
+        let mut names = relative.split('/').peekable();
+        while let Some(name) = names.next() {
+            let last = names.peek().is_none();
+            let flags = if last {
+                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC
+            } else {
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
+            };
+            let opened = match rustix::fs::openat(&directory, name, flags, Mode::empty()) {
+                Ok(opened) => opened,
+                Err(error) if missing(error) => return Ok(false),
+                // A link where a directory is expected reads as "not a
+                // directory" on some systems.
+                Err(rustix::io::Errno::NOTDIR) if !last => {
+                    return Err(Error::Invalid(format!(
+                        "{} is not a directory on the way to {} (a link is not followed)",
+                        name,
+                        shown.display()
+                    )));
+                }
+                Err(error) => return Err(refused(&shown, error.into())),
+            };
+            if last {
+                self.add_open_file(path, File::from(opened), &shown, secret)?;
+                return Ok(true);
+            }
+            directory = opened;
+        }
+        Ok(false)
+    }
+
     fn add_open_file(&mut self, path: &str, file: File, shown: &Path, secret: bool) -> Result<()> {
         check_single_link_file(&file, shown)?;
         let target = self.check_new(path, secret)?;
@@ -188,20 +242,45 @@ impl BundleWriter {
     ///
     /// [`finish`]: BundleWriter::finish
     pub fn add_tree(&mut self, prefix: &str, source: &Path, secret: bool) -> Result<()> {
-        let result = self.add_tree_root(prefix, source, secret);
+        self.add_tree_following(prefix, source, secret, true)
+    }
+
+    /// [`add_tree`](BundleWriter::add_tree), but a link at the root is
+    /// refused too: for a snapshot, whose directories the service owns
+    /// while the writer may run as another user.
+    pub(crate) fn add_tree_following(
+        &mut self,
+        prefix: &str,
+        source: &Path,
+        secret: bool,
+        follow_root: bool,
+    ) -> Result<()> {
+        let result = self.add_tree_root(prefix, source, secret, follow_root);
         if result.is_err() {
             self.failed = true;
         }
         result
     }
 
-    fn add_tree_root(&mut self, prefix: &str, source: &Path, secret: bool) -> Result<()> {
+    fn add_tree_root(
+        &mut self,
+        prefix: &str,
+        source: &Path,
+        secret: bool,
+        follow_root: bool,
+    ) -> Result<()> {
         check_part_path(prefix)?;
         // The root is the configured directory and may be a link to another
-        // disk; inside it, nothing is followed.
+        // disk, unless `follow_root` is false; inside it, nothing is
+        // followed.
+        let flags = if follow_root {
+            OFlags::DIRECTORY | OFlags::NONBLOCK
+        } else {
+            OFlags::DIRECTORY | OFlags::NONBLOCK | OFlags::NOFOLLOW
+        };
         let directory = match OpenOptions::new()
             .read(true)
-            .custom_flags(flag(OFlags::DIRECTORY | OFlags::NONBLOCK))
+            .custom_flags(flag(flags))
             .open(source)
         {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -312,14 +391,43 @@ impl BundleWriter {
 
 /// Copy the database at `source` to the new file `target`; return its
 /// `user_version`, SHA-256 and size.
+/// The database file at `source` (device and inode): a regular file, not a
+/// link.
+fn database_file(source: &Path) -> Result<(u64, u64)> {
+    let metadata = std::fs::symlink_metadata(source).map_err(io(source))?;
+    if !metadata.file_type().is_file() {
+        return Err(Error::Invalid(format!(
+            "{} is not a regular file (a link is not followed)",
+            source.display()
+        )));
+    }
+    Ok((metadata.dev(), metadata.ino()))
+}
+
 fn copy_database(source: &Path, target: &Path) -> Result<(i64, String, u64)> {
     let sqlite = |error| Error::Sqlite {
         path: source.display().to_string(),
         error,
     };
+    // Never through a link: the database's directory belongs to the
+    // service, and the writer may run as another user. SQLite resolves the
+    // name itself, so it is given the path with its directory resolved and
+    // told to refuse a link anywhere on it; the file is also checked before
+    // the copy and again after it.
+    let before = database_file(source)?;
+    let directory = match source.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let resolved = directory
+        .canonicalize()
+        .map_err(io(directory))?
+        .join(source.file_name().unwrap_or_default());
     let from = Connection::open_with_flags(
-        source,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        &resolved,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )
     .map_err(sqlite)?;
     from.busy_timeout(BUSY_TIMEOUT).map_err(sqlite)?;
@@ -356,6 +464,12 @@ fn copy_database(source: &Path, target: &Path) -> Result<(i64, String, u64)> {
         }
     }
     drop(from);
+    if database_file(source)? != before {
+        return Err(Error::Invalid(format!(
+            "{} was replaced while it was copied",
+            source.display()
+        )));
+    }
     // The copy is a single file: no WAL beside it.
     to.pragma_update(None, "journal_mode", "DELETE")
         .map_err(copy_error)?;

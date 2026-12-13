@@ -12,7 +12,8 @@
 //! - [`Bundle::open`] reads one and refuses it unless its format is known and
 //!   every part, and nothing else, is there with its size and hash.
 //! - [`pack`] and [`unpack`] turn a bundle directory into an archive and back.
-//! - [`GatewayState`] and [`NodeState`] write a host's snapshot.
+//! - [`GatewayState`] and [`NodeState`] write a host's snapshot and restore
+//!   it.
 //!
 //! A `snapshot` may hold secrets and never leaves the host. An `export` never
 //! holds a part marked secret, nor a part named like one of the Gateway
@@ -30,12 +31,14 @@ use serde::{Deserialize, Serialize};
 
 mod archive;
 mod read;
+mod restore;
 mod state;
 mod time;
 mod write;
 
 pub use archive::{Limits, pack, unpack};
 pub use read::Bundle;
+pub use restore::Owner;
 pub use state::{GatewayState, NodeState};
 pub use write::BundleWriter;
 
