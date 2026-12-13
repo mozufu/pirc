@@ -1038,8 +1038,7 @@ here, for the owner to accept:
   does not resend it by itself**, as drafts are never sent automatically (N8). The
   plan's wording "resends a refused message afterwards" is read as: the owner
   sends it again.
-- **The Web app** shows the sheet without an approve button: the approval route
-  needs a paired device, and the forward-auth confirmation is still to do.
+- **The Web app** approves in the browser itself (the eleventh part below).
 - Checked: client unit tests; App widget tests (prepare, both choices with the
   exact consent bodies, the second confirmation, a request bound to another
   digest, **Not now**, a plan run by hand, Web, the banner, the composer).
@@ -1157,9 +1156,17 @@ participants, as the owner chose ("block-only first").
   (a link whose node protocol differs from the Gateway's is kept open for the
   updater envelope alone, with the node's token as today). It is not built yet.
 
+_Progress (eleventh part: the forward-auth confirmation, 2026-12-13):_ built (P37:
+"Web-only owners use the equivalent forward-auth confirmation").
+`POST /api/updates/plan/browser-consent` takes the owner's choice from a forward-auth
+identity only, never a device, with the allowed-Origin checks of every browser
+change; it names the ready plan's digest and repeats its target version, and is
+checked as device consent is but for the grant. The Web app's sheet asks for the
+waiting-period confirmation when there is one, then for the version, and sends it.
+The Web build is served from M11; nothing here depends on that.
+
 Still to do for 6a: participants on node hosts (the plan across hosts, the
-update-only link, offline nodes updated on reconnect); and the forward-auth
-confirmation for Web-only owners (P37).
+update-only link, offline nodes updated on reconnect).
 
 **6b Bound management grants (P48).** Updates and exports (M13) both need an
 approval for one exact thing, so the management grant
