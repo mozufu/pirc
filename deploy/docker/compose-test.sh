@@ -24,7 +24,8 @@
 #   1.0.0;
 # - the updater's control socket (step 6a): only the Gateway and the updater
 #   see it, owned by the Gateway's user, and the Gateway prepares 1.0.1
-#   through it and cancels the plan.
+#   through it and cancels the plan; a consented plan drains the Gateway
+#   behind its fence, which is lifted when the plan ends.
 # Uses the published ports 127.0.0.1:8787, 18787 and 15000 and the network
 # 10.247.0.0/29, so do not run it next to a pirc install. Where the host has
 # AppArmor, load deploy/docker/apparmor-pirc-bwrap first.
@@ -226,6 +227,44 @@ if grep -q '"state":"aborted"' <<< "$cancelled" && running gateway 1.0.0; then
 else
   fail "control socket: the plan was not cancelled"
   echo "$cancelled"
+fi
+
+# The drain: a consent sent as the Gateway sends it once the owner's grant is
+# spent (the grant itself needs a paired device and the browser, which the
+# Gateway's tests cover). The updater reads the release again and drains; the
+# Gateway puts up its fence, reports drained, and lifts the fence when the plan
+# ends. Backing up is not built yet, so the plan ends aborted.
+updater_ask() { # one request line, as the Gateway's user, through Debian's perl-base
+  docker run --rm -u 10001:10001 -v "${project}_updater-socket:/run/pirc-updater:ro" \
+    --entrypoint perl "$node" -MIO::Socket::UNIX -e '
+      my $s = IO::Socket::UNIX->new(Peer => "/run/pirc-updater/updater.sock") or die "$!\n";
+      print $s "$ARGV[0]\n"; print scalar <$s>;' "$1"
+}
+prepared=$(api POST /api/updates/plan '{"version":"1.0.1"}')
+plan_id=$(grep -o '"id":"upd_[0-9a-f]*"' <<< "$prepared" | head -n 1 | cut -d '"' -f 4)
+for _ in $(seq 1 120); do
+  seen=$(api GET /api/updates/plan)
+  case $seen in *'"state":"ready"'* | *'"state":"aborted"'*) break ;; esac
+  sleep 1
+done
+digest=$(grep -o '"digest":"[0-9a-f]*"' <<< "$seen" | head -n 1 | cut -d '"' -f 4)
+consented=$(updater_ask "{\"protocol\":1,\"request\":{\"op\":\"consent\",\"plan\":\"$plan_id\",\"digest\":\"$digest\",\"choice\":\"now\",\"overrun\":{\"kind\":\"cancel\"}}}")
+fenced=no
+for _ in $(seq 1 60); do
+  seen=$(api GET /api/updates/plan)
+  case $seen in *'"draining":true'*) fenced=yes ;; esac
+  case $seen in *'"active":null'*'"draining":false'*) break ;; esac
+  sleep 1
+done
+if grep -q '"state":"consented"' <<< "$consented" && [ "$fenced" = yes ] &&
+  grep -q '"draining":false' <<< "$seen" && grep -q 'the Gateway drained' <<< "$seen" &&
+  running gateway 1.0.0; then
+  pass "drain: the consented plan drained the Gateway behind its fence, then the fence was lifted"
+else
+  fail "drain: the consented plan did not drain the Gateway (fence seen: $fenced)"
+  echo "$consented"
+  echo "$seen"
+  compose logs --tail 20 updater gateway
 fi
 
 chmod 0640 "$work/pirc-images.env"
