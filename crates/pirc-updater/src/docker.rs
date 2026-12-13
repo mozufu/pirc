@@ -120,8 +120,8 @@ pub fn run_helper(project: &str, image: &str, name: &str, args: &[&str]) -> Resu
         "--detach",
         "--rm",
         "--no-deps",
-        "--pull",
-        "never",
+        // No `--pull never`: Debian's Compose 2.26 has none for `run`. The
+        // caller pulled the image first, so `run` finds it and pulls nothing.
         "--name",
         name,
         "updater",
