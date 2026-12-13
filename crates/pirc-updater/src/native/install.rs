@@ -166,7 +166,13 @@ pub fn this_platform() -> Result<&'static str, String> {
 /// The updater's own systemd unit: it runs from the release `current`
 /// names and keeps its socket where only its user (same-user mode) or the
 /// `pirc-updater` account (system mode) can reach it.
-pub fn render_unit(mode: NativeMode, root: &Path) -> String {
+///
+/// In system mode the unit sees the file system read-only but for the
+/// install root, the updater's own state and runtime directories, and the
+/// state directories of the registered services (`writable`), which the
+/// backup reads with SQLite (it writes the `-shm` files) and the restore
+/// rewrites.
+pub fn render_unit(mode: NativeMode, root: &Path, writable: &[&Path]) -> String {
     let exec = root.join("current/bin/pirc-updater");
     let exec = exec.display();
     match mode {
@@ -213,7 +219,11 @@ pub fn render_unit(mode: NativeMode, root: &Path) -> String {
              \n\
              [Install]\n\
              WantedBy=multi-user.target\n",
-            root.display()
+            std::iter::once(root)
+                .chain(writable.iter().copied())
+                .map(|path| path.display().to_string())
+                .collect::<Vec<_>>()
+                .join(" ")
         ),
     }
 }
@@ -470,6 +480,29 @@ pub fn install(request: &Request, paths: &Paths, runner: &dyn Runner) -> Result<
             owner = Some((updater.0, service.1));
         }
     }
+    // The paths go into a unit file: no spaces, quotes or `%` specifiers;
+    // and the system unit hides /home, /root and /run/user.
+    for path in std::iter::once(&request.root).chain(request.state.as_ref()) {
+        let text = path.display().to_string();
+        if text
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\' | '%' | ';'))
+        {
+            return Err(format!(
+                "{text}: the updater's unit cannot name a path with spaces, quotes or `%`"
+            ));
+        }
+        if request.mode == NativeMode::System
+            && ["/home", "/root", "/run/user"]
+                .iter()
+                .any(|hidden| path.starts_with(hidden))
+        {
+            return Err(format!(
+                "{text}: in system mode the updater cannot reach /home, /root or /run/user; \
+                 keep the install and the state under /opt, /srv or /var/lib"
+            ));
+        }
+    }
     if matches!(request.role, Role::Gateway | Role::Chat) && request.state.is_none() {
         return Err(format!(
             "--service {} needs --state <its state directory>: the backup copies it",
@@ -550,7 +583,7 @@ pub fn install(request: &Request, paths: &Paths, runner: &dyn Runner) -> Result<
         (NativeMode::User, false) => {
             write_file(
                 &updater_file,
-                &render_unit(request.mode, &request.root),
+                &render_unit(request.mode, &request.root, &[]),
                 0o644,
             )?;
             format!(
@@ -558,9 +591,14 @@ pub fn install(request: &Request, paths: &Paths, runner: &dyn Runner) -> Result<
             )
         }
         (NativeMode::System, _) => {
+            let states: Vec<&Path> = registration
+                .services
+                .iter()
+                .filter_map(|service| service.state.as_deref())
+                .collect();
             write_file(
                 &updater_file,
-                &render_unit(request.mode, &request.root),
+                &render_unit(request.mode, &request.root, &states),
                 0o644,
             )?;
             let units: Vec<&str> = registration
@@ -875,6 +913,13 @@ mod tests {
             )
         };
         let fake = Fake::default();
+        let mut hidden = system.clone();
+        hidden.state = Some(PathBuf::from("/home/pirc/state"));
+        let error = install(&hidden, &paths, &fake).unwrap_err();
+        assert!(error.contains("cannot reach /home"), "{error}");
+        hidden.state = Some(PathBuf::from("/srv/pirc state"));
+        let error = install(&hidden, &paths, &fake).unwrap_err();
+        assert!(error.contains("spaces"), "{error}");
         fake.answer(Ok(&show("pirc", "0077")));
         let error = install(&system, &paths, &fake).unwrap_err();
         assert!(error.contains("set UMask=0007"), "{error}");
@@ -895,6 +940,14 @@ mod tests {
         let unit = fs::read_to_string(paths.prefix.join(SYSTEM_UNITS).join(UPDATER_UNIT)).unwrap();
         assert!(unit.contains("User=pirc-updater\n"));
         assert!(unit.contains("Group=pirc\n"));
+        assert!(
+            unit.contains(&format!(
+                "ReadWritePaths={} {}\n",
+                f.root.display(),
+                state.display()
+            )),
+            "{unit}"
+        );
         let rule = fs::read_to_string(paths.polkit_rule()).unwrap();
         assert!(rule.contains("var units = [\"pirc-gateway.service\"];"));
         let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o7777;
@@ -917,9 +970,18 @@ mod tests {
         assert!(rule.contains("var units = [\"pirc-gateway.service\", \"pirc-chat.service\"];"));
         assert!(rule.contains("var verbs = [\"start\", \"stop\", \"restart\"];"));
         assert!(!rule.contains("enable"));
-        let unit = render_unit(NativeMode::System, Path::new("/opt/pirc"));
+        let unit = render_unit(
+            NativeMode::System,
+            Path::new("/opt/pirc"),
+            &[
+                Path::new("/var/lib/pirc/gateway"),
+                Path::new("/var/lib/pirc/chat"),
+            ],
+        );
         assert!(unit.contains("User=pirc-updater"));
-        assert!(unit.contains("ReadWritePaths=/opt/pirc"));
+        assert!(
+            unit.contains("ReadWritePaths=/opt/pirc /var/lib/pirc/gateway /var/lib/pirc/chat\n")
+        );
         assert!(unit.contains("native serve --system"));
     }
 
