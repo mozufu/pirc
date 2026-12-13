@@ -244,7 +244,7 @@ fn write_like(path: &Path, text: &str, like: &Path) -> Result<(), String> {
 }
 
 /// What a run of the updater reads on GitHub for `wanted`.
-async fn read_release(
+pub async fn read_release(
     github: &Github,
     wanted: &Version,
 ) -> Result<(pirc_release_info::ReleaseIndex, Option<ReleaseFacts>), String> {

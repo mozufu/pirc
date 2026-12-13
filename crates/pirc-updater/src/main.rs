@@ -16,6 +16,7 @@ mod compose;
 mod docker;
 mod images;
 mod journal;
+mod native;
 mod serve;
 mod target;
 
@@ -24,8 +25,15 @@ const USAGE: &str = "usage:
   pirc-updater compose update <version> [--prereleases] [--now] [--settle <seconds>] [--no-backup]
   pirc-updater compose rollback [--settle <seconds>] [--no-backup]
   pirc-updater compose serve [--socket <path>] [--socket-owner <uid>:<gid>] [--settle <seconds>]
+  pirc-updater install --mode user|system --root <dir> --service gateway|chat|node --name <unit>
+      [--state <dir>] [--archive <pirc-v<version>-<target>.tar.gz>]
+  pirc-updater uninstall [--system]
+  pirc-updater native status [--system]
+  pirc-updater native update <version> [--system] [--prereleases] [--now] [--settle <seconds>] [--no-backup]
+  pirc-updater native rollback [--system] [--settle <seconds>] [--no-backup]
   pirc-updater --version
-Run it from the install directory (docs/deploy/docker.md).";
+Run compose commands from the install directory (docs/deploy/docker.md); native installs
+are in docs/deploy/upgrades.md.";
 const USER_AGENT: &str = "pirc-updater";
 /// Where release images come from (P47).
 const REGISTRY: &str = "ghcr.io/mozufu";
@@ -37,6 +45,11 @@ fn main() -> ExitCode {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+    match args.first().map(String::as_str) {
+        Some("install") => return finish(install(&args[1..])),
+        Some("uninstall") => return finish(uninstall(&args[1..])),
+        _ => {}
+    }
     let command = match Command::parse(&args) {
         Ok(command) => command,
         Err(problem) => {
@@ -44,13 +57,52 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match run(command) {
+    finish(run(command))
+}
+
+fn finish(result: Result<(), String>) -> ExitCode {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(problem) => {
             eprintln!("error: {problem}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// The paths `install` and `uninstall` write for this user.
+fn install_paths(system: bool) -> Result<native::install::Paths, String> {
+    let uid = native::service::Runner::run(&native::service::System, "id", &["-u".to_owned()])?
+        .trim()
+        .parse()
+        .map_err(|_| "`id -u` gave no uid".to_owned())?;
+    Ok(native::install::Paths {
+        state_dir: native::state_dir(system),
+        prefix: PathBuf::from("/"),
+        home: std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default(),
+        uid,
+        launchd: cfg!(target_os = "macos"),
+    })
+}
+
+fn install(args: &[String]) -> Result<(), String> {
+    let request = native::install::Request::parse(args)?;
+    let paths = install_paths(request.mode == pirc_update_plan::NativeMode::System)?;
+    let next = native::install::install(&request, &paths, &native::service::System)?;
+    println!("{next}");
+    Ok(())
+}
+
+fn uninstall(args: &[String]) -> Result<(), String> {
+    let system = match args {
+        [] => false,
+        [flag] if flag == "--system" => true,
+        _ => return Err("uninstall takes only --system".to_owned()),
+    };
+    println!("{}", native::install::uninstall(&install_paths(system)?)?);
+    Ok(())
 }
 
 enum Action {
@@ -65,6 +117,8 @@ enum Action {
 }
 
 struct Command {
+    /// `None`: Compose; else a native install, in system mode or not.
+    native: Option<bool>,
     action: Action,
     prereleases: bool,
     now: bool,
@@ -78,13 +132,15 @@ struct Command {
 impl Command {
     fn parse(args: &[String]) -> Result<Self, String> {
         let mut words = args.iter().map(String::as_str);
-        if words.next() != Some("compose") {
-            return Err("only Compose installs are updated so far".to_owned());
-        }
+        let native = match words.next() {
+            Some("compose") => None,
+            Some("native") => Some(false),
+            _ => return Err("no command".to_owned()),
+        };
         let action = match words.next() {
             Some("status") => Action::Status,
             Some("rollback") => Action::Rollback,
-            Some("serve") => Action::Serve {
+            Some("serve") if native.is_none() => Action::Serve {
                 socket: PathBuf::from(DEFAULT_SOCKET),
                 owner: None,
             },
@@ -98,6 +154,7 @@ impl Command {
             _ => return Err("no command".to_owned()),
         };
         let mut command = Self {
+            native,
             action,
             prereleases: false,
             now: false,
@@ -107,6 +164,7 @@ impl Command {
         let updating = matches!(command.action, Action::Update(_));
         while let Some(word) = words.next() {
             match word {
+                "--system" if command.native.is_some() => command.native = Some(true),
                 "--prereleases" if updating => command.prereleases = true,
                 "--now" if updating => command.now = true,
                 "--no-backup" if matches!(command.action, Action::Update(_) | Action::Rollback) => {
@@ -152,7 +210,7 @@ impl Command {
 /// host only: `PIRC_UPDATES_GITHUB_BASE` as for the Gateway, and
 /// `PIRC_UPDATER_REGISTRY` (`127.0.0.1:<port>` or `localhost:<port>`), which
 /// is refused unless GitHub is a stand-in too.
-fn stand_ins() -> Result<(Option<String>, String), String> {
+pub(crate) fn stand_ins() -> Result<(Option<String>, String), String> {
     let read = |name: &str| {
         std::env::var(name)
             .ok()
@@ -186,6 +244,25 @@ fn stand_ins() -> Result<(Option<String>, String), String> {
 }
 
 fn run(command: Command) -> Result<(), String> {
+    if let Some(system) = command.native {
+        let state_dir = native::state_dir(system);
+        let options = native::Options {
+            allow_prereleases: command.prereleases,
+            inside_waiting_period: command.now,
+            settle: command.settle,
+            backup: !command.no_backup,
+        };
+        return match command.action {
+            Action::Status => native::status(&state_dir),
+            Action::Rollback => native::rollback(&state_dir, &options),
+            Action::Update(version) => tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| format!("cannot start: {error}"))?
+                .block_on(native::update(&state_dir, &version, &options)),
+            Action::Serve { .. } => Err("native serve is not built yet".to_owned()),
+        };
+    }
     let (github, registry) = stand_ins()?;
     let options = compose::Options {
         allow_prereleases: command.prereleases,

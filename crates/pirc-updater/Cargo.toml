@@ -1,6 +1,6 @@
 [package]
 name = "pirc-updater"
-description = "pirc's updater (M10 step 5d, first part): checks a release on GitHub itself and swaps the Compose install's image digests"
+description = "pirc's updater (M10 steps 5d and 6a): checks a release on GitHub itself and updates a Compose or native install"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,9 @@ name = "pirc-updater"
 path = "src/main.rs"
 
 [dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 serde_json.workspace = true
+tar = { version = "0.4", default-features = false }
 tokio = { version = "1", features = ["rt"] }
 
 pirc-bundle = { path = "../pirc-bundle" }
@@ -22,6 +24,7 @@ pirc-update-plan = { path = "../pirc-update-plan" }
 
 [dev-dependencies]
 rusqlite = { version = "0.43", features = ["bundled"] }
+tempfile = "3"
 
 [lints]
 workspace = true

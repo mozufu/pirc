@@ -5,8 +5,8 @@
 //! owner named, and takes nothing from the Gateway.
 
 use pirc_release_info::{
-    Component, OfferContext, ReleaseFacts, ReleaseIndex, ReleaseStatus, Timestamp, Version,
-    evaluate_offers,
+    Asset, Component, OfferContext, ReleaseFacts, ReleaseFile, ReleaseIndex, ReleaseStatus,
+    Timestamp, Version, VersionOffer, evaluate_offers,
 };
 
 use crate::images::{ImageRef, gateway_name, node_name};
@@ -57,6 +57,76 @@ pub fn choose(
     facts: Option<ReleaseFacts>,
     request: &Request<'_>,
 ) -> Result<Target, String> {
+    let (offer, file) = checked(index, facts, request)?;
+    let wanted = request.wanted;
+    let image = |name: String| -> Result<ImageRef, String> {
+        let listed = file
+            .images
+            .iter()
+            .find(|image| image.name == name)
+            .ok_or_else(|| format!("the release file of {wanted} lists no image {name}"))?;
+        ImageRef::new(&listed.name, &listed.digest)
+    };
+    Ok(Target {
+        version: wanted.clone(),
+        gateway: image(gateway_name(request.registry))?,
+        node: image(node_name(request.registry))?,
+        published_at: offer.published_at,
+        wait_hours: offer.wait_hours,
+        early: !offer.ready,
+        rewrites: !file.rewrites.is_empty(),
+    })
+}
+
+/// What a native install updates to: the archive for its platform.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NativeTarget {
+    pub version: Version,
+    pub archive: Asset,
+    pub published_at: Timestamp,
+    pub wait_hours: i64,
+    pub early: bool,
+    pub rewrites: bool,
+}
+
+/// As [`choose`], for a native install on `platform`: the release file must
+/// list the archive `pirc-v<version>-<target>.tar.gz` for it.
+pub fn choose_native(
+    index: &ReleaseIndex,
+    facts: Option<ReleaseFacts>,
+    request: &Request<'_>,
+    platform: &str,
+) -> Result<NativeTarget, String> {
+    let (offer, file) = checked(index, facts, request)?;
+    let wanted = request.wanted;
+    let prefix = format!("pirc-v{wanted}-");
+    let archive = file
+        .assets
+        .iter()
+        .find(|asset| {
+            asset.platform == platform
+                && asset.name.starts_with(&prefix)
+                && asset.name.ends_with(".tar.gz")
+        })
+        .cloned()
+        .ok_or_else(|| format!("the release file of {wanted} lists no archive for {platform}"))?;
+    Ok(NativeTarget {
+        version: wanted.clone(),
+        archive,
+        published_at: offer.published_at,
+        wait_hours: offer.wait_hours,
+        early: !offer.ready,
+        rewrites: !file.rewrites.is_empty(),
+    })
+}
+
+/// The checks both kinds share: the index entry, the release and the
+/// waiting period. Returns the offer and the release file.
+fn checked(
+    index: &ReleaseIndex,
+    facts: Option<ReleaseFacts>,
+    request: &Request<'_>,
+) -> Result<(VersionOffer, ReleaseFile), String> {
     let wanted = request.wanted;
     let entry = index
         .releases
@@ -109,7 +179,7 @@ pub fn choose(
     }
     let offer = offers
         .versions
-        .iter()
+        .into_iter()
         .find(|offer| offer.version == *wanted)
         .ok_or_else(|| {
             format!("{wanted} is a pre-release: pass --prereleases to install it (P52)")
@@ -123,23 +193,7 @@ pub fn choose(
             offer.ready_at.to_rfc3339()
         ));
     }
-    let image = |name: String| -> Result<ImageRef, String> {
-        let listed = file
-            .images
-            .iter()
-            .find(|image| image.name == name)
-            .ok_or_else(|| format!("the release file of {wanted} lists no image {name}"))?;
-        ImageRef::new(&listed.name, &listed.digest)
-    };
-    Ok(Target {
-        version: wanted.clone(),
-        gateway: image(gateway_name(request.registry))?,
-        node: image(node_name(request.registry))?,
-        published_at: offer.published_at,
-        wait_hours: offer.wait_hours,
-        early: !offer.ready,
-        rewrites: !file.rewrites.is_empty(),
-    })
+    Ok((offer, file))
 }
 
 #[cfg(test)]
@@ -162,8 +216,17 @@ mod tests {
     }
 
     fn facts(version: &str, immutable: bool, images: &str) -> Option<ReleaseFacts> {
+        facts_with(version, immutable, images, "[]")
+    }
+
+    fn facts_with(
+        version: &str,
+        immutable: bool,
+        images: &str,
+        assets: &str,
+    ) -> Option<ReleaseFacts> {
         let file = parse_release_file(&format!(
-            r#"{{"format":1,"version":"{version}","tag":"v{version}","commit":"0123456789abcdef0123456789abcdef01234567","url":"https://github.com/mozufu/pirc/releases/tag/v{version}","apiVersion":2,"nodeProtocol":17,"schema":{{"gateway":{{"target":1,"from":[1]}},"node":{{"target":1,"from":[1]}}}},"rewrites":[],"chromiumMinimum":"131.0.6778.0","assets":[],"images":{images}}}"#
+            r#"{{"format":1,"version":"{version}","tag":"v{version}","commit":"0123456789abcdef0123456789abcdef01234567","url":"https://github.com/mozufu/pirc/releases/tag/v{version}","apiVersion":2,"nodeProtocol":17,"schema":{{"gateway":{{"target":1,"from":[1]}},"node":{{"target":1,"from":[1]}}}},"rewrites":[],"chromiumMinimum":"131.0.6778.0","assets":{assets},"images":{images}}}"#
         ))
         .unwrap();
         Some(ReleaseFacts {
@@ -283,5 +346,33 @@ mod tests {
         let mut request = ask(&installed, &wanted, at(49));
         request.allow_prereleases = true;
         assert!(choose(&index, facts(), &request).is_ok());
+    }
+
+    #[test]
+    fn a_native_install_takes_the_archive_for_its_platform() {
+        let (installed, wanted) = (v("0.11.0"), v("0.11.1"));
+        let sha = "3".repeat(64);
+        let assets = format!(
+            r#"[{{"name":"pirc-v0.11.1-linux-x86_64.tar.gz","platform":"linux-x86_64","sha256":"{sha}","size":42}},{{"name":"pirc-web-v0.11.1.tar.gz","platform":"web","sha256":"{sha}","size":7}}]"#
+        );
+        let index = index("0.11.1", "supported");
+        // A release without images still updates a native install (P47).
+        let target = choose_native(
+            &index,
+            facts_with("0.11.1", true, "[]", &assets),
+            &ask(&installed, &wanted, at(49)),
+            "linux-x86_64",
+        )
+        .unwrap();
+        assert_eq!(target.archive.name, "pirc-v0.11.1-linux-x86_64.tar.gz");
+        assert_eq!(target.archive.size, 42);
+        let error = choose_native(
+            &index,
+            facts_with("0.11.1", true, "[]", &assets),
+            &ask(&installed, &wanted, at(49)),
+            "macos-arm64",
+        )
+        .unwrap_err();
+        assert!(error.contains("no archive for macos-arm64"), "{error}");
     }
 }
