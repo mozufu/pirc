@@ -439,6 +439,8 @@ async fn prepare(
     if body.version.is_empty() || body.version.len() > 64 {
         return Err(ApiError::invalid_input());
     }
+    socket_path(&app).ok_or_else(unavailable)?;
+    super::nodes_left::check(&app, &body.version)?;
     let prereleases = super::store::settings(&app.db.lock())?.also_offer_prereleases;
     let response = ask_app(
         &app,
@@ -514,6 +516,9 @@ async fn consent(
     let plan = active(&app).await?;
     plan.ready(&body.plan_id, &body.digest)?;
     plan.check_consent(&body, crate::util::now_ms().div_euclid(1000))?;
+    // Nodes may have been registered since the plan was prepared; checked
+    // before the grant is spent.
+    super::nodes_left::check(&app, &plan.plan.to_version)?;
     app.management
         .redeem_bound(&identity.user, device_id, &body.grant, &plan)?;
     let request = Op::Consent(ConsentRequest {

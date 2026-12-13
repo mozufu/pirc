@@ -17,14 +17,16 @@ pub fn app_with_models(providers: Value) -> (AppState, tempfile::TempDir) {
 /// An app on an in-memory database with a whole models file: `providers` and
 /// an optional `defaultModel`.
 pub fn app_with_catalog(catalog: Value) -> (AppState, tempfile::TempDir) {
+    app_with_node_tokens(catalog, r#"{"node":"0123456789abcdef0123456789abcdef"}"#)
+}
+
+/// As [`app_with_catalog`], with `PIRC_NODE_TOKENS` set to `tokens`.
+pub fn app_with_node_tokens(catalog: Value, tokens: &str) -> (AppState, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
     let env = pirc_config::Env::new(
         [
-            (
-                "PIRC_NODE_TOKENS",
-                r#"{"node":"0123456789abcdef0123456789abcdef"}"#,
-            ),
+            ("PIRC_NODE_TOKENS", tokens),
             ("PIRC_TRUSTED_PROXIES", "127.0.0.1"),
             ("PIRC_PROXY_SECRET_REQUIRED", "false"),
             ("PIRC_ALLOWED_ORIGINS", "https://a.example"),

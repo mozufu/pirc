@@ -7,6 +7,7 @@
 
 pub mod drain;
 mod fetch;
+mod nodes_left;
 mod plan;
 mod store;
 #[cfg(test)]

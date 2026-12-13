@@ -161,7 +161,13 @@ fn short_dir() -> PathBuf {
 }
 
 async fn fixture(listening: bool) -> Fixture {
-    let (app, dir) = app_with_models(json!({}));
+    fixture_with(listening, r#"{"node":"0123456789abcdef0123456789abcdef"}"#).await
+}
+
+async fn fixture_with(listening: bool, tokens: &str) -> Fixture {
+    let (app, dir) = crate::test_support::app_with_node_tokens(json!({}), tokens);
+    // The registered node is the chat node, which the updater updates.
+    assert!(crate::db::Store::claim_assistant_node(&*app.db.lock(), "node").unwrap());
     let (_, token) = app.devices.create("alice", "Pixel").unwrap();
     let socket = short_dir().join("u.sock");
     app.slots.set(Arc::new(UpdaterSocket {
@@ -629,4 +635,109 @@ async fn an_expired_plan_is_renewed_and_approved_again() {
         .await;
     assert_eq!(code, 200, "{consented}");
     assert_eq!(consented["plan"]["state"], "consented");
+}
+
+/// A release that changes how nodes connect is not prepared, nor approved,
+/// while a registered node other than the chat node has no updater (P38).
+#[tokio::test]
+async fn an_update_that_would_leave_a_node_behind_is_refused() {
+    let f = fixture_with(
+        true,
+        r#"{"node":"0123456789abcdef0123456789abcdef","gpu":"fedcba9876543210fedcba9876543210"}"#,
+    )
+    .await;
+    // The Gateway does not know the release: it counts as changing nodes.
+    let (code, refused) = f
+        .device(
+            "POST",
+            "/api/updates/plan",
+            Some(json!({ "version": "0.11.1" })),
+        )
+        .await;
+    assert_eq!(code, 422, "{refused}");
+    assert_eq!(refused["error"]["code"], "update_refused");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains(": gpu."),
+        "{refused}"
+    );
+    assert!(f.sent().is_empty(), "nothing reaches the updater");
+
+    // A release with the same node protocol and schema as the connected
+    // nodes updates the Gateway host alone.
+    let release = |protocol: u32| crate::updates::store::KeptRelease {
+        tag: "v0.11.1".to_owned(),
+        file: json!({
+            "format": 1,
+            "version": "0.11.1",
+            "tag": "v0.11.1",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "url": "https://github.com/mozufu/pirc/releases/tag/v0.11.1",
+            "apiVersion": 2,
+            "nodeProtocol": protocol,
+            "schema": {
+                "gateway": { "target": 1136, "from": [1136] },
+                "node": { "target": 2104, "from": [2104] },
+            },
+            "rewrites": [],
+            "chromiumMinimum": "131.0.6778.0",
+            "assets": [],
+            "images": [],
+        }),
+        github: crate::updates::store::KeptGithub {
+            immutable: true,
+            prerelease: true,
+            published_at: "2026-12-01T00:00:00Z".to_owned(),
+        },
+    };
+    let keep = |protocol: u32| {
+        crate::updates::store::record_good(
+            &f.app.db.lock(),
+            &json!({}),
+            &[release(protocol)],
+            &[],
+            crate::util::now_ms(),
+        )
+        .unwrap();
+    };
+    f.app.nodes.set_test_node(
+        crate::nodes::ConnectedNode {
+            host: Some(pirc_protocol::HostReport {
+                version: "0.11.0".to_owned(),
+                platform: "linux-x86_64".to_owned(),
+                schema: 2104,
+                install_kind: "archive".to_owned(),
+                chromium: None,
+            }),
+            id: "gpu".into(),
+            role: pirc_protocol::NodeRole::Node,
+            modes: vec![],
+            workspaces: vec![],
+            connected_at: crate::util::now_ms(),
+            last_seen_at: crate::util::now_ms(),
+            added: Default::default(),
+        },
+        |_| Err(crate::error::ApiError::internal()),
+    );
+    keep(pirc_protocol::NODE_PROTOCOL_VERSION);
+    let (code, prepared) = f
+        .device(
+            "POST",
+            "/api/updates/plan",
+            Some(json!({ "version": "0.11.1" })),
+        )
+        .await;
+    assert_eq!(code, 202, "{prepared}");
+    // A new node protocol: refused again.
+    keep(pirc_protocol::NODE_PROTOCOL_VERSION + 1);
+    let (code, refused) = f
+        .device(
+            "POST",
+            "/api/updates/plan",
+            Some(json!({ "version": "0.11.1" })),
+        )
+        .await;
+    assert_eq!(code, 422, "{refused}");
 }
