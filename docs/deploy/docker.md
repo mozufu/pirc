@@ -8,7 +8,7 @@ pirc's Gateway and chat node on Docker Compose, for an always-on **Linux** host.
 
 **Docker is a way to install pirc, not a security layer (P36).** The boundary around agents is the agent sandbox (bubblewrap), the same as on a native install. The container settings below exist so that bubblewrap can run inside the container; without them the chat node keeps running but starts no agent.
 
-Not yet part of this install: the Web app and phone pairing on Compose (M11), and the App's update sheet (step 6). The updater already answers the Gateway on its [control socket](#the-control-socket): a plan approved there drains the Gateway, is backed up and applied. Until the App shows it, the [updater](#updating) is run by hand.
+Not yet part of this install: the Web app and phone pairing on Compose (M11). The updater answers the Gateway on its [control socket](#the-control-socket): an update you approve in the App drains the Gateway, is backed up and applied ([In the App](#in-the-app)). The [updater](#updating) can also be run by hand.
 
 ## What runs
 
@@ -128,7 +128,7 @@ Before it changes anything, the updater checks the release on GitHub itself and 
 
 It then pulls the Gateway and Node images by the digests in that file and checks their version. It backs up the state of `gateway` and `chat` (below), then writes the new images into `pirc-images.env` and keeps the old file as `pirc-images.env.previous`. It recreates `gateway`, then `chat`, each alone, the same as `docker compose --env-file pirc-images.env up -d --no-deps <service>`. Each must keep running its new image for 30 seconds (`--settle`). If one does not, the updater puts the old images back, stops both services, restores their state from the backup, and recreates both again. `compose rollback` returns to the images in `pirc-images.env.previous`; it backs up first too, but it does not restore an older backup, so what was written since the update is kept.
 
-**The backup.** The updater mounts the volumes `pirc_gateway` and `pirc_chat` at the paths the services use. Before each update or rollback it copies the Gateway's database and state files (`backends/settings.json`, `vapid.json`, `local-node-token`) and the chat node's database and workspace memory, through the SQLite backup API, into a snapshot in the volume `pirc_updater` (`snapshots/<plan ID>/`). The chat node's transcripts and uploads are copied only when the release says its migration rewrites them. It reads the snapshot back and checks every file before it swaps anything; a backup that fails ends the plan with nothing changed. The last three snapshots are kept. A snapshot holds secrets: it stays in that volume, which only the updater mounts. The services must keep their state in their volumes (the default): the updater refuses a `PIRC_DATABASE_PATH` or another state path that is not a name directly in the service's volume, and a link where the state is, since the services own their volumes and the updater runs as root. If a backup cannot be taken, or a rollback cannot restore one, `--no-backup` (for `compose update` and `compose rollback`) skips the backup and, for an unfinished plan the run finds, puts back only the images; a service that migrated its database may then not start on the old images. A run by hand does not drain, so if it rolls back, what the services wrote during the update is lost; an update through the App drains first (below).
+**The backup.** The updater mounts the volumes `pirc_gateway` and `pirc_chat` at the paths the services use. Before each update or rollback it copies the Gateway's database and state files (`backends/settings.json`, `vapid.json`, `local-node-token`) and the chat node's database and workspace memory, through the SQLite backup API, into a snapshot in the volume `pirc_updater` (`snapshots/<plan ID>/`). The chat node's transcripts and uploads are copied only when the release says its migration rewrites them. It reads the snapshot back and checks every file before it swaps anything; a backup that fails ends the plan with nothing changed. The last three snapshots are kept. A snapshot holds secrets: it stays in that volume, which only the updater mounts. The services must keep their state in their volumes (the default): the updater refuses a `PIRC_DATABASE_PATH` or another state path that is not a name directly in the service's volume, and a link where the state is, since the services own their volumes and the updater runs as root. If a backup cannot be taken, or a rollback cannot restore one, `--no-backup` (for `compose update` and `compose rollback`) skips the backup and, for an unfinished plan the run finds, puts back only the images; a service that migrated its database may then not start on the old images. A run by hand does not drain, so if it rolls back, what the services wrote during the update is lost; an update approved in the App drains first ([In the App](#in-the-app)).
 
 Each update or rollback is a plan with its own ID, recorded step by step in the updater's journal, in the volume `pirc_updater`, which only the updater mounts. If the updater is stopped part-way, for example by a reboot, the next update or rollback finds the plan and finishes it first:
 
@@ -159,7 +159,8 @@ On the socket the Gateway can only:
 - ask the updater to prepare an update to a version. The updater checks that release on GitHub itself, as above, and pulls its images by digest. The plan is then `ready`. Nothing is stopped or changed while preparing. Pre-releases follow the Gateway's **Also offer pre-releases** setting;
 - pass on your consent, after the Gateway has spent a management grant you approved in the browser for that plan's digest. The updater takes it once, only for a `ready` plan it prepared itself with the same digest. **Update when idle** is refused while the release is in its waiting period; there only **Update now** is possible;
 - tell the updater that pirc is idle, or that it has drained (below);
-- cancel a plan that has not started backing up.
+- cancel a plan that has not started backing up;
+- renew the last plan when it expired before it started: the updater reads the release on GitHub again, checks that the images it pulled are still on the host, and makes the same plan `ready` again, with the same ID and digest. Nothing is downloaded. You then approve it as a new plan. A plan that expired more than a day ago, or was cancelled, is prepared again instead.
 
 A `ready` plan that is not approved within 20 minutes expires. An approved plan must start draining before its deadline, or it expires: 15 minutes for **Update now**, or the time you chose for **Update when idle** (24 hours unless you choose, at most 7 days).
 
@@ -172,6 +173,20 @@ Only one plan exists at a time. A run by hand ends a plan that was prepared thro
 An install made before the backup existed: take the new `compose.yaml`, which mounts `pirc_gateway` and `pirc_chat` into the updater, and run `docker compose --env-file pirc-images.env up -d updater`. Without those mounts the updater refuses to update and says so.
 
 An install made before the control socket existed: the new `compose.yaml` starts the updater with `docker compose --env-file pirc-images.env up -d`. Its `PIRC_UPDATER_IMAGE` must be one with the control socket (the first release that ships images has it); an older updater image exits at once and restarts. Run that from the install directory, as for the updater.
+
+### In the App
+
+On a paired phone or desktop app, **Settings → About and updates → Install an update** shows the newest release the Gateway offers and **Prepare the update to …**. The updater prepares the plan (above); then **Review and approve** opens the update sheet:
+
+- **What you approve** is the summary the Gateway wrote from the plan, as plain text, with the first 16 characters of the plan's digest.
+- Inside the release's waiting period the sheet says how many hours ago the release was published, offers only **Update now**, and asks once more before the browser approval.
+- **Update when idle** gives up after 6 hours, 24 hours (the default), 3 days or 7 days.
+- If runs take longer than 10 minutes to finish: **Cancel the update** (the default), **Wait longer** (15 to 120 more minutes), or **Stop them at the next tool step**.
+- **Approve in a browser** shows an address to open where you are signed in. The browser shows the same summary and digest. Once you approve there, the app claims the grant for that digest and passes your choice on at once; it never uses the grant for anything else. **Not now** cancels the plan.
+
+While the Gateway drains, the Chat and Work tabs show a banner, and a message you send is not sent: it stays in the composer, and you send it again when the update is done. The app never sends it by itself. When a plan expired before it started, About and updates offers **Approve the update to … again**, which renews it (above) without downloading it again.
+
+The Web app cannot approve an update yet: the approval needs a paired app.
 
 ### Updating without the updater
 
