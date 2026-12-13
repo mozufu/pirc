@@ -1015,10 +1015,15 @@ here, for the owner to accept:
   `updatePlan`: **Prepare the update to …** for the newest offer, the active plan's
   state (read on `updates_changed` and every 3 seconds while it moves), **Review
   and approve** for a `ready` plan prepared for a bound grant, **Cancel the
-  update** until backing up, and the last plan's outcome. A plan run by hand is
+  update** from `ready` until backing up (the updater does not cancel a plan it is
+  preparing), and the last plan's outcome. A plan run by hand is
   shown, never approved or cancelled from the app.
 - **The sheet** shows the Gateway's summary as plain text (hidden characters as
-  escapes) and the first 16 characters of the digest, the waiting period (hours
+  escapes) and the first 16 characters of the digest, the release's summary and
+  the titles of the advisories it fixes (from `GET /api/updates`), the hosts it
+  updates (on Compose the Gateway and the chat node) and the nodes it does not
+  update by name, an **estimated** downtime of 1 to 2 minutes after the drain (not
+  measured: the owner may change or remove it), the waiting period (hours
   since publishing; only **Update now**, confirmed once more), what stops,
   **Update when idle** with 6, 24 (default), 72 or 168 hours, and the overrun:
   **Cancel the update** (default), **Wait longer** (15, 30, 60 or 120 minutes) or
@@ -1028,7 +1033,8 @@ here, for the owner to accept:
   at once on the consent. A claim or consent that fails is not tried again (the
   grant may be spent); the owner approves again. **Not now** cancels the plan.
 - **The drain.** The Chat and Work tabs show a banner while `draining` is true. A
-  message refused with `update_draining` keeps its draft with a note; **the app
+  message refused with `update_draining` keeps its draft with a note (a first
+  message stays **Not sent** with the same note); **the app
   does not resend it by itself**, as drafts are never sent automatically (N8). The
   plan's wording "resends a refused message afterwards" is read as: the owner
   sends it again.
