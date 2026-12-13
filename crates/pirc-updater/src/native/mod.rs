@@ -13,6 +13,7 @@
 
 pub mod install;
 pub mod releases;
+pub mod selfupdate;
 pub mod service;
 
 use std::fs::{self, File, OpenOptions};
@@ -281,7 +282,7 @@ impl Private for fs::DirBuilder {
     }
 }
 
-fn write_private(path: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write_private(path: &Path, text: &str) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let _ = fs::remove_file(path);

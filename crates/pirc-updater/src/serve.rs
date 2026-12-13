@@ -186,6 +186,15 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
     });
     let listener = bind(&options.socket, options.owner, options.group_socket)?;
     log(&format!("listening on {}", options.socket.display()));
+    if let Kind::Native = server.kind {
+        // For the job that updates the updater: where to ask the new one.
+        native::write_private(
+            &server.state_dir.join(native::selfupdate::SOCKET_FILE),
+            &options.socket.display().to_string(),
+        )?;
+        let registration = native::Registration::read(&server.state_dir)?;
+        native::selfupdate::ensure_link(&native::releases::Releases::new(&registration.root))?;
+    }
     server.recover();
     let ticking = server.clone();
     std::thread::spawn(move || {
@@ -732,7 +741,38 @@ impl Server {
     /// started (after a restart, or when a run by hand held the lock). It
     /// looks first without the install lock, so the timer never keeps a run
     /// by hand out.
+    /// A native updater updates itself once a plan is done (never during
+    /// one): the job runs outside this process, which it restarts.
+    fn update_itself(&self) {
+        let Kind::Native = self.kind else {
+            return;
+        };
+        let Ok(registration) = native::Registration::read(&self.state_dir) else {
+            return;
+        };
+        let releases = native::releases::Releases::new(&registration.root);
+        let Some(to) = self
+            .journal()
+            .ok()
+            .and_then(|journal| native::selfupdate::due(&releases, &journal, &self.state_dir))
+        else {
+            return;
+        };
+        let attempt = self.state_dir.join(native::selfupdate::ATTEMPT_FILE);
+        if let Err(problem) = native::write_private(&attempt, &format!("{to}\nstarting\n")) {
+            log(&format!(
+                "cannot record the updater's own update: {problem}"
+            ));
+            return;
+        }
+        log(&format!("updating the updater to {to}"));
+        if let Err(problem) = native::selfupdate::start_job(&registration, &to) {
+            log(&problem);
+        }
+    }
+
     fn tick(self: &Arc<Self>) {
+        self.update_itself();
         let waiting = self
             .journal()
             .ok()

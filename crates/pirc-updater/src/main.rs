@@ -32,6 +32,7 @@ const USAGE: &str = "usage:
   pirc-updater native update <version> [--system] [--prereleases] [--now] [--settle <seconds>] [--no-backup]
   pirc-updater native rollback [--system] [--settle <seconds>] [--no-backup]
   pirc-updater native serve --socket <path> [--system] [--socket-owner <uid>:<gid>] [--settle <seconds>]
+  pirc-updater native update-updater --to <version> [--system]
   pirc-updater --version
 Run compose commands from the install directory (docs/deploy/docker.md); native installs
 are in docs/deploy/upgrades.md.";
@@ -49,6 +50,9 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("install") => return finish(install(&args[1..])),
         Some("uninstall") => return finish(uninstall(&args[1..])),
+        Some("native") if args.get(1).map(String::as_str) == Some("update-updater") => {
+            return finish(update_updater(&args[2..]));
+        }
         _ => {}
     }
     let command = match Command::parse(&args) {
@@ -93,6 +97,36 @@ fn install(args: &[String]) -> Result<(), String> {
     let paths = install_paths(request.mode == pirc_update_plan::NativeMode::System)?;
     let next = native::install::install(&request, &paths, &native::service::System)?;
     println!("{next}");
+    Ok(())
+}
+
+/// `native update-updater --to <version>`: the job that updates the
+/// updater, run from the new release's binary (native/selfupdate.rs).
+fn update_updater(args: &[String]) -> Result<(), String> {
+    let (system, to) = match args {
+        [flag, version] if flag == "--to" => (false, version),
+        [system, flag, version] | [flag, version, system]
+            if flag == "--to" && system == "--system" =>
+        {
+            (true, version)
+        }
+        _ => return Err("update-updater takes --to <version> [--system]".to_owned()),
+    };
+    let state_dir = native::state_dir(system);
+    let registration = native::Registration::read(&state_dir)?;
+    let releases = native::releases::Releases::new(&registration.root);
+    let socket = native::selfupdate::recorded_socket(&state_dir)?;
+    let healthy = || native::selfupdate::answers(&socket);
+    let swap = native::selfupdate::Swap {
+        releases: &releases,
+        manager: &registration.manager,
+        runner: &native::service::System,
+        state_dir: &state_dir,
+        healthy: &healthy,
+        within: native::selfupdate::HEALTHY_WITHIN,
+        pause: native::PAUSE,
+    };
+    println!("{}", swap.run(to)?);
     Ok(())
 }
 

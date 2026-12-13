@@ -504,6 +504,8 @@ fn the_socket_is_owner_only_and_answers_one_request_per_connection() {
         }
     });
 
+    // What the job that updates a native updater asks the new one.
+    assert!(crate::native::selfupdate::answers(&path));
     let answer = ask(&path, b"{\"protocol\":1,\"request\":{\"op\":\"status\"}}\n");
     assert_eq!(answer["protocol"], 1);
     assert_eq!(answer["status"]["active"]["state"], "ready");

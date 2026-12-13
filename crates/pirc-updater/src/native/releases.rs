@@ -18,6 +18,11 @@ use std::path::{Component, Path, PathBuf};
 
 /// The executables every release must have.
 pub const EXECUTABLES: [&str; 3] = ["pirc-gateway", "pirc-node", "pirc-updater"];
+/// The link the services start from.
+pub const CURRENT: &str = "current";
+/// The link the updater starts from, moved only when the updater updates
+/// itself, after a plan is done (plans/updates.md, updating the updater).
+pub const UPDATER: &str = "updater";
 /// The most an archive may unpack to.
 const MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// The most entries an archive may have.
@@ -46,13 +51,14 @@ impl Releases {
         self.dir().join(version)
     }
 
-    fn link(&self) -> PathBuf {
-        self.root.join("current")
+    /// The version `current` names: the release the services run.
+    pub fn current(&self) -> Result<String, String> {
+        self.named(CURRENT)
     }
 
-    /// The version `current` names.
-    pub fn current(&self) -> Result<String, String> {
-        let link = self.link();
+    /// The version the link `name` (`current` or `updater`) names.
+    pub fn named(&self, name: &str) -> Result<String, String> {
+        let link = self.root.join(name);
         let target = fs::read_link(&link)
             .map_err(|error| format!("cannot read {}: {error}", link.display()))?;
         let mut parts = target.components();
@@ -130,14 +136,19 @@ impl Releases {
         result
     }
 
-    /// Points `current` at `version`, which must be unpacked: a new link is
-    /// written beside it and renamed over it.
+    /// Points `current` at `version`, which must be unpacked.
     pub fn switch(&self, version: &str) -> Result<(), String> {
+        self.point(CURRENT, version)
+    }
+
+    /// Points the link `name` at `version`, which must be unpacked: a new
+    /// link is written beside it and renamed over it.
+    pub fn point(&self, name: &str, version: &str) -> Result<(), String> {
         check_name(version)?;
         if !self.has(version) {
             return Err(format!("{version} is not unpacked"));
         }
-        let temporary = self.root.join(".current.new");
+        let temporary = self.root.join(format!(".{name}.new"));
         match fs::remove_file(&temporary) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                 return Err(format!("cannot remove {}: {error}", temporary.display()));
@@ -146,7 +157,7 @@ impl Releases {
         }
         symlink(Path::new("releases").join(version), &temporary)
             .map_err(|error| format!("cannot write {}: {error}", temporary.display()))?;
-        fs::rename(&temporary, self.link()).map_err(|error| {
+        fs::rename(&temporary, self.root.join(name)).map_err(|error| {
             let _ = fs::remove_file(&temporary);
             format!("cannot switch to {version}: {error}")
         })?;
@@ -156,10 +167,11 @@ impl Releases {
         Ok(())
     }
 
-    /// Removes old releases: the current one, those in `needed` and the
-    /// [`KEEP`] newest others stay.
+    /// Removes old releases: the ones `current` and `updater` name, those in
+    /// `needed` and the [`KEEP`] newest others stay.
     pub fn prune(&self, needed: &[&str]) {
         let current = self.current().ok();
+        let updater = self.named(UPDATER).ok();
         let Ok(entries) = fs::read_dir(self.dir()) else {
             return;
         };
@@ -170,6 +182,7 @@ impl Releases {
                 let name = name.to_string_lossy();
                 !name.starts_with('.')
                     && current.as_deref() != Some(&*name)
+                    && updater.as_deref() != Some(&*name)
                     && !needed.contains(&&*name)
             })
             .filter_map(|entry| {
@@ -478,11 +491,20 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         releases.switch("0.5.0").unwrap();
+        // The updater still runs from 0.2.0: it stays.
+        releases.point(UPDATER, "0.2.0").unwrap();
+        assert_eq!(releases.named(UPDATER).unwrap(), "0.2.0");
+        let left = || -> Vec<bool> {
+            ["0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0"]
+                .iter()
+                .map(|version| releases.has(version))
+                .collect()
+        };
+        // Neither the needed 0.1.0 nor the updater's 0.2.0 counts.
         releases.prune(&["0.1.0"]);
-        let left: Vec<bool> = ["0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0"]
-            .iter()
-            .map(|version| releases.has(version))
-            .collect();
-        assert_eq!(left, [true, false, true, true, true]);
+        assert_eq!(left(), [true; 5]);
+        // The oldest other goes; the updater's stays, however old.
+        releases.prune(&[]);
+        assert_eq!(left(), [false, true, true, true, true]);
     }
 }

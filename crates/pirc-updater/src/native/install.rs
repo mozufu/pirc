@@ -173,7 +173,7 @@ pub fn this_platform() -> Result<&'static str, String> {
 /// backup reads with SQLite (it writes the `-shm` files) and the restore
 /// rewrites.
 pub fn render_unit(mode: NativeMode, root: &Path, writable: &[&Path]) -> String {
-    let exec = root.join("current/bin/pirc-updater");
+    let exec = root.join("updater/bin/pirc-updater");
     let exec = exec.display();
     match mode {
         NativeMode::User => format!(
@@ -230,7 +230,7 @@ pub fn render_unit(mode: NativeMode, root: &Path, writable: &[&Path]) -> String 
 
 /// The updater's own LaunchAgent (same-user mode on macOS).
 pub fn render_plist(root: &Path, home: &Path) -> String {
-    let exec = root.join("current/bin/pirc-updater");
+    let exec = root.join("updater/bin/pirc-updater");
     let socket = home.join("Library/Application Support/pirc-updater/control.sock");
     let log = home.join("Library/Logs/pirc-updater.log");
     format!(
@@ -250,6 +250,8 @@ pub fn render_plist(root: &Path, home: &Path) -> String {
          \t\t<string>{}</string>\n\
          \t</array>\n\
          \t<key>RunAtLoad</key>\n\
+         \t<true/>\n\
+         \t<key>AbandonProcessGroup</key>\n\
          \t<true/>\n\
          \t<key>KeepAlive</key>\n\
          \t<dict>\n\
@@ -533,6 +535,7 @@ pub fn install(request: &Request, paths: &Paths, runner: &dyn Runner) -> Result<
         )
     })?;
     check_service(runner, &manager, &request.root, &request.name)?;
+    super::selfupdate::ensure_link(&releases)?;
 
     let mut registration = match Registration::read(&paths.state_dir) {
         Ok(existing) => {
@@ -785,7 +788,7 @@ mod tests {
         )
         .unwrap();
         assert!(unit.contains(&format!(
-            "ExecStart={}/current/bin/pirc-updater native serve",
+            "ExecStart={}/updater/bin/pirc-updater native serve",
             f.root.display()
         )));
         assert!(!f.paths.polkit_rule().exists());
@@ -851,7 +854,8 @@ mod tests {
         assert!(next.contains("launchctl bootstrap gui/"), "{next}");
         let plist = fs::read_to_string(agents.join("dev.pirc.updater.plist")).unwrap();
         assert!(plist.contains("<string>native</string>"));
-        assert!(plist.contains(&format!("{}/current/bin/pirc-updater", f.root.display())));
+        assert!(plist.contains(&format!("{}/updater/bin/pirc-updater", f.root.display())));
+        assert!(plist.contains("<key>AbandonProcessGroup</key>"));
         assert!(matches!(
             Registration::read(&f.paths.state_dir).unwrap().manager,
             Manager::Launchd { .. }
