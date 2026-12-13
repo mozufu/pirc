@@ -39,8 +39,10 @@ credential also prevents grant use.
 - A grant may be **bound** to one stored object (`binding`: `kind` `update_plan`
   or `export_selection`, the object's `digest`, and a plain-text `summary`
   written by the Gateway from that object; never from client text). Only a
-  Gateway feature that holds the object opens such a request, so no request body
-  can carry a binding, and the capabilities of a bound grant (`updates:apply`,
+  Gateway feature that holds the object opens such a request (for an update plan,
+  `POST /api/updates/plan/approval`, which reads the plan from the updater, and
+  `POST /api/updates/plan/consent` spends it), so no request body can carry a
+  binding, and the capabilities of a bound grant (`updates:apply`,
   `exports:create`) are refused in an ordinary request. The approval screen shows
   the summary as plain text (hidden and direction characters as escapes). The
   requesting device claims it once and must send the `digest` it saw in the claim

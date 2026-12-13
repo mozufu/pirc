@@ -8,16 +8,16 @@ pirc's Gateway and chat node on Docker Compose, for an always-on **Linux** host.
 
 **Docker is a way to install pirc, not a security layer (P36).** The boundary around agents is the agent sandbox (bubblewrap), the same as on a native install. The container settings below exist so that bubblewrap can run inside the container; without them the chat node keeps running but starts no agent.
 
-Not yet part of this install: the Web app and phone pairing on Compose (M11), and the coordinated update of step 6 (drain, backup, consent from the App). Until then the [updater](#updating) is run by hand.
+Not yet part of this install: the Web app and phone pairing on Compose (M11), and the coordinated update of step 6 (drain, backup, the App's update sheet). The updater already answers the Gateway on its [control socket](#the-control-socket), but nothing prepared there is applied yet. Until then the [updater](#updating) is run by hand.
 
 ## What runs
 
-| Service   | Image                         | Does                                                                                                                                                    |
-| --------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `net`     | Debian, pinned                | Holds the network namespace that `gateway` and `chat` share, and publishes the Gateway on `127.0.0.1:8787`. Runs `sleep` as `nobody`; never updated.    |
-| `gateway` | `ghcr.io/mozufu/pirc-gateway` | The Gateway. State in the volume `pirc_gateway`.                                                                                                        |
-| `chat`    | `ghcr.io/mozufu/pirc-node`    | The chat node (`pirc-node chat`), with bubblewrap, Chromium and fonts. Connects to the Gateway on the shared loopback. State in the volume `pirc_chat`. |
-| `updater` | `ghcr.io/mozufu/pirc-updater` | Run by hand to update ([Updating](#updating)); `up` never starts it. The only service with the Docker socket.                                           |
+| Service   | Image                         | Does                                                                                                                                                             |
+| --------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `net`     | Debian, pinned                | Holds the network namespace that `gateway` and `chat` share, and publishes the Gateway on `127.0.0.1:8787`. Runs `sleep` as `nobody`; never updated.             |
+| `gateway` | `ghcr.io/mozufu/pirc-gateway` | The Gateway. State in the volume `pirc_gateway`.                                                                                                                 |
+| `chat`    | `ghcr.io/mozufu/pirc-node`    | The chat node (`pirc-node chat`), with bubblewrap, Chromium and fonts. Connects to the Gateway on the shared loopback. State in the volume `pirc_chat`.          |
+| `updater` | `ghcr.io/mozufu/pirc-updater` | Answers the Gateway on its [control socket](#the-control-socket), and is run by hand to update ([Updating](#updating)). The only service with the Docker socket. |
 
 Sharing one network namespace keeps the node link on loopback, where plain `ws://` is allowed, and lets either service be recreated without cutting the link. Agents do not share it: each runs in the sandbox's own network namespace, behind the node's proxy.
 
@@ -141,8 +141,27 @@ What it does not do yet (step 6):
 - **No drain:** replies in progress, side-panel terminals and browsers end when their service restarts. Update when pirc is idle.
 - **No backup:** back up first ([State and backups](#state-and-backups)). A Gateway or Node that has migrated its database refuses to start on an older version. A return to the old images after a migration then fails and says so. Restore the backup for that.
 - **No coordination with remote nodes:** update them yourself ([Upgrades](upgrades.md)).
-- It is never started by the Gateway or the App, and it has no listener. Running it is your consent to the update.
+- Nothing the Gateway asks on the control socket swaps an image yet. An update is run by hand, and running it is your consent to the update.
 
 The updater holds the Docker socket, which with rootful Docker is root on the host (P46). It sees your install directory at the same path as on the host (`${PWD}` in `compose.yaml`), so run it from that directory; it refuses to work from anywhere else. With rootless Docker, set `DOCKER_SOCKET` to your socket. It writes only `pirc-images.env` (keeping its owner and mode), `pirc-images.env.previous` and its lock file `pirc-updater.lock` in the install directory, and changes only the services `gateway` and `chat` of this project, and only to images named `ghcr.io/mozufu/pirc-gateway` and `ghcr.io/mozufu/pirc-node`. It never changes its own image line: to update the updater, put the new `pirc-updater` digest from `pirc-release.json` into `pirc-images.env` yourself.
+
+### The control socket
+
+The `updater` service runs `pirc-updater compose serve` (plans/updates.md step 6a). It has no network listener: it answers only on a Unix socket, `/run/pirc-updater/updater.sock`, in the volume `pirc_updater-socket`. Only `gateway` (read-only) and `updater` mount that volume; the chat node does not. The socket belongs to the Gateway's user (10001) with mode `0600`; the chat node runs as the same user, so what keeps it out is that it does not mount the volume. It is a file, not an abstract socket, because the chat node shares the Gateway's network namespace. The Gateway finds it through `PIRC_UPDATER_SOCKET`, which `compose.yaml` sets.
+
+On the socket the Gateway can only:
+
+- ask for the plan in progress and the last one;
+- ask the updater to prepare an update to a version. The updater checks that release on GitHub itself, as above, and pulls its images by digest. The plan is then `ready`. Nothing is stopped or changed while preparing. Pre-releases follow the Gateway's **Also offer pre-releases** setting;
+- pass on your consent, after the Gateway has spent a management grant you approved in the browser for that plan's digest. The updater takes it once, only for a `ready` plan it prepared itself with the same digest. **Update when idle** is refused while the release is in its waiting period; there only **Update now** is possible;
+- cancel a plan that has not started.
+
+A `ready` plan that is not approved within 20 minutes expires. An approved plan expires at its deadline: 15 minutes for **Update now**, or the time you chose for **Update when idle** (24 hours unless you choose, at most 7 days). **Until the Gateway can drain (step 6), an approved plan waits and then expires: nothing prepared through the socket is applied yet.**
+
+Only one plan exists at a time. A run by hand ends a plan that was prepared through the Gateway and has not started; that run then stops and says so, so run it again. If the updater restarts, a plan it was preparing is aborted, and a plan that waits for you keeps waiting until it expires.
+
+An install made before the control socket existed: the new `compose.yaml` starts the updater with `docker compose --env-file pirc-images.env up -d`. Its `PIRC_UPDATER_IMAGE` must be one with the control socket (the first release that ships images has it); an older updater image exits at once and restarts. Run that from the install directory, as for the updater.
+
+### Updating without the updater
 
 To update without the updater: do what it does. Put the new digests into `pirc-images.env` (keep the old file) and run `docker compose --env-file pirc-images.env up -d`. Data is kept across updates from 0.11.0 on ([Upgrades](upgrades.md)).
