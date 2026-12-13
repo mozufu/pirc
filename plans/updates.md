@@ -967,12 +967,45 @@ reply. Choices made here, for the owner to accept:
   after the extra minutes for **wait**. **Stop at the next tool boundary** needs
   the node to stop a run there, which it cannot yet, so it cancels at the limit
   for now. The owner can cancel a `draining` plan.
-- **For now** a drained plan is aborted with nothing changed (the note says so), as
-  backing up is the next part; `compose-test.sh` checks that a consented plan
-  fences the Gateway, is drained and lifts the fence.
+- A drained plan is backed up and applied (fourth part, below);
+  `compose-test.sh` checks that a consented plan fences the Gateway, is drained
+  and lifts the fence.
 
-Still to do for 6a: backups, apply over the socket, native modes, participants and
-updating the updater; stopping runs at the next tool boundary (the node); the Dart
+_Progress (fourth part: backup and apply, 2026-12-13):_ built for Compose. The owner
+decided: after the drain the updater backs up, swaps the images, checks that every
+service stays up, commits and lifts the fence, and before the commit puts back the
+old images and the state; the updater's service mounts the Gateway's and the chat
+node's volumes; a run by hand backs up and restores too. Choices made here, for the
+owner to accept:
+
+- **States.** `drained` records `backing_up` and hands the install lock to a worker
+  in the same step, so nothing else can take the plan between them. The worker takes
+  the snapshot, records `swapping` with `"snapshot": true`, swaps, restarts, then
+  `all_healthy`, `committed`, `resuming` and `done`. A run by hand goes `ready` →
+  `backing_up` (new for `owner_cli`) the same way. A failed backup aborts the plan
+  with nothing changed; a crash while backing up aborts it at start; a plan left
+  after its commit is finished at start, and one a stopped worker left while
+  swapping is rolled back by the timer.
+- **Snapshot.** Step 4's `snapshot` bundles of the Gateway (its database and state
+  files) and the chat node (database and workspace memory; transcripts and uploads
+  only when the release rewrites them, P51), written in
+  `<updater state>/snapshots/<plan ID>` with `hosts.json` (where the state was
+  taken from and its owners) and read back before swapping. The last three are kept,
+  plus the open plan's. A rollback restores from `hosts.json`, with both services
+  stopped, and never asks the containers the failed update left.
+- **Trust.** The services own their volumes and the updater is root, so each state
+  path must be a name directly in its volume, a link there is refused when backing
+  up and when restoring, the volumes must be mount points (an old `compose.yaml` is
+  named), databases and tree roots are read without following a link, and a restore
+  writes files exclusively and sets owners with `lchown`.
+- **Way out.** `--no-backup` (update and rollback by hand) neither backs up nor
+  restores state; a plan that was backed up but lost its snapshot stops a rollback
+  until that run.
+- `compose-test.sh` checks an update through the Gateway (drained behind the fence,
+  backed up, updated, fence lifted, snapshot kept) and one whose new Gateway does
+  not start (images and state put back, fence lifted), and the same failure by hand.
+
+Still to do for 6a: native modes, participants and updating the updater; stopping runs at the next tool boundary (the node); the Dart
 client and the App's update sheet (it shows `draining` and resends a refused
 message afterwards); renewing consent for the same plan without preparing it again
 (P37); and the forward-auth confirmation for Web-only owners (P37).
