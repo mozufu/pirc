@@ -1144,8 +1144,22 @@ stand-ins for Docker, the service managers and the socket.
   them fails CI.
 - **A try is made once** per updater image or version (`updater-attempt`).
 
-Still to do for 6a: participants; and the forward-auth confirmation for Web-only
-owners (P37).
+_Progress (tenth part: nodes left behind, 2026-12-13):_ built, the first part of
+participants, as the owner chose ("block-only first").
+
+- **Gateway.** Preparing, and consent before the grant is spent, refuse with
+  `422 update_refused` an update whose release changes the node protocol or the node
+  schema while a node in `PIRC_NODE_TOKENS` other than the chat node (which the
+  coordinator updates) is registered, and name those nodes. An offline node is taken
+  to run the schema the connected nodes report; a release the Gateway has not
+  checked counts as changing nodes. Other releases update the Gateway host alone.
+- **The owner's choice for participants:** the update-only node link is accepted
+  (a link whose node protocol differs from the Gateway's is kept open for the
+  updater envelope alone, with the node's token as today). It is not built yet.
+
+Still to do for 6a: participants on node hosts (the plan across hosts, the
+update-only link, offline nodes updated on reconnect); and the forward-auth
+confirmation for Web-only owners (P37).
 
 **6b Bound management grants (P48).** Updates and exports (M13) both need an
 approval for one exact thing, so the management grant

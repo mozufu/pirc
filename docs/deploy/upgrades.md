@@ -86,6 +86,13 @@ the polkit rule). It starts nothing: it prints the command that starts the updat
 releases, the journal and the snapshots stay. The Gateway and the chat node must
 both be registered for an update, because both are backed up.
 
+**Other nodes.** The updater updates the Gateway host only. A release that changes
+the node protocol or a node's database would leave every other node in
+`PIRC_NODE_TOKENS` unable to connect, so the App refuses to prepare or approve it
+and names those nodes: update them by hand together with the Gateway (next section).
+A release that changes neither is installed on the Gateway host alone, and the other
+nodes keep working.
+
 **The updater itself.** A plan never replaces the updater. Once a plan is done, a
 same-user updater starts a job outside its own service (a transient systemd unit, or
 a process its LaunchAgent leaves running) from the new release's binary. The job
