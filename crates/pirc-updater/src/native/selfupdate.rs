@@ -9,9 +9,10 @@
 //! not, the job points `updater` back and restarts the previous one.
 //!
 //! Same-user mode starts the job by itself. In system mode the polkit rule
-//! lets the updater restart only the pirc services, so the administrator
-//! runs the job (`pirc-updater native update-updater --system` as
-//! `pirc-updater`, after `systemctl` rights are given) or updates by hand.
+//! lets the updater restart only the pirc services (the owner's choice), so
+//! the updater logs the command and the administrator runs the job as root:
+//! `<root>/releases/<version>/bin/pirc-updater native update-updater
+//! --system --to <version>`.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -179,11 +180,9 @@ pub fn job_command(registration: &Registration, to: &str) -> Result<(String, Vec
     ];
     match (registration.mode, &registration.manager) {
         (NativeMode::System, _) => Err(format!(
-            "system mode does not update its updater by itself: as root, run \
-             `systemd-run --uid=pirc-updater --gid=pirc --unit=pirc-updater-swap {binary} \
-             native update-updater --system --to {to}`, or restart {UPDATER_UNIT} after \
-             pointing {}/updater at releases/{to}",
-            registration.root.display()
+            "system mode does not update its own updater (the polkit rule lets it restart \
+             only the pirc services): as root, run `{binary} native update-updater --system \
+             --to {to}`"
         )),
         (NativeMode::User, Manager::Launchd { .. }) => Ok((binary, job)),
         (NativeMode::User, _) => {
@@ -323,10 +322,7 @@ mod tests {
             ..registration
         };
         let error = job_command(&system, "0.11.1").unwrap_err();
-        assert!(
-            error.contains("does not update its updater by itself"),
-            "{error}"
-        );
+        assert!(error.contains("as root, run"), "{error}");
     }
 
     #[test]
