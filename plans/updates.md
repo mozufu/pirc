@@ -1165,6 +1165,28 @@ checked as device consent is but for the grant. The Web app's sheet asks for the
 waiting-period confirmation when there is one, then for the version, and sends it.
 The Web build is served from M11; nothing here depends on that.
 
+_Progress (twelfth part: the done-when checks that run here, 2026-12-13):_
+`deploy/docker/compose-test.sh` passed, all 30 checks, with images built from this
+tree, on OrbStack (Linux arm64 under macOS, rootful); this is not the Linux CI the
+done-when names. It now also covers the updater updating itself and falling back:
+the release lists an updater whose `serve` never answers, which is put back, then
+one that works, which stays. The run found that the image's Compose (Debian's
+2.26) has no `run --pull`; fixed. What the Compose test and the unit tests cover
+of the done-when list:
+
+- covered: a mismatched plan digest; a withdrawal before draining and during it; a
+  plan that expires waiting for the owner, and an **Update when idle** deadline;
+  the updater updating itself and falling back (Compose run here; native with
+  stand-in service managers); a killed updater after the swap, before commit and
+  after it; pre-commit rollback restoring the state; the fence holding wakes,
+  schedules and new runs, and a run in progress holding the drain; a node left
+  behind (blocks before drain); journals of 0.11.0 still read.
+- not covered: one update between two local builds with a reply in progress, a
+  queued wake and a schedule due, shown to complete once (needs a model stand-in
+  in the Compose test); an offline node updated on reconnect, and the update-only
+  link (not built); a participant lost after swapping; a failing migration in a
+  real update; a token expiring before draining; a killed host; the native update on Linux CI and macOS with real systemd and launchd.
+
 Still to do for 6a: participants on node hosts (the plan across hosts, the
 update-only link, offline nodes updated on reconnect).
 
