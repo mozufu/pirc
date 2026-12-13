@@ -106,7 +106,8 @@ if (webArchive) {
   run(['bash', path.join(root, 'apps/app/tool/build_web.sh'), '--no-pub'], root, flutterEnv);
 }
 if (!existsSync(path.join(webBuild, 'index.html'))) throw new Error('Build the web client first');
-const roles = ['gateway', 'node'];
+// The updater ships in every native archive (plans/updates.md, step 6a).
+const roles = ['gateway', 'node', 'updater'];
 const glibc: Record<string, string> = {};
 if (native) {
   // Pin the artifact directory even if the operator has CARGO_TARGET_DIR set. Archive
@@ -123,6 +124,8 @@ if (native) {
       'pirc-gateway',
       '-p',
       'pirc-node',
+      '-p',
+      'pirc-updater',
     ],
     root,
     { ...process.env, PIRC_INSTALL_KIND: 'archive' },

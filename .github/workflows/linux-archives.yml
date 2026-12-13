@@ -148,6 +148,7 @@ jobs:
           archive="smoke/pirc-v$version-$TARGET"
           test "$("$archive/bin/pirc-gateway" --version)" = "$version"
           test "$("$archive/bin/pirc-node" --version)" = "$version"
+          test "$("$archive/bin/pirc-updater" --version)" = "$version"
           test -s "$archive/share/pirc/web/index.html"
           test -s "$archive/share/pirc/web/main.dart.js"
           test -s "$archive/share/pirc/web/canvaskit/canvaskit.wasm"
@@ -163,7 +164,7 @@ jobs:
           # The glibc the binaries need, from the extracted files, against the ceiling.
           file "$archive"/bin/*
           objdump -p "$archive"/bin/* | grep -E 'NEEDED|RUNPATH|RPATH' | sort -u
-          bun "$GITHUB_WORKSPACE/scripts/release-target.ts" glibc "$archive"/bin/pirc-gateway "$archive"/bin/pirc-node
+          bun "$GITHUB_WORKSPACE/scripts/release-target.ts" glibc "$archive"/bin/pirc-gateway "$archive"/bin/pirc-node "$archive"/bin/pirc-updater
           # Flat, so the draft job finds the archive at the top of dist/ci/assets.
           mkdir -p "$GITHUB_WORKSPACE/dist/upload"
           cp "pirc-v$version-$TARGET.tar.gz" "$GITHUB_WORKSPACE/dist/upload/"

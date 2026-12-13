@@ -60,7 +60,7 @@ The minimum Chromium is **131.0.6778.0** for this release (`chromiumMinimum` in 
 
 ### Install the release
 
-Download the archive for your CPU, check it against `SHA256SUMS` and unpack it. The archive has the same layout as the macOS one: `bin/pirc-gateway`, `bin/pirc-node` and the Web bundle in `share/pirc/web`. The executables need glibc 2.36 or newer, which Debian 12 and Ubuntu 24.04 have (`ldd --version`). Every part (Gateway, nodes, Web bundle) must come from the same release ([Upgrades](upgrades.md#upgrade-order-and-the-node-protocol)).
+Download the archive for your CPU, check it against `SHA256SUMS` and unpack it. The archive has the same layout as the macOS one: `bin/pirc-gateway`, `bin/pirc-node`, `bin/pirc-updater` and the Web bundle in `share/pirc/web`. The executables need glibc 2.36 or newer, which Debian 12 and Ubuntu 24.04 have (`ldd --version`). Every part (Gateway, nodes, Web bundle) must come from the same release ([Upgrades](upgrades.md#upgrade-order-and-the-node-protocol)).
 
 ```sh
 TAG=v0.11.0                  # EDIT: a release that has the Linux archives
