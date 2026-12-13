@@ -437,6 +437,10 @@ pub(crate) trait Commands: 'static {
     fn steer(self: &Rc<Self>, text: String, images: Vec<UserBlock>);
     fn follow_up(self: &Rc<Self>, text: String, images: Vec<UserBlock>);
     fn abort(self: &Rc<Self>);
+    /// Stop once the running tool call ends: an update's drain limit.
+    fn abort_at_tool_boundary(self: &Rc<Self>) {
+        self.abort();
+    }
     fn idle(&self) -> LocalBoxFuture<'_, ()>;
     fn send_now(self: &Rc<Self>, queue: Queue, index: usize, text: &str) -> Result<(), String>;
     fn clear_queue(self: &Rc<Self>) -> Value;
@@ -499,6 +503,9 @@ impl Commands for Agent {
     }
     fn abort(self: &Rc<Self>) {
         Agent::abort(self);
+    }
+    fn abort_at_tool_boundary(self: &Rc<Self>) {
+        Agent::abort_at_tool_boundary(self);
     }
     fn idle(&self) -> LocalBoxFuture<'_, ()> {
         Box::pin(Agent::idle(self))
@@ -630,6 +637,11 @@ pub(crate) async fn dispatch<A: Commands>(
         Some("abort") => {
             agent.abort();
             agent.idle().await;
+            Ok(None)
+        }
+        // Answered at once: the run ends when its running call does.
+        Some("abort_at_tool_boundary") => {
+            agent.abort_at_tool_boundary();
             Ok(None)
         }
         Some("send_now") => {

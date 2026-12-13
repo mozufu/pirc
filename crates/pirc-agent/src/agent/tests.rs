@@ -761,18 +761,7 @@ impl Tool for Shell {
         "shell probe"
     }
     fn parameters(&self) -> &Map<String, Value> {
-        static PARAMETERS: std::sync::LazyLock<Map<String, Value>> =
-            std::sync::LazyLock::new(|| {
-                json!({
-                    "type": "object",
-                    "properties": { "command": { "type": "string" } },
-                    "required": ["command"]
-                })
-                .as_object()
-                .unwrap()
-                .clone()
-            });
-        &PARAMETERS
+        shell_parameters()
     }
     fn execute<'a>(
         &'a self,
@@ -786,6 +775,20 @@ impl Tool for Shell {
             Ok(ToolResult::text("ran"))
         })
     }
+}
+
+fn shell_parameters() -> &'static Map<String, Value> {
+    static PARAMETERS: std::sync::LazyLock<Map<String, Value>> = std::sync::LazyLock::new(|| {
+        json!({
+            "type": "object",
+            "properties": { "command": { "type": "string" } },
+            "required": ["command"]
+        })
+        .as_object()
+        .unwrap()
+        .clone()
+    });
+    &PARAMETERS
 }
 
 fn bash(id: &str, command: &str) -> AssistantContent {
@@ -1171,4 +1174,124 @@ async fn a_context_window_too_small_for_the_reserve_is_named() {
         errors[0]
     );
     assert!(!errors[0].contains("Nothing to compact"), "{}", errors[0]);
+}
+
+/// A tool that records its runs and, on its first, asks the agent to stop
+/// at the next tool boundary (an update's drain limit, mid-call).
+#[derive(Default)]
+struct BoundaryProbe {
+    agent: RefCell<Weak<Agent>>,
+    ran: RefCell<Vec<String>>,
+}
+
+impl Tool for BoundaryProbe {
+    // A direct tool's name: other tools are called from ptc scripts.
+    fn name(&self) -> &str {
+        "bash"
+    }
+    fn description(&self) -> &str {
+        "boundary probe"
+    }
+    fn parameters(&self) -> &Map<String, Value> {
+        shell_parameters()
+    }
+    fn execute<'a>(
+        &'a self,
+        _args: Map<String, Value>,
+        _ctx: ToolContext,
+    ) -> LocalBoxFuture<'a, Result<ToolResult, String>> {
+        Box::pin(async move {
+            let first = self.ran.borrow().is_empty();
+            self.ran.borrow_mut().push("ran".to_owned());
+            let agent = self.agent.borrow().upgrade();
+            if first && let Some(agent) = agent {
+                agent.abort_at_tool_boundary();
+                // The call is not cut short: it finishes its work.
+                tokio::task::yield_now().await;
+            }
+            Ok(ToolResult::text("finished"))
+        })
+    }
+}
+
+fn probe(id: &str) -> AssistantContent {
+    bash(id, "true")
+}
+
+/// The running call ends with its own result; the calls after it are
+/// recorded as not run, and no further model request is made.
+#[tokio::test]
+async fn a_tool_boundary_stop_lets_the_running_call_finish() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let mut run = ScriptedRun::new(vec![
+        (vec![probe("c1"), probe("c2")], StopReason::ToolUse),
+        (vec![reply_text("Never asked for.")], StopReason::Stop),
+    ]);
+    let tool = Rc::new(BoundaryProbe::default());
+    run.tools = vec![tool.clone()];
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            *tool.agent.borrow_mut() = Rc::downgrade(&agent);
+            run_prompt(&agent, "Run them").await;
+
+            assert_eq!(tool.ran.borrow().len(), 1, "only the first call ran");
+            assert_eq!(run.stream.requests.borrow().len(), 1);
+            let results: Vec<(String, bool, String)> = agent
+                .all_messages()
+                .into_iter()
+                .filter_map(|message| match message {
+                    Message::ToolResult {
+                        tool_call_id,
+                        is_error,
+                        content,
+                        ..
+                    } => Some((tool_call_id, is_error, format!("{content:?}"))),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(results.len(), 2, "{results:?}");
+            assert_eq!(results[0].0, "c1");
+            assert!(!results[0].1, "{results:?}");
+            assert!(results[0].2.contains("finished"), "{results:?}");
+            assert_eq!(results[1].0, "c2");
+            assert!(results[1].1, "the second call is recorded as not run");
+            assert!(!agent.stop_at_boundary.get());
+        })
+        .await;
+}
+
+/// Without a running call the run stops at once; without a run nothing
+/// is kept for the next one.
+#[tokio::test]
+async fn a_tool_boundary_stop_outside_a_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let run = ScriptedRun::new(vec![(vec![reply_text("Hello.")], StopReason::Stop)]);
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            agent.abort_at_tool_boundary();
+            assert!(!agent.stop_at_boundary.get(), "idle: nothing is kept");
+            run_prompt(&agent, "Hi").await;
+            assert_eq!(
+                run.stream.requests.borrow().len(),
+                1,
+                "the next run is not stopped"
+            );
+
+            // The scripted model has no reply left, so a second prompt
+            // would fail; instead stop a run before its model call.
+            agent.prompt("Again".to_owned(), Vec::new()).unwrap();
+            assert!(agent.is_running());
+            agent.abort_at_tool_boundary();
+            assert!(
+                !agent.stop_at_boundary.get(),
+                "no call running: aborted at once"
+            );
+            agent.idle().await;
+            assert!(!agent.is_running());
+        })
+        .await;
 }

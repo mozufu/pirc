@@ -202,6 +202,10 @@ pub struct Agent {
     turn: RefCell<Option<AbortController>>,
     /// `sendNow` arrived between turns.
     interrupt_pending: Cell<bool>,
+    /// Abort once the running tool call ends (an update's drain limit).
+    stop_at_boundary: Cell<bool>,
+    /// A tool call of the agent loop is running.
+    in_call: Cell<bool>,
     extra_system_prompt: RefCell<String>,
     /// What features added to the system prompt for the latest run.
     feature_prompts: RefCell<IndexMap<String, Vec<PromptSection>>>,
@@ -756,6 +760,8 @@ impl Agent {
                 controller: RefCell::new(None),
                 turn: RefCell::new(None),
                 interrupt_pending: Cell::new(false),
+                stop_at_boundary: Cell::new(false),
+                in_call: Cell::new(false),
                 extra_system_prompt: RefCell::new(String::new()),
                 feature_prompts: RefCell::new(IndexMap::new()),
                 dirty_prompts: RefCell::new(HashSet::new()),
@@ -1907,6 +1913,27 @@ impl Agent {
         }
     }
 
+    /// Stops the run at the next tool boundary: a running tool call
+    /// ends first, and the calls after it are recorded as not run.
+    /// Without a running call the run is aborted at once; without a run
+    /// nothing happens.
+    pub fn abort_at_tool_boundary(self: &Rc<Self>) {
+        if !self.run_active.get() {
+            return;
+        }
+        if self.in_call.get() {
+            self.stop_at_boundary.set(true);
+        } else {
+            self.abort();
+        }
+    }
+
+    fn stop_if_asked(self: &Rc<Self>) {
+        if self.stop_at_boundary.replace(false) {
+            self.abort();
+        }
+    }
+
     /// Resolves once no run is active (`idle`).
     pub async fn idle(&self) {
         loop {
@@ -1942,6 +1969,7 @@ impl Agent {
     ) {
         self.running.set(true);
         self.run_active.set(true);
+        self.stop_at_boundary.set(false);
         let controller = AbortController::new();
         *self.controller.borrow_mut() = Some(controller.clone());
         self.emit(json!({ "type": "agent_start" }));
@@ -2016,6 +2044,7 @@ impl Agent {
             }
             agent.running.set(false);
             *agent.controller.borrow_mut() = None;
+            agent.stop_at_boundary.set(false);
             agent.run_active.set(false);
             agent.run_done.notify_waiters();
             agent.settle(&controller.signal()).await;
@@ -2936,6 +2965,7 @@ impl Agent {
                             )
                             .await?;
                         self.progression(|run_loop| run_loop.tool_result(call, &result, end))?;
+                        self.stop_if_asked();
                     }
                 }
                 Reply::Unchecked(calls) => {
@@ -2944,6 +2974,7 @@ impl Agent {
                             .run_call(&id, &name, arguments, None, &turn_signal, &signal)
                             .await?;
                         self.with_run_loop(|run_loop| run_loop.unchecked_result(result));
+                        self.stop_if_asked();
                     }
                 }
                 Reply::Nothing => {}
@@ -3045,13 +3076,16 @@ impl Agent {
             return Ok((result, CallEnd::Skipped));
         }
         let execute = self.execute_tool(id, name, arguments, turn_signal);
+        self.in_call.set(true);
         let result = match checked {
             Some(call) => {
                 self.with_run_loop(|run_loop| run_loop.start_call(call));
-                LOOP_CALL.scope(call.key, execute).await?
+                LOOP_CALL.scope(call.key, execute).await
             }
-            None => execute.await?,
+            None => execute.await,
         };
+        self.in_call.set(false);
+        let result = result?;
         let end = if turn_signal.aborted() {
             CallEnd::RanAborted
         } else {
