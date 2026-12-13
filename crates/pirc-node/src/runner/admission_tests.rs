@@ -903,3 +903,28 @@ async fn other_deliveries_still_set_their_role_model_and_thinking_first() {
     assert!(at("set_thinking_level") < at("deliver"));
     f.node.close().await;
 }
+
+/// An update's drain limit asks the live runner to stop at its next tool
+/// boundary, past an execution fence; without a runner nothing is sent.
+#[tokio::test]
+async fn a_tool_boundary_stop_reaches_only_a_live_runner() {
+    let f = Fixture::new().await;
+    assert!(
+        !f.node
+            .runners
+            .stop_at_tool_boundary(&f.current)
+            .await
+            .unwrap()
+    );
+
+    let (runner, mut lines) = register(&f);
+    let stop = {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        tokio::spawn(async move { node.runners.stop_at_tool_boundary(&session).await })
+    };
+    let request = next(&mut lines).await;
+    assert_eq!(request["type"], "abort_at_tool_boundary");
+    answer(&runner, &request, json!({"success":true}));
+    assert!(stop.await.unwrap().unwrap());
+}

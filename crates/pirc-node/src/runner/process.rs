@@ -336,7 +336,13 @@ impl Runner {
     pub async fn request(&self, command: Map<String, Value>) -> ApiResult<Map<String, Value>> {
         let answer = if matches!(
             command.get("type").and_then(Value::as_str),
-            Some("abort" | "clear_queue" | "get_state" | "get_panel_state")
+            Some(
+                "abort"
+                    | "abort_at_tool_boundary"
+                    | "clear_queue"
+                    | "get_state"
+                    | "get_panel_state"
+            )
         ) {
             self.send_request(command)?
         } else {

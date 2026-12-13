@@ -11,7 +11,8 @@
 //!   only, fenced, idempotent), `PATCH /api/sessions/:id` (rename),
 //!   `GET /api/sessions/:id/snapshot`, `POST /api/sessions/:id/deliver`,
 //!   `POST /api/sessions/:id/pot-work`,
-//!   `POST /api/sessions/:id/commands`, control (`GET .../control`,
+//!   `POST /api/sessions/:id/commands`,
+//!   `POST /api/sessions/:id/stop-at-tool-boundary`, control (`GET .../control`,
 //!   `POST .../control/acquire|heartbeat|release`),
 //!   `GET .../interactions/:interactionId`,
 //!   `POST .../interactions/:interactionId/answer`, `POST .../uploads`.
@@ -189,6 +190,10 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
             crate::command_environment::capabilities,
         ),
         post("/api/sessions/:id/commands", command),
+        post(
+            "/api/sessions/:id/stop-at-tool-boundary",
+            stop_at_tool_boundary,
+        ),
         get("/api/sessions/:id/control", control),
         post("/api/sessions/:id/control/acquire", acquire),
         post("/api/sessions/:id/control/heartbeat", heartbeat),
@@ -1227,6 +1232,15 @@ fn held_lease(map: &Map<String, Value>) -> ApiResult<(String, i64)> {
         string(map, "clientId", false, 1, usize::MAX)?,
         integer(map, "generation", 1)?,
     ))
+}
+
+/// An update's drain limit passed (M10 6a, "stop at the next tool
+/// boundary"): the run ends once its running tool call does. Host
+/// commands are left alone; the update waits for them as for any run.
+async fn stop_at_tool_boundary(node: Node, request: Request) -> ApiResult<Response> {
+    let session = claim(&node, &request)?;
+    let stopping = node.runners.stop_at_tool_boundary(&session.id).await?;
+    Ok(Response::json(json!({ "stopping": stopping })))
 }
 
 async fn command(node: Node, request: Request) -> ApiResult<Response> {

@@ -310,6 +310,18 @@ impl RunnerManager {
         }
     }
 
+    /// An update's drain limit: the session's run stops once its running
+    /// tool call ends. False when the session has no live runner.
+    pub async fn stop_at_tool_boundary(&self, session_id: &str) -> ApiResult<bool> {
+        let Some(runner) = self.get(session_id).filter(|runner| runner.alive()) else {
+            return Ok(false);
+        };
+        let mut command = Map::new();
+        command.insert("type".into(), json!("abort_at_tool_boundary"));
+        runner.request(command).await?;
+        Ok(true)
+    }
+
     /// `runners.get(id)`: the session's runner until it exits.
     pub fn get(&self, session_id: &str) -> Option<Arc<Runner>> {
         self.lock().runners.get(session_id).cloned()
