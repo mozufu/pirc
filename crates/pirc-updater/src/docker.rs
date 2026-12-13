@@ -110,6 +110,13 @@ pub fn up(project: &str, service: &str) -> Result<(), String> {
     ))
 }
 
+/// Stops `services` (their containers stay, to be recreated by [`up`]).
+pub fn stop(project: &str, services: &[&str]) -> Result<(), String> {
+    let mut rest = vec!["stop"];
+    rest.extend_from_slice(services);
+    visible(&compose(project, &rest))
+}
+
 pub fn pull(reference: &str) -> Result<(), String> {
     visible(&["pull", "--quiet", reference])
 }
@@ -167,6 +174,8 @@ pub struct Container {
     pub running: bool,
     pub restarting: bool,
     pub restart_count: u64,
+    /// Its environment, `NAME=value` (`Config.Env`).
+    pub env: Vec<String>,
 }
 
 /// The container of `service` in `project`; `None` when there is none.
@@ -195,6 +204,17 @@ pub fn container(project: &str, service: &str) -> Result<Option<Container>, Stri
                     .get("RestartCount")
                     .and_then(Value::as_u64)
                     .unwrap_or(0),
+                env: value
+                    .pointer("/Config/Env")
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             }))
         }
         _ => Err(format!(

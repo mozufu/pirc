@@ -1,11 +1,12 @@
 //! Updating a Compose install (step 5d, first part): run by the owner from
-//! the install directory, so starting it is the owner's consent. Each update
-//! or rollback is a plan recorded in the journal (step 6), so an
-//! interrupted run is finished or rolled back by the next one. The plan API,
-//! the consent token and the coordinated drain and backup come with step 6;
-//! until then this does what a careful manual update does, with the release
-//! checks of step 0 and an automatic return to the previous images when a
-//! service does not come up.
+//! the install directory, so starting it is the owner's consent, or by the
+//! updater's service for a plan the owner approved through the Gateway (step
+//! 6a). Each update or rollback is a plan recorded in the journal (step 6),
+//! so an interrupted run is finished or rolled back by the next one. Before
+//! swapping, the Gateway's and the chat node's state is backed up
+//! ([`crate::backup`]); when a service does not come up, the previous images
+//! and that state are put back. A run by hand does not drain: replies in
+//! progress end.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -19,6 +20,7 @@ use pirc_update_plan::{
     Action, Change, Consent, FORMAT as PLAN_FORMAT, Install as InstallKind, Plan, Release, State,
 };
 
+use crate::backup::{Hosts, Snapshots};
 use crate::docker;
 use crate::images::{FILE, ImageRef, Images, PREVIOUS};
 use crate::journal::{DEFAULT_STATE_DIR, Entry, Journal, new_id, now};
@@ -34,6 +36,10 @@ pub struct Options {
     pub inside_waiting_period: bool,
     /// How long a recreated service must keep running unchanged.
     pub settle: Duration,
+    /// Back up before swapping and restore on a rollback (all but a run by
+    /// hand with `--no-backup`, the way back when a backup cannot be
+    /// taken or restored).
+    pub backup: bool,
     /// Where the release images come from.
     pub registry: String,
 }
@@ -342,20 +348,38 @@ fn plan_images(plan: &Plan, to: bool, updater: &ImageRef) -> Result<Images, Stri
 
 /// Finishes an unfinished plan from its journal: before anything was
 /// swapped it is aborted; after the commit it is done; in between, the
-/// images it replaced and the previous-images file it found are put back.
-/// Returns what happened.
+/// images it replaced, the previous-images file it found and, when
+/// `restore`, the state from its snapshot are put back. Returns what
+/// happened.
 pub fn reconcile(
     install: &Install,
     mut entry: Entry,
     current: &Images,
     settle: Duration,
+    restore: bool,
 ) -> Result<String, String> {
     let id = entry.plan.id.clone();
     let state = entry.state;
+    let snapshots = Snapshots::new(&state_dir());
     if matches!(state, State::Committed | State::Resuming) {
+        if state == State::Committed && entry.plan.consent == Consent::BoundGrant {
+            entry.record(State::Resuming, "the Gateway resumes its queued work")?;
+        }
         entry.record(State::Done, "finished after an interruption")?;
+        snapshots.prune(None);
         return Ok(format!(
             "plan {id} was interrupted after its commit and is now done"
+        ));
+    }
+    if state == State::BackingUp {
+        snapshots.discard(&id);
+        entry.record(
+            State::Aborted,
+            "interrupted while backing up; nothing was changed",
+        )?;
+        return Ok(format!(
+            "plan {id} was interrupted while backing up, before anything was swapped; it is \
+             aborted"
         ));
     }
     if !state.is_changing() {
@@ -376,14 +400,7 @@ pub fn reconcile(
         entry.record(State::RollingBack, "interrupted while changing the install")?;
     }
     let from = plan_images(&entry.plan, false, &current.updater)?;
-    let keep = entry
-        .keep
-        .as_deref()
-        .and_then(|text| Images::parse(text).ok());
-    let restored = install
-        .swap_files(&from, keep.as_ref(), "Restored by pirc-updater.")
-        .and_then(|()| install.start(&from, settle));
-    match restored {
+    match put_back(install, &entry, &from, settle, &snapshots, restore) {
         Ok(()) => {
             entry.record(State::RolledBack, "restored after an interruption")?;
             Ok(format!(
@@ -404,10 +421,10 @@ pub fn reconcile(
 
 /// Opens the journal and finishes any unfinished plan first: a run that
 /// finds one does only that, so a second plan never starts beside it.
-fn open_journal(install: &Install, current: &Images, settle: Duration) -> Result<Journal, String> {
+fn open_journal(install: &Install, current: &Images, options: &Options) -> Result<Journal, String> {
     let journal = Journal::open(&state_dir())?;
     if let Some(entry) = journal.active()? {
-        let done = reconcile(install, entry, current, settle)?;
+        let done = reconcile(install, entry, current, options.settle, options.backup)?;
         return Err(format!(
             "{done}. Nothing else was done: run the command again"
         ));
@@ -415,16 +432,79 @@ fn open_journal(install: &Install, current: &Images, settle: Duration) -> Result
     Ok(journal)
 }
 
-/// Runs a plan from `ready`: swaps, restarts, and commits when every
-/// service stays up; otherwise rolls back to the images it replaced.
-fn apply(
+/// Puts the install back as it was before the plan: the images and the
+/// previous-images file it found, and, for a plan that was backed up and
+/// when `restore`, the state from its snapshot, with both services stopped
+/// while it is restored. The snapshot records where the state was taken
+/// from, so nothing is read from the containers the failed update left.
+fn put_back(
+    install: &Install,
+    entry: &Entry,
+    images: &Images,
+    settle: Duration,
+    snapshots: &Snapshots,
+    restore: bool,
+) -> Result<(), String> {
+    let keep = entry
+        .keep
+        .as_deref()
+        .and_then(|text| Images::parse(text).ok());
+    install.swap_files(images, keep.as_ref(), "Restored by pirc-updater.")?;
+    if entry.backed_up && !restore {
+        eprintln!(
+            "warning: --no-backup: the state from before plan {} is not restored; a service \
+             that migrated its database may not start on the old images",
+            entry.plan.id
+        );
+    }
+    if entry.backed_up && restore {
+        docker::stop(&install.project, &["chat", "gateway"])?;
+        snapshots.restore(&entry.plan.id, true, entry.snapshot_transcripts)?;
+        println!(
+            "the gateway's and the chat node's state from before plan {} is restored",
+            entry.plan.id
+        );
+    }
+    install.start(images, settle)
+}
+
+/// Runs a plan from `ready` (by hand) or `backing_up` (approved through the
+/// Gateway, which has drained): backs up, swaps, restarts, and commits when
+/// every service stays up; otherwise puts back the images and the state it
+/// replaced.
+pub fn apply(
     install: &Install,
     entry: &mut Entry,
     current: &Images,
     next: &Images,
     settle: Duration,
+    backup: bool,
 ) -> Result<(), String> {
-    entry.record(State::Swapping, "")?;
+    let id = entry.plan.id.clone();
+    let snapshots = Snapshots::new(&state_dir());
+    if backup || entry.plan.consent == Consent::BoundGrant {
+        if entry.state != State::BackingUp {
+            entry.record(State::BackingUp, "")?;
+        }
+        let backed_up = Hosts::of(&install.project).and_then(|hosts| {
+            snapshots.take(
+                &hosts,
+                &id,
+                &entry.plan.from_version,
+                entry.snapshot_transcripts,
+            )
+        });
+        if let Err(problem) = backed_up {
+            let problem = format!("the backup failed: {problem}; nothing was changed");
+            entry.record(State::Aborted, &problem)?;
+            return Err(problem);
+        }
+        println!("the gateway's and the chat node's state is backed up");
+        entry.record_backed_up()?;
+    } else {
+        eprintln!("warning: --no-backup: nothing is backed up, and a rollback restores no state");
+        entry.record(State::Swapping, "not backed up (--no-backup)")?;
+    }
     install.swap_files(
         next,
         Some(current),
@@ -438,21 +518,20 @@ fn apply(
         Ok(()) => {
             entry.record(State::AllHealthy, "")?;
             entry.record(State::Committed, "")?;
-            entry.record(State::Done, "")
+            if entry.plan.consent == Consent::BoundGrant {
+                entry.record(State::Resuming, "the Gateway resumes its queued work")?;
+            }
+            entry.record(State::Done, "")?;
+            snapshots.prune(None);
+            Ok(())
         }
         Err(problem) => {
             eprintln!("{problem}; returning to {}", entry.plan.from_version);
             entry.record(State::RollingBack, &problem)?;
-            let keep = entry
-                .keep
-                .as_deref()
-                .and_then(|text| Images::parse(text).ok());
-            let restored = install
-                .swap_files(current, keep.as_ref(), "Restored by pirc-updater.")
-                .and_then(|()| install.start(current, settle));
-            match restored {
+            match put_back(install, entry, current, settle, &snapshots, true) {
                 Ok(()) => {
                     entry.record(State::RolledBack, "")?;
+                    snapshots.prune(None);
                     Err(format!(
                         "{problem}; the install runs {} again",
                         entry.plan.from_version
@@ -467,6 +546,36 @@ fn apply(
                     ))
                 }
             }
+        }
+    }
+}
+
+/// Runs a plan approved through the Gateway once it has drained (`backing_up`):
+/// the install must still run the images the plan changes from, and the
+/// images it changes to must still be here, as prepared.
+pub fn apply_granted(install: &Install, entry: &mut Entry, settle: Duration) -> Result<(), String> {
+    let checked = (|| {
+        let current = install.read(FILE)?;
+        let from = plan_images(&entry.plan, false, &current.updater)?;
+        if current != from {
+            return Err("the install's images changed after the plan was prepared".to_owned());
+        }
+        let next = plan_images(&entry.plan, true, &current.updater)?;
+        for image in [&next.gateway, &next.node] {
+            let pulled = docker::image(&image.to_string())
+                .map_err(|_| format!("{image} is no longer here"))?;
+            if pulled.version.as_deref() != Some(entry.plan.to_version.as_str()) {
+                return Err(format!("{image} is not labelled {}", entry.plan.to_version));
+            }
+        }
+        Ok((current, next))
+    })();
+    match checked {
+        Ok((current, next)) => apply(install, entry, &current, &next, settle, true),
+        Err(problem) => {
+            let problem = format!("{problem}; nothing was changed");
+            entry.record(State::Aborted, &problem)?;
+            Err(problem)
         }
     }
 }
@@ -507,6 +616,8 @@ pub struct Checked {
     pub waiting_until: Timestamp,
     /// The waiting period is not over.
     pub early: bool,
+    /// The snapshot copies the node's transcripts and uploads (P51).
+    pub snapshot_transcripts: bool,
 }
 
 /// Reads the release of `wanted` on GitHub and checks it as step 0 says,
@@ -558,6 +669,7 @@ pub async fn check_update(
         next,
         waiting_until: Timestamp::from_unix(target.published_at.unix() + target.wait_hours * 3600),
         early: target.early,
+        snapshot_transcripts: target.rewrites,
     })
 }
 
@@ -586,7 +698,7 @@ pub async fn update(github: &Github, wanted: &Version, options: &Options) -> Res
     let install = Install::open()?;
     let current = install.read(FILE)?;
     current.check_names(&options.registry)?;
-    let journal = open_journal(&install, &current, options.settle)?;
+    let journal = open_journal(&install, &current, options)?;
     let checked = check_update(
         &install,
         &current,
@@ -613,13 +725,16 @@ pub async fn update(github: &Github, wanted: &Version, options: &Options) -> Res
         }
     );
     println!(
-        "this updater does not drain or back up yet: replies in progress end, and returning \
-         to {} keeps no data written after a migration (back up first, see \
-         docs/deploy/docker.md)",
-        plan.from_version
+        "a run by hand does not drain: replies in progress end, and if the update is rolled \
+         back, what was written during it is lost (update from the App to drain first)"
     );
     let to_version = plan.to_version.clone();
-    let mut entry = journal.begin(checked.plan, kept(&install), Some(checked.waiting_until))?;
+    let mut entry = journal.begin(
+        checked.plan,
+        kept(&install),
+        Some(checked.waiting_until),
+        checked.snapshot_transcripts,
+    )?;
     if let Err(problem) = pull(&checked.next, &to_version, None) {
         entry.record(State::Aborted, &problem)?;
         return Err(format!("{problem}: nothing was changed"));
@@ -631,6 +746,7 @@ pub async fn update(github: &Github, wanted: &Version, options: &Options) -> Res
         &current,
         &checked.next,
         options.settle,
+        options.backup,
     )?;
     println!("updated to {to_version}");
     Ok(())
@@ -640,7 +756,7 @@ pub async fn update(github: &Github, wanted: &Version, options: &Options) -> Res
 pub fn rollback(options: &Options) -> Result<(), String> {
     let install = Install::open()?;
     let current = install.read(FILE)?;
-    let journal = open_journal(&install, &current, options.settle)?;
+    let journal = open_journal(&install, &current, options)?;
     let mut previous = install
         .read(PREVIOUS)
         .map_err(|error| format!("nothing to return to: {error}"))?;
@@ -674,9 +790,16 @@ pub fn rollback(options: &Options) -> Result<(), String> {
         "plan {}: return {} to {}, {}",
         plan.id, install.project, previous.gateway, previous.node
     );
-    let mut entry = journal.begin(plan, kept(&install), None)?;
+    let mut entry = journal.begin(plan, kept(&install), None, false)?;
     entry.record(State::Ready, "")?;
-    apply(&install, &mut entry, &current, &previous, options.settle)?;
+    apply(
+        &install,
+        &mut entry,
+        &current,
+        &previous,
+        options.settle,
+        options.backup,
+    )?;
     println!("the install runs {}", entry.plan.to_version);
     Ok(())
 }

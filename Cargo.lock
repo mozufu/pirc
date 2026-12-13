@@ -2297,9 +2297,11 @@ dependencies = [
 name = "pirc-updater"
 version = "0.11.0-dev.1"
 dependencies = [
+ "pirc-bundle",
  "pirc-release-fetch",
  "pirc-release-info",
  "pirc-update-plan",
+ "rusqlite",
  "serde_json",
  "tokio",
 ]

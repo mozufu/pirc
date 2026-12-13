@@ -57,7 +57,7 @@ fn plan(consent: Consent) -> Plan {
 fn ready(journal: &Journal, consent: Consent, waited: i64) -> Entry {
     let waiting_until = Timestamp::from_unix(now().unix() - waited);
     let mut entry = journal
-        .begin(plan(consent), None, Some(waiting_until))
+        .begin(plan(consent), None, Some(waiting_until), false)
         .unwrap();
     if consent == Consent::BoundGrant {
         entry.record(State::Ready, "").unwrap();
@@ -127,7 +127,7 @@ fn a_plan_run_by_hand_or_not_ready_takes_no_consent() {
     entry.record(State::Aborted, "").unwrap();
 
     let preparing = journal
-        .begin(plan(Consent::BoundGrant), None, Some(at(-HOUR)))
+        .begin(plan(Consent::BoundGrant), None, Some(at(-HOUR)), false)
         .unwrap();
     assert_eq!(
         code(consent(&journal, &request(&preparing, Choice::Now), now())),
@@ -200,8 +200,9 @@ fn update_when_idle_waits_for_the_waiting_period_and_a_bounded_deadline() {
 }
 
 /// A consented plan that read its release again: draining, with the drain's
-/// times on the record; the Gateway's `drained` ends it with nothing
-/// changed (backing up is not built yet).
+/// times on the record; the Gateway's `drained` starts the backup, and is
+/// answered with the plan when repeated. A backup no worker runs ends the
+/// plan with nothing changed.
 #[test]
 fn a_consented_plan_drains_and_then_ends() {
     let scratch = Scratch::new();
@@ -235,8 +236,19 @@ fn a_consented_plan_drains_and_then_ends() {
     assert_eq!(journal.active().unwrap().unwrap().drain, Some(drain));
 
     let view = drained(&journal, &id).unwrap();
-    assert_eq!(view.state, State::Aborted);
-    assert!(view.note.contains("nothing was changed"), "{}", view.note);
+    assert_eq!(view.state, State::BackingUp);
+    assert_eq!(view.expires_at, None);
+    assert_eq!(drained(&journal, &id).unwrap().state, State::BackingUp);
+    // Too late to cancel: the backup has started.
+    assert_eq!(code(cancel(&journal, &id)), Failure::CONFLICT);
+    let mut active = journal.active().unwrap().unwrap();
+    assert!(settle(&mut active, now()).unwrap());
+    assert_eq!(active.state, State::Aborted);
+    assert!(
+        active.note.contains("nothing was changed"),
+        "{}",
+        active.note
+    );
     assert!(journal.active().unwrap().is_none());
     assert_eq!(code(drained(&journal, &id)), Failure::NOT_FOUND);
 }
@@ -341,11 +353,13 @@ fn plans_waiting_for_the_owner_expire() {
     // A plan left while preparing is aborted at start; one run by hand is
     // left to its own run.
     let mut preparing = journal
-        .begin(plan(Consent::BoundGrant), None, None)
+        .begin(plan(Consent::BoundGrant), None, None, false)
         .unwrap();
     assert!(settle(&mut preparing, now()).unwrap());
     assert_eq!(journal.last().unwrap().unwrap().state, State::Aborted);
-    let mut by_hand = journal.begin(plan(Consent::OwnerCli), None, None).unwrap();
+    let mut by_hand = journal
+        .begin(plan(Consent::OwnerCli), None, None, false)
+        .unwrap();
     assert!(!settle(&mut by_hand, at(HOUR)).unwrap());
 }
 
@@ -381,11 +395,13 @@ fn server(scratch: &Scratch) -> Arc<Server> {
             inside_waiting_period: false,
             settle: Duration::from_secs(1),
             registry: crate::REGISTRY.to_owned(),
+            backup: true,
         },
         github_base: None,
         writing: Mutex::new(()),
         pulling: AtomicBool::new(false),
         starting: AtomicBool::new(false),
+        applying: AtomicBool::new(false),
     })
 }
 
@@ -484,7 +500,7 @@ fn the_timer_ends_a_preparing_plan_no_worker_pulls_for() {
     let server = server(&scratch);
     let journal = Journal::open(&server.state_dir).unwrap();
     let left = journal
-        .begin(plan(Consent::BoundGrant), None, None)
+        .begin(plan(Consent::BoundGrant), None, None, false)
         .unwrap();
     // While a worker pulls (it holds the install lock), the plan stays.
     server.pulling.store(true, Ordering::SeqCst);

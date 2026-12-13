@@ -11,6 +11,7 @@ use pirc_release_fetch::Github;
 use pirc_release_info::{Version, github_stand_in};
 use pirc_update_plan::socket::DEFAULT_SOCKET;
 
+mod backup;
 mod compose;
 mod docker;
 mod images;
@@ -20,8 +21,8 @@ mod target;
 
 const USAGE: &str = "usage:
   pirc-updater compose status
-  pirc-updater compose update <version> [--prereleases] [--now] [--settle <seconds>]
-  pirc-updater compose rollback [--settle <seconds>]
+  pirc-updater compose update <version> [--prereleases] [--now] [--settle <seconds>] [--no-backup]
+  pirc-updater compose rollback [--settle <seconds>] [--no-backup]
   pirc-updater compose serve [--socket <path>] [--socket-owner <uid>:<gid>] [--settle <seconds>]
   pirc-updater --version
 Run it from the install directory (docs/deploy/docker.md).";
@@ -68,6 +69,10 @@ struct Command {
     prereleases: bool,
     now: bool,
     settle: Duration,
+    /// `--no-backup`: neither back up nor restore state (the way back when
+    /// a backup cannot be taken or restored), also for an unfinished plan
+    /// the run finds and rolls back first.
+    no_backup: bool,
 }
 
 impl Command {
@@ -97,12 +102,16 @@ impl Command {
             prereleases: false,
             now: false,
             settle: Duration::from_secs(DEFAULT_SETTLE_SECONDS),
+            no_backup: false,
         };
         let updating = matches!(command.action, Action::Update(_));
         while let Some(word) = words.next() {
             match word {
                 "--prereleases" if updating => command.prereleases = true,
                 "--now" if updating => command.now = true,
+                "--no-backup" if matches!(command.action, Action::Update(_) | Action::Rollback) => {
+                    command.no_backup = true;
+                }
                 "--socket" => match &mut command.action {
                     Action::Serve { socket, .. } => {
                         let path = words.next().ok_or("--socket takes a path")?;
@@ -183,6 +192,7 @@ fn run(command: Command) -> Result<(), String> {
         inside_waiting_period: command.now,
         settle: command.settle,
         registry,
+        backup: !command.no_backup,
     };
     match command.action {
         Action::Status => compose::status(&options),

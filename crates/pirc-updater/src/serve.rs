@@ -15,8 +15,10 @@
 //! release again (a withdrawn or changed release aborts the plan) and records
 //! `draining`, which the Gateway, polling `status`, answers with its drain
 //! fence and then `drained`. A drain that does not finish by its limit
-//! aborts the plan. Backing up and swapping are not built yet, so a drained
-//! plan is aborted with nothing changed.
+//! aborts the plan. Once drained, a worker backs up, swaps and commits as a
+//! run by hand does ([`compose::apply`]), holding the install lock
+//! throughout; the Gateway keeps its fence until the plan is `done` or
+//! rolled back.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -70,6 +72,8 @@ struct Server {
     pulling: AtomicBool,
     /// A worker is reading the release again before draining: one at a time.
     starting: AtomicBool,
+    /// A worker is backing up and swapping a drained plan.
+    applying: AtomicBool,
 }
 
 /// Clears `pulling` when the worker ends, a panic included.
@@ -87,6 +91,15 @@ struct Starting(Arc<Server>);
 impl Drop for Starting {
     fn drop(&mut self) {
         self.0.starting.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Clears `applying` when the worker ends, a panic included.
+struct Applying(Arc<Server>);
+
+impl Drop for Applying {
+    fn drop(&mut self) {
+        self.0.applying.store(false, Ordering::SeqCst);
     }
 }
 
@@ -115,6 +128,7 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
         writing: Mutex::new(()),
         pulling: AtomicBool::new(false),
         starting: AtomicBool::new(false),
+        applying: AtomicBool::new(false),
     });
     let listener = bind(&options.socket, options.owner)?;
     log(&format!("listening on {}", options.socket.display()));
@@ -248,9 +262,7 @@ impl Server {
                 }
                 waiting.map(Response::plan)
             }
-            Op::Drained { plan } => self
-                .locked(|journal| drained(journal, &plan))
-                .map(Response::plan),
+            Op::Drained { plan } => self.on_drained(&plan).map(Response::plan),
         };
         result.unwrap_or_else(|failure| {
             // Escaped: the message may repeat what the client sent.
@@ -307,6 +319,7 @@ impl Server {
             inside_waiting_period: true,
             settle: self.compose.settle,
             registry: self.compose.registry.clone(),
+            backup: true,
         };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -332,6 +345,7 @@ impl Server {
                 checked.plan,
                 compose::kept(&install),
                 Some(checked.waiting_until),
+                checked.snapshot_transcripts,
             )
             .map_err(internal)?;
         log(&format!(
@@ -389,6 +403,49 @@ impl Server {
         });
     }
 
+    /// The Gateway reports it drained: the plan becomes `backing_up`, and a
+    /// worker, given the install lock taken here, backs up, swaps and
+    /// commits, holding the lock until the plan ends. A report repeated while
+    /// the worker runs (it holds the lock) is answered with the plan.
+    fn on_drained(self: &Arc<Self>, plan: &str) -> Result<PlanView, Failure> {
+        let _writing = self.writing();
+        let install = match Install::open() {
+            Ok(install) => install,
+            Err(problem) => {
+                let entry = named(&self.journal()?, plan)?;
+                if entry.plan.consent == Consent::BoundGrant && under_way(entry.state) {
+                    return Ok(entry.view());
+                }
+                return Err(if problem.starts_with("another pirc-updater") {
+                    Failure::new(Failure::BUSY, problem)
+                } else {
+                    Failure::new(Failure::REFUSED, problem)
+                });
+            }
+        };
+        let journal = self.journal()?;
+        let view = drained(&journal, plan)?;
+        if view.state == State::BackingUp && !self.applying.swap(true, Ordering::SeqCst) {
+            let mut entry = named(&journal, plan)?;
+            let server = self.clone();
+            std::thread::spawn(move || {
+                let _applying = Applying(server.clone());
+                // Declared after the guard, so the install lock is released
+                // before `applying` is cleared.
+                let install = install;
+                let id = entry.plan.id.clone();
+                log(&format!("plan {id}: backing up and swapping"));
+                // Nothing else writes the journal meanwhile: every other
+                // writer needs the install lock this worker holds.
+                match compose::apply_granted(&install, &mut entry, server.compose.settle) {
+                    Ok(()) => log(&format!("plan {id} is done")),
+                    Err(problem) => log(&format!("plan {id}: {problem}")),
+                }
+            });
+        }
+        Ok(view)
+    }
+
     fn drain_checked(&self) -> Result<(), String> {
         let Some(entry) = self
             .journal()
@@ -421,6 +478,7 @@ impl Server {
             inside_waiting_period: true,
             settle: self.compose.settle,
             registry: self.compose.registry.clone(),
+            backup: true,
         };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -446,8 +504,21 @@ impl Server {
         }
     }
 
-    /// At start: a plan a crash left while changing the install is finished
-    /// or rolled back as a run by hand would; one left while preparing is
+    /// Finishes or rolls back a plan left under way, as a run by hand would.
+    fn reconcile(&self, active: Entry) {
+        let recovered = Install::open().and_then(|install| {
+            let current = install.read(FILE)?;
+            compose::reconcile(&install, active, &current, self.compose.settle, true)
+        });
+        match recovered {
+            Ok(done) => log(&done),
+            Err(problem) => log(&format!("an unfinished plan is left: {problem}")),
+        }
+    }
+
+    /// At start: a plan a crash left while backing up is aborted, one left
+    /// while changing the install is rolled back, and one left after its
+    /// commit is done, as a run by hand would; one left while preparing is
     /// aborted; one waiting for the owner keeps waiting until its deadline.
     fn recover(&self) {
         let _writing = self.writing();
@@ -463,15 +534,8 @@ impl Server {
                 return;
             }
         };
-        if active.state.is_changing() {
-            let recovered = Install::open().and_then(|install| {
-                let current = install.read(FILE)?;
-                compose::reconcile(&install, active, &current, self.compose.settle)
-            });
-            match recovered {
-                Ok(done) => log(&done),
-                Err(problem) => log(&format!("an unfinished plan is left: {problem}")),
-            }
+        if left_under_way(&active) {
+            self.reconcile(active);
             return;
         }
         if !(active.plan.consent == Consent::BoundGrant
@@ -502,8 +566,8 @@ impl Server {
             .and_then(|journal| journal.active().ok().flatten());
         let orphaned = |entry: &Entry| {
             entry.plan.consent == Consent::BoundGrant
-                && entry.state == State::Preparing
-                && !self.pulling.load(Ordering::SeqCst)
+                && ((entry.state == State::Preparing && !self.pulling.load(Ordering::SeqCst))
+                    || (entry.state == State::BackingUp && !self.applying.load(Ordering::SeqCst)))
         };
         let unstarted = |entry: &Entry| {
             may_start_draining(entry)
@@ -521,6 +585,29 @@ impl Server {
             self.start_drain();
             return;
         }
+        // A worker that stopped part-way (a journal write failed): finished
+        // or rolled back now, not only at the next start. A plan that needs
+        // recovery is retried at the next start or by a run by hand.
+        if waiting.as_ref().is_some_and(|entry| {
+            entry.plan.consent == Consent::BoundGrant
+                && left_under_way(entry)
+                && entry.state != State::BackingUp
+                && entry.state != State::RecoveryRequired
+                && !self.applying.load(Ordering::SeqCst)
+        }) {
+            let _writing = self.writing();
+            // Read again: reconcile takes the install lock, so a worker or a
+            // run by hand that holds it keeps the plan.
+            if let Some(active) = self
+                .journal()
+                .ok()
+                .and_then(|journal| journal.active().ok().flatten())
+                .filter(left_under_way)
+            {
+                self.reconcile(active);
+            }
+            return;
+        }
         if !waiting
             .as_ref()
             .is_some_and(|entry| due(entry) || orphaned(entry))
@@ -531,10 +618,16 @@ impl Server {
             let Some(mut active) = journal.active().map_err(internal)? else {
                 return Ok(None);
             };
+            if active.state == State::BackingUp && self.applying.load(Ordering::SeqCst) {
+                return Ok(None);
+            }
             let id = active.plan.id.clone();
-            settle(&mut active, now())
-                .map(|ended| ended.then_some(id))
-                .map_err(internal)
+            let backing_up = active.state == State::BackingUp;
+            let ended = settle(&mut active, now()).map_err(internal)?;
+            if ended && backing_up {
+                crate::backup::Snapshots::new(&self.state_dir).discard(&id);
+            }
+            Ok(ended.then_some(id))
         });
         match ended {
             Ok(Some(id)) => log(&format!(
@@ -593,15 +686,24 @@ fn named(journal: &Journal, plan: &str) -> Result<Entry, Failure> {
 }
 
 /// A plan prepared through the Gateway that has not changed the install:
-/// one left while preparing is aborted (called only when no worker pulls for
-/// it); one past its deadline expires, or is aborted when its drain did not
-/// finish in time. True when the plan ended.
+/// one left while preparing or backing up is aborted (called only when no
+/// worker works on it); one past its deadline expires, or is aborted when
+/// its drain did not finish in time. True when the plan ended.
 fn settle(entry: &mut Entry, now: Timestamp) -> Result<bool, String> {
     if entry.plan.consent != Consent::BoundGrant {
         return Ok(false);
     }
     if entry.state == State::Preparing {
         entry.record(State::Aborted, "the updater stopped while preparing")?;
+        return Ok(true);
+    }
+    if entry.state == State::BackingUp {
+        // Called only when no worker backs up for it: nothing was swapped.
+        // The caller removes a partial snapshot.
+        entry.record(
+            State::Aborted,
+            "the backup did not start or stopped; nothing was changed",
+        )?;
         return Ok(true);
     }
     match entry.expires_at() {
@@ -657,6 +759,23 @@ fn start_or_end(
         }
     }
     Ok(())
+}
+
+/// A plan past the drain: the worker is applying it (or was).
+fn under_way(state: State) -> bool {
+    !matches!(
+        state,
+        State::Preparing | State::Ready | State::Consented | State::WaitingIdle | State::Draining
+    )
+}
+
+/// A plan a stopped worker or a crash left between backing up and done.
+fn left_under_way(entry: &Entry) -> bool {
+    entry.state.is_changing()
+        || matches!(
+            entry.state,
+            State::BackingUp | State::Committed | State::Resuming
+        )
 }
 
 /// A consented plan prepared for a bound grant that has not started
@@ -807,11 +926,19 @@ pub fn idle(journal: &Journal, plan: &str) -> Result<PlanView, Failure> {
     Ok(entry.view())
 }
 
-/// The Gateway holds its drain fence and has no run in progress. Backing up
-/// and swapping are not built yet, so the plan is aborted with nothing
-/// changed and the Gateway lifts its fence.
+/// The Gateway holds its drain fence and has no run in progress: the plan
+/// becomes `backing_up` (the caller starts the worker). A report repeated
+/// while the plan is under way is answered with the plan.
 pub fn drained(journal: &Journal, plan: &str) -> Result<PlanView, Failure> {
     let mut entry = named(journal, plan)?;
+    if entry.plan.consent == Consent::BoundGrant
+        && !matches!(
+            entry.state,
+            State::Ready | State::Consented | State::WaitingIdle | State::Draining
+        )
+    {
+        return Ok(entry.view());
+    }
     if entry.plan.consent != Consent::BoundGrant || entry.state != State::Draining {
         return Err(Failure::new(
             Failure::CONFLICT,
@@ -828,11 +955,7 @@ pub fn drained(journal: &Journal, plan: &str) -> Result<PlanView, Failure> {
     }
     log(&format!("plan {plan}: the Gateway drained"));
     entry
-        .record(
-            State::Aborted,
-            "the Gateway drained, but this updater cannot yet apply a plan approved \
-             through the Gateway; nothing was changed",
-        )
+        .record(State::BackingUp, "the Gateway drained")
         .map_err(internal)?;
     Ok(entry.view())
 }

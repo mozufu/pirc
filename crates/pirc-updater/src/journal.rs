@@ -47,6 +47,12 @@ pub struct Entry {
     pub consent: Option<ConsentRecord>,
     /// The drain's times, once the plan started draining.
     pub drain: Option<Drain>,
+    /// The snapshot copies the node's transcripts and uploads: the release
+    /// rewrites them (P51).
+    pub snapshot_transcripts: bool,
+    /// The plan's snapshot was taken and checked before swapping: a rollback
+    /// must restore it.
+    pub backed_up: bool,
     seq: u64,
 }
 
@@ -87,6 +93,7 @@ impl Journal {
         plan: Plan,
         keep: Option<String>,
         waiting_until: Option<Timestamp>,
+        snapshot_transcripts: bool,
     ) -> Result<Entry, String> {
         if let Some(active) = self.active()? {
             return Err(format!(
@@ -106,6 +113,7 @@ impl Journal {
             "digest": plan.digest(),
             "keep": keep,
             "waitingUntil": waiting_until,
+            "snapshotTranscripts": snapshot_transcripts,
         });
         let mut file = OpenOptions::new()
             .create_new(true)
@@ -127,6 +135,8 @@ impl Journal {
             waiting_until,
             consent: None,
             drain: None,
+            snapshot_transcripts,
+            backed_up: false,
             seq: 1,
         })
     }
@@ -248,6 +258,11 @@ impl Entry {
                         note,
                         consent,
                         drain,
+                        snapshot_transcripts: record
+                            .get("snapshotTranscripts")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                        backed_up: false,
                         seq,
                     });
                 }
@@ -264,6 +279,9 @@ impl Entry {
                     if drain.is_some() {
                         entry.drain = drain;
                     }
+                    if record.get("snapshot") == Some(&Value::Bool(true)) {
+                        entry.backed_up = true;
+                    }
                     entry.seq = seq;
                 }
             }
@@ -274,6 +292,13 @@ impl Entry {
     /// Records `next` before the updater acts on it.
     pub fn record(&mut self, next: State, note: &str) -> Result<(), String> {
         self.append(next, note, None, None)
+    }
+
+    /// Records `swapping` after the snapshot was taken and checked.
+    pub fn record_backed_up(&mut self) -> Result<(), String> {
+        self.append_with(State::Swapping, "backed up", None, None, true)?;
+        self.backed_up = true;
+        Ok(())
     }
 
     /// Records the owner's consent: the plan becomes `consented`.
@@ -303,6 +328,17 @@ impl Entry {
         consent: Option<ConsentRecord>,
         drain: Option<Drain>,
     ) -> Result<(), String> {
+        self.append_with(next, note, consent, drain, false)
+    }
+
+    fn append_with(
+        &mut self,
+        next: State,
+        note: &str,
+        consent: Option<ConsentRecord>,
+        drain: Option<Drain>,
+        snapshot: bool,
+    ) -> Result<(), String> {
         if !self.state.may_become(next, self.plan.consent) {
             return Err(format!(
                 "plan {} cannot go from {} to {next}",
@@ -321,6 +357,9 @@ impl Entry {
         }
         if let Some(drain) = &drain {
             record.insert("drain".to_owned(), json!(drain));
+        }
+        if snapshot {
+            record.insert("snapshot".to_owned(), json!(true));
         }
         let mut file = OpenOptions::new()
             .append(true)
@@ -422,11 +461,27 @@ mod tests {
     }
 
     #[test]
+    fn a_backed_up_plan_says_so_when_read_back() {
+        let dir = scratch();
+        let journal = Journal::open(&dir).unwrap();
+        let mut entry = journal.begin(plan(), None, None, false).unwrap();
+        entry.record(State::Ready, "").unwrap();
+        entry.record(State::BackingUp, "").unwrap();
+        assert!(!journal.active().unwrap().unwrap().backed_up);
+        entry.record_backed_up().unwrap();
+        entry.record(State::Restarting, "").unwrap();
+        let active = journal.active().unwrap().unwrap();
+        assert_eq!(active.state, State::Restarting);
+        assert!(active.backed_up);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_plan_is_recorded_and_read_back() {
         let dir = scratch();
         let journal = Journal::open(&dir).unwrap();
         let mut entry = journal
-            .begin(plan(), Some("kept".to_owned()), None)
+            .begin(plan(), Some("kept".to_owned()), None, true)
             .unwrap();
         entry.record(State::Ready, "").unwrap();
         entry.record(State::Swapping, "").unwrap();
@@ -436,10 +491,12 @@ mod tests {
         assert_eq!(active.plan, entry.plan);
         assert_eq!(active.state, State::Swapping);
         assert_eq!(active.keep.as_deref(), Some("kept"));
+        assert!(active.snapshot_transcripts);
+        assert!(!active.backed_up);
         // One plan at a time.
         assert!(
             journal
-                .begin(plan(), None, None)
+                .begin(plan(), None, None, false)
                 .unwrap_err()
                 .contains("one plan at a time")
         );
@@ -447,7 +504,7 @@ mod tests {
         entry.record(State::RolledBack, "").unwrap();
         assert!(journal.active().unwrap().is_none());
         assert_eq!(journal.last().unwrap().unwrap().state, State::RolledBack);
-        journal.begin(plan(), None, None).unwrap();
+        journal.begin(plan(), None, None, false).unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -455,7 +512,7 @@ mod tests {
     fn a_torn_last_line_is_ignored_and_damage_is_not() {
         let dir = scratch();
         let journal = Journal::open(&dir).unwrap();
-        let mut entry = journal.begin(plan(), None, None).unwrap();
+        let mut entry = journal.begin(plan(), None, None, false).unwrap();
         entry.record(State::Ready, "").unwrap();
         let path = entry.path.clone();
         let mut file = OpenOptions::new().append(true).open(&path).unwrap();
@@ -470,7 +527,7 @@ mod tests {
     fn a_newer_format_or_a_changed_plan_is_refused() {
         let dir = scratch();
         let journal = Journal::open(&dir).unwrap();
-        let entry = journal.begin(plan(), None, None).unwrap();
+        let entry = journal.begin(plan(), None, None, false).unwrap();
         let text = fs::read_to_string(&entry.path).unwrap();
         fs::write(&entry.path, text.replace("\"1.0.1\"", "\"9.9.9\"")).unwrap();
         assert!(journal.active().unwrap_err().contains("digest"));

@@ -242,9 +242,10 @@ impl State {
             Preparing => matches!(next, Ready | Aborted),
             Ready => match next {
                 Consented | Aborted | Expired => true,
-                // Only a plan the owner started by hand skips consent,
-                // drain and backup.
-                Swapping => consent == Consent::OwnerCli,
+                // Only a plan the owner started by hand skips consent and
+                // drain; it backs up first (`swapping` straight away is
+                // what updaters before the backup recorded).
+                BackingUp | Swapping => consent == Consent::OwnerCli,
                 _ => false,
             },
             Consented => matches!(next, WaitingIdle | Draining | Aborted | Expired),
@@ -352,6 +353,8 @@ mod tests {
         let grant = Consent::BoundGrant;
         for (from, to) in [
             (Preparing, Ready),
+            (Ready, BackingUp),
+            (BackingUp, Swapping),
             (Ready, Swapping),
             (Swapping, Restarting),
             (Restarting, AllHealthy),
@@ -362,6 +365,7 @@ mod tests {
         }
         // A granted plan must be consented, drained and backed up first.
         assert!(!Ready.may_become(Swapping, grant));
+        assert!(!Ready.may_become(BackingUp, grant));
         assert!(!Committed.may_become(Done, grant));
         for (from, to) in [
             (Ready, Consented),

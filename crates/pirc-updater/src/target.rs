@@ -37,6 +37,9 @@ pub struct Target {
     pub wait_hours: i64,
     /// The waiting period was not over and `--now` was given.
     pub early: bool,
+    /// The release's migration rewrites node transcripts or uploads, so the
+    /// snapshot copies them (P51).
+    pub rewrites: bool,
 }
 
 /// The tag of `wanted` in the index, to fetch its release.
@@ -135,6 +138,7 @@ pub fn choose(
         published_at: offer.published_at,
         wait_hours: offer.wait_hours,
         early: !offer.ready,
+        rewrites: !file.rewrites.is_empty(),
     })
 }
 
