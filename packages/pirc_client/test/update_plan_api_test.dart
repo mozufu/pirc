@@ -57,6 +57,12 @@ void main() {
       expect(view.plan.boundGrant, isTrue);
       expect(view.digest, _digest);
       expect(view.cancellable, isTrue);
+      expect(view.plan.installKind, 'compose');
+      expect(
+        UpdatePlanView.fromJson(_view(state: 'preparing')).cancellable,
+        isFalse,
+        reason: 'the updater cancels a plan only once it is ready',
+      );
       expect(view.ended, isFalse);
       expect(view.inWaitingPeriod(DateTime.utc(2026, 12, 13, 9)), isTrue);
       expect(view.inWaitingPeriod(DateTime.utc(2026, 12, 14, 9)), isFalse);

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import '../../connection/connection.dart';
+import '../composer/composer_controller.dart' show updateDrainingError;
 import '../../connection/data.dart';
 import '../../connection/storage.dart';
 import '../client_names.dart';
@@ -191,11 +192,18 @@ class FirstSendController extends Notifier<FirstSendState> {
           operationId: operationId,
           workspaceId: workspaceId,
           message: message,
-          error: error.message,
+          error: _reason(error),
         ),
       );
     }
   }
+
+  /// The refusal to show: a drain for an update by its code (the screen
+  /// says it in the user's language), anything else as the Gateway said it.
+  static String _reason(PircException error) =>
+      error is ApiError && error.code == updateDrainingError
+      ? updateDrainingError
+      : error.message;
 
   /// "Check status": reads the admission receipt; never resends.
   Future<void> checkStatus() async {
@@ -264,7 +272,7 @@ class FirstSendController extends Notifier<FirstSendState> {
       _journal(_copy(FirstSendPhase.uncertain));
     } on PircException catch (error) {
       if (ref.read(connectionProvider.notifier).report(error)) return;
-      state = _copy(FirstSendPhase.refused, error: error.message);
+      state = _copy(FirstSendPhase.refused, error: _reason(error));
     }
   }
 

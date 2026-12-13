@@ -14,6 +14,7 @@ import '../../platform/files.dart';
 import '../composer/attachment_input.dart';
 import '../composer/attachments.dart';
 import '../composer/model_sheet.dart';
+import '../composer/composer_controller.dart' show updateDrainingError;
 import 'first_send_controller.dart';
 
 /// The `open` value of the Work tab that shows a new conversation draft.
@@ -413,7 +414,9 @@ class _Status extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              state.error!,
+              state.error == updateDrainingError
+                  ? l10n.composerUpdateDraining
+                  : state.error!,
               style: text.bodySmall?.copyWith(color: colors['status.danger']),
               textAlign: TextAlign.center,
             ),

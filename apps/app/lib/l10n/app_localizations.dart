@@ -8215,6 +8215,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Approve the update to {version} again'**
   String updatePlanRenew(String version);
+
+  /// No description provided for @updateSheetFixes.
+  ///
+  /// In en, this message translates to:
+  /// **'Fixes: {titles}'**
+  String updateSheetFixes(String titles);
+
+  /// No description provided for @updateSheetHostsCompose.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates the Gateway and the chat node.'**
+  String get updateSheetHostsCompose;
+
+  /// No description provided for @updateSheetHostsGateway.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates the Gateway.'**
+  String get updateSheetHostsGateway;
+
+  /// No description provided for @updateSheetNotUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Not updated by this plan: {nodes}. Update them yourself.'**
+  String updateSheetNotUpdated(String nodes);
+
+  /// No description provided for @updateSheetDowntime.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated downtime: about 1 to 2 minutes while the services restart, after the runs in progress finish.'**
+  String get updateSheetDowntime;
 }
 
 class _AppLocalizationsDelegate

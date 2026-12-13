@@ -1351,5 +1351,10 @@
   "updateSheetWebOnly": "請從已配對的 App 核准更新。",
   "updateDrainingBanner": "pirc 正在更新。新訊息和工作會等更新完成後再開始。",
   "composerUpdateDraining": "pirc 正在更新，所以這則訊息沒有送出。訊息保留在這裡，更新完成後請再送一次。",
-  "updatePlanRenew": "再次核准更新到 {version}"
+  "updatePlanRenew": "再次核准更新到 {version}",
+  "updateSheetFixes": "修正：{titles}",
+  "updateSheetHostsCompose": "會更新 Gateway 和聊天節點。",
+  "updateSheetHostsGateway": "會更新 Gateway。",
+  "updateSheetNotUpdated": "這個計畫不會更新：{nodes}。請自行更新它們。",
+  "updateSheetDowntime": "預估停機時間：執行中的工作結束後，服務重新啟動約需 1 到 2 分鐘。"
 }

@@ -4849,4 +4849,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String updatePlanRenew(String version) {
     return 'Approve the update to $version again';
   }
+
+  @override
+  String updateSheetFixes(String titles) {
+    return 'Fixes: $titles';
+  }
+
+  @override
+  String get updateSheetHostsCompose =>
+      'Updates the Gateway and the chat node.';
+
+  @override
+  String get updateSheetHostsGateway => 'Updates the Gateway.';
+
+  @override
+  String updateSheetNotUpdated(String nodes) {
+    return 'Not updated by this plan: $nodes. Update them yourself.';
+  }
+
+  @override
+  String get updateSheetDowntime =>
+      'Estimated downtime: about 1 to 2 minutes while the services restart, after the runs in progress finish.';
 }

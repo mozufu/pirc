@@ -4606,4 +4606,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String updatePlanRenew(String version) {
     return '再次核准更新到 $version';
   }
+
+  @override
+  String updateSheetFixes(String titles) {
+    return '修正：$titles';
+  }
+
+  @override
+  String get updateSheetHostsCompose => '會更新 Gateway 和聊天節點。';
+
+  @override
+  String get updateSheetHostsGateway => '會更新 Gateway。';
+
+  @override
+  String updateSheetNotUpdated(String nodes) {
+    return '這個計畫不會更新：$nodes。請自行更新它們。';
+  }
+
+  @override
+  String get updateSheetDowntime => '預估停機時間：執行中的工作結束後，服務重新啟動約需 1 到 2 分鐘。';
 }

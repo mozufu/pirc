@@ -3257,5 +3257,24 @@
         "type": "String"
       }
     }
-  }
+  },
+  "updateSheetFixes": "Fixes: {titles}",
+  "@updateSheetFixes": {
+    "placeholders": {
+      "titles": {
+        "type": "String"
+      }
+    }
+  },
+  "updateSheetHostsCompose": "Updates the Gateway and the chat node.",
+  "updateSheetHostsGateway": "Updates the Gateway.",
+  "updateSheetNotUpdated": "Not updated by this plan: {nodes}. Update them yourself.",
+  "@updateSheetNotUpdated": {
+    "placeholders": {
+      "nodes": {
+        "type": "String"
+      }
+    }
+  },
+  "updateSheetDowntime": "Estimated downtime: about 1 to 2 minutes while the services restart, after the runs in progress finish."
 }

@@ -225,6 +225,15 @@ void main() {
         findsOneWidget,
         reason: 'the waiting period is stated',
       );
+      expect(find.text('Fixes the agent sandbox.'), findsWidgets);
+      expect(
+        find.text(
+          'Updates the Gateway and the chat node. Not updated by this plan: '
+          'old. Update them yourself.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Estimated downtime'), findsOneWidget);
       final idle = tester.widget<RadioListTile<UpdateChoice>>(
         find.byKey(const Key('update-choice-idle')),
       );

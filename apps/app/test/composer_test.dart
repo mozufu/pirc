@@ -604,6 +604,18 @@ void main() {
       expect(find.text('The host is offline'), findsOneWidget);
     });
 
+    appTest('a first message held by an update says so in the app', (
+      tester,
+    ) async {
+      final g = gateway(
+        prepare: (_) => apiError(409, 'update_draining', 'draining'),
+      );
+      await compose(tester, g);
+      expect(find.text('Not sent.'), findsOneWidget);
+      expect(find.textContaining('pirc is updating'), findsOneWidget);
+      expect(find.text('draining'), findsNothing);
+    });
+
     appTest('a restart with an open operation checks it', (tester) async {
       final g = gateway();
       await pumpApp(

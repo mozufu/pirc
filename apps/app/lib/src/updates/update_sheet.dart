@@ -353,6 +353,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
           l10n.updateSheetDigest(view.digest.substring(0, 16)),
           style: muted,
         ),
+        ..._release(context, view),
         if (waiting)
           Text(
             l10n.updateSheetWaitingPeriod(_hoursSince(view), _waitingHours),
@@ -507,6 +508,59 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
         ],
       ),
     );
+  }
+
+  /// The release's summary and the advisories it fixes, what the plan
+  /// updates and what it leaves, and the downtime to expect.
+  List<Widget> _release(BuildContext context, UpdatePlanView view) {
+    final l10n = AppLocalizations.of(context);
+    final text = Theme.of(context).textTheme;
+    final report = ref.watch(updatesProvider).value;
+    final language = releaseLanguage(context);
+    ReleaseVersion? target;
+    try {
+      target = ReleaseVersion.parse(view.plan.toVersion);
+    } on FormatException {
+      target = null;
+    }
+    final summary = target == null
+        ? null
+        : report?.entryFor(target)?.summary[language];
+    final fixes = [
+      for (final match in ref.watch(advisoryMatchesProvider))
+        if (target != null &&
+            match.advisory.fixedIn != null &&
+            match.advisory.fixedIn!.compareTo(target) <= 0)
+          match.advisory.title[language],
+    ];
+    final compose = view.plan.installKind == 'compose';
+    final others = [
+      for (final node in report?.nodes ?? const <UpdatesNode>[])
+        if (!compose || node.role != 'chat') node.id,
+    ];
+    return [
+      if (summary != null && summary.isNotEmpty)
+        Text(
+          summary,
+          key: const Key('update-sheet-release'),
+          style: text.bodyMedium,
+        ),
+      if (fixes.isNotEmpty)
+        Text(
+          l10n.updateSheetFixes(fixes.join(', ')),
+          key: const Key('update-sheet-fixes'),
+          style: text.bodyMedium,
+        ),
+      Text(
+        sentences(l10n, [
+          compose ? l10n.updateSheetHostsCompose : l10n.updateSheetHostsGateway,
+          if (others.isNotEmpty) l10n.updateSheetNotUpdated(others.join(', ')),
+        ]),
+        key: const Key('update-sheet-hosts'),
+        style: text.bodyMedium,
+      ),
+      Text(l10n.updateSheetDowntime, style: text.bodyMedium),
+    ];
   }
 
   List<Widget> _approvalState(

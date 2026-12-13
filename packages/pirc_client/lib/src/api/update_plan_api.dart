@@ -117,6 +117,7 @@ class UpdatePlan {
     required this.consent,
     required this.fromVersion,
     required this.toVersion,
+    this.installKind = '',
     this.releaseTag,
     this.publishedAt,
     this.changes = const [],
@@ -128,6 +129,7 @@ class UpdatePlan {
     consent: str(field(json, 'consent')) ?? '',
     fromVersion: str(field(json, 'fromVersion')) ?? '',
     toVersion: str(field(json, 'toVersion')) ?? '',
+    installKind: str(field(field(json, 'install'), 'kind')) ?? '',
     releaseTag: str(field(field(json, 'release'), 'tag')),
     publishedAt: _time(field(field(json, 'release'), 'publishedAt')),
     changes: [
@@ -149,6 +151,9 @@ class UpdatePlan {
   final String consent;
   final String fromVersion;
   final String toVersion;
+
+  /// `compose` (the only kind so far).
+  final String installKind;
   final String? releaseTag;
   final DateTime? publishedAt;
   final List<UpdatePlanChange> changes;
@@ -253,13 +258,9 @@ class UpdatePlanView {
   /// The owner can still cancel it (before backing up).
   bool get cancellable =>
       plan.boundGrant &&
-      const {
-        'preparing',
-        'ready',
-        'consented',
-        'waiting_idle',
-        'draining',
-      }.contains(state);
+      // The updater cancels a plan only once it is ready: one being
+      // prepared ends by itself.
+      const {'ready', 'consented', 'waiting_idle', 'draining'}.contains(state);
 
   /// It expired before it started: the owner can approve the same plan
   /// again without preparing it (P37), within a day.
