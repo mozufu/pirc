@@ -69,6 +69,31 @@ void main() {
       expect(status.last, isNull);
     });
 
+    test('a native plan names the services it restarts', () {
+      UpdatePlan native(List<Object?> services) => UpdatePlan.fromJson({
+        'id': _id,
+        'install': {
+          'kind': 'native',
+          'mode': 'user',
+          'root': '/home/pirc/.local/pirc',
+          'platform': 'linux-x86_64',
+          'services': services,
+        },
+      });
+      final both = native([
+        {'role': 'gateway', 'name': 'pirc-gateway.service'},
+        {'role': 'chat', 'name': 'pirc-chat.service'},
+      ]);
+      expect(both.installKind, 'native');
+      expect(both.serviceRoles, ['gateway', 'chat']);
+      expect(both.updatesChatNode, isTrue);
+      final gatewayOnly = native([
+        {'role': 'gateway', 'name': 'pirc-gateway.service'},
+      ]);
+      expect(gatewayOnly.updatesChatNode, isFalse);
+      expect(UpdatePlanView.fromJson(_view()).plan.updatesChatNode, isTrue);
+    });
+
     test('without an updater it says why and whether the fence is up', () {
       final status = UpdatePlanStatus.fromJson({
         'available': false,

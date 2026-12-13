@@ -118,6 +118,7 @@ class UpdatePlan {
     required this.fromVersion,
     required this.toVersion,
     this.installKind = '',
+    this.serviceRoles = const [],
     this.releaseTag,
     this.publishedAt,
     this.changes = const [],
@@ -130,6 +131,11 @@ class UpdatePlan {
     fromVersion: str(field(json, 'fromVersion')) ?? '',
     toVersion: str(field(json, 'toVersion')) ?? '',
     installKind: str(field(field(json, 'install'), 'kind')) ?? '',
+    serviceRoles: [
+      for (final s
+          in array(field(field(json, 'install'), 'services')) ?? const [])
+        ?str(field(s, 'role')),
+    ],
     releaseTag: str(field(field(json, 'release'), 'tag')),
     publishedAt: _time(field(field(json, 'release'), 'publishedAt')),
     changes: [
@@ -152,8 +158,16 @@ class UpdatePlan {
   final String fromVersion;
   final String toVersion;
 
-  /// `compose` (the only kind so far).
+  /// `compose` or `native`.
   final String installKind;
+
+  /// A native plan's services on the Gateway's host, by role (`gateway`,
+  /// `chat`, `node`); empty for Compose.
+  final List<String> serviceRoles;
+
+  /// The chat node on the Gateway's host is updated with it.
+  bool get updatesChatNode =>
+      installKind == 'compose' || serviceRoles.contains('chat');
   final String? releaseTag;
   final DateTime? publishedAt;
   final List<UpdatePlanChange> changes;

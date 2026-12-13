@@ -533,10 +533,10 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
             match.advisory.fixedIn!.compareTo(target) <= 0)
           match.advisory.title[language],
     ];
-    final compose = view.plan.installKind == 'compose';
+    final withChat = view.plan.updatesChatNode;
     final others = [
       for (final node in report?.nodes ?? const <UpdatesNode>[])
-        if (!compose || node.role != 'chat') node.id,
+        if (!withChat || node.role != 'chat') node.id,
     ];
     return [
       if (summary != null && summary.isNotEmpty)
@@ -553,7 +553,9 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
         ),
       Text(
         sentences(l10n, [
-          compose ? l10n.updateSheetHostsCompose : l10n.updateSheetHostsGateway,
+          withChat
+              ? l10n.updateSheetHostsCompose
+              : l10n.updateSheetHostsGateway,
           if (others.isNotEmpty) l10n.updateSheetNotUpdated(others.join(', ')),
         ]),
         key: const Key('update-sheet-hosts'),
