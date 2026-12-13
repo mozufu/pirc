@@ -1078,12 +1078,16 @@ _Progress (seventh part: stopping at the next tool boundary, 2026-12-13):_ built
 - **Gateway.** While the plan approved through a bound grant is `draining` past its
   `limit` with the overrun `tool_boundary`, the drain watch asks the node of each
   session with a run in progress, in the session owner's name, and asks again every
-  30 seconds. A node without the route answers `404`, which is ignored; queued
-  messages are left queued (a run they start is asked again).
+  30 seconds. A node without the route answers `404`, which is ignored.
 - **Updater.** For `tool_boundary`, `until` is the limit plus
   `TOOL_BOUNDARY_GRACE_SECONDS` (5 minutes); then the plan is aborted as before.
-- **For the owner to accept:** the 5-minute grace, and that a run's queued
-  follow-up messages are kept rather than cleared.
+- **Queued messages.** The agent's queue is only in memory. A stop does not clear
+  it (unlike **Stop**, which hands the cleared text back to the client), so a
+  message queued before the stop starts the next run, which the Gateway asks to
+  stop again; a session that keeps running past the grace cancels the update. No
+  message is lost, at the cost of an update that may not happen.
+- **For the owner to accept:** the 5-minute grace, and keeping queued messages
+  (the other choice, holding them, would lose them when the runner restarts).
 
 Still to do for 6a: native modes, participants and updating the updater; and the
 forward-auth confirmation for Web-only owners (P37).
