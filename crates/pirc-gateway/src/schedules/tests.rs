@@ -938,6 +938,49 @@ async fn pending_workspace_removal_does_not_advance_pause_or_fail_due_schedules(
     assert!(after.next_run_at.unwrap() > now_ms());
 }
 
+/// While an update drains, a due schedule waits and a run by hand is
+/// refused; once the fence is lifted, a fire time that fell during it runs
+/// as if it were on time instead of being missed.
+#[tokio::test]
+async fn the_update_drain_fence_holds_due_schedules_until_it_is_lifted() {
+    let f = fixture();
+    let schedule = create(
+        &f.app,
+        json!({"workspace":"work:test", "prompt":"Summarize.", "cron":hourly()}),
+    )
+    .unwrap();
+    let since = now_ms() - 10 * 60_000;
+    let due = now_ms() - 5 * 60_000;
+    sql(
+        &f.app,
+        "UPDATE schedules SET next_run_at=? WHERE id=?",
+        rusqlite::params![due, schedule.id],
+    );
+    sql(
+        &f.app,
+        "INSERT INTO update_drain_fence(singleton,plan_id,since) VALUES(1,'upd_x',?)",
+        [since],
+    );
+    assert_eq!(super::timer::next_due(&f.app).unwrap(), None);
+    tick(&f.app);
+    assert!(runs(&f.app, &schedule.id).is_empty());
+    let held = with(&f.app, |ctx| ctx.get(USER, &schedule.id)).unwrap();
+    assert_eq!(held.next_run_at, Some(due));
+    let refused = with(&f.app, |ctx| ctx.run_now(USER, &schedule.id, None)).unwrap_err();
+    assert_eq!((refused.status, refused.code), (409, "update_draining"));
+
+    sql(&f.app, "DELETE FROM update_drain_fence", []);
+    super::release_held(&f.app, since);
+    let listed = runs(&f.app, &schedule.id);
+    assert_eq!(listed.len(), 1);
+    // Started (its node is offline here), never missed for the time.
+    assert_ne!(
+        listed[0].result.as_deref(),
+        Some("The gateway was not running at this time. Allow the run to start it now.")
+    );
+    assert_eq!(listed[0].due_at, due);
+}
+
 #[tokio::test]
 async fn dismissing_a_missed_run_needs_the_request_shape() {
     use crate::request_shape::tests::{accepted_empty, identities, ok, prove_operation};

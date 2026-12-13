@@ -2468,6 +2468,37 @@ mod runtime {
         .unwrap()
     }
 
+    /// While an update drains, a wake stays queued, nothing reaches the
+    /// node and no attempt is counted; once the fence is lifted it goes.
+    #[tokio::test]
+    async fn the_update_drain_fence_keeps_wakes_queued() {
+        let (app, _dir, fake, pot) = setup();
+        app.db
+            .lock()
+            .execute(
+                "INSERT INTO update_drain_fence(singleton,plan_id,since) VALUES(1,'upd_x',0)",
+                [],
+            )
+            .unwrap();
+        let first = wake(&app, &pot, "How did the nightly go?");
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        assert_eq!(
+            runtime::wake(&app.db.lock(), &first).unwrap().state,
+            "queued"
+        );
+        assert!(fake.requests.lock().unwrap().is_empty());
+        app.db
+            .lock()
+            .execute("DELETE FROM update_drain_fence", [])
+            .unwrap();
+        runtime::check(&app, "alice", &pot).await.unwrap();
+        assert_eq!(
+            runtime::wake(&app.db.lock(), &first).unwrap().state,
+            "delivered"
+        );
+    }
+
     #[tokio::test]
     async fn a_wake_is_delivered_once_and_its_answer_becomes_the_reply() {
         let (app, _dir, fake, pot) = setup();

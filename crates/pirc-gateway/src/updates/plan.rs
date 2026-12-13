@@ -9,8 +9,8 @@
 //! itself: the summary the owner approves is written from that parsed plan,
 //! and a plan whose digest does not match what the updater sent is refused.
 //!
-//! Until the drain fence exists, a consented plan waits at the updater and
-//! expires at its deadline; nothing is swapped from here.
+//! Once consented, the plan drains through the Gateway's fence
+//! ([`super::drain`]); the Gateway swaps nothing itself.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -85,8 +85,9 @@ fn bad_answer(problem: &str) -> ApiError {
     )
 }
 
-/// One request over the socket and its answer.
-async fn ask(path: &Path, op: Op, limit: Duration) -> ApiResult<Response> {
+/// One request over the socket and the answer's line; none when the
+/// updater cannot be reached in time.
+async fn exchange(path: &Path, op: Op, limit: Duration) -> Option<Vec<u8>> {
     let exchange = async {
         let mut stream = UnixStream::connect(path).await.ok()?;
         let mut line = serde_json::to_vec(&Request::new(op)).ok()?;
@@ -100,18 +101,41 @@ async fn ask(path: &Path, op: Op, limit: Duration) -> ApiResult<Response> {
             .ok()?;
         Some(answer)
     };
-    let answer = tokio::time::timeout(limit, exchange)
-        .await
-        .ok()
-        .flatten()
-        .ok_or_else(unavailable)?;
+    tokio::time::timeout(limit, exchange).await.ok().flatten()
+}
+
+/// The answer's line read, or why not.
+fn answer_of(answer: &[u8]) -> Result<Response, String> {
     if answer.len() > MAX_LINE_BYTES {
-        return Err(bad_answer("too long"));
+        return Err("too long".to_owned());
     }
-    let response: Response =
-        serde_json::from_slice(&answer).map_err(|error| bad_answer(&error.to_string()))?;
+    serde_json::from_slice(answer).map_err(|error| error.to_string())
+}
+
+/// One request over the socket and its answer.
+async fn ask(path: &Path, op: Op, limit: Duration) -> ApiResult<Response> {
+    let answer = exchange(path, op, limit).await.ok_or_else(unavailable)?;
+    let response = answer_of(&answer).map_err(|problem| bad_answer(&problem))?;
     match response.error {
         Some(failure) => Err(refusal(failure)),
+        None => Ok(response),
+    }
+}
+
+/// [`ask`] for the drain's watch, which asks every few seconds: a problem
+/// comes back as text for the caller to log once, never logged here.
+pub(super) async fn ask_quietly(app: &App, op: Op) -> Result<Response, String> {
+    let path = socket_path(app).ok_or("no updater is configured")?;
+    let answer = exchange(&path, op, SHORT)
+        .await
+        .ok_or("the updater cannot be reached")?;
+    let response =
+        answer_of(&answer).map_err(|problem| format!("the updater's answer: {problem}"))?;
+    match response.error {
+        Some(failure) => Err(format!(
+            "the updater refused ({}): {:?}",
+            failure.code, failure.message
+        )),
         None => Ok(response),
     }
 }
@@ -145,8 +169,12 @@ fn refusal(failure: Failure) -> ApiError {
 }
 
 async fn ask_app(app: &App, op: Op, limit: Duration) -> ApiResult<Response> {
-    let path = socket(app).path.clone().ok_or_else(unavailable)?;
+    let path = socket_path(app).ok_or_else(unavailable)?;
     ask(&path, op, limit).await
+}
+
+pub(super) fn socket_path(app: &App) -> Option<PathBuf> {
+    socket(app).path.clone()
 }
 
 /// A plan the updater sent, parsed and digested by the Gateway.
@@ -182,6 +210,7 @@ impl CheckedPlan {
             "waitingUntil": view.waiting_until,
             "expiresAt": view.expires_at,
             "consent": view.consent,
+            "drain": view.drain,
             "summary": summary(&self.plan),
         })
     }
@@ -345,13 +374,19 @@ async fn read(
     State(app): State<AppState>,
     Extension(_): Extension<Identity>,
 ) -> ApiResult<HttpResponse> {
+    // Whether the drain fence is up, which an unreachable updater leaves up.
+    let fenced = super::drain::fenced(&app.db.lock())?;
     if socket(&app).path.is_none() {
-        return Ok(ok(json!({ "available": false, "reason": "no_updater" })));
+        return Ok(ok(
+            json!({ "available": false, "reason": "no_updater", "draining": fenced }),
+        ));
     }
     let status: Status = match ask_app(&app, Op::Status {}, SHORT).await {
         Ok(response) => response.status.ok_or_else(|| bad_answer("no status"))?,
         Err(error) if error.code == "updater_unavailable" => {
-            return Ok(ok(json!({ "available": false, "reason": "unreachable" })));
+            return Ok(ok(
+                json!({ "available": false, "reason": "unreachable", "draining": fenced }),
+            ));
         }
         Err(error) => return Err(error),
     };
@@ -364,6 +399,7 @@ async fn read(
         "updaterVersion": status.version,
         "active": active.as_ref().map(CheckedPlan::document),
         "last": last.as_ref().map(CheckedPlan::document),
+        "draining": fenced,
     })))
 }
 
@@ -479,6 +515,8 @@ async fn consent(
             answer => break answer?,
         }
     };
+    // **Update now** drains at once: the watch looks without waiting.
+    super::drain::wake(&app);
     app.updates_changed();
     Ok(ok(plan_answer(response)?))
 }
@@ -489,8 +527,8 @@ struct CancelBody {
     plan_id: String,
 }
 
-/// `POST /api/updates/plan/cancel`: **Not now**, or a cancel before
-/// draining. Ending an update needs no grant.
+/// `POST /api/updates/plan/cancel`: **Not now**, or a cancel before backing
+/// up (a draining plan too). Ending an update needs no grant.
 async fn cancel(
     State(app): State<AppState>,
     Extension(_): Extension<Identity>,

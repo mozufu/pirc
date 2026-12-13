@@ -315,6 +315,15 @@ impl App {
             }
             before
         };
+        // A run the link took away may go on at the node: an update's drain
+        // waits for it to show again or end.
+        if !settled
+            && before
+                .values()
+                .any(|activity| crate::updates::drain::running(activity.run))
+        {
+            crate::updates::drain::note_lost_runs(self);
+        }
         let mut sessions: Vec<&String> = before.keys().chain(next.keys()).collect();
         sessions.sort();
         sessions.dedup();

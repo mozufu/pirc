@@ -1,0 +1,363 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use pirc_update_plan::socket::{ConsentRecord, Overrun, PlanView, Request, Status};
+use pirc_update_plan::{Action, Change, FORMAT, Install, Release};
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixListener;
+
+use super::*;
+use crate::node_events::LiveActivity;
+use crate::test_support::app_with_models;
+use crate::updates::plan::UpdaterSocket;
+use crate::util::{random_bytes, sha256_hex};
+
+/// A stand-in for the coordinator: the active plan, and the requests sent.
+#[derive(Default)]
+struct Fake {
+    active: Option<PlanView>,
+    requests: Vec<Value>,
+}
+
+fn plan(consent: Consent) -> Plan {
+    Plan {
+        format: FORMAT,
+        id: "upd_0123456789abcdef0123456789abcdef".to_owned(),
+        action: Action::Update,
+        consent,
+        install: Install::Compose {
+            project: "pirc".to_owned(),
+            dir: "/srv/pirc".to_owned(),
+        },
+        from_version: "0.11.0".to_owned(),
+        to_version: "0.11.1".to_owned(),
+        release: Some(Release {
+            tag: "v0.11.1".to_owned(),
+            published_at: "2026-12-01T00:00:00Z".to_owned(),
+        }),
+        changes: vec![Change {
+            component: "gateway".to_owned(),
+            from: "a".to_owned(),
+            to: "b".to_owned(),
+        }],
+        created_at: "2026-12-04T00:00:00Z".to_owned(),
+    }
+}
+
+fn view(plan: &Plan, state: PlanState) -> PlanView {
+    PlanView {
+        plan: serde_json::to_value(plan).unwrap(),
+        digest: plan.digest().0,
+        state,
+        updated_at: "2026-12-04T00:00:00Z".to_owned(),
+        note: String::new(),
+        waiting_until: None,
+        expires_at: None,
+        consent: None,
+        drain: None,
+    }
+}
+
+struct Fixture {
+    app: AppState,
+    fake: Arc<Mutex<Fake>>,
+    socket: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        if let Some(dir) = self.socket.parent() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+impl Fixture {
+    fn set(&self, consent: Consent, state: Option<PlanState>) {
+        self.fake.lock().unwrap().active = state.map(|state| view(&plan(consent), state));
+    }
+
+    /// The reports sent (every request but `status`).
+    fn reports(&self) -> Vec<String> {
+        self.fake
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .map(|request| request["op"].as_str().unwrap().to_owned())
+            .filter(|op| op != "status")
+            .collect()
+    }
+
+    fn fence(&self) -> Option<(String, i64)> {
+        fence(&self.app.db.lock()).unwrap()
+    }
+
+    fn running(&self, run: Option<SessionRun>) {
+        let mut sessions = HashMap::new();
+        sessions.insert(
+            "s1".to_owned(),
+            LiveActivity {
+                run,
+                write_lease: false,
+            },
+        );
+        self.app
+            .activity
+            .lock()
+            .unwrap()
+            .insert("node".to_owned(), sessions);
+    }
+}
+
+async fn fixture(listening: bool) -> Fixture {
+    let (app, dir) = app_with_models(json!({}));
+    // A short path: a socket's must fit in about 100 bytes.
+    let short = PathBuf::from("/tmp").join(format!("pd{}", &sha256_hex(random_bytes::<8>())[..10]));
+    std::fs::create_dir_all(&short).unwrap();
+    let socket = short.join("u.sock");
+    app.slots.set(Arc::new(UpdaterSocket {
+        path: Some(socket.clone()),
+    }));
+    let fake: Arc<Mutex<Fake>> = Arc::default();
+    if listening {
+        let listener = UnixListener::bind(&socket).unwrap();
+        let state = fake.clone();
+        tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                let request: Request = serde_json::from_str(&line).unwrap();
+                let answer = {
+                    let mut fake = state.lock().unwrap();
+                    fake.requests
+                        .push(serde_json::to_value(&request.request).unwrap());
+                    match request.request {
+                        Op::Status {} => Response::status(Status {
+                            version: "0.11.0".to_owned(),
+                            active: fake.active.clone(),
+                            last: None,
+                        }),
+                        _ => Response::plan(fake.active.clone().unwrap()),
+                    }
+                };
+                let mut text = serde_json::to_string(&answer).unwrap();
+                text.push('\n');
+                reader.get_mut().write_all(text.as_bytes()).await.unwrap();
+            }
+        });
+    }
+    Fixture {
+        app,
+        fake,
+        socket,
+        _dir: dir,
+    }
+}
+
+/// A watch past its first seconds, when it may report.
+fn settled() -> Watch {
+    Watch {
+        started: Instant::now().checked_sub(STARTUP_SETTLE).unwrap(),
+        ..Watch::default()
+    }
+}
+
+#[tokio::test]
+async fn the_fence_refuses_runs_with_a_retryable_conflict() {
+    let f = fixture(false).await;
+    let conn = f.app.db.lock();
+    assert!(require_unfenced(&conn).is_ok());
+    put_up(&conn, "upd_x").unwrap();
+    let refused = require_unfenced(&conn).unwrap_err();
+    assert_eq!((refused.status, refused.code), (409, "update_draining"));
+    // Put up again for another plan: one row, the newer plan, the first
+    // time kept.
+    let since = fence(&conn).unwrap().unwrap().1;
+    put_up(&conn, "upd_y").unwrap();
+    assert_eq!(fence(&conn).unwrap().unwrap(), ("upd_y".to_owned(), since));
+}
+
+#[tokio::test]
+async fn runs_and_recent_sends_are_in_progress_and_a_question_is_not() {
+    let f = fixture(false).await;
+    assert!(!in_progress(&f.app).unwrap());
+    for (run, busy) in [
+        (Some(SessionRun::Running), true),
+        (Some(SessionRun::Queued), true),
+        (Some(SessionRun::Stopping), true),
+        (Some(SessionRun::WaitingInput), false),
+        (None, false),
+    ] {
+        f.running(run);
+        assert_eq!(in_progress(&f.app).unwrap(), busy, "{run:?}");
+    }
+    // A schedule run started a moment ago: its node may not show it yet.
+    f.app
+        .db
+        .lock()
+        .execute(
+            "INSERT INTO schedule_runs(id,schedule_id,owner_user,due_at,status,created_at) VALUES('r1','s','alice',0,'running',?1)",
+            [now_ms()],
+        )
+        .unwrap();
+    assert!(in_progress(&f.app).unwrap());
+    f.app
+        .db
+        .lock()
+        .execute(
+            "UPDATE schedule_runs SET created_at=?1",
+            [now_ms() - 2 * RECENT_MS],
+        )
+        .unwrap();
+    assert!(!in_progress(&f.app).unwrap());
+}
+
+#[tokio::test]
+async fn a_plan_waiting_for_idle_hears_once_nothing_runs() {
+    let f = fixture(true).await;
+    let mut watch = settled();
+    // No plan: nothing happens, and the watch looks rarely.
+    assert!(!poll(&f.app, &mut watch).await);
+    f.set(Consent::BoundGrant, Some(PlanState::WaitingIdle));
+    f.running(Some(SessionRun::Running));
+    for _ in 0..3 {
+        assert!(poll(&f.app, &mut watch).await);
+    }
+    assert!(f.reports().is_empty());
+    f.running(Some(SessionRun::WaitingInput));
+    poll(&f.app, &mut watch).await;
+    assert!(f.reports().is_empty(), "idle is reported after two looks");
+    poll(&f.app, &mut watch).await;
+    assert_eq!(f.reports(), ["idle"]);
+    // Not again at once.
+    poll(&f.app, &mut watch).await;
+    assert_eq!(f.reports(), ["idle"]);
+    assert!(f.fence().is_none());
+}
+
+#[tokio::test]
+async fn a_draining_plan_fences_the_gateway_until_it_ends() {
+    let f = fixture(true).await;
+    let mut watch = settled();
+    f.set(Consent::BoundGrant, Some(PlanState::Draining));
+    // Nothing ran before either, but only looks with the fence up count.
+    assert!(poll(&f.app, &mut watch).await);
+    assert_eq!(f.fence().unwrap().0, plan(Consent::BoundGrant).id);
+    poll(&f.app, &mut watch).await;
+    assert!(f.reports().is_empty());
+    poll(&f.app, &mut watch).await;
+    assert_eq!(f.reports(), ["drained"]);
+
+    // While the updater cannot answer, the fence stays.
+    f.app.slots.set(Arc::new(UpdaterSocket {
+        path: Some(f.socket.with_file_name("none.sock")),
+    }));
+    assert!(poll(&f.app, &mut watch).await);
+    assert!(f.fence().is_some());
+    f.app.slots.set(Arc::new(UpdaterSocket {
+        path: Some(f.socket.clone()),
+    }));
+
+    // Backing up and later states keep it; the plan's end lifts it.
+    f.set(Consent::BoundGrant, Some(PlanState::Swapping));
+    assert!(poll(&f.app, &mut watch).await);
+    assert!(f.fence().is_some());
+    f.set(Consent::BoundGrant, None);
+    assert!(!poll(&f.app, &mut watch).await);
+    assert!(f.fence().is_none());
+}
+
+#[tokio::test]
+async fn a_run_in_progress_holds_the_drain_and_a_plan_run_by_hand_never_fences() {
+    let f = fixture(true).await;
+    let mut watch = settled();
+    f.set(Consent::BoundGrant, Some(PlanState::Draining));
+    f.running(Some(SessionRun::Running));
+    for _ in 0..4 {
+        poll(&f.app, &mut watch).await;
+    }
+    assert!(f.fence().is_some());
+    assert!(f.reports().is_empty());
+    f.running(None);
+    poll(&f.app, &mut watch).await;
+    poll(&f.app, &mut watch).await;
+    assert_eq!(f.reports(), ["drained"]);
+
+    let by_hand = fixture(true).await;
+    let mut watch = settled();
+    by_hand.set(Consent::OwnerCli, Some(PlanState::Swapping));
+    poll(&by_hand.app, &mut watch).await;
+    assert!(by_hand.fence().is_none());
+}
+
+#[tokio::test]
+async fn nothing_is_reported_soon_after_start_or_after_a_node_lost_a_run() {
+    let f = fixture(true).await;
+    f.set(Consent::BoundGrant, Some(PlanState::Draining));
+    // Just started: the nodes have not reported their runs yet.
+    let mut watch = Watch::default();
+    for _ in 0..3 {
+        poll(&f.app, &mut watch).await;
+    }
+    assert!(f.fence().is_some());
+    assert!(f.reports().is_empty());
+    // A node's link dropped while it had a run: it may still be running.
+    f.running(Some(SessionRun::Running));
+    f.app.activity.lock().unwrap().clear();
+    note_lost_runs(&f.app);
+    assert!(in_progress(&f.app).unwrap());
+    let mut watch = settled();
+    for _ in 0..3 {
+        poll(&f.app, &mut watch).await;
+    }
+    assert!(f.reports().is_empty());
+    *f.app.slots.get::<LostRuns>().unwrap().0.lock().unwrap() = Some(now_ms() - LINK_LOSS_MS);
+    poll(&f.app, &mut watch).await;
+    poll(&f.app, &mut watch).await;
+    assert_eq!(f.reports(), ["drained"]);
+}
+
+#[tokio::test]
+async fn a_plan_the_gateway_cannot_read_keeps_the_fence() {
+    let f = fixture(true).await;
+    let mut watch = settled();
+    f.set(Consent::BoundGrant, Some(PlanState::Draining));
+    poll(&f.app, &mut watch).await;
+    assert!(f.fence().is_some());
+    f.fake.lock().unwrap().active.as_mut().unwrap().plan["later"] = json!(true);
+    assert!(poll(&f.app, &mut watch).await);
+    assert!(f.fence().is_some());
+    assert!(f.reports().is_empty());
+}
+
+#[tokio::test]
+async fn a_consented_plan_for_when_idle_hears_idle_too() {
+    let f = fixture(true).await;
+    let mut watch = settled();
+    let mut waiting = view(&plan(Consent::BoundGrant), PlanState::Consented);
+    waiting.consent = Some(ConsentRecord {
+        choice: Choice::WhenIdle,
+        deadline: "2026-12-05T00:00:00Z".to_owned(),
+        overrun: Overrun::Cancel,
+        at: "2026-12-04T00:00:00Z".to_owned(),
+    });
+    f.fake.lock().unwrap().active = Some(waiting);
+    poll(&f.app, &mut watch).await;
+    poll(&f.app, &mut watch).await;
+    assert_eq!(f.reports(), ["idle"]);
+}
+
+#[tokio::test]
+async fn without_an_updater_a_fence_left_over_is_lifted() {
+    let f = fixture(false).await;
+    put_up(&f.app.db.lock(), "upd_x").unwrap();
+    f.app.slots.set(Arc::new(UpdaterSocket { path: None }));
+    start(&f.app);
+    assert!(f.fence().is_none());
+}

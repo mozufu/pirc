@@ -38,5 +38,7 @@ pub mod trust;
 pub mod view;
 pub mod work;
 
+pub use runtime::release_held;
+
 #[cfg(test)]
 mod tests;

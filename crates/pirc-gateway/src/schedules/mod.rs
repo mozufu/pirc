@@ -16,6 +16,10 @@
 //!   recorded as a `missed` run and only runs when the user allows it;
 //! - a fire time while the previous run still goes is `skipped`.
 //!
+//! While an update drains (the drain fence, `updates::drain`), due
+//! schedules wait and a run by hand is refused; once the fence is lifted,
+//! a fire time that fell during it runs as if it were on time.
+//!
 //! The TS class ran each method without interruption on one thread. Here
 //! each runs with the database locked ([`with`]); what it sets off (hints,
 //! events, pushes, dispatches) is collected and done once the lock is
@@ -26,6 +30,8 @@ pub(crate) mod cron;
 mod fields;
 mod ops;
 mod timer;
+
+pub use timer::release_held;
 
 use axum::Router;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -1663,7 +1669,8 @@ impl Ctx<'_> {
         // A removal probe is temporary: leave its due time and history intact
         // until the probe either commits removal or rolls its fence back.
         let checking: bool = self.conn.query_row("SELECT EXISTS(SELECT 1 FROM workspace_removals WHERE workspace_id=? AND status='checking')", [&schedule.spec.workspace_id], |row| row.get(0))?;
-        if checking {
+        // The update drain fence holds the fire time in the same way.
+        if checking || crate::updates::drain::fenced(self.conn)? {
             return Ok(());
         }
         let due_at = schedule.next_run_at.unwrap_or(at);
@@ -1812,6 +1819,7 @@ impl Ctx<'_> {
         existing_run_id: Option<&str>,
         manual: bool,
     ) -> ApiResult<Run> {
+        crate::updates::drain::require_unfenced(self.conn)?;
         if let Err(error) = self.require_capability(schedule) {
             if manual {
                 return Err(error);

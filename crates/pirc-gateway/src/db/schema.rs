@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 /// `PRAGMA user_version` of the Gateway schema. Databases from releases
 /// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 1135;
+pub const SCHEMA_VERSION: i64 = 1136;
 /// Unreleased M8 builds already used the new state layout.
 pub(super) const M8_DEV_SCHEMA_VERSION: i64 = 1121;
 /// Unreleased M9 step 2 builds: model approvals bound their scope.
@@ -71,6 +71,10 @@ pub(super) const DEVICE_REVOCATIONS: &str = include_str!("../device_revocations.
 pub(super) const M9_DEVICE_REVOCATIONS_SCHEMA_VERSION: i64 = 1134;
 /// Update checks (M10 step 1), on top of 1134.
 pub(super) const UPDATES: &str = include_str!("../updates/schema.sql");
+/// Unreleased builds before the update drain fence.
+pub(super) const M10_UPDATES_SCHEMA_VERSION: i64 = 1135;
+/// The update drain fence (M10 step 6a), on top of 1135.
+pub(super) const DRAIN_FENCE: &str = include_str!("../updates/drain.sql");
 pub(super) const SCHEMA: &str = concat!(
     include_str!("../schema.sql"),
     include_str!("../calendar/schema.sql"),
@@ -119,6 +123,7 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         ORIGIN_RECORDS,
         DEVICE_REVOCATIONS,
         UPDATES,
+        DRAIN_FENCE,
     ],
     steps: &[
         Step {
@@ -176,6 +181,10 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         Step {
             from: M9_DEVICE_REVOCATIONS_SCHEMA_VERSION,
             sql: UPDATES,
+        },
+        Step {
+            from: M10_UPDATES_SCHEMA_VERSION,
+            sql: DRAIN_FENCE,
         },
     ],
 };

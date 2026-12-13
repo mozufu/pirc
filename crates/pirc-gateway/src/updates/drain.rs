@@ -1,0 +1,402 @@
+//! The update drain fence (M10 step 6a, step 6 item 4). The coordinator
+//! (the updater) owns the plan; the Gateway obeys it. It polls the updater's
+//! `status` and, while the plan approved through the Gateway is `draining`
+//! or later, holds a fence row in its database: it starts no run (no
+//! message, first message, pot wake, schedule or pot work) until the plan
+//! ends. A message or first message is refused with a retryable `409
+//! update_draining`; wakes and schedules stay queued and run once the fence
+//! is lifted, a schedule that fell due meanwhile included.
+//!
+//! The Gateway reports to the updater: `idle` when a plan waits for **Update
+//! when idle** and nothing runs, `drained` when it is fenced and nothing
+//! runs. A run waiting for the owner's input has ended its reply and does not
+//! hold the drain; the restart ends the question.
+//!
+//! Runs are known from what the nodes report, held in memory. So the
+//! Gateway reports nothing for a while after it starts (the nodes reconnect
+//! and report their runs) and after a node's link dropped while it had a run
+//! (the run may go on there and show again when the link returns).
+//!
+//! The fence is in the database, not in memory, so a Gateway started during
+//! an update starts fenced. While the updater cannot be reached, or sends a
+//! plan this Gateway cannot read, the fence stays. Without an updater
+//! configured, nothing can end a plan, so a fence left over is lifted at
+//! start.
+
+use std::sync::{Mutex, Weak};
+use std::time::{Duration, Instant};
+
+use pirc_protocol::SessionRun;
+use pirc_update_plan::socket::{Choice, Op, Response};
+use pirc_update_plan::{Consent, Plan, State as PlanState};
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::app::{App, AppState};
+use crate::error::{ApiError, ApiResult};
+use crate::util::now_ms;
+
+/// How often the updater is asked while a plan waits to drain or drains.
+const FAST: Duration = Duration::from_secs(2);
+/// How often otherwise.
+const SLOW: Duration = Duration::from_secs(15);
+/// Polls in a row with nothing in progress before the Gateway reports idle
+/// or drained: a run handed to a node a moment ago may not show yet.
+const IDLE_POLLS: u32 = 2;
+/// A send that started this recently and has no outcome counts as a run in
+/// progress, as do a pot wake delivered and a schedule run started this
+/// recently: the node may not have reported the run yet.
+const RECENT_MS: i64 = 60_000;
+/// The same report is sent again after this long if the plan did not move.
+const REPORT_AGAIN: Duration = Duration::from_secs(30);
+/// Nothing is reported this long after the Gateway starts: the nodes
+/// reconnect and report their runs.
+const STARTUP_SETTLE: Duration = Duration::from_secs(30);
+/// A node link that dropped while the node had a run counts as a run in
+/// progress this long: the run may go on there.
+const LINK_LOSS_MS: i64 = 5 * 60_000;
+
+/// When a node's link last dropped while it had a run in progress (ms);
+/// `App::slots`.
+#[derive(Default)]
+pub struct LostRuns(Mutex<Option<i64>>);
+
+/// A node's link dropped while it reported a run in progress.
+pub fn note_lost_runs(app: &App) {
+    let lost = app.slots.get_or_init(LostRuns::default);
+    *lost
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(now_ms());
+}
+
+/// A run that keeps a node busy.
+pub fn running(run: Option<SessionRun>) -> bool {
+    matches!(
+        run,
+        Some(SessionRun::Queued | SessionRun::Running | SessionRun::Stopping)
+    )
+}
+
+/// The fence: the draining plan and when it went up (ms).
+pub fn fence(conn: &Connection) -> ApiResult<Option<(String, i64)>> {
+    Ok(conn
+        .query_row(
+            "SELECT plan_id, since FROM update_drain_fence WHERE singleton=1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?)
+}
+
+pub fn fenced(conn: &Connection) -> ApiResult<bool> {
+    Ok(fence(conn)?.is_some())
+}
+
+/// Refuses to start a run while the fence is up: `409 update_draining`,
+/// which the client sends again after the update.
+pub fn require_unfenced(conn: &Connection) -> ApiResult<()> {
+    if fenced(conn)? {
+        return Err(ApiError::new(
+            409,
+            "update_draining",
+            "pirc is updating; send this again when the update is over",
+        ));
+    }
+    Ok(())
+}
+
+/// Puts the fence up for `plan`; a fence already up keeps its time, so the
+/// schedules it held keep their grace.
+fn put_up(conn: &Connection, plan: &str) -> ApiResult<()> {
+    conn.execute(
+        "INSERT INTO update_drain_fence(singleton,plan_id,since) VALUES(1,?1,?2)
+         ON CONFLICT(singleton) DO UPDATE SET plan_id=excluded.plan_id",
+        params![plan, now_ms()],
+    )?;
+    Ok(())
+}
+
+/// Lifts the fence and lets what it held go: the pots' queued wakes, and
+/// schedules that fell due while it was up.
+pub fn lift(app: &AppState, since: i64) -> ApiResult<()> {
+    app.db
+        .lock()
+        .execute("DELETE FROM update_drain_fence", [])?;
+    crate::log::info("update drain fence lifted");
+    crate::schedules::release_held(app, since);
+    crate::pots::release_held(app);
+    app.updates_changed();
+    Ok(())
+}
+
+/// A state in which the Gateway holds the fence: from `draining` until the
+/// plan is resumed, rolled back or ended.
+fn fences(state: PlanState) -> bool {
+    use PlanState::*;
+    matches!(
+        state,
+        Draining
+            | BackingUp
+            | Swapping
+            | Restarting
+            | Migrating
+            | AllHealthy
+            | Committed
+            | RollingBack
+            | RecoveryRequired
+    )
+}
+
+/// A run is in progress on a node, or a send that may start one has no
+/// outcome yet.
+pub fn in_progress(app: &App) -> ApiResult<bool> {
+    let running = app
+        .activity
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .values()
+        .flat_map(|sessions| sessions.values())
+        .any(|activity| running(activity.run));
+    let lost = app
+        .slots
+        .get::<LostRuns>()
+        .and_then(|lost| {
+            *lost
+                .0
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        })
+        .is_some_and(|at| now_ms() - at < LINK_LOSS_MS);
+    if running || lost {
+        return Ok(true);
+    }
+    let recent = now_ms() - RECENT_MS;
+    Ok(app.db.lock().query_row(
+        "SELECT EXISTS(SELECT 1 FROM commands WHERE status='dispatched' AND updated_at>?1)
+          OR EXISTS(SELECT 1 FROM pot_wakes WHERE state='delivering'
+                    OR (state='delivered' AND COALESCE(delivered_at,created_at)>?1))
+          OR EXISTS(SELECT 1 FROM schedule_runs WHERE status='running'
+                    AND COALESCE(started_at,created_at)>?1)",
+        [recent],
+        |row| row.get(0),
+    )?)
+}
+
+/// What the watch remembers between polls.
+struct Watch {
+    /// When the watch started: nothing is reported for [`STARTUP_SETTLE`].
+    started: Instant,
+    /// Polls in a row that found nothing in progress.
+    idle_polls: u32,
+    /// The last report sent: plan, state and when.
+    reported: Option<(String, PlanState, Instant)>,
+    /// Why the last report was refused, kept until a report goes through or
+    /// the plan moves, so a report refused every 30 seconds is logged once.
+    refused: Option<String>,
+    /// The last problem logged, so a lasting one is logged once.
+    problem: Option<String>,
+}
+
+impl Default for Watch {
+    fn default() -> Self {
+        Self {
+            started: Instant::now(),
+            idle_polls: 0,
+            reported: None,
+            refused: None,
+            problem: None,
+        }
+    }
+}
+
+impl Watch {
+    fn may_report(&self, plan: &str, state: PlanState) -> bool {
+        match &self.reported {
+            Some((id, reported, at)) if id == plan && *reported == state => {
+                at.elapsed() >= REPORT_AGAIN
+            }
+            _ => true,
+        }
+    }
+
+    /// Logs what went wrong in a poll (or that it went well again) only
+    /// when that changed since the poll before.
+    fn settle(&mut self, problem: Option<String>) {
+        let problem = problem.or_else(|| self.refused.clone());
+        if self.problem != problem {
+            match &problem {
+                Some(problem) => crate::log::warn(&format!("update drain: {problem}")),
+                None => crate::log::info("update drain: working again"),
+            }
+            self.problem = problem;
+        }
+    }
+}
+
+/// Wakes the watch at once: a plan was approved, so a drain may start.
+#[derive(Default)]
+pub struct Wake(tokio::sync::Notify);
+
+pub fn wake(app: &App) {
+    app.slots.get_or_init(Wake::default).0.notify_one();
+}
+
+/// Starts polling the updater, when one is configured.
+pub fn start(app: &AppState) {
+    if super::plan::socket_path(app).is_none() {
+        // No updater can end the plan: a fence left over is lifted. (The
+        // database lock is let go before `lift` takes it again.)
+        let left = fence(&app.db.lock());
+        match left {
+            Ok(Some((plan, since))) => {
+                crate::log::warn(&format!(
+                    "update drain fence of plan {plan} lifted: no updater is configured"
+                ));
+                let _ = lift(app, since);
+            }
+            Ok(None) => {}
+            Err(error) => crate::log::error(&format!("update drain: {}", error.message)),
+        }
+        return;
+    }
+    let weak: Weak<App> = std::sync::Arc::downgrade(app);
+    let woken = app.slots.get_or_init(Wake::default);
+    tokio::spawn(async move {
+        let mut watch = Watch::default();
+        loop {
+            let Some(app) = weak.upgrade() else { return };
+            let busy = poll(&app, &mut watch).await;
+            drop(app);
+            tokio::select! {
+                () = tokio::time::sleep(if busy { FAST } else { SLOW }) => {}
+                () = woken.0.notified() => {}
+            }
+        }
+    });
+}
+
+/// One look at the updater. True when a plan is on its way to draining or
+/// the fence is up, so the next look comes soon.
+async fn poll(app: &AppState, watch: &mut Watch) -> bool {
+    let mut problem = None;
+    let busy = look(app, watch, &mut problem).await;
+    watch.settle(problem);
+    busy
+}
+
+async fn look(app: &AppState, watch: &mut Watch, problem: &mut Option<String>) -> bool {
+    let fence = match fence(&app.db.lock()) {
+        Ok(fence) => fence,
+        Err(error) => {
+            *problem = Some(format!("the fence cannot be read: {}", error.message));
+            return true;
+        }
+    };
+    let status = match super::plan::ask_quietly(app, Op::Status {}).await {
+        Ok(Response {
+            status: Some(status),
+            ..
+        }) => status,
+        Ok(_) => {
+            *problem = Some("the updater sent no status".to_owned());
+            return fence.is_some();
+        }
+        Err(refused) => {
+            *problem = Some(refused);
+            return fence.is_some();
+        }
+    };
+    let active = match status.active {
+        None => None,
+        Some(view) => match Plan::from_value(view.plan) {
+            Ok(plan) => Some((plan, view.state, view.consent)),
+            Err(unread) => {
+                // A plan this Gateway cannot read: the fence stays as it is.
+                *problem = Some(format!("the updater's active plan: {unread}"));
+                return fence.is_some();
+            }
+        },
+    }
+    // Only a plan approved through the Gateway drains it; a plan run by
+    // hand never does.
+    .filter(|(plan, _, _)| plan.consent == Consent::BoundGrant);
+    let fenced = match (&active, &fence) {
+        (Some((plan, state, _)), _) if fences(*state) => {
+            if fence.as_ref().is_none_or(|(id, _)| *id != plan.id) {
+                if let Err(error) = put_up(&app.db.lock(), &plan.id) {
+                    *problem = Some(format!("the fence cannot be put up: {}", error.message));
+                    return true;
+                }
+                crate::log::info(&format!("update drain fence up for plan {}", plan.id));
+                // Only polls with the fence up count towards `drained`.
+                watch.idle_polls = 0;
+                app.updates_changed();
+                return true;
+            }
+            true
+        }
+        (_, Some((_, since))) => {
+            if let Err(error) = lift(app, *since) {
+                *problem = Some(format!("the fence cannot be lifted: {}", error.message));
+                return true;
+            }
+            false
+        }
+        _ => false,
+    };
+    match in_progress(app) {
+        Ok(false) => watch.idle_polls = watch.idle_polls.saturating_add(1),
+        Ok(true) => watch.idle_polls = 0,
+        Err(error) => {
+            watch.idle_polls = 0;
+            *problem = Some(format!(
+                "runs in progress cannot be read: {}",
+                error.message
+            ));
+        }
+    }
+    let Some((plan, state, consent)) = active else {
+        watch.refused = None;
+        return fenced;
+    };
+    if watch
+        .reported
+        .as_ref()
+        .is_some_and(|(id, reported, _)| *id != plan.id || *reported != state)
+    {
+        // The plan moved: an earlier refusal no longer stands.
+        watch.refused = None;
+    }
+    let waits_for_idle = state == PlanState::WaitingIdle
+        || (state == PlanState::Consented
+            && consent.is_some_and(|consent| consent.choice == Choice::WhenIdle));
+    let report = if waits_for_idle {
+        Some(Op::Idle {
+            plan: plan.id.clone(),
+        })
+    } else if state == PlanState::Draining && fenced {
+        Some(Op::Drained {
+            plan: plan.id.clone(),
+        })
+    } else {
+        None
+    };
+    if let Some(report) = report
+        && watch.idle_polls >= IDLE_POLLS
+        && watch.started.elapsed() >= STARTUP_SETTLE
+        && watch.may_report(&plan.id, state)
+    {
+        watch.reported = Some((plan.id.clone(), state, Instant::now()));
+        match super::plan::ask_quietly(app, report).await {
+            Ok(_) => {
+                watch.refused = None;
+                app.updates_changed();
+            }
+            Err(refused) => watch.refused = Some(refused),
+        }
+    }
+    fenced || matches!(state, PlanState::Consented | PlanState::WaitingIdle)
+}
+
+#[cfg(test)]
+mod tests;

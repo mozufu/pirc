@@ -301,6 +301,11 @@ fn claim(conn: &Connection, owner: &str, pot_id: &str, zone: &str) -> ApiResult<
     if pot.state != PotState::Active {
         return Ok(Claim::default());
     }
+    // While an update drains, wakes stay queued; lifting the fence kicks
+    // the pots again ([`release_held`]).
+    if crate::updates::drain::fenced(conn)? {
+        return Ok(Claim::default());
+    }
     let mut refused = false;
     let (id, source, content, details, root, from_pot) = loop {
         let Some(next) = next_queued(conn, pot_id)? else {
@@ -681,6 +686,14 @@ pub fn pot_of(conn: &Connection, session_id: &str) -> Option<(String, String)> {
     .optional()
     .ok()
     .flatten()
+}
+
+/// Kicks every pot with wakes waiting: the update drain fence was lifted.
+pub fn release_held(app: &AppState) {
+    let pots = pending(&app.db.lock()).unwrap_or_default();
+    for (owner, pot_id) in pots {
+        kick(app, &owner, &pot_id);
+    }
 }
 
 /// Every pot with wakes not yet settled.

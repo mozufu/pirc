@@ -466,6 +466,8 @@ pub async fn open_call(
     input: Open,
     call: &Call,
 ) -> ApiResult<Value> {
+    // While an update drains, no work starts; the pot hears why.
+    crate::updates::drain::require_unfenced(&app.db.lock())?;
     let admitted = {
         let conn = app.db.lock();
         let effect = Effect::OpenWork {
@@ -710,6 +712,7 @@ pub async fn send_call(
     text: &str,
     call: &Call,
 ) -> ApiResult<Value> {
+    crate::updates::drain::require_unfenced(&app.db.lock())?;
     instruct(
         app,
         owner,

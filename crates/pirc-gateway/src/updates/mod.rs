@@ -5,6 +5,7 @@
 //! `pirc-release-info` and serves it on `GET /api/updates` with its own
 //! versions and those its nodes reported. Nothing here can install anything.
 
+pub mod drain;
 mod fetch;
 mod plan;
 mod store;
@@ -440,6 +441,7 @@ fn next_check(checked: &Checked, now: i64) -> i64 {
 /// Start the 12-hour checks. The first runs at once when none ran in the
 /// last 12 hours; turning the setting on wakes the timer.
 pub fn start(app: &AppState) {
+    drain::start(app);
     let updater = updater(app);
     let weak: Weak<App> = Arc::downgrade(app);
     tokio::spawn(async move {

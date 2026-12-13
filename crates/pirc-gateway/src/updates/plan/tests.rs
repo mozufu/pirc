@@ -245,7 +245,10 @@ async fn without_an_updater_updates_stay_manual() {
     let (app, _dir) = app_with_models(json!({}));
     let (code, seen) = call(&app, "GET", "/api/updates/plan", Some("alice"), None, None).await;
     assert_eq!(code, 200);
-    assert_eq!(seen, json!({ "available": false, "reason": "no_updater" }));
+    assert_eq!(
+        seen,
+        json!({ "available": false, "reason": "no_updater", "draining": false })
+    );
     let (code, refused) = call(
         &app,
         "POST",

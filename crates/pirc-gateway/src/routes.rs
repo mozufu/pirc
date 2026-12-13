@@ -988,8 +988,10 @@ pub async fn command(
             session_id,
             &payload,
         )?;
+        // A stop always goes through: it ends a run, which a drain waits for.
         if !crate::conversation_bindings::commands::is_stop(&payload) {
             crate::conversation_bindings::transitions::require_open(tx, session_id)?;
+            crate::updates::drain::require_unfenced(tx)?;
         }
         tx.update_command(&input.command_id, "dispatched", None, None)
     });

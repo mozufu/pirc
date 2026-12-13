@@ -649,6 +649,15 @@ pub async fn tell_work(app: &AppState, owner: &str, approval: &EffectApproval) {
     let Some(session_id) = &approval.session_id else {
         return;
     };
+    // While an update drains, no run starts: the answer is not told, as when
+    // its delivery fails, and the pot can instruct the work again.
+    if crate::updates::drain::fenced(&app.db.lock()).unwrap_or(true) {
+        crate::log::warn(&format!(
+            "approval {} not told to work session {session_id}: pirc is updating",
+            approval.id
+        ));
+        return;
+    }
     let session = match app.db.lock().get_session(session_id) {
         Ok(session) => session,
         Err(error) => {

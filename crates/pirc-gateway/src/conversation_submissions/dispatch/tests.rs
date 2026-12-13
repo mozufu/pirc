@@ -713,3 +713,65 @@ async fn a_dispatch_lost_after_it_was_queued_stays_unknown_even_with_the_same_st
     assert_eq!(count(&app.db.lock(), "commands"), 1);
     assert!(received.lock().unwrap().is_empty());
 }
+
+/// While an update drains, a first message stays `ready` and a message in
+/// the session is refused, both with a retryable `409 update_draining` and
+/// nothing sent to the node; once the fence is lifted, the same dispatch goes.
+#[tokio::test]
+async fn the_update_drain_fence_holds_first_messages_and_commands() {
+    let (app, _dir, session) = ready(false).await;
+    let expected = specification(&app.db.lock(), "alice", "draft-1").unwrap();
+    let mut proof = evidence(&expected.request, "accepted");
+    proof["operationId"] = json!(operation(&app));
+    let requests = set_node(&app, proof, false);
+    let fence = |up: bool| {
+        let sql = if up {
+            "INSERT INTO update_drain_fence(singleton,plan_id,since) VALUES(1,'upd_x',0)"
+        } else {
+            "DELETE FROM update_drain_fence"
+        };
+        app.db.lock().execute(sql, []).unwrap();
+    };
+    fence(true);
+    let (code, body) = dispatch_once(&app).await;
+    assert_eq!(code, 409, "{body}");
+    assert_eq!(body["error"]["code"], "update_draining");
+    assert_eq!(count(&app.db.lock(), "commands"), 0);
+    assert!(requests.lock().unwrap().is_empty());
+    assert_eq!(
+        lookup(&app.db.lock(), "alice", "draft-1").unwrap().state,
+        Phase::Ready
+    );
+    fence(false);
+    let (code, body) = dispatch_once(&app).await;
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(body["preparation"]["state"], "admitted");
+
+    fence(true);
+    let binding = app.db.lock().get_session(&session).unwrap().binding;
+    app.nodes.set_test_node(connected(), |r| {
+        assert_eq!(
+            r.url, "/api/command-environments/capabilities",
+            "nothing is sent while fenced"
+        );
+        Ok(pirc_protocol::NodeHttpResponse {
+            status: 200,
+            body: Some(json!({"version":1,"rechecksCommandEnvironment":true})),
+        })
+    });
+    let (code, body) = call(
+        &app,
+        "POST",
+        &format!("/api/sessions/{session}/commands"),
+        Some("alice"),
+        None,
+        Some(json!({"commandId":"during-update","clientId":"phone","generation":1,"expectedBinding":binding,"payload":{"type":"prompt","message":"next"}})),
+    )
+    .await;
+    assert_eq!(code, 409, "{body}");
+    assert_eq!(body["error"]["code"], "update_draining");
+    assert_eq!(
+        app.db.lock().get_command("during-update").unwrap().status,
+        "rejected"
+    );
+}

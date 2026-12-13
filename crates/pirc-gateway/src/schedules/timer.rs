@@ -112,8 +112,26 @@ pub(super) fn tick(app: &AppState) {
     }
 }
 
+/// The update drain fence fenced since `since` (ms) was lifted: schedules
+/// that fell due meanwhile run now, as if on time, then the timer looks again.
+pub fn release_held(app: &AppState, since: i64) {
+    let held = (now_ms() - since).max(0);
+    if let Err(error) = with(app, |ctx| ctx.tick(DEFAULT_GRACE_MS.saturating_add(held))) {
+        crate::log::warn(&format!(
+            "schedules: after the update drain: {}",
+            error.message
+        ));
+    }
+    arm(app);
+}
+
+/// The earliest due schedule; none while the update drain fence is up
+/// ([`release_held`] looks again).
 pub(super) fn next_due(app: &AppState) -> ApiResult<Option<i64>> {
     read(app, |ctx| {
+        if crate::updates::drain::fenced(ctx.conn)? {
+            return Ok(None);
+        }
         Ok(ctx.conn.query_row(
             "SELECT MIN(next_run_at) AS due FROM schedules WHERE status='active' AND next_run_at IS NOT NULL AND workspace_id NOT IN (SELECT workspace_id FROM workspace_removals WHERE status='checking')",
             [],
