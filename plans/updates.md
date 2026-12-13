@@ -835,8 +835,8 @@ of 5d.
   the fixed fields the owner approves (ID `upd_<32 hex>`, action, consent kind,
   install, from and to versions, the checked release, the changed components and
   their artifact digests, creation time), with states, snapshots and receipts
-  recorded beside it, never in it. **Digest (decided here, for the owner to
-  accept):** SHA-256 of the plan's JSON with keys sorted, the Gateway's
+  recorded beside it, never in it. **Digest (accepted by the owner on
+  2026-12-13):** SHA-256 of the plan's JSON with keys sorted, the Gateway's
   `payload_hash` rule, so a bound grant (6b) and the updater compute the same
   value; one test vector is checked in both crates.
 - **States** are step 6's list plus `aborted`, `expired`, `rolling_back`,
@@ -855,7 +855,7 @@ of 5d.
   between (`recovery_required` if that fails, retried by the next run).
   `compose-test.sh` kills the updater while the new Gateway settles and checks
   that the next run rolls back the same plan.
-- **Consent (proposed, for the owner to decide before the socket is built):** the
+- **Consent (accepted by the owner on 2026-12-13):** the
   Gateway spends the bound grant (`redeem_bound`) and passes the plan's ID and
   digest with the owner's choice (**Update now**, or **Update when idle** and its
   deadline) over the updater's socket. The updater accepts that once, only for a
@@ -865,8 +865,71 @@ of 5d.
   Gateway's network namespace), and P37 does not defend against a compromised
   Gateway.
 
-Still to do for 6a: the socket and plan API, the Gateway's drain fence, backups,
-native modes, participants and updating the updater.
+_Progress (second part: the control socket and the plan API, 2026-12-13):_ built
+for Compose. Choices made here, for the owner to accept:
+
+- **Service.** The `updater` service runs
+  `pirc-updater compose serve --socket-owner 10001:10001` (`init`,
+  `restart: unless-stopped`, no profile); `run --rm updater compose update` (and
+  `rollback`, `status`) works as before. The socket is
+  `/run/pirc-updater/updater.sock` in the volume `updater-socket`, mounted by the
+  updater and, read-only, by the Gateway (`PIRC_UPDATER_SOCKET`); never by `chat`.
+  A path socket, not an abstract one (scoped to the network namespace `chat`
+  shares). Mode `0600`, owned by the Gateway's user; a stale socket is replaced, any
+  other file is refused. No `SO_PEERCRED` check. The chat node runs as the same
+  user (10001), so the volume, which `chat` does not mount, is the boundary; the
+  mode keeps out every other user.
+- **Protocol** (`pirc_update_plan::socket`, protocol 1): one JSON line each way,
+  at most 256 KiB, 5 s to send. Requests `status`,
+  `prepare { version, prereleases }`,
+  `consent { plan, digest, choice, deadline?, overrun }` and `cancel { plan }`,
+  read strictly (unknown fields refused); answers read leniently, as either side
+  may be a release ahead. Another protocol is refused with the updater's. There is
+  no apply or rollback request.
+- **Prepare** checks the release as a run by hand does (the waiting period does not
+  stop it), records the plan with `consent: bound_grant` and the end of the
+  waiting period, answers in `preparing` and pulls the images on a worker that holds
+  the install lock, each pull stopped after 30 minutes; the plan becomes `ready` or
+  `aborted`. Each connection is answered on its own thread, so `status` answers
+  while a prepare reads GitHub. Pre-releases follow the
+  Gateway's setting (P52), never the client.
+- **Consent** is accepted once, for the active `ready` plan of that ID and digest
+  prepared for a bound grant, and recorded in the journal with the choice, its
+  deadline, the overrun policy and the time; **Update when idle** is refused inside
+  the waiting period (P54). Lifetimes: a `ready` plan expires 20 minutes after it
+  became ready (request plus grant); **Update now** 15 minutes after consent (P44);
+  **Update when idle** 24 hours unless the owner chooses, at most 7 days; an extra
+  drain wait of 1 to 120 minutes. A timer ends a plan past its deadline as `expired`,
+  and aborts a `preparing` plan no worker pulls for; it takes the install lock only
+  then, so a run by hand is never kept out.
+- **Cancel** aborts a plan prepared for a bound grant in `ready`, `consented` or
+  `waiting_idle`; a plan run by hand is never touched over the socket.
+- **Interplay.** A run by hand aborts a plan prepared through the Gateway that has
+  not started (as it reconciles any unfinished plan). At start the service
+  reconciles a plan left while changing the install, aborts one left while
+  preparing, and keeps one waiting for the owner until its deadline.
+- **Gateway** (`crates/pirc-gateway/src/updates/plan.rs`):
+  `GET|POST /api/updates/plan` and `POST /api/updates/plan/{approval,consent,cancel}`.
+  It parses each plan with `Plan::from_value`, computes the digest itself (refused
+  if it differs from the updater's) and writes the bound summary from that plan.
+  Approval and consent need a paired device and a plan prepared for a bound grant.
+  Consent checks the plan is still `ready` with that digest and that the updater
+  would take the choice, spends the grant, then sends the consent (again for up to
+  5 s while the updater is busy): if the updater refuses after that, the grant is
+  gone and the owner approves again (fail closed). `GET /api/capabilities` lists
+  `updatePlan`. The bound grant approves the plan only; the choice, deadline and
+  overrun policy come from the device afterwards, as P63 decided, so the extra
+  confirmation of an early **Update now** (P54) is the client's.
+- **Checked:** unit tests of the protocol, the journal records, consent, expiry,
+  cancel and the socket (updater), and of the routes against a stand-in updater
+  (Gateway); `compose-test.sh` checks the socket's owner and mode, that `chat` does
+  not see it, and a plan prepared through the Gateway and cancelled.
+
+Still to do for 6a: the Gateway's drain fence (only then does a consented plan go
+on, through `waiting_idle` and `draining`), backups, apply over the socket, native
+modes, participants and updating the updater; the Dart client and the App's update
+sheet; renewing consent for the same plan without preparing it again (P37); and the
+forward-auth confirmation for Web-only owners (P37).
 
 **6b Bound management grants (P48).** Updates and exports (M13) both need an
 approval for one exact thing, so the management grant
@@ -920,9 +983,8 @@ plan left open:
   version does not know, is not offered for approval.
 
 Progress: the binding is built and tested at the API level (Gateway, Dart client)
-and with App widget tests. Still to do for 6b: nothing in the mechanism; the
-update plan producer, the consent token exchange and the real browser approval
-(M11) come with 6a, item 2 and M11.
+and with App widget tests. The update plan producer and the consent exchange came
+with 6a (2026-12-13). Still to do for 6b: the real browser approval (M11).
 
 An installation without a registered updater uses M10A guidance. In system mode,
 Gateway and Node processes have no write access to their binaries; in same-user
