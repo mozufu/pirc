@@ -107,6 +107,23 @@ impl Fake {
                 self.last = Some(ended.clone());
                 ended
             }
+            Op::Renew { plan, digest } => {
+                let Some(last) = self.last.take() else {
+                    return Response::failure(Failure::new(Failure::NOT_FOUND, "none"));
+                };
+                if last.state != PlanState::Expired
+                    || last.digest != digest
+                    || last.plan["id"] != plan
+                {
+                    self.last = Some(last);
+                    return Response::failure(Failure::new(Failure::CONFLICT, "not renewable"));
+                }
+                let mut renewed = last;
+                renewed.state = PlanState::Ready;
+                renewed.consent = None;
+                self.active = Some(renewed.clone());
+                renewed
+            }
         };
         answer = self.dress(answer);
         Response::plan(answer)
@@ -552,4 +569,64 @@ async fn internal_failures_and_odd_ids_say_nothing_of_the_host() {
         .await;
     assert_eq!(code, 502);
     assert_eq!(refused["error"]["message"], "The updater could not do this");
+}
+
+/// An expired plan is approved again without preparing it (P37): the
+/// Gateway passes the ID and digest the owner saw, and the renewed plan is
+/// approved and consented like a new one.
+#[tokio::test]
+async fn an_expired_plan_is_renewed_and_approved_again() {
+    let f = fixture(true).await;
+    let plan = plan();
+    let digest = plan.digest().0;
+    f.fake.lock().unwrap().last = Some(view(&plan, PlanState::Expired));
+    for body in [
+        json!({ "planId": "upd_x", "digest": digest }),
+        json!({ "planId": plan.id, "digest": "zz" }),
+        json!({ "planId": plan.id }),
+    ] {
+        let (code, _) = f
+            .device("POST", "/api/updates/plan/renew", Some(body))
+            .await;
+        assert_eq!(code, 400);
+    }
+    let (code, refused) = f
+        .device(
+            "POST",
+            "/api/updates/plan/renew",
+            Some(json!({ "planId": plan.id, "digest": "ab".repeat(32) })),
+        )
+        .await;
+    assert_eq!(code, 409, "{refused}");
+    let (code, renewed) = f
+        .device(
+            "POST",
+            "/api/updates/plan/renew",
+            Some(json!({ "planId": plan.id, "digest": digest })),
+        )
+        .await;
+    assert_eq!(code, 200, "{renewed}");
+    assert_eq!(renewed["plan"]["state"], "ready");
+    assert_eq!(renewed["plan"]["digest"], digest.as_str());
+    assert!(
+        f.sent()
+            .contains(&json!({ "op": "renew", "plan": plan.id, "digest": digest }))
+    );
+    // The same plan is approved as before, with a new grant.
+    let grant = f.grant(&digest).await;
+    let (code, consented) = f
+        .device(
+            "POST",
+            "/api/updates/plan/consent",
+            Some(json!({
+                "planId": plan.id,
+                "digest": digest,
+                "grant": grant,
+                "choice": "now",
+                "overrun": { "kind": "cancel" },
+            })),
+        )
+        .await;
+    assert_eq!(code, 200, "{consented}");
+    assert_eq!(consented["plan"]["state"], "consented");
 }

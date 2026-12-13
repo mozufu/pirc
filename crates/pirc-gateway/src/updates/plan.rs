@@ -66,6 +66,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/updates/plan/approval", post(approval))
         .route("/api/updates/plan/consent", post(consent))
         .route("/api/updates/plan/cancel", post(cancel))
+        .route("/api/updates/plan/renew", post(renew))
 }
 
 fn unavailable() -> ApiError {
@@ -539,6 +540,43 @@ async fn cancel(
         return Err(ApiError::invalid_input());
     }
     let response = ask_app(&app, Op::Cancel { plan: body.plan_id }, SHORT).await?;
+    app.updates_changed();
+    Ok(ok(plan_answer(response)?))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RenewBody {
+    plan_id: String,
+    digest: String,
+}
+
+/// `POST /api/updates/plan/renew`: the last plan expired before it started,
+/// and the owner approves the same plan again (P37). The updater checks the
+/// release again and that the images are still pulled, then the plan is
+/// `ready` and is approved and consented as a new one. Like preparing, this
+/// needs no grant: it changes nothing until the owner consents.
+async fn renew(
+    State(app): State<AppState>,
+    Extension(_): Extension<Identity>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<HttpResponse> {
+    let body: RenewBody = body.parse()?;
+    if !valid_plan_id(&body.plan_id)
+        || body.digest.len() != 64
+        || !body.digest.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(ApiError::invalid_input());
+    }
+    let response = ask_app(
+        &app,
+        Op::Renew {
+            plan: body.plan_id,
+            digest: body.digest,
+        },
+        PREPARE,
+    )
+    .await?;
     app.updates_changed();
     Ok(ok(plan_answer(response)?))
 }

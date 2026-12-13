@@ -386,6 +386,51 @@ fn cancel_ends_a_plan_before_it_starts() {
     assert_eq!(status_after.last.unwrap().state, State::Aborted);
 }
 
+#[test]
+fn an_expired_plan_is_renewed_for_a_new_approval() {
+    let scratch = Scratch::new();
+    let journal = Journal::open(&scratch.0).unwrap();
+    let entry = ready(&journal, Consent::BoundGrant, HOUR);
+    let id = entry.plan.id.clone();
+    let digest = entry.plan.digest().0;
+    let renew =
+        |digest: &str, at: Timestamp| renewable(&journal, &id, digest, at).map(|e| e.view());
+    consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
+    // While it waits to drain it is still active.
+    assert_eq!(code(renew(&digest, now())), Failure::BUSY);
+    let mut active = journal.active().unwrap().unwrap();
+    assert!(settle(&mut active, at(16 * 60)).unwrap());
+    assert_eq!(code(renew(&"00".repeat(32), now())), Failure::CONFLICT);
+    assert_eq!(code(renew(&digest, at(25 * HOUR))), Failure::CONFLICT);
+    let mut renewed = renewable(&journal, &id, &digest, now()).unwrap();
+    renewed.record_renewed().unwrap();
+    // Ready again, without the earlier consent, for a full 20 minutes; read
+    // back from the journal the same.
+    let active = journal.active().unwrap().unwrap();
+    assert_eq!(active.state, State::Ready);
+    assert_eq!(active.note, "renewed for a new approval");
+    assert!(active.consent.is_none());
+    assert!(active.expires_at().unwrap().unix() >= now().unix() + 19 * 60);
+    assert_eq!(active.plan.digest().0, digest);
+    consent(&journal, &request(&active, Choice::Now), now()).unwrap();
+    // Cancelled, it is not renewed: it is prepared again.
+    cancel(&journal, &id).unwrap();
+    assert_eq!(code(renew(&digest, now())), Failure::CONFLICT);
+    // Nor once another plan came after it.
+    let entry = ready(&journal, Consent::BoundGrant, HOUR);
+    let mut later = journal.active().unwrap().unwrap();
+    assert!(settle(&mut later, at(21 * 60)).unwrap());
+    assert_eq!(code(renew(&digest, now())), Failure::NOT_FOUND);
+    assert!(renewable(&journal, &entry.plan.id, &entry.plan.digest().0, now()).is_ok());
+    // A plan run by hand never expires and is never renewed.
+    let by_hand = journal
+        .begin(plan(Consent::OwnerCli), None, None, false)
+        .unwrap();
+    let mut by_hand_entry = journal.active().unwrap().unwrap();
+    assert!(by_hand_entry.record(State::Expired, "").is_err());
+    let _ = by_hand;
+}
+
 fn server(scratch: &Scratch) -> Arc<Server> {
     Arc::new(Server {
         state_dir: scratch.0.join("state"),

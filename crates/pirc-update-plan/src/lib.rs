@@ -266,7 +266,11 @@ impl State {
             Resuming => next == Done,
             RollingBack => matches!(next, RolledBack | RecoveryRequired),
             RecoveryRequired => matches!(next, RollingBack | RolledBack),
-            Done | Aborted | Expired | RolledBack => false,
+            // Renewing (P37): the owner approves the same plan again
+            // without preparing it again. Only a plan that never started
+            // draining expires, so nothing was changed.
+            Expired => next == Ready && consent == Consent::BoundGrant,
+            Done | Aborted | RolledBack => false,
         }
     }
 }
@@ -392,6 +396,11 @@ mod tests {
             assert!(state.is_final());
             assert!(!state.may_become(Preparing, cli));
         }
+        // Only an expired plan approved through a bound grant is renewed.
+        assert!(Expired.may_become(Ready, grant));
+        assert!(!Expired.may_become(Ready, cli));
+        assert!(!Expired.may_become(Consented, grant));
+        assert!(!Aborted.may_become(Ready, grant));
         assert!(!RecoveryRequired.is_final());
     }
 }

@@ -263,6 +263,7 @@ impl Server {
                 waiting.map(Response::plan)
             }
             Op::Drained { plan } => self.on_drained(&plan).map(Response::plan),
+            Op::Renew { plan, digest } => self.renew(&plan, &digest).map(Response::plan),
         };
         result.unwrap_or_else(|failure| {
             // Escaped: the message may repeat what the client sent.
@@ -382,6 +383,32 @@ impl Server {
             drop(install);
         });
         Ok(view)
+    }
+
+    /// Makes the last plan `ready` again when it expired before it started
+    /// (P37): the release is read on GitHub again and must give the same
+    /// plan, and the images it pulled must still be here. Nothing is
+    /// downloaded; the owner approves it as a new plan.
+    fn renew(self: &Arc<Self>, plan: &str, digest: &str) -> Result<PlanView, Failure> {
+        let _writing = self.writing();
+        let install = Install::open().map_err(|problem| {
+            if problem.starts_with("another pirc-updater") {
+                Failure::new(Failure::BUSY, problem)
+            } else {
+                Failure::new(Failure::REFUSED, problem)
+            }
+        })?;
+        let journal = self.journal()?;
+        let mut entry = renewable(&journal, plan, digest, now())?;
+        compose::still_pulled(&entry.plan)
+            .map_err(|problem| Failure::new(Failure::REFUSED, problem))?;
+        self.recheck(&install, &entry.plan)
+            .map_err(|problem| Failure::new(Failure::REFUSED, problem))?;
+        entry.record_renewed().map_err(internal)?;
+        log(&format!("plan {plan}: renewed for a new approval"));
+        // The install lock is held until the plan is recorded.
+        drop(install);
+        Ok(entry.view())
     }
 
     /// Reads the release of the consented plan again on a worker and records
@@ -814,6 +841,61 @@ fn same_plan(checked: &Plan, prepared: &Plan) -> bool {
         value
     };
     fields(checked) == fields(prepared)
+}
+
+/// How long after it expired a plan may be renewed: past this its images
+/// may be pruned and the release may have moved on, so it is prepared again.
+pub const RENEW_WINDOW_SECONDS: i64 = 24 * 3600;
+
+/// The plan named, when it can be renewed (P37): no plan is active, it is
+/// the last one, prepared for a bound grant, expired within
+/// [`RENEW_WINDOW_SECONDS`] and with the digest the owner saw. Only a plan
+/// that never started draining expires, so nothing was changed.
+pub fn renewable(
+    journal: &Journal,
+    plan: &str,
+    digest: &str,
+    now: Timestamp,
+) -> Result<Entry, Failure> {
+    let conflict = |message: String| Failure::new(Failure::CONFLICT, message);
+    if let Some(active) = journal.active().map_err(internal)? {
+        return Err(Failure::new(
+            Failure::BUSY,
+            format!(
+                "plan {} is still {}: one plan at a time",
+                active.plan.id, active.state
+            ),
+        ));
+    }
+    let entry = journal
+        .last()
+        .map_err(internal)?
+        .filter(|entry| entry.plan.id == plan)
+        .ok_or_else(|| {
+            Failure::new(
+                Failure::NOT_FOUND,
+                format!("plan {plan} is not the last plan"),
+            )
+        })?;
+    if entry.plan.consent != Consent::BoundGrant {
+        return Err(conflict(format!("plan {plan} was started by hand")));
+    }
+    if entry.state != State::Expired {
+        return Err(conflict(format!(
+            "plan {plan} is {} and cannot be renewed; prepare the update again",
+            entry.state
+        )));
+    }
+    if entry.plan.digest().0 != digest {
+        return Err(conflict(format!("plan {plan} has another digest")));
+    }
+    let expired = Timestamp::parse(&entry.updated_at).map_err(internal)?;
+    if now.unix() > expired.unix() + RENEW_WINDOW_SECONDS {
+        return Err(conflict(format!(
+            "plan {plan} expired more than a day ago; prepare the update again"
+        )));
+    }
+    Ok(entry)
 }
 
 /// Records the owner's consent for a `ready` plan this updater prepared for

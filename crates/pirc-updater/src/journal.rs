@@ -273,6 +273,11 @@ impl Entry {
                     entry.state = state;
                     entry.updated_at = updated_at;
                     entry.note = note;
+                    if record.get("renewed") == Some(&Value::Bool(true)) {
+                        // The earlier consent and drain no longer apply.
+                        entry.consent = None;
+                        entry.drain = None;
+                    }
                     if consent.is_some() {
                         entry.consent = consent;
                     }
@@ -298,6 +303,28 @@ impl Entry {
     pub fn record_backed_up(&mut self) -> Result<(), String> {
         self.append_with(State::Swapping, "backed up", None, None, true)?;
         self.backed_up = true;
+        Ok(())
+    }
+
+    /// Records that an expired plan is `ready` again (P37): its earlier
+    /// consent no longer applies, and it expires like a new one.
+    pub fn record_renewed(&mut self) -> Result<(), String> {
+        if self.state != State::Expired {
+            return Err(format!(
+                "plan {} is {}, not expired",
+                self.plan.id, self.state
+            ));
+        }
+        self.append_full(
+            State::Ready,
+            "renewed for a new approval",
+            None,
+            None,
+            false,
+            true,
+        )?;
+        self.consent = None;
+        self.drain = None;
         Ok(())
     }
 
@@ -339,6 +366,18 @@ impl Entry {
         drain: Option<Drain>,
         snapshot: bool,
     ) -> Result<(), String> {
+        self.append_full(next, note, consent, drain, snapshot, false)
+    }
+
+    fn append_full(
+        &mut self,
+        next: State,
+        note: &str,
+        consent: Option<ConsentRecord>,
+        drain: Option<Drain>,
+        snapshot: bool,
+        renewed: bool,
+    ) -> Result<(), String> {
         if !self.state.may_become(next, self.plan.consent) {
             return Err(format!(
                 "plan {} cannot go from {} to {next}",
@@ -360,6 +399,9 @@ impl Entry {
         }
         if snapshot {
             record.insert("snapshot".to_owned(), json!(true));
+        }
+        if renewed {
+            record.insert("renewed".to_owned(), json!(true));
         }
         let mut file = OpenOptions::new()
             .append(true)

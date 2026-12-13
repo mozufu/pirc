@@ -346,6 +346,24 @@ fn plan_images(plan: &Plan, to: bool, updater: &ImageRef) -> Result<Images, Stri
     })
 }
 
+/// The images a prepared plan pulled are still here, labelled with its
+/// version: a renewed plan downloads nothing (P37).
+pub fn still_pulled(plan: &Plan) -> Result<(), String> {
+    for change in &plan.changes {
+        let gone = || {
+            format!(
+                "{} is no longer on this host; prepare the update again",
+                change.to
+            )
+        };
+        let image = docker::image(&change.to).map_err(|_| gone())?;
+        if image.version.as_deref() != Some(plan.to_version.as_str()) {
+            return Err(gone());
+        }
+    }
+    Ok(())
+}
+
 /// Finishes an unfinished plan from its journal: before anything was
 /// swapped it is aborted; after the commit it is done; in between, the
 /// images it replaced, the previous-images file it found and, when

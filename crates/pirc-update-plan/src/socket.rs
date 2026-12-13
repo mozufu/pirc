@@ -74,6 +74,10 @@ pub enum Op {
     Consent(ConsentRequest),
     /// The owner said **Not now**, or cancelled before backing up.
     Cancel { plan: String },
+    /// Makes the last plan `ready` again when it expired before it started
+    /// (P37): the release is checked again and the pulled images must still
+    /// be there; nothing is downloaded. The owner approves it as before.
+    Renew { plan: String, digest: String },
     /// The Gateway has had no run in progress for a while: a plan waiting
     /// for **Update when idle** may start draining.
     Idle { plan: String },
@@ -277,6 +281,14 @@ mod tests {
                 "overrun": {"kind": "wait", "extraMinutes": 30},
             },
         });
+        let renew = json!({"protocol": 1, "request": {"op": "renew", "plan": "p", "digest": "d"}});
+        assert_eq!(
+            serde_json::from_value::<Request>(renew).unwrap().request,
+            Op::Renew {
+                plan: "p".into(),
+                digest: "d".into()
+            }
+        );
         let request: Request = serde_json::from_value(consent.clone()).unwrap();
         assert_eq!(serde_json::to_value(&request).unwrap(), consent);
         let Op::Consent(consent_request) = &request.request else {
@@ -303,6 +315,7 @@ mod tests {
             json!({"protocol": 1, "request": {"op": "apply", "plan": "x"}}),
             json!({"protocol": 1, "request": {"op": "cancel"}}),
             json!({"protocol": 1, "request": {"op": "drained"}}),
+            json!({"protocol": 1, "request": {"op": "renew", "plan": "x"}}),
             json!({"protocol": 1, "request": {"op": "idle", "plan": "x", "since": 1}}),
             json!({"protocol": 1, "request": {"op": "prepare", "version": "1.0.0", "images": []}}),
         ] {
