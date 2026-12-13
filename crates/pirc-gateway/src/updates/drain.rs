@@ -17,6 +17,12 @@
 //! and report their runs) and after a node's link dropped while it had a run
 //! (the run may go on there and show again when the link returns).
 //!
+//! When the owner chose **Stop at the next tool boundary** and the drain
+//! runs past its limit, the Gateway asks each node with a run in progress
+//! to stop that session's run once its running tool call ends, and asks
+//! again every 30 seconds while runs remain. A node too old to know the
+//! request answers 404; the updater then cancels when its grace ends.
+//!
 //! The fence is in the database, not in memory, so a Gateway started during
 //! an update starts fenced. While the updater cannot be reached, or sends a
 //! plan this Gateway cannot read, the fence stays. Without an updater
@@ -26,8 +32,9 @@
 use std::sync::{Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use pirc_protocol::SessionRun;
-use pirc_update_plan::socket::{Choice, Op, Response};
+use pirc_protocol::{HttpMethod, NodeHttpRequest, SessionRun};
+use pirc_release_info::Timestamp;
+use pirc_update_plan::socket::{Choice, Drain, Op, Overrun, Response};
 use pirc_update_plan::{Consent, Plan, State as PlanState};
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -54,6 +61,10 @@ const STARTUP_SETTLE: Duration = Duration::from_secs(30);
 /// A node link that dropped while the node had a run counts as a run in
 /// progress this long: the run may go on there.
 const LINK_LOSS_MS: i64 = 5 * 60_000;
+
+/// How often runs are asked again to stop at their next tool boundary
+/// while a drain overruns its limit.
+const BOUNDARY_AGAIN: Duration = Duration::from_secs(30);
 
 /// When a node's link last dropped while it had a run in progress (ms);
 /// `App::slots`.
@@ -195,6 +206,9 @@ struct Watch {
     refused: Option<String>,
     /// The last problem logged, so a lasting one is logged once.
     problem: Option<String>,
+    /// When runs were last asked to stop at their next tool boundary, and
+    /// for which plan.
+    boundary_asked: Option<(String, Instant)>,
 }
 
 impl Default for Watch {
@@ -205,6 +219,7 @@ impl Default for Watch {
             reported: None,
             refused: None,
             problem: None,
+            boundary_asked: None,
         }
     }
 }
@@ -215,6 +230,13 @@ impl Watch {
             Some((id, reported, at)) if id == plan && *reported == state => {
                 at.elapsed() >= REPORT_AGAIN
             }
+            _ => true,
+        }
+    }
+
+    fn may_ask_boundary(&self, plan: &str) -> bool {
+        match &self.boundary_asked {
+            Some((id, at)) if id == plan => at.elapsed() >= BOUNDARY_AGAIN,
             _ => true,
         }
     }
@@ -309,7 +331,7 @@ async fn look(app: &AppState, watch: &mut Watch, problem: &mut Option<String>) -
     let active = match status.active {
         None => None,
         Some(view) => match Plan::from_value(view.plan) {
-            Ok(plan) => Some((plan, view.state, view.consent)),
+            Ok(plan) => Some((plan, view.state, view.consent, view.drain)),
             Err(unread) => {
                 // A plan this Gateway cannot read: the fence stays as it is.
                 *problem = Some(format!("the updater's active plan: {unread}"));
@@ -319,9 +341,9 @@ async fn look(app: &AppState, watch: &mut Watch, problem: &mut Option<String>) -
     }
     // Only a plan approved through the Gateway drains it; a plan run by
     // hand never does.
-    .filter(|(plan, _, _)| plan.consent == Consent::BoundGrant);
+    .filter(|(plan, ..)| plan.consent == Consent::BoundGrant);
     let fenced = match (&active, &fence) {
-        (Some((plan, state, _)), _) if fences(*state) => {
+        (Some((plan, state, ..)), _) if fences(*state) => {
             if fence.as_ref().is_none_or(|(id, _)| *id != plan.id) {
                 if let Err(error) = put_up(&app.db.lock(), &plan.id) {
                     *problem = Some(format!("the fence cannot be put up: {}", error.message));
@@ -355,7 +377,7 @@ async fn look(app: &AppState, watch: &mut Watch, problem: &mut Option<String>) -
             ));
         }
     }
-    let Some((plan, state, consent)) = active else {
+    let Some((plan, state, consent, drain)) = active else {
         watch.refused = None;
         return fenced;
     };
@@ -369,7 +391,9 @@ async fn look(app: &AppState, watch: &mut Watch, problem: &mut Option<String>) -
     }
     let waits_for_idle = state == PlanState::WaitingIdle
         || (state == PlanState::Consented
-            && consent.is_some_and(|consent| consent.choice == Choice::WhenIdle));
+            && consent
+                .as_ref()
+                .is_some_and(|consent| consent.choice == Choice::WhenIdle));
     let report = if waits_for_idle {
         Some(Op::Idle {
             plan: plan.id.clone(),
@@ -395,7 +419,79 @@ async fn look(app: &AppState, watch: &mut Watch, problem: &mut Option<String>) -
             Err(refused) => watch.refused = Some(refused),
         }
     }
+    if state == PlanState::Draining
+        && fenced
+        && consent
+            .as_ref()
+            .is_some_and(|consent| consent.overrun == Overrun::ToolBoundary)
+        && drain.as_ref().is_some_and(past_limit)
+        && watch.may_ask_boundary(&plan.id)
+    {
+        watch.boundary_asked = Some((plan.id.clone(), Instant::now()));
+        stop_at_tool_boundary(app).await;
+    }
     fenced || matches!(state, PlanState::Consented | PlanState::WaitingIdle)
+}
+
+/// The drain has run past the limit at which the owner's overrun choice
+/// applies.
+fn past_limit(drain: &Drain) -> bool {
+    Timestamp::parse(&drain.limit).is_ok_and(|limit| limit.unix() <= now_ms().div_euclid(1000))
+}
+
+/// Asks the node of every session with a run in progress to stop that run
+/// at its next tool boundary, in the name of the session's owner (the node
+/// checks ownership as for every session request). Failures are logged
+/// only: the next ask comes in 30 seconds, and the updater ends the drain
+/// when its grace is over.
+async fn stop_at_tool_boundary(app: &AppState) {
+    let running: Vec<String> = app
+        .activity
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .values()
+        .flat_map(|sessions| sessions.iter())
+        .filter(|(_, activity)| running(activity.run))
+        .map(|(session, _)| session.clone())
+        .collect();
+    for session in running {
+        let row = app.db.lock().query_row(
+            "SELECT node_id, pi_session_id, owner_user FROM sessions WHERE id=?1",
+            [&session],
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            },
+        );
+        let Ok((Some(node), Some(remote), Some(owner))) = row else {
+            continue;
+        };
+        let request = NodeHttpRequest {
+            method: HttpMethod::Post,
+            url: format!(
+                "/api/sessions/{}/stop-at-tool-boundary",
+                crate::routes::urlencoding_component(&remote)
+            ),
+            user: owner,
+            payload: None,
+            body_base64: None,
+            content_type: None,
+        };
+        match app.nodes.request(&node, request).await {
+            Ok(response) if response.status < 400 || response.status == 404 => {}
+            Ok(response) => crate::log::warn(&format!(
+                "update drain: session {session} was not asked to stop at a tool boundary ({})",
+                response.status
+            )),
+            Err(error) => crate::log::warn(&format!(
+                "update drain: session {session} was not asked to stop at a tool boundary: {}",
+                error.message
+            )),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -277,16 +277,23 @@ fn a_withdrawn_release_a_late_start_or_a_long_drain_ends_the_plan() {
     start_or_end(&journal, &entry.plan.id, Ok(()), at(16 * 60)).unwrap();
     assert_eq!(journal.last().unwrap().unwrap().state, State::Expired);
 
-    // A drain past its limit is aborted; the owner may cancel one before.
-    for overrun in [Overrun::Cancel, Overrun::ToolBoundary] {
+    // A drain past its limit is aborted, after a grace while runs stop at
+    // their next tool boundary; the owner may cancel one before.
+    for (overrun, end) in [
+        (Overrun::Cancel, DRAIN_LIMIT_SECONDS),
+        (
+            Overrun::ToolBoundary,
+            DRAIN_LIMIT_SECONDS + TOOL_BOUNDARY_GRACE_SECONDS,
+        ),
+    ] {
         let entry = ready(&journal, Consent::BoundGrant, HOUR);
         let mut now_request = request(&entry, Choice::Now);
         now_request.overrun = overrun;
         consent(&journal, &now_request, now()).unwrap();
         start_or_end(&journal, &entry.plan.id, Ok(()), now()).unwrap();
         let mut active = journal.active().unwrap().unwrap();
-        assert!(!settle(&mut active, at(DRAIN_LIMIT_SECONDS - 60)).unwrap());
-        assert!(settle(&mut active, at(DRAIN_LIMIT_SECONDS + 60)).unwrap());
+        assert!(!settle(&mut active, at(end - 60)).unwrap());
+        assert!(settle(&mut active, at(end + 60)).unwrap());
         let last = journal.last().unwrap().unwrap();
         assert_eq!(last.state, State::Aborted);
         assert!(last.note.contains("did not drain in time"), "{}", last.note);

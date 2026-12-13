@@ -36,6 +36,9 @@ pub const MAX_EXTRA_MINUTES: u32 = 120;
 /// How long the Gateway may take to drain before the owner's overrun choice
 /// applies (step 6 item 4).
 pub const DRAIN_LIMIT_SECONDS: i64 = 10 * 60;
+/// How long past the drain limit runs have to reach their next tool
+/// boundary, when the owner chose that, before the update is cancelled.
+pub const TOOL_BOUNDARY_GRACE_SECONDS: i64 = 5 * 60;
 
 /// One request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,8 +121,9 @@ pub enum Overrun {
         #[serde(rename = "extraMinutes")]
         extra_minutes: u32,
     },
-    /// Stop runs at their next tool boundary. Until the node can do that,
-    /// the updater treats it as `cancel`.
+    /// Stop runs at their next tool boundary: past the limit the Gateway
+    /// asks the nodes to, and the update is cancelled when runs still go on
+    /// after [`TOOL_BOUNDARY_GRACE_SECONDS`].
     ToolBoundary,
     /// Cancel the update.
     Cancel,

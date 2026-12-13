@@ -361,3 +361,99 @@ async fn without_an_updater_a_fence_left_over_is_lifted() {
     start(&f.app);
     assert!(f.fence().is_none());
 }
+
+/// A node that records the requests the Gateway sends it.
+fn record_node(f: &Fixture) -> Arc<Mutex<Vec<pirc_protocol::NodeHttpRequest>>> {
+    let requests: Arc<Mutex<Vec<pirc_protocol::NodeHttpRequest>>> = Arc::default();
+    let recorded = requests.clone();
+    f.app.nodes.set_test_node(
+        crate::nodes::ConnectedNode {
+            host: None,
+            id: "node".into(),
+            role: pirc_protocol::NodeRole::Chat,
+            modes: vec![],
+            workspaces: vec![],
+            connected_at: crate::util::now_ms(),
+            last_seen_at: crate::util::now_ms(),
+            added: Default::default(),
+        },
+        move |request| {
+            recorded.lock().unwrap().push(request);
+            Ok(pirc_protocol::NodeHttpResponse {
+                status: 200,
+                body: Some(json!({ "stopping": true })),
+            })
+        },
+    );
+    f.app.db.lock().execute_batch(
+        "INSERT INTO workspaces(id,host_id,display_name,canonical_path,defaults_json,created_at)
+           VALUES('w1','node','W','/w','{}',1);
+         INSERT INTO sessions(id,workspace_id,pi_session_id,private_session_path,name,node_id,owner_user,created_at,updated_at)
+           VALUES('s1','w1','pi-1','/w/s1','S','node','alice',1,1);",
+    )
+    .unwrap();
+    requests
+}
+
+/// A draining plan whose owner chose to stop runs at their next tool
+/// boundary, with its limit `limit_ago` seconds ago.
+fn overrun(f: &Fixture, overrun: Overrun, limit_ago: i64) {
+    let mut view = view(&plan(Consent::BoundGrant), PlanState::Draining);
+    let at = |seconds: i64| {
+        pirc_release_info::Timestamp::from_unix(crate::util::now_ms() / 1000 + seconds).to_rfc3339()
+    };
+    view.consent = Some(ConsentRecord {
+        choice: Choice::Now,
+        deadline: at(900),
+        overrun,
+        at: at(-1200),
+    });
+    view.drain = Some(pirc_update_plan::socket::Drain {
+        since: at(-600 - limit_ago),
+        limit: at(-limit_ago),
+        until: at(300 - limit_ago),
+    });
+    f.fake.lock().unwrap().active = Some(view);
+}
+
+#[tokio::test]
+async fn past_the_limit_runs_are_asked_to_stop_at_their_next_tool_boundary() {
+    let f = fixture(true).await;
+    let requests = record_node(&f);
+    f.running(Some(SessionRun::Running));
+    let mut watch = settled();
+
+    // Before the limit, nothing is asked.
+    overrun(&f, Overrun::ToolBoundary, -60);
+    poll(&f.app, &mut watch).await;
+    poll(&f.app, &mut watch).await;
+    assert!(requests.lock().unwrap().is_empty());
+
+    // Past it, the run's node is asked in the owner's name, once per 30 s.
+    overrun(&f, Overrun::ToolBoundary, 5);
+    poll(&f.app, &mut watch).await;
+    poll(&f.app, &mut watch).await;
+    {
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].url, "/api/sessions/pi-1/stop-at-tool-boundary");
+        assert_eq!(requests[0].user, "alice");
+        assert_eq!(requests[0].method, HttpMethod::Post);
+    }
+    watch.boundary_asked = Some((
+        plan(Consent::BoundGrant).id,
+        Instant::now().checked_sub(BOUNDARY_AGAIN).unwrap(),
+    ));
+    poll(&f.app, &mut watch).await;
+    assert_eq!(requests.lock().unwrap().len(), 2);
+
+    // Another overrun choice never asks.
+    let other = fixture(true).await;
+    let requests = record_node(&other);
+    other.running(Some(SessionRun::Running));
+    let mut watch = settled();
+    overrun(&other, Overrun::Cancel, 5);
+    poll(&other.app, &mut watch).await;
+    poll(&other.app, &mut watch).await;
+    assert!(requests.lock().unwrap().is_empty());
+}

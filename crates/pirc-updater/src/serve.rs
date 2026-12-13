@@ -33,8 +33,9 @@ use pirc_release_fetch::Github;
 use pirc_release_info::{Timestamp, Version};
 use pirc_update_plan::socket::{
     Choice, ConsentRecord, ConsentRequest, DRAIN_LIMIT_SECONDS, Drain, Failure, MAX_EXTRA_MINUTES,
-    MAX_LINE_BYTES, Op, Overrun, PROTOCOL, PlanView, Request, Response, Status, UPDATE_NOW_SECONDS,
-    WHEN_IDLE_DEFAULT_SECONDS, WHEN_IDLE_MAX_SECONDS,
+    MAX_LINE_BYTES, Op, Overrun, PROTOCOL, PlanView, Request, Response, Status,
+    TOOL_BOUNDARY_GRACE_SECONDS, UPDATE_NOW_SECONDS, WHEN_IDLE_DEFAULT_SECONDS,
+    WHEN_IDLE_MAX_SECONDS,
 };
 use pirc_update_plan::{Consent, Plan, State};
 
@@ -814,13 +815,14 @@ fn may_start_draining(entry: &Entry) -> bool {
 
 /// A drain asked for at `at`: the owner's overrun choice applies after
 /// [`DRAIN_LIMIT_SECONDS`]; the plan is aborted then, or after the extra
-/// wait the owner chose. Stopping at a tool boundary needs the node, so it
-/// cancels as `cancel` does for now.
+/// wait the owner chose, or after [`TOOL_BOUNDARY_GRACE_SECONDS`] while
+/// runs stop at their next tool boundary.
 fn drain_times(at: Timestamp, overrun: Overrun) -> Drain {
     let limit = at.unix() + DRAIN_LIMIT_SECONDS;
     let until = match overrun {
         Overrun::Wait { extra_minutes } => limit + i64::from(extra_minutes) * 60,
-        Overrun::ToolBoundary | Overrun::Cancel => limit,
+        Overrun::ToolBoundary => limit + TOOL_BOUNDARY_GRACE_SECONDS,
+        Overrun::Cancel => limit,
     };
     Drain {
         since: at.to_rfc3339(),
