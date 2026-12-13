@@ -1005,10 +1005,62 @@ owner to accept:
   backed up, updated, fence lifted, snapshot kept) and one whose new Gateway does
   not start (images and state put back, fence lifted), and the same failure by hand.
 
-Still to do for 6a: native modes, participants and updating the updater; stopping runs at the next tool boundary (the node); the Dart
-client and the App's update sheet (it shows `draining` and resends a refused
-message afterwards); renewing consent for the same plan without preparing it again
-(P37); and the forward-auth confirmation for Web-only owners (P37).
+_Progress (fifth part: the App's update sheet, 2026-12-13):_ built. Choices made
+here, for the owner to accept:
+
+- **Client.** `UpdatePlanApi` in `pirc_client` reads `GET /api/updates/plan` and
+  sends prepare, approval, consent, cancel and renew; times are read and written
+  as the updater writes them (UTC, whole seconds).
+- **About and updates** gains **Install an update** when the Gateway lists
+  `updatePlan`: **Prepare the update to …** for the newest offer, the active plan's
+  state (read on `updates_changed` and every 3 seconds while it moves), **Review
+  and approve** for a `ready` plan prepared for a bound grant, **Cancel the
+  update** until backing up, and the last plan's outcome. A plan run by hand is
+  shown, never approved or cancelled from the app.
+- **The sheet** shows the Gateway's summary as plain text (hidden characters as
+  escapes) and the first 16 characters of the digest, the waiting period (hours
+  since publishing; only **Update now**, confirmed once more), what stops,
+  **Update when idle** with 6, 24 (default), 72 or 168 hours, and the overrun:
+  **Cancel the update** (default), **Wait longer** (15, 30, 60 or 120 minutes) or
+  **Stop them at the next tool step**. **Approve in a browser** opens the bound
+  request; the app refuses (and cancels) a request whose binding names another
+  digest than the plan it showed, claims the grant with the digest and spends it
+  at once on the consent. A claim or consent that fails is not tried again (the
+  grant may be spent); the owner approves again. **Not now** cancels the plan.
+- **The drain.** The Chat and Work tabs show a banner while `draining` is true. A
+  message refused with `update_draining` keeps its draft with a note; **the app
+  does not resend it by itself**, as drafts are never sent automatically (N8). The
+  plan's wording "resends a refused message afterwards" is read as: the owner
+  sends it again.
+- **The Web app** shows the sheet without an approve button: the approval route
+  needs a paired device, and the forward-auth confirmation is still to do.
+- Checked: client unit tests; App widget tests (prepare, both choices with the
+  exact consent bodies, the second confirmation, a request bound to another
+  digest, **Not now**, a plan run by hand, Web, the banner, the composer).
+
+_Progress (sixth part: renewing consent, 2026-12-13):_ built (P37: "re-approval of
+the same plan renews it without re-downloading"). Choices made here, for the owner
+to accept:
+
+- **What is renewed.** The last plan, when it is `expired` (only a plan that never
+  started draining expires), was prepared for a bound grant, no plan is active,
+  and it expired at most 24 hours ago. A cancelled or aborted plan is prepared
+  again.
+- **How.** Socket request `renew { plan, digest }` (protocol 1; an older updater
+  refuses the unknown request as invalid). The updater reads the release on GitHub
+  again (the plan must come out the same but for its ID and time) and checks that
+  each image the plan changes to is still on the host with the plan's version
+  label; nothing is pulled. It then records `ready` again with `"renewed": true`,
+  which clears the earlier consent and drain, so the plan expires 20 minutes later
+  like a new one. The state table allows `expired → ready` only for a bound grant.
+- **Consent.** Renewing needs no grant (like preparing, it changes nothing); the
+  renewed plan keeps its ID and digest and is approved with a new bound grant and
+  consented as before. Gateway route `POST /api/updates/plan/renew`; App action
+  **Approve the update to … again**.
+
+Still to do for 6a: native modes, participants and updating the updater; stopping
+runs at the next tool boundary (the node); and the forward-auth confirmation for
+Web-only owners (P37).
 
 **6b Bound management grants (P48).** Updates and exports (M13) both need an
 approval for one exact thing, so the management grant
