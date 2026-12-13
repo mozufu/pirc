@@ -448,7 +448,15 @@ fn keep_owner(database: &Path, owner: Owner) -> Result<(), String> {
             && metadata.is_file()
             && (metadata.uid() != owner.uid || metadata.gid() != owner.gid)
         {
-            lchown(&sidecar, Some(owner.uid), Some(owner.gid)).map_err(|error| {
+            let given = match lchown(&sidecar, Some(owner.uid), Some(owner.gid)) {
+                // The native updater in system mode shares the service's
+                // group instead (P46).
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    pirc_bundle::share(&sidecar, owner.gid).map_err(|error| error.to_string())
+                }
+                given => given.map_err(|error| error.to_string()),
+            };
+            given.map_err(|error| {
                 format!(
                     "cannot give {} back to its owner: {error}",
                     sidecar.display()

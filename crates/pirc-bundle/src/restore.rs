@@ -15,9 +15,14 @@
 //! never follows a link: a directory on the way that is a link is refused,
 //! new files are created exclusively, and owners are set without following
 //! links.
+//!
+//! A restore that may not give its files to the service's user (the native
+//! updater in system mode runs as `pirc-updater`, beside the `pirc` account
+//! of the services, P46) gives them to the service's group instead, which it
+//! is a member of: group read and write, directories setgid.
 
 use std::fs::{File, OpenOptions};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, lchown};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt, lchown};
 use std::path::{Path, PathBuf};
 
 use crate::{Bundle, Error, GatewayState, Kind, NodeState, Result, Role, io};
@@ -93,10 +98,35 @@ fn beside(path: &Path, what: &str) -> Result<PathBuf> {
 }
 
 fn give(path: &Path, owner: Option<Owner>) -> Result<()> {
-    if let Some(owner) = owner {
-        lchown(path, Some(owner.uid), Some(owner.gid)).map_err(io(path))?;
+    let Some(owner) = owner else {
+        return Ok(());
+    };
+    match lchown(path, Some(owner.uid), Some(owner.gid)) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            share(path, owner.gid)
+        }
+        Err(error) => Err(io(path)(error)),
     }
-    Ok(())
+}
+
+/// Gives `path` to the group `gid` with group read and write, for a
+/// restore that may not give it to the service's user (see above). Never
+/// through a link.
+pub fn share(path: &Path, gid: u32) -> Result<()> {
+    let metadata = std::fs::symlink_metadata(path).map_err(io(path))?;
+    let mode = if metadata.is_dir() {
+        0o2770
+    } else if metadata.is_file() {
+        0o660
+    } else {
+        return Err(Error::Invalid(format!(
+            "{} is not a file or a directory (a link is not followed)",
+            path.display()
+        )));
+    };
+    lchown(path, None, Some(gid)).map_err(io(path))?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).map_err(io(path))
 }
 
 fn sync_parent(path: &Path) -> Result<()> {

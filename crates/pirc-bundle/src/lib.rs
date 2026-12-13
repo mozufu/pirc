@@ -38,7 +38,7 @@ mod write;
 
 pub use archive::{Limits, pack, unpack};
 pub use read::Bundle;
-pub use restore::Owner;
+pub use restore::{Owner, share};
 pub use state::{GatewayState, NodeState};
 pub use write::BundleWriter;
 

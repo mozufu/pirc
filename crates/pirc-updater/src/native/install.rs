@@ -196,7 +196,8 @@ pub fn render_unit(mode: NativeMode, root: &Path) -> String {
              \n\
              [Service]\n\
              User={UPDATER_ACCOUNT}\n\
-             Group={UPDATER_ACCOUNT}\n\
+             # The pirc group: the services' state (backup) and the socket (the Gateway).\n\
+             Group={SERVICE_ACCOUNT}\n\
              ExecStart={exec} native serve --system --socket /run/pirc-updater/control.sock\n\
              StateDirectory=pirc-updater\n\
              StateDirectoryMode=0700\n\
@@ -320,11 +321,14 @@ fn check_service(
             args.extend([
                 "show".to_owned(),
                 name.to_owned(),
-                "--property=LoadState,ExecStart".to_owned(),
+                "--property=LoadState,ExecStart,User,UMask".to_owned(),
             ]);
             let text = runner.run("systemctl", &args)?;
             if !text.lines().any(|line| line == "LoadState=loaded") {
                 return Err(format!("systemd has no unit {name}"));
+            }
+            if *manager == Manager::SystemdSystem {
+                check_system_unit(name, &text)?;
             }
             text
         }
@@ -334,6 +338,52 @@ fn check_service(
             "{name} does not start from {wanted}: point it at the current release first \
              (docs/deploy/upgrades.md, Native installs)"
         ));
+    }
+    Ok(())
+}
+
+/// A system-mode service runs as `pirc` and leaves what it writes to the
+/// `pirc` group, which the updater shares to back its state up and restore
+/// it (P46).
+fn check_system_unit(name: &str, show: &str) -> Result<(), String> {
+    let value = |key: &str| {
+        show.lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+            .unwrap_or_default()
+    };
+    if value("User") != SERVICE_ACCOUNT {
+        return Err(format!(
+            "{name} does not run as {SERVICE_ACCOUNT}: set User={SERVICE_ACCOUNT} in its unit"
+        ));
+    }
+    let umask = u32::from_str_radix(value("UMask"), 8).unwrap_or(0o077);
+    if umask & 0o060 != 0 {
+        return Err(format!(
+            "{name} keeps what it writes from its group (UMask={:04o}): set UMask=0007 in its \
+             unit, so the updater can back its state up",
+            umask
+        ));
+    }
+    Ok(())
+}
+
+/// Gives a service's state directory, and what is under it, to the `pirc`
+/// group with group read and write (system mode). Links are left alone.
+fn share_state(path: &Path, gid: u32) -> Result<(), String> {
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    if metadata.file_type().is_symlink() {
+        return Ok(());
+    }
+    pirc_bundle::share(path, gid).map_err(|error| error.to_string())?;
+    if metadata.is_dir() {
+        for entry in fs::read_dir(path)
+            .map_err(|error| format!("cannot read {}: {error}", path.display()))?
+        {
+            let entry =
+                entry.map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+            share_state(&entry.path(), gid)?;
+        }
     }
     Ok(())
 }
@@ -416,8 +466,8 @@ pub fn install(request: &Request, paths: &Paths, runner: &dyn Runner) -> Result<
                 );
             }
             let updater = account(&paths.prefix, UPDATER_ACCOUNT)?;
-            account(&paths.prefix, SERVICE_ACCOUNT)?;
-            owner = Some(updater);
+            let service = account(&paths.prefix, SERVICE_ACCOUNT)?;
+            owner = Some((updater.0, service.1));
         }
     }
     if matches!(request.role, Role::Gateway | Role::Chat) && request.state.is_none() {
@@ -522,6 +572,9 @@ pub fn install(request: &Request, paths: &Paths, runner: &dyn Runner) -> Result<
             if let Some((uid, gid)) = owner {
                 give(&request.root, uid, gid)?;
                 give(&paths.state_dir, uid, gid)?;
+                if let Some(state) = &request.state {
+                    share_state(state, gid)?;
+                }
             }
             format!("systemctl daemon-reload && systemctl enable --now {UPDATER_UNIT}")
         }
@@ -676,7 +729,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             fake.commands.borrow()[0],
-            "systemctl --user show pirc-gateway.service --property=LoadState,ExecStart"
+            "systemctl --user show pirc-gateway.service --property=LoadState,ExecStart,User,UMask"
         );
 
         let registration = Registration::read(&f.paths.state_dir).unwrap();
@@ -786,6 +839,74 @@ mod tests {
         system.mode = NativeMode::System;
         let error = install(&system, &f.paths, &fake).unwrap_err();
         assert!(error.contains("run it as root"), "{error}");
+    }
+
+    #[test]
+    fn system_mode_shares_the_state_with_the_pirc_group_and_writes_the_rule() {
+        let f = fixture(false);
+        let me = fs::metadata(&f.root).unwrap();
+        // Both accounts are this user here: chown to oneself is allowed.
+        let passwd = f.paths.prefix.join("etc/passwd");
+        fs::create_dir_all(passwd.parent().unwrap()).unwrap();
+        fs::write(
+            &passwd,
+            format!(
+                "pirc-updater:x:{0}:{1}::/var/lib/pirc-updater:/usr/sbin/nologin\n\
+                 pirc:x:{0}:{1}::/var/lib/pirc:/usr/sbin/nologin\n",
+                me.uid(),
+                me.gid()
+            ),
+        )
+        .unwrap();
+        let paths = Paths {
+            uid: 0,
+            ..f.paths.clone_for_test()
+        };
+        let state = f.root.parent().unwrap().join("gateway-state");
+        fs::create_dir_all(state.join("sessions")).unwrap();
+        fs::write(state.join("gateway.sqlite"), "").unwrap();
+        let mut system = request(&f, Role::Gateway, "pirc-gateway.service");
+        system.mode = NativeMode::System;
+        system.state = Some(state.clone());
+        let show = |user: &str, umask: &str| {
+            format!(
+                "LoadState=loaded\nExecStart={{ path={}/current/bin/pirc-gateway ; }}\nUser={user}\nUMask={umask}\n",
+                f.root.display()
+            )
+        };
+        let fake = Fake::default();
+        fake.answer(Ok(&show("pirc", "0077")));
+        let error = install(&system, &paths, &fake).unwrap_err();
+        assert!(error.contains("set UMask=0007"), "{error}");
+        fake.answer(Ok(&show("root", "0007")));
+        let error = install(&system, &paths, &fake).unwrap_err();
+        assert!(error.contains("set User=pirc"), "{error}");
+
+        fake.answer(Ok(&show("pirc", "0007")));
+        let next = install(&system, &paths, &fake).unwrap();
+        assert!(
+            next.contains("systemctl enable --now pirc-updater.service"),
+            "{next}"
+        );
+        assert_eq!(
+            fake.commands.borrow().last().unwrap(),
+            "systemctl show pirc-gateway.service --property=LoadState,ExecStart,User,UMask"
+        );
+        let unit = fs::read_to_string(paths.prefix.join(SYSTEM_UNITS).join(UPDATER_UNIT)).unwrap();
+        assert!(unit.contains("User=pirc-updater\n"));
+        assert!(unit.contains("Group=pirc\n"));
+        let rule = fs::read_to_string(paths.polkit_rule()).unwrap();
+        assert!(rule.contains("var units = [\"pirc-gateway.service\"];"));
+        let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o7777;
+        assert_eq!(mode(&state.join("gateway.sqlite")), 0o660);
+        let setgid = if cfg!(target_os = "linux") { 0o2000 } else { 0 };
+        assert_eq!(mode(&state.join("sessions")), 0o770 | setgid);
+        assert_eq!(
+            Registration::read(&paths.state_dir).unwrap().manager,
+            Manager::SystemdSystem
+        );
+        let removed = uninstall(&paths).unwrap();
+        assert!(removed.contains("50-pirc-updater.rules"), "{removed}");
     }
 
     #[test]

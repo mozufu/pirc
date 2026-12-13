@@ -473,16 +473,27 @@ fn the_socket_is_owner_only_and_answers_one_request_per_connection() {
     let path = scratch.0.join("u.sock");
     // Never another kind of file.
     fs::write(&path, "x").unwrap();
-    assert!(bind(&path, None).unwrap_err().contains("not a socket"));
+    assert!(
+        bind(&path, None, false)
+            .unwrap_err()
+            .contains("not a socket")
+    );
     fs::remove_file(&path).unwrap();
-    let listener = bind(&path, None).unwrap();
+    let listener = bind(&path, None, false).unwrap();
     drop(listener);
     // A socket an earlier run left is replaced.
-    let listener = bind(&path, None).unwrap();
+    drop(bind(&path, None, false).unwrap());
     assert_eq!(
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o600
     );
+    // A system-mode install lets the pirc group in, and nothing else.
+    drop(bind(&path, None, true).unwrap());
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o660
+    );
+    let listener = bind(&path, None, false).unwrap();
     let server = server(&scratch);
     let journal = Journal::open(&server.state_dir).unwrap();
     let entry = ready(&journal, Consent::BoundGrant, HOUR);

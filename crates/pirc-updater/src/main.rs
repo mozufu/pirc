@@ -278,6 +278,7 @@ fn run(command: Command) -> Result<(), String> {
                     },
                     github_base: github,
                     native: Some(state_dir),
+                    group_socket: system,
                 })
             }
         };
@@ -299,6 +300,7 @@ fn run(command: Command) -> Result<(), String> {
             compose: options,
             github_base: github,
             native: None,
+            group_socket: false,
         }),
         Action::Update(version) => {
             let runtime = tokio::runtime::Builder::new_current_thread()

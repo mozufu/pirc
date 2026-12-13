@@ -60,6 +60,8 @@ pub struct ServeOptions {
     /// A native install's state directory; `None` serves the Compose
     /// install in the working directory.
     pub native: Option<PathBuf>,
+    /// Members of this process's group may connect (system mode).
+    pub group_socket: bool,
 }
 
 /// Makes the service manager's commands for each opened native install.
@@ -182,7 +184,7 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
         starting: AtomicBool::new(false),
         applying: AtomicBool::new(false),
     });
-    let listener = bind(&options.socket, options.owner)?;
+    let listener = bind(&options.socket, options.owner, options.group_socket)?;
     log(&format!("listening on {}", options.socket.display()));
     server.recover();
     let ticking = server.clone();
@@ -206,9 +208,10 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
     Ok(())
 }
 
-/// Binds the socket owner-only, replacing a socket left by an earlier run
-/// (never another kind of file).
-fn bind(path: &Path, owner: Option<(u32, u32)>) -> Result<UnixListener, String> {
+/// Binds the socket owner-only (or, with `group`, for this process's group
+/// too: the `pirc` group of a system-mode install, P46), replacing a socket
+/// left by an earlier run (never another kind of file).
+fn bind(path: &Path, owner: Option<(u32, u32)>, group: bool) -> Result<UnixListener, String> {
     let name = path.display();
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_socket() => fs::remove_file(path)
@@ -219,7 +222,8 @@ fn bind(path: &Path, owner: Option<(u32, u32)>) -> Result<UnixListener, String> 
     }
     let listener =
         UnixListener::bind(path).map_err(|error| format!("cannot listen on {name}: {error}"))?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+    let mode = if group { 0o660 } else { 0o600 };
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
         .map_err(|error| format!("cannot set the mode of {name}: {error}"))?;
     if let Some((uid, gid)) = owner {
         chown(path, Some(uid), Some(gid))

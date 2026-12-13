@@ -1031,3 +1031,26 @@ fn a_gateway_snapshot_does_not_follow_a_linked_directory_on_the_way() {
             .all(|part| part.path != "backends/settings.json")
     );
 }
+
+#[test]
+fn a_restore_that_may_not_give_files_to_the_service_shares_its_group() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("gateway.sqlite");
+    std::fs::write(&file, "x").unwrap();
+    let tree = dir.path().join("sessions");
+    std::fs::create_dir(&tree).unwrap();
+    let gid = std::fs::metadata(dir.path()).unwrap().gid();
+    share(&file, gid).unwrap();
+    share(&tree, gid).unwrap();
+    assert_eq!(std::fs::metadata(&file).unwrap().mode() & 0o7777, 0o660);
+    // Directories are setgid on Linux; macOS keeps no such bit for them.
+    let setgid = if cfg!(target_os = "linux") { 0o2000 } else { 0 };
+    assert_eq!(
+        std::fs::metadata(&tree).unwrap().mode() & 0o7777,
+        0o770 | setgid
+    );
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    assert!(share(&link, gid).is_err());
+}
