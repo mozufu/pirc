@@ -581,4 +581,54 @@ mod tests {
         assert!(journal.active().unwrap_err().contains("newer updater"));
         fs::remove_dir_all(dir).unwrap();
     }
+
+    /// Journals this release writes, kept as files: every later updater
+    /// must read them (plans/updates.md, updating the updater). Never
+    /// rewrite them; add the next release's beside them.
+    #[test]
+    fn journals_written_by_0_11_0_are_read() {
+        let dir = scratch();
+        let journal = Journal::open(&dir).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/journal_fixtures");
+        for (file, id, state, consent) in [
+            (
+                "compose-bound-done.jsonl",
+                "upd_837ec26d5563424097a1711152fe6553",
+                State::Done,
+                Consent::BoundGrant,
+            ),
+            (
+                "native-by-hand-rolled-back.jsonl",
+                "upd_3f302a244f31487972488862e6c5a0e2",
+                State::RolledBack,
+                Consent::OwnerCli,
+            ),
+        ] {
+            fs::copy(
+                fixtures.join(file),
+                dir.join("journal").join(format!("{id}.jsonl")),
+            )
+            .unwrap();
+            let entry = Entry::read(&dir.join("journal").join(format!("{id}.jsonl"))).unwrap();
+            assert_eq!(entry.plan.id, id, "{file}");
+            assert_eq!(entry.state, state, "{file}");
+            assert_eq!(entry.plan.consent, consent, "{file}");
+        }
+        let compose = Entry::read(
+            &dir.join("journal")
+                .join("upd_837ec26d5563424097a1711152fe6553.jsonl"),
+        )
+        .unwrap();
+        assert!(compose.backed_up);
+        assert!(compose.consent.is_some());
+        assert!(compose.drain.is_some());
+        let native = Entry::read(
+            &dir.join("journal")
+                .join("upd_3f302a244f31487972488862e6c5a0e2.jsonl"),
+        )
+        .unwrap();
+        assert!(matches!(native.plan.install, Install::Native { .. }));
+        assert!(journal.active().unwrap().is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

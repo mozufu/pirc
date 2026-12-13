@@ -1,0 +1,12 @@
+{"format":1,"seq":1,"at":"2026-12-13T10:44:05Z","state":"preparing","plan":{"format":1,"id":"upd_837ec26d5563424097a1711152fe6553","action":"update","consent":"bound_grant","install":{"kind":"compose","project":"pirc","dir":"/srv/pirc"},"fromVersion":"1.0.0","toVersion":"1.0.1","release":{"tag":"v1.0.1","publishedAt":"2026-12-01T00:00:00Z"},"changes":[{"component":"gateway","from":"a","to":"b"}],"createdAt":"2026-12-13T10:44:05Z"},"digest":"59876b9e62f0e5be3d4ed74410ad9d8e17eda52d4f9069c019a70c14e8e2fc8c","keep":null,"waitingUntil":"2026-12-13T09:44:05Z","snapshotTranscripts":false}
+{"format":1,"seq":2,"at":"2026-12-13T10:44:05Z","state":"ready","note":""}
+{"format":1,"seq":3,"at":"2026-12-13T10:44:05Z","state":"consented","note":"approved by the owner: update when idle","consent":{"choice":"when_idle","deadline":"2026-12-13T12:44:05Z","overrun":{"kind":"tool_boundary"},"at":"2026-12-13T10:44:05Z"}}
+{"format":1,"seq":4,"at":"2026-12-13T10:44:05Z","state":"waiting_idle","note":"waiting until pirc is idle"}
+{"format":1,"seq":5,"at":"2026-12-13T10:44:05Z","state":"draining","note":"asked the Gateway to drain","drain":{"since":"2026-12-13T10:44:05Z","limit":"2026-12-13T10:54:05Z","until":"2026-12-13T10:59:05Z"}}
+{"format":1,"seq":6,"at":"2026-12-13T10:44:05Z","state":"backing_up","note":"the Gateway drained"}
+{"format":1,"seq":7,"at":"2026-12-13T10:44:05Z","state":"swapping","note":"backed up","snapshot":true}
+{"format":1,"seq":8,"at":"2026-12-13T10:44:05Z","state":"restarting","note":""}
+{"format":1,"seq":9,"at":"2026-12-13T10:44:05Z","state":"all_healthy","note":""}
+{"format":1,"seq":10,"at":"2026-12-13T10:44:05Z","state":"committed","note":""}
+{"format":1,"seq":11,"at":"2026-12-13T10:44:05Z","state":"resuming","note":""}
+{"format":1,"seq":12,"at":"2026-12-13T10:44:05Z","state":"done","note":""}
