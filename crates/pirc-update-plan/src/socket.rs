@@ -33,6 +33,9 @@ pub const WHEN_IDLE_DEFAULT_SECONDS: i64 = 24 * 3600;
 pub const WHEN_IDLE_MAX_SECONDS: i64 = 7 * 24 * 3600;
 /// The longest extra wait an owner may choose for a drain that overruns.
 pub const MAX_EXTRA_MINUTES: u32 = 120;
+/// How long the Gateway may take to drain before the owner's overrun choice
+/// applies (step 6 item 4).
+pub const DRAIN_LIMIT_SECONDS: i64 = 10 * 60;
 
 /// One request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,8 +72,14 @@ pub enum Op {
     /// The owner approved this plan's digest through a bound grant that the
     /// Gateway has spent (P37).
     Consent(ConsentRequest),
-    /// The owner said **Not now**, or cancelled before draining.
+    /// The owner said **Not now**, or cancelled before backing up.
     Cancel { plan: String },
+    /// The Gateway has had no run in progress for a while: a plan waiting
+    /// for **Update when idle** may start draining.
+    Idle { plan: String },
+    /// The Gateway holds its drain fence for this `draining` plan and no run
+    /// is in progress.
+    Drained { plan: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,7 +114,8 @@ pub enum Overrun {
         #[serde(rename = "extraMinutes")]
         extra_minutes: u32,
     },
-    /// Stop runs at their next tool boundary.
+    /// Stop runs at their next tool boundary. Until the node can do that,
+    /// the updater treats it as `cancel`.
     ToolBoundary,
     /// Cancel the update.
     Cancel,
@@ -121,6 +131,19 @@ pub struct ConsentRecord {
     pub overrun: Overrun,
     /// When the updater accepted it (RFC 3339).
     pub at: String,
+}
+
+/// A drain under way, recorded with the `draining` state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Drain {
+    /// When the updater asked for the drain (RFC 3339).
+    pub since: String,
+    /// When the owner's overrun choice applies (RFC 3339).
+    pub limit: String,
+    /// When the updater gives up and aborts the plan (RFC 3339): the limit,
+    /// or later by the extra wait the owner chose.
+    pub until: String,
 }
 
 /// One answer: `status` or `plan` on success, `error` otherwise.
@@ -191,11 +214,14 @@ pub struct PlanView {
     /// **Update now** is accepted.
     #[serde(default)]
     pub waiting_until: Option<String>,
-    /// When a `ready` or consented plan expires (RFC 3339).
+    /// When a `ready` or consented plan expires, or a `draining` one is
+    /// aborted (RFC 3339).
     #[serde(default)]
     pub expires_at: Option<String>,
     #[serde(default)]
     pub consent: Option<ConsentRecord>,
+    #[serde(default)]
+    pub drain: Option<Drain>,
 }
 
 /// Why a request was refused.
@@ -261,11 +287,23 @@ mod tests {
             serde_json::to_value(Request::new(Op::Status {})).unwrap(),
             json!({"protocol": 1, "request": {"op": "status"}})
         );
+        for (op, expected) in [
+            ("idle", Op::Idle { plan: "p".into() }),
+            ("drained", Op::Drained { plan: "p".into() }),
+        ] {
+            let request = json!({"protocol": 1, "request": {"op": op, "plan": "p"}});
+            assert_eq!(
+                serde_json::from_value::<Request>(request).unwrap().request,
+                expected
+            );
+        }
         for refused in [
             json!({"protocol": 1, "request": {"op": "status", "extra": 1}}),
             json!({"protocol": 1, "request": {"op": "status"}, "extra": 1}),
             json!({"protocol": 1, "request": {"op": "apply", "plan": "x"}}),
             json!({"protocol": 1, "request": {"op": "cancel"}}),
+            json!({"protocol": 1, "request": {"op": "drained"}}),
+            json!({"protocol": 1, "request": {"op": "idle", "plan": "x", "since": 1}}),
             json!({"protocol": 1, "request": {"op": "prepare", "version": "1.0.0", "images": []}}),
         ] {
             assert!(

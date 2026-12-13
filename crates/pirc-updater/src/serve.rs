@@ -10,8 +10,13 @@
 //! only, in a volume only the Gateway and the updater mount. One request per
 //! connection.
 //!
-//! Draining comes with the Gateway's drain fence: until then a consented
-//! plan waits and expires at its deadline, and nothing is swapped from here.
+//! A consented plan starts draining at once (**Update now**) or when the
+//! Gateway reports it idle (**Update when idle**): the updater reads the
+//! release again (a withdrawn or changed release aborts the plan) and records
+//! `draining`, which the Gateway, polling `status`, answers with its drain
+//! fence and then `drained`. A drain that does not finish by its limit
+//! aborts the plan. Backing up and swapping are not built yet, so a drained
+//! plan is aborted with nothing changed.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -25,11 +30,11 @@ use std::time::Duration;
 use pirc_release_fetch::Github;
 use pirc_release_info::{Timestamp, Version};
 use pirc_update_plan::socket::{
-    Choice, ConsentRecord, ConsentRequest, Failure, MAX_EXTRA_MINUTES, MAX_LINE_BYTES, Op, Overrun,
-    PROTOCOL, PlanView, Request, Response, Status, UPDATE_NOW_SECONDS, WHEN_IDLE_DEFAULT_SECONDS,
-    WHEN_IDLE_MAX_SECONDS,
+    Choice, ConsentRecord, ConsentRequest, DRAIN_LIMIT_SECONDS, Drain, Failure, MAX_EXTRA_MINUTES,
+    MAX_LINE_BYTES, Op, Overrun, PROTOCOL, PlanView, Request, Response, Status, UPDATE_NOW_SECONDS,
+    WHEN_IDLE_DEFAULT_SECONDS, WHEN_IDLE_MAX_SECONDS,
 };
-use pirc_update_plan::{Consent, State};
+use pirc_update_plan::{Consent, Plan, State};
 
 use crate::compose::{self, Install, LOCK, Options};
 use crate::images::FILE;
@@ -63,6 +68,8 @@ struct Server {
     /// worker's plan is the install lock the worker holds until the plan is
     /// recorded.
     pulling: AtomicBool,
+    /// A worker is reading the release again before draining: one at a time.
+    starting: AtomicBool,
 }
 
 /// Clears `pulling` when the worker ends, a panic included.
@@ -71,6 +78,15 @@ struct Pulling(Arc<Server>);
 impl Drop for Pulling {
     fn drop(&mut self) {
         self.0.pulling.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Clears `starting` when the worker ends, a panic included.
+struct Starting(Arc<Server>);
+
+impl Drop for Starting {
+    fn drop(&mut self) {
+        self.0.starting.store(false, Ordering::SeqCst);
     }
 }
 
@@ -98,6 +114,7 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
         github_base: options.github_base,
         writing: Mutex::new(()),
         pulling: AtomicBool::new(false),
+        starting: AtomicBool::new(false),
     });
     let listener = bind(&options.socket, options.owner)?;
     log(&format!("listening on {}", options.socket.display()));
@@ -214,11 +231,25 @@ impl Server {
                 version,
                 prereleases,
             } => self.prepare(&version, prereleases).map(Response::plan),
-            Op::Consent(consent_request) => self
-                .locked(|journal| consent(journal, &consent_request, now()))
-                .map(Response::plan),
+            Op::Consent(consent_request) => {
+                let consented = self.locked(|journal| consent(journal, &consent_request, now()));
+                if consented.is_ok() && consent_request.choice == Choice::Now {
+                    self.start_drain();
+                }
+                consented.map(Response::plan)
+            }
             Op::Cancel { plan } => self
                 .locked(|journal| cancel(journal, &plan))
+                .map(Response::plan),
+            Op::Idle { plan } => {
+                let waiting = self.journal().and_then(|journal| idle(&journal, &plan));
+                if waiting.is_ok() {
+                    self.start_drain();
+                }
+                waiting.map(Response::plan)
+            }
+            Op::Drained { plan } => self
+                .locked(|journal| drained(journal, &plan))
                 .map(Response::plan),
         };
         result.unwrap_or_else(|failure| {
@@ -339,6 +370,82 @@ impl Server {
         Ok(view)
     }
 
+    /// Reads the release of the consented plan again on a worker and records
+    /// `draining`, or ends the plan: aborted when the release was withdrawn
+    /// or changed since the plan was prepared, expired when its deadline
+    /// passed meanwhile (step 6 item 3). The worker holds the install lock
+    /// until the outcome is recorded; when a run by hand holds it, the timer
+    /// tries again (**Update now**) or the Gateway reports idle again.
+    fn start_drain(self: &Arc<Self>) {
+        if self.starting.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let server = self.clone();
+        std::thread::spawn(move || {
+            let _starting = Starting(server.clone());
+            if let Err(problem) = server.drain_checked() {
+                log(&problem);
+            }
+        });
+    }
+
+    fn drain_checked(&self) -> Result<(), String> {
+        let Some(entry) = self
+            .journal()
+            .map_err(|failure| failure.message)?
+            .active()?
+            .filter(may_start_draining)
+        else {
+            return Ok(());
+        };
+        let install = Install::open()?;
+        let rechecked = self.recheck(&install, &entry.plan);
+        let _writing = self.writing();
+        let journal = self.journal().map_err(|failure| failure.message)?;
+        let started = start_or_end(&journal, &entry.plan.id, rechecked, now());
+        // The install lock is held until the outcome is recorded.
+        drop(install);
+        started
+    }
+
+    /// The release of `plan` read on GitHub again: the plan must come out
+    /// the same but for its ID and creation time.
+    fn recheck(&self, install: &Install, plan: &Plan) -> Result<(), String> {
+        let wanted = Version::parse(&plan.to_version)
+            .map_err(|_| format!("the plan's version {} does not parse", plan.to_version))?;
+        let current = install.read(FILE)?;
+        let options = Options {
+            // The version is the plan's own, which was allowed when it was
+            // prepared; the waiting period was checked at consent.
+            allow_prereleases: true,
+            inside_waiting_period: true,
+            settle: self.compose.settle,
+            registry: self.compose.registry.clone(),
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| format!("cannot start: {error}"))?;
+        let github = Github::new(self.github_base.clone(), crate::USER_AGENT, |builder| {
+            builder
+        });
+        let checked = runtime
+            .block_on(compose::check_update(
+                install,
+                &current,
+                &github,
+                &wanted,
+                &options,
+                Consent::BoundGrant,
+            ))
+            .map_err(|problem| format!("the release was checked again and refused: {problem}"))?;
+        if same_plan(&checked.plan, plan) {
+            Ok(())
+        } else {
+            Err("the release changed after the plan was prepared".to_owned())
+        }
+    }
+
     /// At start: a plan a crash left while changing the install is finished
     /// or rolled back as a run by hand would; one left while preparing is
     /// aborted; one waiting for the owner keeps waiting until its deadline.
@@ -376,16 +483,19 @@ impl Server {
             // A run by hand owns the plan.
             return;
         };
-        if let Err(problem) = settle_waiting(active, now()) {
+        let mut active = active;
+        if let Err(problem) = settle(&mut active, now()) {
             log(&problem);
         }
     }
 
     /// Ends a plan whose deadline passed, or a `preparing` plan no worker
     /// is pulling for (left by a failed write, or by a start that found the
-    /// install locked). It looks first without the install lock, so the
-    /// timer never keeps a run by hand out.
-    fn tick(&self) {
+    /// install locked), and starts draining an **Update now** plan no worker
+    /// started (after a restart, or when a run by hand held the lock). It
+    /// looks first without the install lock, so the timer never keeps a run
+    /// by hand out.
+    fn tick(self: &Arc<Self>) {
         let waiting = self
             .journal()
             .ok()
@@ -395,6 +505,22 @@ impl Server {
                 && entry.state == State::Preparing
                 && !self.pulling.load(Ordering::SeqCst)
         };
+        let unstarted = |entry: &Entry| {
+            may_start_draining(entry)
+                && entry.state == State::Consented
+                && entry
+                    .consent
+                    .as_ref()
+                    .is_some_and(|consent| consent.choice == Choice::Now)
+                && !self.starting.load(Ordering::SeqCst)
+        };
+        if waiting
+            .as_ref()
+            .is_some_and(|entry| !due(entry) && unstarted(entry))
+        {
+            self.start_drain();
+            return;
+        }
         if !waiting
             .as_ref()
             .is_some_and(|entry| due(entry) || orphaned(entry))
@@ -402,17 +528,17 @@ impl Server {
             return;
         }
         let ended = self.locked(|journal| {
-            let Some(active) = journal.active().map_err(internal)? else {
+            let Some(mut active) = journal.active().map_err(internal)? else {
                 return Ok(None);
             };
             let id = active.plan.id.clone();
-            settle_waiting(active, now())
+            settle(&mut active, now())
                 .map(|ended| ended.then_some(id))
                 .map_err(internal)
         });
         match ended {
             Ok(Some(id)) => log(&format!(
-                "plan {id} ended: expired, or left while preparing"
+                "plan {id} ended: past its deadline, or left while preparing"
             )),
             Ok(None) => {}
             Err(failure) if failure.code == Failure::BUSY => {}
@@ -450,7 +576,7 @@ pub fn status(journal: &Journal) -> Result<Status, Failure> {
     })
 }
 
-/// A plan waiting for the owner whose deadline has passed.
+/// A plan prepared for a bound grant whose deadline has passed.
 fn due(entry: &Entry) -> bool {
     entry
         .expires_at()
@@ -466,10 +592,11 @@ fn named(journal: &Journal, plan: &str) -> Result<Entry, Failure> {
         .ok_or_else(|| Failure::new(Failure::NOT_FOUND, format!("no active plan {plan}")))
 }
 
-/// A plan prepared through the Gateway that is not under way: one left while
-/// preparing is aborted (called only when no worker pulls for it); any one
-/// past its deadline expires. True when the plan ended.
-fn settle_waiting(mut entry: Entry, now: Timestamp) -> Result<bool, String> {
+/// A plan prepared through the Gateway that has not changed the install:
+/// one left while preparing is aborted (called only when no worker pulls for
+/// it); one past its deadline expires, or is aborted when its drain did not
+/// finish in time. True when the plan ended.
+fn settle(entry: &mut Entry, now: Timestamp) -> Result<bool, String> {
     if entry.plan.consent != Consent::BoundGrant {
         return Ok(false);
     }
@@ -479,16 +606,95 @@ fn settle_waiting(mut entry: Entry, now: Timestamp) -> Result<bool, String> {
     }
     match entry.expires_at() {
         Some(deadline) if now.unix() > deadline.unix() => {
-            let note = if entry.state == State::Ready {
-                "not approved in time"
-            } else {
-                "the update did not start before the consent's deadline"
-            };
-            entry.record(State::Expired, note)?;
+            match entry.state {
+                State::Ready => entry.record(State::Expired, "not approved in time")?,
+                State::Draining => entry.record(
+                    State::Aborted,
+                    "the Gateway did not drain in time; nothing was changed",
+                )?,
+                _ => entry.record(
+                    State::Expired,
+                    "the update did not start before the consent's deadline",
+                )?,
+            }
             Ok(true)
         }
         _ => Ok(false),
     }
+}
+
+/// Records the outcome of reading the release again for the consented plan
+/// `id`: `draining`, or aborted with the reason; expired when its deadline
+/// passed meanwhile. Nothing, when the plan changed state meanwhile.
+fn start_or_end(
+    journal: &Journal,
+    id: &str,
+    rechecked: Result<(), String>,
+    at: Timestamp,
+) -> Result<(), String> {
+    let Some(mut entry) = journal
+        .active()?
+        .filter(|active| active.plan.id == id && may_start_draining(active))
+    else {
+        return Ok(());
+    };
+    if settle(&mut entry, at)? {
+        log(&format!("plan {id} expired before it could drain"));
+        return Ok(());
+    }
+    match rechecked {
+        Err(problem) => {
+            entry.record(State::Aborted, &problem)?;
+            log(&format!("plan {id} is aborted: {problem}"));
+        }
+        Ok(()) => {
+            let overrun = entry
+                .consent
+                .as_ref()
+                .map_or(Overrun::Cancel, |consent| consent.overrun);
+            entry.record_drain(drain_times(at, overrun))?;
+            log(&format!("plan {id}: draining"));
+        }
+    }
+    Ok(())
+}
+
+/// A consented plan prepared for a bound grant that has not started
+/// draining.
+fn may_start_draining(entry: &Entry) -> bool {
+    entry.plan.consent == Consent::BoundGrant
+        && matches!(entry.state, State::Consented | State::WaitingIdle)
+}
+
+/// A drain asked for at `at`: the owner's overrun choice applies after
+/// [`DRAIN_LIMIT_SECONDS`]; the plan is aborted then, or after the extra
+/// wait the owner chose. Stopping at a tool boundary needs the node, so it
+/// cancels as `cancel` does for now.
+fn drain_times(at: Timestamp, overrun: Overrun) -> Drain {
+    let limit = at.unix() + DRAIN_LIMIT_SECONDS;
+    let until = match overrun {
+        Overrun::Wait { extra_minutes } => limit + i64::from(extra_minutes) * 60,
+        Overrun::ToolBoundary | Overrun::Cancel => limit,
+    };
+    Drain {
+        since: at.to_rfc3339(),
+        limit: Timestamp::from_unix(limit).to_rfc3339(),
+        until: Timestamp::from_unix(until).to_rfc3339(),
+    }
+}
+
+/// Two plans for the same update: equal but for their IDs and creation
+/// times.
+fn same_plan(checked: &Plan, prepared: &Plan) -> bool {
+    let fields = |plan: &Plan| {
+        let mut value = serde_json::to_value(plan).expect("a plan serializes");
+        if let Some(object) = value.as_object_mut() {
+            object.remove("id");
+            object.remove("createdAt");
+        }
+        value
+    };
+    fields(checked) == fields(prepared)
 }
 
 /// Records the owner's consent for a `ready` plan this updater prepared for
@@ -512,7 +718,7 @@ pub fn consent(
         .is_some_and(|deadline| now.unix() > deadline.unix())
     {
         let id = entry.plan.id.clone();
-        settle_waiting(entry, now).map_err(internal)?;
+        settle(&mut entry, now).map_err(internal)?;
         return Err(conflict(format!("plan {id} expired; prepare it again")));
     }
     if entry.state != State::Ready {
@@ -579,12 +785,60 @@ pub fn consent(
             at: now.to_rfc3339(),
         })
         .map_err(internal)?;
+    if request.choice == Choice::WhenIdle {
+        entry
+            .record(State::WaitingIdle, "waiting until pirc is idle")
+            .map_err(internal)?;
+    }
     log(&format!("plan {}: consent recorded", entry.plan.id));
     Ok(entry.view())
 }
 
-/// Aborts a plan prepared through the Gateway that has not started
-/// draining. A plan run by hand, or one under way, is not touched.
+/// The Gateway reports it is idle: a plan waiting for that may start
+/// draining (the caller starts the worker).
+pub fn idle(journal: &Journal, plan: &str) -> Result<PlanView, Failure> {
+    let entry = named(journal, plan)?;
+    if !may_start_draining(&entry) {
+        return Err(Failure::new(
+            Failure::CONFLICT,
+            format!("plan {plan} is {} and does not wait to drain", entry.state),
+        ));
+    }
+    Ok(entry.view())
+}
+
+/// The Gateway holds its drain fence and has no run in progress. Backing up
+/// and swapping are not built yet, so the plan is aborted with nothing
+/// changed and the Gateway lifts its fence.
+pub fn drained(journal: &Journal, plan: &str) -> Result<PlanView, Failure> {
+    let mut entry = named(journal, plan)?;
+    if entry.plan.consent != Consent::BoundGrant || entry.state != State::Draining {
+        return Err(Failure::new(
+            Failure::CONFLICT,
+            format!("plan {plan} is {} and not draining", entry.state),
+        ));
+    }
+    // Too late: the drain's time is up, and the plan ends as the timer would
+    // end it.
+    if settle(&mut entry, now()).map_err(internal)? {
+        return Err(Failure::new(
+            Failure::CONFLICT,
+            format!("plan {plan} did not drain in time"),
+        ));
+    }
+    log(&format!("plan {plan}: the Gateway drained"));
+    entry
+        .record(
+            State::Aborted,
+            "the Gateway drained, but this updater cannot yet apply a plan approved \
+             through the Gateway; nothing was changed",
+        )
+        .map_err(internal)?;
+    Ok(entry.view())
+}
+
+/// Aborts a plan prepared through the Gateway that has not started backing
+/// up. A plan run by hand, or one under way, is not touched.
 pub fn cancel(journal: &Journal, plan: &str) -> Result<PlanView, Failure> {
     let mut entry = named(journal, plan)?;
     if entry.plan.consent != Consent::BoundGrant {
@@ -594,7 +848,7 @@ pub fn cancel(journal: &Journal, plan: &str) -> Result<PlanView, Failure> {
         ));
     }
     match entry.state {
-        State::Ready | State::Consented | State::WaitingIdle => {
+        State::Ready | State::Consented | State::WaitingIdle | State::Draining => {
             entry
                 .record(State::Aborted, "cancelled by the owner")
                 .map_err(internal)?;

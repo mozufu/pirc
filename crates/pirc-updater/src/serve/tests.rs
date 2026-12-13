@@ -187,9 +187,133 @@ fn update_when_idle_waits_for_the_waiting_period_and_a_bounded_deadline() {
     }
     let mut good = request(&entry, Choice::WhenIdle);
     good.overrun = Overrun::Wait { extra_minutes: 30 };
-    let record = consent(&journal, &good, now()).unwrap().consent.unwrap();
+    let view = consent(&journal, &good, now()).unwrap();
+    // The consent is recorded, then the plan waits for the Gateway's idle.
+    assert_eq!(view.state, State::WaitingIdle);
+    let record = view.consent.unwrap();
     let deadline = Timestamp::parse(&record.deadline).unwrap();
     assert!((deadline.unix() - now().unix() - WHEN_IDLE_DEFAULT_SECONDS).abs() <= 2);
+    assert_eq!(
+        journal.active().unwrap().unwrap().consent.unwrap().choice,
+        Choice::WhenIdle
+    );
+}
+
+/// A consented plan that read its release again: draining, with the drain's
+/// times on the record; the Gateway's `drained` ends it with nothing
+/// changed (backing up is not built yet).
+#[test]
+fn a_consented_plan_drains_and_then_ends() {
+    let scratch = Scratch::new();
+    let journal = Journal::open(&scratch.0).unwrap();
+    let entry = ready(&journal, Consent::BoundGrant, HOUR);
+    let id = entry.plan.id.clone();
+    // Not yet consented: neither idle nor drained is taken.
+    assert_eq!(code(idle(&journal, &id)), Failure::CONFLICT);
+    assert_eq!(code(drained(&journal, &id)), Failure::CONFLICT);
+    let mut wait = request(&entry, Choice::WhenIdle);
+    wait.overrun = Overrun::Wait { extra_minutes: 30 };
+    consent(&journal, &wait, now()).unwrap();
+    assert_eq!(idle(&journal, &id).unwrap().state, State::WaitingIdle);
+    assert_eq!(code(drained(&journal, &id)), Failure::CONFLICT);
+
+    let started = now();
+    start_or_end(&journal, &id, Ok(()), started).unwrap();
+    let active = journal.active().unwrap().unwrap();
+    assert_eq!(active.state, State::Draining);
+    let drain = active.drain.clone().unwrap();
+    let unix = |text: &str| Timestamp::parse(text).unwrap().unix();
+    assert_eq!(unix(&drain.limit) - unix(&drain.since), DRAIN_LIMIT_SECONDS);
+    assert_eq!(unix(&drain.until) - unix(&drain.limit), 30 * 60);
+    assert_eq!(
+        active.view().expires_at.as_deref(),
+        Some(drain.until.as_str())
+    );
+    assert_eq!(code(idle(&journal, &id)), Failure::CONFLICT);
+    // Done again, nothing changes.
+    start_or_end(&journal, &id, Ok(()), started).unwrap();
+    assert_eq!(journal.active().unwrap().unwrap().drain, Some(drain));
+
+    let view = drained(&journal, &id).unwrap();
+    assert_eq!(view.state, State::Aborted);
+    assert!(view.note.contains("nothing was changed"), "{}", view.note);
+    assert!(journal.active().unwrap().is_none());
+    assert_eq!(code(drained(&journal, &id)), Failure::NOT_FOUND);
+}
+
+#[test]
+fn a_withdrawn_release_a_late_start_or_a_long_drain_ends_the_plan() {
+    let scratch = Scratch::new();
+    let journal = Journal::open(&scratch.0).unwrap();
+    // The release read again was refused.
+    let entry = ready(&journal, Consent::BoundGrant, HOUR);
+    consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
+    start_or_end(
+        &journal,
+        &entry.plan.id,
+        Err("the release was withdrawn".to_owned()),
+        now(),
+    )
+    .unwrap();
+    let last = journal.last().unwrap().unwrap();
+    assert_eq!(last.state, State::Aborted);
+    assert_eq!(last.note, "the release was withdrawn");
+
+    // The check took past the consent's deadline.
+    let entry = ready(&journal, Consent::BoundGrant, HOUR);
+    consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
+    start_or_end(&journal, &entry.plan.id, Ok(()), at(16 * 60)).unwrap();
+    assert_eq!(journal.last().unwrap().unwrap().state, State::Expired);
+
+    // A drain past its limit is aborted; the owner may cancel one before.
+    for overrun in [Overrun::Cancel, Overrun::ToolBoundary] {
+        let entry = ready(&journal, Consent::BoundGrant, HOUR);
+        let mut now_request = request(&entry, Choice::Now);
+        now_request.overrun = overrun;
+        consent(&journal, &now_request, now()).unwrap();
+        start_or_end(&journal, &entry.plan.id, Ok(()), now()).unwrap();
+        let mut active = journal.active().unwrap().unwrap();
+        assert!(!settle(&mut active, at(DRAIN_LIMIT_SECONDS - 60)).unwrap());
+        assert!(settle(&mut active, at(DRAIN_LIMIT_SECONDS + 60)).unwrap());
+        let last = journal.last().unwrap().unwrap();
+        assert_eq!(last.state, State::Aborted);
+        assert!(last.note.contains("did not drain in time"), "{}", last.note);
+    }
+    let entry = ready(&journal, Consent::BoundGrant, HOUR);
+    consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
+    start_or_end(&journal, &entry.plan.id, Ok(()), now()).unwrap();
+    assert_eq!(
+        cancel(&journal, &entry.plan.id).unwrap().state,
+        State::Aborted
+    );
+
+    // A `drained` report after the drain's time is up ends the plan as the
+    // timer would.
+    let entry = ready(&journal, Consent::BoundGrant, HOUR);
+    consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
+    start_or_end(
+        &journal,
+        &entry.plan.id,
+        Ok(()),
+        at(-DRAIN_LIMIT_SECONDS - 60),
+    )
+    .unwrap();
+    let late = drained(&journal, &entry.plan.id).unwrap_err();
+    assert_eq!(late.code, Failure::CONFLICT);
+    let last = journal.last().unwrap().unwrap();
+    assert_eq!(last.state, State::Aborted);
+    assert!(last.note.contains("did not drain in time"), "{}", last.note);
+}
+
+#[test]
+fn a_plan_read_again_matches_but_for_its_id_and_time() {
+    let prepared = plan(Consent::BoundGrant);
+    let mut again = plan(Consent::BoundGrant);
+    again.created_at = at(60).to_rfc3339();
+    assert_ne!(again.id, prepared.id);
+    assert!(same_plan(&again, &prepared));
+    again.changes[0].to = "c".to_owned();
+    assert!(!same_plan(&again, &prepared));
 }
 
 #[test]
@@ -206,23 +330,23 @@ fn plans_waiting_for_the_owner_expire() {
 
     let entry = ready(&journal, Consent::BoundGrant, HOUR);
     consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
-    let active = journal.active().unwrap().unwrap();
-    assert!(!settle_waiting(active, at(10 * 60)).unwrap());
-    let active = journal.active().unwrap().unwrap();
-    assert!(settle_waiting(active, at(16 * 60)).unwrap());
+    let mut active = journal.active().unwrap().unwrap();
+    assert!(!settle(&mut active, at(10 * 60)).unwrap());
+    let mut active = journal.active().unwrap().unwrap();
+    assert!(settle(&mut active, at(16 * 60)).unwrap());
     let last = journal.last().unwrap().unwrap();
     assert_eq!(last.state, State::Expired);
     assert!(last.note.contains("deadline"));
 
     // A plan left while preparing is aborted at start; one run by hand is
     // left to its own run.
-    let preparing = journal
+    let mut preparing = journal
         .begin(plan(Consent::BoundGrant), None, None)
         .unwrap();
-    assert!(settle_waiting(preparing, now()).unwrap());
+    assert!(settle(&mut preparing, now()).unwrap());
     assert_eq!(journal.last().unwrap().unwrap().state, State::Aborted);
-    let by_hand = journal.begin(plan(Consent::OwnerCli), None, None).unwrap();
-    assert!(!settle_waiting(by_hand, at(HOUR)).unwrap());
+    let mut by_hand = journal.begin(plan(Consent::OwnerCli), None, None).unwrap();
+    assert!(!settle(&mut by_hand, at(HOUR)).unwrap());
 }
 
 #[test]
@@ -261,6 +385,7 @@ fn server(scratch: &Scratch) -> Arc<Server> {
         github_base: None,
         writing: Mutex::new(()),
         pulling: AtomicBool::new(false),
+        starting: AtomicBool::new(false),
     })
 }
 

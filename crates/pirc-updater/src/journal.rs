@@ -6,9 +6,10 @@
 //!
 //! Each line is one JSON record. The first holds the plan, its digest, what
 //! to put back on a rollback and when the release's waiting period ends; the
-//! others hold a state and a note, and the consent record holds the owner's
-//! choice (6a). A last line cut short by a crash is ignored; any other
-//! unreadable line, or a record of a newer format, stops the updater.
+//! others hold a state and a note; the consent record holds the owner's
+//! choice and the `draining` record the drain's times (6a). A last line cut
+//! short by a crash is ignored; any other unreadable line, or a record of a
+//! newer format, stops the updater.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -17,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use pirc_release_info::Timestamp;
-use pirc_update_plan::socket::{Choice, ConsentRecord, PlanView, READY_LIFETIME_SECONDS};
+use pirc_update_plan::socket::{Choice, ConsentRecord, Drain, PlanView, READY_LIFETIME_SECONDS};
 use pirc_update_plan::{Consent, FORMAT, Plan, State};
 use serde_json::{Map, Value, json};
 
@@ -44,6 +45,8 @@ pub struct Entry {
     pub waiting_until: Option<String>,
     /// The owner's consent, once recorded (a plan approved by a bound grant).
     pub consent: Option<ConsentRecord>,
+    /// The drain's times, once the plan started draining.
+    pub drain: Option<Drain>,
     seq: u64,
 }
 
@@ -123,6 +126,7 @@ impl Journal {
             note: String::new(),
             waiting_until,
             consent: None,
+            drain: None,
             seq: 1,
         })
     }
@@ -220,6 +224,13 @@ impl Entry {
                         .map_err(|error| at(&format!("the consent does not parse: {error}")))?,
                 ),
             };
+            let drain = match record.get("drain") {
+                None | Some(Value::Null) => None,
+                Some(drain) => Some(
+                    serde_json::from_value::<Drain>(drain.clone())
+                        .map_err(|error| at(&format!("the drain does not parse: {error}")))?,
+                ),
+            };
             match &mut entry {
                 None => {
                     let plan = Plan::from_value(record.get("plan").cloned().unwrap_or_default())
@@ -236,6 +247,7 @@ impl Entry {
                         updated_at,
                         note,
                         consent,
+                        drain,
                         seq,
                     });
                 }
@@ -249,6 +261,9 @@ impl Entry {
                     if consent.is_some() {
                         entry.consent = consent;
                     }
+                    if drain.is_some() {
+                        entry.drain = drain;
+                    }
                     entry.seq = seq;
                 }
             }
@@ -258,7 +273,7 @@ impl Entry {
 
     /// Records `next` before the updater acts on it.
     pub fn record(&mut self, next: State, note: &str) -> Result<(), String> {
-        self.append(next, note, None)
+        self.append(next, note, None, None)
     }
 
     /// Records the owner's consent: the plan becomes `consented`.
@@ -267,7 +282,18 @@ impl Entry {
             Choice::Now => "approved by the owner: update now",
             Choice::WhenIdle => "approved by the owner: update when idle",
         };
-        self.append(State::Consented, note, Some(consent))
+        self.append(State::Consented, note, Some(consent), None)
+    }
+
+    /// Records that the updater asked the Gateway to drain: the plan becomes
+    /// `draining`.
+    pub fn record_drain(&mut self, drain: Drain) -> Result<(), String> {
+        self.append(
+            State::Draining,
+            "asked the Gateway to drain",
+            None,
+            Some(drain),
+        )
     }
 
     fn append(
@@ -275,6 +301,7 @@ impl Entry {
         next: State,
         note: &str,
         consent: Option<ConsentRecord>,
+        drain: Option<Drain>,
     ) -> Result<(), String> {
         if !self.state.may_become(next, self.plan.consent) {
             return Err(format!(
@@ -292,6 +319,9 @@ impl Entry {
         if let Some(consent) = &consent {
             record.insert("consent".to_owned(), json!(consent));
         }
+        if let Some(drain) = &drain {
+            record.insert("drain".to_owned(), json!(drain));
+        }
         let mut file = OpenOptions::new()
             .append(true)
             .open(&self.path)
@@ -303,13 +333,16 @@ impl Entry {
         if consent.is_some() {
             self.consent = consent;
         }
+        if drain.is_some() {
+            self.drain = drain;
+        }
         self.seq += 1;
         Ok(())
     }
 
-    /// When a plan waiting for the owner ends by itself: a `ready` plan
-    /// prepared for a bound grant 20 minutes after it became ready, a
-    /// consented one at its consent's deadline.
+    /// When a plan prepared for a bound grant ends by itself: a `ready` plan
+    /// 20 minutes after it became ready, a consented one at its consent's
+    /// deadline, a `draining` one when its drain gives up.
     pub fn expires_at(&self) -> Option<Timestamp> {
         if self.plan.consent != Consent::BoundGrant {
             return None;
@@ -322,6 +355,10 @@ impl Entry {
                 .consent
                 .as_ref()
                 .and_then(|consent| Timestamp::parse(&consent.deadline).ok()),
+            State::Draining => self
+                .drain
+                .as_ref()
+                .and_then(|drain| Timestamp::parse(&drain.until).ok()),
             _ => None,
         }
     }
@@ -337,6 +374,7 @@ impl Entry {
             waiting_until: self.waiting_until.clone(),
             expires_at: self.expires_at().map(Timestamp::to_rfc3339),
             consent: self.consent.clone(),
+            drain: self.drain.clone(),
         }
     }
 }

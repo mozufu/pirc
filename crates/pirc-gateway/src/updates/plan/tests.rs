@@ -59,6 +59,7 @@ fn view(plan: &Plan, state: PlanState) -> PlanView {
         waiting_until: Some("2026-12-03T00:00:00Z".to_owned()),
         expires_at: None,
         consent: None,
+        drain: None,
     }
 }
 
@@ -96,6 +97,9 @@ impl Fake {
                     at: "2026-12-04T00:00:00Z".to_owned(),
                 });
                 active.clone()
+            }
+            Op::Idle { .. } | Op::Drained { .. } => {
+                return Response::failure(Failure::new(Failure::CONFLICT, "not draining"));
             }
             Op::Cancel { .. } => {
                 let mut ended = self.active.take().unwrap();
