@@ -11,6 +11,7 @@ import '../connection/data.dart';
 import '../format.dart';
 import '../platform/web_page.dart';
 import '../settings/settings_widgets.dart';
+import 'update_sheet.dart';
 import 'updates.dart';
 
 /// Settings → About and updates (plans/updates.md step 2): the versions this
@@ -84,6 +85,7 @@ class AboutPage extends ConsumerWidget {
               _Newest(report: report, offer: report.offers.first),
           ],
         ),
+        UpdatePlanSection(report: report),
         if (matches.isNotEmpty)
           SettingsGroup(
             title: l10n.advisoriesTitle,

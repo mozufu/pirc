@@ -1,0 +1,391 @@
+// plans/updates.md step 6a: the update plan in About and updates, the
+// consent sheet with its browser approval bound to the plan's digest, and
+// the banner while the Gateway drains.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/settings/management_access.dart';
+import 'package:pirc_client/pirc_client.dart';
+
+import 'support/harness.dart';
+import 'support/updates_fixture.dart';
+
+final _clock = clockProvider.overrideWithValue(() => updatesNow);
+final _poll = accessPollIntervalProvider.overrideWithValue(
+  const Duration(milliseconds: 100),
+);
+
+final _digest = 'ab' * 32;
+const _id = 'upd_0123456789abcdef0123456789abcdef';
+
+Map<String, Object?> _capabilities() {
+  final capabilities = capabilitiesJson();
+  (capabilities['features']! as Map<String, Object?>)['updatePlan'] = {
+    'supported': true,
+    'enabled': true,
+    'version': 1,
+  };
+  return capabilities;
+}
+
+Map<String, Object?> _view(
+  String state, {
+  String waitingUntil = '2026-12-21T07:40:00Z',
+  String consent = 'bound_grant',
+  String note = '',
+}) => {
+  'plan': {
+    'format': 1,
+    'id': _id,
+    'action': 'update',
+    'consent': consent,
+    'install': {'kind': 'compose', 'project': 'pirc', 'dir': '/srv/pirc'},
+    'fromVersion': '0.11.0',
+    'toVersion': '0.12.2',
+    'release': {'tag': 'v0.12.2', 'publishedAt': '2026-12-19T07:40:00Z'},
+    'changes': [
+      {'component': 'gateway', 'from': 'sha256:aa', 'to': 'sha256:bb'},
+    ],
+    'createdAt': '2026-12-20T11:58:00Z',
+  },
+  'digest': _digest,
+  'state': state,
+  'updatedAt': '2026-12-20T11:59:00Z',
+  'note': note,
+  'waitingUntil': waitingUntil,
+  'expiresAt': '2026-12-20T12:19:00Z',
+  'consent': null,
+  'drain': null,
+  'summary': 'Update pirc from 0.11.0 to 0.12.2.\nPlan $_id',
+};
+
+class _Plan {
+  _Plan(this.gateway);
+  final FakeGateway gateway;
+  Map<String, Object?>? active;
+  Map<String, Object?>? last;
+  bool draining = false;
+  String requestStatus = 'pending';
+  String approvalDigest = 'ab' * 32;
+
+  Map<String, Object?> body(String method, String path) =>
+      gateway.sent(method, path).last.json! as Map<String, Object?>;
+}
+
+_Plan _gateway({Map<String, Object?>? active}) {
+  final gateway = FakeGateway(capabilities: _capabilities());
+  final plan = _Plan(gateway)..active = active;
+  gateway.json['GET /api/updates'] = (_) => updatesJson(installKind: 'docker');
+  gateway.json['GET /api/updates/plan'] = (_) => {
+    'available': true,
+    'updaterVersion': '0.11.0',
+    'active': plan.active,
+    'last': plan.last,
+    'draining': plan.draining,
+  };
+  gateway.json['POST /api/updates/plan'] = (_) {
+    plan.active = _view('preparing');
+    return reply(202, {'plan': plan.active});
+  };
+  gateway.json['POST /api/updates/plan/approval'] = (_) => reply(201, {
+    'id': 'req1',
+    'status': 'pending',
+    'expiresAt': 300000,
+    'serverNow': 0,
+    'deviceName': 'Pixel',
+    'capabilities': ['updates:apply'],
+    'binding': {
+      'kind': 'update_plan',
+      'digest': plan.approvalDigest,
+      'summary': 'Update pirc from 0.11.0 to 0.12.2.',
+    },
+    'verificationPath': '/?nativeManagement=req1',
+  });
+  gateway.json['GET /api/native-management/requests/req1'] = (_) => {
+    'id': 'req1',
+    'status': plan.requestStatus,
+    'expiresAt': 300000,
+    'serverNow': 0,
+    'deviceName': 'Pixel',
+    'capabilities': ['updates:apply'],
+  };
+  gateway.json['POST /api/native-management/requests/req1/claim'] = (_) => {
+    'token': 'pirc_mgmt_bound',
+    'expiresAt': 900000,
+    'serverNow': 0,
+    'capabilities': ['updates:apply'],
+  };
+  gateway.json['DELETE /api/native-management/requests/req1'] = (_) => {
+    'id': 'req1',
+    'status': 'cancelled',
+  };
+  gateway.json['POST /api/updates/plan/consent'] = (_) {
+    plan.active = _view('consented');
+    return {'plan': plan.active};
+  };
+  gateway.json['POST /api/updates/plan/cancel'] = (_) {
+    plan.last = _view('aborted', note: 'Cancelled by the owner.');
+    plan.active = null;
+    return {'plan': plan.last};
+  };
+  return plan;
+}
+
+Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('the update plan', () {
+    appTest('an offer can be prepared, and the sheet shows it preparing', (
+      tester,
+    ) async {
+      final plan = _gateway();
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(find.text('Install an update'), findsOneWidget);
+      final prepare = find.byKey(const Key('update-plan-prepare'));
+      await tester.ensureVisible(prepare);
+      await tester.pumpAndSettle();
+      await tester.tap(prepare);
+      // The sheet's progress bar never settles.
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(plan.body('POST', '/api/updates/plan'), {'version': '0.12.2'});
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('update-sheet')),
+          matching: find.text('Downloading and checking pirc 0.12.2…'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    appTest('without an updater answering, it says updates are manual', (
+      tester,
+    ) async {
+      final plan = _gateway();
+      plan.gateway.json['GET /api/updates/plan'] = (_) => {
+        'available': false,
+        'reason': 'unreachable',
+        'draining': false,
+      };
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(find.byKey(const Key('update-plan-unavailable')), findsOneWidget);
+      expect(find.byKey(const Key('update-plan-prepare')), findsNothing);
+    });
+
+    appTest('a Gateway without an updater shows no update section', (
+      tester,
+    ) async {
+      final plan = _gateway();
+      plan.gateway.capabilities = capabilitiesJson();
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      expect(find.byKey(const Key('update-plan')), findsNothing);
+      expect(plan.gateway.sent('GET', '/api/updates/plan'), isEmpty);
+    });
+
+    appTest('inside the waiting period: Update now only, confirmed twice, '
+        'approved in a browser, then consented with the bound grant', (
+      tester,
+    ) async {
+      final plan = _gateway(active: _view('ready'));
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock, _poll],
+      );
+      await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+      expect(find.text('Update to 0.12.2'), findsOneWidget);
+      expect(
+        find.textContaining('Update pirc from 0.11.0 to 0.12.2.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('published 28 hours ago'),
+        findsOneWidget,
+        reason: 'the waiting period is stated',
+      );
+      final idle = tester.widget<RadioListTile<UpdateChoice>>(
+        find.byKey(const Key('update-choice-idle')),
+      );
+      expect(idle.enabled, isFalse);
+      await _tapVisible(tester, find.byKey(const Key('update-approve')));
+      expect(find.byKey(const Key('update-confirm')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('update-confirm-yes')));
+      await tester.pumpAndSettle();
+      expect(plan.body('POST', '/api/updates/plan/approval'), {
+        'planId': _id,
+        'digest': _digest,
+        'challenge': isA<String>(),
+        'replace': true,
+      });
+      expect(
+        find.text('https://gateway.test/?nativeManagement=req1'),
+        findsOneWidget,
+      );
+      expect(plan.gateway.sent('POST', '/api/updates/plan/consent'), isEmpty);
+      plan.requestStatus = 'approved';
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pumpAndSettle();
+      expect(plan.body('POST', '/api/native-management/requests/req1/claim'), {
+        'verifier': isA<String>(),
+        'digest': _digest,
+      });
+      expect(plan.body('POST', '/api/updates/plan/consent'), {
+        'planId': _id,
+        'digest': _digest,
+        'grant': 'pirc_mgmt_bound',
+        'choice': 'now',
+        'overrun': {'kind': 'cancel'},
+      });
+      expect(
+        find.text('The update is approved and starts soon.'),
+        findsWidgets,
+      );
+    });
+
+    appTest('after the waiting period: Update when idle with a deadline and '
+        'a longer wait', (tester) async {
+      final plan = _gateway(
+        active: _view('ready', waitingUntil: '2026-12-20T07:40:00Z'),
+      );
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock, _poll],
+      );
+      await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+      expect(find.byKey(const Key('update-sheet-waiting')), findsNothing);
+      await _tapVisible(tester, find.byKey(const Key('update-choice-idle')));
+      await _tapVisible(tester, find.byKey(const Key('update-overrun-wait')));
+      await _tapVisible(tester, find.byKey(const Key('update-approve')));
+      expect(find.byKey(const Key('update-confirm')), findsNothing);
+      plan.requestStatus = 'approved';
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pumpAndSettle();
+      expect(plan.body('POST', '/api/updates/plan/consent'), {
+        'planId': _id,
+        'digest': _digest,
+        'grant': 'pirc_mgmt_bound',
+        'choice': 'when_idle',
+        'deadline': '2026-12-21T12:00:00Z',
+        'overrun': {'kind': 'wait', 'extraMinutes': 30},
+      });
+    });
+
+    appTest('a request bound to another digest is never approved', (
+      tester,
+    ) async {
+      final plan = _gateway(
+        active: _view('ready', waitingUntil: '2026-12-20T07:40:00Z'),
+      )..approvalDigest = 'ef' * 32;
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock, _poll],
+      );
+      await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+      await _tapVisible(tester, find.byKey(const Key('update-approve')));
+      expect(find.text('The plan changed. Review it again.'), findsOneWidget);
+      expect(
+        plan.gateway.sent('DELETE', '/api/native-management/requests/req1'),
+        hasLength(1),
+      );
+      plan.requestStatus = 'approved';
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(
+        plan.gateway.sent('POST', '/api/native-management/requests/req1/claim'),
+        isEmpty,
+      );
+      expect(plan.gateway.sent('POST', '/api/updates/plan/consent'), isEmpty);
+    });
+
+    appTest('Not now cancels the plan', (tester) async {
+      final plan = _gateway(active: _view('ready'));
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+      await _tapVisible(tester, find.byKey(const Key('update-not-now')));
+      expect(plan.body('POST', '/api/updates/plan/cancel'), {'planId': _id});
+      expect(find.byKey(const Key('update-sheet')), findsNothing);
+      expect(
+        find.textContaining('The update to 0.12.2 was cancelled'),
+        findsOneWidget,
+      );
+    });
+
+    appTest('a plan run by hand is shown but never approved or cancelled', (
+      tester,
+    ) async {
+      final plan = _gateway(active: _view('swapping', consent: 'owner_cli'));
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+        settle: false,
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Updating to 0.12.2.'), findsOneWidget);
+      expect(find.byKey(const Key('update-plan-review')), findsNothing);
+      expect(find.byKey(const Key('update-plan-cancel')), findsNothing);
+    });
+
+    appTest('the Web app asks for a paired app to approve', (tester) async {
+      final plan = _gateway(active: _view('ready'));
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+        web: true,
+      );
+      await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+      expect(find.byKey(const Key('update-sheet-web')), findsOneWidget);
+      expect(find.byKey(const Key('update-approve')), findsNothing);
+    });
+
+    appTest('the Chat tab shows a banner while the Gateway drains', (
+      tester,
+    ) async {
+      final plan = _gateway(active: _view('draining'))..draining = true;
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        overrides: [_clock],
+        settle: false,
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('update-draining-banner')), findsOneWidget);
+    });
+  });
+}

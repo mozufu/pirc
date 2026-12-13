@@ -7951,6 +7951,264 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not every part runs the same version. Update the Gateway, every node and the apps together.'**
   String get updatesMixedVersions;
+
+  /// No description provided for @updatePlanTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Install an update'**
+  String get updatePlanTitle;
+
+  /// No description provided for @updatePlanUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The updater cannot be reached. Updates are manual until it answers.'**
+  String get updatePlanUnavailable;
+
+  /// No description provided for @updatePlanPreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading and checking pirc {version}…'**
+  String updatePlanPreparing(String version);
+
+  /// No description provided for @updatePlanReady.
+  ///
+  /// In en, this message translates to:
+  /// **'The update to {version} is ready to approve until {time}.'**
+  String updatePlanReady(String version, String time);
+
+  /// No description provided for @updatePlanConsented.
+  ///
+  /// In en, this message translates to:
+  /// **'The update is approved and starts soon.'**
+  String get updatePlanConsented;
+
+  /// No description provided for @updatePlanWaitingIdle.
+  ///
+  /// In en, this message translates to:
+  /// **'The update starts when nothing is running, at the latest by {time}.'**
+  String updatePlanWaitingIdle(String time);
+
+  /// No description provided for @updatePlanDraining.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for runs to finish (at the latest {time}). New messages wait.'**
+  String updatePlanDraining(String time);
+
+  /// No description provided for @updatePlanApplying.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating to {version}. pirc restarts, and the app connects again by itself.'**
+  String updatePlanApplying(String version);
+
+  /// No description provided for @updatePlanRollingBack.
+  ///
+  /// In en, this message translates to:
+  /// **'The update failed and is being undone.'**
+  String get updatePlanRollingBack;
+
+  /// No description provided for @updatePlanRecovery.
+  ///
+  /// In en, this message translates to:
+  /// **'The update needs attention on the Gateway host.'**
+  String get updatePlanRecovery;
+
+  /// No description provided for @updatePlanDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Updated to {version}.'**
+  String updatePlanDone(String version);
+
+  /// No description provided for @updatePlanAborted.
+  ///
+  /// In en, this message translates to:
+  /// **'The update to {version} was cancelled; nothing changed.'**
+  String updatePlanAborted(String version);
+
+  /// No description provided for @updatePlanExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'The update to {version} expired before it started; nothing changed.'**
+  String updatePlanExpired(String version);
+
+  /// No description provided for @updatePlanRolledBack.
+  ///
+  /// In en, this message translates to:
+  /// **'The update to {version} failed and was undone.'**
+  String updatePlanRolledBack(String version);
+
+  /// No description provided for @updatePlanReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Review and approve'**
+  String get updatePlanReview;
+
+  /// No description provided for @updatePlanCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel the update'**
+  String get updatePlanCancel;
+
+  /// No description provided for @updatePlanPrepare.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare the update to {version}'**
+  String updatePlanPrepare(String version);
+
+  /// No description provided for @updatePlanNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No update is being prepared.'**
+  String get updatePlanNone;
+
+  /// No description provided for @updateSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update to {version}'**
+  String updateSheetTitle(String version);
+
+  /// No description provided for @updateSheetApproves.
+  ///
+  /// In en, this message translates to:
+  /// **'What you approve'**
+  String get updateSheetApproves;
+
+  /// No description provided for @updateSheetDigest.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan digest {digest}…'**
+  String updateSheetDigest(String digest);
+
+  /// No description provided for @updateSheetWaitingPeriod.
+  ///
+  /// In en, this message translates to:
+  /// **'This release was published {hours} hours ago. Updates normally wait {wait} hours, so that a mistaken release can be withdrawn.'**
+  String updateSheetWaitingPeriod(int hours, int wait);
+
+  /// No description provided for @updateSheetStops.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc stops for a short time. Runs waiting for your answer, side-panel terminals, background tasks and browsers end when it restarts. Conversations are kept.'**
+  String get updateSheetStops;
+
+  /// No description provided for @updateSheetWhen.
+  ///
+  /// In en, this message translates to:
+  /// **'When'**
+  String get updateSheetWhen;
+
+  /// No description provided for @updateSheetNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Update now'**
+  String get updateSheetNow;
+
+  /// No description provided for @updateSheetWhenIdle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update when idle'**
+  String get updateSheetWhenIdle;
+
+  /// No description provided for @updateSheetWhenIdleLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Possible after the waiting period.'**
+  String get updateSheetWhenIdleLater;
+
+  /// No description provided for @updateSheetDeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Give up after'**
+  String get updateSheetDeadline;
+
+  /// No description provided for @updateSheetHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours} hours'**
+  String updateSheetHours(int hours);
+
+  /// No description provided for @updateSheetOverrun.
+  ///
+  /// In en, this message translates to:
+  /// **'If runs take longer than 10 minutes to finish'**
+  String get updateSheetOverrun;
+
+  /// No description provided for @updateSheetOverrunCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel the update'**
+  String get updateSheetOverrunCancel;
+
+  /// No description provided for @updateSheetOverrunWait.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait longer'**
+  String get updateSheetOverrunWait;
+
+  /// No description provided for @updateSheetOverrunStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop them at the next tool step'**
+  String get updateSheetOverrunStop;
+
+  /// No description provided for @updateSheetExtra.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait at most'**
+  String get updateSheetExtra;
+
+  /// No description provided for @updateSheetMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} minutes'**
+  String updateSheetMinutes(int minutes);
+
+  /// No description provided for @updateSheetApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve in a browser'**
+  String get updateSheetApprove;
+
+  /// No description provided for @updateSheetNotNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get updateSheetNotNow;
+
+  /// No description provided for @updateSheetConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update during the waiting period?'**
+  String get updateSheetConfirmTitle;
+
+  /// No description provided for @updateSheetConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This release was published {hours} hours ago. Updates normally wait {wait} hours, so that a mistaken release can be withdrawn. Update now anyway?'**
+  String updateSheetConfirmBody(int hours, int wait);
+
+  /// No description provided for @updateSheetPlanChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The plan changed. Review it again.'**
+  String get updateSheetPlanChanged;
+
+  /// No description provided for @updateSheetWebOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve updates from a paired app.'**
+  String get updateSheetWebOnly;
+
+  /// No description provided for @updateDrainingBanner.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc is updating. New messages and runs wait until it is done.'**
+  String get updateDrainingBanner;
+
+  /// No description provided for @composerUpdateDraining.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc is updating, so this message was not sent. It stays here: send it again when the update is done.'**
+  String get composerUpdateDraining;
 }
 
 class _AppLocalizationsDelegate

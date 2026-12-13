@@ -4677,4 +4677,171 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get updatesMixedVersions =>
       'Not every part runs the same version. Update the Gateway, every node and the apps together.';
+
+  @override
+  String get updatePlanTitle => 'Install an update';
+
+  @override
+  String get updatePlanUnavailable =>
+      'The updater cannot be reached. Updates are manual until it answers.';
+
+  @override
+  String updatePlanPreparing(String version) {
+    return 'Downloading and checking pirc $version…';
+  }
+
+  @override
+  String updatePlanReady(String version, String time) {
+    return 'The update to $version is ready to approve until $time.';
+  }
+
+  @override
+  String get updatePlanConsented => 'The update is approved and starts soon.';
+
+  @override
+  String updatePlanWaitingIdle(String time) {
+    return 'The update starts when nothing is running, at the latest by $time.';
+  }
+
+  @override
+  String updatePlanDraining(String time) {
+    return 'Waiting for runs to finish (at the latest $time). New messages wait.';
+  }
+
+  @override
+  String updatePlanApplying(String version) {
+    return 'Updating to $version. pirc restarts, and the app connects again by itself.';
+  }
+
+  @override
+  String get updatePlanRollingBack => 'The update failed and is being undone.';
+
+  @override
+  String get updatePlanRecovery =>
+      'The update needs attention on the Gateway host.';
+
+  @override
+  String updatePlanDone(String version) {
+    return 'Updated to $version.';
+  }
+
+  @override
+  String updatePlanAborted(String version) {
+    return 'The update to $version was cancelled; nothing changed.';
+  }
+
+  @override
+  String updatePlanExpired(String version) {
+    return 'The update to $version expired before it started; nothing changed.';
+  }
+
+  @override
+  String updatePlanRolledBack(String version) {
+    return 'The update to $version failed and was undone.';
+  }
+
+  @override
+  String get updatePlanReview => 'Review and approve';
+
+  @override
+  String get updatePlanCancel => 'Cancel the update';
+
+  @override
+  String updatePlanPrepare(String version) {
+    return 'Prepare the update to $version';
+  }
+
+  @override
+  String get updatePlanNone => 'No update is being prepared.';
+
+  @override
+  String updateSheetTitle(String version) {
+    return 'Update to $version';
+  }
+
+  @override
+  String get updateSheetApproves => 'What you approve';
+
+  @override
+  String updateSheetDigest(String digest) {
+    return 'Plan digest $digest…';
+  }
+
+  @override
+  String updateSheetWaitingPeriod(int hours, int wait) {
+    return 'This release was published $hours hours ago. Updates normally wait $wait hours, so that a mistaken release can be withdrawn.';
+  }
+
+  @override
+  String get updateSheetStops =>
+      'pirc stops for a short time. Runs waiting for your answer, side-panel terminals, background tasks and browsers end when it restarts. Conversations are kept.';
+
+  @override
+  String get updateSheetWhen => 'When';
+
+  @override
+  String get updateSheetNow => 'Update now';
+
+  @override
+  String get updateSheetWhenIdle => 'Update when idle';
+
+  @override
+  String get updateSheetWhenIdleLater => 'Possible after the waiting period.';
+
+  @override
+  String get updateSheetDeadline => 'Give up after';
+
+  @override
+  String updateSheetHours(int hours) {
+    return '$hours hours';
+  }
+
+  @override
+  String get updateSheetOverrun =>
+      'If runs take longer than 10 minutes to finish';
+
+  @override
+  String get updateSheetOverrunCancel => 'Cancel the update';
+
+  @override
+  String get updateSheetOverrunWait => 'Wait longer';
+
+  @override
+  String get updateSheetOverrunStop => 'Stop them at the next tool step';
+
+  @override
+  String get updateSheetExtra => 'Wait at most';
+
+  @override
+  String updateSheetMinutes(int minutes) {
+    return '$minutes minutes';
+  }
+
+  @override
+  String get updateSheetApprove => 'Approve in a browser';
+
+  @override
+  String get updateSheetNotNow => 'Not now';
+
+  @override
+  String get updateSheetConfirmTitle => 'Update during the waiting period?';
+
+  @override
+  String updateSheetConfirmBody(int hours, int wait) {
+    return 'This release was published $hours hours ago. Updates normally wait $wait hours, so that a mistaken release can be withdrawn. Update now anyway?';
+  }
+
+  @override
+  String get updateSheetPlanChanged => 'The plan changed. Review it again.';
+
+  @override
+  String get updateSheetWebOnly => 'Approve updates from a paired app.';
+
+  @override
+  String get updateDrainingBanner =>
+      'pirc is updating. New messages and runs wait until it is done.';
+
+  @override
+  String get composerUpdateDraining =>
+      'pirc is updating, so this message was not sent. It stays here: send it again when the update is done.';
 }

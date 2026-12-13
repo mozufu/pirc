@@ -152,6 +152,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       null => null,
       'rejected' => l10n.commandRejected,
       'stale_environment' => l10n.staleEnvironment,
+      updateDrainingError => l10n.composerUpdateDraining,
       final message => message,
     };
     return SafeArea(

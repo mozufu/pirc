@@ -4438,4 +4438,167 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updatesMixedVersions => '並非所有部分都執行同一個版本。請一起更新 Gateway、所有節點和 App。';
+
+  @override
+  String get updatePlanTitle => '安裝更新';
+
+  @override
+  String get updatePlanUnavailable => '無法連上更新程式。在它回應之前，只能手動更新。';
+
+  @override
+  String updatePlanPreparing(String version) {
+    return '正在下載並檢查 pirc $version…';
+  }
+
+  @override
+  String updatePlanReady(String version, String time) {
+    return '更新到 $version 已可核准，期限到 $time。';
+  }
+
+  @override
+  String get updatePlanConsented => '更新已核准，即將開始。';
+
+  @override
+  String updatePlanWaitingIdle(String time) {
+    return '沒有工作在執行時就會開始更新，最晚到 $time。';
+  }
+
+  @override
+  String updatePlanDraining(String time) {
+    return '正在等待執行中的工作結束（最晚 $time）。新訊息會先等候。';
+  }
+
+  @override
+  String updatePlanApplying(String version) {
+    return '正在更新到 $version。pirc 會重新啟動，App 會自動重新連線。';
+  }
+
+  @override
+  String get updatePlanRollingBack => '更新失敗，正在復原。';
+
+  @override
+  String get updatePlanRecovery => '這次更新需要在 Gateway 主機上處理。';
+
+  @override
+  String updatePlanDone(String version) {
+    return '已更新到 $version。';
+  }
+
+  @override
+  String updatePlanAborted(String version) {
+    return '更新到 $version 已取消，沒有任何變更。';
+  }
+
+  @override
+  String updatePlanExpired(String version) {
+    return '更新到 $version 在開始前就過期了，沒有任何變更。';
+  }
+
+  @override
+  String updatePlanRolledBack(String version) {
+    return '更新到 $version 失敗，已復原。';
+  }
+
+  @override
+  String get updatePlanReview => '檢視並核准';
+
+  @override
+  String get updatePlanCancel => '取消更新';
+
+  @override
+  String updatePlanPrepare(String version) {
+    return '準備更新到 $version';
+  }
+
+  @override
+  String get updatePlanNone => '目前沒有準備中的更新。';
+
+  @override
+  String updateSheetTitle(String version) {
+    return '更新到 $version';
+  }
+
+  @override
+  String get updateSheetApproves => '你要核准的內容';
+
+  @override
+  String updateSheetDigest(String digest) {
+    return '計畫雜湊值 $digest…';
+  }
+
+  @override
+  String updateSheetWaitingPeriod(int hours, int wait) {
+    return '這個發行版 $hours 小時前發布。更新通常會等 $wait 小時，讓有問題的發行版來得及撤回。';
+  }
+
+  @override
+  String get updateSheetStops =>
+      'pirc 會短暫停止。重新啟動時，等待你回答的工作、側邊欄終端機、背景工作和瀏覽器都會結束。對話會保留。';
+
+  @override
+  String get updateSheetWhen => '時機';
+
+  @override
+  String get updateSheetNow => '立即更新';
+
+  @override
+  String get updateSheetWhenIdle => '閒置時更新';
+
+  @override
+  String get updateSheetWhenIdleLater => '等待期結束後才能選。';
+
+  @override
+  String get updateSheetDeadline => '最多等待';
+
+  @override
+  String updateSheetHours(int hours) {
+    return '$hours 小時';
+  }
+
+  @override
+  String get updateSheetOverrun => '如果執行中的工作超過 10 分鐘還沒結束';
+
+  @override
+  String get updateSheetOverrunCancel => '取消更新';
+
+  @override
+  String get updateSheetOverrunWait => '再多等一下';
+
+  @override
+  String get updateSheetOverrunStop => '在下一個工具步驟停止它們';
+
+  @override
+  String get updateSheetExtra => '最多再等';
+
+  @override
+  String updateSheetMinutes(int minutes) {
+    return '$minutes 分鐘';
+  }
+
+  @override
+  String get updateSheetApprove => '在瀏覽器中核准';
+
+  @override
+  String get updateSheetNotNow => '暫不更新';
+
+  @override
+  String get updateSheetConfirmTitle => '要在等待期內更新嗎？';
+
+  @override
+  String updateSheetConfirmBody(int hours, int wait) {
+    return '這個發行版 $hours 小時前發布。更新通常會等 $wait 小時，讓有問題的發行版來得及撤回。仍要立即更新嗎？';
+  }
+
+  @override
+  String get updateSheetPlanChanged => '計畫已變更，請重新檢視。';
+
+  @override
+  String get updateSheetWebOnly => '請從已配對的 App 核准更新。';
+
+  @override
+  String get updateDrainingBanner => 'pirc 正在更新。新訊息和工作會等更新完成後再開始。';
+
+  @override
+  String get composerUpdateDraining =>
+      'pirc 正在更新，所以這則訊息沒有送出。訊息保留在這裡，更新完成後請再送一次。';
 }

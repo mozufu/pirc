@@ -14,6 +14,7 @@ import '../shell/app_drawer.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import '../updates/update_banner.dart';
+import '../updates/update_sheet.dart';
 
 /// The Chat tab's list (E1): pots and groups, newest first, with search
 /// and filters; ＋ opens New (E6).
@@ -80,6 +81,7 @@ class ChatListScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const UpdateBanner(),
+          const UpdateDrainingBanner(),
           Padding(
             padding: const EdgeInsets.fromLTRB(
               PircSpacing.gutterPhone,

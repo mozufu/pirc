@@ -399,6 +399,21 @@ void main() {
     );
   });
 
+  appTest('a message refused while pirc updates keeps the draft', (
+    tester,
+  ) async {
+    final c = await _open(tester);
+    c.commandReply = (_) => apiError(409, 'update_draining', 'draining');
+    await _type(tester, 'After the update');
+    await _send(tester);
+    expect(_fieldText(tester), 'After the update');
+    expect(find.textContaining('pirc is updating'), findsOneWidget);
+    // Nothing is sent again by itself: the owner sends it once it is over.
+    c.commandReply = null;
+    await tester.pump(const Duration(seconds: 5));
+    expect(c.payloads, hasLength(1));
+  });
+
   group('an uncertain command', () {
     Future<(_Composer, String)> uncertain(WidgetTester tester) async {
       final c = await _open(tester);

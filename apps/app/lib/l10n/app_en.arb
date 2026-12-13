@@ -3085,5 +3085,169 @@
       }
     }
   },
-  "updatesMixedVersions": "Not every part runs the same version. Update the Gateway, every node and the apps together."
+  "updatesMixedVersions": "Not every part runs the same version. Update the Gateway, every node and the apps together.",
+  "updatePlanTitle": "Install an update",
+  "updatePlanUnavailable": "The updater cannot be reached. Updates are manual until it answers.",
+  "updatePlanPreparing": "Downloading and checking pirc {version}…",
+  "@updatePlanPreparing": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updatePlanReady": "The update to {version} is ready to approve until {time}.",
+  "@updatePlanReady": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "updatePlanConsented": "The update is approved and starts soon.",
+  "updatePlanWaitingIdle": "The update starts when nothing is running, at the latest by {time}.",
+  "@updatePlanWaitingIdle": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "updatePlanDraining": "Waiting for runs to finish (at the latest {time}). New messages wait.",
+  "@updatePlanDraining": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "updatePlanApplying": "Updating to {version}. pirc restarts, and the app connects again by itself.",
+  "@updatePlanApplying": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updatePlanRollingBack": "The update failed and is being undone.",
+  "updatePlanRecovery": "The update needs attention on the Gateway host.",
+  "updatePlanDone": "Updated to {version}.",
+  "@updatePlanDone": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updatePlanAborted": "The update to {version} was cancelled; nothing changed.",
+  "@updatePlanAborted": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updatePlanExpired": "The update to {version} expired before it started; nothing changed.",
+  "@updatePlanExpired": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updatePlanRolledBack": "The update to {version} failed and was undone.",
+  "@updatePlanRolledBack": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updatePlanReview": "Review and approve",
+  "updatePlanCancel": "Cancel the update",
+  "updatePlanPrepare": "Prepare the update to {version}",
+  "@updatePlanPrepare": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updatePlanNone": "No update is being prepared.",
+  "updateSheetTitle": "Update to {version}",
+  "@updateSheetTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateSheetApproves": "What you approve",
+  "updateSheetDigest": "Plan digest {digest}…",
+  "@updateSheetDigest": {
+    "placeholders": {
+      "digest": {
+        "type": "String"
+      }
+    }
+  },
+  "updateSheetWaitingPeriod": "This release was published {hours} hours ago. Updates normally wait {wait} hours, so that a mistaken release can be withdrawn.",
+  "@updateSheetWaitingPeriod": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "wait": {
+        "type": "int"
+      }
+    }
+  },
+  "updateSheetStops": "pirc stops for a short time. Runs waiting for your answer, side-panel terminals, background tasks and browsers end when it restarts. Conversations are kept.",
+  "updateSheetWhen": "When",
+  "updateSheetNow": "Update now",
+  "updateSheetWhenIdle": "Update when idle",
+  "updateSheetWhenIdleLater": "Possible after the waiting period.",
+  "updateSheetDeadline": "Give up after",
+  "updateSheetHours": "{hours} hours",
+  "@updateSheetHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "updateSheetOverrun": "If runs take longer than 10 minutes to finish",
+  "updateSheetOverrunCancel": "Cancel the update",
+  "updateSheetOverrunWait": "Wait longer",
+  "updateSheetOverrunStop": "Stop them at the next tool step",
+  "updateSheetExtra": "Wait at most",
+  "updateSheetMinutes": "{minutes} minutes",
+  "@updateSheetMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "updateSheetApprove": "Approve in a browser",
+  "updateSheetNotNow": "Not now",
+  "updateSheetConfirmTitle": "Update during the waiting period?",
+  "updateSheetConfirmBody": "This release was published {hours} hours ago. Updates normally wait {wait} hours, so that a mistaken release can be withdrawn. Update now anyway?",
+  "@updateSheetConfirmBody": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "wait": {
+        "type": "int"
+      }
+    }
+  },
+  "updateSheetPlanChanged": "The plan changed. Review it again.",
+  "updateSheetWebOnly": "Approve updates from a paired app.",
+  "updateDrainingBanner": "pirc is updating. New messages and runs wait until it is done.",
+  "composerUpdateDraining": "pirc is updating, so this message was not sent. It stays here: send it again when the update is done."
 }

@@ -11,6 +11,10 @@ import '../session_controller.dart';
 import 'attachments.dart';
 import 'model_sheet.dart';
 
+/// The Gateway refused a message while it drains for an update (`409
+/// update_draining`, retryable).
+const updateDrainingError = 'update_draining';
+
 /// Where a message goes while a run is active: `steer` (into the current
 /// turn) or `follow_up` (after it).
 enum SendWhen { steer, followUp }
@@ -279,6 +283,7 @@ class ComposerController extends Notifier<ComposerState> {
       if (outcome is CommandRejected) {
         state = state.copyWith(
           error: switch (outcome.command?.error) {
+            {'code': updateDrainingError} => updateDrainingError,
             final Map<Object?, Object?> error =>
               '${error['message'] ?? _rejected}',
             _ => _rejected,
@@ -293,6 +298,12 @@ class ComposerController extends Notifier<ComposerState> {
     } on LostControl {
       _session.lostControl();
     } on PircException catch (error) {
+      if (error is ApiError && error.code == updateDrainingError) {
+        // The Gateway drains for an update: nothing was sent, the draft
+        // stays, and the owner sends it again once the update is done.
+        state = state.copyWith(error: updateDrainingError);
+        return null;
+      }
       if (!ref.read(connectionProvider.notifier).report(error)) {
         state = state.copyWith(error: error.message);
       }
