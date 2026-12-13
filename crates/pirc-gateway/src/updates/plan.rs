@@ -1,0 +1,506 @@
+//! The update plan (M10 step 6a), through the coordinator's control socket.
+//! The coordinator (the updater on the Gateway host) prepares and owns the
+//! plan; the Gateway shows it, opens the bound grant for it (6b) and, once
+//! the owner's grant is spent, passes the consent on (P37). The Gateway
+//! never holds the Docker socket and sends the updater nothing but a
+//! version to prepare and the plan it approves.
+//!
+//! The Gateway parses every plan the updater sends and computes its digest
+//! itself: the summary the owner approves is written from that parsed plan,
+//! and a plan whose digest does not match what the updater sent is refused.
+//!
+//! Until the drain fence exists, a consented plan waits at the updater and
+//! expires at its deadline; nothing is swapped from here.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::extract::{Extension, State};
+use axum::response::Response as HttpResponse;
+use axum::routing::{get, post};
+use pirc_release_info::Timestamp;
+use pirc_update_plan::socket::{
+    Choice, ConsentRequest, Failure, MAX_EXTRA_MINUTES, MAX_LINE_BYTES, Op, Overrun, PlanView,
+    Request, Response, Status, WHEN_IDLE_MAX_SECONDS,
+};
+use pirc_update_plan::{Action, Consent, Install, Plan, State as PlanState};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixStream;
+
+use crate::app::{App, AppState, ReqBody};
+use crate::auth::Identity;
+use crate::error::{ApiError, ApiResult, json_response};
+use crate::http::ok;
+use crate::management::{BindingKind, BoundObject, ObjectDigest};
+
+#[cfg(test)]
+mod tests;
+
+/// Connecting, and a request other than **prepare**, take at most this long.
+const SHORT: Duration = Duration::from_secs(10);
+/// **Prepare** reads the release on GitHub before it answers.
+const PREPARE: Duration = Duration::from_secs(120);
+/// A consent the updater answered `busy` to (the install lock was held a
+/// moment) is sent again this often, after the grant was spent.
+const BUSY_RETRIES: u32 = 5;
+const BUSY_PAUSE: Duration = Duration::from_secs(1);
+
+/// Where the coordinator listens (`App::slots`; tests replace it).
+pub struct UpdaterSocket {
+    pub path: Option<PathBuf>,
+}
+
+fn socket(app: &App) -> Arc<UpdaterSocket> {
+    app.slots.get_or_init(|| UpdaterSocket {
+        path: app.config.updater_socket.clone(),
+    })
+}
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/updates/plan", get(read).post(prepare))
+        .route("/api/updates/plan/approval", post(approval))
+        .route("/api/updates/plan/consent", post(consent))
+        .route("/api/updates/plan/cancel", post(cancel))
+}
+
+fn unavailable() -> ApiError {
+    ApiError::new(
+        503,
+        "updater_unavailable",
+        "The updater cannot be reached; updates are manual on this installation",
+    )
+}
+
+fn bad_answer(problem: &str) -> ApiError {
+    crate::log::error(&format!("the updater's answer was refused: {problem}"));
+    ApiError::new(
+        502,
+        "updater_error",
+        "The updater sent an answer that is not valid",
+    )
+}
+
+/// One request over the socket and its answer.
+async fn ask(path: &Path, op: Op, limit: Duration) -> ApiResult<Response> {
+    let exchange = async {
+        let mut stream = UnixStream::connect(path).await.ok()?;
+        let mut line = serde_json::to_vec(&Request::new(op)).ok()?;
+        line.push(b'\n');
+        stream.write_all(&line).await.ok()?;
+        let mut answer = Vec::new();
+        BufReader::new(stream)
+            .take(MAX_LINE_BYTES as u64 + 1)
+            .read_until(b'\n', &mut answer)
+            .await
+            .ok()?;
+        Some(answer)
+    };
+    let answer = tokio::time::timeout(limit, exchange)
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(unavailable)?;
+    if answer.len() > MAX_LINE_BYTES {
+        return Err(bad_answer("too long"));
+    }
+    let response: Response =
+        serde_json::from_slice(&answer).map_err(|error| bad_answer(&error.to_string()))?;
+    match response.error {
+        Some(failure) => Err(refusal(failure)),
+        None => Ok(response),
+    }
+}
+
+/// The updater's refusal as an API error. The message is the updater's own
+/// for a refusal the owner can act on; an internal failure is logged and
+/// not shown, as its text can name paths on the host.
+fn refusal(failure: Failure) -> ApiError {
+    let (status, code) = match failure.code.as_str() {
+        Failure::INVALID => (400, "invalid_input"),
+        Failure::BUSY => (409, "updater_busy"),
+        Failure::NOT_FOUND => (404, "not_found"),
+        Failure::CONFLICT => (409, "conflict"),
+        Failure::REFUSED => (422, "update_refused"),
+        Failure::PROTOCOL => {
+            crate::log::error(&format!(
+                "the updater speaks another protocol: {}",
+                failure.message
+            ));
+            (502, "updater_protocol")
+        }
+        _ => {
+            crate::log::error(&format!(
+                "the updater failed ({}): {:?}",
+                failure.code, failure.message
+            ));
+            return ApiError::new(502, "updater_error", "The updater could not do this");
+        }
+    };
+    ApiError::new(status, code, failure.message)
+}
+
+async fn ask_app(app: &App, op: Op, limit: Duration) -> ApiResult<Response> {
+    let path = socket(app).path.clone().ok_or_else(unavailable)?;
+    ask(&path, op, limit).await
+}
+
+/// A plan the updater sent, parsed and digested by the Gateway.
+pub struct CheckedPlan {
+    pub plan: Plan,
+    pub digest: ObjectDigest,
+    view: PlanView,
+}
+
+impl CheckedPlan {
+    fn from_view(view: PlanView) -> ApiResult<Self> {
+        let plan = Plan::from_value(view.plan.clone()).map_err(|problem| bad_answer(&problem))?;
+        let digest = ObjectDigest::of_json(
+            &serde_json::to_value(&plan)
+                .map_err(|error| bad_answer(&format!("the plan does not serialize: {error}")))?,
+        );
+        if digest.as_str() != plan.digest().0 || digest.as_str() != view.digest {
+            return Err(bad_answer("the plan does not match its digest"));
+        }
+        Ok(Self { plan, digest, view })
+    }
+
+    /// What a client sees: the plan, its digest, its state and the summary
+    /// the owner approves.
+    fn document(&self) -> Value {
+        let view = &self.view;
+        json!({
+            "plan": self.plan,
+            "digest": self.digest.as_str(),
+            "state": view.state,
+            "updatedAt": view.updated_at,
+            "note": view.note,
+            "waitingUntil": view.waiting_until,
+            "expiresAt": view.expires_at,
+            "consent": view.consent,
+            "summary": summary(&self.plan),
+        })
+    }
+
+    /// The plan is the active one, `ready`, with this ID and digest, and was
+    /// prepared for a bound grant (a run by hand takes no consent).
+    fn ready(&self, id: &str, digest: &str) -> ApiResult<()> {
+        if self.plan.id != id || self.digest.as_str() != digest {
+            return Err(ApiError::new(
+                409,
+                "conflict",
+                "The update plan has changed; review it again",
+            ));
+        }
+        if self.view.state != PlanState::Ready {
+            return Err(ApiError::new(
+                409,
+                "conflict",
+                format!("The update plan is {}, not ready", self.view.state),
+            ));
+        }
+        if self.plan.consent != Consent::BoundGrant {
+            return Err(ApiError::new(
+                409,
+                "conflict",
+                "This update plan was started by hand and takes no approval",
+            ));
+        }
+        Ok(())
+    }
+
+    /// What the updater would refuse in a consent, checked before the grant
+    /// is spent, so a choice the owner cannot make does not cost an
+    /// approval. The updater checks all of it again on its own clock.
+    fn check_consent(&self, body: &ConsentBody, now: i64) -> ApiResult<()> {
+        let refused = |message: &str| Err(ApiError::new(422, "update_refused", message));
+        let time = |text: &Option<String>| {
+            text.as_deref()
+                .and_then(|text| Timestamp::parse(text).ok())
+                .map(Timestamp::unix)
+        };
+        if time(&self.view.expires_at).is_some_and(|expires| now > expires) {
+            return refused("The update plan expired; prepare it again");
+        }
+        if let Overrun::Wait { extra_minutes } = body.overrun
+            && !(1..=MAX_EXTRA_MINUTES).contains(&extra_minutes)
+        {
+            return Err(ApiError::invalid_input());
+        }
+        match body.choice {
+            Choice::Now if body.deadline.is_some() => Err(ApiError::invalid_input()),
+            Choice::Now => Ok(()),
+            Choice::WhenIdle => {
+                match time(&self.view.waiting_until) {
+                    Some(until) if now >= until => {}
+                    _ => {
+                        return refused(
+                            "The release is in its waiting period: only Update now is possible",
+                        );
+                    }
+                }
+                match &body.deadline {
+                    None => Ok(()),
+                    Some(text) => match Timestamp::parse(text) {
+                        Ok(deadline)
+                            if deadline.unix() > now
+                                && deadline.unix() <= now + WHEN_IDLE_MAX_SECONDS =>
+                        {
+                            Ok(())
+                        }
+                        _ => Err(ApiError::invalid_input()),
+                    },
+                }
+            }
+        }
+    }
+}
+
+/// A plan ID as the updater makes them: `upd_` and 32 lower-case hex digits.
+fn valid_plan_id(id: &str) -> bool {
+    id.strip_prefix("upd_").is_some_and(|hex| {
+        hex.len() == 32
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+
+impl BoundObject for CheckedPlan {
+    fn binding_kind(&self) -> BindingKind {
+        BindingKind::UpdatePlan
+    }
+
+    fn digest(&self) -> ObjectDigest {
+        self.digest.clone()
+    }
+
+    fn display_summary(&self) -> String {
+        summary(&self.plan)
+    }
+}
+
+/// The text the approval screen shows, written from the parsed plan.
+fn summary(plan: &Plan) -> String {
+    let mut lines = vec![match plan.action {
+        Action::Update => format!(
+            "Update pirc from {} to {}.",
+            plan.from_version, plan.to_version
+        ),
+        Action::Rollback => format!(
+            "Return pirc from {} to {}.",
+            plan.from_version, plan.to_version
+        ),
+    }];
+    match &plan.install {
+        Install::Compose { project, dir } => {
+            lines.push(format!("Docker Compose project {project} in {dir}."));
+        }
+    }
+    if let Some(release) = &plan.release {
+        lines.push(format!(
+            "Release {}, published {}.",
+            release.tag, release.published_at
+        ));
+    }
+    for change in &plan.changes {
+        lines.push(format!("{}: {}", change.component, change.to));
+    }
+    lines.push(format!("Plan {}", plan.id));
+    lines.join("\n")
+}
+
+fn checked(view: Option<PlanView>) -> ApiResult<Option<CheckedPlan>> {
+    view.map(CheckedPlan::from_view).transpose()
+}
+
+/// The active plan, which must exist.
+async fn active(app: &App) -> ApiResult<CheckedPlan> {
+    let status = ask_app(app, Op::Status {}, SHORT)
+        .await?
+        .status
+        .ok_or_else(|| bad_answer("no status"))?;
+    checked(status.active)?.ok_or_else(|| ApiError::not_found("No update plan is active"))
+}
+
+fn plan_answer(response: Response) -> ApiResult<Value> {
+    let view = response.plan.ok_or_else(|| bad_answer("no plan"))?;
+    Ok(json!({ "plan": CheckedPlan::from_view(view)?.document() }))
+}
+
+fn device_of(identity: &Identity) -> ApiResult<&str> {
+    identity
+        .device_id
+        .as_deref()
+        .ok_or_else(|| ApiError::new(403, "forbidden", "A paired device is required"))
+}
+
+/// `GET /api/updates/plan`: whether an updater answers, its active plan and
+/// the last one.
+async fn read(
+    State(app): State<AppState>,
+    Extension(_): Extension<Identity>,
+) -> ApiResult<HttpResponse> {
+    if socket(&app).path.is_none() {
+        return Ok(ok(json!({ "available": false, "reason": "no_updater" })));
+    }
+    let status: Status = match ask_app(&app, Op::Status {}, SHORT).await {
+        Ok(response) => response.status.ok_or_else(|| bad_answer("no status"))?,
+        Err(error) if error.code == "updater_unavailable" => {
+            return Ok(ok(json!({ "available": false, "reason": "unreachable" })));
+        }
+        Err(error) => return Err(error),
+    };
+    let active = checked(status.active)?;
+    // An earlier plan this Gateway cannot read (a newer updater wrote it) is
+    // not shown; it never holds up the active one.
+    let last = checked(status.last).unwrap_or(None);
+    Ok(ok(json!({
+        "available": true,
+        "updaterVersion": status.version,
+        "active": active.as_ref().map(CheckedPlan::document),
+        "last": last.as_ref().map(CheckedPlan::document),
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrepareBody {
+    version: String,
+}
+
+/// `POST /api/updates/plan`: the coordinator checks the release itself and
+/// downloads it; the plan is `ready` once that is done (P44). Pre-releases
+/// follow the Gateway's **Also offer pre-releases** setting (P52).
+async fn prepare(
+    State(app): State<AppState>,
+    Extension(_): Extension<Identity>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<HttpResponse> {
+    let body: PrepareBody = body.parse()?;
+    if body.version.is_empty() || body.version.len() > 64 {
+        return Err(ApiError::invalid_input());
+    }
+    let prereleases = super::store::settings(&app.db.lock())?.also_offer_prereleases;
+    let response = ask_app(
+        &app,
+        Op::Prepare {
+            version: body.version,
+            prereleases,
+        },
+        PREPARE,
+    )
+    .await?;
+    app.updates_changed();
+    Ok(json_response(202, &plan_answer(response)?))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ApprovalBody {
+    plan_id: String,
+    digest: String,
+    challenge: String,
+    #[serde(default)]
+    replace: bool,
+}
+
+/// `POST /api/updates/plan/approval`: opens the management request bound to
+/// the ready plan, for the owner to approve in the browser (6b).
+async fn approval(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<HttpResponse> {
+    let device_id = device_of(&identity)?;
+    let body: ApprovalBody = body.parse()?;
+    let plan = active(&app).await?;
+    plan.ready(&body.plan_id, &body.digest)?;
+    let created = app.management.create_bound(
+        &identity.user,
+        device_id,
+        &body.challenge,
+        &plan,
+        body.replace,
+    )?;
+    Ok(json_response(
+        201,
+        &serde_json::to_value(&created).map_err(|_| ApiError::internal())?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ConsentBody {
+    plan_id: String,
+    digest: String,
+    /// The bound grant the device claimed for this plan.
+    grant: String,
+    choice: Choice,
+    #[serde(default)]
+    deadline: Option<String>,
+    overrun: Overrun,
+}
+
+/// `POST /api/updates/plan/consent`: spends the bound grant on the ready
+/// plan and passes the owner's choice to the coordinator, which accepts it
+/// once. A grant spent on a plan the updater then refuses (it expired in
+/// between) is gone: the owner approves again.
+async fn consent(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<HttpResponse> {
+    let device_id = device_of(&identity)?;
+    let body: ConsentBody = body.parse()?;
+    let plan = active(&app).await?;
+    plan.ready(&body.plan_id, &body.digest)?;
+    plan.check_consent(&body, crate::util::now_ms().div_euclid(1000))?;
+    app.management
+        .redeem_bound(&identity.user, device_id, &body.grant, &plan)?;
+    let request = Op::Consent(ConsentRequest {
+        plan: plan.plan.id.clone(),
+        digest: plan.digest.as_str().to_owned(),
+        choice: body.choice,
+        deadline: body.deadline,
+        overrun: body.overrun,
+    });
+    let mut tries = 0;
+    let response = loop {
+        match ask_app(&app, request.clone(), SHORT).await {
+            Err(error) if error.code == "updater_busy" && tries < BUSY_RETRIES => {
+                tries += 1;
+                tokio::time::sleep(BUSY_PAUSE).await;
+            }
+            answer => break answer?,
+        }
+    };
+    app.updates_changed();
+    Ok(ok(plan_answer(response)?))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CancelBody {
+    plan_id: String,
+}
+
+/// `POST /api/updates/plan/cancel`: **Not now**, or a cancel before
+/// draining. Ending an update needs no grant.
+async fn cancel(
+    State(app): State<AppState>,
+    Extension(_): Extension<Identity>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<HttpResponse> {
+    let body: CancelBody = body.parse()?;
+    if !valid_plan_id(&body.plan_id) {
+        return Err(ApiError::invalid_input());
+    }
+    let response = ask_app(&app, Op::Cancel { plan: body.plan_id }, SHORT).await?;
+    app.updates_changed();
+    Ok(ok(plan_answer(response)?))
+}

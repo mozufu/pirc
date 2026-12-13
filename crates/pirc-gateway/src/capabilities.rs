@@ -105,6 +105,13 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // `/api/updates/plan` (plans/updates.md step 6a): enabled when the
+            // Gateway is configured with an updater's control socket.
+            "updatePlan": {
+                "supported": true,
+                "enabled": app.config.updater_socket.is_some(),
+                "version": 1,
+            },
         },
     })
 }

@@ -35,6 +35,7 @@ pub enum BindingKind {
     #[serde(rename = "update_plan")]
     UpdatePlan,
     /// One export selection (plans/polish.md, M13).
+    #[allow(dead_code)] // Its producer, M13's export, comes later.
     #[serde(rename = "export_selection")]
     ExportSelection,
 }
@@ -65,6 +66,7 @@ impl ObjectDigest {
 
     /// A digest that another component computed (for example an update plan's
     /// digest); only its shape is checked.
+    #[allow(dead_code)] // The update plan's digest is computed here instead.
     pub fn parse(hex: &str) -> Option<Self> {
         super::valid_hex_sha256(hex).then(|| Self(hex.to_owned()))
     }
@@ -191,8 +193,9 @@ impl NativeManagementGrants {
     /// Spends a bound grant on one object: the grant must be live and belong
     /// to this owner and device, and its binding must have this object's kind
     /// and digest. It works once; a refusal because the object differs leaves
-    /// the grant as it was. The consent-token exchange calls this; no route
-    /// accepts a bound grant as `X-Pirc-Management`.
+    /// the grant as it was. `POST /api/updates/plan/consent` calls this before
+    /// it passes the consent to the updater (P63); no route accepts a bound
+    /// grant as `X-Pirc-Management`.
     pub fn redeem_bound(
         &self,
         owner: &str,

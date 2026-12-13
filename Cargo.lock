@@ -2116,6 +2116,7 @@ dependencies = [
  "pirc-providers",
  "pirc-release-fetch",
  "pirc-release-info",
+ "pirc-update-plan",
  "regex-lite",
  "reqwest",
  "rusqlite",

@@ -6,14 +6,10 @@
 //! that has no token yet asks, a browser approves, and the app claims a
 //! device token with its verifier and the confirmation code.
 
-// The producers (the update coordinator, M13 exports) arrive in later steps;
-// until then only tests call the binding entry points.
-#[allow(dead_code)]
 mod binding;
 mod pairing;
 
 use binding::{Binding, check_claim_digest};
-#[allow(unused_imports)] // Public for the producers of later steps.
 pub use binding::{BindingKind, BindingView, BoundObject, ObjectDigest};
 pub use pairing::is_anonymous_route;
 
@@ -882,7 +878,9 @@ pub async fn response_headers(request: axum::extract::Request, next: Next) -> Re
     let path = request.uri().path();
     let management_route = path == "/api/native-management/requests"
         || path.starts_with("/api/native-management/requests/")
-        || path.starts_with("/api/pairing/");
+        || path.starts_with("/api/pairing/")
+        // Opens and spends bound grants (updates/plan.rs).
+        || path.starts_with("/api/updates/plan");
     let mut response = next.run(request).await;
     if management_route {
         response

@@ -1,0 +1,548 @@
+use std::sync::Mutex;
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use pirc_update_plan::socket::{ConsentRecord, PROTOCOL};
+use pirc_update_plan::{Change, Consent, FORMAT, Release};
+use tokio::net::UnixListener;
+
+use super::*;
+use crate::test_support::{app_with_models, call};
+use crate::util::{random_bytes, sha256_hex};
+
+/// A stand-in for the coordinator: one plan, the requests it was sent.
+#[derive(Default)]
+struct Fake {
+    active: Option<PlanView>,
+    last: Option<PlanView>,
+    requests: Vec<Value>,
+    /// Sent instead of the plan's own digest.
+    wrong_digest: bool,
+    /// Every request is refused with this code.
+    refuse: Option<&'static str>,
+}
+
+type Shared = Arc<Mutex<Fake>>;
+
+fn plan() -> Plan {
+    Plan {
+        format: FORMAT,
+        id: "upd_0123456789abcdef0123456789abcdef".to_owned(),
+        action: Action::Update,
+        consent: Consent::BoundGrant,
+        install: Install::Compose {
+            project: "pirc".to_owned(),
+            dir: "/srv/pirc".to_owned(),
+        },
+        from_version: "0.11.0".to_owned(),
+        to_version: "0.11.1".to_owned(),
+        release: Some(Release {
+            tag: "v0.11.1".to_owned(),
+            published_at: "2026-12-01T00:00:00Z".to_owned(),
+        }),
+        changes: vec![Change {
+            component: "gateway".to_owned(),
+            from: "ghcr.io/mozufu/pirc-gateway@sha256:11".to_owned(),
+            to: "ghcr.io/mozufu/pirc-gateway@sha256:22".to_owned(),
+        }],
+        created_at: "2026-12-04T00:00:00Z".to_owned(),
+    }
+}
+
+fn view(plan: &Plan, state: PlanState) -> PlanView {
+    PlanView {
+        plan: serde_json::to_value(plan).unwrap(),
+        digest: plan.digest().0,
+        state,
+        updated_at: "2026-12-04T00:00:00Z".to_owned(),
+        note: String::new(),
+        waiting_until: Some("2026-12-03T00:00:00Z".to_owned()),
+        expires_at: None,
+        consent: None,
+    }
+}
+
+impl Fake {
+    fn answer(&mut self, request: Request) -> Response {
+        self.requests
+            .push(serde_json::to_value(&request.request).unwrap());
+        if let Some(code) = self.refuse {
+            return Response::failure(Failure::new(code, "refused by the stand-in"));
+        }
+        let mut answer = match request.request {
+            Op::Status {} => {
+                return Response::status(Status {
+                    version: "0.11.0".to_owned(),
+                    active: self.active.clone().map(|view| self.dress(view)),
+                    last: self.last.clone(),
+                });
+            }
+            Op::Prepare { .. } => {
+                self.active = Some(view(&plan(), PlanState::Ready));
+                self.active.clone().unwrap()
+            }
+            Op::Consent(consent) => {
+                let Some(active) = self.active.as_mut() else {
+                    return Response::failure(Failure::new(Failure::NOT_FOUND, "none"));
+                };
+                if active.state != PlanState::Ready || active.digest != consent.digest {
+                    return Response::failure(Failure::new(Failure::CONFLICT, "not ready"));
+                }
+                active.state = PlanState::Consented;
+                active.consent = Some(ConsentRecord {
+                    choice: consent.choice,
+                    deadline: "2026-12-04T00:15:00Z".to_owned(),
+                    overrun: consent.overrun,
+                    at: "2026-12-04T00:00:00Z".to_owned(),
+                });
+                active.clone()
+            }
+            Op::Cancel { .. } => {
+                let mut ended = self.active.take().unwrap();
+                ended.state = PlanState::Aborted;
+                self.last = Some(ended.clone());
+                ended
+            }
+        };
+        answer = self.dress(answer);
+        Response::plan(answer)
+    }
+
+    fn dress(&self, mut view: PlanView) -> PlanView {
+        if self.wrong_digest {
+            view.digest = "0".repeat(64);
+        }
+        view
+    }
+}
+
+struct Fixture {
+    app: AppState,
+    token: String,
+    fake: Shared,
+    socket: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        if let Some(dir) = self.socket.parent() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+/// A short path: a socket's must fit in about 100 bytes.
+fn short_dir() -> PathBuf {
+    let dir = PathBuf::from("/tmp").join(format!("pg{}", &sha256_hex(verifier())[..10]));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+async fn fixture(listening: bool) -> Fixture {
+    let (app, dir) = app_with_models(json!({}));
+    let (_, token) = app.devices.create("alice", "Pixel").unwrap();
+    let socket = short_dir().join("u.sock");
+    app.slots.set(Arc::new(UpdaterSocket {
+        path: Some(socket.clone()),
+    }));
+    let fake: Shared = Arc::default();
+    if listening {
+        let listener = UnixListener::bind(&socket).unwrap();
+        let state = fake.clone();
+        tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                // Read as strictly as the updater does.
+                let request: Request = serde_json::from_str(&line).unwrap();
+                assert_eq!(request.protocol, PROTOCOL);
+                let answer = state.lock().unwrap().answer(request);
+                let mut text = serde_json::to_string(&answer).unwrap();
+                text.push('\n');
+                reader.get_mut().write_all(text.as_bytes()).await.unwrap();
+            }
+        });
+    }
+    Fixture {
+        app,
+        token,
+        fake,
+        socket,
+        _dir: dir,
+    }
+}
+
+impl Fixture {
+    async fn device(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+        call(&self.app, method, path, None, Some(&self.token), body).await
+    }
+
+    async fn browser(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+        call(&self.app, method, path, Some("alice"), None, body).await
+    }
+
+    fn sent(&self) -> Vec<Value> {
+        self.fake.lock().unwrap().requests.clone()
+    }
+
+    /// Opens the bound request for the plan, approves it in the browser and
+    /// claims the grant from the device.
+    async fn grant(&self, digest: &str) -> String {
+        let secret = verifier();
+        let (code, created) = self
+            .device(
+                "POST",
+                "/api/updates/plan/approval",
+                Some(json!({
+                    "planId": plan().id,
+                    "digest": digest,
+                    "challenge": sha256_hex(&secret),
+                })),
+            )
+            .await;
+        assert_eq!(code, 201, "{created}");
+        let id = created["id"].as_str().unwrap().to_owned();
+        let route = format!("/api/native-management/requests/{id}");
+        let (code, approved) = self
+            .browser("POST", &format!("{route}/approve"), None)
+            .await;
+        assert_eq!(code, 200, "{approved}");
+        let (code, grant) = self
+            .device(
+                "POST",
+                &format!("{route}/claim"),
+                Some(json!({ "verifier": secret, "digest": digest })),
+            )
+            .await;
+        assert_eq!(code, 200, "{grant}");
+        grant["token"].as_str().unwrap().to_owned()
+    }
+}
+
+fn verifier() -> String {
+    URL_SAFE_NO_PAD.encode(random_bytes::<32>())
+}
+
+fn consent_body(digest: &str, grant: &str) -> Value {
+    json!({
+        "planId": plan().id,
+        "digest": digest,
+        "grant": grant,
+        "choice": "now",
+        "overrun": { "kind": "cancel" },
+    })
+}
+
+#[tokio::test]
+async fn without_an_updater_updates_stay_manual() {
+    let (app, _dir) = app_with_models(json!({}));
+    let (code, seen) = call(&app, "GET", "/api/updates/plan", Some("alice"), None, None).await;
+    assert_eq!(code, 200);
+    assert_eq!(seen, json!({ "available": false, "reason": "no_updater" }));
+    let (code, refused) = call(
+        &app,
+        "POST",
+        "/api/updates/plan",
+        Some("alice"),
+        None,
+        Some(json!({ "version": "0.11.1" })),
+    )
+    .await;
+    assert_eq!(code, 503, "{refused}");
+
+    // Configured, but nothing listens.
+    let f = fixture(false).await;
+    let (code, seen) = f.browser("GET", "/api/updates/plan", None).await;
+    assert_eq!(code, 200);
+    assert_eq!(seen["reason"], "unreachable");
+}
+
+#[tokio::test]
+async fn the_owner_approves_the_plan_the_gateway_read_and_consent_reaches_the_updater() {
+    let f = fixture(true).await;
+    crate::updates::store::update_settings(
+        &f.app.db.lock(),
+        &serde_json::from_value(json!({ "revision": 1, "alsoOfferPrereleases": true })).unwrap(),
+    )
+    .unwrap();
+    let (code, prepared) = f
+        .browser(
+            "POST",
+            "/api/updates/plan",
+            Some(json!({ "version": "0.11.1" })),
+        )
+        .await;
+    assert_eq!(code, 202, "{prepared}");
+    // The Gateway sends the version and its pre-release setting, nothing
+    // else.
+    assert_eq!(
+        f.sent()[0],
+        json!({ "op": "prepare", "version": "0.11.1", "prereleases": true })
+    );
+    let digest = plan().digest().0;
+    assert_eq!(prepared["plan"]["digest"], digest);
+
+    let (code, seen) = f.device("GET", "/api/updates/plan", None).await;
+    assert_eq!(code, 200, "{seen}");
+    assert_eq!(seen["available"], true);
+    assert_eq!(seen["active"]["state"], "ready");
+    assert_eq!(seen["active"]["plan"]["id"], plan().id);
+    let summary = seen["active"]["summary"].as_str().unwrap().to_owned();
+    assert!(summary.starts_with("Update pirc from 0.11.0 to 0.11.1."));
+    assert!(summary.contains("gateway: ghcr.io/mozufu/pirc-gateway@sha256:22"));
+
+    // A digest or plan the owner did not see opens nothing.
+    for (id, wrong) in [
+        (plan().id, "a".repeat(64)),
+        ("upd_x".to_owned(), digest.clone()),
+    ] {
+        let (code, refused) = f
+            .device(
+                "POST",
+                "/api/updates/plan/approval",
+                Some(json!({ "planId": id, "digest": wrong, "challenge": sha256_hex("x") })),
+            )
+            .await;
+        assert_eq!(code, 409, "{refused}");
+    }
+    // The browser alone cannot open it: the grant belongs to a device.
+    let (code, _) = f
+        .browser(
+            "POST",
+            "/api/updates/plan/approval",
+            Some(json!({ "planId": plan().id, "digest": digest, "challenge": sha256_hex("x") })),
+        )
+        .await;
+    assert_eq!(code, 403);
+
+    let grant = f.grant(&digest).await;
+    // The approval screen showed the Gateway's summary of that plan.
+    let (code, consented) = f
+        .device(
+            "POST",
+            "/api/updates/plan/consent",
+            Some(consent_body(&digest, &grant)),
+        )
+        .await;
+    assert_eq!(code, 200, "{consented}");
+    assert_eq!(consented["plan"]["state"], "consented");
+    let sent = f.sent();
+    assert_eq!(
+        sent.last().unwrap(),
+        &json!({
+            "op": "consent",
+            "plan": plan().id,
+            "digest": digest,
+            "choice": "now",
+            "deadline": null,
+            "overrun": { "kind": "cancel" },
+        })
+    );
+    // Once only: the plan is no longer ready, and the grant is spent.
+    let (code, _) = f
+        .device(
+            "POST",
+            "/api/updates/plan/consent",
+            Some(consent_body(&digest, &grant)),
+        )
+        .await;
+    assert_eq!(code, 409);
+
+    let (code, cancelled) = f
+        .browser(
+            "POST",
+            "/api/updates/plan/cancel",
+            Some(json!({ "planId": plan().id })),
+        )
+        .await;
+    assert_eq!(code, 200, "{cancelled}");
+    assert_eq!(cancelled["plan"]["state"], "aborted");
+    let (_, seen) = f.browser("GET", "/api/updates/plan", None).await;
+    assert_eq!(seen["active"], Value::Null);
+    assert_eq!(seen["last"]["state"], "aborted");
+}
+
+#[tokio::test]
+async fn a_grant_is_spent_only_on_its_own_plan() {
+    let f = fixture(true).await;
+    f.browser(
+        "POST",
+        "/api/updates/plan",
+        Some(json!({ "version": "0.11.1" })),
+    )
+    .await;
+    let digest = plan().digest().0;
+    // Not a grant, and an ordinary grant: refused, nothing sent.
+    let (code, _) = f
+        .device(
+            "POST",
+            "/api/updates/plan/consent",
+            Some(consent_body(&digest, "pirc_mgmt_nothing")),
+        )
+        .await;
+    assert_eq!(code, 403);
+    assert!(f.sent().iter().all(|sent| sent["op"] != "consent"));
+    // A grant claimed for this plan works after a refused attempt with
+    // another digest.
+    let grant = f.grant(&digest).await;
+    let (code, _) = f
+        .device(
+            "POST",
+            "/api/updates/plan/consent",
+            Some(consent_body(&"b".repeat(64), &grant)),
+        )
+        .await;
+    assert_eq!(code, 409);
+    let (code, consented) = f
+        .device(
+            "POST",
+            "/api/updates/plan/consent",
+            Some(consent_body(&digest, &grant)),
+        )
+        .await;
+    assert_eq!(code, 200, "{consented}");
+    // Fields the route does not know are refused.
+    let mut body = consent_body(&digest, &grant);
+    body["images"] = json!(["evil"]);
+    let (code, _) = f
+        .device("POST", "/api/updates/plan/consent", Some(body))
+        .await;
+    assert_eq!(code, 400);
+}
+
+#[tokio::test]
+async fn a_plan_whose_digest_does_not_match_is_refused() {
+    let f = fixture(true).await;
+    f.browser(
+        "POST",
+        "/api/updates/plan",
+        Some(json!({ "version": "0.11.1" })),
+    )
+    .await;
+    f.fake.lock().unwrap().wrong_digest = true;
+    let (code, seen) = f.browser("GET", "/api/updates/plan", None).await;
+    assert_eq!(code, 502, "{seen}");
+    let (code, _) = f
+        .device(
+            "POST",
+            "/api/updates/plan/approval",
+            Some(json!({
+                "planId": plan().id,
+                "digest": "0".repeat(64),
+                "challenge": sha256_hex("x"),
+            })),
+        )
+        .await;
+    assert_eq!(code, 502);
+}
+
+#[tokio::test]
+async fn the_updaters_refusals_keep_their_meaning() {
+    let f = fixture(true).await;
+    for (refusal, status) in [
+        (Failure::BUSY, 409),
+        (Failure::REFUSED, 422),
+        (Failure::INVALID, 400),
+        (Failure::PROTOCOL, 502),
+    ] {
+        f.fake.lock().unwrap().refuse = Some(refusal);
+        let (code, refused) = f
+            .browser(
+                "POST",
+                "/api/updates/plan",
+                Some(json!({ "version": "0.11.1" })),
+            )
+            .await;
+        assert_eq!(code, status, "{refusal}: {refused}");
+        if refusal != Failure::PROTOCOL {
+            assert_eq!(refused["error"]["message"], "refused by the stand-in");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_choice_the_updater_would_refuse_does_not_spend_the_grant() {
+    let f = fixture(true).await;
+    f.browser(
+        "POST",
+        "/api/updates/plan",
+        Some(json!({ "version": "0.11.1" })),
+    )
+    .await;
+    // The release is still in its waiting period.
+    f.fake
+        .lock()
+        .unwrap()
+        .active
+        .as_mut()
+        .unwrap()
+        .waiting_until = Some("2999-01-01T00:00:00Z".to_owned());
+    let digest = plan().digest().0;
+    let grant = f.grant(&digest).await;
+    let mut when_idle = consent_body(&digest, &grant);
+    when_idle["choice"] = json!("when_idle");
+    let mut now_with_deadline = consent_body(&digest, &grant);
+    now_with_deadline["deadline"] = json!("2999-01-01T00:00:00Z");
+    let mut no_extra = consent_body(&digest, &grant);
+    no_extra["overrun"] = json!({ "kind": "wait", "extraMinutes": 0 });
+    for (body, status) in [(when_idle, 422), (now_with_deadline, 400), (no_extra, 400)] {
+        let (code, refused) = f
+            .device("POST", "/api/updates/plan/consent", Some(body))
+            .await;
+        assert_eq!(code, status, "{refused}");
+    }
+    assert!(f.sent().iter().all(|sent| sent["op"] != "consent"));
+    // The grant still works for a choice the updater takes.
+    let (code, consented) = f
+        .device(
+            "POST",
+            "/api/updates/plan/consent",
+            Some(consent_body(&digest, &grant)),
+        )
+        .await;
+    assert_eq!(code, 200, "{consented}");
+}
+
+#[tokio::test]
+async fn a_plan_run_by_hand_is_not_offered_for_approval() {
+    let f = fixture(true).await;
+    let mut by_hand = plan();
+    by_hand.consent = Consent::OwnerCli;
+    let digest = by_hand.digest().0;
+    f.fake.lock().unwrap().active = Some(view(&by_hand, PlanState::Ready));
+    let (code, refused) = f
+        .device(
+            "POST",
+            "/api/updates/plan/approval",
+            Some(json!({ "planId": by_hand.id, "digest": digest, "challenge": sha256_hex("x") })),
+        )
+        .await;
+    assert_eq!(code, 409, "{refused}");
+}
+
+#[tokio::test]
+async fn internal_failures_and_odd_ids_say_nothing_of_the_host() {
+    let f = fixture(true).await;
+    let (code, _) = f
+        .browser(
+            "POST",
+            "/api/updates/plan/cancel",
+            Some(json!({ "planId": "x\nforged log line" })),
+        )
+        .await;
+    assert_eq!(code, 400);
+    assert!(f.sent().is_empty());
+    f.fake.lock().unwrap().refuse = Some(Failure::INTERNAL);
+    let (code, refused) = f
+        .browser(
+            "POST",
+            "/api/updates/plan",
+            Some(json!({ "version": "0.11.1" })),
+        )
+        .await;
+    assert_eq!(code, 502);
+    assert_eq!(refused["error"]["message"], "The updater could not do this");
+}

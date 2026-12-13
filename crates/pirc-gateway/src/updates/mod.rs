@@ -6,6 +6,7 @@
 //! versions and those its nodes reported. Nothing here can install anything.
 
 mod fetch;
+mod plan;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -96,6 +97,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/updates", get(read))
         .route("/api/updates/settings", patch(update_settings))
         .route("/api/updates/check", post(check_now))
+        .merge(plan::routes())
 }
 
 impl App {

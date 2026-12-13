@@ -288,6 +288,10 @@ pub struct GatewayConfig {
     /// (`PIRC_UPDATES_GITHUB_BASE`): only a plain-http loopback address, for
     /// tests against a local stand-in. Unset, the checks reach only GitHub.
     pub updates_github_base: Option<String>,
+    /// The update coordinator's control socket (`PIRC_UPDATER_SOCKET`, an
+    /// absolute path; M10 step 6a). Unset, the installation has no updater
+    /// the Gateway can reach, and updates are manual.
+    pub updater_socket: Option<PathBuf>,
 }
 
 impl GatewayConfig {
@@ -340,6 +344,7 @@ impl GatewayConfig {
         let timezone = timezone(env.get("PIRC_TIMEZONE"), env.get("TZ"))?;
         let vapid_subject = vapid_subject(env.get("PIRC_VAPID_SUBJECT"), &allowed_origins[0])?;
         let updates_github_base = updates_github_base(env.get("PIRC_UPDATES_GITHUB_BASE"))?;
+        let updater_socket = updater_socket(env.get("PIRC_UPDATER_SOCKET"))?;
         let dirs = StateDirs::create(env)?;
         Ok(Self {
             host: env.get("PIRC_HOST").unwrap_or("127.0.0.1").to_owned(),
@@ -384,7 +389,17 @@ impl GatewayConfig {
                 .and_then(|value| value.trim().parse::<u64>().ok())
                 .filter(|secs| *secs > 0),
             updates_github_base,
+            updater_socket,
         })
+    }
+}
+
+/// `PIRC_UPDATER_SOCKET`: an absolute path, or unset.
+fn updater_socket(value: Option<&str>) -> Result<Option<PathBuf>, ConfigError> {
+    match value.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(None),
+        Some(path) if path.starts_with('/') => Ok(Some(PathBuf::from(path))),
+        Some(_) => error("PIRC_UPDATER_SOCKET must be an absolute path"),
     }
 }
 
@@ -555,6 +570,18 @@ fn make_private_dir(dir: &Path) -> Result<(), ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_updater_socket_is_an_absolute_path() {
+        assert_eq!(updater_socket(None).unwrap(), None);
+        assert_eq!(updater_socket(Some(" ")).unwrap(), None);
+        assert_eq!(
+            updater_socket(Some("/run/pirc-updater/updater.sock")).unwrap(),
+            Some(PathBuf::from("/run/pirc-updater/updater.sock"))
+        );
+        assert!(updater_socket(Some("updater.sock")).is_err());
+        assert!(updater_socket(Some("@abstract")).is_err());
+    }
 
     #[test]
     fn the_update_base_is_only_a_local_test_server() {

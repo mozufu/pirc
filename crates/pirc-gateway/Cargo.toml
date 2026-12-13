@@ -47,6 +47,7 @@ pirc-protocol = { path = "../pirc-protocol" }
 pirc-providers = { path = "../pirc-providers" }
 pirc-release-fetch = { path = "../pirc-release-fetch" }
 pirc-release-info = { path = "../pirc-release-info" }
+pirc-update-plan = { path = "../pirc-update-plan" }
 
 [dev-dependencies]
 # `Db::memory()` copies a template database (db.rs).
