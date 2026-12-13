@@ -20,12 +20,14 @@
 #   made from the images under test (1.0.0 installed, 1.0.1, a 1.0.2 whose
 #   Gateway does not start, a withdrawn 1.0.3): it refuses the withdrawn
 #   release and changes nothing, updates to 1.0.1 with the chat node linked
-#   again, returns to 1.0.1 by itself when 1.0.2 fails, and rolls back to
-#   1.0.0;
+#   again, returns to 1.0.1 and its backed-up state by itself when 1.0.2
+#   fails, and rolls back to 1.0.0;
 # - the updater's control socket (step 6a): only the Gateway and the updater
 #   see it, owned by the Gateway's user, and the Gateway prepares 1.0.1
-#   through it and cancels the plan; a consented plan drains the Gateway
-#   behind its fence, which is lifted when the plan ends.
+#   through it and cancels the plan;
+# - an update approved through the Gateway (step 6a): it drains the Gateway
+#   behind its fence, backs up, updates to 1.0.1 and lifts the fence; 1.0.2
+#   fails, and 1.0.1 and its state come back, the fence lifted.
 # Uses the published ports 127.0.0.1:8787, 18787 and 15000 and the network
 # 10.247.0.0/29, so do not run it next to a pirc install. Where the host has
 # AppArmor, load deploy/docker/apparmor-pirc-bwrap first.
@@ -160,7 +162,9 @@ docker run -d --name "${helpers[1]}" -v "$work/github:/www:ro" \
 # loopback as PIRC_UPDATES_GITHUB_BASE requires.
 printf '%s\n' 'services:' '  updater:' "    network_mode: container:${helpers[1]}" \
   '    environment:' '      PIRC_UPDATES_GITHUB_BASE: http://127.0.0.1:8080' \
-  "      PIRC_UPDATER_REGISTRY: $registry" > "$work/updater-test.yaml"
+  "      PIRC_UPDATER_REGISTRY: $registry" \
+  '    command: [compose, serve, --socket-owner, "10001:10001", --settle, "10"]' \
+  > "$work/updater-test.yaml"
 run_updater() { # arguments after `pirc-updater compose`
   (cd "$work" && docker compose -p "$project" --env-file pirc-images.env -f compose.yaml \
     -f updater-test.yaml run --rm --quiet-pull updater compose "$@")
@@ -229,44 +233,6 @@ else
   echo "$cancelled"
 fi
 
-# The drain: a consent sent as the Gateway sends it once the owner's grant is
-# spent (the grant itself needs a paired device and the browser, which the
-# Gateway's tests cover). The updater reads the release again and drains; the
-# Gateway puts up its fence, reports drained, and lifts the fence when the plan
-# ends. Backing up is not built yet, so the plan ends aborted.
-updater_ask() { # one request line, as the Gateway's user, through Debian's perl-base
-  docker run --rm -u 10001:10001 -v "${project}_updater-socket:/run/pirc-updater:ro" \
-    --entrypoint perl "$node" -MIO::Socket::UNIX -e '
-      my $s = IO::Socket::UNIX->new(Peer => "/run/pirc-updater/updater.sock") or die "$!\n";
-      print $s "$ARGV[0]\n"; print scalar <$s>;' "$1"
-}
-prepared=$(api POST /api/updates/plan '{"version":"1.0.1"}')
-plan_id=$(grep -o '"id":"upd_[0-9a-f]*"' <<< "$prepared" | head -n 1 | cut -d '"' -f 4)
-for _ in $(seq 1 120); do
-  seen=$(api GET /api/updates/plan)
-  case $seen in *'"state":"ready"'* | *'"state":"aborted"'*) break ;; esac
-  sleep 1
-done
-digest=$(grep -o '"digest":"[0-9a-f]*"' <<< "$seen" | head -n 1 | cut -d '"' -f 4)
-consented=$(updater_ask "{\"protocol\":1,\"request\":{\"op\":\"consent\",\"plan\":\"$plan_id\",\"digest\":\"$digest\",\"choice\":\"now\",\"overrun\":{\"kind\":\"cancel\"}}}")
-fenced=no
-for _ in $(seq 1 60); do
-  seen=$(api GET /api/updates/plan)
-  case $seen in *'"draining":true'*) fenced=yes ;; esac
-  case $seen in *'"active":null'*'"draining":false'*) break ;; esac
-  sleep 1
-done
-if grep -q '"state":"consented"' <<< "$consented" && [ "$fenced" = yes ] &&
-  grep -q '"draining":false' <<< "$seen" && grep -q 'the Gateway drained' <<< "$seen" &&
-  running gateway 1.0.0; then
-  pass "drain: the consented plan drained the Gateway behind its fence, then the fence was lifted"
-else
-  fail "drain: the consented plan did not drain the Gateway (fence seen: $fenced)"
-  echo "$consented"
-  echo "$seen"
-  compose logs --tail 20 updater gateway
-fi
-
 chmod 0640 "$work/pirc-images.env"
 owned=$(owner "$work/pirc-images.env")
 
@@ -311,11 +277,13 @@ else
   fail "updater: the update to 1.0.1 did not complete"
 fi
 linked "after the update to 1.0.1"
-if ! run_updater update 1.0.2 --settle 10 && running gateway 1.0.1 && names "$g101" &&
-  grep -q "$g100" "$work/pirc-images.env.previous"; then
-  pass "updater: 1.0.2 did not start and the install runs 1.0.1 again"
+failed=$(run_updater update 1.0.2 --settle 10 2>&1 || true)
+if grep -q "state from before plan upd_[0-9a-f]* is restored" <<< "$failed" &&
+  running gateway 1.0.1 && names "$g101" && grep -q "$g100" "$work/pirc-images.env.previous"; then
+  pass "updater: 1.0.2 did not start and the install runs 1.0.1 again, its state restored"
 else
   fail "updater: a failed update did not return to 1.0.1"
+  echo "$failed"
 fi
 linked "after the failed update to 1.0.2"
 if run_updater rollback --settle 10 && running gateway 1.0.0 && running chat 1.0.0 &&
@@ -328,6 +296,74 @@ else
   fail "updater: the rollback to 1.0.0 did not complete"
 fi
 linked "after the rollback to 1.0.0"
+
+# -- An update approved through the Gateway (step 6a) --------------------------
+# A consent sent as the Gateway sends it once the owner's grant is spent (the
+# grant itself needs a paired device and the browser, which the Gateway's tests
+# cover). The updater reads the release again and drains; the Gateway puts up
+# its fence and reports drained; the updater backs up, swaps and commits, and
+# the new Gateway lifts the fence. 1.0.2 does not start: the updater puts back
+# 1.0.1 and the state from before, whose Gateway lifts the fence.
+updater_ask() { # one request line, as the Gateway's user, through Debian's perl-base
+  docker run --rm -u 10001:10001 -v "${project}_updater-socket:/run/pirc-updater:ro" \
+    --entrypoint perl "$node" -MIO::Socket::UNIX -e '
+      my $s = IO::Socket::UNIX->new(Peer => "/run/pirc-updater/updater.sock") or die "$!\n";
+      print $s "$ARGV[0]\n"; print scalar <$s>;' "$1"
+}
+update_through_gateway() { # version: prints the last answer of GET /api/updates/plan
+  local prepared plan_id seen digest
+  prepared=$(api POST /api/updates/plan "{\"version\":\"$1\"}")
+  plan_id=$(grep -o '"id":"upd_[0-9a-f]*"' <<< "$prepared" | head -n 1 | cut -d '"' -f 4)
+  for _ in $(seq 1 120); do
+    seen=$(api GET /api/updates/plan)
+    case $seen in *'"state":"ready"'* | *'"state":"aborted"'*) break ;; esac
+    sleep 1
+  done
+  digest=$(grep -o '"digest":"[0-9a-f]*"' <<< "$seen" | head -n 1 | cut -d '"' -f 4)
+  updater_ask "{\"protocol\":1,\"request\":{\"op\":\"consent\",\"plan\":\"$plan_id\",\"digest\":\"$digest\",\"choice\":\"now\",\"overrun\":{\"kind\":\"cancel\"}}}" > "$work/consented"
+  echo no > "$work/fenced"
+  for _ in $(seq 1 300); do
+    seen=$(api GET /api/updates/plan 2> /dev/null || true)
+    case $seen in *'"draining":true'*) echo yes > "$work/fenced" ;; esac
+    case $seen in *'"active":null'*'"draining":false'*) break ;; esac
+    sleep 1
+  done
+  echo "$seen"
+}
+seen=$(update_through_gateway 1.0.1)
+fenced=$(cat "$work/fenced")
+granted=$(grep -o '"id":"upd_[0-9a-f]*"' <<< "$seen" | head -n 1 | cut -d '"' -f 4 || true)
+if grep -q '"state":"consented"' "$work/consented" && [ "$fenced" = yes ] &&
+  grep -q '"state":"done"' <<< "$seen" && grep -q '"draining":false' <<< "$seen" &&
+  running gateway 1.0.1 && running chat 1.0.1 && names "$g101"; then
+  pass "update through the Gateway: drained behind the fence, backed up, updated to 1.0.1, fence lifted"
+else
+  fail "update through the Gateway: not updated to 1.0.1 (fence seen: $fenced)"
+  cat "$work/consented"
+  echo "$seen"
+  compose logs --tail 30 updater gateway
+fi
+linked "after the update to 1.0.1 through the Gateway"
+snapshots=$(compose exec -T updater ls /var/lib/pirc/updater/snapshots 2> /dev/null || true)
+if [ -n "$granted" ] && grep -q "^$granted\$" <<< "$snapshots" &&
+  [ "$(wc -l <<< "$snapshots" | tr -d ' ')" -le 3 ]; then
+  pass "update through the Gateway: backed up as $granted; at most three snapshots kept"
+else
+  fail "update through the Gateway: no snapshot of ${granted:-the plan}, or more than three"
+  echo "$snapshots"
+fi
+seen=$(update_through_gateway 1.0.2)
+fenced=$(cat "$work/fenced")
+if [ "$fenced" = yes ] && grep -q '"state":"rolled_back"' <<< "$seen" &&
+  grep -q '"draining":false' <<< "$seen" && running gateway 1.0.1 && names "$g101" &&
+  compose logs updater 2>&1 | grep "state from before plan upd_[0-9a-f]* is restored" > /dev/null; then
+  pass "update through the Gateway: 1.0.2 did not start; 1.0.1 and its state are back, fence lifted"
+else
+  fail "update through the Gateway: the failed 1.0.2 was not rolled back (fence seen: $fenced)"
+  echo "$seen"
+  compose logs --tail 30 updater gateway
+fi
+linked "after the failed update to 1.0.2 through the Gateway"
 
 if [ "$failures" = 0 ]; then
   echo "all checks passed"
