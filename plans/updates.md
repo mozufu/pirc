@@ -925,11 +925,57 @@ for Compose. Choices made here, for the owner to accept:
   (Gateway); `compose-test.sh` checks the socket's owner and mode, that `chat` does
   not see it, and a plan prepared through the Gateway and cancelled.
 
-Still to do for 6a: the Gateway's drain fence (only then does a consented plan go
-on, through `waiting_idle` and `draining`), backups, apply over the socket, native
-modes, participants and updating the updater; the Dart client and the App's update
-sheet; renewing consent for the same plan without preparing it again (P37); and the
-forward-auth confirmation for Web-only owners (P37).
+_Progress (third part: the drain fence, 2026-12-13):_ built for Compose. The owner
+decided: a message sent during the drain is refused with a retryable `409`, the
+Gateway polls the updater, and a run waiting for the owner's input has ended its
+reply. Choices made here, for the owner to accept:
+
+- **Starting.** **Update now** starts draining right after consent; **Update when
+  idle** records `consented`, then `waiting_idle`, until the Gateway reports
+  `idle` (socket request `idle { plan }`). Before draining, the updater reads the
+  release on GitHub again on a worker that holds the install lock: a refused
+  release (withdrawn, for one) or a plan that comes out different (other than its
+  ID and creation time) aborts the plan, a deadline passed meanwhile expires it,
+  and otherwise it records `draining` with `since`, `limit` (10 minutes later) and
+  `until` in the journal. An **Update now** plan no worker started (after a restart,
+  or while a run by hand held the lock) is started by the timer.
+- **The fence** is one row in the Gateway's database (`update_drain_fence`,
+  schema 1136), so a Gateway started during an update starts fenced. The Gateway
+  polls `status` every 2 seconds while a plan waits to drain, drains or holds the
+  fence (else every 15), puts the fence up for a plan approved through a bound
+  grant from `draining` to before `resuming`, and lifts it when the updater
+  answers with that plan ended or out of those states; never while the updater
+  cannot be reached. While it is up: session commands but Stop and the first
+  message's dispatch and retry answer `409 update_draining`; pot wakes stay
+  queued; due schedules keep their fire time and a run by hand is refused (`409`);
+  pot work cannot open or be instructed (the pot gets the `409`), and an approval's
+  answer is not told to its work session (as when that delivery fails). Lifting it
+  kicks the pots and runs schedules due while it was up as if on time (their grace
+  grows by the time the fence was up).
+- **Drained** (`drained { plan }`) is sent after two polls in a row, with the fence
+  up, that find nothing in progress: no node reports a run `queued`, `running` or
+  `stopping`, and nothing was handed to a node in the last minute without an
+  outcome (a command `dispatched`, a pot wake `delivering` or `delivered`, a
+  schedule run started). `idle` uses the same test without the fence. Runs are known
+  from what the nodes report, in memory, so nothing is reported for 30 seconds
+  after the Gateway starts, nor for 5 minutes after a node's link dropped while it
+  had a run. Each report is sent again after 30 seconds if the plan did not move.
+  Answers to a waiting question are not fenced: an answer restarts the run and the
+  drain waits for it. A plan the Gateway cannot parse leaves the fence as it is;
+  without an updater configured, a fence left over is lifted at start.
+- **Overrun.** At `until` the timer aborts the plan: at the limit for **cancel**,
+  after the extra minutes for **wait**. **Stop at the next tool boundary** needs
+  the node to stop a run there, which it cannot yet, so it cancels at the limit
+  for now. The owner can cancel a `draining` plan.
+- **For now** a drained plan is aborted with nothing changed (the note says so), as
+  backing up is the next part; `compose-test.sh` checks that a consented plan
+  fences the Gateway, is drained and lifts the fence.
+
+Still to do for 6a: backups, apply over the socket, native modes, participants and
+updating the updater; stopping runs at the next tool boundary (the node); the Dart
+client and the App's update sheet (it shows `draining` and resends a refused
+message afterwards); renewing consent for the same plan without preparing it again
+(P37); and the forward-auth confirmation for Web-only owners (P37).
 
 **6b Bound management grants (P48).** Updates and exports (M13) both need an
 approval for one exact thing, so the management grant
