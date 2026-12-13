@@ -21,7 +21,10 @@
 #   Gateway does not start, a withdrawn 1.0.3): it refuses the withdrawn
 #   release and changes nothing, updates to 1.0.1 with the chat node linked
 #   again, returns to 1.0.1 by itself when 1.0.2 fails, and rolls back to
-#   1.0.0.
+#   1.0.0;
+# - the updater's control socket (step 6a): only the Gateway and the updater
+#   see it, owned by the Gateway's user, and the Gateway prepares 1.0.1
+#   through it and cancels the plan.
 # Uses the published ports 127.0.0.1:8787, 18787 and 15000 and the network
 # 10.247.0.0/29, so do not run it next to a pirc install. Where the host has
 # AppArmor, load deploy/docker/apparmor-pirc-bwrap first.
@@ -34,7 +37,9 @@ work=$(mktemp -d)
 project=pirc-test-$$
 port=8787
 failures=0
-compose() { docker compose -p "$project" --project-directory "$work" --env-file "$work/pirc-images.env" "$@"; }
+# From the install directory, as the guide says: the updater service mounts
+# the install at the caller's working directory (PWD).
+compose() { (cd "$work" && docker compose -p "$project" --project-directory "$work" --env-file "$work/pirc-images.env" "$@"); }
 registry=127.0.0.1:15000
 helpers=(pirc-test-registry-$$ pirc-test-github-$$)
 cleanup() {
@@ -169,11 +174,60 @@ owner() { python3 -I -c 'import os, sys; s = os.stat(sys.argv[1]); print(s.st_ui
 # Compose fills in PWD (the updater's mount and working directory) when the
 # caller's environment has none, as under sudo, cron or systemd.
 if (cd "$work" && env -u PWD docker compose -p "$project" --env-file pirc-images.env \
-  --profile updater config --quiet); then
+  config --quiet); then
   pass "compose.yaml reads without PWD in the environment"
 else
   fail "compose.yaml needs PWD in the environment"
 fi
+
+# -- The control socket (step 6a), through the Gateway ---------------------------
+# The updater service, with the stand-ins, answers the Gateway on its socket.
+compose -f "$work/compose.yaml" -f "$work/updater-test.yaml" up -d updater 2>&1 | tail -n 1
+api() { # method path [body]: prints the answer's body and then its status, as the proxy
+  docker run --rm --network host -v "$work/secrets/proxy_secret:/proxy_secret:ro" \
+    --entrypoint bash "$node" -c 'curl -sS -X "$2" -H "Host: pirc.test" \
+      -H "Origin: https://pirc.test" -H "x-pirc-user: test-user" -H "x-pirc-client: web/2" \
+      -H "x-pirc-request: 1" -H "content-type: application/json" \
+      -H "x-pirc-proxy-secret: $(cat /proxy_secret)" ${4:+--data "$4"} \
+      -w "\n%{http_code}" "http://127.0.0.1:$1$3"' api "$port" "$@"
+}
+socket=/run/pirc-updater/updater.sock
+mode=$(compose exec -T updater stat -c '%u %a' "$socket" 2> /dev/null || true)
+if [ "$mode" = "10001 600" ] && compose exec -T chat sh -c "test ! -e $socket" 2> /dev/null; then
+  pass "control socket: owned by the Gateway's user, mode 0600, not in the chat container"
+else
+  fail "control socket: ${mode:-missing}, or the chat container sees it"
+fi
+seen=""
+for _ in $(seq 1 30); do
+  seen=$(api GET /api/updates/plan)
+  case $seen in *'"available":true'*) break ;; esac
+  sleep 1
+done
+prepared=$(api POST /api/updates/plan '{"version":"1.0.1"}')
+plan_id=$(grep -o '"id":"upd_[0-9a-f]*"' <<< "$prepared" | head -n 1 | cut -d '"' -f 4)
+for _ in $(seq 1 120); do
+  seen=$(api GET /api/updates/plan)
+  case $seen in *'"state":"ready"'* | *'"state":"aborted"'*) break ;; esac
+  sleep 1
+done
+if [ -n "$plan_id" ] && grep -q '^202$' <<< "$prepared" && grep -q '"state":"ready"' <<< "$seen" &&
+  grep -q "\"id\":\"$plan_id\"" <<< "$seen"; then
+  pass "control socket: the Gateway prepared 1.0.1 through the updater ($plan_id is ready)"
+else
+  fail "control socket: no ready plan for 1.0.1"
+  echo "$prepared"
+  echo "$seen"
+  compose logs --tail 20 updater
+fi
+cancelled=$(api POST /api/updates/plan/cancel "{\"planId\":\"$plan_id\"}")
+if grep -q '"state":"aborted"' <<< "$cancelled" && running gateway 1.0.0; then
+  pass "control socket: the plan was cancelled and nothing changed"
+else
+  fail "control socket: the plan was not cancelled"
+  echo "$cancelled"
+fi
+
 chmod 0640 "$work/pirc-images.env"
 owned=$(owner "$work/pirc-images.env")
 
@@ -191,7 +245,8 @@ run_updater update 1.0.1 --settle 300 > "$work/killed.log" 2>&1 &
 killed_run=$!
 for _ in $(seq 1 120); do running gateway 1.0.1 2> /dev/null && break; sleep 1; done
 docker kill "$(docker ps -q --filter "label=com.docker.compose.project=$project" \
-  --filter label=com.docker.compose.service=updater)" > /dev/null
+  --filter label=com.docker.compose.service=updater \
+  --filter label=com.docker.compose.oneoff=True)" > /dev/null
 wait "$killed_run" || true
 killed_plan=$(grep -o 'upd_[0-9a-f]*' "$work/killed.log" | head -n 1)
 reconciled=$(run_updater update 1.0.1 --settle 10 2>&1 || true)
