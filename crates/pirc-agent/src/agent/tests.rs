@@ -1182,6 +1182,8 @@ async fn a_context_window_too_small_for_the_reserve_is_named() {
 struct BoundaryProbe {
     agent: RefCell<Weak<Agent>>,
     ran: RefCell<Vec<String>>,
+    /// Queued as a follow-up while the first call runs.
+    queue: Option<&'static str>,
 }
 
 impl Tool for BoundaryProbe {
@@ -1205,6 +1207,9 @@ impl Tool for BoundaryProbe {
             self.ran.borrow_mut().push("ran".to_owned());
             let agent = self.agent.borrow().upgrade();
             if first && let Some(agent) = agent {
+                if let Some(text) = self.queue {
+                    agent.follow_up(text.to_owned(), Vec::new());
+                }
                 agent.abort_at_tool_boundary();
                 // The call is not cut short: it finishes its work.
                 tokio::task::yield_now().await;
@@ -1292,6 +1297,45 @@ async fn a_tool_boundary_stop_outside_a_call() {
             );
             agent.idle().await;
             assert!(!agent.is_running());
+        })
+        .await;
+}
+
+/// A message queued before the stop is not dropped: the agent's queue is
+/// only in memory, so it starts the next run as after any stop without
+/// clearing (the drain then waits for that run).
+#[tokio::test]
+async fn a_tool_boundary_stop_keeps_queued_messages() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = crate::tools::testing::config(&dir.path().display().to_string(), json!({}));
+    let mut run = ScriptedRun::new(vec![
+        (vec![probe("c1"), probe("c2")], StopReason::ToolUse),
+        (
+            vec![reply_text("Answered the queued one.")],
+            StopReason::Stop,
+        ),
+    ]);
+    let tool = Rc::new(BoundaryProbe {
+        queue: Some("and this too"),
+        ..BoundaryProbe::default()
+    });
+    run.tools = vec![tool.clone()];
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let agent = run.agent(dir.path(), config);
+            *tool.agent.borrow_mut() = Rc::downgrade(&agent);
+            agent.prompt("Run them".to_owned(), Vec::new()).unwrap();
+            for _ in 0..20_000 {
+                if run.stream.requests.borrow().len() == 2 && !agent.running.get() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert_eq!(tool.ran.borrow().len(), 1);
+            let requests = run.stream.requests.borrow();
+            assert_eq!(requests.len(), 2);
+            assert!(requests[1].contains("and this too"), "{}", requests[1]);
+            assert_eq!(agent.pending_count(), 0);
         })
         .await;
 }
