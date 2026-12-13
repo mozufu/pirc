@@ -388,6 +388,35 @@ class UpdatePlanApi {
     );
   }
 
+  /// The owner's consent from the browser itself, for an owner with no
+  /// paired device (P37): no grant; the request repeats the plan's
+  /// [confirmVersion], which the Web app asks the owner to confirm.
+  Future<UpdatePlanView> browserConsent({
+    required String planId,
+    required String digest,
+    required String confirmVersion,
+    required UpdateChoice choice,
+    required UpdateOverrun overrun,
+    DateTime? deadline,
+  }) async {
+    if (choice == UpdateChoice.now && deadline != null) {
+      throw ArgumentError.value(deadline, 'deadline', 'only for when idle');
+    }
+    return UpdatePlanView.fromJson(
+      field(
+        await api.post('$_base/browser-consent', {
+          'planId': planId,
+          'digest': digest,
+          'confirmVersion': confirmVersion,
+          'choice': choice.wire,
+          if (deadline != null) 'deadline': formatPlanTime(deadline),
+          'overrun': overrun.toJson(),
+        }),
+        'plan',
+      ),
+    );
+  }
+
   /// Makes the last plan, which expired before it started, `ready` again
   /// for a new approval (P37); nothing is downloaded.
   Future<UpdatePlanView> renew({

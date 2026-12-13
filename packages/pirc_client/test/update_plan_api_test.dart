@@ -232,6 +232,33 @@ void main() {
       expect(transport.requests.last.path, '/api/updates/plan/renew');
     });
 
+    test('a Web-only owner consents in the browser, without a grant', () async {
+      final transport = FakeTransport(
+        onSend: (request) async =>
+            reply(200, {'plan': _view(state: 'consented')}),
+      );
+      final api = UpdatePlanApi(ApiClient(transport));
+      final view = await api.browserConsent(
+        planId: _id,
+        digest: _digest,
+        confirmVersion: '0.12.0',
+        choice: UpdateChoice.now,
+        overrun: const UpdateOverrun.wait(30),
+      );
+      expect(view.state, 'consented');
+      expect(
+        transport.requests.single.path,
+        '/api/updates/plan/browser-consent',
+      );
+      expect(transport.requests.single.json, {
+        'planId': _id,
+        'digest': _digest,
+        'confirmVersion': '0.12.0',
+        'choice': 'now',
+        'overrun': {'kind': 'wait', 'extraMinutes': 30},
+      });
+    });
+
     test('Update now takes no deadline', () {
       final api = UpdatePlanApi(ApiClient(FakeTransport()));
       expect(

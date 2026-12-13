@@ -123,6 +123,10 @@ _Plan _gateway({Map<String, Object?>? active}) {
     plan.active = _view('consented');
     return {'plan': plan.active};
   };
+  gateway.json['POST /api/updates/plan/browser-consent'] = (_) {
+    plan.active = _view('consented');
+    return {'plan': plan.active};
+  };
   gateway.json['POST /api/updates/plan/cancel'] = (_) {
     plan.last = _view('aborted', note: 'Cancelled by the owner.');
     plan.active = null;
@@ -393,7 +397,9 @@ void main() {
       expect(find.byKey(const Key('update-plan-cancel')), findsNothing);
     });
 
-    appTest('the Web app asks for a paired app to approve', (tester) async {
+    appTest('the Web app approves in the browser after two confirmations', (
+      tester,
+    ) async {
       final plan = _gateway(active: _view('ready'));
       await pumpApp(
         tester,
@@ -404,7 +410,26 @@ void main() {
       );
       await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
       expect(find.byKey(const Key('update-sheet-web')), findsOneWidget);
+      // No grant on the Web: the browser is the approval.
       expect(find.byKey(const Key('update-approve')), findsNothing);
+      await _tapVisible(tester, find.byKey(const Key('update-approve-here')));
+      // Inside the waiting period, then the version.
+      expect(find.byKey(const Key('update-confirm')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('update-confirm-yes')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('update-confirm-web')), findsOneWidget);
+      expect(find.text('Update pirc to 0.12.2?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('update-confirm-web-yes')));
+      await tester.pumpAndSettle();
+      expect(plan.body('POST', '/api/updates/plan/browser-consent'), {
+        'planId': _id,
+        'digest': _digest,
+        'confirmVersion': '0.12.2',
+        'choice': 'now',
+        'overrun': {'kind': 'cancel'},
+      });
+      expect(plan.gateway.sent('POST', '/api/updates/plan/approval'), isEmpty);
+      expect(find.byKey(const Key('update-sheet')), findsNothing);
     });
 
     appTest('the Chat tab shows a banner while the Gateway drains', (

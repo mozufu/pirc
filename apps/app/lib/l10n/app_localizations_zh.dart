@@ -4593,7 +4593,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateSheetPlanChanged => '計畫已變更，請重新檢視。';
 
   @override
-  String get updateSheetWebOnly => '請從已配對的 App 核准更新。';
+  String get updateSheetWebOnly => '你在這裡，也就是目前登入的瀏覽器中核准。';
+
+  @override
+  String get updateSheetApproveHere => '核准';
+
+  @override
+  String updateSheetWebConfirmTitle(String version) {
+    return '要把 pirc 更新到 $version 嗎？';
+  }
+
+  @override
+  String get updateSheetWebConfirmBody =>
+      '你以這個 pirc 擁有者的身分核准這個計畫。會停止的項目已列在計畫中。';
 
   @override
   String get updateDrainingBanner => 'pirc 正在更新。新訊息和工作會等更新完成後再開始。';

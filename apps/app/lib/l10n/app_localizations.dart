@@ -8195,8 +8195,26 @@ abstract class AppLocalizations {
   /// No description provided for @updateSheetWebOnly.
   ///
   /// In en, this message translates to:
-  /// **'Approve updates from a paired app.'**
+  /// **'You approve here, in the browser you are signed in to.'**
   String get updateSheetWebOnly;
+
+  /// No description provided for @updateSheetApproveHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve'**
+  String get updateSheetApproveHere;
+
+  /// No description provided for @updateSheetWebConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update pirc to {version}?'**
+  String updateSheetWebConfirmTitle(String version);
+
+  /// No description provided for @updateSheetWebConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'You approve this plan as the owner of this pirc. What stops is listed in the plan.'**
+  String get updateSheetWebConfirmBody;
 
   /// No description provided for @updateDrainingBanner.
   ///

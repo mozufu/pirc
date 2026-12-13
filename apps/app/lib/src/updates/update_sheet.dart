@@ -287,6 +287,77 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
         );
   }
 
+  /// The Web app: the owner approves in this browser (P37), after the
+  /// waiting-period confirmation and one naming the version.
+  Future<void> _approveHere(UpdatePlanView view, bool waiting) async {
+    final l10n = AppLocalizations.of(context);
+    final api = ref.read(connectionProvider).connection?.api;
+    if (api == null) return;
+    Future<bool> confirm(
+      Key key,
+      String title,
+      String body,
+      String yes,
+    ) async =>
+        await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            key: key,
+            title: Text(title),
+            content: Text(body),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(l10n.cancel),
+              ),
+              FilledButton(
+                key: Key('${(key as ValueKey<String>).value}-yes'),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(yes),
+              ),
+            ],
+          ),
+        ) ==
+        true;
+    if (waiting &&
+        !await confirm(
+          const Key('update-confirm'),
+          l10n.updateSheetConfirmTitle,
+          l10n.updateSheetConfirmBody(_hoursSince(view), _waitingHours),
+          l10n.updateSheetNow,
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    if (!await confirm(
+      const Key('update-confirm-web'),
+      l10n.updateSheetWebConfirmTitle(view.plan.toVersion),
+      l10n.updateSheetWebConfirmBody,
+      l10n.updateSheetApproveHere,
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    final navigator = Navigator.of(context);
+    final deadline = _choice == UpdateChoice.whenIdle
+        ? ref.read(clockProvider)().add(Duration(hours: _deadline))
+        : null;
+    final done = await _guard(
+      context,
+      ref,
+      () => UpdatePlanApi(api).browserConsent(
+        planId: view.plan.id,
+        digest: view.digest,
+        confirmVersion: view.plan.toVersion,
+        choice: _choice,
+        overrun: _overrunValue,
+        deadline: deadline,
+      ),
+    );
+    ref.invalidate(updatePlanProvider);
+    if (done && navigator.mounted) navigator.pop();
+  }
+
   Future<void> _notNow(UpdatePlanView view) async {
     final api = ref.read(connectionProvider).connection?.api;
     final navigator = Navigator.of(context);
@@ -445,9 +516,27 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
                 : (value) => setState(() => _extra = value ?? 30),
           ),
         ..._approvalState(context, approval, view),
-        if (web)
-          Text(l10n.updateSheetWebOnly, key: const Key('update-sheet-web'))
-        else
+        if (web) ...[
+          Text(l10n.updateSheetWebOnly, key: const Key('update-sheet-web')),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                key: const Key('update-approve-here'),
+                onPressed: () => unawaited(
+                  _approveHere(view, waiting && _choice == UpdateChoice.now),
+                ),
+                child: Text(l10n.updateSheetApproveHere),
+              ),
+              OutlinedButton(
+                key: const Key('update-not-now'),
+                onPressed: () => unawaited(_notNow(view)),
+                child: Text(l10n.updateSheetNotNow),
+              ),
+            ],
+          ),
+        ] else
           Wrap(
             spacing: 8,
             runSpacing: 8,

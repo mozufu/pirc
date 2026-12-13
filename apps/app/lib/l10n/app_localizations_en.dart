@@ -4835,7 +4835,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateSheetPlanChanged => 'The plan changed. Review it again.';
 
   @override
-  String get updateSheetWebOnly => 'Approve updates from a paired app.';
+  String get updateSheetWebOnly =>
+      'You approve here, in the browser you are signed in to.';
+
+  @override
+  String get updateSheetApproveHere => 'Approve';
+
+  @override
+  String updateSheetWebConfirmTitle(String version) {
+    return 'Update pirc to $version?';
+  }
+
+  @override
+  String get updateSheetWebConfirmBody =>
+      'You approve this plan as the owner of this pirc. What stops is listed in the plan.';
 
   @override
   String get updateDrainingBanner =>

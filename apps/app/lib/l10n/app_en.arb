@@ -3247,7 +3247,17 @@
     }
   },
   "updateSheetPlanChanged": "The plan changed. Review it again.",
-  "updateSheetWebOnly": "Approve updates from a paired app.",
+  "updateSheetWebOnly": "You approve here, in the browser you are signed in to.",
+  "updateSheetApproveHere": "Approve",
+  "updateSheetWebConfirmTitle": "Update pirc to {version}?",
+  "@updateSheetWebConfirmTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateSheetWebConfirmBody": "You approve this plan as the owner of this pirc. What stops is listed in the plan.",
   "updateDrainingBanner": "pirc is updating. New messages and runs wait until it is done.",
   "composerUpdateDraining": "pirc is updating, so this message was not sent. It stays here: send it again when the update is done.",
   "updatePlanRenew": "Approve the update to {version} again",
