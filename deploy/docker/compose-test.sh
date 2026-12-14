@@ -535,28 +535,35 @@ YAML
     linked "after $2 was refused"
   }
 
+  # Every Gateway container's log, polled so a container the updater removes
+  # again (a failed one) leaves its log behind.
+  start_gateway_logs() {
+    rm -f "$work"/gwlog-*
+    (
+      while :; do
+        for id in $(docker ps -aq --filter "label=com.docker.compose.project=$project" \
+          --filter label=com.docker.compose.service=gateway); do
+          docker logs "$id" > "$work/gwlog.tmp" 2>&1 && mv "$work/gwlog.tmp" "$work/gwlog-$id"
+        done
+        sleep 0.2
+      done
+    ) &
+    watcher=$!
+  }
+  stop_gateway_logs() { kill "$watcher" 2> /dev/null || true; }
+
   # 1. A migration that fails: the second build's step fails on a database that
   # holds the marker workspace. The updater puts back the first build and the
   # state from before; the work is done once there. The failed Gateway's log
   # is kept as it dies.
-  rm -f "$work"/gwlog-*
-  (
-    while :; do
-      for id in $(docker ps -aq --filter "label=com.docker.compose.project=$project" \
-        --filter label=com.docker.compose.service=gateway); do
-        docker logs "$id" > "$work/gwlog.tmp" 2>&1 && mv "$work/gwlog.tmp" "$work/gwlog-$id"
-      done
-      sleep 0.2
-    done
-  ) &
-  watcher=$!
+  start_gateway_logs
   if stack_test compose_update_with_a_failing_migration; then
     pass "failing migration: the plan rolled back, the first build and its state are back, and the work ran once"
   else
     fail "failing migration: the scenario failed"
     show_log compose_update_with_a_failing_migration
   fi
-  kill "$watcher" 2> /dev/null || true
+  stop_gateway_logs
   if running gateway 1.0.0 && running chat 1.0.0 && names "$g100" &&
     cat "$work"/gwlog-* | grep -Eq 'the schema step from [0-9]+ failed' &&
     compose logs updater 2>&1 | grep -q "state from before plan upd_[0-9a-f]* is restored"; then
@@ -593,11 +600,16 @@ YAML
   # 3. The update goes through: the new Gateway and chat node run, the work is
   # done once, nothing ran before the commit, and a write after the commit
   # survives a kill of the whole host.
+  start_gateway_logs
   if stack_test compose_update_between_two_builds; then
     pass "update between two builds: the reply, the wake and the schedule each ran once; no work before the commit; a write after the commit survived the killed host"
   else
     fail "update between two builds: the scenario failed"
     show_log compose_update_between_two_builds
+  fi
+  stop_gateway_logs
+  if ! running gateway 1.0.1; then
+    for f in "$work"/gwlog-*; do echo "== $f"; tail -n 40 "$f"; done
   fi
   if running gateway 1.0.1 && running chat 1.0.1 && names "$gB"; then
     pass "update between two builds: the install runs the second build"
