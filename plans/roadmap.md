@@ -9,23 +9,23 @@ acceptance, activation.
 
 ## Status
 
-| Milestone                                                             | Design   | Code        | Acceptance | Notes                                                                                                                   |
-| --------------------------------------------------------------------- | -------- | ----------- | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
-| [M0 Unify the working tree](#m0-unify-the-working-tree)               | complete | complete    | n/a        | `e1a08db9`, `162c113b`                                                                                                  |
-| [M1 Plans reset](#m1-plans-reset)                                     | complete | in progress |            | steps 1–3 done (`287f1152`, `a165ee7a`, retirement)                                                                     |
-| [M2 Backend baseline](#m2-backend-baseline)                           | complete | complete    |            | 6 moved to M4; 88 conformance tests set aside until M4.11                                                               |
-| [M3 Usage ledger](#m3-usage-ledger)                                   | complete | complete    |            | P20; steps 1–4 done, step 5 is built with pot budgets in M4                                                             |
-| [M4 Pots backend](#m4-pots-backend)                                   | complete | complete    |            | steps 0–13 done; 232 conformance tests on Linux                                                                         |
-| [M5 Client foundation](#m5-client-foundation)                         | complete | complete    |            | `f81ba7fd`…`f2fed4aa`; CI green at `02f1ad55`                                                                           |
-| [M6 Work and settings screens](#m6-work-and-settings-screens)         | complete | complete    |            | finished after review; 12 rewritten; Memory panel removed                                                               |
-| [M7 Pots screens](#m7-pots-screens)                                   | complete | complete    |            | steps 0–14 done; goldens of every E screen at four widths                                                               |
-| [M8 Android cutover](#m8-android-cutover)                             | complete | complete    | passed     | Step 9 merged in `34a49c41`; Client, signed APK and Check passed. Owner passed A–F; optional G1 not recorded as passed. |
-| [M9 Security review and hardening](#m9-security-review-and-hardening) | complete | complete    | passed     | [security.md](security.md); steps 0–10 done; every finding fixed, accepted or moved; real-model check passed            |
-| [M10 Versions and updates](#m10-versions-and-updates)                 | design   | in progress |            | [updates.md](updates.md); 0–4, 5a, 6b done; 7 built, dry run waits (P59); 5b–5d, 6a built but node hosts; images off    |
-| [M11 Web and macOS cutover](#m11-web-and-macos-cutover)               | outline  |             |            | P34                                                                                                                     |
-| [M12 Embedded Tailscale](#m12-embedded-tailscale)                     | spike    |             |            |                                                                                                                         |
-| [M13 Final review and polish](#m13-final-review-and-polish)           | design   |             |            | [polish.md](polish.md)                                                                                                  |
-| [M14 Release](#m14-release)                                           | outline  |             |            |                                                                                                                         |
+| Milestone                                                             | Design   | Code        | Acceptance | Notes                                                                                                                                       |
+| --------------------------------------------------------------------- | -------- | ----------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| [M0 Unify the working tree](#m0-unify-the-working-tree)               | complete | complete    | n/a        | `e1a08db9`, `162c113b`                                                                                                                      |
+| [M1 Plans reset](#m1-plans-reset)                                     | complete | in progress |            | steps 1–3 done (`287f1152`, `a165ee7a`, retirement)                                                                                         |
+| [M2 Backend baseline](#m2-backend-baseline)                           | complete | complete    |            | 6 moved to M4; 88 conformance tests set aside until M4.11                                                                                   |
+| [M3 Usage ledger](#m3-usage-ledger)                                   | complete | complete    |            | P20; steps 1–4 done, step 5 is built with pot budgets in M4                                                                                 |
+| [M4 Pots backend](#m4-pots-backend)                                   | complete | complete    |            | steps 0–13 done; 232 conformance tests on Linux                                                                                             |
+| [M5 Client foundation](#m5-client-foundation)                         | complete | complete    |            | `f81ba7fd`…`f2fed4aa`; CI green at `02f1ad55`                                                                                               |
+| [M6 Work and settings screens](#m6-work-and-settings-screens)         | complete | complete    |            | finished after review; 12 rewritten; Memory panel removed                                                                                   |
+| [M7 Pots screens](#m7-pots-screens)                                   | complete | complete    |            | steps 0–14 done; goldens of every E screen at four widths                                                                                   |
+| [M8 Android cutover](#m8-android-cutover)                             | complete | complete    | passed     | Step 9 merged in `34a49c41`; Client, signed APK and Check passed. Owner passed A–F; optional G1 not recorded as passed.                     |
+| [M9 Security review and hardening](#m9-security-review-and-hardening) | complete | complete    | passed     | [security.md](security.md); steps 0–10 done; every finding fixed, accepted or moved; real-model check passed                                |
+| [M10 Versions and updates](#m10-versions-and-updates)                 | design   | in progress |            | [updates.md](updates.md); 0–4, 5a, 6b done; 7 built, dry run waits (P59); 5b–5d, 6a built; node hosts moved before 0.11.0 (P66); images off |
+| [M11 Web and macOS cutover](#m11-web-and-macos-cutover)               | outline  |             |            | P34                                                                                                                                         |
+| [M12 Embedded Tailscale](#m12-embedded-tailscale)                     | spike    |             |            |                                                                                                                                             |
+| [M13 Final review and polish](#m13-final-review-and-polish)           | design   |             |            | [polish.md](polish.md)                                                                                                                      |
+| [M14 Release](#m14-release)                                           | outline  |             |            |                                                                                                                                             |
 
 **Renumbered on 2026-11-28 (P21).** M9, M10 and M13 were inserted; the former M9
 (Web and macOS cutover) is now M11, the former M10 (Embedded Tailscale) M12 and the
@@ -1609,6 +1609,9 @@ Outline: release **pirc 0.11.0**, tag `v0.11.0` (P35). Update `README.md`,
 `docs/`, version manifests and any live product labels; run the full validation
 requested by the owner; publish the breaking-cutover notice in the changelog.
 Android artifacts: both the `standard` and the `tailscale` APK.
+
+Before tagging: the node-host participants and the updater envelope are built and
+tested (P66; [updates.md](updates.md), "After M10, before 0.11.0").
 
 Also: enable immutable releases, publish the release, then add 0.11.0 as supported
 to the release index; `SECURITY.md` (M9 step 8)

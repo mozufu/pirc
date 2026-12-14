@@ -1209,11 +1209,13 @@ of the done-when list:
   with real systemd and launchd.
 
 Still to do for 6a: participants on node hosts (the plan across hosts, the
-update-only link, offline nodes updated on reconnect). The owner keeps them deferred
-(2026-12-14). The updater envelope that the participants design says "ships in
-0.11.0" does not exist yet (only `v0.11.0-dev.1` is tagged): it must land before
-0.11.0 is released, or every 0.11.0 node lacks it. Its shape and the version window
-it is accepted across are decided first, by the owner.
+update-only link, offline nodes updated on reconnect). They leave M10 (P66, 2026-12-14)
+but stay a **release gate for 0.11.0**: the updater envelope that the participants
+design says "ships in 0.11.0" does not exist yet (only `v0.11.0-dev.1` is tagged), and
+it must land before 0.11.0 is released, or every 0.11.0 node lacks it. Its shape and
+the version window it is accepted across are decided first, by the owner; then the
+envelope and the participants are built and tested with the checks listed under
+**After M10, before 0.11.0** below.
 
 **6b Bound management grants (P48).** Updates and exports (M13) both need an
 approval for one exact thing, so the management grant
@@ -1372,14 +1374,25 @@ names them.
 Gateway and Node between two local builds, with a reply in progress, a queued
 wake and a schedule due during the update, and show all three complete once.
 Tests also cover an offline Node with a protocol change (blocks before drain), an
-offline Node without one (updated on reconnect, and refused after 7 days without a
-new approval), an unsupported Node, a participant lost after swapping, a withdrawal
+unsupported Node (a registered node without a participant blocks a protocol- or
+schema-changing update), a withdrawal
 before and after draining started, a token expiring before draining and an
 **Update when idle** deadline passing (plan expires, nothing changed), a mismatched
-plan digest, the update-only node link between different node protocols, the updater updating itself and falling back, a failing migration, and a killed updater or host after drain,
+plan digest, the updater updating itself and falling back, a failing migration, and a killed updater or host after drain,
 backup, swap, migration and commit. Verify that recovery follows the same update
 ID, no mixed-version installation processes work, pre-commit rollback preserves
 data, and post-commit recovery does not discard new writes.
+
+**After M10, before 0.11.0 (P66).** Moved out of M10's done-when on 2026-12-14; `v0.11.0`
+is not tagged until they pass:
+
+- the updater envelope, its shape and accepted version window decided by the owner,
+  built and shipped in the 0.11.0 binaries;
+- the update-only node link between different node protocols;
+- an offline Node without a protocol change updated on reconnect, and refused after
+  7 days without a new approval;
+- a participant lost after swapping;
+- the plan across hosts with participants (preflight, swap and health on node hosts).
 
 ## Step 7 — Release pipeline (M10A)
 
