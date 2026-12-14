@@ -84,7 +84,13 @@ pub struct FakeLlm {
 
 impl FakeLlm {
     pub async fn start() -> std::io::Result<Self> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        Self::start_on(0).await
+    }
+
+    /// As [`FakeLlm::start`], on a given loopback port (0 picks one): for an
+    /// installation whose models file was written before the test started.
+    pub async fn start_on(port: u16) -> std::io::Result<Self> {
+        let listener = TcpListener::bind(("127.0.0.1", port)).await?;
         let url = format!("http://{}", listener.local_addr()?);
         let script = Arc::new(Mutex::new(Script::default()));
         let app = Router::new()

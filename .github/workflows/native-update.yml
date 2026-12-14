@@ -1,0 +1,107 @@
+name: Native update
+
+# The native updater under real service managers (plans/updates.md, step 6's
+# done-when): systemd on Linux and launchd on macOS update a Gateway and a chat
+# node between two local builds of this tree (product versions 1.0.0 and 1.0.1,
+# scripts/native-update/build.sh) while a reply is in progress, a pot wake is
+# queued and a schedule falls due, and the test shows each complete once. It also
+# kills the updater before and after the commit, and runs a release whose Gateway
+# does not start (crates/pirc-conformance/tests/native_update.rs).
+#
+# GitHub is a loopback stand-in (PIRC_UPDATES_GITHUB_BASE); the model is a fake
+# server on the test's side. Nothing is downloaded from or published to GitHub.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/native-update.yml
+      - scripts/native-update/**
+      - crates/pirc-updater/**
+      - crates/pirc-update-plan/**
+      - crates/pirc-release-fetch/**
+      - crates/pirc-release-info/**
+      - crates/pirc-bundle/**
+      - crates/pirc-gateway/src/updates/**
+      - crates/pirc-conformance/tests/native_update.rs
+      - Cargo.lock
+  pull_request:
+    paths:
+      - .github/workflows/native-update.yml
+      - scripts/native-update/**
+      - crates/pirc-updater/**
+      - crates/pirc-update-plan/**
+      - crates/pirc-release-fetch/**
+      - crates/pirc-release-info/**
+      - crates/pirc-bundle/**
+      - crates/pirc-gateway/src/updates/**
+      - crates/pirc-conformance/tests/native_update.rs
+      - Cargo.lock
+  workflow_dispatch:
+
+concurrency:
+  group: native-update-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    # Real systemd in both modes the guide describes. System mode is the one it
+    # recommends for an always-on server: the accounts pirc and pirc-updater, the
+    # polkit rule that lets pirc-updater restart only the registered units, and
+    # the control socket that only the pirc group opens. Same-user mode runs the
+    # updater and the services as one user, in that user's systemd manager.
+    #
+    # System mode does not get past the backup yet: the Gateway and the node
+    # restrict the files they create to their own user (0600 and 0700), so the
+    # updater, which reads the state through the pirc group, cannot copy it. That
+    # leg is marked as a known failure until it is decided how the state is
+    # shared, and its log lists what the services left.
+    name: Linux (systemd, ${{ matrix.mode }} mode)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    continue-on-error: ${{ matrix.known-failure }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: user
+            known-failure: false
+          - mode: system
+            known-failure: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          shared-key: native-update-linux
+      - name: Build the tree as two product versions
+        run: scripts/native-update/build.sh "$RUNNER_TEMP/native"
+      - name: Update the install with the real updater
+        env:
+          PIRC_NATIVE_MODE: ${{ matrix.mode }}
+        run: scripts/native-update/linux.sh "$RUNNER_TEMP/native"
+
+  macos:
+    # Real launchd, same-user mode (the only mode on macOS): LaunchAgents
+    # bootstrapped into the runner user's GUI domain.
+    name: macOS (launchd, same-user mode)
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - name: Build the tree as two product versions
+        run: scripts/native-update/build.sh "$RUNNER_TEMP/native"
+      - name: Update the install with the real updater
+        run: scripts/native-update/macos.sh "$RUNNER_TEMP/native"
