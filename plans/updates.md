@@ -1189,9 +1189,11 @@ of the done-when list:
   rollback restoring the state; the fence holding wakes, schedules and new runs,
   and a run in progress holding the drain; a reply in progress, a queued pot wake
   and a schedule due during an update, each done exactly once after the Gateway and
-  the chat node restart (`crates/pirc-conformance/tests/update_drain.rs`, with a
-  stand-in coordinator on the control socket; it restarts the same build, run on
-  macOS); an offline node with a protocol change
+  the chat node restart, or are killed as a host that dies after the drain kills
+  them; until the plan commits, the restarted processes do no work (the fence is
+  up again, the wake and the schedule wait, a prompt is refused)
+  (`crates/pirc-conformance/tests/update_drain.rs`, with a stand-in coordinator on
+  the control socket; it restarts the same build, run on macOS); an offline node with a protocol change
   (blocks before drain); journals of 0.11.0 still read.
 - not covered: that same check between two different builds, on Linux CI; an
   offline node updated on reconnect, refused after 7
@@ -1201,8 +1203,9 @@ of the done-when list:
   such); a participant lost after swapping;
   a token expiring before draining (the grant's expiry is tested in the grant
   store, but no test sends an expired grant to `/consent`); a failing migration in
-  a real update beyond a Gateway that does not start; a killed host; that no
-  mixed-version processes work; the native update on Linux CI and macOS
+  a real update beyond a Gateway that does not start; a killed host with the real
+  updater on it (the updater's own restart is tested apart); processes of two
+  different versions refusing work together, beyond the fence; the native update on Linux CI and macOS
   with real systemd and launchd.
 
 Still to do for 6a: participants on node hosts (the plan across hosts, the
