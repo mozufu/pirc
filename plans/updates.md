@@ -1201,7 +1201,11 @@ of the done-when list:
   with real systemd and launchd.
 
 Still to do for 6a: participants on node hosts (the plan across hosts, the
-update-only link, offline nodes updated on reconnect).
+update-only link, offline nodes updated on reconnect). The owner keeps them deferred
+(2026-12-14). The updater envelope that the participants design says "ships in
+0.11.0" does not exist yet (only `v0.11.0-dev.1` is tagged): it must land before
+0.11.0 is released, or every 0.11.0 node lacks it. Its shape and the version window
+it is accepted across are decided first, by the owner.
 
 **6b Bound management grants (P48).** Updates and exports (M13) both need an
 approval for one exact thing, so the management grant
