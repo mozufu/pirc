@@ -2102,6 +2102,7 @@ dependencies = [
  "nix",
  "p256",
  "pirc-protocol",
+ "pirc-update-plan",
  "regex",
  "reqwest",
  "rustls",

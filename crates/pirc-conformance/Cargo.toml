@@ -26,6 +26,7 @@ tokio = { version = "1", features = ["full"] }
 tokio-tungstenite = "0.30"
 
 pirc-protocol = { path = "../pirc-protocol" }
+pirc-update-plan = { path = "../pirc-update-plan" }
 
 [dev-dependencies]
 insta = { version = "1", features = ["json"] }

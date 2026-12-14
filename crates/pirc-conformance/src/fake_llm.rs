@@ -36,6 +36,9 @@ pub enum Reply {
     },
     /// Answer with a non-streaming HTTP error.
     Status(u16, String),
+    /// Stream the first chunk of this reply, then hold the rest until the
+    /// gate opens: a reply in progress.
+    Held(crate::agent::Gate, Box<Reply>),
 }
 
 /// One scripted reply to `GET /v1/models`.
@@ -179,12 +182,27 @@ async fn complete(
         let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         return (status, body).into_response();
     }
+    let (reply, gate) = match reply {
+        Reply::Held(gate, inner) => (*inner, Some(gate)),
+        reply => (reply, None),
+    };
     let events = chunks(&reply);
-    let stream = futures_util::stream::unfold(events.into_iter(), |mut events| async move {
-        let event = events.next()?;
-        tokio::time::sleep(Duration::from_millis(1)).await;
-        Some((Ok::<_, Infallible>(Bytes::from(event)), events))
-    });
+    let stream = futures_util::stream::unfold(
+        (events.into_iter(), gate, 0_usize),
+        |(mut events, mut gate, sent)| async move {
+            if sent == 1
+                && let Some(gate) = gate.take()
+            {
+                gate.passed().await;
+            }
+            let event = events.next()?;
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            Some((
+                Ok::<_, Infallible>(Bytes::from(event)),
+                (events, gate, sent + 1),
+            ))
+        },
+    );
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
         Body::from_stream(stream),
@@ -226,7 +244,7 @@ fn chunks(reply: &Reply) -> Vec<String> {
             }
             out.push(chunk(json!({}), json!("tool_calls")));
         }
-        Reply::Status(..) => unreachable!("handled before streaming"),
+        Reply::Status(..) | Reply::Held(..) => unreachable!("handled before streaming"),
     }
     let usage = json!({ "choices": [], "usage": { "prompt_tokens": 100, "completion_tokens": 10,
         "total_tokens": 110, "prompt_tokens_details": { "cached_tokens": 40 } } });

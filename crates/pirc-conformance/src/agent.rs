@@ -98,6 +98,11 @@ impl Gate {
     pub fn open(&self) {
         self.0.notify_one();
     }
+
+    /// Waits until [`Gate::open`] was called.
+    pub(crate) async fn passed(&self) {
+        self.0.notified().await;
+    }
 }
 
 /// What the model "used" for every reply.
