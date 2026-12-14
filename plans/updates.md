@@ -1178,18 +1178,25 @@ of the done-when list:
 - covered: a mismatched plan digest; a withdrawal before draining and during it; a
   plan that expires waiting for the owner, and an **Update when idle** deadline;
   the updater updating itself and falling back (Compose run here; native with
-  stand-in service managers); a killed updater while restarting (after the swap,
-  before commit) and after commit, recovered under the same plan ID; pre-commit
+  stand-in service managers); a killed updater after drain (the same plan waits,
+  and goes on when the Gateway, which reports `drained` again while the plan
+  drains, tells the new updater; past the drain's time it ends, nothing changed),
+  while backing up (aborted, the partial snapshot removed, nothing switched), while
+  restarting (after the swap, before commit) and after commit, each under the same
+  plan ID; pre-commit
   rollback restoring the state; the fence holding wakes, schedules and new runs,
   and a run in progress holding the drain; an offline node with a protocol change
   (blocks before drain); journals of 0.11.0 still read.
 - not covered: one update between two local builds with a reply in progress, a
   queued wake and a schedule due, shown to complete once (needs a model stand-in
   in the Compose test); an offline node updated on reconnect, refused after 7
-  days, and the update-only link (not built); an unsupported node; a participant
-  lost after swapping; a failing migration in a real update; a token expiring
-  before draining; a killed updater after drain, after backup and during a
-  migration; a killed host; that no mixed-version processes work; that
+  days, and the update-only link (not built); an unsupported node, beyond what
+  block-only gives (a node with no participant is one more registered node: it
+  blocks a protocol- or schema-changing update, and no test registers one as
+  such); a participant lost after swapping; a failing migration in a real update;
+  a token expiring before draining (the grant's expiry is tested in the grant
+  store, but no test sends an expired grant to `/consent`); a killed updater during
+  a migration; a killed host; that no mixed-version processes work; that
   post-commit recovery keeps new writes; the native update on Linux CI and macOS
   with real systemd and launchd.
 
