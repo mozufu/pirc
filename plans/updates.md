@@ -1160,7 +1160,8 @@ _Progress (eleventh part: the forward-auth confirmation, 2026-12-13):_ built (P3
 "Web-only owners use the equivalent forward-auth confirmation").
 `POST /api/updates/plan/browser-consent` takes the owner's choice from a forward-auth
 identity only, never a device, with the allowed-Origin checks of every browser
-change; it names the ready plan's digest and repeats its target version, and is
+change, and only while the owner has no paired device (the owner's choice: a paired
+owner approves on the device, with its bound grant); it names the ready plan's digest and repeats its target version, and is
 checked as device consent is but for the grant. The Web app's sheet asks for the
 waiting-period confirmation when there is one, then for the version, and sends it.
 The Web build is served from M11; nothing here depends on that.
@@ -1177,15 +1178,20 @@ of the done-when list:
 - covered: a mismatched plan digest; a withdrawal before draining and during it; a
   plan that expires waiting for the owner, and an **Update when idle** deadline;
   the updater updating itself and falling back (Compose run here; native with
-  stand-in service managers); a killed updater after the swap, before commit and
-  after it; pre-commit rollback restoring the state; the fence holding wakes,
-  schedules and new runs, and a run in progress holding the drain; a node left
-  behind (blocks before drain); journals of 0.11.0 still read.
+  stand-in service managers); a killed updater while restarting (after the swap,
+  before commit) and after commit, recovered under the same plan ID; pre-commit
+  rollback restoring the state; the fence holding wakes, schedules and new runs,
+  and a run in progress holding the drain; an offline node with a protocol change
+  (blocks before drain); journals of 0.11.0 still read.
 - not covered: one update between two local builds with a reply in progress, a
   queued wake and a schedule due, shown to complete once (needs a model stand-in
-  in the Compose test); an offline node updated on reconnect, and the update-only
-  link (not built); a participant lost after swapping; a failing migration in a
-  real update; a token expiring before draining; a killed host; the native update on Linux CI and macOS with real systemd and launchd.
+  in the Compose test); an offline node updated on reconnect, refused after 7
+  days, and the update-only link (not built); an unsupported node; a participant
+  lost after swapping; a failing migration in a real update; a token expiring
+  before draining; a killed updater after drain, after backup and during a
+  migration; a killed host; that no mixed-version processes work; that
+  post-commit recovery keeps new writes; the native update on Linux CI and macOS
+  with real systemd and launchd.
 
 Still to do for 6a: participants on node hosts (the plan across hosts, the
 update-only link, offline nodes updated on reconnect).
