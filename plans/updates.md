@@ -1187,12 +1187,14 @@ of the done-when list:
   commit, each under the same plan ID; post-commit recovery keeping what was
   written since (the snapshot is never restored); pre-commit
   rollback restoring the state; the fence holding wakes, schedules and new runs,
-  and a run in progress holding the drain; an offline node with a protocol change
+  and a run in progress holding the drain; a reply in progress, a queued pot wake
+  and a schedule due during an update, each done exactly once after the Gateway and
+  the chat node restart (`crates/pirc-conformance/tests/update_drain.rs`, with a
+  stand-in coordinator on the control socket; it restarts the same build, run on
+  macOS); an offline node with a protocol change
   (blocks before drain); journals of 0.11.0 still read.
-- not covered: one update between two local builds with a reply in progress, a
-  queued wake and a schedule due, shown to complete once (the conformance cluster
-  can restart the Gateway and node, but its model stand-in cannot hold a reply
-  and it has no stand-in updater on the control socket); an offline node updated on reconnect, refused after 7
+- not covered: that same check between two different builds, on Linux CI; an
+  offline node updated on reconnect, refused after 7
   days, and the update-only link (not built); an unsupported node, beyond what
   block-only gives (a node with no participant is one more registered node: it
   blocks a protocol- or schema-changing update, and no test registers one as
