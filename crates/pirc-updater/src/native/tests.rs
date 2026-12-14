@@ -160,7 +160,7 @@ impl Fixture {
         entry
     }
 
-    fn commands(&self) -> Vec<String> {
+    pub(crate) fn commands(&self) -> Vec<String> {
         std::mem::take(&mut *self.commands.lock().unwrap())
     }
 }

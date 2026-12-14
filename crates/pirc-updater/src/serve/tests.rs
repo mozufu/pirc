@@ -606,25 +606,7 @@ fn a_native_plan_is_applied_once_the_gateway_drained() {
         let native = f.open(None);
         f.plan(&native, Consent::BoundGrant).plan.id
     };
-    let services = f.runner();
-    let server = Arc::new(Server {
-        state_dir: f.state.clone(),
-        lock: f.state.join(crate::native::LOCK),
-        kind: Kind::Native,
-        runner: Arc::new(move || Box::new(services.clone())),
-        compose: Options {
-            allow_prereleases: false,
-            inside_waiting_period: false,
-            settle: Duration::ZERO,
-            registry: crate::REGISTRY.to_owned(),
-            backup: true,
-        },
-        github_base: None,
-        writing: Mutex::new(()),
-        pulling: AtomicBool::new(false),
-        starting: AtomicBool::new(false),
-        applying: AtomicBool::new(false),
-    });
+    let server = native_server(&f);
     let journal = Journal::open(&f.state).unwrap();
     let entry = journal.active().unwrap().unwrap();
     consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
@@ -648,5 +630,100 @@ fn a_native_plan_is_applied_once_the_gateway_drained() {
             .current()
             .unwrap(),
         "0.11.1"
+    );
+}
+
+/// A native updater's server over the fixture's install.
+fn native_server(f: &crate::native::tests::Fixture) -> Arc<Server> {
+    let services = f.runner();
+    Arc::new(Server {
+        state_dir: f.state.clone(),
+        lock: f.state.join(crate::native::LOCK),
+        kind: Kind::Native,
+        runner: Arc::new(move || Box::new(services.clone())),
+        compose: Options {
+            allow_prereleases: false,
+            inside_waiting_period: false,
+            settle: Duration::ZERO,
+            registry: crate::REGISTRY.to_owned(),
+            backup: true,
+        },
+        github_base: None,
+        writing: Mutex::new(()),
+        pulling: AtomicBool::new(false),
+        starting: AtomicBool::new(false),
+        applying: AtomicBool::new(false),
+    })
+}
+
+/// An updater killed after the drain started, or while backing up, and
+/// started again (plans/updates.md step 6's done-when): a plan left
+/// draining keeps the same ID and waits for the Gateway until its drain
+/// deadline, then ends; one left backing up is aborted, its partial
+/// snapshot removed, and nothing is switched or restarted.
+#[test]
+fn an_updater_killed_after_drain_or_while_backing_up_recovers_the_same_plan() {
+    let f = crate::native::tests::fixture();
+    let id = {
+        let native = f.open(None);
+        f.plan(&native, Consent::BoundGrant).plan.id
+    };
+    let journal = Journal::open(&f.state).unwrap();
+    let entry = journal.active().unwrap().unwrap();
+    consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
+    start_or_end(&journal, &id, Ok(()), now()).unwrap();
+    f.commands();
+
+    // Killed while the Gateway drains, inside the drain's time.
+    native_server(&f).recover();
+    let active = journal.active().unwrap().unwrap();
+    assert_eq!(
+        (active.plan.id.as_str(), active.state),
+        (id.as_str(), State::Draining)
+    );
+    // The Gateway reports drained to the new server: the same plan goes on.
+    let server = native_server(&f);
+    server.applying.store(true, Ordering::SeqCst); // the worker is not started
+    assert_eq!(server.on_drained(&id).unwrap().state, State::BackingUp);
+
+    // Killed while backing up, with half a snapshot written.
+    let snapshot = f.state.join("snapshots").join(&id);
+    fs::create_dir_all(&snapshot).unwrap();
+    fs::write(snapshot.join("gateway.db"), b"half").unwrap();
+    native_server(&f).recover();
+    assert!(journal.active().unwrap().is_none());
+    let last = journal.last().unwrap().unwrap();
+    assert_eq!(
+        (last.plan.id.as_str(), last.state),
+        (id.as_str(), State::Aborted)
+    );
+    assert!(!snapshot.exists(), "the partial snapshot is removed");
+    assert_eq!(
+        crate::native::releases::Releases::new(&f.root)
+            .current()
+            .unwrap(),
+        "0.11.0"
+    );
+    assert!(f.commands().is_empty(), "nothing was stopped or started");
+
+    // A plan left draining past its drain deadline ends at the next start.
+    let id = {
+        let native = f.open(None);
+        f.plan(&native, Consent::BoundGrant).plan.id
+    };
+    let entry = journal.active().unwrap().unwrap();
+    consent(&journal, &request(&entry, Choice::Now), now()).unwrap();
+    start_or_end(&journal, &id, Ok(()), at(-2 * HOUR)).unwrap();
+    native_server(&f).recover();
+    assert!(journal.active().unwrap().is_none());
+    let last = journal.last().unwrap().unwrap();
+    assert_eq!(last.plan.id, id);
+    assert_eq!(last.state, State::Aborted, "{}", last.note);
+    assert!(last.note.contains("did not drain in time"), "{}", last.note);
+    assert_eq!(
+        crate::native::releases::Releases::new(&f.root)
+            .current()
+            .unwrap(),
+        "0.11.0"
     );
 }
