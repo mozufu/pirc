@@ -3247,7 +3247,7 @@
     }
   },
   "updateSheetPlanChanged": "The plan changed. Review it again.",
-  "updateSheetWebOnly": "You approve here, in the browser you are signed in to.",
+  "updateSheetWebOnly": "If you have no paired device, you approve here, in this browser. If you have one, approve on it.",
   "updateSheetApproveHere": "Approve",
   "updateSheetWebConfirmTitle": "Update pirc to {version}?",
   "@updateSheetWebConfirmTitle": {

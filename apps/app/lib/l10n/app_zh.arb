@@ -1348,7 +1348,7 @@
   "updateSheetConfirmTitle": "要在等待期內更新嗎？",
   "updateSheetConfirmBody": "這個發行版 {hours} 小時前發布。更新通常會等 {wait} 小時，讓有問題的發行版來得及撤回。仍要立即更新嗎？",
   "updateSheetPlanChanged": "計畫已變更，請重新檢視。",
-  "updateSheetWebOnly": "你在這裡，也就是目前登入的瀏覽器中核准。",
+  "updateSheetWebOnly": "如果你沒有已配對的裝置，就在這個瀏覽器中核准；如果有，請在該裝置上核准。",
   "updateSheetApproveHere": "核准",
   "updateSheetWebConfirmTitle": "要把 pirc 更新到 {version} 嗎？",
   "updateSheetWebConfirmBody": "你以這個 pirc 擁有者的身分核准這個計畫。會停止的項目已列在計畫中。",

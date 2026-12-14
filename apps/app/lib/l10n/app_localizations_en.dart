@@ -4836,7 +4836,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updateSheetWebOnly =>
-      'You approve here, in the browser you are signed in to.';
+      'If you have no paired device, you approve here, in this browser. If you have one, approve on it.';
 
   @override
   String get updateSheetApproveHere => 'Approve';

@@ -8195,7 +8195,7 @@ abstract class AppLocalizations {
   /// No description provided for @updateSheetWebOnly.
   ///
   /// In en, this message translates to:
-  /// **'You approve here, in the browser you are signed in to.'**
+  /// **'If you have no paired device, you approve here, in this browser. If you have one, approve on it.'**
   String get updateSheetWebOnly;
 
   /// No description provided for @updateSheetApproveHere.

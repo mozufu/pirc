@@ -4593,7 +4593,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateSheetPlanChanged => '計畫已變更，請重新檢視。';
 
   @override
-  String get updateSheetWebOnly => '你在這裡，也就是目前登入的瀏覽器中核准。';
+  String get updateSheetWebOnly => '如果你沒有已配對的裝置，就在這個瀏覽器中核准；如果有，請在該裝置上核准。';
 
   @override
   String get updateSheetApproveHere => '核准';
