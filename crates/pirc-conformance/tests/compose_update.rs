@@ -224,9 +224,11 @@ async fn scenario(name: &str, outcome: Outcome, options: Options) {
     let base = format!("/home/work/work-{name}");
     let work_name = format!("Work {name}");
     let workspace_id = stack.workspace(&work_name, &base).await;
-    if options.poison {
-        stack.workspace(POISON, &format!("{base}-poison")).await;
-    }
+    let poison_id = if options.poison {
+        Some(stack.workspace(POISON, &format!("{base}-poison")).await)
+    } else {
+        None
+    };
     let started = FirstSend::new(&stack.api, &stack.headers)
         .workspace(workspace_id.clone())
         .operation(format!("compose-update-{name}"))
@@ -479,6 +481,22 @@ async fn scenario(name: &str, outcome: Outcome, options: Options) {
                     && (!options.poison || names.iter().any(|name| name == POISON)),
                 "the state from before the update is back: {names:?}"
             );
+            // The poison is part of the state that came back; the scenarios
+            // after this one run on the same install, so it goes.
+            if let Some(id) = &poison_id {
+                let (code, body) = stack
+                    .send("DELETE", &format!("/api/workspaces/{id}"), None)
+                    .await;
+                assert_eq!(code, 204, "the poison workspace is removed: {body}");
+                assert!(
+                    !stack
+                        .workspace_names()
+                        .await
+                        .iter()
+                        .any(|name| name == POISON),
+                    "the poison workspace is gone"
+                );
+            }
         }
     }
 
