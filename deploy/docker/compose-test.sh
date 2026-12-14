@@ -539,11 +539,16 @@ YAML
   # holds the marker workspace. The updater puts back the first build and the
   # state from before; the work is done once there. The failed Gateway's log
   # is kept as it dies.
-  rm -f "$work/died.log"
-  timeout 1500 docker events --filter type=container --filter event=die \
-    --filter "label=com.docker.compose.project=$project" \
-    --filter label=com.docker.compose.service=gateway --format '{{.ID}}' 2> /dev/null |
-    while read -r id; do docker logs "$id" >> "$work/died.log" 2>&1; done &
+  rm -f "$work"/gwlog-*
+  (
+    while :; do
+      for id in $(docker ps -aq --filter "label=com.docker.compose.project=$project" \
+        --filter label=com.docker.compose.service=gateway); do
+        docker logs "$id" > "$work/gwlog.tmp" 2>&1 && mv "$work/gwlog.tmp" "$work/gwlog-$id"
+      done
+      sleep 0.2
+    done
+  ) &
   watcher=$!
   if stack_test compose_update_with_a_failing_migration; then
     pass "failing migration: the plan rolled back, the first build and its state are back, and the work ran once"
@@ -552,14 +557,13 @@ YAML
     show_log compose_update_with_a_failing_migration
   fi
   kill "$watcher" 2> /dev/null || true
-  pkill -f 'docker events --filter type=container --filter event=die' || true
   if running gateway 1.0.0 && running chat 1.0.0 && names "$g100" &&
-    grep -Eq 'the schema step from [0-9]+ failed' "$work/died.log" &&
+    cat "$work"/gwlog-* | grep -Eq 'the schema step from [0-9]+ failed' &&
     compose logs updater 2>&1 | grep -q "state from before plan upd_[0-9a-f]* is restored"; then
     pass "failing migration: the new Gateway stopped on its migration; the updater restored the state from before"
   else
     fail "failing migration: no trace of the failed step in the dead Gateway's log, or the state was not restored"
-    cat "$work/died.log" 2> /dev/null || true
+    cat "$work"/gwlog-* 2> /dev/null || true
     compose logs --tail 30 updater
   fi
   linked "after the failing migration"

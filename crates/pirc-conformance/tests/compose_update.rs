@@ -276,7 +276,7 @@ async fn scenario(name: &str, outcome: Outcome, options: Options) {
         .send(
             "POST",
             &format!("{}/commands", started.base),
-            Some(prompt("command-reply", REPLY)),
+            Some(prompt(&format!("command-reply-{name}"), REPLY)),
         )
         .await;
     assert!(code < 300, "{sent}");
@@ -347,7 +347,10 @@ async fn scenario(name: &str, outcome: Outcome, options: Options) {
         .send(
             "POST",
             &format!("{}/commands", started.base),
-            Some(prompt("command-refused", "This waits for the update.")),
+            Some(prompt(
+                &format!("command-refused-{name}"),
+                "This waits for the update.",
+            )),
         )
         .await;
     assert_eq!(code, 409, "{refused}");
