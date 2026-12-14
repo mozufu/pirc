@@ -743,7 +743,8 @@ async fn an_update_that_would_leave_a_node_behind_is_refused() {
 }
 
 /// An owner with no paired device consents in the browser itself (P37):
-/// never from a device, only for the plan's digest and confirmed version.
+/// never from a device, never while one is paired, only for the plan's
+/// digest and confirmed version, and only from an allowed Origin.
 #[tokio::test]
 async fn a_web_only_owner_consents_in_the_browser() {
     let f = fixture(true).await;
@@ -769,6 +770,19 @@ async fn a_web_only_owner_consents_in_the_browser() {
     // A paired device takes the bound grant instead.
     let (code, refused) = f.device("POST", path, Some(body(&digest, "0.11.1"))).await;
     assert_eq!(code, 403, "{refused}");
+    // While the owner has one, the browser cannot approve either.
+    let (code, refused) = f.browser("POST", path, Some(body(&digest, "0.11.1"))).await;
+    assert_eq!(code, 409, "{refused}");
+    assert!(refused.to_string().contains("paired device"), "{refused}");
+    for device in f.app.devices.list("alice").unwrap() {
+        f.app.devices.revoke("alice", &device.id).unwrap();
+    }
+    // Another site's page, or a request a plain form could send (no request
+    // header, no JSON content type), is refused before anything is read.
+    for (origin, shaped) in [("https://evil.example", true), ("https://a.example", false)] {
+        let (code, _) = foreign(&f.app, path, origin, shaped, body(&digest, "0.11.1")).await;
+        assert_eq!(code, if shaped { 403 } else { 415 }, "{origin} {shaped}");
+    }
     // Another digest, or a version the owner did not confirm.
     let (code, _) = f
         .browser("POST", path, Some(body(&"a".repeat(64), "0.11.1")))
@@ -803,4 +817,43 @@ async fn a_web_only_owner_consents_in_the_browser() {
     // Once only.
     let (code, _) = f.browser("POST", path, Some(body(&digest, "0.11.1"))).await;
     assert_eq!(code, 409);
+}
+
+/// A browser request as `alice` from `origin`: `shaped` as the Web app sends
+/// it, or else as a plain HTML form could (`text/plain`, no request header).
+async fn foreign(
+    app: &AppState,
+    path: &str,
+    origin: &str,
+    shaped: bool,
+    body: Value,
+) -> (u16, Value) {
+    use tower::ServiceExt;
+    let mut req = axum::http::Request::builder()
+        .method("POST")
+        .uri(path)
+        .header("host", "a.example")
+        .header(crate::capabilities::HEADER, "test/2")
+        .header("origin", origin)
+        .header("x-pirc-user", "alice")
+        .extension(axum::extract::ConnectInfo(
+            "127.0.0.1:40000".parse::<std::net::SocketAddr>().unwrap(),
+        ));
+    req = if shaped {
+        req.header("content-type", "application/json").header(
+            crate::request_shape::REQUEST_HEADER,
+            crate::request_shape::REQUEST_VALUE,
+        )
+    } else {
+        req.header("content-type", "text/plain")
+    };
+    let response = crate::app::router(app.clone())
+        .oneshot(req.body(axum::body::Body::from(body.to_string())).unwrap())
+        .await
+        .unwrap();
+    let code = response.status().as_u16();
+    let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    (code, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }

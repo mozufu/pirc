@@ -554,10 +554,11 @@ async fn consent(
 /// `POST /api/updates/plan/browser-consent`: the owner's consent from the
 /// browser itself, for an owner with no paired device (P37: "the equivalent
 /// forward-auth confirmation"). Only a forward-auth identity, with the
-/// allowed-Origin checks every browser change has, never a device; the
-/// request names the plan's digest and repeats its target version, which
-/// the Web app asks the owner to confirm. The checks are those of
-/// [`consent`] but for the grant, which the browser approval stands for.
+/// allowed-Origin checks every browser change has, never a device; while
+/// the owner has a paired device it is refused, and the device's bound
+/// grant is the only way (the owner's choice). The request names the plan's
+/// digest and repeats its target version, which the Web app asks the owner
+/// to confirm. The checks are those of [`consent`] but for the grant.
 async fn browser_consent(
     State(app): State<AppState>,
     Extension(identity): Extension<Identity>,
@@ -568,6 +569,13 @@ async fn browser_consent(
             403,
             "forbidden",
             "A browser identity is required",
+        ));
+    }
+    if !app.devices.list(&identity.user)?.is_empty() {
+        return Err(ApiError::new(
+            409,
+            "conflict",
+            "You have a paired device: approve the update there",
         ));
     }
     let body: BrowserConsentBody = body.parse()?;
