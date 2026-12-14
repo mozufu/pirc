@@ -477,7 +477,7 @@ volumes:
   chathome:
 YAML
   compose up -d --no-deps gateway chat 2>&1 | tail -n 2
-  docker run --rm -v "${project}_chathome:/h" --entrypoint chown "$node" 10001:10001 /h
+  docker run --rm -u 0:0 -v "${project}_chathome:/h" --entrypoint chown "$node" 10001:10001 /h
   compose restart chat 2>&1 | tail -n 1
   linked "with the fake model and a home for the chat node"
   # Settings that keep the node's side requests (titles, the auto-mode

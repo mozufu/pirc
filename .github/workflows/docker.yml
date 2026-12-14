@@ -78,6 +78,7 @@ jobs:
           # The build cache of both Rust builds is of no use now; the runner's
           # disk holds the images and the Compose install that follow.
           docker builder prune --all --force
+          df -h /
       # Ubuntu 24.04 restricts unprivileged user namespaces; the chat node's
       # sandbox needs the pirc-bwrap profile on such a host (P55).
       - name: Smoke test
