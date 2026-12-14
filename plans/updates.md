@@ -1134,10 +1134,10 @@ stand-ins for Docker, the service managers and the socket.
   registration and the journal.
 - **System mode, the owner's choice:** the polkit rule stays limited to the pirc
   services; the updater logs the root command instead of updating itself.
-- **Not built:** a systemd `OnFailure=` fallback unit. The 60-second check runs in
-  the job, which outlives the updater it replaces; a new updater that crashes later
-  is restarted by `Restart=on-failure` (systemd) or `KeepAlive` (launchd), and the
-  previous one is put back by hand.
+- **Not built, the owner's choice (2026-12-14):** a systemd `OnFailure=` fallback
+  unit. The 60-second check runs in the job, which outlives the updater it replaces;
+  a new updater that crashes later is restarted by `Restart=on-failure` (systemd) or
+  `KeepAlive` (launchd), and the previous one is put back by hand.
 - **Journal formats:** journals written by 0.11.0 are kept as test fixtures
   (`crates/pirc-updater/src/journal_fixtures`), so a later updater that cannot read
   them fails CI.
