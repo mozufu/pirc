@@ -15,6 +15,11 @@ on:
       - crates/pirc-update-plan/**
       - crates/pirc-release-fetch/**
       - crates/pirc-release-info/**
+      - crates/pirc-conformance/src/fake_llm.rs
+      - crates/pirc-conformance/src/update_scenario.rs
+      - crates/pirc-conformance/tests/compose_update.rs
+      - crates/pirc-gateway/src/db/schema.rs
+      - crates/pirc-protocol/src/lib.rs
       - .github/workflows/docker.yml
   pull_request:
     paths:
@@ -24,6 +29,11 @@ on:
       - crates/pirc-update-plan/**
       - crates/pirc-release-fetch/**
       - crates/pirc-release-info/**
+      - crates/pirc-conformance/src/fake_llm.rs
+      - crates/pirc-conformance/src/update_scenario.rs
+      - crates/pirc-conformance/tests/compose_update.rs
+      - crates/pirc-gateway/src/db/schema.rs
+      - crates/pirc-protocol/src/lib.rs
       - .github/workflows/docker.yml
   workflow_dispatch:
 
@@ -52,16 +62,38 @@ jobs:
               -t "localhost/pirc-$target:check" .
           done
           docker image ls --filter 'reference=localhost/pirc-*:check'
+      # A second build for the update test: another version, node protocol and
+      # Gateway schema (deploy/docker/next-build.py), so an update goes between
+      # two builds that differ, not one build under two labels.
+      - name: Build the second build
+        run: |
+          set -euo pipefail
+          python3 -I deploy/docker/next-build.py "$PWD" "$RUNNER_TEMP/next"
+          for target in gateway node; do
+            docker build -f "$RUNNER_TEMP/next/deploy/docker/Containerfile" --target "$target" \
+              --build-arg "VERSION=next" --build-arg "REVISION=$GITHUB_SHA" \
+              -t "localhost/pirc-$target:next" "$RUNNER_TEMP/next"
+          done
+          docker image ls --filter 'reference=localhost/pirc-*:next'
+          # The build cache of both Rust builds is of no use now; the runner's
+          # disk holds the images and the Compose install that follow.
+          docker builder prune --all --force
       # Ubuntu 24.04 restricts unprivileged user namespaces; the chat node's
       # sandbox needs the pirc-bwrap profile on such a host (P55).
       - name: Smoke test
         run: |
           sudo apparmor_parser -r -W deploy/docker/apparmor-pirc-bwrap
           deploy/docker/smoke.sh localhost/pirc-gateway:check localhost/pirc-node:check
+      # The update scenarios of compose-test.sh run the Rust conformance
+      # harness on the host (crates/pirc-conformance/tests/compose_update.rs).
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
       - name: Compose install
         run: |
           deploy/docker/compose-test.sh localhost/pirc-gateway:check localhost/pirc-node:check \
-            localhost/pirc-updater:check
+            localhost/pirc-updater:check localhost/pirc-gateway:next localhost/pirc-node:next
         env:
           # Also restart the runner's Docker daemon, as a reboot would.
           PIRC_COMPOSE_TEST_DAEMON_RESTART: '1'

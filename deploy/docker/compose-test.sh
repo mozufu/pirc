@@ -2,7 +2,15 @@
 # Acceptance test of compose.yaml (plans/updates.md steps 5c and 5d) on a
 # Linux host with Docker and the Compose plugin, with locally built images:
 #
-#   deploy/docker/compose-test.sh <gateway image> <node image> <updater image>
+#   deploy/docker/compose-test.sh <gateway image> <node image> <updater image> \
+#     [<next gateway image> <next node image>]
+#
+# With the two images of a second build (deploy/docker/next-build.py makes its
+# source: another version, node protocol and Gateway schema), release 1.0.1 is
+# that build and the checks below update between two different builds; without
+# them 1.0.1 is the first build relabelled, as before. The second build also
+# enables the final section (needs cargo, and for the host kills sudo and
+# PIRC_COMPOSE_TEST_DAEMON_RESTART=1).
 #
 # Runs a copy of the install in a temporary directory with disposable
 # secrets, as the guide does (docs/deploy/docker.md), and checks, acting as
@@ -30,7 +38,13 @@
 #   fails, and 1.0.1 and its state come back, the fence lifted;
 # - the updater updating itself after a plan is done (step 6a): the 1.0.1
 #   release first lists an updater that never answers, which is replaced and
-#   then put back; then one that works, which stays.
+#   then put back; then one that works, which stays;
+# - with a second build, three updates through the Gateway between the two
+#   builds, each with a reply in progress, a queued pot wake and a due schedule
+#   (crates/pirc-conformance/tests/compose_update.rs; the fake model runs on the
+#   host): a successful one, one whose migration fails on the second build, and
+#   one whose host dies while the new Gateway settles; and a node of the other
+#   build, which the Gateway refuses.
 # Uses the published ports 127.0.0.1:8787, 18787 and 15000 and the network
 # 10.247.0.0/29, so do not run it next to a pirc install. Where the host has
 # AppArmor, load deploy/docker/apparmor-pirc-bwrap first.
@@ -38,6 +52,12 @@ set -euo pipefail
 gateway=${1:?gateway image}
 node=${2:?node image}
 updater=${3:?updater image}
+# The build 1.0.1 is made from: a second build, or the first one relabelled.
+gateway_next=${4:-}
+node_next=${5:-}
+if [ -n "$gateway_next" ]; then : "${node_next:?next node image}"; fi
+gateway1=${gateway_next:-$gateway}
+node1=${node_next:-$node}
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 project=pirc-test-$$
@@ -135,7 +155,7 @@ if [ "${PIRC_COMPOSE_TEST_DAEMON_RESTART:-}" = 1 ]; then
 fi
 
 # -- The updater (step 5d) ---------------------------------------------------
-docker run -d --name "${helpers[0]}" -p "$registry:5000" \
+docker run -d --restart unless-stopped --name "${helpers[0]}" -p "$registry:5000" \
   docker.io/library/registry:3@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5 > /dev/null
 for _ in $(seq 1 30); do curl -fs "http://$registry/v2/" > /dev/null && break; sleep 1; done
 release_image() { # base image, version, name[, Dockerfile line[, tag suffix]]: pushes, prints name@digest
@@ -147,10 +167,10 @@ release_image() { # base image, version, name[, Dockerfile line[, tag suffix]]: 
 }
 g100=$(release_image "$gateway" 1.0.0 gateway)
 n100=$(release_image "$node" 1.0.0 node)
-g101=$(release_image "$gateway" 1.0.1 gateway)
-n101=$(release_image "$node" 1.0.1 node)
-g102=$(release_image "$gateway" 1.0.2 gateway 'ENTRYPOINT ["false"]')
-n102=$(release_image "$node" 1.0.2 node)
+g101=$(release_image "$gateway1" 1.0.1 gateway)
+n101=$(release_image "$node1" 1.0.1 node)
+g102=$(release_image "$gateway1" 1.0.2 gateway 'ENTRYPOINT ["false"]')
+n102=$(release_image "$node1" 1.0.2 node)
 u=$(release_image "$updater" 1.0.0 updater)
 # The updaters 1.0.1 lists: first one whose `compose serve` never answers on
 # the socket (its other commands, the swap helper among them, work), then one
@@ -166,7 +186,7 @@ linked "1.0.0 installed from the local registry"
 # GitHub's three places, as files: the index, the Releases API answer and the
 # release file, whose digest the API answer gives. Published three days ago.
 python3 -I "$here/updater-test-github.py" "$work/github" "$g101" "$n101" "$g102" "$n102" "$u101bad"
-docker run -d --name "${helpers[1]}" -v "$work/github:/www:ro" \
+docker run -d --restart unless-stopped --name "${helpers[1]}" -v "$work/github:/www:ro" \
   docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
   httpd -f -p 127.0.0.1:8080 -h /www > /dev/null
 # The updater joins the stand-in's network namespace, so GitHub is on its
@@ -412,6 +432,183 @@ else
   compose logs --tail 30 updater gateway
 fi
 linked "after the failed update to 1.0.2 through the Gateway"
+
+# -- An update between two builds (step 6's done-when on Compose) ----------------
+# Only with a second build. The install returns to the first build, gets a
+# fake model on the host and a home for the chat node (a chat node's agents work
+# in directory workspaces only outside its state directory), and
+# crates/pirc-conformance/tests/compose_update.rs updates it through the Gateway
+# three times: a reply in progress, a pot wake queued and a schedule due while
+# it drains, each done once afterwards.
+if [ -n "$gateway_next" ]; then
+  llm_port=18089
+  version_of() { docker run --rm --entrypoint /usr/local/bin/pirc-gateway "$1" --version; }
+  first_build=$(version_of "$gateway")
+  second_build=$(version_of "$gateway_next")
+  if [ -n "$first_build" ] && [ "$first_build" != "$second_build" ]; then
+    pass "two builds: 1.0.0 is $first_build, 1.0.1 is $second_build"
+  else
+    fail "two builds: both are '$first_build'"
+  fi
+  if run_updater rollback --settle 10 && running gateway 1.0.0 && running chat 1.0.0 &&
+    names "$g100"; then
+    pass "two builds: back on the first build"
+  else
+    fail "two builds: the rollback to 1.0.0 did not complete"
+  fi
+
+  # The fake model, as the Gateway's models file; the host answers on the
+  # network's gateway address.
+  printf '%s\n' "{\"providers\":{\"fake\":{\"api\":\"openai-completions\",\"baseUrl\":\"http://10.247.0.1:$llm_port/v1\",\"apiKey\":\"test-key\",\"models\":[{\"id\":\"fake-model\",\"reasoning\":true,\"contextWindow\":100000,\"maxTokens\":1000}]}},\"defaultModel\":{\"provider\":\"fake\",\"id\":\"fake-model\",\"thinking\":\"low\"}}" \
+    > "$work/models.json"
+  chmod 0644 "$work/models.json"
+  echo 'PIRC_MODELS_FILE=/etc/pirc/models.json' >> "$work/gateway.env"
+  sed -i.orig 's|^\([[:space:]]*\)# - ./models.json:|\1- ./models.json:|' "$work/compose.yaml"
+  grep -q '^ *- ./models.json:/etc/pirc/models.json:ro' "$work/compose.yaml" ||
+    fail "two builds: compose.yaml has no models.json line to enable"
+  cat >> "$work/compose.override.yaml" << 'YAML'
+  chat:
+    environment:
+      HOME: /home/work
+      PIRC_MODES: pot,directory
+    volumes:
+      - chathome:/home/work
+volumes:
+  chathome:
+YAML
+  compose up -d --no-deps gateway chat 2>&1 | tail -n 2
+  docker run --rm -v "${project}_chathome:/h" --entrypoint chown "$node" 10001:10001 /h
+  compose restart chat 2>&1 | tail -n 1
+  linked "with the fake model and a home for the chat node"
+  # Settings that keep the node's side requests (titles, the auto-mode
+  # classifier) from taking the fake model's scripted replies.
+  compose exec -T chat sh -c 'set -e
+    for d in update update-after migration migration-poison killed; do mkdir -p /home/work/work-$d; done
+    mkdir -p /home/work/.config/.pirc
+    printf "%s\n" "$1" > /home/work/.config/.pirc/config.json' sh \
+    '{"features":{"sessionTitle":{"enabled":false},"autoMode":{"useModel":false}}}'
+
+  kill_script=""
+  if [ "${PIRC_COMPOSE_TEST_DAEMON_RESTART:-}" = 1 ]; then kill_script=$here/compose-test-kill.sh; fi
+  stack_test() { # test name: runs it against this install, its output in a log
+    (cd "$here/../.." &&
+      PIRC_STACK_URL="http://127.0.0.1:$port" PIRC_STACK_SECRET_FILE="$work/secrets/proxy_secret" \
+        PIRC_STACK_LLM_ADDR="0.0.0.0:$llm_port" PIRC_STACK_CONSENT="$here/compose-test-consent.sh" \
+        PIRC_STACK_KILL="$kill_script" PIRC_STACK_TARGET=1.0.1 \
+        PIRC_STACK_VERSIONS="$first_build,$second_build" PIRC_STACK_PROJECT="$project" \
+        PIRC_STACK_NODE_IMAGE="$node" PIRC_STACK_HELPERS="${helpers[*]}" \
+        cargo test --locked -p pirc-conformance --test compose_update -- --ignored --exact "$1" --nocapture) \
+      > "$work/$1.log" 2>&1
+  }
+  show_log() { # test name
+    tail -n 60 "$work/$1.log"
+    compose ps -a --format '{{.Service}} {{.State}} {{.Image}}'
+    compose logs --tail 40 gateway updater
+  }
+  mixed_node() { # image, what it is: a node of that build joins the Gateway of the other
+    local name=pirc-test-mixed-$$ rejected=no
+    docker run -d --name "$name" --network "container:$(compose ps -q net)" \
+      -v "$work/secrets/node_token:/run/secrets/node_token:ro" \
+      -e PIRC_NODE_ID=chat -e PIRC_NODE_TOKEN_FILE=/run/secrets/node_token \
+      -e PIRC_DAEMON_URL=ws://127.0.0.1:8787 -e PIRC_ALLOWED_USERS=test-user \
+      -e PIRC_BROWSER=false "$1" chat > /dev/null
+    for _ in $(seq 1 40); do
+      if docker logs "$name" 2>&1 | grep -q 'rejected this node protocol version'; then
+        rejected=yes
+        break
+      fi
+      sleep 1
+    done
+    if [ "$rejected" = yes ]; then
+      pass "mixed builds: $2 is refused (node protocol)"
+    else
+      fail "mixed builds: $2 was not refused"
+      docker logs --tail 20 "$name" 2>&1
+    fi
+    docker rm -f "$name" > /dev/null
+    linked "after $2 was refused"
+  }
+
+  # 1. The update goes through: the new Gateway and chat node run, the work is
+  # done once, nothing ran before the commit, and a write after the commit
+  # survives a kill of the whole host.
+  if stack_test compose_update_between_two_builds; then
+    pass "update between two builds: the reply, the wake and the schedule each ran once; no work before the commit; a write after the commit survived the killed host"
+  else
+    fail "update between two builds: the scenario failed"
+    show_log compose_update_between_two_builds
+  fi
+  if running gateway 1.0.1 && running chat 1.0.1 && names "$g101"; then
+    pass "update between two builds: the install runs the second build"
+  else
+    fail "update between two builds: the install does not run 1.0.1"
+  fi
+  # The old chat node and the new Gateway met while the update swapped them.
+  if compose logs gateway 2>&1 | grep -Eq 'refused node "chat": node protocol [0-9]+ != daemon [0-9]+'; then
+    pass "update between two builds: the new Gateway refused the old chat node until it was swapped"
+  else
+    fail "update between two builds: the new Gateway never refused the old chat node"
+  fi
+  mixed_node "$node" "a node of the first build, with the second build's Gateway"
+
+  # 2. A migration that fails: the second build's step fails on a database that
+  # holds the marker workspace. The updater puts back the first build and the
+  # state from before; the work is done once there. The failed Gateway's log
+  # is kept as it dies.
+  if run_updater rollback --settle 10 && running gateway 1.0.0 && names "$g100"; then
+    pass "failing migration: back on the first build"
+  else
+    fail "failing migration: the rollback to 1.0.0 did not complete"
+  fi
+  linked "before the failing migration"
+  rm -f "$work/died.log"
+  timeout 1500 docker events --filter type=container --filter event=die \
+    --filter "label=com.docker.compose.project=$project" \
+    --filter label=com.docker.compose.service=gateway --format '{{.ID}}' 2> /dev/null |
+    while read -r id; do docker logs "$id" >> "$work/died.log" 2>&1; done &
+  watcher=$!
+  if stack_test compose_update_with_a_failing_migration; then
+    pass "failing migration: the plan rolled back, the first build and its state are back, and the work ran once"
+  else
+    fail "failing migration: the scenario failed"
+    show_log compose_update_with_a_failing_migration
+  fi
+  kill "$watcher" 2> /dev/null || true
+  pkill -f 'docker events --filter type=container --filter event=die' || true
+  if running gateway 1.0.0 && running chat 1.0.0 && names "$g100" &&
+    grep -Eq 'the schema step from [0-9]+ failed' "$work/died.log" &&
+    compose logs updater 2>&1 | grep -q "state from before plan upd_[0-9a-f]* is restored"; then
+    pass "failing migration: the new Gateway stopped on its migration; the updater restored the state from before"
+  else
+    fail "failing migration: no trace of the failed step in the dead Gateway's log, or the state was not restored"
+    cat "$work/died.log" 2> /dev/null || true
+    compose logs --tail 30 updater
+  fi
+  linked "after the failing migration"
+  mixed_node "$node1" "a node of the second build, with the first build's Gateway"
+
+  # 3. The host dies after the drain, the backup, the swap and the new
+  # Gateway's migration, while it settles; the updater that comes back with
+  # Docker rolls the same plan back.
+  if [ -n "$kill_script" ]; then
+    if stack_test compose_update_with_the_host_killed_after_the_swap; then
+      pass "killed host: the same plan was rolled back after Docker came back, and the work ran once"
+    else
+      fail "killed host: the scenario failed"
+      show_log compose_update_with_the_host_killed_after_the_swap
+    fi
+    if running gateway 1.0.0 && running chat 1.0.0 && names "$g100" &&
+      compose logs updater 2>&1 | grep -Eq "plan upd_[0-9a-f]* was interrupted while restarting; the install runs 1.0.0 again"; then
+      pass "killed host: the updater found the plan left while restarting and put 1.0.0 back"
+    else
+      fail "killed host: the updater did not report the plan it rolled back"
+      compose logs --tail 30 updater
+    fi
+    linked "after the killed host's update was rolled back"
+  else
+    echo "skipped: the killed host (needs PIRC_COMPOSE_TEST_DAEMON_RESTART=1 and sudo)"
+  fi
+fi
 
 if [ "$failures" = 0 ]; then
   echo "all checks passed"

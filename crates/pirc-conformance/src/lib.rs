@@ -18,6 +18,7 @@ mod fake_llm;
 mod fake_push;
 mod first_send;
 mod normalize;
+pub mod update_scenario;
 
 pub use agent::{
     AgentOptions, AgentRun, Answers, Gate, ModelReply, Recorder, Responder, fake_models,

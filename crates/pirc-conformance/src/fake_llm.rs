@@ -90,7 +90,14 @@ impl FakeLlm {
     /// As [`FakeLlm::start`], on a given loopback port (0 picks one): for an
     /// installation whose models file was written before the test started.
     pub async fn start_on(port: u16) -> std::io::Result<Self> {
-        let listener = TcpListener::bind(("127.0.0.1", port)).await?;
+        Self::start_on_addr(&format!("127.0.0.1:{port}")).await
+    }
+
+    /// Listen on `addr` instead of a loopback port, for a Gateway in a
+    /// container that reaches the host through its network's gateway address
+    /// (`deploy/docker/compose-test.sh`).
+    pub async fn start_on_addr(addr: &str) -> std::io::Result<Self> {
+        let listener = TcpListener::bind(addr).await?;
         let url = format!("http://{}", listener.local_addr()?);
         let script = Arc::new(Mutex::new(Script::default()));
         let app = Router::new()
