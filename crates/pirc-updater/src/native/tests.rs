@@ -280,3 +280,52 @@ fn a_second_run_is_kept_out_and_the_registration_reads_back() {
         launchd
     );
 }
+
+/// Recovery after the commit (plans/updates.md step 6's done-when): an
+/// updater killed once the plan committed finishes it on the new release and
+/// never restores the snapshot, so what the new Gateway wrote after the
+/// commit stays. The services migrate their own databases as they start,
+/// inside `restarting`, so a kill during a migration is a kill while
+/// restarting: rolled back (the test above).
+#[test]
+fn recovery_after_the_commit_keeps_what_was_written_since() {
+    let f = fixture();
+    let native = f.open(None);
+    let mut entry = f.plan(&native, Consent::BoundGrant);
+    let id = entry.plan.id.clone();
+    entry.record(State::Consented, "").unwrap();
+    entry.record(State::Draining, "").unwrap();
+    entry.record(State::BackingUp, "").unwrap();
+    let hosts = native.registration.hosts().unwrap();
+    native
+        .snapshots()
+        .take(&hosts, &id, "0.11.0", false)
+        .unwrap();
+    entry.record_backed_up().unwrap();
+    let before = rows(&f.gateway_db);
+    native.releases.switch("0.11.1").unwrap();
+    entry.record(State::Restarting, "").unwrap();
+    entry.record(State::AllHealthy, "").unwrap();
+    entry.record(State::Committed, "").unwrap();
+    // The new Gateway takes new work once it resumes.
+    Connection::open(&f.gateway_db)
+        .unwrap()
+        .execute("INSERT INTO notes VALUES ('after the commit')", [])
+        .unwrap();
+
+    let done = native.reconcile(entry, Duration::ZERO, true).unwrap();
+    assert!(done.contains("now done"), "{done}");
+    let last = native.journal().unwrap().last().unwrap().unwrap();
+    assert_eq!(
+        (last.plan.id.as_str(), last.state),
+        (id.as_str(), State::Done)
+    );
+    assert_eq!(native.releases.current().unwrap(), "0.11.1");
+    assert_eq!(rows(&f.gateway_db), before + 1, "the new row is kept");
+    assert!(
+        f.commands()
+            .iter()
+            .all(|command| !command.contains(" stop ")),
+        "nothing was stopped to restore a snapshot"
+    );
+}
