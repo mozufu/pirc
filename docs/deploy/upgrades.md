@@ -65,7 +65,11 @@ before the last update, are kept.
 ```
 
 On macOS `--name` is the LaunchAgent's label, and the plist must be in
-`~/Library/LaunchAgents/<label>.plist`. A coding node on the same host is
+`~/Library/LaunchAgents/<label>.plist` and loaded
+(`launchctl bootstrap gui/$(id -u) <plist>`) before `install` runs, because `install`
+asks launchd about the label. An agent loaded before its executable existed is not
+started again by itself once `install` has unpacked the release: start each one with
+`launchctl kickstart gui/$(id -u)/<label>`. A coding node on the same host is
 registered with `--service node` and no `--state`. For system mode, create the
 accounts first, then run the same commands as root with `--mode system`:
 

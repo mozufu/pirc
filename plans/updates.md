@@ -1195,7 +1195,8 @@ of the done-when list:
   (`crates/pirc-conformance/tests/update_drain.rs`, with a stand-in coordinator on
   the control socket; it restarts the same build, run on macOS); an offline node with a protocol change
   (blocks before drain); journals of 0.11.0 still read.
-- not covered: that same check between two different builds, on Linux CI; an
+- not covered: that same check between two different builds for the Compose
+  install on Linux CI; an
   offline node updated on reconnect, refused after 7
   days, and the update-only link (not built); an unsupported node, beyond what
   block-only gives (a node with no participant is one more registered node: it
@@ -1205,8 +1206,38 @@ of the done-when list:
   store, but no test sends an expired grant to `/consent`); a failing migration in
   a real update beyond a Gateway that does not start; a killed host with the real
   updater on it (the updater's own restart is tested apart); processes of two
-  different versions refusing work together, beyond the fence; the native update on Linux CI and macOS
-  with real systemd and launchd.
+  different versions refusing work together, beyond the fence.
+
+_Progress (thirteenth part: the native update on real service managers, 2026-12-14):_
+`.github/workflows/native-update.yml` builds this tree twice as product versions
+1.0.0 and 1.0.1 (`scripts/native-update/build.sh` rewrites the workspace version,
+builds the Gateway, the chat node and the updater as an archive, and puts the
+archives behind a loopback stand-in for GitHub), installs the first with
+`pirc-updater install`, and runs `crates/pirc-conformance/tests/native_update.rs`
+against it with the real updater, the real service manager and the `update_drain`
+scenario and fake model. What it shows, once per job:
+
+- covered, on Linux CI with real systemd in same-user mode (`scripts/native-update/linux.sh`,
+  user units, Actions run 49341332171) and on macOS with real launchd (LaunchAgents in the
+  runner's GUI domain, `scripts/native-update/macos.sh`, run 49324123740): 1.0.0 updated to
+  1.0.1 with a reply in progress, a queued pot wake and a schedule due during the update, each
+  completed exactly once, with the fence up until the plan commits; the updater then running
+  1.0.1 itself; a release whose Gateway does not start rolled back with the state from before
+  intact; a killed updater (SIGKILL) followed by the next updater rolling the same plan ID
+  back and keeping the data; a kill after the commit followed by the next updater finishing
+  the same plan ID and keeping what was written since (the kill is a write fault on
+  `native-previous` followed by SIGKILL, so the plan stays committed).
+- found and fixed by this: launchd reports a starting job as `xpcproxy`, which the settle
+  check read as not running; and a service put back by a rollback was bootstrapped but not
+  started, so a launchd rollback failed. Both are in `native/service.rs`.
+- not covered: system mode with the pirc group (the mode recommended for an always-on
+  server) on real systemd. The workflow runs that leg too and marks it as a known failure: it
+  reaches the backup and stops there, because the updater reads the services' state through
+  the pirc group and the files the services create are not shared with it. How the state is
+  shared in this mode is decided by the owner before the leg is made to pass. Also not covered: the bound-grant approval
+  (consent is sent on the control socket, as `compose-test.sh` does); the update-only link and
+  participants; archives without the Web bundle, built with a lighter release profile than the
+  published one; a killed host rather than a killed updater.
 
 Still to do for 6a: participants on node hosts (the plan across hosts, the
 update-only link, offline nodes updated on reconnect). They leave M10 (P66, 2026-12-14)
