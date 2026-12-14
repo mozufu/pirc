@@ -233,6 +233,19 @@ fn pot() -> Value {
 #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_update_finishes_the_reply_the_wake_and_the_schedule_once() {
+    update_once(false).await;
+}
+
+/// The host dies after the drain: the Gateway and the node are killed, not
+/// stopped, and the work still runs once when they come back.
+#[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
+#[tokio::test(flavor = "multi_thread")]
+async fn work_held_by_an_update_runs_once_after_the_host_is_killed() {
+    update_once(true).await;
+}
+
+/// `crash`: the Gateway and the node are killed instead of restarted.
+async fn update_once(crash: bool) {
     let (_dir, socket, coordinator) = coordinator();
     let Some(mut cluster) = Cluster::start_with(GatewayOptions {
         chat_node: true,
@@ -397,11 +410,33 @@ async fn an_update_finishes_the_reply_the_wake_and_the_schedule_once() {
     .await;
     assert!(draining(&api, &headers).await, "the fence stays up");
 
-    // The swap restarts the Gateway and the chat node; the plan commits and
-    // is done.
+    // The swap restarts the Gateway and the chat node (or the host dies).
     coordinator.lock().unwrap().active = Some(view(PlanState::Restarting));
-    cluster.restart_gateway(false).await;
-    cluster.restart_node(false).await;
+    cluster.restart_gateway(crash).await;
+    cluster.restart_node(crash).await;
+    // Until the plan commits, the new processes do no work: the fence is up
+    // again, the wake and the schedule still wait, a prompt is refused.
+    eventually("the fence after the restart", 40, async || {
+        draining(&api, &headers).await.then_some(())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(asked(&cluster, WAKE), 0, "no wake before the commit");
+    assert_eq!(
+        asked(&cluster, SCHEDULED),
+        0,
+        "no schedule before the commit"
+    );
+    let refused = api
+        .send(
+            "POST",
+            &format!("{}/commands", started.base),
+            &headers,
+            Some(prompt("command-refused-again", "This waits too.")),
+        )
+        .await;
+    assert_eq!(refused.status, 409, "{}", refused.body);
+    // The plan commits and is done.
     {
         let mut coordinator = coordinator.lock().unwrap();
         let mut done = view(PlanState::Done);
