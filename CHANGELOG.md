@@ -4,6 +4,8 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ## [Unreleased]
 
+## [0.11.0-dev.2] - 2026-12-14
+
 ### Added
 
 - A Linux quick start, [`docs/deploy/quickstart-linux.md`](docs/deploy/quickstart-linux.md): one path from a blank Debian 12 or Ubuntu 24.04 host to the first pot, with the accounts, environment files, systemd units, nginx and Authelia settings, and every environment check in one place.
