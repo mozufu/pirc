@@ -104,7 +104,7 @@ services:
     # Serves the Gateway's plan requests on a Unix socket (step 6a); it has no
     # network listener. Run by hand, it updates as before:
     # docker compose --env-file pirc-images.env run --rm updater compose update <version>
-    command: [compose, serve, --socket-owner, "10001:10001"]
+    command: [compose, serve, --socket-owner, '10001:10001']
     init: true
     restart: unless-stopped
     # Holding the Docker socket is root on the host with rootful Docker (P46):
