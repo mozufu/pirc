@@ -443,6 +443,53 @@ async fn a_grant_is_spent_only_on_its_own_plan() {
     assert_eq!(code, 400);
 }
 
+/// Step 6's token rule (P44): the grant must be valid when the owner's choice
+/// is sent, which starts the drain. A grant that ran out first opens nothing:
+/// the updater hears nothing, the plan stays `ready` and the fence stays down;
+/// approving the same plan again works.
+#[tokio::test]
+async fn a_grant_that_expired_before_draining_is_refused_and_nothing_changes() {
+    let f = fixture(true).await;
+    f.browser(
+        "POST",
+        "/api/updates/plan",
+        Some(json!({ "version": "0.11.1" })),
+    )
+    .await;
+    let digest = plan().digest().0;
+    let grant = f.grant(&digest).await;
+    f.app
+        .management
+        .lapse(crate::management::MANAGEMENT_GRANT_TTL_MS);
+    let (code, refused) = f
+        .device(
+            "POST",
+            "/api/updates/plan/consent",
+            Some(consent_body(&digest, &grant)),
+        )
+        .await;
+    assert_eq!(code, 403, "{refused}");
+    assert!(
+        f.sent().iter().all(|sent| sent["op"] != "consent"),
+        "an expired grant sends no consent"
+    );
+    let (_, seen) = f.device("GET", "/api/updates/plan", None).await;
+    assert_eq!(seen["active"]["state"], "ready");
+    assert_eq!(seen["active"]["consent"], Value::Null);
+    assert_eq!(seen["draining"], false);
+    // The owner approves the same plan again, with a new grant.
+    let again = f.grant(&digest).await;
+    let (code, consented) = f
+        .device(
+            "POST",
+            "/api/updates/plan/consent",
+            Some(consent_body(&digest, &again)),
+        )
+        .await;
+    assert_eq!(code, 200, "{consented}");
+    assert_eq!(consented["plan"]["state"], "consented");
+}
+
 #[tokio::test]
 async fn a_plan_whose_digest_does_not_match_is_refused() {
     let f = fixture(true).await;

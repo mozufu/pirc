@@ -237,6 +237,17 @@ impl NativeManagementGrants {
         }
     }
 
+    /// Moves every request's and grant's deadline back by `ms`, as if that
+    /// much time had passed since they were made (tests of expiry that run
+    /// through the Gateway's own routes).
+    #[cfg(test)]
+    pub(crate) fn lapse(&self, ms: i64) {
+        for request in self.lock().requests.values_mut() {
+            request.request_expires_at -= ms;
+            request.grant_expires_at = request.grant_expires_at.map(|at| at - ms);
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, GrantState> {
         self.state
             .lock()
