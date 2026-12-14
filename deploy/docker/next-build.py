@@ -12,7 +12,8 @@ a build that differs from this one where an update has to cope with it:
   the other;
 - the Gateway's schema has one more step (crates/pirc-gateway/src/updates/
   compose_test.sql). It adds a table and fails, as a migration that cannot
-  finish, on a database that holds a workspace named MIGRATION-FAILS.
+  finish, on a database that holds a workspace named MIGRATION-FAILS
+  that was not removed.
 
 Then build the images from <destination> with the same Containerfile:
 
@@ -33,9 +34,11 @@ MIGRATION = """\
 CREATE TABLE compose_update_marker (id INTEGER PRIMARY KEY, note TEXT NOT NULL);
 INSERT INTO compose_update_marker (id, note) VALUES (1, 'migrated');
 -- The same key again, which fails the step, when the database holds a
--- workspace with this name.
+-- workspace with this name that was not removed.
 INSERT INTO compose_update_marker (id, note)
-  SELECT 1, 'this migration fails' FROM workspaces WHERE display_name = 'MIGRATION-FAILS';
+  SELECT 1, 'this migration fails' FROM workspaces
+  WHERE display_name = 'MIGRATION-FAILS'
+    AND id NOT IN (SELECT workspace_id FROM workspace_removals WHERE status = 'removed');
 """
 
 
