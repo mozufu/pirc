@@ -5,12 +5,11 @@
 #   deploy/docker/compose-test.sh <gateway image> <node image> <updater image> \
 #     [<next gateway image> <next node image>]
 #
-# With the two images of a second build (deploy/docker/next-build.py makes its
-# source: another version, node protocol and Gateway schema), release 1.0.1 is
-# that build and the checks below update between two different builds; without
-# them 1.0.1 is the first build relabelled, as before. The second build also
-# enables the final section (needs cargo, and for the host kills sudo and
-# PIRC_COMPOSE_TEST_DAEMON_RESTART=1).
+# The checks up to the last section label the first build 1.0.0, 1.0.1 and
+# 1.0.2. With the images of a second build (deploy/docker/next-build.py makes its
+# source: another version, node protocol and Gateway schema) the last section
+# releases that build as 1.0.1 and updates between the two builds (it needs
+# cargo, and for the host kill sudo and PIRC_COMPOSE_TEST_DAEMON_RESTART=1).
 #
 # Runs a copy of the install in a temporary directory with disposable
 # secrets, as the guide does (docs/deploy/docker.md), and checks, acting as
@@ -52,12 +51,10 @@ set -euo pipefail
 gateway=${1:?gateway image}
 node=${2:?node image}
 updater=${3:?updater image}
-# The build 1.0.1 is made from: a second build, or the first one relabelled.
+# A second build, for the update between two builds at the end.
 gateway_next=${4:-}
 node_next=${5:-}
 if [ -n "$gateway_next" ]; then : "${node_next:?next node image}"; fi
-gateway1=${gateway_next:-$gateway}
-node1=${node_next:-$node}
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 project=pirc-test-$$
@@ -167,10 +164,10 @@ release_image() { # base image, version, name[, Dockerfile line[, tag suffix]]: 
 }
 g100=$(release_image "$gateway" 1.0.0 gateway)
 n100=$(release_image "$node" 1.0.0 node)
-g101=$(release_image "$gateway1" 1.0.1 gateway)
-n101=$(release_image "$node1" 1.0.1 node)
-g102=$(release_image "$gateway1" 1.0.2 gateway 'ENTRYPOINT ["false"]')
-n102=$(release_image "$node1" 1.0.2 node)
+g101=$(release_image "$gateway" 1.0.1 gateway)
+n101=$(release_image "$node" 1.0.1 node)
+g102=$(release_image "$gateway" 1.0.2 gateway 'ENTRYPOINT ["false"]')
+n102=$(release_image "$node" 1.0.2 node)
 u=$(release_image "$updater" 1.0.0 updater)
 # The updaters 1.0.1 lists: first one whose `compose serve` never answers on
 # the socket (its other commands, the swap helper among them, work), then one
@@ -457,6 +454,15 @@ if [ -n "$gateway_next" ]; then
     fail "two builds: the rollback to 1.0.0 did not complete"
   fi
 
+  # Release 1.0.1 is now the second build (the checks above ran on the first
+  # build under both labels: a return to the first build needs no schema
+  # change). A run by hand cannot return to a build whose schema is older than
+  # the database's, so the scenarios end where an update, or its rollback,
+  # leaves the install, and the update that succeeds comes last.
+  gB=$(release_image "$gateway_next" 1.0.1 gateway "" next)
+  nB=$(release_image "$node_next" 1.0.1 node "" next)
+  python3 -I "$here/updater-test-github.py" "$work/github" "$gB" "$nB" "$g102" "$n102" "$u101"
+
   # The fake model, as the Gateway's models file; the host answers on the
   # network's gateway address.
   printf '%s\n' "{\"providers\":{\"fake\":{\"api\":\"openai-completions\",\"baseUrl\":\"http://10.247.0.1:$llm_port/v1\",\"apiKey\":\"test-key\",\"models\":[{\"id\":\"fake-model\",\"reasoning\":true,\"contextWindow\":100000,\"maxTokens\":1000}]}},\"defaultModel\":{\"provider\":\"fake\",\"id\":\"fake-model\",\"thinking\":\"low\"}}" \
@@ -529,38 +535,10 @@ YAML
     linked "after $2 was refused"
   }
 
-  # 1. The update goes through: the new Gateway and chat node run, the work is
-  # done once, nothing ran before the commit, and a write after the commit
-  # survives a kill of the whole host.
-  if stack_test compose_update_between_two_builds; then
-    pass "update between two builds: the reply, the wake and the schedule each ran once; no work before the commit; a write after the commit survived the killed host"
-  else
-    fail "update between two builds: the scenario failed"
-    show_log compose_update_between_two_builds
-  fi
-  if running gateway 1.0.1 && running chat 1.0.1 && names "$g101"; then
-    pass "update between two builds: the install runs the second build"
-  else
-    fail "update between two builds: the install does not run 1.0.1"
-  fi
-  # The old chat node and the new Gateway met while the update swapped them.
-  if compose logs gateway 2>&1 | grep -Eq 'refused node "chat": node protocol [0-9]+ != daemon [0-9]+'; then
-    pass "update between two builds: the new Gateway refused the old chat node until it was swapped"
-  else
-    fail "update between two builds: the new Gateway never refused the old chat node"
-  fi
-  mixed_node "$node" "a node of the first build, with the second build's Gateway"
-
-  # 2. A migration that fails: the second build's step fails on a database that
+  # 1. A migration that fails: the second build's step fails on a database that
   # holds the marker workspace. The updater puts back the first build and the
   # state from before; the work is done once there. The failed Gateway's log
   # is kept as it dies.
-  if run_updater rollback --settle 10 && running gateway 1.0.0 && names "$g100"; then
-    pass "failing migration: back on the first build"
-  else
-    fail "failing migration: the rollback to 1.0.0 did not complete"
-  fi
-  linked "before the failing migration"
   rm -f "$work/died.log"
   timeout 1500 docker events --filter type=container --filter event=die \
     --filter "label=com.docker.compose.project=$project" \
@@ -585,9 +563,9 @@ YAML
     compose logs --tail 30 updater
   fi
   linked "after the failing migration"
-  mixed_node "$node1" "a node of the second build, with the first build's Gateway"
+  mixed_node "$node_next" "a node of the second build, with the first build's Gateway"
 
-  # 3. The host dies after the drain, the backup, the swap and the new
+  # 2. The host dies after the drain, the backup, the swap and the new
   # Gateway's migration, while it settles; the updater that comes back with
   # Docker rolls the same plan back.
   if [ -n "$kill_script" ]; then
@@ -608,8 +586,29 @@ YAML
   else
     echo "skipped: the killed host (needs PIRC_COMPOSE_TEST_DAEMON_RESTART=1 and sudo)"
   fi
-fi
+  # 3. The update goes through: the new Gateway and chat node run, the work is
+  # done once, nothing ran before the commit, and a write after the commit
+  # survives a kill of the whole host.
+  if stack_test compose_update_between_two_builds; then
+    pass "update between two builds: the reply, the wake and the schedule each ran once; no work before the commit; a write after the commit survived the killed host"
+  else
+    fail "update between two builds: the scenario failed"
+    show_log compose_update_between_two_builds
+  fi
+  if running gateway 1.0.1 && running chat 1.0.1 && names "$gB"; then
+    pass "update between two builds: the install runs the second build"
+  else
+    fail "update between two builds: the install does not run 1.0.1"
+  fi
+  # The old chat node and the new Gateway met while the update swapped them.
+  if compose logs gateway 2>&1 | grep -Eq 'refused node "chat": node protocol [0-9]+ != daemon [0-9]+'; then
+    pass "update between two builds: the new Gateway refused the old chat node until it was swapped"
+  else
+    fail "update between two builds: the new Gateway never refused the old chat node"
+  fi
+  mixed_node "$node" "a node of the first build, with the second build's Gateway"
 
+fi
 if [ "$failures" = 0 ]; then
   echo "all checks passed"
 else
