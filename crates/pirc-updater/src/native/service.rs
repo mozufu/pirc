@@ -120,14 +120,24 @@ impl Manager {
     /// Starts `service` after [`Manager::stop`].
     pub fn start(&self, runner: &dyn Runner, service: &str) -> Result<(), String> {
         let (program, args) = match self {
-            Self::Launchd { uid, agents } => (
-                "launchctl".to_owned(),
-                vec![
-                    "bootstrap".to_owned(),
-                    format!("gui/{uid}"),
-                    format!("{agents}/{service}.plist"),
-                ],
-            ),
+            Self::Launchd { uid, agents } => {
+                runner.run(
+                    "launchctl",
+                    &[
+                        "bootstrap".to_owned(),
+                        format!("gui/{uid}"),
+                        format!("{agents}/{service}.plist"),
+                    ],
+                )?;
+                // An agent loaded by a process that is not in the user's own
+                // session (the updater is a LaunchAgent itself) is left
+                // pending by launchd; kickstarting it starts it now, and does
+                // nothing to one that is already running.
+                (
+                    "launchctl".to_owned(),
+                    vec!["kickstart".to_owned(), Self::target(*uid, service)],
+                )
+            }
             _ => self.systemctl(&["start", service]),
         };
         runner.run(&program, &args).map(|_| ())
@@ -148,8 +158,10 @@ impl Manager {
                         (name == key).then(|| value.trim().to_owned())
                     })
                 };
+                // launchd reports `xpcproxy` for the moment between starting a
+                // process and its exec of the program: the same process, running.
                 Ok(Running {
-                    active: value("state").as_deref() == Some("running"),
+                    active: matches!(value("state").as_deref(), Some("running" | "xpcproxy")),
                     pid: value("pid").and_then(|pid| pid.parse().ok()),
                 })
             }
@@ -304,6 +316,7 @@ mod tests {
                 "launchctl kickstart -k gui/501/dev.pirc.gateway",
                 "launchctl bootout gui/501/dev.pirc.gateway",
                 "launchctl bootstrap gui/501 /Users/pirc/Library/LaunchAgents/dev.pirc.gateway.plist",
+                "launchctl kickstart gui/501/dev.pirc.gateway",
             ]
         );
     }
@@ -344,6 +357,18 @@ mod tests {
             Running {
                 active: true,
                 pid: Some(7)
+            }
+        );
+        // The instant after a start: the process is there, launchd still
+        // names its state after the helper that execs the program.
+        fake.answer(Ok(
+            "gui/501/dev.pirc.gateway = {\n\tstate = xpcproxy\n\tpid = 8\n}\n",
+        ));
+        assert_eq!(
+            agents.running(&fake, "dev.pirc.gateway").unwrap(),
+            Running {
+                active: true,
+                pid: Some(8)
             }
         );
     }
