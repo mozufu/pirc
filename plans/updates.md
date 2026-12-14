@@ -1182,22 +1182,25 @@ of the done-when list:
   and goes on when the Gateway, which reports `drained` again while the plan
   drains, tells the new updater; past the drain's time it ends, nothing changed),
   while backing up (aborted, the partial snapshot removed, nothing switched), while
-  restarting (after the swap, before commit) and after commit, each under the same
-  plan ID; pre-commit
+  restarting (after the swap, before commit; the services migrate their own
+  databases as they start, so this is also a kill during a migration) and after
+  commit, each under the same plan ID; post-commit recovery keeping what was
+  written since (the snapshot is never restored); pre-commit
   rollback restoring the state; the fence holding wakes, schedules and new runs,
   and a run in progress holding the drain; an offline node with a protocol change
   (blocks before drain); journals of 0.11.0 still read.
 - not covered: one update between two local builds with a reply in progress, a
-  queued wake and a schedule due, shown to complete once (needs a model stand-in
-  in the Compose test); an offline node updated on reconnect, refused after 7
+  queued wake and a schedule due, shown to complete once (the conformance cluster
+  can restart the Gateway and node, but its model stand-in cannot hold a reply
+  and it has no stand-in updater on the control socket); an offline node updated on reconnect, refused after 7
   days, and the update-only link (not built); an unsupported node, beyond what
   block-only gives (a node with no participant is one more registered node: it
   blocks a protocol- or schema-changing update, and no test registers one as
-  such); a participant lost after swapping; a failing migration in a real update;
+  such); a participant lost after swapping;
   a token expiring before draining (the grant's expiry is tested in the grant
-  store, but no test sends an expired grant to `/consent`); a killed updater during
-  a migration; a killed host; that no mixed-version processes work; that
-  post-commit recovery keeps new writes; the native update on Linux CI and macOS
+  store, but no test sends an expired grant to `/consent`); a failing migration in
+  a real update beyond a Gateway that does not start; a killed host; that no
+  mixed-version processes work; the native update on Linux CI and macOS
   with real systemd and launchd.
 
 Still to do for 6a: participants on node hosts (the plan across hosts, the
