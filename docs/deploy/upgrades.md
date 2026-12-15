@@ -48,12 +48,20 @@ before the last update, are kept.
   updater. This is the only mode on macOS.
 - **System mode** (Linux system units; recommended for an always-on server). The
   updater runs as the `pirc-updater` account, which owns `<root>`; the services run
-  as `pirc` and can only read their executables. The updater runs with the `pirc`
-  group, so it can back up and restore the services' state, and the control
-  socket `/run/pirc-updater/control.sock` (mode `0660`) lets in only the `pirc`
-  group. A polkit rule lets `pirc-updater` start, stop and restart the registered
-  units and nothing else. Each service unit must have `User=pirc` and
-  `UMask=0007`, so what it writes stays readable by its group.
+  as `pirc` and can only read their executables. The services keep their state
+  private to `pirc` (directories `0700`, files `0600`, whatever a unit's `UMask`
+  says), so the updater never reads it: the one that owns the state backs it up and
+  restores it. `install` writes a one-shot unit, `pirc-updater-state.service`, that
+  runs `pirc-updater native state-job` as `pirc`, and the updater restarts it for the
+  backup and for a restore. The snapshots are kept in `/var/lib/pirc-snapshots` (mode
+  `0700`, owned by `pirc`), so no account but `pirc` (and root) can read what they
+  hold, secrets included; the updater is told only whether the job succeeded, and why
+  not. The control socket `/run/pirc-updater/control.sock` (mode `0660`) lets in only
+  the `pirc` group. A polkit rule lets `pirc-updater` start, stop and restart the
+  registered units and restart `pirc-updater-state.service`, and nothing else. Each
+  service unit must have `User=pirc`; its `UMask` does not matter to the updater.
+  Snapshots are therefore as safe as the state itself: a process running as `pirc`
+  could change them, as it can change its state.
 
 **Register each service once.** Same-user mode, as that user:
 
@@ -85,9 +93,10 @@ starts from `<root>/current/bin/` and that the service manager knows it, records
 the registration in the updater's own state directory (`~/.local/state/pirc-updater`,
 `~/Library/Application Support/pirc-updater` on macOS, `/var/lib/pirc-updater` in
 system mode), and writes the updater's own unit or LaunchAgent (and in system mode
-the polkit rule). It starts nothing: it prints the command that starts the updater.
-`pirc-updater uninstall` removes the unit, the rule and the registration; the
-releases, the journal and the snapshots stay. The Gateway and the chat node must
+the state job's unit and the polkit rule). It starts nothing: it prints the command that starts the updater.
+`pirc-updater uninstall` removes the units, the rule and the registration; the
+releases, the journal and the snapshots stay (in system mode they are in
+`/var/lib/pirc-snapshots`). The Gateway and the chat node must
 both be registered for an update, because both are backed up.
 
 **Other nodes.** The updater updates the Gateway host only. A release that changes

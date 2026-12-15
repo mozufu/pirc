@@ -1110,11 +1110,16 @@ service managers; not yet run against a real systemd or launchd.
   system mode also a polkit rule for `start`, `stop` and `restart` of exactly the
   registered units. It never starts or enables anything.
 - **System mode, the owner's choices.** The updater runs as `pirc-updater` with the
-  `pirc` group: `install` gives each registered state directory to that group
-  (group read and write, directories setgid) and requires `User=pirc` and
-  `UMask=0007` in each service unit; a restore that may not give a file to `pirc`
-  gives it to the group. The control socket is `0660`, so only the `pirc` group
-  (the Gateway, and nodes on the same host) can connect.
+  `pirc` group and requires `User=pirc` in each service unit. It does not read the
+  services' state, which they keep private (P68): `install` writes a one-shot unit,
+  `pirc-updater-state.service` (`User=pirc`, `StateDirectory=pirc-snapshots` mode
+  `0700`, no network, no capabilities, read-write only on the two state directories),
+  that runs step 4's `snapshot` and its restore, discard and prune; the updater
+  restarts it (the polkit rule allows `restart` of exactly that unit besides the
+  registered services). The control socket is `0660`, so only the `pirc` group (the
+  Gateway, and nodes on the same host) can connect. (Until 2026-12-15 `install` gave
+  the state to the `pirc` group and required `UMask=0007`; that could not work, since
+  the services create directories `0700` and files `0600`.)
 - **Not covered:** a native Gateway host must register the chat node, because both
   are backed up; Nix installs stay manual (P31).
 
@@ -1232,14 +1237,32 @@ scenario and fake model. What it shows, once per job:
 - found and fixed by this: launchd reports a starting job as `xpcproxy`, which the settle
   check read as not running; and a service put back by a rollback was bootstrapped but not
   started, so a launchd rollback failed. Both are in `native/service.rs`.
-- not covered: system mode with the pirc group (the mode recommended for an always-on
-  server) on real systemd. The workflow runs that leg too and marks it as a known failure: it
-  reaches the backup and stops there, because the updater reads the services' state through
-  the pirc group and the files the services create are not shared with it. How the state is
-  shared in this mode is decided by the owner before the leg is made to pass. Also not covered: the bound-grant approval
+- system mode on real systemd was not covered by this part: its leg reached the backup and
+  stopped there, because the updater read the services' state through the pirc group and
+  the services create it `0700` and `0600` (see the fourteenth part). Not covered: the bound-grant approval
   (consent is sent on the control socket, as `compose-test.sh` does); the update-only link and
   participants; archives without the Web bundle, built with a lighter release profile than the
   published one; a killed host rather than a killed updater.
+
+_Progress (fourteenth part: the native update in system mode, 2026-12-15):_ the owner chose
+that the state's owner backs up and restores it (P68). `pirc-updater install` writes
+`pirc-updater-state.service`, a one-shot unit that runs `pirc-updater native state-job` as
+`pirc`; the updater writes a request file in its runtime directory, restarts the unit through
+the polkit rule (`restart` of exactly that unit) and, when it fails, reads the reason from a
+result file the job leaves; the snapshot is in `/var/lib/pirc-snapshots` (`0700`, owned by
+`pirc`), which the updater cannot read. The same job discards a snapshot of an updater killed
+while backing up and prunes after a plan ends. The services' modes are unchanged.
+
+- covered, on Linux CI with real systemd in system mode (the `pirc` and `pirc-updater` accounts,
+  the polkit rule, the control socket for the `pirc` group; `scripts/native-update/linux.sh`,
+  Actions run 49522041731): the scenario of the thirteenth part, including the rollback with the
+  state from before intact, the killed updater recovering the same plan ID and the kill after the
+  commit. The leg no longer needs `continue-on-error`.
+- tested with stand-ins (`cargo test -p pirc-updater`): the unit and rule rendering, the request
+  and result files, the backup, the rollback restore, a failed backup naming its reason, and the
+  recovery of a plan left while backing up or restarting.
+- not covered: more than one `pirc` process writing to the state during the backup beyond what
+  SQLite's online backup handles (as in the other modes).
 
 Still to do for 6a: participants on node hosts (the plan across hosts, the
 update-only link, offline nodes updated on reconnect). They leave M10 (P66, 2026-12-14)
