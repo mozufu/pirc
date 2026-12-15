@@ -1548,6 +1548,17 @@ and was published as a pre-release with immutable releases off. Left for
 `add-release` on the real release, a replaced draft asset caught by `verify-draft`,
 and a withdrawn version no longer offered.
 
+**Progress (2026-12-15): M10A's done-when is met.** `v0.11.0-dev.2` (tag on `b1defec2`) went
+through Release CI with the Docker images (P67, run 49520456164) and was published as an
+immutable pre-release; `gh release verify` passed. `verify-draft` caught a replaced draft
+asset before that (run 49375188519) and passed on the fresh draft (run 49529533316).
+`add-release` added it to the index (`0caa0ed6`) and refused the mutable `v0.11.0-dev.1`;
+every edit command and `check` refused an invalid index without writing. A Gateway
+reporting `0.11.0-dev.1`, pointed at a local relay that served a copy of the index and
+passed the real release through, offered `0.11.0-dev.2` with pre-releases on and offered
+nothing after `withdraw` on that copy; the published index was not withdrawn. The
+checklist with the evidence is in `docs/development/releasing.md` (Dry run).
+
 **Not in M10:** installing the Android APK from inside the app, delta updates,
 automatic updates without consent, updating Nix installations, a Docker image for
 coding nodes, Docker on macOS or Windows hosts.
