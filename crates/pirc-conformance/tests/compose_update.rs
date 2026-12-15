@@ -401,7 +401,8 @@ async fn scenario(name: &str, outcome: Outcome, options: Options) {
             if options.kill_at == Some(state) && !killed {
                 killed = true;
                 println!("{name}: the host dies while the plan is {state}");
-                Stack::run(stack.kill.as_deref().expect("the kill script"), &[]);
+                let output = Stack::run(stack.kill.as_deref().expect("the kill script"), &[]);
+                println!("the host was killed: {}", output.trim());
             }
         } else if let Some((state, id)) = last
             && id == plan_id
@@ -506,7 +507,8 @@ async fn scenario(name: &str, outcome: Outcome, options: Options) {
         stack
             .workspace("After the commit", &format!("{base}-after"))
             .await;
-        Stack::run(kill, &[]);
+        let output = Stack::run(kill, &[]);
+        println!("the host was killed: {}", output.trim());
         eventually(
             "the Gateway and the chat node after the kill",
             240,

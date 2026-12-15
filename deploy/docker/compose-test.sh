@@ -509,6 +509,9 @@ YAML
   show_log() { # test name
     tail -n 60 "$work/$1.log"
     compose ps -a --format '{{.Service}} {{.State}} {{.Image}}'
+    # shellcheck disable=SC2046
+    docker inspect --format '{{.Name}}: {{.State.Status}}, exit code {{.State.ExitCode}}, finished {{.State.FinishedAt}}, restarts {{.RestartCount}}' \
+      $(compose ps -aq) 2> /dev/null || true
     compose logs --tail 40 gateway updater
   }
   mixed_node() { # image, what it is: a node of that build joins the Gateway of the other
