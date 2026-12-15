@@ -545,16 +545,32 @@ YAML
   # one process group, which stop_gateway_logs kills.
   gateway_filters=(--filter "label=com.docker.compose.project=$project"
     --filter label=com.docker.compose.service=gateway)
+  keep_gateway_log() { # a capture of a container's log, the file that keeps it
+    sed '/^Error response from daemon: /d' "$1" > "$1.kept"
+    if [ "$(wc -c < "$1.kept")" -ge "$(wc -c 2> /dev/null < "$2" || echo 0)" ]; then
+      mv "$1.kept" "$2"
+    else
+      rm -f "$1.kept"
+    fi
+  }
   follow_gateway() { # container id
-    local id=$1 out=$work/gwlog-$1
+    local id=$1 out=$work/gwlog-$1 state
     [ -e "$out" ] || : > "$out"
     while :; do
       docker logs -f "$id" > "$out.run" 2>&1 || true
-      if [ "$(wc -c < "$out.run")" -ge "$(wc -c < "$out")" ]; then cp "$out.run" "$out"; fi
-      docker inspect "$id" > /dev/null 2>&1 || break
-      sleep 0.5
+      keep_gateway_log "$out.run" "$out"
+      state=$(docker inspect --format '{{.State.Status}}' "$id" 2> /dev/null) || break
+      # A container that is only created has no log yet and may be gone
+      # within a blink: look again at once.
+      if [ "$state" = created ]; then sleep 0.02; else sleep 0.5; fi
     done
     rmdir "$work/gwlock-$id"
+  }
+  snapshot_gateway() { # container id: at its death, in case the follower is late
+    local out=$work/gwlog-$1
+    [ -e "$out.snap" ] || : > "$out.snap"
+    docker logs "$1" > "$out.snap.new" 2>&1 || true
+    keep_gateway_log "$out.snap.new" "$out.snap"
   }
   follow_new_gateways() { # container ids on stdin
     local id _rest
@@ -585,6 +601,7 @@ YAML
           echo "$(date +%T.%N) $action $id $name $code" >> "$work/gwevents.log"
           case "$action" in
             create | start) echo "$id" | follow_new_gateways ;;
+            die) snapshot_gateway "$id" & ;;
           esac
         done
         sleep 1
@@ -598,9 +615,9 @@ YAML
     { wait "$watcher"; } 2> /dev/null || true
     local run
     for run in "$work"/gwlog-*.run; do
-      [ -e "$run" ] || continue
-      if [ "$(wc -c < "$run")" -gt "$(wc -c < "${run%.run}")" ]; then mv "$run" "${run%.run}"; else rm -f "$run"; fi
+      if [ -e "$run" ]; then keep_gateway_log "$run" "${run%.run}"; fi
     done
+    rm -f "$work"/gwlog-*.run "$work"/gwlog-*.new "$work"/gwlog-*.kept
     rm -rf "$work"/gwlock-*
   }
   # grep over the Gateway containers' logs, as if they were one file
