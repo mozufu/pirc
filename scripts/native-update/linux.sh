@@ -103,7 +103,7 @@ if [ "${1:-}" = ctl ]; then
       ;;
     logs)
       if [ "$mode" = system ]; then
-        sudo journalctl --no-pager --lines 300 -u pirc-updater -u pirc-gateway -u pirc-chat || true
+        sudo journalctl --no-pager --lines 300 -u pirc-updater -u pirc-updater-state -u pirc-gateway -u pirc-chat || true
       else
         journalctl --user --no-pager --lines 300 -u pirc-updater -u pirc-gateway -u pirc-chat || true
       fi
@@ -145,8 +145,8 @@ if [ "$mode" = system ]; then
   sudo systemctl is-active --quiet polkit.service || sudo systemctl start polkit.service
   sudo useradd --system --user-group --home-dir "$base" --shell /usr/sbin/nologin pirc
   sudo useradd --system --user-group --home-dir "$updater_state" --shell /usr/sbin/nologin pirc-updater
-  # The services' state (created by the administrator, as the guide says; the
-  # updater's install gives it to the pirc group), the node's home and workspace.
+  # The services' state (created by the administrator, as the guide says, and
+  # private to pirc: the updater never reads it), the node's home and workspace.
   sudo install -d -m 0750 -o pirc -g pirc "$base"
   for dir in gateway chat gateway-config chat-config home home/work tmp; do
     sudo install -d -m 0700 -o pirc -g pirc "$base/$dir"
@@ -230,12 +230,12 @@ else
   install -m 0644 "$work/node-config.json" "$base/chat-config/config.json"
 fi
 
-# The units, as the guide asks (system mode: User=pirc, UMask=0007), started from
-# <root>/current/bin/.
+# The units, as the guide asks (system mode: User=pirc; the services keep their
+# state to themselves whatever the umask), started from <root>/current/bin/.
 if [ "$mode" = system ]; then
   account='User=pirc
 Group=pirc
-UMask=0007'
+UMask=0077'
   wanted=multi-user.target
 else
   account='UMask=0077'
@@ -308,7 +308,9 @@ sc daemon-reload
 sc enable --now pirc-updater.service
 sc start pirc-gateway.service pirc-chat.service
 sc --no-pager status pirc-updater.service pirc-gateway.service pirc-chat.service || true
-if [ "$mode" = system ]; then sudo cat /etc/polkit-1/rules.d/50-pirc-updater.rules; fi
+if [ "$mode" = system ]; then
+  sudo cat /etc/polkit-1/rules.d/50-pirc-updater.rules /etc/systemd/system/pirc-updater-state.service
+fi
 
 step "the update, by the real updater"
 printf '#!/bin/sh\nPIRC_NATIVE_MODE=%s exec bash -x "%s" ctl "$@"\n' "$mode" "$script" > "$work/ctl"
@@ -333,6 +335,11 @@ if [ "$status" != 0 ]; then
   PIRC_NATIVE_MODE=$mode "$script" ctl logs || true
   step "the state directories as the services left them"
   as_root ls -lAR "$base/gateway" "$base/chat" 2>&1 | head -80 || true
+  if [ "$mode" = system ]; then
+    step "the snapshots the state job left (only pirc reads them)"
+    sudo ls -ldA /var/lib/pirc-snapshots /var/lib/pirc-snapshots/* /run/pirc-updater /run/pirc-updater-state 2>&1 || true
+    sudo cat /run/pirc-updater-state/result 2>&1 || true
+  fi
   cat "$work/github.log" || true
 fi
 exit "$status"

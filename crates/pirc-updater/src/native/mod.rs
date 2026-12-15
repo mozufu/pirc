@@ -15,6 +15,7 @@ pub mod install;
 pub mod releases;
 pub mod selfupdate;
 pub mod service;
+pub mod statejob;
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -271,6 +272,33 @@ impl Registration {
     }
 }
 
+/// Removes the snapshot of `plan` (a backup that did not finish), as the
+/// updater of this install would; the caller holds the install's lock.
+pub fn discard_snapshot(state_dir: &Path, runner: &dyn Runner, plan: &str) {
+    if let Ok(registration) = Registration::read(state_dir) {
+        let handoff = statejob::Handoff::default();
+        discard_with(&registration, state_dir, runner, &handoff, plan);
+    }
+}
+
+fn discard_with(
+    registration: &Registration,
+    state_dir: &Path,
+    runner: &dyn Runner,
+    handoff: &statejob::Handoff,
+    plan: &str,
+) {
+    if registration.mode == NativeMode::System {
+        let request = statejob::Request {
+            plan: plan.to_owned(),
+            op: statejob::Op::Discard,
+        };
+        let _ = statejob::ask(runner, handoff, &request);
+    } else {
+        Snapshots::new(state_dir).discard(plan);
+    }
+}
+
 /// `DirBuilder` with an owner-only mode, for the state directory.
 trait Private {
     fn mode_700(&mut self) -> &mut Self;
@@ -305,6 +333,8 @@ pub struct Native {
     pub releases: Releases,
     runner: Box<dyn Runner + Send>,
     pause: Duration,
+    /// System mode: where the backup job's request, result and snapshots are.
+    handoff: statejob::Handoff,
     _lock: File,
 }
 
@@ -342,12 +372,66 @@ impl Native {
             registration,
             runner,
             pause,
+            handoff: statejob::Handoff::default(),
             _lock: lock,
         })
     }
 
     fn snapshots(&self) -> Snapshots {
         Snapshots::new(&self.state_dir)
+    }
+
+    /// Takes the snapshot of the Gateway's and the chat node's state and
+    /// reads it back. System mode: the state's owner takes it, by a job
+    /// (the updater's account cannot read the state).
+    fn take_snapshot(&self, plan: &str, from: &str, transcripts: bool) -> Result<(), String> {
+        if self.registration.mode == NativeMode::System {
+            let op = statejob::Op::Snapshot {
+                version: from.to_owned(),
+                transcripts,
+            };
+            return self.ask_job(plan, op);
+        }
+        self.registration
+            .hosts()
+            .and_then(|hosts| self.snapshots().take(&hosts, plan, from, transcripts))
+    }
+
+    /// Puts back the snapshot of `plan`, with the services stopped.
+    fn restore_snapshot(&self, plan: &str, transcripts: bool) -> Result<(), String> {
+        if self.registration.mode == NativeMode::System {
+            return self.ask_job(plan, statejob::Op::Restore { transcripts });
+        }
+        self.snapshots()
+            .restore(plan, true, transcripts)
+            .map(|_| ())
+    }
+
+    /// Keeps the newest snapshots; a failure leaves them for the next time.
+    fn prune_snapshots(&self) {
+        if self.registration.mode == NativeMode::System {
+            let _ = self.ask_job("", statejob::Op::Prune);
+        } else {
+            self.snapshots().prune(None);
+        }
+    }
+
+    fn discard_snapshot(&self, plan: &str) {
+        discard_with(
+            &self.registration,
+            &self.state_dir,
+            self.runner.as_ref(),
+            &self.handoff,
+            plan,
+        );
+    }
+
+    fn ask_job(&self, plan: &str, op: statejob::Op) -> Result<(), String> {
+        let request = statejob::Request {
+            plan: plan.to_owned(),
+            op,
+        };
+        statejob::ask(self.runner.as_ref(), &self.handoff, &request)
     }
 
     pub fn installed(&self) -> Result<Version, String> {
@@ -395,8 +479,7 @@ impl Native {
     ) -> Result<(), String> {
         if entry.backed_up && restore {
             self.stop()?;
-            self.snapshots()
-                .restore(&entry.plan.id, true, entry.snapshot_transcripts)?;
+            self.restore_snapshot(&entry.plan.id, entry.snapshot_transcripts)?;
             println!(
                 "the gateway's and the chat node's state from before plan {} is restored",
                 entry.plan.id
@@ -434,15 +517,11 @@ impl Native {
         let id = entry.plan.id.clone();
         let from = entry.plan.from_version.clone();
         let to = entry.plan.to_version.clone();
-        let snapshots = self.snapshots();
         if backup || entry.plan.consent == Consent::BoundGrant {
             if entry.state != State::BackingUp {
                 entry.record(State::BackingUp, "")?;
             }
-            let backed_up = self
-                .registration
-                .hosts()
-                .and_then(|hosts| snapshots.take(&hosts, &id, &from, entry.snapshot_transcripts));
+            let backed_up = self.take_snapshot(&id, &from, entry.snapshot_transcripts);
             if let Err(problem) = backed_up {
                 let problem = format!("the backup failed: {problem}; nothing was changed");
                 entry.record(State::Aborted, &problem)?;
@@ -467,7 +546,7 @@ impl Native {
                     entry.record(State::Resuming, "the Gateway resumes its queued work")?;
                 }
                 entry.record(State::Done, "")?;
-                snapshots.prune(None);
+                self.prune_snapshots();
                 self.releases.prune(&[&from]);
                 Ok(())
             }
@@ -477,7 +556,7 @@ impl Native {
                 match self.put_back(entry, &from, settle, true) {
                     Ok(()) => {
                         entry.record(State::RolledBack, "")?;
-                        snapshots.prune(None);
+                        self.prune_snapshots();
                         Err(format!("{problem}; the install runs {from} again"))
                     }
                     Err(second) => {
@@ -503,19 +582,18 @@ impl Native {
     ) -> Result<String, String> {
         let id = entry.plan.id.clone();
         let state = entry.state;
-        let snapshots = self.snapshots();
         if matches!(state, State::Committed | State::Resuming) {
             if state == State::Committed && entry.plan.consent == Consent::BoundGrant {
                 entry.record(State::Resuming, "the Gateway resumes its queued work")?;
             }
             entry.record(State::Done, "finished after an interruption")?;
-            snapshots.prune(None);
+            self.prune_snapshots();
             return Ok(format!(
                 "plan {id} was interrupted after its commit and is now done"
             ));
         }
         if state == State::BackingUp {
-            snapshots.discard(&id);
+            self.discard_snapshot(&id);
             entry.record(
                 State::Aborted,
                 "interrupted while backing up; nothing was changed",

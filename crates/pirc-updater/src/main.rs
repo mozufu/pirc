@@ -34,6 +34,7 @@ const USAGE: &str = "usage:
   pirc-updater native rollback [--system] [--settle <seconds>] [--no-backup]
   pirc-updater native serve --socket <path> [--system] [--socket-owner <uid>:<gid>] [--settle <seconds>]
   pirc-updater native update-updater --to <version> [--system]
+  pirc-updater native state-job --gateway <dir> --chat <dir>   (system mode: run by pirc-updater-state.service)
   pirc-updater compose update-updater --to <image>@<digest>   (started by the updater itself)
   pirc-updater --version
 Run compose commands from the install directory (docs/deploy/docker.md); native installs
@@ -54,6 +55,9 @@ fn main() -> ExitCode {
         Some("uninstall") => return finish(uninstall(&args[1..])),
         Some("native") if args.get(1).map(String::as_str) == Some("update-updater") => {
             return finish(update_updater(&args[2..]));
+        }
+        Some("native") if args.get(1).map(String::as_str) == Some("state-job") => {
+            return finish(state_job(&args[2..]));
         }
         Some("compose") if args.get(1).map(String::as_str) == Some("update-updater") => {
             return finish(compose::update_updater(&args[2..]));
@@ -133,6 +137,23 @@ fn update_updater(args: &[String]) -> Result<(), String> {
     };
     println!("{}", swap.run(to)?);
     Ok(())
+}
+
+/// `native state-job --gateway <dir> --chat <dir>`: the backup or restore the
+/// updater asked for in system mode, run as the account that owns the state
+/// (native/statejob.rs).
+fn state_job(args: &[String]) -> Result<(), String> {
+    let [gateway_flag, gateway, chat_flag, chat] = args else {
+        return Err("state-job takes --gateway <dir> --chat <dir>".to_owned());
+    };
+    if gateway_flag != "--gateway" || chat_flag != "--chat" {
+        return Err("state-job takes --gateway <dir> --chat <dir>".to_owned());
+    }
+    native::statejob::run(
+        &native::statejob::Handoff::default(),
+        std::path::Path::new(gateway),
+        std::path::Path::new(chat),
+    )
 }
 
 fn uninstall(args: &[String]) -> Result<(), String> {

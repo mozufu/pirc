@@ -15,6 +15,16 @@ pub(crate) struct Services {
     failing: Option<(&'static str, &'static str)>,
     /// The Gateway's database: the new release writes to it when it starts.
     gateway_db: PathBuf,
+    /// System mode: what systemd does when the state job's unit is
+    /// restarted: it runs the job, as the state's owner.
+    job: Option<Job>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Job {
+    handoff: statejob::Handoff,
+    gateway: PathBuf,
+    chat: PathBuf,
 }
 
 impl Runner for Services {
@@ -22,7 +32,15 @@ impl Runner for Services {
         let line = format!("{program} {}", args.join(" "));
         self.commands.lock().unwrap().push(line.clone());
         let current = Releases::new(&self.root).current().unwrap_or_default();
-        if line == "systemctl --user restart pirc-gateway.service" && current == "0.11.1" {
+        if let (Some(job), true) = (
+            &self.job,
+            line == "systemctl restart pirc-updater-state.service",
+        ) {
+            return statejob::run(&job.handoff, &job.gateway, &job.chat)
+                .map(|()| String::new())
+                .map_err(|_| "Job for pirc-updater-state.service failed".to_owned());
+        }
+        if line.ends_with("restart pirc-gateway.service") && current == "0.11.1" {
             Connection::open(&self.gateway_db)
                 .unwrap()
                 .execute("INSERT INTO notes VALUES ('during')", [])
@@ -48,6 +66,8 @@ pub(crate) struct Fixture {
     pub root: PathBuf,
     gateway_db: PathBuf,
     pub commands: Arc<Mutex<Vec<String>>>,
+    /// System mode: the state job's files, outside the updater's state.
+    job: Option<Job>,
 }
 
 fn rows(path: &Path) -> i64 {
@@ -58,6 +78,10 @@ fn rows(path: &Path) -> i64 {
 }
 
 pub(crate) fn fixture() -> Fixture {
+    fixture_in(NativeMode::User)
+}
+
+pub(crate) fn fixture_in(mode: NativeMode) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("pirc");
     for version in ["0.11.0", "0.11.1"] {
@@ -82,16 +106,21 @@ pub(crate) fn fixture() -> Fixture {
             .unwrap();
     }
     let state = dir.path().join("updater");
+    let system = mode == NativeMode::System;
     Registration {
-        mode: NativeMode::User,
+        mode,
         root: root.clone(),
         platform: "linux-x86_64".to_owned(),
-        manager: Manager::SystemdUser,
+        manager: if system {
+            Manager::SystemdSystem
+        } else {
+            Manager::SystemdUser
+        },
         services: vec![
             Registered {
                 role: Role::Chat,
                 name: "pirc-chat.service".to_owned(),
-                state: Some(chat),
+                state: Some(chat.clone()),
             },
             Registered {
                 role: Role::Gateway,
@@ -102,12 +131,22 @@ pub(crate) fn fixture() -> Fixture {
     }
     .write(&state)
     .unwrap();
+    let job = system.then(|| Job {
+        handoff: statejob::Handoff {
+            request: dir.path().join("run-updater-request"),
+            result: dir.path().join("run-state-result"),
+            snapshots: dir.path().join("var-pirc-snapshots"),
+        },
+        gateway: gateway.clone(),
+        chat,
+    });
     Fixture {
         gateway_db: gateway.join("gateway.sqlite"),
         _dir: dir,
         state,
         root,
         commands: Arc::default(),
+        job,
     }
 }
 
@@ -118,21 +157,27 @@ impl Fixture {
             commands: self.commands.clone(),
             failing: None,
             gateway_db: self.gateway_db.clone(),
+            job: self.job.clone(),
         }
     }
 
     pub fn open(&self, failing: Option<(&'static str, &'static str)>) -> Native {
-        Native::open_with(
+        let mut native = Native::open_with(
             &self.state,
             Box::new(Services {
                 root: self.root.clone(),
                 commands: self.commands.clone(),
                 failing,
                 gateway_db: self.gateway_db.clone(),
+                job: self.job.clone(),
             }),
             Duration::ZERO,
         )
-        .unwrap()
+        .unwrap();
+        if let Some(job) = &self.job {
+            native.handoff = job.handoff.clone();
+        }
+        native
     }
 
     pub fn plan(&self, native: &Native, consent: Consent) -> Entry {
@@ -329,3 +374,5 @@ fn recovery_after_the_commit_keeps_what_was_written_since() {
         "nothing was stopped to restore a snapshot"
     );
 }
+
+mod system;

@@ -17,6 +17,10 @@
 //! from and its owners, so a restore puts it back there whatever the
 //! containers left by the failed update say. The last three are kept; a
 //! restore reads only this directory, never an unpacked archive.
+//!
+//! A native install in system mode keeps its snapshots elsewhere and takes
+//! them as the state's owner (native/statejob.rs): the same code, run by the
+//! account that can read the state, in a directory only that account reads.
 
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, lchown};
@@ -283,8 +287,14 @@ pub struct Snapshots {
 
 impl Snapshots {
     pub fn new(state_dir: &Path) -> Self {
+        Self::in_dir(&state_dir.join("snapshots"))
+    }
+
+    /// The snapshots in `dir`, wherever the updater or the state's owner
+    /// keeps them.
+    pub fn in_dir(dir: &Path) -> Self {
         Self {
-            dir: state_dir.join("snapshots"),
+            dir: dir.to_owned(),
         }
     }
 
@@ -448,15 +458,7 @@ fn keep_owner(database: &Path, owner: Owner) -> Result<(), String> {
             && metadata.is_file()
             && (metadata.uid() != owner.uid || metadata.gid() != owner.gid)
         {
-            let given = match lchown(&sidecar, Some(owner.uid), Some(owner.gid)) {
-                // The native updater in system mode shares the service's
-                // group instead (P46).
-                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-                    pirc_bundle::share(&sidecar, owner.gid).map_err(|error| error.to_string())
-                }
-                given => given.map_err(|error| error.to_string()),
-            };
-            given.map_err(|error| {
+            lchown(&sidecar, Some(owner.uid), Some(owner.gid)).map_err(|error| {
                 format!(
                     "cannot give {} back to its owner: {error}",
                     sidecar.display()

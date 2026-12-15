@@ -37,6 +37,12 @@ on:
       - crates/pirc-conformance/tests/native_update.rs
       - Cargo.lock
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which runners to use (macOS runners are scarce)
+        type: choice
+        options: [all, linux, macos]
+        default: all
 
 concurrency:
   group: native-update-${{ github.ref }}
@@ -53,23 +59,17 @@ jobs:
     # the control socket that only the pirc group opens. Same-user mode runs the
     # updater and the services as one user, in that user's systemd manager.
     #
-    # System mode does not get past the backup yet: the Gateway and the node
-    # restrict the files they create to their own user (0600 and 0700), so the
-    # updater, which reads the state through the pirc group, cannot copy it. That
-    # leg is marked as a known failure until it is decided how the state is
-    # shared, and its log lists what the services left.
+    # In system mode the services keep their state private to `pirc` (0700 and
+    # 0600), so the updater does not read it: a one-shot unit that runs as `pirc`
+    # takes the snapshot and does the restore (P68).
+    if: github.event_name != 'workflow_dispatch' || inputs.platforms != 'macos'
     name: Linux (systemd, ${{ matrix.mode }} mode)
     runs-on: ubuntu-24.04
     timeout-minutes: 75
-    continue-on-error: ${{ matrix.known-failure }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - mode: user
-            known-failure: false
-          - mode: system
-            known-failure: true
+        mode: [user, system]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -90,6 +90,7 @@ jobs:
   macos:
     # Real launchd, same-user mode (the only mode on macOS): LaunchAgents
     # bootstrapped into the runner user's GUI domain.
+    if: github.event_name != 'workflow_dispatch' || inputs.platforms != 'linux'
     name: macOS (launchd, same-user mode)
     runs-on: macos-latest
     timeout-minutes: 75

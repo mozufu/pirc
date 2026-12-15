@@ -7,13 +7,16 @@
 //! and that its manager knows it, records it in the updater's owner-only
 //! state directory, and writes the updater's own unit or LaunchAgent; in
 //! system mode also the polkit rule that lets the `pirc-updater` account
-//! start, stop and restart the registered units and nothing else. It never
-//! starts or enables anything: it prints the command that does.
+//! start, stop and restart the registered units, and restart the one-shot
+//! unit that backs their state up, and nothing else (that unit and what it
+//! does are in statejob.rs). It never starts or enables anything: it prints
+//! the command that does.
 //!
 //! Same-user mode runs as the user who runs pirc and refuses an install
 //! root it cannot write. System mode runs as root, once, as the
-//! administrator's step: the accounts must exist; the root and the state
-//! directory are given to `pirc-updater`.
+//! administrator's step: the accounts must exist; the root and the updater's
+//! state directory are given to `pirc-updater`. The services' state stays
+//! theirs: the updater never reads it.
 
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown};
@@ -23,6 +26,7 @@ use pirc_update_plan::{NativeMode, Role};
 
 use super::releases::Releases;
 use super::service::{Manager, Runner};
+use super::statejob;
 use super::{Registered, Registration, parse_role, role_name};
 
 /// The updater's own systemd unit.
@@ -33,6 +37,8 @@ pub const UPDATER_LABEL: &str = "dev.pirc.updater";
 pub const UPDATER_ACCOUNT: &str = "pirc-updater";
 /// The account that runs the pirc services in system mode.
 pub const SERVICE_ACCOUNT: &str = "pirc";
+/// The state job's unit, in the system units.
+const STATE_UNIT: &str = statejob::UNIT;
 /// The polkit rule, under the prefix.
 const POLKIT_RULE: &str = "etc/polkit-1/rules.d/50-pirc-updater.rules";
 /// System units, under the prefix.
@@ -148,6 +154,11 @@ impl Paths {
         }
     }
 
+    /// The state job's unit (system mode).
+    fn state_unit(&self) -> PathBuf {
+        self.prefix.join(SYSTEM_UNITS).join(STATE_UNIT)
+    }
+
     fn polkit_rule(&self) -> PathBuf {
         self.prefix.join(POLKIT_RULE)
     }
@@ -168,11 +179,10 @@ pub fn this_platform() -> Result<&'static str, String> {
 /// `pirc-updater` account (system mode) can reach it.
 ///
 /// In system mode the unit sees the file system read-only but for the
-/// install root, the updater's own state and runtime directories, and the
-/// state directories of the registered services (`writable`), which the
-/// backup reads with SQLite (it writes the `-shm` files) and the restore
-/// rewrites.
-pub fn render_unit(mode: NativeMode, root: &Path, writable: &[&Path]) -> String {
+/// install root and the updater's own state and runtime directories. It does
+/// not see the services' state (private to `pirc`): the backup and the
+/// restore are the state job's (`render_state_unit`).
+pub fn render_unit(mode: NativeMode, root: &Path) -> String {
     let exec = root.join("updater/bin/pirc-updater");
     let exec = exec.display();
     match mode {
@@ -202,7 +212,7 @@ pub fn render_unit(mode: NativeMode, root: &Path, writable: &[&Path]) -> String 
              \n\
              [Service]\n\
              User={UPDATER_ACCOUNT}\n\
-             # The pirc group: the services' state (backup) and the socket (the Gateway).\n\
+             # The pirc group: the control socket (the Gateway) and the state job's request.\n\
              Group={SERVICE_ACCOUNT}\n\
              ExecStart={exec} native serve --system --socket /run/pirc-updater/control.sock\n\
              StateDirectory=pirc-updater\n\
@@ -219,11 +229,7 @@ pub fn render_unit(mode: NativeMode, root: &Path, writable: &[&Path]) -> String 
              \n\
              [Install]\n\
              WantedBy=multi-user.target\n",
-            std::iter::once(root)
-                .chain(writable.iter().copied())
-                .map(|path| path.display().to_string())
-                .collect::<Vec<_>>()
-                .join(" ")
+            root.display()
         ),
     }
 }
@@ -276,9 +282,58 @@ fn xml(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// The one-shot unit of system mode that backs the state up and restores it
+/// (statejob.rs): it runs as `pirc`, which owns the state, sees the file
+/// system read-only but for the two state directories, its own snapshot
+/// directory (`/var/lib/pirc-snapshots`, mode 0700: only `pirc` reads what a
+/// snapshot holds) and its result directory (written by the job, read by the
+/// `pirc` group, which the updater runs with), and has no network and no
+/// capabilities. Nothing enables it; the updater restarts it.
+pub fn render_state_unit(root: &Path, gateway: Option<&Path>, chat: Option<&Path>) -> String {
+    let exec = root.join("updater/bin/pirc-updater");
+    let mut arguments = String::new();
+    let mut writable = Vec::new();
+    for (flag, state) in [("--gateway", gateway), ("--chat", chat)] {
+        if let Some(state) = state {
+            arguments.push_str(&format!(" {flag} {}", state.display()));
+            writable.push(state.display().to_string());
+        }
+    }
+    format!(
+        "# Written by pirc-updater install (system mode, P68): the updater restarts this unit to\n\
+         # back the services' state up and to restore it, as {SERVICE_ACCOUNT}, the account that\n\
+         # owns the state. The snapshots stay in a directory only {SERVICE_ACCOUNT} reads.\n\
+         [Unit]\n\
+         Description=pirc state backup and restore (run by the updater)\n\
+         \n\
+         [Service]\n\
+         Type=oneshot\n\
+         User={SERVICE_ACCOUNT}\n\
+         ExecStart={} native state-job{arguments}\n\
+         StateDirectory={}\n\
+         StateDirectoryMode=0700\n\
+         RuntimeDirectory={}\n\
+         RuntimeDirectoryMode=0750\n\
+         RuntimeDirectoryPreserve=yes\n\
+         UMask=0077\n\
+         TimeoutStartSec=1h\n\
+         NoNewPrivileges=yes\n\
+         CapabilityBoundingSet=\n\
+         ProtectSystem=strict\n\
+         ReadWritePaths={}\n\
+         ProtectHome=yes\n\
+         PrivateTmp=yes\n\
+         PrivateNetwork=yes\n",
+        exec.display(),
+        statejob::SNAPSHOT_DIRECTORY,
+        statejob::RESULT_DIRECTORY,
+        writable.join(" ")
+    )
+}
+
 /// The polkit rule of system mode: `pirc-updater` may start, stop and
-/// restart exactly the registered units. Reading a unit's state needs no
-/// rule.
+/// restart exactly the registered units, and restart the state job's unit
+/// (no other verb on it). Reading a unit's state needs no rule.
 pub fn render_polkit(units: &[&str]) -> String {
     let list = units
         .iter()
@@ -287,7 +342,8 @@ pub fn render_polkit(units: &[&str]) -> String {
         .join(", ");
     format!(
         "// Written by pirc-updater install (system mode, P46). The {UPDATER_ACCOUNT} account\n\
-         // may start, stop and restart these pirc units, and nothing else.\n\
+         // may start, stop and restart these pirc units, restart the unit that backs their\n\
+         // state up, and nothing else.\n\
          polkit.addRule(function(action, subject) {{\n\
          \x20   if (action.id !== \"org.freedesktop.systemd1.manage-units\" ||\n\
          \x20       subject.user !== \"{UPDATER_ACCOUNT}\") {{\n\
@@ -295,8 +351,12 @@ pub fn render_polkit(units: &[&str]) -> String {
          \x20   }}\n\
          \x20   var units = [{list}];\n\
          \x20   var verbs = [\"start\", \"stop\", \"restart\"];\n\
-         \x20   if (units.indexOf(action.lookup(\"unit\")) >= 0 &&\n\
-         \x20       verbs.indexOf(action.lookup(\"verb\")) >= 0) {{\n\
+         \x20   var unit = action.lookup(\"unit\");\n\
+         \x20   var verb = action.lookup(\"verb\");\n\
+         \x20   if (units.indexOf(unit) >= 0 && verbs.indexOf(verb) >= 0) {{\n\
+         \x20       return polkit.Result.YES;\n\
+         \x20   }}\n\
+         \x20   if (unit === \"{STATE_UNIT}\" && verb === \"restart\") {{\n\
          \x20       return polkit.Result.YES;\n\
          \x20   }}\n\
          \x20   return polkit.Result.NOT_HANDLED;\n\
@@ -333,7 +393,7 @@ fn check_service(
             args.extend([
                 "show".to_owned(),
                 name.to_owned(),
-                "--property=LoadState,ExecStart,User,UMask".to_owned(),
+                "--property=LoadState,ExecStart,User".to_owned(),
             ]);
             let text = runner.run("systemctl", &args)?;
             if !text.lines().any(|line| line == "LoadState=loaded") {
@@ -354,48 +414,17 @@ fn check_service(
     Ok(())
 }
 
-/// A system-mode service runs as `pirc` and leaves what it writes to the
-/// `pirc` group, which the updater shares to back its state up and restore
-/// it (P46).
+/// A system-mode service runs as `pirc`, the account that owns its state and
+/// that the state job runs as (P68).
 fn check_system_unit(name: &str, show: &str) -> Result<(), String> {
-    let value = |key: &str| {
-        show.lines()
-            .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
-            .unwrap_or_default()
-    };
-    if value("User") != SERVICE_ACCOUNT {
+    let user = show
+        .lines()
+        .find_map(|line| line.strip_prefix("User="))
+        .unwrap_or_default();
+    if user != SERVICE_ACCOUNT {
         return Err(format!(
             "{name} does not run as {SERVICE_ACCOUNT}: set User={SERVICE_ACCOUNT} in its unit"
         ));
-    }
-    let umask = u32::from_str_radix(value("UMask"), 8).unwrap_or(0o077);
-    if umask & 0o060 != 0 {
-        return Err(format!(
-            "{name} keeps what it writes from its group (UMask={:04o}): set UMask=0007 in its \
-             unit, so the updater can back its state up",
-            umask
-        ));
-    }
-    Ok(())
-}
-
-/// Gives a service's state directory, and what is under it, to the `pirc`
-/// group with group read and write (system mode). Links are left alone.
-fn share_state(path: &Path, gid: u32) -> Result<(), String> {
-    let metadata = fs::symlink_metadata(path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    if metadata.file_type().is_symlink() {
-        return Ok(());
-    }
-    pirc_bundle::share(path, gid).map_err(|error| error.to_string())?;
-    if metadata.is_dir() {
-        for entry in fs::read_dir(path)
-            .map_err(|error| format!("cannot read {}: {error}", path.display()))?
-        {
-            let entry =
-                entry.map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-            share_state(&entry.path(), gid)?;
-        }
     }
     Ok(())
 }
@@ -586,7 +615,7 @@ pub fn install(request: &Request, paths: &Paths, runner: &dyn Runner) -> Result<
         (NativeMode::User, false) => {
             write_file(
                 &updater_file,
-                &render_unit(request.mode, &request.root, &[]),
+                &render_unit(request.mode, &request.root),
                 0o644,
             )?;
             format!(
@@ -594,14 +623,21 @@ pub fn install(request: &Request, paths: &Paths, runner: &dyn Runner) -> Result<
             )
         }
         (NativeMode::System, _) => {
-            let states: Vec<&Path> = registration
-                .services
-                .iter()
-                .filter_map(|service| service.state.as_deref())
-                .collect();
             write_file(
                 &updater_file,
-                &render_unit(request.mode, &request.root, &states),
+                &render_unit(request.mode, &request.root),
+                0o644,
+            )?;
+            let state = |role| {
+                registration
+                    .services
+                    .iter()
+                    .find(|service| service.role == role)
+                    .and_then(|service| service.state.as_deref())
+            };
+            write_file(
+                &paths.state_unit(),
+                &render_state_unit(&request.root, state(Role::Gateway), state(Role::Chat)),
                 0o644,
             )?;
             let units: Vec<&str> = registration
@@ -613,9 +649,6 @@ pub fn install(request: &Request, paths: &Paths, runner: &dyn Runner) -> Result<
             if let Some((uid, gid)) = owner {
                 give(&request.root, uid, gid)?;
                 give(&paths.state_dir, uid, gid)?;
-                if let Some(state) = &request.state {
-                    share_state(state, gid)?;
-                }
             }
             format!("systemctl daemon-reload && systemctl enable --now {UPDATER_UNIT}")
         }
@@ -668,6 +701,7 @@ pub fn uninstall(paths: &Paths) -> Result<String, String> {
     let mut removed = Vec::new();
     let mut files = vec![paths.updater_file(registration.mode)];
     if registration.mode == NativeMode::System {
+        files.push(paths.state_unit());
         files.push(paths.polkit_rule());
     }
     files.push(paths.state_dir.join(super::REGISTRATION));
@@ -696,6 +730,8 @@ pub fn uninstall(paths: &Paths) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::super::service::testing::Fake;
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     struct Fixture {
@@ -770,7 +806,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             fake.commands.borrow()[0],
-            "systemctl --user show pirc-gateway.service --property=LoadState,ExecStart,User,UMask"
+            "systemctl --user show pirc-gateway.service --property=LoadState,ExecStart,User"
         );
 
         let registration = Registration::read(&f.paths.state_dir).unwrap();
@@ -884,7 +920,7 @@ mod tests {
     }
 
     #[test]
-    fn system_mode_shares_the_state_with_the_pirc_group_and_writes_the_rule() {
+    fn system_mode_leaves_the_state_to_pirc_and_writes_the_units_and_the_rule() {
         let f = fixture(false);
         let me = fs::metadata(&f.root).unwrap();
         // Both accounts are this user here: chown to oneself is allowed.
@@ -905,14 +941,23 @@ mod tests {
             ..f.paths.clone_for_test()
         };
         let state = f.root.parent().unwrap().join("gateway-state");
-        fs::create_dir_all(state.join("sessions")).unwrap();
-        fs::write(state.join("gateway.sqlite"), "").unwrap();
+        let chat = f.root.parent().unwrap().join("chat-state");
+        for dir in [&state, &chat] {
+            fs::create_dir_all(dir.join("sessions")).unwrap();
+            fs::write(dir.join("gateway.sqlite"), "").unwrap();
+            fs::set_permissions(
+                dir.join("gateway.sqlite"),
+                fs::Permissions::from_mode(0o600),
+            )
+            .unwrap();
+            fs::set_permissions(dir.join("sessions"), fs::Permissions::from_mode(0o700)).unwrap();
+        }
         let mut system = request(&f, Role::Gateway, "pirc-gateway.service");
         system.mode = NativeMode::System;
         system.state = Some(state.clone());
-        let show = |user: &str, umask: &str| {
+        let show = |user: &str| {
             format!(
-                "LoadState=loaded\nExecStart={{ path={}/current/bin/pirc-gateway ; }}\nUser={user}\nUMask={umask}\n",
+                "LoadState=loaded\nExecStart={{ path={}/current/bin/pirc-gateway ; }}\nUser={user}\nUMask=0077\n",
                 f.root.display()
             )
         };
@@ -924,14 +969,12 @@ mod tests {
         hidden.state = Some(PathBuf::from("/srv/pirc state"));
         let error = install(&hidden, &paths, &fake).unwrap_err();
         assert!(error.contains("spaces"), "{error}");
-        fake.answer(Ok(&show("pirc", "0077")));
-        let error = install(&system, &paths, &fake).unwrap_err();
-        assert!(error.contains("set UMask=0007"), "{error}");
-        fake.answer(Ok(&show("root", "0007")));
+        fake.answer(Ok(&show("root")));
         let error = install(&system, &paths, &fake).unwrap_err();
         assert!(error.contains("set User=pirc"), "{error}");
 
-        fake.answer(Ok(&show("pirc", "0007")));
+        // The services' own umask does not matter: nobody else reads their state.
+        fake.answer(Ok(&show("pirc")));
         let next = install(&system, &paths, &fake).unwrap();
         assert!(
             next.contains("systemctl enable --now pirc-updater.service"),
@@ -939,53 +982,73 @@ mod tests {
         );
         assert_eq!(
             fake.commands.borrow().last().unwrap(),
-            "systemctl show pirc-gateway.service --property=LoadState,ExecStart,User,UMask"
+            "systemctl show pirc-gateway.service --property=LoadState,ExecStart,User"
         );
-        let unit = fs::read_to_string(paths.prefix.join(SYSTEM_UNITS).join(UPDATER_UNIT)).unwrap();
+        let mut chat_request = request(&f, Role::Chat, "pirc-chat.service");
+        chat_request.mode = NativeMode::System;
+        chat_request.state = Some(chat.clone());
+        fake.answer(Ok(&show("pirc")));
+        install(&chat_request, &paths, &fake).unwrap();
+
+        let units = paths.prefix.join(SYSTEM_UNITS);
+        let unit = fs::read_to_string(units.join(UPDATER_UNIT)).unwrap();
         assert!(unit.contains("User=pirc-updater\n"));
         assert!(unit.contains("Group=pirc\n"));
         assert!(
-            unit.contains(&format!(
-                "ReadWritePaths={} {}\n",
-                f.root.display(),
-                state.display()
-            )),
-            "{unit}"
+            unit.contains(&format!("ReadWritePaths={}\n", f.root.display())),
+            "the updater does not write the services' state: {unit}"
         );
+        assert!(!unit.contains(&state.display().to_string()), "{unit}");
+        let job = fs::read_to_string(units.join(STATE_UNIT)).unwrap();
+        assert!(job.contains("User=pirc\n"), "{job}");
+        assert!(job.contains("Type=oneshot\n"));
+        assert!(
+            job.contains(&format!(
+                "ExecStart={}/updater/bin/pirc-updater native state-job --gateway {} --chat {}\n",
+                f.root.display(),
+                state.display(),
+                chat.display()
+            )),
+            "{job}"
+        );
+        assert!(job.contains("StateDirectory=pirc-snapshots\nStateDirectoryMode=0700\n"));
+        assert!(job.contains(&format!(
+            "ReadWritePaths={} {}\n",
+            state.display(),
+            chat.display()
+        )));
+        assert!(job.contains("PrivateNetwork=yes\n"));
+        assert!(!job.contains("[Install]"), "nothing enables the job");
         let rule = fs::read_to_string(paths.polkit_rule()).unwrap();
-        assert!(rule.contains("var units = [\"pirc-gateway.service\"];"));
+        assert!(rule.contains("var units = [\"pirc-gateway.service\", \"pirc-chat.service\"];"));
+        // The services' state keeps the modes they gave it.
         let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o7777;
-        assert_eq!(mode(&state.join("gateway.sqlite")), 0o660);
-        let setgid = if cfg!(target_os = "linux") { 0o2000 } else { 0 };
-        assert_eq!(mode(&state.join("sessions")), 0o770 | setgid);
+        assert_eq!(mode(&state.join("gateway.sqlite")), 0o600);
+        assert_eq!(mode(&state.join("sessions")), 0o700);
         assert_eq!(
             Registration::read(&paths.state_dir).unwrap().manager,
             Manager::SystemdSystem
         );
         let removed = uninstall(&paths).unwrap();
         assert!(removed.contains("50-pirc-updater.rules"), "{removed}");
+        assert!(removed.contains("pirc-updater-state.service"), "{removed}");
+        assert!(!units.join(STATE_UNIT).exists());
     }
 
     #[test]
-    fn the_polkit_rule_allows_only_the_registered_units() {
+    fn the_polkit_rule_allows_only_the_registered_units_and_a_restart_of_the_state_job() {
         let rule = render_polkit(&["pirc-gateway.service", "pirc-chat.service"]);
         assert!(rule.contains("subject.user !== \"pirc-updater\""));
         assert!(rule.contains("\"org.freedesktop.systemd1.manage-units\""));
         assert!(rule.contains("var units = [\"pirc-gateway.service\", \"pirc-chat.service\"];"));
         assert!(rule.contains("var verbs = [\"start\", \"stop\", \"restart\"];"));
+        // The job's unit by its exact name, and only the restart.
+        assert!(rule.contains("unit === \"pirc-updater-state.service\" && verb === \"restart\""));
+        assert_eq!(rule.matches("polkit.Result.YES").count(), 2);
         assert!(!rule.contains("enable"));
-        let unit = render_unit(
-            NativeMode::System,
-            Path::new("/opt/pirc"),
-            &[
-                Path::new("/var/lib/pirc/gateway"),
-                Path::new("/var/lib/pirc/chat"),
-            ],
-        );
+        let unit = render_unit(NativeMode::System, Path::new("/opt/pirc"));
         assert!(unit.contains("User=pirc-updater"));
-        assert!(
-            unit.contains("ReadWritePaths=/opt/pirc /var/lib/pirc/gateway /var/lib/pirc/chat\n")
-        );
+        assert!(unit.contains("ReadWritePaths=/opt/pirc\n"));
         assert!(unit.contains("native serve --system"));
     }
 

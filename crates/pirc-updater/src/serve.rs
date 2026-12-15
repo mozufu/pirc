@@ -889,7 +889,12 @@ impl Server {
             let backing_up = active.state == State::BackingUp;
             let ended = settle(&mut active, now()).map_err(internal)?;
             if ended && backing_up {
-                crate::backup::Snapshots::new(&self.state_dir).discard(&id);
+                match self.kind {
+                    Kind::Compose => crate::backup::Snapshots::new(&self.state_dir).discard(&id),
+                    Kind::Native => {
+                        native::discard_snapshot(&self.state_dir, (self.runner)().as_ref(), &id);
+                    }
+                }
             }
             Ok(ended.then_some(id))
         });
