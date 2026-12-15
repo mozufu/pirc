@@ -535,22 +535,88 @@ YAML
     linked "after $2 was refused"
   }
 
-  # Every Gateway container's log, polled so a container the updater removes
-  # again (a failed one) leaves its log behind.
+  # Every Gateway container's log, kept while a scenario runs, also of one the
+  # updater removes again (a failed one) or Docker restarts. A follower per
+  # container, `docker logs -f` into gwlog-<id>, starts when Docker reports the
+  # container (`docker events`, started again when the daemon restarts) or when
+  # a sweep finds it; the lock directory lets one of them follow it. A
+  # follower that Docker's restart ended is started again by the sweep and
+  # reads the whole log again: the larger copy is kept. Everything runs in
+  # one process group, which stop_gateway_logs kills.
+  gateway_filters=(--filter "label=com.docker.compose.project=$project"
+    --filter label=com.docker.compose.service=gateway)
+  follow_gateway() { # container id
+    local id=$1 out=$work/gwlog-$1
+    [ -e "$out" ] || : > "$out"
+    while :; do
+      docker logs -f "$id" > "$out.run" 2>&1 || true
+      if [ "$(wc -c < "$out.run")" -ge "$(wc -c < "$out")" ]; then cp "$out.run" "$out"; fi
+      docker inspect "$id" > /dev/null 2>&1 || break
+      sleep 0.5
+    done
+    rmdir "$work/gwlock-$id"
+  }
+  follow_new_gateways() { # container ids on stdin
+    local id _rest
+    while read -r id _rest; do
+      if [ -n "$id" ] && mkdir "$work/gwlock-$id" 2> /dev/null; then
+        follow_gateway "$id" &
+      fi
+    done
+  }
   start_gateway_logs() {
-    rm -f "$work"/gwlog-*
+    rm -rf "$work"/gwlog-* "$work"/gwlock-* "$work/gwevents.log"
+    set -m
     (
-      while :; do
-        for id in $(docker ps -aq --filter "label=com.docker.compose.project=$project" \
-          --filter label=com.docker.compose.service=gateway); do
-          docker logs "$id" > "$work/gwlog.tmp" 2>&1 && mv "$work/gwlog.tmp" "$work/gwlog-$id"
+      set +e +m
+      (
+        while :; do
+          docker ps -aq --no-trunc "${gateway_filters[@]}" 2> /dev/null | follow_new_gateways
+          sleep 1
         done
-        sleep 0.2
+      ) &
+      while :; do
+        since=$(date +%s)
+        docker ps -aq --no-trunc "${gateway_filters[@]}" 2> /dev/null | follow_new_gateways
+        docker events --since "$since" --filter type=container "${gateway_filters[@]}" \
+          --filter event=create --filter event=start --filter event=die --filter event=destroy \
+          --format '{{.ID}} {{.Action}} {{.Actor.Attributes.name}} {{.Actor.Attributes.exitCode}}' \
+          2> /dev/null | while read -r id action name code; do
+          echo "$(date +%T.%N) $action $id $name $code" >> "$work/gwevents.log"
+          case "$action" in
+            create | start) echo "$id" | follow_new_gateways ;;
+          esac
+        done
+        sleep 1
       done
     ) &
     watcher=$!
+    set +m
   }
-  stop_gateway_logs() { kill "$watcher" 2> /dev/null || true; }
+  stop_gateway_logs() {
+    kill -- "-$watcher" 2> /dev/null || true
+    { wait "$watcher"; } 2> /dev/null || true
+    local run
+    for run in "$work"/gwlog-*.run; do
+      [ -e "$run" ] || continue
+      if [ "$(wc -c < "$run")" -gt "$(wc -c < "${run%.run}")" ]; then mv "$run" "${run%.run}"; else rm -f "$run"; fi
+    done
+    rm -rf "$work"/gwlock-*
+  }
+  # grep over the Gateway containers' logs, as if they were one file
+  gateway_logs_match() { grep -Eqs "$1" "$work"/gwlog-*; }
+  show_gateway_logs() {
+    local f
+    for f in "$work"/gwlog-*; do
+      [ -e "$f" ] || continue
+      echo "== ${f##*/} ($(wc -l < "$f") lines)"
+      tail -n 25 "$f"
+    done
+    echo "== events"
+    cat "$work/gwevents.log" 2> /dev/null || true
+    docker ps -a --filter "label=com.docker.compose.project=$project" \
+      --format '{{.ID}} {{.Label "com.docker.compose.service"}} {{.Status}} {{.Image}}'
+  }
 
   # 1. A migration that fails: the second build's step fails on a database that
   # holds the marker workspace. The updater puts back the first build and the
@@ -565,12 +631,12 @@ YAML
   fi
   stop_gateway_logs
   if running gateway 1.0.0 && running chat 1.0.0 && names "$g100" &&
-    cat "$work"/gwlog-* | grep -Eq 'the schema step from [0-9]+ failed' &&
+    gateway_logs_match 'the schema step from [0-9]+ failed' &&
     compose logs updater 2>&1 | grep -q "state from before plan upd_[0-9a-f]* is restored"; then
     pass "failing migration: the new Gateway stopped on its migration; the updater restored the state from before"
   else
     fail "failing migration: no trace of the failed step in the dead Gateway's log, or the state was not restored"
-    cat "$work"/gwlog-* 2> /dev/null || true
+    show_gateway_logs
     compose logs --tail 30 updater
   fi
   linked "after the failing migration"
@@ -608,19 +674,21 @@ YAML
     show_log compose_update_between_two_builds
   fi
   stop_gateway_logs
-  if ! running gateway 1.0.1; then
-    for f in "$work"/gwlog-*; do echo "== $f"; tail -n 40 "$f"; done
-  fi
+  if ! running gateway 1.0.1; then show_gateway_logs; fi
   if running gateway 1.0.1 && running chat 1.0.1 && names "$gB"; then
     pass "update between two builds: the install runs the second build"
   else
     fail "update between two builds: the install does not run 1.0.1"
   fi
-  # The old chat node and the new Gateway met while the update swapped them.
-  if compose logs gateway 2>&1 | grep -Eq 'refused node "chat": node protocol [0-9]+ != daemon [0-9]+'; then
+  # The old chat node and the new Gateway met while the update swapped them:
+  # the Gateway's log (JSON, so the node's name is in escaped quotes) says it
+  # refused the node. The killed host replaced the new Gateway's container,
+  # hence the logs of all its containers.
+  if gateway_logs_match 'refused node \\?"chat\\?": node protocol [0-9]+ != daemon [0-9]+'; then
     pass "update between two builds: the new Gateway refused the old chat node until it was swapped"
   else
     fail "update between two builds: the new Gateway never refused the old chat node"
+    show_gateway_logs
   fi
   mixed_node "$node" "a node of the first build, with the second build's Gateway"
 
