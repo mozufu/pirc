@@ -760,8 +760,8 @@ accepted by the owner on 2026-12-12:
   Compose supplies `PWD` itself when the environment has none (sudo, cron), checked
   in the test.
 
-Still to do for 5d: the parts above that need step 6, and the update test of
-step 6 on Compose.
+5d is done (2026-12-15): step 6's update test runs on Compose (see the fifteenth part of
+step 6).
 
 **Done when:** the spike report is accepted; a fresh `docker compose up` gives a
 working Gateway and the supported Node setup for the local test client; the update
@@ -1263,6 +1263,35 @@ while backing up and prunes after a plan ends. The services' modes are unchanged
   recovery of a plan left while backing up or restarting.
 - not covered: more than one `pirc` process writing to the state during the backup beyond what
   SQLite's online backup handles (as in the other modes).
+
+_Progress (fifteenth part: the Compose update between two builds, 2026-12-15):_
+`deploy/docker/compose-test.sh` with `crates/pirc-conformance/tests/compose_update.rs` updates
+a Compose install between two real builds (`deploy/docker/next-build.py` makes the second:
+another version, node protocol and Gateway schema step) with the real updater, on Linux CI with
+the host's Docker daemon restarted as a reboot would (Actions run 49562321855, all checks
+passed):
+
+- covered: the update through the Gateway (bound grant, drain behind the fence, backup, swap,
+  commit) with a reply in progress, a queued wake and a schedule due, each run once and none
+  before the commit; a write after the commit surviving a killed host; a failing migration
+  (the new Gateway stops on its step, the plan rolls back, the state from before is restored,
+  the work runs once); the host killed after the swap and the new Gateway's migration (the
+  same plan ID rolled back when Docker returns); the new Gateway refusing the old chat node
+  until it is swapped, and a node of either build refused by the other build's Gateway; a
+  grant that expired before draining refused with nothing changed; the cases of the earlier
+  parts (killed updater, failed start, the updater updating itself and falling back,
+  withdrawal, cancel).
+- tested with stand-ins, not on Compose: **Update when idle** and its deadline
+  (`serve/tests.rs`, `drain/tests.rs`), a mismatched plan digest (`plan/tests.rs`), a
+  withdrawal or a late start after draining began (`serve/tests.rs`).
+- the test script starts by hand, and reports, a container that Docker did not bring back
+  within 30 s of a simulated host kill (seen once, for the updater, after SIGKILL followed at
+  once by a daemon restart); the scenarios test the updater's recovery, not Docker's restart
+  policy.
+
+**Step 6 is done for M10 (2026-12-15).** Its done-when holds except the node-host cases (an
+offline node with a protocol change, an unsupported node), which belong to the participants
+moved before 0.11.0 (P66).
 
 Still to do for 6a: participants on node hosts (the plan across hosts, the
 update-only link, offline nodes updated on reconnect). They leave M10 (P66, 2026-12-14)
