@@ -622,9 +622,9 @@ _Progress:_ the images and their CI are built; the owner turns on pushing them.
   without both digests (P47 covers a listed image without one).
 
 5b decisions (owner, 2026-12-15, P67): images are built from `0.11.0-dev.2` on, and the
-GHCR packages are public. Still to do for 5b: the owner makes the three packages public
-once `0.11.0-dev.2` has pushed them (a package setting), and that release's images are
-checked from a host that is not signed in to GHCR.
+GHCR packages are public. Checked 2026-12-15: the `0.11.0-dev.2` index manifests of
+`pirc-gateway`, `pirc-node` and `pirc-updater` are served to an anonymous pull (HTTP
+200 without signing in); the packages took the public repository's visibility.
 
 **5c Compose.** `deploy/docker/compose.yaml` and `.env.example`: `gateway`, `chat`
 (per 5a) and `updater` in M10. Use a local test client and disposable credentials
