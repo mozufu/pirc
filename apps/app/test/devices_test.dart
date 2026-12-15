@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/connection.dart';
+import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/settings/management_access.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/harness.dart';
 
@@ -237,6 +240,106 @@ void main() {
     final parsed = Uri.parse(link);
     expect(parsed.queryParameters['token'], 'pirc_dev_new');
     expect(parsed.queryParameters['url'], 'https://gateway.test');
+  });
+
+  group('the Web build', () {
+    Future<_Management> openWeb(WidgetTester tester, {Saved? saved}) async {
+      final m = _Management();
+      _container = await pumpApp(
+        tester,
+        gateway: m.gateway,
+        web: true,
+        saved: saved ?? Saved.unpaired(),
+        location: '/settings/devices',
+        // As the Web build builds it from the page's address: an empty
+        // query and fragment remain.
+        webOrigin: Uri.parse(
+          'https://gateway.test/',
+        ).replace(query: '', fragment: ''),
+        overrides: [clockProvider.overrideWithValue(() => _now)],
+      );
+      return m;
+    }
+
+    appTest('the browser is the owner: the devices show with no grant asked '
+        'for', (tester) async {
+      final m = await openWeb(tester);
+      expect(find.text('Ask for access'), findsNothing);
+      expect(find.text('Old phone'), findsOneWidget);
+      expect(find.text('Remove'), findsOneWidget);
+      expect(find.text('Pair a new device'), findsOneWidget);
+      final access = _container.read(managementAccessProvider);
+      expect(access.browser, isTrue);
+      for (final c in ['devices:read', 'devices:pair', 'devices:revoke']) {
+        expect(access.covers(c), isTrue, reason: c);
+      }
+      expect(
+        m.gateway.requests.any((r) => r.path.contains('native-management')),
+        isFalse,
+      );
+      expect(m.gateway.configs.last.managementGrant?.call(), isNull);
+    });
+
+    appTest('pairing shows the link for the page origin and its QR code '
+        'once, and keeps the token nowhere', (tester) async {
+      final saved = Saved.unpaired();
+      final m = await openWeb(tester, saved: saved);
+      await tester.tap(find.text('Pair a new device'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('device-name')), 'Tablet');
+      await tester.tap(find.text('Pair'));
+      await tester.pumpAndSettle();
+      expect(m.gateway.sent('POST', '/api/devices'), hasLength(1));
+      expect(find.text('Tablet is ready'), findsOneWidget);
+      expect(find.byType(QrImageView), findsOneWidget);
+      expect(find.textContaining('shown only once'), findsOneWidget);
+      expect(find.textContaining('works until'), findsOneWidget);
+      final link = tester
+          .widget<SelectableText>(find.byKey(const Key('pair-link')))
+          .data!;
+      final parsed = Uri.parse(link);
+      expect(parsed.scheme, 'pirc');
+      expect(parsed.host, 'pair');
+      expect(parsed.queryParameters['url'], 'https://gateway.test');
+      expect(parsed.queryParameters['token'], 'pirc_dev_new');
+
+      // Closing the dialog drops the link; the token was never stored.
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pair-link')), findsNothing);
+      expect(find.byType(QrImageView), findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in prefs.getKeys()) {
+        expect(
+          '${prefs.get(key)}',
+          isNot(contains('pirc_dev_new')),
+          reason: key,
+        );
+      }
+      expect(await saved.secrets.read(deviceTokenKey), isNull);
+    });
+
+    appTest('a device is removed from the browser after asking', (
+      tester,
+    ) async {
+      final m = await openWeb(tester);
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove Old phone?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pumpAndSettle();
+      expect(m.gateway.sent('DELETE', '/api/devices/d1'), hasLength(1));
+    });
+  });
+
+  appTest('the native app still asks for a grant before listing or pairing', (
+    tester,
+  ) async {
+    await _devices(tester);
+    expect(find.text('Ask for access'), findsWidgets);
+    expect(find.text('Old phone'), findsNothing);
+    expect(find.text('Pair a new device'), findsNothing);
+    expect(_container.read(managementAccessProvider).browser, isFalse);
   });
 
   appTest('a denied request says so and grants nothing', (tester) async {

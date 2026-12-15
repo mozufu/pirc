@@ -224,7 +224,8 @@ void appTest(
   skip: skip,
 );
 
-/// Pumps the whole app at [width] against [gateway]. [reduceMotion] asks
+/// Pumps the whole app at [width] against [gateway]. [webOrigin] is the Web
+/// build's page origin. [reduceMotion] asks
 /// for less motion, as the system setting does. [platformSecrets] keeps the
 /// platform's secret store instead of [Saved.secrets]. [media] stands in for
 /// the Android media channel ([FakeMediaPlayers]); without it the app has no
@@ -241,6 +242,7 @@ Future<ProviderContainer> pumpApp(
   String? location,
   Saved? saved,
   bool web = false,
+  Uri? webOrigin,
   List overrides = const [],
   bool settle = true,
   bool reduceMotion = false,
@@ -279,7 +281,9 @@ Future<ProviderContainer> pumpApp(
       pushPlatformProvider.overrideWithValue(push),
       notificationsPlatformProvider.overrideWithValue(notifications),
       filesPlatformProvider.overrideWithValue(files),
-      webOriginProvider.overrideWithValue(Uri.parse('https://gateway.test/')),
+      webOriginProvider.overrideWithValue(
+        webOrigin ?? Uri.parse('https://gateway.test/'),
+      ),
       if (location != null) initialLocationProvider.overrideWithValue(location),
       ...overrides.cast(),
     ],

@@ -13,9 +13,7 @@ Future<void> _open(WidgetTester tester, String label) async {
 }
 
 void main() {
-  appTest('the settings list shows each page; Devices is native only', (
-    tester,
-  ) async {
+  appTest('the settings list shows each page', (tester) async {
     await pumpApp(tester, gateway: FakeGateway(), location: '/settings');
     for (final label in [
       'This device',
@@ -35,7 +33,7 @@ void main() {
     expect(find.text('ana'), findsOneWidget, reason: 'the account name');
   });
 
-  appTest('the Web build has no Devices row', (tester) async {
+  appTest('the Web build has a Devices row', (tester) async {
     await pumpApp(
       tester,
       gateway: FakeGateway(),
@@ -43,7 +41,7 @@ void main() {
       saved: Saved.unpaired(),
       location: '/settings',
     );
-    expect(find.text('Devices'), findsNothing);
+    expect(find.text('Devices'), findsOneWidget);
   });
 
   appTest('general: language, appearance, text size and start tab', (

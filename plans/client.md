@@ -217,7 +217,7 @@ Marked **done** below; the rest stays for M11.
   (`flutter344.buildFlutterApplication`) ship the Flutter Web build; the Client
   workflow builds it with the same script.
 - Web-only features to carry over: Web Push, the management approval screen
-  (`/?nativeManagement=<id>`), creating a pairing and its QR, PWA install and the
+  (`/?nativeManagement=<id>`), creating a pairing and its QR (Settings → Devices "Pair a new device", pairing v1, on the Web build since 2026-12-15 and removed with v1 in M11), PWA install and the
   update prompt, link parameters used by notifications (`session`, `interactionId`,
   `open=…`, calendar parameters).
 - Development: a same-origin dev proxy to the Gateway with WebSockets; the dev origin

@@ -1567,7 +1567,7 @@ web-only screens (management approval, pairing QR, the pairing v2 approval route
 built in M8); the app switches to pairing v2 only
 (`PIRC_PAIRING_V2` removed, v2 always on), the deploy docs gain the router for the two
 v2 routes without identity, and v1 is deleted (`POST /api/devices` returning a token,
-the `pirc://pair` token link, the Devices page "Pair a new device"); device acceptance
+the `pirc://pair` token link, the Devices page "Pair a new device", which the Flutter Web build has shown since 2026-12-15 so that the first phone can be paired before v2 is on: the browser is the owner and needs no grant, and it goes with v1); device acceptance
 of answering the same question on Web and on the phone at the same time (moved from
 M8, whose Web is the old `apps/web`, not kept working with the rewritten Gateway);
 Nix packaging and nginx headers (done early); delete `apps/web`, its `csp-policy.ts` and

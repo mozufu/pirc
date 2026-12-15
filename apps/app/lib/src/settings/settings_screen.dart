@@ -19,7 +19,6 @@ class SettingsScreen extends ConsumerWidget {
     final account = ref.watch(
       connectionProvider.select((s) => s.connection?.account),
     );
-    final web = ref.watch(isWebProvider);
     return SettingsPage(
       title: l10n.settings,
       children: [
@@ -77,12 +76,11 @@ class SettingsScreen extends ConsumerWidget {
               label: l10n.settingsCalendar,
               path: '/settings/calendar',
             ),
-            if (!web)
-              SettingsLink(
-                icon: LucideIcons.smartphone,
-                label: l10n.settingsDevices,
-                path: '/settings/devices',
-              ),
+            SettingsLink(
+              icon: LucideIcons.smartphone,
+              label: l10n.settingsDevices,
+              path: '/settings/devices',
+            ),
           ],
         ),
         SettingsGroup(

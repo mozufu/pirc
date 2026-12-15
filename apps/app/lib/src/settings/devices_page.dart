@@ -116,7 +116,11 @@ class AccessCard extends ConsumerWidget {
 
 /// Settings → Devices: list (`devices:read`), revoke (`devices:revoke`) and
 /// "Pair a new device" (`devices:pair`), which shows the link and its QR
-/// code one time, with the new device's lifetime.
+/// code one time, with the new device's lifetime. On Web the browser is the
+/// owner's session ([AccessState.browser]): no grant is asked for, and the
+/// link is made for the origin the page is served from. The link holds the
+/// device token: it lives only in the dialog that shows it and is never
+/// stored or logged.
 class DevicesPage extends ConsumerWidget {
   const DevicesPage({super.key});
 
@@ -270,14 +274,13 @@ class DevicesPage extends ConsumerWidget {
       final (device, token) = await DevicesApi(
         ref.read(apiProvider)!,
       ).pair(name);
+      // The Gateway's origin: the app's own on Web (the page's address can
+      // carry a path, a query or a fragment), the paired one on a native app.
       final gateway = ref.read(connectionProvider).connection!.gateway;
       final link = Uri(
         scheme: 'pirc',
         host: 'pair',
-        queryParameters: {
-          'url': gateway.replace(path: '').toString(),
-          'token': token,
-        },
+        queryParameters: {'url': gateway.origin, 'token': token},
       ).toString();
       ref.invalidate(devicesProvider);
       if (!context.mounted) return;

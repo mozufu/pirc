@@ -43,7 +43,7 @@ Serve that directory at `/` with a fallback to `index.html` (the app routes in t
 
 ## Device tokens
 
-Phones pair from the web (**Settings → Devices → Phones**) and then send `Authorization: Bearer pirc_dev_…`. For these requests the proxy must:
+Phones pair from the Web app (**Settings → Devices → Pair a new device**) and then send `Authorization: Bearer pirc_dev_…`. For these requests the proxy must:
 
 1. skip forward auth (otherwise the phone gets the login page),
 2. strip the identity header,
