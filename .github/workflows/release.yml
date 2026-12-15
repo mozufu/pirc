@@ -14,8 +14,8 @@ on:
         default: true
         type: boolean
       images:
-        description: Build and push the Docker images and list their digests (M10 step 5b; off until the owner turns it on)
-        default: false
+        description: Build and push the Docker images and list their digests (M10 step 5b, on from 0.11.0-dev.2, P67)
+        default: true
         type: boolean
 
 concurrency:
@@ -55,11 +55,12 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           RELEASE_ANDROID: ${{ github.event_name == 'push' || inputs.android }}
         run: bun scripts/release-ci.ts prepare
-      # Images only when asked for by hand; a tag push builds none (images: []).
+      # Images for every release from 0.11.0-dev.2 on (P67): a tag push builds them,
+      # and a run by hand unless its `images` input is turned off.
       - name: Docker images requested
         id: images
         env:
-          RELEASE_IMAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.images }}
+          RELEASE_IMAGES: ${{ github.event_name == 'push' || inputs.images }}
         run: echo "images=$RELEASE_IMAGES" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

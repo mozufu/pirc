@@ -612,8 +612,8 @@ _Progress:_ the images and their CI are built; the owner turns on pushing them.
   `deploy/docker/`, `Cargo.lock` or the workflow, and by hand) runs it on Ubuntu
   24.04 x86_64 with `apparmor-pirc-bwrap` loaded; passed there on 2026-12-11
   (Chromium 156). arm64 runs only in Release CI with images on.
-- **Release CI.** Off by default: only a run started by hand with `images` on
-  builds them, so the `0.11.0-dev.2` dry run keeps `images: []` (P59). Then
+- **Release CI.** On for every release from `0.11.0-dev.2` on (P67): a tag push
+  builds them, and a run by hand unless its `images` input is off. Then
   `images` builds and smoke-tests on native x86_64 and arm64 runners and pushes
   `<version>-<arch>`; `images-index` joins them into `<version>`, checks both
   platforms and writes the index digests to `dist/ci/images.json`
@@ -621,8 +621,10 @@ _Progress:_ the images and their CI are built; the owner turns on pushing them.
   `pirc-release-info` fixtures). The draft needs that job, and refuses to start
   without both digests (P47 covers a listed image without one).
 
-Still to do for 5b: the owner's choice of the release from which images are built
-by default, and making the GHCR packages public.
+5b decisions (owner, 2026-12-15, P67): images are built from `0.11.0-dev.2` on, and the
+GHCR packages are public. Still to do for 5b: the owner makes the three packages public
+once `0.11.0-dev.2` has pushed them (a package setting), and that release's images are
+checked from a host that is not signed in to GHCR.
 
 **5c Compose.** `deploy/docker/compose.yaml` and `.env.example`: `gateway`, `chat`
 (per 5a) and `updater` in M10. Use a local test client and disposable credentials
@@ -1509,7 +1511,7 @@ is not tagged until they pass:
   unit for these archives belong to step 6a.
 
 **Done when:** a dry run in `mozufu/pirc` (P59) publishes an immutable pre-release
-with `images: []` whose attestation verifies with `gh release verify`; the re-download check catches a replaced draft asset;
+with its Docker images listed (P67) whose attestation verifies with `gh release verify`; the re-download check catches a replaced draft asset;
 `add-release` refuses a mutable release; each edit command refuses to write an
 invalid index and `release-info.ts check` refuses one (P45); a
 withdrawn version stops being offered at the next check. M10A can then be accepted
