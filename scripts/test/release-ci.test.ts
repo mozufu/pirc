@@ -13,6 +13,7 @@ import {
   releaseTag,
   requireGreenCheck,
   requireLightweightTag,
+  requireMinorLineApiVersion,
   requiredWorkflows,
 } from '../release-ci.js';
 import {
@@ -616,4 +617,96 @@ it('draft: refuses before uploading when the build files disagree', () => {
   const { gh, calls } = fakeGh({});
   expect(() => draft(gh, root, version, false, 'o/r', 'v0.7.0')).toThrow('differs');
   expect(calls).toEqual([]);
+});
+
+/** A fake `gh` for the published releases of a repository: `tag` → the release and its release file. */
+function fakeReleases(
+  releases: Record<string, { draft?: boolean; file?: unknown; noAsset?: boolean }>,
+) {
+  const calls: string[][] = [];
+  const gh: Gh = (args) => {
+    calls.push(args);
+    if (args[0] === 'api' && args.includes('--paginate')) {
+      const tag = /select\(\.tag_name == "([^"]+)"\)/.exec(args.at(-1)!)![1]!;
+      const release = releases[tag];
+      if (!release) return Buffer.from('');
+      return Buffer.from(
+        JSON.stringify({
+          tag_name: tag,
+          draft: release.draft === true,
+          assets: release.noAsset ? [] : [{ id: 7, name: RELEASE_FILE }],
+        }) + '\n',
+      );
+    }
+    if (args[0] === 'api' && args[1] === '-H' && args.at(-1) === 'repos/o/r/releases/assets/7') {
+      const tag = Object.keys(releases)[0]!;
+      return Buffer.from(JSON.stringify(releases[tag]!.file));
+    }
+    throw new Error(`unexpected gh ${args.join(' ')}`);
+  };
+  return { gh, calls };
+}
+
+it('api version: a patch release must carry the API version of the published X.Y.0 (P71)', () => {
+  const published = { 'v0.11.0': { file: { apiVersion: 2 } } };
+  for (const patch of ['0.11.1', '0.11.7', '0.11.1-dev.1', '0.11.2-rc.3']) {
+    const { gh } = fakeReleases(published);
+    expect(() => requireMinorLineApiVersion(gh, 'o/r', patch, 2), patch).not.toThrow();
+    expect(() => requireMinorLineApiVersion(gh, 'o/r', patch, 3), patch).toThrow(
+      `${patch} has API version 3, but v0.11.0 has 2`,
+    );
+  }
+});
+
+it('api version: X.Y.0 and its pre-releases define the line and are not checked', () => {
+  for (const first of ['0.12.0', '0.12.0-dev.1', '1.0.0', '1.0.0-rc.2']) {
+    const { gh, calls } = fakeReleases({});
+    expect(() => requireMinorLineApiVersion(gh, 'o/r', first, 9), first).not.toThrow();
+    expect(calls, first).toEqual([]);
+  }
+});
+
+it('api version: refuses when the X.Y.0 release is not published or unreadable', () => {
+  expect(() => requireMinorLineApiVersion(fakeReleases({}).gh, 'o/r', '0.11.1', 2)).toThrow(
+    'needs the published v0.11.0',
+  );
+  expect(() =>
+    requireMinorLineApiVersion(
+      fakeReleases({ 'v0.11.0': { draft: true, file: { apiVersion: 2 } } }).gh,
+      'o/r',
+      '0.11.1',
+      2,
+    ),
+  ).toThrow('only a draft');
+  // Another minor line is not the one compared with.
+  expect(() =>
+    requireMinorLineApiVersion(
+      fakeReleases({ 'v0.10.0': { file: { apiVersion: 2 } } }).gh,
+      'o/r',
+      '0.11.1',
+      2,
+    ),
+  ).toThrow('not published');
+  expect(() =>
+    requireMinorLineApiVersion(
+      fakeReleases({ 'v0.11.0': { noAsset: true } }).gh,
+      'o/r',
+      '0.11.1',
+      2,
+    ),
+  ).toThrow(`has no ${RELEASE_FILE}`);
+  for (const file of [{}, { apiVersion: '2' }, 'not json at all']) {
+    expect(() =>
+      requireMinorLineApiVersion(fakeReleases({ 'v0.11.0': { file } }).gh, 'o/r', '0.11.1', 2),
+    ).toThrow(/has no apiVersion|could not be read/);
+  }
+});
+
+it('api version: the prepare step runs the check before anything is built', () => {
+  const source = readFileSync(path.join(repo, 'scripts/release-ci.ts'), 'utf8');
+  const prepare = source.slice(source.indexOf("if (command === 'prepare')"));
+  expect(prepare.indexOf('requireMinorLineApiVersion(')).toBeGreaterThan(0);
+  expect(prepare.indexOf('requireMinorLineApiVersion(')).toBeLessThan(
+    prepare.indexOf('requiredWorkflows(android)'),
+  );
 });

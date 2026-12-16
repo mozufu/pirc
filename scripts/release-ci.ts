@@ -152,6 +152,51 @@ function findRelease(gh: Gh, repository: string, tag: string): Json | undefined 
 }
 
 /**
+ * The API version does not change within a minor line (P71): a client and a Gateway work
+ * together when the client's API version is one the Gateway serves, so a patch release
+ * (`X.Y.Z`, Z > 0, pre-releases included) must carry the `apiVersion` of the published
+ * `vX.Y.0`; only a new minor raises it. Refuses when `vX.Y.0` is not published (a draft does
+ * not count) or its `pirc-release.json` says another number. `X.Y.0` and its pre-releases
+ * are not checked: they define the line.
+ */
+export function requireMinorLineApiVersion(
+  gh: Gh,
+  repository: string,
+  version: string,
+  apiVersion: number,
+): void {
+  const { major, minor, patch } = parseVersion(version);
+  if (patch === 0) return;
+  const tag = `v${major}.${minor}.0`;
+  const release = findRelease(gh, repository, tag);
+  if (!release || release.draft === true)
+    throw new Error(
+      `${version} needs the published ${tag} to compare API versions with (P71), and ${tag} is ${release ? 'only a draft' : 'not published'}`,
+    );
+  const asset = (release.assets as Json[] | undefined)?.find((item) => item.name === RELEASE_FILE);
+  if (!asset) throw new Error(`The published ${tag} has no ${RELEASE_FILE}`);
+  let published: unknown;
+  try {
+    published = JSON.parse(
+      gh([
+        'api',
+        '-H',
+        'Accept: application/octet-stream',
+        `repos/${repository}/releases/assets/${asset.id}`,
+      ]).toString(),
+    ).apiVersion;
+  } catch {
+    throw new Error(`The ${RELEASE_FILE} of ${tag} could not be read`);
+  }
+  if (typeof published !== 'number')
+    throw new Error(`The ${RELEASE_FILE} of ${tag} has no apiVersion`);
+  if (published !== apiVersion)
+    throw new Error(
+      `${version} has API version ${apiVersion}, but ${tag} has ${published}: the API version changes only with a new minor version (P71). Release this as ${major}.${minor + 1}.0, or keep the API version of ${tag}`,
+    );
+}
+
+/**
  * Downloads the draft's assets again and checks them against SHA256SUMS,
  * pirc-release.json and, when given, the build's own files.
  */
@@ -258,6 +303,13 @@ if (import.meta.main) {
       throw new Error('Checkout does not match tag');
     git('merge-base', '--is-ancestor', commit, 'origin/main');
     if (git('status', '--porcelain')) throw new Error('Release checkout must be clean');
+    // P71: a patch release keeps the API version of its minor line.
+    requireMinorLineApiVersion(
+      runGh,
+      process.env.GITHUB_REPOSITORY ?? '',
+      version,
+      readFacts(root).apiVersion,
+    );
     for (const workflow of requiredWorkflows(android)) {
       const result = Bun.spawnSync(
         [
