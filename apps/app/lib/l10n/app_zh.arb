@@ -1256,6 +1256,8 @@
   "combinationConfirm": "我了解",
   "aboutNode": "節點 {id}",
   "aboutChatNode": "聊天節點 {id}",
+  "aboutNodeManualUpdate": "節點 {id} 要手動更新",
+  "aboutNodeManualUpdateHint": "它的主機上沒有參與更新的更新程式。請依發行版的說明更新。",
   "aboutVersionUnknown": "版本不明",
   "aboutNodeChromium": "{id} 的 Chromium",
   "aboutChromiumTooOld": "比這個版本所能啟動的最舊版本 {minimum} 還舊。這個節點的瀏覽器工具與網頁讀取（web_read）已停用，其餘功能照常運作。",

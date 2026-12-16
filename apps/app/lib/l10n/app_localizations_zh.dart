@@ -4247,6 +4247,14 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String aboutNodeManualUpdate(String id) {
+    return '節點 $id 要手動更新';
+  }
+
+  @override
+  String get aboutNodeManualUpdateHint => '它的主機上沒有參與更新的更新程式。請依發行版的說明更新。';
+
+  @override
   String get aboutVersionUnknown => '版本不明';
 
   @override

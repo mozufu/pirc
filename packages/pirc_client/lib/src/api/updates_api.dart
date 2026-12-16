@@ -111,6 +111,8 @@ class UpdatesNode {
     required this.role,
     required this.host,
     this.chromium,
+    this.participant = false,
+    this.manualUpdate = false,
   });
 
   final String id;
@@ -121,6 +123,14 @@ class UpdatesNode {
 
   /// The node's host Chromium; null from a node that does not report it.
   final NodeChromium? chromium;
+
+  /// An updater on the node's host takes part in the Gateway's plans (P48).
+  final bool participant;
+
+  /// The node is updated by hand: nothing on its host takes part, and the
+  /// Gateway's plan does not reach it (a chat node on the Gateway's own
+  /// host is covered by the plan and is never listed so).
+  final bool manualUpdate;
 
   /// The component advisories name this node by; null for a role this app
   /// does not know, which matches nothing.
@@ -321,6 +331,8 @@ class UpdatesReport {
               role: str(field(node, 'role')) ?? 'node',
               host: HostVersion._fromJson(node),
               chromium: NodeChromium._fromJson(field(node, 'chromium')),
+              participant: field(node, 'participant') == true,
+              manualUpdate: field(node, 'manualUpdate') == true,
             ),
       ],
       settings: UpdateSettings._fromJson(field(json, 'settings')),

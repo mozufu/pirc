@@ -64,6 +64,9 @@ class AboutPage extends ConsumerWidget {
               ),
             for (final node in report?.nodes ?? const <UpdatesNode>[])
               ?_chromiumTile(l10n, node),
+            for (final node in report?.nodes ?? const <UpdatesNode>[])
+              if (node.manualUpdate)
+                _ManualUpdate(node: node, url: report?.offers.firstOrNull?.url),
           ],
         ),
         SettingsGroup(
@@ -138,6 +141,37 @@ class AboutPage extends ConsumerWidget {
   static Widget? _host(HostVersion host) {
     final parts = [?host.platform, ?host.installKind];
     return parts.isEmpty ? null : Text(parts.join(' · '));
+  }
+}
+
+/// A node whose host has no updater taking part (P48, P66): the Gateway's
+/// plan does not update it, so it is updated by hand, from the release.
+class _ManualUpdate extends ConsumerWidget {
+  const _ManualUpdate({required this.node, required this.url});
+
+  final UpdatesNode node;
+
+  /// The newest release's page, when the Gateway has one on offer.
+  final String? url;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final url = this.url;
+    return ListTile(
+      key: ValueKey('about-node-manual-${node.id}'),
+      leading: const Icon(Icons.info_outline),
+      title: Text(l10n.aboutNodeManualUpdate(node.id)),
+      subtitle: Text(l10n.aboutNodeManualUpdateHint),
+      trailing: url == null
+          ? null
+          : IconButton(
+              key: ValueKey('about-node-release-${node.id}'),
+              tooltip: l10n.updatesViewRelease,
+              icon: const Icon(Icons.open_in_new),
+              onPressed: () => openRelease(context, ref, url),
+            ),
+    );
   }
 }
 

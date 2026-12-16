@@ -7640,6 +7640,18 @@ abstract class AppLocalizations {
   /// **'Chat node {id}'**
   String aboutChatNode(String id);
 
+  /// No description provided for @aboutNodeManualUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Node {id} is updated by hand'**
+  String aboutNodeManualUpdate(String id);
+
+  /// No description provided for @aboutNodeManualUpdateHint.
+  ///
+  /// In en, this message translates to:
+  /// **'No updater on its host takes part in updates. Update it from the release.'**
+  String get aboutNodeManualUpdateHint;
+
   /// No description provided for @aboutVersionUnknown.
   ///
   /// In en, this message translates to:

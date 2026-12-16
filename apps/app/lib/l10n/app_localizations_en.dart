@@ -4475,6 +4475,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String aboutNodeManualUpdate(String id) {
+    return 'Node $id is updated by hand';
+  }
+
+  @override
+  String get aboutNodeManualUpdateHint =>
+      'No updater on its host takes part in updates. Update it from the release.';
+
+  @override
   String get aboutVersionUnknown => 'Version unknown';
 
   @override

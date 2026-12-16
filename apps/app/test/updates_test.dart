@@ -386,6 +386,60 @@ void main() {
       },
     );
 
+    appTest(
+      'a node with no updater on its host is updated by hand, from the release',
+      (tester) async {
+        Map<String, Object?> node(String id, bool participant, bool manual) => {
+          'id': id,
+          'role': 'node',
+          'version': appVersion,
+          'platform': 'linux-x86_64',
+          'schema': 2104,
+          'installKind': 'native',
+          'participant': participant,
+          'manualUpdate': manual,
+        };
+        final links = FakeAppLinks();
+        await pumpApp(
+          tester,
+          gateway: _gateway(
+            updatesJson(
+              nodes: [node('gpu', true, false), node('lab', false, true)],
+            ),
+          ),
+          location: '/settings/about',
+          overrides: [_clock],
+          links: links,
+        );
+        final manual = find.byKey(const ValueKey('about-node-manual-lab'));
+        await tester.scrollUntilVisible(
+          manual,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          find.descendant(
+            of: manual,
+            matching: find.text('Node lab is updated by hand'),
+          ),
+          findsOneWidget,
+        );
+        // A node whose updater takes part is updated by the plan.
+        expect(
+          find.byKey(const ValueKey('about-node-manual-gpu')),
+          findsNothing,
+        );
+        await _tapVisible(
+          tester,
+          find.byKey(const ValueKey('about-node-release-lab')),
+        );
+        await tester.pumpAndSettle();
+        expect(links.opened, [
+          Uri.parse('https://github.com/mozufu/pirc/releases/tag/v0.12.2'),
+        ]);
+      },
+    );
+
     appTest('a release for another client API says the app needs updating', (
       tester,
     ) async {

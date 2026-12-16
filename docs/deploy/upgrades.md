@@ -77,7 +77,7 @@ On macOS `--name` is the LaunchAgent's label, and the plist must be in
 (`launchctl bootstrap gui/$(id -u) <plist>`) before `install` runs, because `install`
 asks launchd about the label. An agent loaded before its executable existed is not
 started again by itself once `install` has unpacked the release: start each one with
-`launchctl kickstart gui/$(id -u)/<label>`. A coding node on the same host is
+`launchctl kickstart gui/$(id -u)/<label>`. A coding node on the Gateway's host is
 registered with `--service node` and no `--state`. For system mode, create the
 accounts first, then run the same commands as root with `--mode system`:
 
@@ -99,12 +99,30 @@ releases, the journal and the snapshots stay (in system mode they are in
 `/var/lib/pirc-snapshots`). The Gateway and the chat node must
 both be registered for an update, because both are backed up.
 
-**Other nodes.** The updater updates the Gateway host only. A release that changes
-the node protocol or a node's database would leave every other node in
-`PIRC_NODE_TOKENS` unable to connect, so the App refuses to prepare or approve it
-and names those nodes: update them by hand together with the Gateway (next section).
-A release that changes neither is installed on the Gateway host alone, and the other
-nodes keep working.
+**Other nodes.** The updater on the Gateway host coordinates; a node on another host is
+updated in the same plan by the updater on that host, its participant (0.11.0). On the
+node host, register the node with its state directory (the backup copies it) and start
+the updater, which then runs `pirc-updater native participate` in place of a control
+socket:
+
+```sh
+<root>/current/bin/pirc-updater install --mode user --root <root> \
+  --service node --name pirc-node.service --state <the node's PIRC_STATE_DIR>
+```
+
+The participant checks the release against GitHub itself, downloads the archive for
+its own platform, backs up the node's state, switches its release when the plan says
+so, and reports when the node is registered with the new Gateway. It reaches the
+Gateway through the node's owner-only participant socket
+(`<state>/participant.sock`, [Node](node.md#state)), so no port is opened. A node
+whose host updater is not running when a plan starts does not hold the plan back unless
+the release changes the node protocol or a node's database: it is updated when its
+updater returns, for 7 days after the approval; after that the next plan you approve
+takes it along, and until then `GET /api/updates` lists it with `manualUpdate: true`
+and the App shows it with the release link. A node without a participant (a host with
+no updater, or before 0.11.0) still blocks a release that changes the node protocol or a
+node's database: update it by hand together with the Gateway (next section). Same-user
+mode only for now: a node host in system mode is updated by hand.
 
 **The updater itself.** A plan never replaces the updater. Once a plan is done, a
 same-user updater starts a job outside its own service (a transient systemd unit, or
