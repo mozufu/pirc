@@ -1477,7 +1477,10 @@ is not tagged until they pass:
 - an offline Node without a protocol change updated on reconnect, and refused after
   7 days without a new approval;
 - a participant lost after swapping;
-- the plan across hosts with participants (preflight, swap and health on node hosts).
+- the plan across hosts with participants (preflight, swap and health on node hosts);
+- the app installing its own Android update (P70, decided 2026-12-16): download from the
+  GitHub release, size and SHA-256 checked against `pirc-release.json`, Android's package
+  installer.
 
 ## Step 7 — Release pipeline (M10A)
 
@@ -1588,6 +1591,6 @@ passed the real release through, offered `0.11.0-dev.2` with pre-releases on and
 nothing after `withdraw` on that copy; the published index was not withdrawn. The
 checklist with the evidence is in `docs/development/releasing.md` (Dry run).
 
-**Not in M10:** installing the Android APK from inside the app, delta updates,
+**Not in M10:** installing the Android APK from inside the app (before 0.11.0 instead, P70), delta updates,
 automatic updates without consent, updating Nix installations, a Docker image for
 coding nodes, Docker on macOS or Windows hosts.
