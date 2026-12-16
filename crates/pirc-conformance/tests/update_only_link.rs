@@ -81,7 +81,7 @@ fn coordinator() -> (tempfile::TempDir, PathBuf, Shared) {
                 reader.read_line(&mut line).await.unwrap();
                 let request: Request = serde_json::from_str(&line).unwrap();
                 let response = match request.request {
-                    Op::Relay { node, envelope } => {
+                    Op::Relay { node, envelope, .. } => {
                         let mut state = state.lock().unwrap();
                         state.asked.push((node, envelope));
                         match state.refuse {

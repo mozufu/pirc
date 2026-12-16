@@ -70,6 +70,8 @@ fn the_coordinators_answer_decides_what_the_node_gets() {
 #[derive(Default)]
 struct Coordinator {
     asked: Vec<(String, Value)>,
+    /// Whether each message came over an ordinary link.
+    registered: Vec<bool>,
     answer: Option<Response>,
     /// Hold the answer back until released (a message in flight).
     hold: Option<Arc<tokio::sync::Notify>>,
@@ -103,12 +105,18 @@ fn fixture() -> (AppState, Arc<Mutex<Coordinator>>, tempfile::TempDir) {
                 reader.read_line(&mut text).await.unwrap();
                 let request: Request = serde_json::from_str(&text).unwrap();
                 assert_eq!(request.protocol, PROTOCOL);
-                let Op::Relay { node, envelope } = request.request else {
+                let Op::Relay {
+                    node,
+                    envelope,
+                    registered,
+                } = request.request
+                else {
                     panic!("not a relay");
                 };
                 let (answer, hold) = {
                     let mut state = shared.lock().unwrap();
                     state.asked.push((node, envelope));
+                    state.registered.push(registered);
                     (state.answer.clone(), state.hold.clone())
                 };
                 if let Some(hold) = hold {
@@ -150,7 +158,7 @@ async fn a_participants_message_reaches_the_coordinator_and_its_reply_the_node()
     let (app, coordinator, _dir) = fixture();
     coordinator.lock().unwrap().answer = Some(Response::relayed(Some(reply(1))));
     let (link, mut receiver) = Link::detached(1);
-    from_node(&app, "gpu", &link, message("m-1"), vec![1]);
+    from_node(&app, "gpu", &link, message("m-1"), vec![1], true);
     assert_eq!(next(&mut receiver).await, reply(1));
     let asked = coordinator.lock().unwrap().asked.clone();
     // The coordinator is told which node the message came from, and gets
@@ -158,10 +166,21 @@ async fn a_participants_message_reaches_the_coordinator_and_its_reply_the_node()
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].0, "gpu");
     assert_eq!(asked[0].1, message("m-1").frame());
+    // It is told the link was an ordinary one, and the node now counts as
+    // having a participant, for a while.
+    assert_eq!(coordinator.lock().unwrap().registered, [true]);
+    let now = crate::util::now_ms();
+    assert!(app.nodes.participants_present(now).contains("gpu"));
+    assert!(
+        !app.nodes
+            .participants_present(now + crate::nodes::PARTICIPANT_PRESENT_MS + 1_000)
+            .contains("gpu")
+    );
+    assert!(app.nodes.participants_present(now).len() == 1);
     // The slot is free again, and a coordinator with nothing to say says
     // nothing.
     coordinator.lock().unwrap().answer = None;
-    from_node(&app, "gpu", &link, message("m-2"), vec![1]);
+    from_node(&app, "gpu", &link, message("m-2"), vec![1], true);
     for _ in 0..100 {
         if coordinator.lock().unwrap().asked.len() == 2 {
             break;
@@ -180,16 +199,16 @@ async fn one_message_of_a_node_is_in_flight_at_a_time() {
     coordinator.lock().unwrap().hold = Some(hold.clone());
     coordinator.lock().unwrap().answer = Some(Response::relayed(Some(reply(1))));
     let (link, mut receiver) = Link::detached(1);
-    from_node(&app, "gpu", &link, message("m-1"), vec![1]);
+    from_node(&app, "gpu", &link, message("m-1"), vec![1], true);
     // The second message of the same node finds the allowance used.
-    from_node(&app, "gpu", &link, message("m-2"), vec![1]);
+    from_node(&app, "gpu", &link, message("m-2"), vec![1], true);
     assert_eq!(
         next(&mut receiver).await,
         json!({ "type": "updater_refused", "id": "m-2", "code": "busy" })
     );
     // Another node's message is not held up by it.
     let (other, mut other_frames) = Link::detached(2);
-    from_node(&app, "laptop", &other, message("m-3"), vec![1]);
+    from_node(&app, "laptop", &other, message("m-3"), vec![1], true);
     for _ in 0..100 {
         if coordinator.lock().unwrap().asked.len() == 2 {
             break;
@@ -213,18 +232,18 @@ async fn a_message_that_cannot_be_relayed_is_refused_to_its_sender() {
     // Checked here before the coordinator is asked.
     let mut version = message("m-1");
     version.envelope = 2;
-    from_node(&app, "gpu", &link, version, vec![1, 2]);
+    from_node(&app, "gpu", &link, version, vec![1, 2], true);
     assert_eq!(next(&mut receiver).await["code"], "version");
     let mut name = message("m-1");
     name.id = "no good".into();
-    from_node(&app, "gpu", &link, name, vec![1]);
+    from_node(&app, "gpu", &link, name, vec![1], true);
     assert_eq!(
         next(&mut receiver).await,
         json!({ "type": "updater_refused", "id": "no good", "code": "invalid" })
     );
     let mut large = message("m-2");
     large.body = json!("x".repeat(ENVELOPE_MAX_BYTES));
-    from_node(&app, "gpu", &link, large, vec![1]);
+    from_node(&app, "gpu", &link, large, vec![1], true);
     assert_eq!(next(&mut receiver).await["code"], "too_large");
     assert!(coordinator.lock().unwrap().asked.is_empty());
     // An updater that does not take part messages (an older one).
@@ -232,20 +251,20 @@ async fn a_message_that_cannot_be_relayed_is_refused_to_its_sender() {
         Failure::INVALID,
         "unknown op",
     )));
-    from_node(&app, "gpu", &link, message("m-3"), vec![1]);
+    from_node(&app, "gpu", &link, message("m-3"), vec![1], true);
     assert_eq!(
         next(&mut receiver).await,
         json!({ "type": "updater_refused", "id": "m-3", "code": "unsupported" })
     );
     // A reply the node cannot take.
     coordinator.lock().unwrap().answer = Some(Response::relayed(Some(reply(2))));
-    from_node(&app, "gpu", &link, message("m-4"), vec![1]);
+    from_node(&app, "gpu", &link, message("m-4"), vec![1], true);
     assert_eq!(next(&mut receiver).await["code"], "unavailable");
     // No coordinator listening.
     app.slots.set(Arc::new(UpdaterSocket {
         path: Some(PathBuf::from("/tmp/pirc-no-such-updater.sock")),
     }));
-    from_node(&app, "gpu", &link, message("m-5"), vec![1]);
+    from_node(&app, "gpu", &link, message("m-5"), vec![1], true);
     assert_eq!(
         next(&mut receiver).await,
         json!({ "type": "updater_refused", "id": "m-5", "code": "unavailable" })

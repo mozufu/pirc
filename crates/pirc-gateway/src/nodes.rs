@@ -52,6 +52,10 @@ pub(crate) fn mirror_ack(key: &str, offset: u64, end: u64, result: ApiResult<u64
 /// message that finds the allowance used is refused as `busy`, which its
 /// sender retries.
 pub const MAX_RELAYS: usize = 8;
+/// A node's participant is present while the coordinator answered a message
+/// of it this recently: it asks every 20 seconds when idle, so a few missed
+/// messages (the Gateway restarting) do not make it absent.
+pub const PARTICIPANT_PRESENT_MS: i64 = 90_000;
 /// Requests waiting on one node; each node has its own allowance, so a
 /// busy or stalled node cannot starve the others (security audit L7).
 const MAX_PENDING_REQUESTS: usize = 100;
@@ -291,6 +295,10 @@ struct State {
     /// Nodes with a message in flight to the coordinator; see
     /// [`crate::updates::relay`].
     relaying: HashSet<String>,
+    /// When the coordinator last answered a message of a node's
+    /// participant (ms): the node has an updater on its host that takes part
+    /// in plans (P48, P66).
+    participants: HashMap<String, i64>,
     requests: HashMap<String, Pending>,
     streams: HashMap<String, Stream>,
     inferences: HashMap<(String, String), Running>,
@@ -439,6 +447,22 @@ impl NodeRegistry {
             registry: self.clone(),
             node_id: node_id.to_owned(),
         })
+    }
+
+    /// The coordinator answered a message of `node_id`'s participant.
+    pub(crate) fn participant_seen(&self, node_id: &str, at_ms: i64) {
+        self.lock().participants.insert(node_id.to_owned(), at_ms);
+    }
+
+    /// The nodes whose participant the coordinator answered within
+    /// [`PARTICIPANT_PRESENT_MS`] of `now_ms`.
+    pub fn participants_present(&self, now_ms: i64) -> HashSet<String> {
+        self.lock()
+            .participants
+            .iter()
+            .filter(|(_, at)| now_ms.saturating_sub(**at) <= PARTICIPANT_PRESENT_MS)
+            .map(|(id, _)| id.clone())
+            .collect()
     }
 
     pub fn count(&self) -> usize {
@@ -1487,7 +1511,14 @@ impl LinkSession {
                 pirc_protocol::updater::RefusalCode::Version,
             );
         };
-        crate::updates::relay::from_node(&self.app, &self.node_id, &self.link, envelope, speaks);
+        crate::updates::relay::from_node(
+            &self.app,
+            &self.node_id,
+            &self.link,
+            envelope,
+            speaks,
+            self.update_only.is_none(),
+        );
     }
 
     fn register(&mut self, message: Value) {

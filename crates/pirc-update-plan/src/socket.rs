@@ -93,7 +93,15 @@ pub enum Op {
     /// The answer carries the coordinator's reply for that node, if it has
     /// one ([`Response::envelope`]). The coordinator speaks only when asked,
     /// so a participant that expects a message asks (polls) with its own.
-    Relay { node: String, envelope: Value },
+    /// `registered` is whether the node's link is an ordinary one (work is
+    /// dispatched to the node) rather than an update-only one; it is how
+    /// the coordinator learns that a swapped node is healthy.
+    Relay {
+        node: String,
+        envelope: Value,
+        #[serde(default)]
+        registered: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -327,7 +335,8 @@ mod tests {
             json!({"protocol": 1, "request": {"op": "status"}})
         );
         let relay = json!({"protocol": 1, "request": {"op": "relay", "node": "gpu",
-            "envelope": {"type": "updater", "envelope": 1, "id": "m", "plan": null, "body": [1]}}});
+            "envelope": {"type": "updater", "envelope": 1, "id": "m", "plan": null, "body": [1]},
+            "registered": true}});
         let parsed: Request = serde_json::from_value(relay.clone()).unwrap();
         assert_eq!(serde_json::to_value(&parsed).unwrap(), relay);
         assert_eq!(

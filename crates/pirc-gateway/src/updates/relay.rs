@@ -48,6 +48,7 @@ pub(crate) fn from_node(
     link: &Arc<Link>,
     envelope: UpdaterEnvelope,
     speaks: Vec<u64>,
+    registered: bool,
 ) {
     let id = envelope.id.clone();
     let refuse = |code: RefusalCode| {
@@ -63,14 +64,22 @@ pub(crate) fn from_node(
         return refuse(RefusalCode::Busy);
     };
     let (link, node) = (link.clone(), node_id.to_owned());
+    let app = app.clone();
     tokio::spawn(async move {
         let _slot = slot;
         let op = Op::Relay {
             node: node.clone(),
             envelope: envelope.frame(),
+            registered,
         };
         let answer = exchange(&path, op, RELAY_LIMIT).await;
-        match outcome(&node, answer, &speaks) {
+        let outcome = outcome(&node, answer, &speaks);
+        if outcome.is_ok() {
+            // The coordinator took the message: this node has a
+            // participant that takes part in plans.
+            app.nodes.participant_seen(&node, crate::util::now_ms());
+        }
+        match outcome {
             Ok(Some(reply)) => {
                 link.send_relayed(&reply.frame());
             }

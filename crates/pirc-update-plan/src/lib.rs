@@ -5,6 +5,7 @@
 //! the messages of the updater's control socket ([`socket`]). The
 //! coordinator's journal, which records the states, is the updater's.
 
+pub mod participant;
 pub mod socket;
 
 use std::fmt;
@@ -39,6 +40,13 @@ pub enum Consent {
     /// (6b, P37). Such a plan must be consented, drained and backed up
     /// before anything is swapped.
     BoundGrant,
+    /// The plan is a participant's own record of a plan the coordinator on
+    /// the Gateway host approved (step 6a, P48), or of a catch-up the
+    /// coordinator offered. The Gateway drains for the coordinator, never
+    /// for a node host, so such a plan backs up straight from `ready` and
+    /// goes from `committed` to `done`; only the coordinator's answers move
+    /// it past the swap.
+    Participant,
 }
 
 /// Where the plan applies.
@@ -285,7 +293,7 @@ impl State {
                 // Only a plan the owner started by hand skips consent and
                 // drain; it backs up first (`swapping` straight away is
                 // what updaters before the backup recorded).
-                BackingUp | Swapping => consent == Consent::OwnerCli,
+                BackingUp | Swapping => consent != Consent::BoundGrant,
                 _ => false,
             },
             Consented => matches!(next, WaitingIdle | Draining | Aborted | Expired),
@@ -300,7 +308,7 @@ impl State {
             Committed => match next {
                 Resuming => true,
                 // No drain, nothing to resume.
-                Done => consent == Consent::OwnerCli,
+                Done => consent != Consent::BoundGrant,
                 _ => false,
             },
             Resuming => next == Done,
@@ -452,6 +460,11 @@ mod tests {
         // A granted plan must be consented, drained and backed up first.
         assert!(!Ready.may_become(Swapping, grant));
         assert!(!Ready.may_become(BackingUp, grant));
+        // A participant's own record backs up from `ready` and finishes at
+        // the commit, as a run by hand does.
+        let part = Consent::Participant;
+        assert!(Ready.may_become(BackingUp, part));
+        assert!(Committed.may_become(Done, part));
         assert!(!Committed.may_become(Done, grant));
         for (from, to) in [
             (Ready, Consented),
