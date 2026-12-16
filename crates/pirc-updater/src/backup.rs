@@ -39,6 +39,8 @@ pub const CHAT_ROOT: &str = "/var/lib/pirc/chat";
 const KEEP: usize = 3;
 /// Where a snapshot's state was taken from, beside its bundles.
 const HOSTS_FILE: &str = "hosts.json";
+/// Where a node host's snapshot was taken from, beside its bundle.
+const NODE_FILE: &str = "node.json";
 
 /// The state of the install's two services, at the paths the updater sees.
 pub struct Hosts {
@@ -161,15 +163,91 @@ impl Hosts {
                 paths.push(path.clone());
             }
         }
-        for path in paths {
-            if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
-                return Err(format!(
-                    "{} is a link: the updater does not follow links in the services' volumes",
-                    path.display()
-                ));
-            }
+        refuse_links(paths)
+    }
+}
+
+/// Refuses a link at any of `paths`: the services own their state, the
+/// updater may be root.
+fn refuse_links(paths: impl IntoIterator<Item = PathBuf>) -> Result<(), String> {
+    for path in paths {
+        if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+            return Err(format!(
+                "{} is a link: the updater does not follow links in the services' volumes",
+                path.display()
+            ));
         }
-        Ok(())
+    }
+    Ok(())
+}
+
+/// The state of a node host (a remote node, step 6a participants), as the
+/// updater sees it: the node's state directory with the names the node
+/// gives its files by default. Its snapshot is `<plan>/node` with
+/// `node.json`, beside the Gateway host's.
+pub struct NodeHost {
+    node: NodeState,
+    owner: Owner,
+}
+
+impl NodeHost {
+    /// The node whose state directory is `state_dir`.
+    pub fn at(state_dir: &Path) -> Result<Self, String> {
+        let inside = state_dir.to_string_lossy().into_owned();
+        let volume = Volume::new("node", &inside, state_dir, &[])?;
+        Ok(Self {
+            node: NodeState {
+                role: Role::Node,
+                database_path: volume.path("PIRC_DATABASE_PATH", "gateway.sqlite")?,
+                workspace_memory_dir: volume
+                    .path("PIRC_WORKSPACE_MEMORY_DIR", "workspace-memory")?,
+                sessions_dir: volume.path("PIRC_SESSIONS_DIR", "sessions")?,
+                uploads_dir: volume.path("PIRC_UPLOADS_DIR", "uploads")?,
+            },
+            owner: volume.owner,
+        })
+    }
+
+    fn paths(&self) -> Vec<PathBuf> {
+        vec![
+            self.node.database_path.clone(),
+            self.node.workspace_memory_dir.clone(),
+            self.node.sessions_dir.clone(),
+            self.node.uploads_dir.clone(),
+        ]
+    }
+
+    fn to_json(&self) -> Value {
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        json!({
+            "node": {
+                "databasePath": text(&self.node.database_path),
+                "workspaceMemoryDir": text(&self.node.workspace_memory_dir),
+                "sessionsDir": text(&self.node.sessions_dir),
+                "uploadsDir": text(&self.node.uploads_dir),
+                "uid": self.owner.uid,
+                "gid": self.owner.gid,
+            },
+        })
+    }
+
+    fn from_json(value: &Value) -> Option<Self> {
+        let node = value.get("node")?;
+        let path = |key: &str| node.get(key)?.as_str().map(PathBuf::from);
+        let id = |key: &str| u32::try_from(node.get(key)?.as_u64()?).ok();
+        Some(Self {
+            node: NodeState {
+                role: Role::Node,
+                database_path: path("databasePath")?,
+                workspace_memory_dir: path("workspaceMemoryDir")?,
+                sessions_dir: path("sessionsDir")?,
+                uploads_dir: path("uploadsDir")?,
+            },
+            owner: Owner {
+                uid: id("uid")?,
+                gid: id("gid")?,
+            },
+        })
     }
 }
 
@@ -408,6 +486,100 @@ impl Snapshots {
             .chat
             .restore_snapshot(&chat, transcripts, Some(hosts.chat_owner))
             .map_err(|error| format!("restoring the chat node's state: {error}"))?;
+        Ok(true)
+    }
+
+    /// Writes the snapshot of a node host for `plan`, taken from `version`,
+    /// and reads it back to check it. A failure leaves nothing.
+    pub fn take_node(
+        &self,
+        host: &NodeHost,
+        plan: &str,
+        version: &str,
+        transcripts: bool,
+    ) -> Result<(), String> {
+        let root = self.of(plan);
+        let taken = self.write_node(host, &root, version, transcripts);
+        if taken.is_err() {
+            let _ = fs::remove_dir_all(&root);
+        }
+        taken
+    }
+
+    fn write_node(
+        &self,
+        host: &NodeHost,
+        root: &Path,
+        version: &str,
+        transcripts: bool,
+    ) -> Result<(), String> {
+        refuse_links(host.paths())?;
+        let failed = |error: std::io::Error| format!("cannot create {}: {error}", root.display());
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.dir)
+            .map_err(failed)?;
+        match fs::remove_dir_all(root) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(failed(error));
+            }
+            _ => {}
+        }
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(root)
+            .map_err(failed)?;
+        sync_dir(&self.dir)?;
+        let host_file = root.join(NODE_FILE);
+        fs::write(&host_file, host.to_json().to_string())
+            .and_then(|()| fs::File::open(&host_file)?.sync_all())
+            .map_err(|error| format!("cannot write {}: {error}", host_file.display()))?;
+        host.node
+            .write_snapshot(&root.join("node"), version, transcripts)
+            .map_err(|error| format!("the node's snapshot: {error}"))?;
+        keep_owner(&host.node.database_path, host.owner)?;
+        let bundle = Bundle::open(&root.join("node"))
+            .map_err(|error| format!("the node's snapshot does not read back: {error}"))?;
+        let manifest = bundle.manifest();
+        if manifest.kind != Kind::Snapshot
+            || manifest.role != Role::Node
+            || manifest.product_version != version
+        {
+            return Err("the node's snapshot reads back as another bundle".to_owned());
+        }
+        sync_dir(root)
+    }
+
+    /// Puts back the node host's snapshot of `plan`, with the node stopped.
+    /// A plan that was not backed up has none: false.
+    pub fn restore_node(
+        &self,
+        plan: &str,
+        backed_up: bool,
+        transcripts: bool,
+    ) -> Result<bool, String> {
+        if !backed_up {
+            return Ok(false);
+        }
+        let root = self.of(plan);
+        let host = fs::read(root.join(NODE_FILE))
+            .ok()
+            .and_then(|text| serde_json::from_slice::<Value>(&text).ok())
+            .as_ref()
+            .and_then(NodeHost::from_json)
+            .ok_or_else(|| {
+                format!(
+                    "the snapshot of plan {plan} is missing or has no {NODE_FILE}: put the \
+                     state back by hand"
+                )
+            })?;
+        refuse_links(host.paths())?;
+        let bundle = Bundle::open(&root.join("node"))
+            .map_err(|error| format!("the node snapshot of plan {plan}: {error}"))?;
+        host.node
+            .restore_snapshot(&bundle, transcripts, Some(host.owner))
+            .map_err(|error| format!("restoring the node's state: {error}"))?;
         Ok(true)
     }
 

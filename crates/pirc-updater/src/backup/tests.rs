@@ -186,3 +186,40 @@ fn the_newest_three_and_the_open_plan_s_snapshot_are_kept() {
     assert_eq!(left, ["upd_a", "upd_c", "upd_d", "upd_e"]);
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_node_host_s_snapshot_is_taken_checked_and_restored() {
+    let dir = scratch();
+    let node = dir.join("node");
+    let db = database(&node.join("gateway.sqlite"));
+    write(&node.join("workspace-memory/a/ledger.jsonl"), "before\n");
+    let host = NodeHost::at(&node).unwrap();
+    let snapshots = Snapshots::new(&dir.join("updater"));
+    snapshots.take_node(&host, "upd_n", "1.0.0", false).unwrap();
+    let root = dir.join("updater/snapshots/upd_n");
+    assert!(root.join("node/bundle.json").is_file());
+    assert!(root.join("node.json").is_file());
+    db.execute("INSERT INTO notes VALUES ('new')", []).unwrap();
+    drop(db);
+    write(&node.join("workspace-memory/a/ledger.jsonl"), "after\n");
+    // A plan that was not backed up has nothing to restore.
+    assert!(!snapshots.restore_node("upd_n", false, false).unwrap());
+    assert!(snapshots.restore_node("upd_n", true, false).unwrap());
+    assert_eq!(rows(&node.join("gateway.sqlite")), 2);
+    assert_eq!(
+        fs::read_to_string(node.join("workspace-memory/a/ledger.jsonl")).unwrap(),
+        "before\n"
+    );
+    // Without its snapshot it says so rather than restoring nothing.
+    snapshots.discard("upd_n");
+    assert!(snapshots.restore_node("upd_n", true, false).is_err());
+    // A link in the state is refused, as for the other hosts.
+    let linked = dir.join("linked");
+    fs::create_dir_all(&linked).unwrap();
+    std::os::unix::fs::symlink(node.join("gateway.sqlite"), linked.join("gateway.sqlite")).unwrap();
+    let host = NodeHost::at(&linked).unwrap();
+    let error = snapshots
+        .take_node(&host, "upd_l", "1.0.0", false)
+        .unwrap_err();
+    assert!(error.contains("is a link"), "{error}");
+}
