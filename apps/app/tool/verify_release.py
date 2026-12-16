@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Verify a built pirc Android release APK without using signing secrets.
 
-Checks the production manifest, the ML Kit reflected constructors that R8 must
-retain, and that every signer certificate matches the configured identity. Only
+Checks the production manifest, that native code is arm64-v8a only (P70), the ML Kit
+reflected constructors that R8 must retain, and that every signer certificate matches
+the configured identity. Only
 public values (package name, version and certificate digest) are printed.
 """
 from __future__ import annotations
@@ -12,6 +13,7 @@ import hashlib
 import os
 import re
 import subprocess
+import zipfile
 from pathlib import Path
 
 APP_IDS = {
@@ -70,6 +72,16 @@ def verify_signing(apksigner: Path, apk: Path, cert_der: Path) -> str:
     return expected
 
 
+def verify_abis(apk: Path) -> None:
+    with zipfile.ZipFile(apk) as archive:
+        libs = [name for name in archive.namelist() if name.startswith("lib/")]
+    foreign = [name for name in libs if not name.startswith("lib/arm64-v8a/")]
+    if foreign:
+        fail("Release APK holds native code for other ABIs:\n" + "\n".join(foreign))
+    if "lib/arm64-v8a/libapp.so" not in libs or "lib/arm64-v8a/libflutter.so" not in libs:
+        fail("Release APK has no arm64-v8a libapp.so/libflutter.so")
+
+
 def verify_manifest(aapt2: Path, apk: Path, flavor: str) -> tuple[str, str, str]:
     badging = run([str(aapt2), "dump", "badging", str(apk)])
     package = re.search(r"^package: name='([^']+)'", badging, re.MULTILINE)
@@ -125,6 +137,7 @@ def main() -> None:
     apksigner = build_tool(sdk_root, "apksigner")
     aapt2 = build_tool(sdk_root, "aapt2")
     verify_mapping(args.mapping)
+    verify_abis(args.apk)
     digest = verify_signing(apksigner, args.apk, args.cert_der)
     package, version_name, version_code = verify_manifest(aapt2, args.apk, args.flavor)
     apk_digest = hashlib.sha256(args.apk.read_bytes()).hexdigest()

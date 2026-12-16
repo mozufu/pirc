@@ -4,6 +4,10 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ## [Unreleased]
 
+### Changed
+
+- The Android release APK is built for `arm64-v8a` only: it runs on 64-bit ARM phones (Android 10 or later), not on 32-bit ARM or x86 devices, and is about a third of the size (36 MB against 100 MB). The asset keeps its name and the platform `android` in `pirc-release.json`. Release CI keeps the Dart debug symbols as a workflow artifact, not a release asset.
+
 ### Fixed
 
 - The Web app can pair a phone again. **Settings → Devices** is shown on Web, which has had no page to make the first pairing link since the old Web app was deleted: the browser is the owner, so it lists and removes devices and does **Pair a new device** with no management grant to ask for. The link and QR code (`pirc://pair?url=<the page's origin>&token=…`) show once, with the new device's lifetime, and the token is not stored or logged. The native app still needs an approved management grant. This is pairing v1; M11 replaces it with pairing v2.

@@ -79,6 +79,18 @@ android {
     }
 }
 
+// Releases ship arm64-v8a only (P70). `flutter build apk --target-platform android-arm64`
+// drops the engine and app code for other ABIs, but plugins still carry small native
+// libraries for them, and those would make a 32-bit phone install an app that cannot start.
+// Debug builds keep x86_64 for emulators.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll(
+            "lib/armeabi-v7a/**", "lib/armeabi/**", "lib/x86/**", "lib/x86_64/**", "lib/mips/**", "lib/mips64/**"
+        )
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

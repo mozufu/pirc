@@ -192,8 +192,12 @@ jobs:
           ./gradlew --no-configuration-cache testStandardDebugUnitTest
           cd ..
           # Release must regenerate registrants after tests to strip dev plugins.
-          flutter build apk --release --no-pub --flavor standard --dart-define=PIRC_TAILSCALE=false
-          flutter build apk --release --no-pub --flavor tailscale --dart-define=PIRC_TAILSCALE=true
+          # One arm64-v8a APK (P70): 64-bit ARM phones only. The Dart debug symbols go to
+          # build/symbols (a workflow artifact below, never a release asset).
+          flutter build apk --release --no-pub --flavor standard --dart-define=PIRC_TAILSCALE=false \
+            --target-platform android-arm64 --split-debug-info=build/symbols/standard
+          flutter build apk --release --no-pub --flavor tailscale --dart-define=PIRC_TAILSCALE=true \
+            --target-platform android-arm64 --split-debug-info=build/symbols/tailscale
           python3 tool/verify_release.py --flavor standard \
             --apk build/app/outputs/flutter-apk/app-standard-release.apk \
             --mapping build/app/outputs/mapping/standardRelease/mapping.txt \
@@ -209,6 +213,14 @@ jobs:
         with:
           name: release-android
           path: dist/ci/android/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      # Symbols for the release APKs' Dart stack traces. A workflow artifact only: the
+      # draft job downloads release-android, so they never become a release asset.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-android-symbols
+          path: apps/app/build/symbols/
           if-no-files-found: error
           retention-days: 7
       - name: Remove signing material

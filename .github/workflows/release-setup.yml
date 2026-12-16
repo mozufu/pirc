@@ -72,7 +72,8 @@ jobs:
         run: |
           set -euo pipefail
           flutter pub get --enforce-lockfile
-          flutter build apk --release --no-pub --flavor standard --dart-define=PIRC_TAILSCALE=false
+          flutter build apk --release --no-pub --flavor standard --dart-define=PIRC_TAILSCALE=false \
+            --target-platform android-arm64 --split-debug-info=build/symbols/standard
           python3 tool/verify_release.py --flavor standard \
             --apk build/app/outputs/flutter-apk/app-standard-release.apk \
             --mapping build/app/outputs/mapping/standardRelease/mapping.txt \

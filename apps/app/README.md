@@ -18,6 +18,22 @@ configuration is `web/flutter_bootstrap.js`). The engine's fallback fonts are mi
 serve `build/web` with any static server behind the Gateway's `/api/` (see
 [Reverse proxy](../../docs/deploy/reverse-proxy.md#web-bundle)).
 
+## Android release APK
+
+A release ships one APK for `arm64-v8a`: 64-bit ARM phones (Android 10 or later). 32-bit ARM
+and x86 devices are not supported, and a release build holds no native code for them
+(`androidComponents` in `android/app/build.gradle.kts` leaves other ABIs out, and
+`tool/verify_release.py` checks it). Build it the way the release workflow does:
+
+```sh
+flutter build apk --release --flavor standard --dart-define=PIRC_TAILSCALE=false \
+  --target-platform android-arm64 --split-debug-info=build/symbols/standard
+```
+
+The directory given to `--split-debug-info` holds the Dart symbols that turn a release's stack
+traces readable (`flutter symbolize`). Release CI keeps it as a workflow artifact, never a
+release asset. Without the signing environment a local release build uses the debug key.
+
 ## Android build inputs
 
 Gradle checks what it downloads. `android/gradle/wrapper/gradle-wrapper.properties` pins the
