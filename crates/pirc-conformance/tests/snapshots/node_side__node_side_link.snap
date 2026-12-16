@@ -25,6 +25,11 @@ expression: t.into_value()
       "protocol": 22,
       "role": "node",
       "type": "register",
+      "updater": {
+        "envelope": [
+          1
+        ]
+      },
       "workspaces": [
         {
           "displayName": "Test",
