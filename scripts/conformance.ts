@@ -25,6 +25,15 @@ if (process.platform !== 'linux') {
 
 const crate = path.join(import.meta.dir, '..', 'crates', 'pirc-conformance');
 
+// The updater beside the Gateway and the node: tests/participants.rs runs the
+// coordinator and the participant of two hosts (P66). `bun run build` builds
+// the other two in their own cargo selection.
+const updater = Bun.spawnSync(['cargo', 'build', '--locked', '--release', '-p', 'pirc-updater'], {
+  stdout: 'inherit',
+  stderr: 'inherit',
+});
+if (updater.exitCode !== 0) process.exit(updater.exitCode ?? 1);
+
 // Streamed to the log as it arrives and kept for the accounting below. The
 // variables are set here, in the environment `cargo test` builds the crate in:
 // its build script turns PIRC_CONFORMANCE_BIN_DIR into the cfg that un-ignores

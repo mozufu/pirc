@@ -343,6 +343,25 @@ impl Cluster {
         .unwrap();
     }
 
+    /// Stop only this fixture's Gateway (its state stays), as a service
+    /// manager's `stop` does.
+    pub fn stop_gateway(&mut self, crash: bool) {
+        self.gateway.stop_for_restart(crash);
+    }
+
+    /// Start the Gateway stopped by [`Cluster::stop_gateway`] again, with
+    /// the same state and configuration.
+    pub async fn start_gateway(&mut self) {
+        assert!(self.gateway.stopped, "the Gateway runs already");
+        let launch = self.gateway.launch.clone();
+        self.gateway = Process::from_launch("gateway", &launch);
+        self.wait_ready(u64::from(
+            self.node.as_ref().is_some_and(|node| !node.stopped),
+        ))
+        .await
+        .unwrap();
+    }
+
     /// Restart only this fixture's Node. Source files/config are never reseeded.
     /// Await the actual disconnect before starting the replacement, so a cached
     /// health result from the old registration cannot count as readiness.
@@ -496,6 +515,11 @@ impl LoneNode {
     /// accepts the replacement connection on its FakeGateway.
     pub fn restart(&mut self, crash: bool) {
         self.process.restart(crash);
+    }
+
+    /// Stop the node (SIGTERM, then SIGKILL after a grace period).
+    pub fn stop(&mut self) {
+        self.process.stop();
     }
 
     /// The node's exit status, once it has exited.
