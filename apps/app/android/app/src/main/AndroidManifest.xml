@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- The quick-reply overlay (step 4); its switch is in Settings → Notifications. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- The app installs its own update (P70, Settings → About and updates): a downloaded,
+         checked APK goes to the package installer. Android asks the user to allow it per app
+         ("Install unknown apps") and to confirm every install. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
@@ -67,6 +71,9 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/files_paths" />
         </provider>
+        <!-- The package installer's result for the app's own update. Not exported: only the
+             session's PendingIntent reaches it. -->
+        <receiver android:name=".appupdate.InstallResultReceiver" android:exported="false" />
         <!-- The QR scanner module of Google Play services (scanner channel). -->
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
         <!-- Don't delete the meta-data below.

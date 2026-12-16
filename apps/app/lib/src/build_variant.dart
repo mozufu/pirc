@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart' show appFlavor;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Which Android build this is (plans/client.md, Embedded Tailscale).
 ///
@@ -31,3 +32,8 @@ BuildVariant resolveBuildVariant({
   }
   return expected;
 }
+
+/// This build's variant; tests override it.
+final buildVariantProvider = Provider<BuildVariant>(
+  (ref) => resolveBuildVariant(),
+);

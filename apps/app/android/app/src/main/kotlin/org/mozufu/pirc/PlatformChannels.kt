@@ -5,6 +5,7 @@ import android.content.Intent
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
+import org.mozufu.pirc.appupdate.AppUpdateChannel
 import org.mozufu.pirc.credentials.CredentialsChannel
 import org.mozufu.pirc.credentials.KeystoreCredentialStore
 import org.mozufu.pirc.files.FilesChannel
@@ -109,6 +110,7 @@ class PlatformChannels(private val features: List<PlatformFeature>) {
             NotificationsChannel.create(activity, restored),
             FilesChannel.create(activity),
             ScriptsChannel.create(activity),
+            AppUpdateChannel.create(activity),
         )
     }
 }

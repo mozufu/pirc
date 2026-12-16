@@ -2,6 +2,7 @@
 /// (plans/updates.md step 2).
 library;
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:pirc_app/src/settings/settings_widgets.dart' show appVersion;
 
 /// The moment the update tests run at.
@@ -138,7 +139,12 @@ Map<String, Object?> updatesJson({
 
 /// The release file of 0.12.2 as the Gateway relays it, speaking
 /// [apiVersion].
-Map<String, Object?> releaseFileJson({int apiVersion = 2}) => {
+Map<String, Object?> releaseFileJson({
+  int apiVersion = 2,
+
+  /// Replaces the release's asset list.
+  List<Map<String, Object?>>? assets,
+}) => {
   'tag': 'v0.12.2',
   'file': {
     'format': 1,
@@ -160,15 +166,17 @@ Map<String, Object?> releaseFileJson({int apiVersion = 2}) => {
     },
     'rewrites': <Object?>[],
     'chromiumMinimum': '131.0.6778.0',
-    'assets': [
-      {
-        'name': 'pirc-v0.12.2-linux-x86_64.tar.gz',
-        'platform': 'linux-x86_64',
-        'sha256':
-            '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff',
-        'size': 12345678,
-      },
-    ],
+    'assets':
+        assets ??
+        [
+          {
+            'name': 'pirc-v0.12.2-linux-x86_64.tar.gz',
+            'platform': 'linux-x86_64',
+            'sha256':
+                '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff',
+            'size': 12345678,
+          },
+        ],
     'images': <Object?>[],
   },
   'github': {
@@ -189,3 +197,16 @@ const sameVersionNodes = [
     'installKind': 'nix',
   },
 ];
+
+/// The APK asset of a release file: [name] of [bytes] (a stand-in for the
+/// real file), with its true size and SHA-256.
+Map<String, Object?> apkAssetJson(
+  List<int> bytes, {
+  String name = 'pirc-0.12.2-beta.apk',
+  String platform = 'android',
+}) => {
+  'name': name,
+  'platform': platform,
+  'sha256': sha256.convert(bytes).toString(),
+  'size': bytes.length,
+};

@@ -4637,4 +4637,80 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updateSheetDowntime => '預估停機時間：執行中的工作結束後，服務重新啟動約需 1 到 2 分鐘。';
+
+  @override
+  String get appUpdateAction => '更新 App';
+
+  @override
+  String appUpdateDetail(String version, String size) {
+    return 'pirc $version · $size';
+  }
+
+  @override
+  String get appUpdateCheckFirst => '上次檢查已超過一天。請先立即檢查，再更新 App。';
+
+  @override
+  String get appUpdateConfirmTitle => '要在等待期內更新 App 嗎？';
+
+  @override
+  String appUpdateDownloading(String version) {
+    return '正在下載 pirc $version…';
+  }
+
+  @override
+  String appUpdatePercent(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String get appUpdateAllowTitle => '允許 pirc 安裝應用程式';
+
+  @override
+  String get appUpdateAllowBody =>
+      '在你允許之前，Android 會關閉這項功能。請開啟設定、為 pirc 打開它，再回來：更新會自動繼續。';
+
+  @override
+  String get appUpdateOpenSettings => '開啟設定';
+
+  @override
+  String get appUpdateInstalling => '正在安裝…';
+
+  @override
+  String get appUpdateInstallingBody =>
+      '請在 Android 的對話框中確認。更新安裝完成後，pirc 會重新啟動。';
+
+  @override
+  String get appUpdateTryAgain => '再試一次';
+
+  @override
+  String get appUpdateProblemNetwork => '下載中斷了。請檢查網路連線後再試一次。';
+
+  @override
+  String get appUpdateProblemHttp => 'GitHub 沒有提供這個檔案。請稍後再試。';
+
+  @override
+  String get appUpdateProblemTooLarge => '下載的檔案比發行版所列的大，已停止並刪除。';
+
+  @override
+  String get appUpdateProblemMismatch => '下載的檔案與發行版所列的不符，已刪除，沒有安裝。';
+
+  @override
+  String get appUpdateProblemForeignHost => 'GitHub 把下載導向 pirc 不信任的位址，已停止。';
+
+  @override
+  String get appUpdateProblemStorage => '手機空間不足，無法下載或安裝更新。';
+
+  @override
+  String get appUpdateProblemInvalid => '這個發行版的檔案 pirc 無法安裝。';
+
+  @override
+  String get appUpdateProblemSignature =>
+      'Android 拒絕了：這個版本的簽署金鑰與已安裝的 App 不同。請解除安裝 pirc、安裝新版本，再重新配對這支手機。';
+
+  @override
+  String get appUpdateProblemIncompatible =>
+      '這支手機無法安裝這個版本。它需要 Android 10 以上的 64 位元 ARM 手機。';
+
+  @override
+  String get appUpdateProblemFailed => 'Android 無法安裝這次更新。';
 }

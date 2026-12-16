@@ -4883,4 +4883,89 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get updateSheetDowntime =>
       'Estimated downtime: about 1 to 2 minutes while the services restart, after the runs in progress finish.';
+
+  @override
+  String get appUpdateAction => 'Update the app';
+
+  @override
+  String appUpdateDetail(String version, String size) {
+    return 'pirc $version · $size';
+  }
+
+  @override
+  String get appUpdateCheckFirst =>
+      'The last check is more than a day old. Check now, then update the app.';
+
+  @override
+  String get appUpdateConfirmTitle =>
+      'Update the app during the waiting period?';
+
+  @override
+  String appUpdateDownloading(String version) {
+    return 'Downloading pirc $version…';
+  }
+
+  @override
+  String appUpdatePercent(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String get appUpdateAllowTitle => 'Allow pirc to install apps';
+
+  @override
+  String get appUpdateAllowBody =>
+      'Android keeps this off until you allow it. Open the setting, turn it on for pirc and come back: the update goes on by itself.';
+
+  @override
+  String get appUpdateOpenSettings => 'Open settings';
+
+  @override
+  String get appUpdateInstalling => 'Installing…';
+
+  @override
+  String get appUpdateInstallingBody =>
+      'Confirm in the Android dialog. pirc restarts when the update is installed.';
+
+  @override
+  String get appUpdateTryAgain => 'Try again';
+
+  @override
+  String get appUpdateProblemNetwork =>
+      'The download stopped. Check the connection and try again.';
+
+  @override
+  String get appUpdateProblemHttp =>
+      'GitHub did not provide the file. Try again later.';
+
+  @override
+  String get appUpdateProblemTooLarge =>
+      'The download was larger than the release says, so it was stopped and deleted.';
+
+  @override
+  String get appUpdateProblemMismatch =>
+      'The download does not match what the release lists, so it was deleted and not installed.';
+
+  @override
+  String get appUpdateProblemForeignHost =>
+      'GitHub sent the download to an address pirc does not trust, so it was stopped.';
+
+  @override
+  String get appUpdateProblemStorage =>
+      'There is not enough room on the phone to download or install the update.';
+
+  @override
+  String get appUpdateProblemInvalid =>
+      'This release\'s file is not one pirc can install.';
+
+  @override
+  String get appUpdateProblemSignature =>
+      'Android refused it: this version is signed with a different key than the installed app. Uninstall pirc, install the new version and pair this phone again.';
+
+  @override
+  String get appUpdateProblemIncompatible =>
+      'This phone cannot install this version. It needs a 64-bit ARM phone with Android 10 or later.';
+
+  @override
+  String get appUpdateProblemFailed => 'Android could not install the update.';
 }

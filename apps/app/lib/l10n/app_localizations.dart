@@ -8263,6 +8263,138 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Estimated downtime: about 1 to 2 minutes while the services restart, after the runs in progress finish.'**
   String get updateSheetDowntime;
+
+  /// No description provided for @appUpdateAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the app'**
+  String get appUpdateAction;
+
+  /// No description provided for @appUpdateDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc {version} · {size}'**
+  String appUpdateDetail(String version, String size);
+
+  /// No description provided for @appUpdateCheckFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'The last check is more than a day old. Check now, then update the app.'**
+  String get appUpdateCheckFirst;
+
+  /// No description provided for @appUpdateConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the app during the waiting period?'**
+  String get appUpdateConfirmTitle;
+
+  /// No description provided for @appUpdateDownloading.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading pirc {version}…'**
+  String appUpdateDownloading(String version);
+
+  /// No description provided for @appUpdatePercent.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}%'**
+  String appUpdatePercent(int percent);
+
+  /// No description provided for @appUpdateAllowTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow pirc to install apps'**
+  String get appUpdateAllowTitle;
+
+  /// No description provided for @appUpdateAllowBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Android keeps this off until you allow it. Open the setting, turn it on for pirc and come back: the update goes on by itself.'**
+  String get appUpdateAllowBody;
+
+  /// No description provided for @appUpdateOpenSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open settings'**
+  String get appUpdateOpenSettings;
+
+  /// No description provided for @appUpdateInstalling.
+  ///
+  /// In en, this message translates to:
+  /// **'Installing…'**
+  String get appUpdateInstalling;
+
+  /// No description provided for @appUpdateInstallingBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm in the Android dialog. pirc restarts when the update is installed.'**
+  String get appUpdateInstallingBody;
+
+  /// No description provided for @appUpdateTryAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get appUpdateTryAgain;
+
+  /// No description provided for @appUpdateProblemNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'The download stopped. Check the connection and try again.'**
+  String get appUpdateProblemNetwork;
+
+  /// No description provided for @appUpdateProblemHttp.
+  ///
+  /// In en, this message translates to:
+  /// **'GitHub did not provide the file. Try again later.'**
+  String get appUpdateProblemHttp;
+
+  /// No description provided for @appUpdateProblemTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'The download was larger than the release says, so it was stopped and deleted.'**
+  String get appUpdateProblemTooLarge;
+
+  /// No description provided for @appUpdateProblemMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'The download does not match what the release lists, so it was deleted and not installed.'**
+  String get appUpdateProblemMismatch;
+
+  /// No description provided for @appUpdateProblemForeignHost.
+  ///
+  /// In en, this message translates to:
+  /// **'GitHub sent the download to an address pirc does not trust, so it was stopped.'**
+  String get appUpdateProblemForeignHost;
+
+  /// No description provided for @appUpdateProblemStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'There is not enough room on the phone to download or install the update.'**
+  String get appUpdateProblemStorage;
+
+  /// No description provided for @appUpdateProblemInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'This release\'s file is not one pirc can install.'**
+  String get appUpdateProblemInvalid;
+
+  /// No description provided for @appUpdateProblemSignature.
+  ///
+  /// In en, this message translates to:
+  /// **'Android refused it: this version is signed with a different key than the installed app. Uninstall pirc, install the new version and pair this phone again.'**
+  String get appUpdateProblemSignature;
+
+  /// No description provided for @appUpdateProblemIncompatible.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone cannot install this version. It needs a 64-bit ARM phone with Android 10 or later.'**
+  String get appUpdateProblemIncompatible;
+
+  /// No description provided for @appUpdateProblemFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Android could not install the update.'**
+  String get appUpdateProblemFailed;
 }
 
 class _AppLocalizationsDelegate

@@ -11,6 +11,7 @@ import '../connection/data.dart';
 import '../format.dart';
 import '../platform/web_page.dart';
 import '../settings/settings_widgets.dart';
+import 'app_update_tile.dart';
 import 'update_sheet.dart';
 import 'updates.dart';
 
@@ -83,6 +84,7 @@ class AboutPage extends ConsumerWidget {
               ),
             if (report != null && report.offers.isNotEmpty)
               _Newest(report: report, offer: report.offers.first),
+            const AppUpdateTile(),
           ],
         ),
         UpdatePlanSection(report: report),

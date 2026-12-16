@@ -1547,6 +1547,31 @@ is not tagged until they pass:
   GitHub release, size and SHA-256 checked against `pirc-release.json`, Android's package
   installer.
 
+_Progress (P70, 2026-12-16):_ built and tested. **One arm64 APK**: release builds use
+`--target-platform android-arm64 --split-debug-info` (symbols kept as the
+`release-android-symbols` workflow artifact), a release build leaves out the plugins'
+libraries for other ABIs, and `tool/verify_release.py` refuses an APK with any native code
+outside `lib/arm64-v8a/`; the asset keeps the platform `android`. **The app installs its own
+update**: Settings → About and updates → **Update the app** (Android, the standard build; not
+Web, macOS or the Tailscale build) for the newest offer with exactly one `android` asset
+newer than the app, a pre-release only while the Gateway offers them, never a withdrawn
+version, only while the last good check is at most 24 hours old, and inside the waiting
+period only after the P54 confirmation that shows the release's age. The download goes to
+`cacheDir/updates/` through a plain HTTP client (no device token), from
+`https://github.com/mozufu/pirc/releases/download/<tag>/<name>` with redirects only to the
+five hosts `pirc-release-fetch` follows (HTTPS, no port, no user info, three at most), with
+a size cap of the asset's `size`; the SHA-256 and size are checked before the file goes to
+the installer, and a mismatch deletes it. The hand-over is a `PackageInstaller` session
+(`setAppPackageName`, so only this app's package; no FileProvider URI and no read grant for
+another app), with `REQUEST_INSTALL_PACKAGES`; "Install unknown apps" off sends the user to
+the system setting and the update goes on when they are back; Android's answers (confirm,
+cancelled, signature mismatch, incompatible, storage) are named in the page. The file is
+deleted once handed over, and whatever is left is deleted when the app starts. **Limit**: the
+Gateway keeps release files only for releases newer than itself, so the button is shown only
+while the Gateway is older than the release; an app that is older than its Gateway is not
+offered an update (a Gateway that also keeps its own release file would close it; owner
+decision).
+
 ## Step 7 — Release pipeline (M10A)
 
 - **Owner setup first.** The dry run uses `mozufu/pirc` itself (P59). The owner

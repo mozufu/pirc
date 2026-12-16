@@ -4,6 +4,10 @@ User-facing changes are recorded here. See [release policy](docs/development/rel
 
 ## [Unreleased]
 
+### Added
+
+- The Android app updates itself. **Settings → About and updates → Update the app** shows when the Gateway's check offers a release with an APK newer than the app (a pre-release only while **Also offer pre-releases** is on, never a withdrawn one, inside the waiting period only after an extra confirmation). The app downloads the APK from the GitHub release into its private cache, with progress and **Cancel**, refuses a file larger than the release file's `size` or with another SHA-256, and only then hands it to Android's package installer, which checks the signing certificate and asks you to confirm. It asks you to allow "Install unknown apps" for pirc the first time, and says plainly when an APK is signed with another key (uninstall first). Android only; not on Web, macOS or the Tailscale build ([Upgrades](docs/deploy/upgrades.md#the-android-app)).
+
 ### Changed
 
 - The Android release APK is built for `arm64-v8a` only: it runs on 64-bit ARM phones (Android 10 or later), not on 32-bit ARM or x86 devices, and is about a third of the size (36 MB against 100 MB). The asset keeps its name and the platform `android` in `pirc-release.json`. Release CI keeps the Dart debug symbols as a workflow artifact, not a release asset.

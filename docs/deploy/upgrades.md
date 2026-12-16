@@ -124,6 +124,16 @@ Linux, `~/Library/Application Support/pirc-updater/control.sock` on macOS,
 By hand: `pirc-updater native update <version>`, `native status` and `native
 rollback` (add `--system` in system mode, run as `pirc-updater`).
 
+## The Android app
+
+The Android app updates itself, from **Settings → About and updates → Update the app**. The Gateway's update check ([release information](../../plans/updates.md#release-information)) tells the app which release is newer than the app and lists its APK in `pirc-release.json`; the app downloads that APK from the GitHub release (`https://github.com/mozufu/pirc/releases/download/<tag>/<name>`), checks its size and SHA-256 against the release file the Gateway reported, and only then hands it to Android's package installer. It follows the same rules as every update: a pre-release only while the Gateway's **Also offer pre-releases** is on, a withdrawn version never, and the waiting period holds the button back behind an extra confirmation that shows the release's age.
+
+- **Phones.** Releases ship one APK, for 64-bit ARM (`arm64-v8a`), Android 10 or later. 32-bit ARM and x86 devices are not supported.
+- **Install unknown apps.** Android keeps this off for every app until you allow it. The first time, the app opens the system setting for pirc; turn it on, come back, and the update goes on by itself. Android then asks you to confirm the install, and restarts pirc when it is done.
+- **Where the file goes.** The APK is downloaded into the app's private cache, never to shared storage, and the app deletes it after handing it over, or the next time it starts. The download is never run or loaded by the app itself.
+- **What is checked.** The download may only come from `github.com` and the hosts GitHub redirects release downloads to (the list the Gateway and the updater follow), over HTTPS, with no pirc credentials. A file larger than the release file's `size`, or whose SHA-256 differs, is deleted and not installed. Android checks the signing certificate itself: an APK signed with another key is refused, and the only way forward is to uninstall pirc (which removes its pairing) and install the new version.
+- **Not offered** on the Web app, on macOS, or in the Tailscale build, which releases do not ship an APK for yet. The Gateway reports releases newer than itself, so the button appears while the Gateway is older than the release; an app older than its Gateway is updated from the release page.
+
 ## Upgrade order and the node protocol
 
 The Gateway and every node (the chat node, each coding node, local and remote) must run the same node protocol. The number is `NODE_PROTOCOL_VERSION` in `crates/pirc-protocol/src/lib.rs`; it is 22 in this release. Both executables carry it.
