@@ -477,6 +477,109 @@ async fn a_withdrawn_version_stops_being_offered_at_the_next_check() {
     assert!(refused(&document).is_empty());
 }
 
+/// The tags of the release files the report carries.
+fn report_tags(document: &Value) -> Vec<String> {
+    let mut tags: Vec<String> = document["releases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|release| release["tag"].as_str().unwrap().to_owned())
+        .collect();
+    tags.sort();
+    tags
+}
+
+#[tokio::test]
+async fn the_gateways_own_release_file_is_reported_but_never_offered() {
+    let github = Github::start().await;
+    let old = at(72 * HOUR);
+    let own = pirc_protocol::host::PRODUCT_VERSION;
+    let own_pre = own.contains('-');
+    github.index(&index(
+        &at(0),
+        vec![
+            entry(own, &old, "supported", own_pre),
+            entry("90.0.0", &old, "supported", false),
+            entry("0.1.0", &old, "supported", false),
+        ],
+        vec![],
+    ));
+    github.publish(own, &old, true, own_pre);
+    github.publish("90.0.0", &old, true, false);
+    github.publish("0.1.0", &old, true, false);
+    let (app, _dir) = app_reading(&github).await;
+    check(&app).await.unwrap();
+    let document = now_document(&app);
+    // For the app (P71): its Gateway's own release and the newer one.
+    assert_eq!(
+        report_tags(&document),
+        [format!("v{own}"), "v90.0.0".to_owned()]
+    );
+    // The Gateway does not offer itself, and an older release is no offer.
+    assert_eq!(offered(&document), [("90.0.0".to_owned(), true)]);
+    assert!(refused(&document).is_empty());
+    // An older release is not fetched at all.
+    assert!(
+        github
+            .requests()
+            .iter()
+            .all(|(path, ..)| !path.contains("v0.1.0"))
+    );
+}
+
+#[tokio::test]
+async fn a_withdrawn_or_unlisted_own_version_has_no_release_file_in_the_report() {
+    let own = pirc_protocol::host::PRODUCT_VERSION;
+    let own_pre = own.contains('-');
+    let old = at(72 * HOUR);
+    for status in ["withdrawn", "unlisted"] {
+        let github = Github::start().await;
+        let releases = if status == "unlisted" {
+            vec![entry("90.0.0", &old, "supported", false)]
+        } else {
+            vec![
+                entry(own, &old, status, own_pre),
+                entry("90.0.0", &old, "supported", false),
+            ]
+        };
+        github.index(&index(&at(0), releases, vec![]));
+        github.publish(own, &old, true, own_pre);
+        github.publish("90.0.0", &old, true, false);
+        let (app, _dir) = app_reading(&github).await;
+        check(&app).await.unwrap();
+        let document = now_document(&app);
+        assert_eq!(report_tags(&document), ["v90.0.0"], "{status}");
+        assert!(
+            github
+                .requests()
+                .iter()
+                .all(|(path, ..)| !path.contains(&format!("v{own}"))),
+            "{status}"
+        );
+    }
+}
+
+#[test]
+fn the_own_tag_is_the_installed_version_unless_withdrawn() {
+    let installed = Version::parse("1.2.3").unwrap();
+    let parse = |releases: Vec<Value>| {
+        pirc_release_info::parse_index(&index(&at(0), releases, vec![]).to_string())
+            .unwrap()
+            .index
+    };
+    let supported = parse(vec![entry("1.2.3", &at(HOUR), "supported", false)]);
+    assert_eq!(
+        fetch::own_tag(&supported, &installed).as_deref(),
+        Some("v1.2.3")
+    );
+    let deprecated = parse(vec![entry("1.2.3", &at(HOUR), "deprecated", false)]);
+    assert!(fetch::own_tag(&deprecated, &installed).is_some());
+    let withdrawn = parse(vec![entry("1.2.3", &at(HOUR), "withdrawn", false)]);
+    assert!(fetch::own_tag(&withdrawn, &installed).is_none());
+    let other = parse(vec![entry("1.2.4", &at(HOUR), "supported", false)]);
+    assert!(fetch::own_tag(&other, &installed).is_none());
+}
+
 #[tokio::test]
 async fn an_unreachable_or_broken_source_keeps_the_last_good_data() {
     let github = Github::start().await;

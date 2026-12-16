@@ -77,3 +77,22 @@ pub fn newer_tags(index: &pirc_release_info::ReleaseIndex, installed: &Version) 
         .map(|entry| entry.tag.clone())
         .collect()
 }
+
+/// The tag of the Gateway's own version when the index lists it and has not
+/// withdrawn it (P71): its release file tells the app which release this
+/// Gateway's API version belongs to, so an app older than its Gateway is
+/// offered an update. It is never a candidate for the Gateway's own update.
+pub fn own_tag(index: &pirc_release_info::ReleaseIndex, installed: &Version) -> Option<String> {
+    use pirc_release_info::ReleaseStatus;
+    index
+        .releases
+        .iter()
+        .find(|entry| {
+            entry.version == *installed
+                && matches!(
+                    entry.status,
+                    ReleaseStatus::Supported | ReleaseStatus::Deprecated
+                )
+        })
+        .map(|entry| entry.tag.clone())
+}

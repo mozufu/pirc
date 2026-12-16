@@ -161,9 +161,13 @@ async fn fetch_and_accept(
     let fetched = github.index().await?;
     let index = accept(fetched, kept.index.as_ref(), now)?;
     let parsed = parse_index(&index.to_string()).map_err(|_| Failure::InvalidIndex)?;
-    let looked_up = fetch::newer_tags(&parsed.index, &installed());
+    let installed = installed();
+    let looked_up = fetch::newer_tags(&parsed.index, &installed);
+    // The Gateway's own release file too (P71). It is not "looked up": it is
+    // no candidate for an update, and `looked_up` lists the versions checked.
+    let own = fetch::own_tag(&parsed.index, &installed);
     let mut releases = Vec::new();
-    for tag in &looked_up {
+    for tag in looked_up.iter().chain(own.as_ref()) {
         // One release that cannot be read does not hold back the index (a
         // withdrawal, a new advisory): its facts from an earlier check stay,
         // as a release cannot change once published, or it is refused.
@@ -254,13 +258,19 @@ fn document(app: &App, now: i64) -> ApiResult<Value> {
         .as_ref()
         .and_then(|index| parse_index(&index.to_string()).ok());
     let installed = installed();
-    // Only the releases still newer than this Gateway (it may have been
-    // updated since the check).
+    // Only the releases of this Gateway's version or newer (it may have been
+    // updated since the check). Its own release file stays for the app, which
+    // learns from it the API version this Gateway serves (P71).
     let releases: Vec<KeptRelease> = releases
         .into_iter()
-        .filter(|release| facts(release).is_some_and(|facts| facts.file.version > installed))
+        .filter(|release| facts(release).is_some_and(|facts| facts.file.version >= installed))
         .collect();
-    let facts: Vec<ReleaseFacts> = releases.iter().filter_map(facts).collect();
+    // The Gateway never offers itself: offers are for newer versions only.
+    let facts: Vec<ReleaseFacts> = releases
+        .iter()
+        .filter_map(facts)
+        .filter(|facts| facts.file.version > installed)
+        .collect();
     let now_ts = Timestamp::from_unix(now.div_euclid(1000));
     let last_good = last_good_at.map(|at| Timestamp::from_unix(at.div_euclid(1000)));
     let freshness = staleness(last_good, now_ts);

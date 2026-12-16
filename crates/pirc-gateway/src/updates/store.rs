@@ -70,7 +70,7 @@ pub fn update_settings(conn: &Connection, patch: &SettingsPatch) -> ApiResult<Se
     Ok(updated)
 }
 
-/// The facts kept for one release newer than this Gateway.
+/// The facts kept for one release: newer than this Gateway, or its own (P71).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KeptRelease {
     pub tag: String,
