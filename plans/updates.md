@@ -1354,6 +1354,34 @@ bullet), offline nodes updated on reconnect and refused after 7 days, a particip
 swapping, replacing the block-only rule by the participants' presence, and the Flutter app's
 page for `manualUpdate` nodes (the release link).
 
+_Progress (seventeenth part: participants on node hosts, 2026-12-16, P66 part 2, design):_
+the protocol is [contracts section 20](../docs/architecture/contracts.md#20-the-update-participant-protocol).
+Choices made here, for the owner to accept:
+
+- **Level-triggered.** The coordinator keeps no queue and sends no command: it answers each
+  participant message with the step the plan's journal says that participant is at. Lost,
+  repeated or late messages change nothing, and a coordinator that restarts rolls the plan
+  back as it does on one host, which every member learns from its next report.
+- **Members.** The participants present when the Gateway has drained and that prepared (a
+  node host runs `pirc-updater native participate`, registered with `install --service
+  node --state <dir>`, same-user mode). A present participant that fails preflight or
+  does not prepare in 5 minutes aborts the plan before it drains; one that fails after
+  backing up rolls it back before the commit. An absent node is left out and caught up.
+- **Catch-up and the 7 days.** A returning node whose release is older than the last
+  finished update is told to update itself while that plan's approval (its consent) is
+  under 7 days old; after that it is `lapsed`, and the owner's next approved update takes
+  it along if its release is not newer than that plan's `fromVersion`. No new approval
+  screen is built for it: the node is shown as needing a manual update with the release
+  link until then.
+- **Presence at the Gateway.** The Gateway counts a node as having a participant when a
+  relayed message of it was answered by the coordinator in the last 90 seconds; that
+  replaces `nodes_left` (a node without a present participant still blocks a protocol- or
+  schema-changing update, an offline node too, as P38 says). `manualUpdate` is true for a
+  node without one.
+- **Not built yet / limits.** System mode (the node's participant socket accepts only the
+  node's own user, and the state job knows only the Gateway and the chat node) stays
+  manual; a Compose coordinator takes part in the same exchange.
+
 **Step 6 is done for M10 (2026-12-15).** Its done-when holds except the node-host cases (an
 offline node with a protocol change, an unsupported node), which belong to the participants
 moved before 0.11.0 (P66).
