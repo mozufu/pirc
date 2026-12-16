@@ -40,6 +40,7 @@ use pirc_update_plan::socket::{
 use pirc_update_plan::{Consent, Plan, State};
 
 use crate::compose::{self, Install, LOCK, Options};
+use crate::cross::{Cross, Limits, Roster};
 use crate::images::{FILE, Images};
 use crate::journal::{Entry, Journal, now};
 use crate::native::{self, Native};
@@ -62,6 +63,8 @@ pub struct ServeOptions {
     pub native: Option<PathBuf>,
     /// Members of this process's group may connect (system mode).
     pub group_socket: bool,
+    /// How long a plan waits for the participants on node hosts.
+    pub limits: Limits,
 }
 
 /// Makes the service manager's commands for each opened native install.
@@ -116,6 +119,9 @@ struct Server {
     starting: AtomicBool,
     /// A worker is backing up and swapping a drained plan.
     applying: AtomicBool,
+    /// The participants on node hosts: who was heard from, and what a plan
+    /// waits for (step 6a, P48).
+    roster: Roster,
 }
 
 /// Clears `pulling` when the worker ends, a panic included.
@@ -172,6 +178,7 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
             (Kind::Compose, compose::state_dir(), install_dir.join(LOCK))
         }
     };
+    let state_dir_of_roster = state_dir.clone();
     let server = Arc::new(Server {
         state_dir,
         lock,
@@ -183,6 +190,7 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
         pulling: AtomicBool::new(false),
         starting: AtomicBool::new(false),
         applying: AtomicBool::new(false),
+        roster: Roster::new(state_dir_of_roster, options.limits),
     });
     let listener = bind(&options.socket, options.owner, options.group_socket)?;
     log(&format!("listening on {}", options.socket.display()));
@@ -380,7 +388,9 @@ impl Server {
     /// Runs a drained plan: backs up, swaps and commits, or puts back.
     fn apply_granted(&self, held: &Held, entry: &mut Entry) -> Result<(), String> {
         match held {
-            Held::Compose(install) => compose::apply_granted(install, entry, self.compose.settle),
+            Held::Compose(install) => {
+                compose::apply_granted(install, entry, self.compose.settle, &self.roster)
+            }
             Held::Native(native) => {
                 let checked = native
                     .releases
@@ -394,7 +404,7 @@ impl Server {
                     })
                     .and_then(|()| self.still_fetched(held, &entry.plan));
                 match checked {
-                    Ok(()) => native.apply(entry, self.compose.settle, true),
+                    Ok(()) => native.apply_with(entry, self.compose.settle, true, &self.roster),
                     Err(problem) => {
                         let problem = format!("{problem}; nothing was changed");
                         entry.record(State::Aborted, &problem)?;
@@ -474,13 +484,15 @@ impl Server {
             }
             Op::Drained { plan } => self.on_drained(&plan).map(Response::plan),
             Op::Renew { plan, digest } => self.renew(&plan, &digest).map(Response::plan),
-            // Participants' messages (P48, P69) have no coordinator side yet;
-            // the Gateway tells the participant so, and the node stays one
-            // that is updated by hand.
-            Op::Relay { node, .. } => Err(Failure::new(
-                Failure::UNSUPPORTED,
-                format!("this updater does not take part messages yet (from node {node:?})"),
-            )),
+            // A participant's message (P48, P69), answered from the journal.
+            Op::Relay {
+                node,
+                envelope,
+                registered,
+            } => self
+                .roster
+                .relay(&node, &envelope, registered)
+                .map(Response::relayed),
         };
         result.unwrap_or_else(|failure| {
             // Escaped: the message may repeat what the client sent.
@@ -671,7 +683,14 @@ impl Server {
             return Ok(());
         };
         let install = self.open()?;
-        let rechecked = self.recheck(&install, &entry.plan);
+        // Every participant that is present prepares before the Gateway
+        // drains; one that cannot, or does not in time, ends the plan
+        // before anything has changed.
+        let rechecked = self.recheck(&install, &entry.plan).and_then(|()| {
+            self.roster
+                .await_prepared(&entry.plan.id)
+                .map_err(|problem| format!("a node cannot take part: {problem}"))
+        });
         let _writing = self.writing();
         let journal = self.journal().map_err(|failure| failure.message)?;
         let started = start_or_end(&journal, &entry.plan.id, rechecked, now());

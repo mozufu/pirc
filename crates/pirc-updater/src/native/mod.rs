@@ -30,6 +30,7 @@ use pirc_update_plan::{
 use serde_json::{Value, json};
 
 use crate::backup::{Hosts, Snapshots};
+use crate::cross::{Alone, Cross};
 use crate::journal::{Entry, Journal, new_id, now};
 use crate::target::{self, Request};
 use releases::Releases;
@@ -514,6 +515,19 @@ impl Native {
     /// restarts, and commits when every service stays up; otherwise puts
     /// back the release and the state it replaced.
     pub fn apply(&self, entry: &mut Entry, settle: Duration, backup: bool) -> Result<(), String> {
+        self.apply_with(entry, settle, backup, &Alone)
+    }
+
+    /// [`Native::apply`] for a plan with participants on other hosts
+    /// (P48): every host backs up before any swaps, the nodes swap before
+    /// this host, and the plan commits only when every host is healthy.
+    pub fn apply_with(
+        &self,
+        entry: &mut Entry,
+        settle: Duration,
+        backup: bool,
+        cross: &dyn Cross,
+    ) -> Result<(), String> {
         let id = entry.plan.id.clone();
         let from = entry.plan.from_version.clone();
         let to = entry.plan.to_version.clone();
@@ -521,8 +535,15 @@ impl Native {
             if entry.state != State::BackingUp {
                 entry.record(State::BackingUp, "")?;
             }
-            let backed_up = self.take_snapshot(&id, &from, entry.snapshot_transcripts);
+            let backed_up = self
+                .take_snapshot(&id, &from, entry.snapshot_transcripts)
+                .and_then(|()| {
+                    cross
+                        .backup(&id)
+                        .inspect_err(|_| self.discard_snapshot(&id))
+                });
             if let Err(problem) = backed_up {
+                cross.end(&id);
                 let problem = format!("the backup failed: {problem}; nothing was changed");
                 entry.record(State::Aborted, &problem)?;
                 return Err(problem);
@@ -535,9 +556,24 @@ impl Native {
             );
             entry.record(State::Swapping, "not backed up (--no-backup)")?;
         }
-        self.releases.switch(&to)?;
-        entry.record(State::Restarting, "")?;
-        match self.start(settle) {
+        // The nodes swap first, so that the Gateway host (which the nodes
+        // reach through) swaps last, and no node waits on an old release.
+        let swapped = cross
+            .swap(&id)
+            .map_err(|problem| format!("a node did not swap: {problem}"));
+        let outcome = match swapped {
+            Ok(()) => {
+                self.releases.switch(&to)?;
+                entry.record(State::Restarting, "")?;
+                self.start(settle).and_then(|()| {
+                    cross
+                        .healthy(&id)
+                        .map_err(|p| format!("a node is not healthy: {p}"))
+                })
+            }
+            Err(problem) => Err(problem),
+        };
+        match outcome {
             Ok(()) => {
                 entry.record(State::AllHealthy, "")?;
                 entry.record(State::Committed, "")?;
@@ -546,6 +582,7 @@ impl Native {
                     entry.record(State::Resuming, "the Gateway resumes its queued work")?;
                 }
                 entry.record(State::Done, "")?;
+                cross.end(&id);
                 self.prune_snapshots();
                 self.releases.prune(&[&from]);
                 Ok(())
@@ -553,7 +590,10 @@ impl Native {
             Err(problem) => {
                 eprintln!("{problem}; returning to {from}");
                 entry.record(State::RollingBack, &problem)?;
-                match self.put_back(entry, &from, settle, true) {
+                // The members learn of the rollback from the journal.
+                let put_back = self.put_back(entry, &from, settle, true);
+                cross.end(&id);
+                match put_back {
                     Ok(()) => {
                         entry.record(State::RolledBack, "")?;
                         self.prune_snapshots();

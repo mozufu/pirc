@@ -189,6 +189,31 @@ impl Journal {
         }
     }
 
+    /// The plan with this ID, if it is in the journal.
+    pub fn find(&self, id: &str) -> Result<Option<Entry>, String> {
+        if !id.starts_with("upd_") || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Ok(None);
+        }
+        let path = self.dir.join(format!("{id}.jsonl"));
+        match fs::metadata(&path) {
+            Ok(metadata) if metadata.len() > 0 => Entry::read(&path).map(Some),
+            _ => Ok(None),
+        }
+    }
+
+    /// The newest plan that updated this install and is done (a node that
+    /// was away is caught up to it, P66).
+    pub fn last_done_update(&self) -> Result<Option<Entry>, String> {
+        Ok(self
+            .entries()?
+            .into_iter()
+            .rev()
+            .map(|(_, entry)| entry)
+            .find(|entry| {
+                entry.state == State::Done && entry.plan.action == pirc_update_plan::Action::Update
+            }))
+    }
+
     /// The plan recorded last.
     pub fn last(&self) -> Result<Option<Entry>, String> {
         Ok(self.entries()?.pop().map(|(_, entry)| entry))

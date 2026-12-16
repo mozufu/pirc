@@ -1,0 +1,727 @@
+//! The coordinator's side of participants (plans/updates.md step 6a, P48,
+//! P66; docs/architecture/contracts.md section 20): the updater on the
+//! Gateway host answers the messages of the updaters on node hosts, and
+//! waits for them at the points of a plan where every host must have done
+//! its part before the next may start.
+//!
+//! The coordinator never opens a connection, so every answer is computed
+//! from the plan's journal and the participant's own report, never from what
+//! it was sent before: a message that is lost, repeated or late changes
+//! nothing. What the coordinator holds in memory is only who was heard from
+//! lately, what each said last, and, while a plan is applied, which hosts
+//! are its members and which step they are asked for. A coordinator that
+//! restarts finds the plan under way, rolls it back as on one host, and the
+//! journal tells every member so.
+//!
+//! Order within a plan: every present participant prepares before the
+//! Gateway drains ([`Cross::await_prepared`]); once drained, the prepared
+//! ones are the members: all back up ([`Cross::backup`]), all swap
+//! ([`Cross::swap`]), the Gateway host swaps, all are healthy
+//! ([`Cross::healthy`]) and only then does the plan commit.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::sync::{Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use pirc_release_info::{Timestamp, Version};
+use pirc_update_plan::participant::{CATCH_UP_SECONDS, Link, Message, Phase, Step, StepKind};
+use pirc_update_plan::socket::Failure;
+use pirc_update_plan::{Action, Plan, State};
+use serde_json::{Value, json};
+
+use crate::journal::{Entry, Journal, now};
+
+/// The envelope version this coordinator speaks.
+const ENVELOPE: u64 = 1;
+/// The largest envelope frame (`pirc_protocol::updater::ENVELOPE_MAX_BYTES`).
+const FRAME_MAX_BYTES: usize = 64 * 1024;
+
+/// How long each part of a plan waits for the participants.
+#[derive(Clone, Debug)]
+pub struct Limits {
+    /// A participant is present while it was heard from this recently.
+    pub present: Duration,
+    pub prepare: Duration,
+    pub backup: Duration,
+    pub swap: Duration,
+    pub health: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            present: Duration::from_secs(90),
+            prepare: Duration::from_secs(5 * 60),
+            backup: Duration::from_secs(15 * 60),
+            swap: Duration::from_secs(10 * 60),
+            health: Duration::from_secs(5 * 60),
+        }
+    }
+}
+
+impl Limits {
+    /// `PIRC_UPDATER_PARTICIPANT_SECONDS=present,prepare,backup,swap,health`,
+    /// for tests on this host only (read where the GitHub stand-in is).
+    pub fn from_env(test_host: bool) -> Result<Self, String> {
+        let Some(text) = std::env::var("PIRC_UPDATER_PARTICIPANT_SECONDS")
+            .ok()
+            .filter(|text| !text.trim().is_empty())
+        else {
+            return Ok(Self::default());
+        };
+        if !test_host {
+            return Err(
+                "PIRC_UPDATER_PARTICIPANT_SECONDS may only be set together with \
+                        PIRC_UPDATES_GITHUB_BASE (tests)"
+                    .to_owned(),
+            );
+        }
+        let seconds: Vec<u64> = text
+            .split(',')
+            .map(|part| part.trim().parse())
+            .collect::<Result<_, _>>()
+            .map_err(|_| "PIRC_UPDATER_PARTICIPANT_SECONDS takes five whole numbers".to_owned())?;
+        let [present, prepare, backup, swap, health] = seconds[..] else {
+            return Err("PIRC_UPDATER_PARTICIPANT_SECONDS takes five numbers".to_owned());
+        };
+        Ok(Self {
+            present: Duration::from_secs(present),
+            prepare: Duration::from_secs(prepare),
+            backup: Duration::from_secs(backup),
+            swap: Duration::from_secs(swap),
+            health: Duration::from_secs(health),
+        })
+    }
+}
+
+/// What a plan's apply waits for. [`Alone`] is a host with no participants.
+pub trait Cross: Sync {
+    /// Before the Gateway drains: every present participant has prepared.
+    fn await_prepared(&self, plan: &str) -> Result<(), String>;
+    /// Every member has backed up. An error means nothing was swapped.
+    fn backup(&self, plan: &str) -> Result<(), String>;
+    /// Every member runs the new release (before the Gateway host swaps).
+    fn swap(&self, plan: &str) -> Result<(), String>;
+    /// Every member runs it and is registered with the Gateway.
+    fn healthy(&self, plan: &str) -> Result<(), String>;
+    /// The plan is over for this apply: members are answered from the
+    /// journal alone.
+    fn end(&self, plan: &str);
+}
+
+/// No participants: a run by hand, or a host of a plan that has none.
+pub struct Alone;
+
+impl Cross for Alone {
+    fn await_prepared(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn backup(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn swap(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn healthy(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn end(&self, _: &str) {}
+}
+
+#[derive(Clone, Debug)]
+struct Reported {
+    plan: String,
+    phase: Phase,
+    error: Option<String>,
+}
+
+#[derive(Debug)]
+struct Seen {
+    at: Instant,
+    installed: Option<String>,
+    report: Option<Reported>,
+}
+
+/// What the members of the plan being applied are asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RunStep {
+    Backup,
+    Swap,
+    /// The Gateway host swaps; members wait and report health.
+    Hold,
+}
+
+#[derive(Debug)]
+struct Run {
+    plan: String,
+    step: RunStep,
+    members: BTreeSet<String>,
+}
+
+#[derive(Default)]
+struct Inner {
+    seen: BTreeMap<String, Seen>,
+    run: Option<Run>,
+}
+
+pub struct Roster {
+    state_dir: PathBuf,
+    limits: Limits,
+    inner: Mutex<Inner>,
+    changed: Condvar,
+}
+
+fn log(message: &str) {
+    eprintln!("pirc-updater: {message}");
+}
+
+fn invalid(message: &str) -> Failure {
+    Failure::new(Failure::INVALID, message)
+}
+
+/// `installed` may take part in `plan`: the release is newer than the one it
+/// runs and it does not run one newer than the plan's `fromVersion`.
+pub fn eligible(installed: &str, plan: &Plan) -> bool {
+    let parse = |text: &str| Version::parse(text).ok();
+    match (
+        parse(installed),
+        parse(&plan.from_version),
+        parse(&plan.to_version),
+    ) {
+        (Some(installed), Some(from), Some(to)) => installed <= from && installed < to,
+        _ => false,
+    }
+}
+
+impl Roster {
+    pub fn new(state_dir: PathBuf, limits: Limits) -> Self {
+        Self {
+            state_dir,
+            limits,
+            inner: Mutex::default(),
+            changed: Condvar::new(),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn present(&self, inner: &Inner) -> Vec<String> {
+        inner
+            .seen
+            .iter()
+            .filter(|(_, seen)| seen.at.elapsed() <= self.limits.present)
+            .map(|(node, _)| node.clone())
+            .collect()
+    }
+
+    /// The nodes whose participant was heard from lately.
+    #[cfg(test)]
+    pub fn present_nodes(&self) -> Vec<String> {
+        self.present(&self.lock())
+    }
+
+    /// One relayed message of `node`'s participant: records it and answers it
+    /// (an `updater` frame), or nothing. `registered`: the node's link is an
+    /// ordinary one.
+    pub fn relay(
+        &self,
+        node: &str,
+        frame: &Value,
+        registered: bool,
+    ) -> Result<Option<Value>, Failure> {
+        let object = frame
+            .as_object()
+            .filter(|object| object.get("type").and_then(Value::as_str) == Some("updater"))
+            .ok_or_else(|| invalid("not an updater message"))?;
+        if object.get("envelope").and_then(Value::as_u64) != Some(ENVELOPE) {
+            return Err(invalid("not an envelope this coordinator speaks"));
+        }
+        let id = object
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid("the message has no id"))?;
+        let plan = object.get("plan").and_then(Value::as_str);
+        let body = object.get("body").cloned().unwrap_or(Value::Null);
+        let link = if registered {
+            Link::Work
+        } else {
+            Link::UpdateOnly
+        };
+        let step = match serde_json::from_value::<Message>(body) {
+            Ok(message) => self
+                .answer(node, plan, &message, link)
+                .unwrap_or_else(|problem| {
+                    log(&format!("participant {node:?}: {problem}"));
+                    Step::new(StepKind::Wait, link)
+                }),
+            // A message of a later participant: it is told to wait.
+            Err(_) => Step::new(StepKind::Wait, link),
+        };
+        Ok(Some(reply(id, plan, &step)))
+    }
+
+    /// Records `message` and decides the step it is answered with.
+    fn answer(
+        &self,
+        node: &str,
+        plan: Option<&str>,
+        message: &Message,
+        link: Link,
+    ) -> Result<Step, String> {
+        let journal = Journal::open(&self.state_dir)?;
+        let step = {
+            let mut inner = self.lock();
+            let seen = inner.seen.entry(node.to_owned()).or_insert(Seen {
+                at: Instant::now(),
+                installed: None,
+                report: None,
+            });
+            seen.at = Instant::now();
+            match message {
+                Message::Hello { installed, .. } => seen.installed = Some(installed.clone()),
+                Message::Report {
+                    phase,
+                    installed,
+                    error,
+                } => {
+                    if let Some(installed) = installed {
+                        seen.installed = Some(installed.clone());
+                    }
+                    if let Some(plan) = plan {
+                        seen.report = Some(Reported {
+                            plan: plan.to_owned(),
+                            phase: *phase,
+                            error: error.clone(),
+                        });
+                    }
+                }
+            }
+            let run = inner.run.as_ref();
+            match (message, plan) {
+                (Message::Report { phase, .. }, Some(plan)) => {
+                    decide_report(&journal, run, node, plan, *phase, link)?
+                }
+                (Message::Hello { installed, .. }, _) => decide_hello(&journal, installed, link)?,
+                // A report that names no plan.
+                (Message::Report { .. }, None) => Step::new(StepKind::Idle, link),
+            }
+        };
+        self.changed.notify_all();
+        Ok(step)
+    }
+
+    fn plan_of(&self, id: &str) -> Result<Plan, String> {
+        Journal::open(&self.state_dir)?
+            .find(id)?
+            .map(|entry| entry.plan)
+            .ok_or_else(|| format!("plan {id} is not in the journal"))
+    }
+
+    /// Waits until `verdict` is satisfied for the nodes it is given, fails
+    /// when it says so, or gives up at `limit`.
+    fn wait(
+        &self,
+        what: &str,
+        limit: Duration,
+        verdict: impl Fn(&Inner) -> Verdict,
+    ) -> Result<(), String> {
+        let until = Instant::now() + limit;
+        let mut inner = self.lock();
+        loop {
+            match verdict(&inner) {
+                Verdict::Done => return Ok(()),
+                Verdict::Failed(problem) => return Err(problem),
+                Verdict::Waiting(nodes) => {
+                    let now = Instant::now();
+                    if now >= until {
+                        return Err(format!(
+                            "{what} did not finish in {} seconds: waiting for {}",
+                            limit.as_secs(),
+                            nodes.join(", ")
+                        ));
+                    }
+                    let pause = (until - now).min(Duration::from_millis(500));
+                    inner = self
+                        .changed
+                        .wait_timeout(inner, pause)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .0;
+                }
+            }
+        }
+    }
+}
+
+enum Verdict {
+    Done,
+    /// The nodes still to report.
+    Waiting(Vec<String>),
+    Failed(String),
+}
+
+/// What the members' reports say, for `plan`: `reached` says whether a phase
+/// is the one waited for.
+fn members_reached(
+    inner: &Inner,
+    plan: &str,
+    nodes: &BTreeSet<String>,
+    reached: impl Fn(Phase) -> bool,
+) -> Verdict {
+    let mut waiting = Vec::new();
+    for node in nodes {
+        let report = inner
+            .seen
+            .get(node)
+            .and_then(|seen| seen.report.as_ref())
+            .filter(|report| report.plan == plan);
+        match report {
+            Some(report) if reached(report.phase) => {}
+            Some(report) if report.phase == Phase::Failed => {
+                return Verdict::Failed(format!(
+                    "node {node:?} cannot go on: {}",
+                    report.error.as_deref().unwrap_or("no reason given")
+                ));
+            }
+            Some(report) if matches!(report.phase, Phase::RolledBack | Phase::Discarded) => {
+                return Verdict::Failed(format!(
+                    "node {node:?} dropped out of the plan ({})",
+                    report.error.as_deref().unwrap_or("it put its release back")
+                ));
+            }
+            _ => waiting.push(node.clone()),
+        }
+    }
+    if waiting.is_empty() {
+        Verdict::Done
+    } else {
+        Verdict::Waiting(waiting)
+    }
+}
+
+impl Cross for Roster {
+    fn await_prepared(&self, plan: &str) -> Result<(), String> {
+        let plan_doc = self.plan_of(plan)?;
+        let need: BTreeSet<String> = {
+            let inner = self.lock();
+            self.present(&inner)
+                .into_iter()
+                .filter(|node| {
+                    inner
+                        .seen
+                        .get(node)
+                        .and_then(|seen| seen.installed.as_deref())
+                        .is_some_and(|installed| eligible(installed, &plan_doc))
+                })
+                .collect()
+        };
+        if need.is_empty() {
+            return Ok(());
+        }
+        log(&format!(
+            "plan {plan}: waiting for {} to prepare",
+            Vec::from_iter(&need)
+                .iter()
+                .map(|n| n.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        self.wait("preparing the nodes", self.limits.prepare, |inner| {
+            // A participant that finds itself ineligible reports `discarded`
+            // and takes no part.
+            let mut waiting = Vec::new();
+            for node in &need {
+                let report = inner
+                    .seen
+                    .get(node)
+                    .and_then(|seen| seen.report.as_ref())
+                    .filter(|report| report.plan == plan);
+                match report.map(|report| report.phase) {
+                    Some(Phase::Prepared | Phase::BackedUp | Phase::Discarded) => {}
+                    Some(Phase::Failed) => {
+                        return Verdict::Failed(format!(
+                            "node {node:?} could not prepare: {}",
+                            report
+                                .and_then(|report| report.error.as_deref())
+                                .unwrap_or("no reason given")
+                        ));
+                    }
+                    _ => waiting.push(node.clone()),
+                }
+            }
+            if waiting.is_empty() {
+                Verdict::Done
+            } else {
+                Verdict::Waiting(waiting)
+            }
+        })
+    }
+
+    fn backup(&self, plan: &str) -> Result<(), String> {
+        let members: BTreeSet<String> = {
+            let mut inner = self.lock();
+            let members: BTreeSet<String> = self
+                .present(&inner)
+                .into_iter()
+                .filter(|node| {
+                    inner
+                        .seen
+                        .get(node)
+                        .and_then(|seen| seen.report.as_ref())
+                        .is_some_and(|report| {
+                            report.plan == plan
+                                && matches!(report.phase, Phase::Prepared | Phase::BackedUp)
+                        })
+                })
+                .collect();
+            inner.run = Some(Run {
+                plan: plan.to_owned(),
+                step: RunStep::Backup,
+                members: members.clone(),
+            });
+            members
+        };
+        self.changed.notify_all();
+        if members.is_empty() {
+            return Ok(());
+        }
+        log(&format!(
+            "plan {plan}: the nodes {} take part",
+            Vec::from_iter(&members)
+                .iter()
+                .map(|n| n.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        self.wait("the nodes' backups", self.limits.backup, |inner| {
+            members_reached(inner, plan, &members, |phase| {
+                matches!(
+                    phase,
+                    Phase::BackedUp | Phase::Swapping | Phase::Swapped | Phase::Healthy
+                )
+            })
+        })
+    }
+
+    fn swap(&self, plan: &str) -> Result<(), String> {
+        let members = self.set_step(plan, RunStep::Swap);
+        let swapped = if members.is_empty() {
+            Ok(())
+        } else {
+            self.wait("the nodes' swap", self.limits.swap, |inner| {
+                members_reached(inner, plan, &members, |phase| {
+                    matches!(phase, Phase::Swapped | Phase::Healthy)
+                })
+            })
+        };
+        // Whether or not they all swapped, the Gateway host's swap (or its
+        // rollback) comes next: members wait.
+        self.set_step(plan, RunStep::Hold);
+        swapped
+    }
+
+    fn healthy(&self, plan: &str) -> Result<(), String> {
+        let members = self.set_step(plan, RunStep::Hold);
+        if members.is_empty() {
+            return Ok(());
+        }
+        self.wait("the nodes' health", self.limits.health, |inner| {
+            members_reached(inner, plan, &members, |phase| phase == Phase::Healthy)
+        })
+    }
+
+    fn end(&self, plan: &str) {
+        let mut inner = self.lock();
+        if inner.run.as_ref().is_some_and(|run| run.plan == plan) {
+            inner.run = None;
+        }
+    }
+}
+
+impl Roster {
+    fn set_step(&self, plan: &str, step: RunStep) -> BTreeSet<String> {
+        let mut inner = self.lock();
+        let members = match inner.run.as_mut().filter(|run| run.plan == plan) {
+            Some(run) => {
+                run.step = step;
+                run.members.clone()
+            }
+            None => BTreeSet::new(),
+        };
+        drop(inner);
+        self.changed.notify_all();
+        members
+    }
+}
+
+/// The `updater` frame answering message `id`.
+fn reply(id: &str, plan: Option<&str>, step: &Step) -> Value {
+    let build = |step: &Step| {
+        json!({
+            "type": "updater",
+            "envelope": ENVELOPE,
+            "id": id,
+            "plan": plan,
+            "body": step,
+        })
+    };
+    let frame = build(step);
+    if frame.to_string().len() <= FRAME_MAX_BYTES {
+        return frame;
+    }
+    // The plan is not worth refusing the answer for.
+    build(&Step::new(step.step, step.link))
+}
+
+fn about(step: StepKind, link: Link, entry: &Entry) -> Step {
+    Step::about(step, link, &entry.plan)
+}
+
+/// The answer to a participant that holds no plan.
+fn decide_hello(journal: &Journal, installed: &str, link: Link) -> Result<Step, String> {
+    if let Some(active) = journal.active()? {
+        // A plan that has not started backing up is offered; a later one
+        // has its members already, and this node is caught up after it.
+        let offered = active.plan.action == Action::Update
+            && matches!(
+                active.state,
+                State::Ready | State::Consented | State::WaitingIdle | State::Draining
+            )
+            && eligible(installed, &active.plan);
+        return Ok(if offered {
+            about(StepKind::Prepare, link, &active)
+        } else {
+            Step::new(StepKind::Idle, link)
+        });
+    }
+    let Some(done) = journal.last_done_update()? else {
+        return Ok(Step::new(StepKind::Idle, link));
+    };
+    let (Ok(installed), Ok(to)) = (
+        Version::parse(installed),
+        Version::parse(&done.plan.to_version),
+    ) else {
+        return Ok(Step::new(StepKind::Idle, link));
+    };
+    if installed >= to {
+        return Ok(Step::new(StepKind::Idle, link));
+    }
+    // The approval: the owner's consent, or for a plan run by hand its
+    // start.
+    let approved = done
+        .consent
+        .as_ref()
+        .map(|consent| consent.at.as_str())
+        .unwrap_or(done.plan.created_at.as_str());
+    let Ok(approved_at) = Timestamp::parse(approved) else {
+        return Ok(Step::new(StepKind::Idle, link));
+    };
+    let until = Timestamp::from_unix(approved_at.unix() + CATCH_UP_SECONDS);
+    let kind = if now().unix() <= until.unix() {
+        StepKind::CatchUp
+    } else {
+        StepKind::Lapsed
+    };
+    let mut step = about(kind, link, &done);
+    step.approved_at = Some(approved_at.to_rfc3339());
+    step.until = Some(until.to_rfc3339());
+    Ok(step)
+}
+
+/// The answer to a participant's report about plan `plan`.
+fn decide_report(
+    journal: &Journal,
+    run: Option<&Run>,
+    node: &str,
+    plan: &str,
+    phase: Phase,
+    link: Link,
+) -> Result<Step, String> {
+    let Some(entry) = journal.find(plan)? else {
+        // A plan this coordinator does not know: it changes nothing.
+        return Ok(Step::new(StepKind::Wait, link));
+    };
+    let step = |kind| about(kind, link, &entry);
+    let swapped = phase.is_swapped();
+    let finished = matches!(
+        phase,
+        Phase::Done | Phase::RolledBack | Phase::Discarded | Phase::Failed
+    );
+    let run = run.filter(|run| run.plan == plan);
+    let member = run.is_some_and(|run| run.members.contains(node));
+    Ok(match entry.state {
+        State::Preparing => step(StepKind::Wait),
+        State::Ready | State::Consented | State::WaitingIdle | State::Draining => {
+            if finished {
+                // It dropped its plan: its next hello is answered afresh.
+                Step::new(StepKind::Idle, link)
+            } else {
+                step(StepKind::Wait)
+            }
+        }
+        State::BackingUp => match (run, member) {
+            (None, _) => step(StepKind::Wait),
+            (Some(_), _) if finished => Step::new(StepKind::Idle, link),
+            (Some(_), true) => match phase {
+                Phase::Prepared => step(StepKind::Backup),
+                _ => step(StepKind::Wait),
+            },
+            (Some(_), false) if finished => Step::new(StepKind::Idle, link),
+            (Some(_), false) => step(StepKind::Discard),
+        },
+        State::Swapping => match (run.map(|run| run.step), member) {
+            (None, _) => step(StepKind::Wait),
+            (Some(_), _) if finished => Step::new(StepKind::Idle, link),
+            (Some(_), false) => step(StepKind::Discard),
+            (Some(RunStep::Backup), true) => match phase {
+                Phase::Prepared => step(StepKind::Backup),
+                _ => step(StepKind::Wait),
+            },
+            (Some(RunStep::Swap), true) => step(StepKind::Swap),
+            (Some(RunStep::Hold), true) => step(StepKind::Wait),
+        },
+        State::Restarting | State::Migrating | State::AllHealthy => {
+            if swapped {
+                step(StepKind::Wait)
+            } else if finished {
+                Step::new(StepKind::Idle, link)
+            } else {
+                step(StepKind::Discard)
+            }
+        }
+        State::Committed | State::Resuming | State::Done => {
+            if phase == Phase::Done {
+                Step::new(StepKind::Idle, link)
+            } else if swapped {
+                step(StepKind::Commit)
+            } else if finished {
+                Step::new(StepKind::Idle, link)
+            } else {
+                step(StepKind::Discard)
+            }
+        }
+        State::RollingBack | State::RolledBack => {
+            if matches!(phase, Phase::RolledBack | Phase::Discarded | Phase::Done) {
+                Step::new(StepKind::Idle, link)
+            } else {
+                step(StepKind::Rollback)
+            }
+        }
+        // The coordinator is not sure of the outcome yet: nothing moves.
+        State::RecoveryRequired => step(StepKind::Wait),
+        State::Aborted | State::Expired => {
+            if finished {
+                Step::new(StepKind::Idle, link)
+            } else {
+                step(StepKind::Discard)
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests;

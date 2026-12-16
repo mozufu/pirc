@@ -456,6 +456,7 @@ fn server(scratch: &Scratch) -> Arc<Server> {
         pulling: AtomicBool::new(false),
         starting: AtomicBool::new(false),
         applying: AtomicBool::new(false),
+        roster: Roster::new(scratch.0.join("state"), Limits::default()),
     })
 }
 
@@ -534,16 +535,24 @@ fn the_socket_is_owner_only_and_answers_one_request_per_connection() {
             "{\"protocol\":1,\"request\":{\"op\":\"prepare\",\"version\":\"latest\"}}\n",
             "invalid",
         ),
-        // A participant's message (P69): this updater has no coordinator
-        // side for it yet, and says so.
+        // A relayed message that is no updater envelope.
         (
             "{\"protocol\":1,\"request\":{\"op\":\"relay\",\"node\":\"gpu\",\"envelope\":{}}}\n",
-            "unsupported",
+            "invalid",
         ),
     ] {
         let answer = ask(&path, line.as_bytes());
         assert_eq!(answer["error"]["code"], expected, "{line}");
     }
+    // A participant's hello (P48, P69) is answered with a step, over the
+    // link it came by.
+    let hello = json!({"protocol": 1, "request": {"op": "relay", "node": "gpu", "registered": false,
+        "envelope": {"type": "updater", "envelope": 1, "id": "m-1", "plan": null,
+            "body": {"kind": "hello", "updater": "0.11.0", "installed": "0.11.0",
+                     "platform": "linux-x86_64"}}}});
+    let answer = ask(&path, format!("{hello}\n").as_bytes());
+    assert_eq!(answer["envelope"]["id"], "m-1", "{answer}");
+    assert_eq!(answer["envelope"]["body"]["link"], "update_only");
     // Consent through the socket, then a request too long to read.
     let consent_line =
         serde_json::to_string(&Request::new(Op::Consent(request(&entry, Choice::Now)))).unwrap()
@@ -659,6 +668,7 @@ fn native_server(f: &crate::native::tests::Fixture) -> Arc<Server> {
         pulling: AtomicBool::new(false),
         starting: AtomicBool::new(false),
         applying: AtomicBool::new(false),
+        roster: Roster::new(f.state.clone(), Limits::default()),
     })
 }
 

@@ -376,3 +376,135 @@ fn recovery_after_the_commit_keeps_what_was_written_since() {
 }
 
 mod system;
+
+/// Participants on other hosts, played by a stand-in that records the order
+/// of what the plan waits for and fails where it is told to.
+struct Hosts {
+    events: Arc<Mutex<Vec<String>>>,
+    fail: Option<&'static str>,
+    commands: Arc<Mutex<Vec<String>>>,
+}
+
+impl crate::cross::Cross for Hosts {
+    fn await_prepared(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn backup(&self, _: &str) -> Result<(), String> {
+        self.at("backup")
+    }
+    fn swap(&self, _: &str) -> Result<(), String> {
+        self.at("swap")
+    }
+    fn healthy(&self, _: &str) -> Result<(), String> {
+        self.at("healthy")
+    }
+    fn end(&self, _: &str) {
+        self.events.lock().unwrap().push("end".to_owned());
+    }
+}
+
+impl Hosts {
+    fn at(&self, step: &'static str) -> Result<(), String> {
+        // Where in the Gateway host's own commands this happens.
+        let seen = self.commands.lock().unwrap().len();
+        self.events.lock().unwrap().push(format!("{step}@{seen}"));
+        match self.fail == Some(step) {
+            true => Err(format!("node gpu failed at {step}")),
+            false => Ok(()),
+        }
+    }
+}
+
+fn drained(f: &Fixture, native: &Native) -> Entry {
+    let mut entry = f.plan(native, Consent::BoundGrant);
+    entry.record(State::Consented, "").unwrap();
+    entry.record(State::Draining, "").unwrap();
+    entry.record(State::BackingUp, "").unwrap();
+    entry
+}
+
+#[test]
+fn the_nodes_back_up_and_swap_before_this_host_and_are_healthy_before_the_commit() {
+    let f = fixture();
+    let native = f.open(None);
+    let mut entry = drained(&f, &native);
+    let cross = Hosts {
+        events: Arc::default(),
+        fail: None,
+        commands: f.commands.clone(),
+    };
+    native
+        .apply_with(&mut entry, Duration::ZERO, true, &cross)
+        .unwrap();
+    assert_eq!(entry.state, State::Done);
+    let events = cross.events.lock().unwrap().clone();
+    let names: Vec<&str> = events
+        .iter()
+        .map(|e| e.split('@').next().unwrap())
+        .collect();
+    assert_eq!(names, ["backup", "swap", "healthy", "end"]);
+    // The nodes swapped before this host restarted anything; health was
+    // asked after the services were up.
+    let at = |name: &str| -> usize {
+        events
+            .iter()
+            .find(|event| event.starts_with(name))
+            .and_then(|event| event.split('@').nth(1)?.parse().ok())
+            .unwrap()
+    };
+    let commands = f.commands.lock().unwrap().clone();
+    let restart = commands
+        .iter()
+        .position(|command| command.contains("restart pirc-gateway"))
+        .unwrap();
+    assert!(at("swap") <= restart, "{events:?} {commands:?}");
+    assert!(at("healthy") > restart, "{events:?} {commands:?}");
+}
+
+#[test]
+fn a_node_that_fails_to_back_up_stops_the_plan_before_anything_is_swapped() {
+    let f = fixture();
+    let native = f.open(None);
+    let mut entry = drained(&f, &native);
+    let cross = Hosts {
+        events: Arc::default(),
+        fail: Some("backup"),
+        commands: f.commands.clone(),
+    };
+    let error = native
+        .apply_with(&mut entry, Duration::ZERO, true, &cross)
+        .unwrap_err();
+    assert!(error.contains("node gpu failed at backup"), "{error}");
+    assert_eq!(entry.state, State::Aborted);
+    assert_eq!(native.releases.current().unwrap(), "0.11.0");
+    assert!(
+        !f.commands()
+            .iter()
+            .any(|command| command.contains("restart"))
+    );
+}
+
+#[test]
+fn a_node_that_fails_to_swap_or_to_be_healthy_rolls_the_plan_back() {
+    for step in ["swap", "healthy"] {
+        let f = fixture();
+        let native = f.open(None);
+        let mut entry = drained(&f, &native);
+        let cross = Hosts {
+            events: Arc::default(),
+            fail: Some(step),
+            commands: f.commands.clone(),
+        };
+        let error = native
+            .apply_with(&mut entry, Duration::ZERO, true, &cross)
+            .unwrap_err();
+        assert!(error.contains("node gpu failed"), "{error}");
+        assert!(error.contains("runs 0.11.0 again"), "{error}");
+        assert_eq!(entry.state, State::RolledBack);
+        assert_eq!(native.releases.current().unwrap(), "0.11.0");
+        // The coordinator's own state is back, and the run ended so the
+        // members learn of the rollback from the journal.
+        assert_eq!(rows(&f.gateway_db), 1);
+        assert_eq!(cross.events.lock().unwrap().last().unwrap(), "end");
+    }
+}

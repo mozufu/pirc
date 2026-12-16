@@ -21,6 +21,7 @@ use pirc_update_plan::{
 };
 
 use crate::backup::{Hosts, Snapshots};
+use crate::cross::{Alone, Cross};
 use crate::docker;
 use crate::images::{FILE, ImageRef, Images, PREVIOUS};
 use crate::journal::{DEFAULT_STATE_DIR, Entry, Journal, new_id, now};
@@ -547,21 +548,39 @@ pub fn apply(
     settle: Duration,
     backup: bool,
 ) -> Result<(), String> {
+    apply_with(install, entry, current, next, settle, backup, &Alone)
+}
+
+/// [`apply`] for a plan with participants on node hosts (P48): every host
+/// backs up before any swaps, the nodes swap before this host, and the plan
+/// commits only when every host is healthy.
+pub fn apply_with(
+    install: &Install,
+    entry: &mut Entry,
+    current: &Images,
+    next: &Images,
+    settle: Duration,
+    backup: bool,
+    cross: &dyn Cross,
+) -> Result<(), String> {
     let id = entry.plan.id.clone();
     let snapshots = Snapshots::new(&state_dir());
     if backup || entry.plan.consent == Consent::BoundGrant {
         if entry.state != State::BackingUp {
             entry.record(State::BackingUp, "")?;
         }
-        let backed_up = Hosts::of(&install.project).and_then(|hosts| {
-            snapshots.take(
-                &hosts,
-                &id,
-                &entry.plan.from_version,
-                entry.snapshot_transcripts,
-            )
-        });
+        let backed_up = Hosts::of(&install.project)
+            .and_then(|hosts| {
+                snapshots.take(
+                    &hosts,
+                    &id,
+                    &entry.plan.from_version,
+                    entry.snapshot_transcripts,
+                )
+            })
+            .and_then(|()| cross.backup(&id).inspect_err(|_| snapshots.discard(&id)));
         if let Err(problem) = backed_up {
+            cross.end(&id);
             let problem = format!("the backup failed: {problem}; nothing was changed");
             entry.record(State::Aborted, &problem)?;
             return Err(problem);
@@ -572,16 +591,26 @@ pub fn apply(
         eprintln!("warning: --no-backup: nothing is backed up, and a rollback restores no state");
         entry.record(State::Swapping, "not backed up (--no-backup)")?;
     }
-    install.swap_files(
-        next,
-        Some(current),
-        &format!(
-            "Written by pirc-updater for {} (plan {}).",
-            entry.plan.to_version, entry.plan.id
-        ),
-    )?;
-    entry.record(State::Restarting, "")?;
-    match install.start(next, settle) {
+    let outcome = match cross.swap(&id) {
+        Ok(()) => {
+            install.swap_files(
+                next,
+                Some(current),
+                &format!(
+                    "Written by pirc-updater for {} (plan {}).",
+                    entry.plan.to_version, entry.plan.id
+                ),
+            )?;
+            entry.record(State::Restarting, "")?;
+            install.start(next, settle).and_then(|()| {
+                cross
+                    .healthy(&id)
+                    .map_err(|problem| format!("a node is not healthy: {problem}"))
+            })
+        }
+        Err(problem) => Err(format!("a node did not swap: {problem}")),
+    };
+    match outcome {
         Ok(()) => {
             entry.record(State::AllHealthy, "")?;
             entry.record(State::Committed, "")?;
@@ -589,13 +618,16 @@ pub fn apply(
                 entry.record(State::Resuming, "the Gateway resumes its queued work")?;
             }
             entry.record(State::Done, "")?;
+            cross.end(&id);
             snapshots.prune(None);
             Ok(())
         }
         Err(problem) => {
             eprintln!("{problem}; returning to {}", entry.plan.from_version);
             entry.record(State::RollingBack, &problem)?;
-            match put_back(install, entry, current, settle, &snapshots, true) {
+            let put_back = put_back(install, entry, current, settle, &snapshots, true);
+            cross.end(&id);
+            match put_back {
                 Ok(()) => {
                     entry.record(State::RolledBack, "")?;
                     snapshots.prune(None);
@@ -620,7 +652,12 @@ pub fn apply(
 /// Runs a plan approved through the Gateway once it has drained (`backing_up`):
 /// the install must still run the images the plan changes from, and the
 /// images it changes to must still be here, as prepared.
-pub fn apply_granted(install: &Install, entry: &mut Entry, settle: Duration) -> Result<(), String> {
+pub fn apply_granted(
+    install: &Install,
+    entry: &mut Entry,
+    settle: Duration,
+    cross: &dyn Cross,
+) -> Result<(), String> {
     let checked = (|| {
         let current = install.read(FILE)?;
         let from = plan_images(&entry.plan, false, &current.updater)?;
@@ -638,7 +675,7 @@ pub fn apply_granted(install: &Install, entry: &mut Entry, settle: Duration) -> 
         Ok((current, next))
     })();
     match checked {
-        Ok((current, next)) => apply(install, entry, &current, &next, settle, true),
+        Ok((current, next)) => apply_with(install, entry, &current, &next, settle, true, cross),
         Err(problem) => {
             let problem = format!("{problem}; nothing was changed");
             entry.record(State::Aborted, &problem)?;

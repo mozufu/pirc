@@ -14,6 +14,7 @@ use pirc_update_plan::socket::DEFAULT_SOCKET;
 mod backup;
 mod compose;
 mod compose_self;
+mod cross;
 mod docker;
 mod images;
 mod journal;
@@ -336,6 +337,7 @@ fn run(command: Command) -> Result<(), String> {
                         registry,
                         backup: true,
                     },
+                    limits: cross::Limits::from_env(github.is_some())?,
                     github_base: github,
                     native: Some(state_dir),
                     group_socket: system,
@@ -358,6 +360,7 @@ fn run(command: Command) -> Result<(), String> {
             socket,
             owner,
             compose: options,
+            limits: cross::Limits::from_env(github.is_some())?,
             github_base: github,
             native: None,
             group_socket: false,
