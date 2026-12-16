@@ -873,6 +873,87 @@ between the participant and the coordinator.
 **Source:** `plans/updates.md` step 6 (Participants); `plans/README.md` P38, P48, P66
 and P69.
 
+## 20. The update participant protocol
+
+The `body` of an envelope (section 19) between the **participant** (the updater on a
+node host) and the **coordinator** (the updater on the Gateway host). The node and the
+Gateway never read it. Two kinds go from the participant, one comes back.
+
+- **Who asks.** The coordinator never opens a connection, so everything is a question:
+  the participant sends a message, and the coordinator answers it with at most one
+  `step` envelope that repeats the message's `id` (the Gateway adds nothing to it). A
+  participant that waits for the next step repeats its latest report: every 20 seconds
+  when it holds no plan, every 5 seconds while it works on one. A message that is
+  refused (`updater_refused`) or unanswered in 10 seconds is repeated with a new `id`.
+  Nothing in the exchange depends on a message arriving once: the answer is computed
+  from the plan's journal and the report, never from what was sent before.
+- **`hello`** (envelope `plan: null`), from a participant that holds no plan:
+  `{ "kind": "hello", "updater": "<version>", "installed": "<version>", "platform":
+  "linux-x86_64", "role": "node" }`. It also tells the coordinator the node is present.
+- **`report`** (envelope `plan: "upd_…"`), from a participant that holds the plan:
+  `{ "kind": "report", "phase": …, "installed": "<version>", "error": "<text, at most
+  512 characters>" }`. `phase` is one of `prepared`, `backed_up`, `swapping`, `swapped`
+  (the new release runs and its service stayed up), `healthy` (swapped, and the node is
+  registered with the Gateway: the answer's `link` was `work`), `done`, `rolled_back`,
+  `discarded` or `failed` (this host cannot go on; `error` says why).
+- **`step`**, the coordinator's answer: `{ "kind": "step", "step": …, "link": "work" |
+  "update_only", "plan": {…}, "digest": "…" }`. `link` is how the node's link to the
+  Gateway is now (an `update_only` link carries no work, section 19); a participant
+  counts itself healthy only when it is `work`. `plan` and `digest` are the plan as the
+  coordinator's journal holds it (`pirc_update_plan::Plan`) when the step names one. The
+  participant recomputes the digest and checks the release against GitHub itself; it
+  takes only the plan's release, never an artifact or a path from the coordinator.
+  `step` is one of:
+  - `idle`: nothing to do;
+  - `prepare`: check the release, download and unpack the archive for this host's
+    platform, change nothing the node runs (preflight); report `prepared`;
+  - `backup`: back up the node's state; report `backed_up`;
+  - `swap`: switch `current`, restart the node's service, keep it up for the settle
+    time; report `swapped`, then `healthy` when `link` is `work`;
+  - `wait`: do nothing and report again;
+  - `commit`: the plan is committed; finish it (prune the old release); report `done`;
+  - `rollback`: put back the previous release and the backup; report `rolled_back`;
+  - `discard`: the plan will not change this host (aborted, expired, or this host is
+    not part of it); drop what was prepared; report `discarded`;
+  - `catch_up`: a plan finished while this host was away and its approval is under 7
+    days old: do `prepare`, `backup`, `swap` and the health check on your own, with a
+    new local plan, and put the previous release back yourself if it fails
+    (`approvedAt`, `until` in the step);
+  - `lapsed`: the approval is older than 7 days; the host is updated by hand or by the
+    next plan the owner approves (`approvedAt`).
+- **Order within a plan.** The coordinator holds the plan at `draining` until every
+  present participant has reported `prepared` (a failure or 5 minutes aborts the plan,
+  nothing has changed). When the Gateway has drained, the participants that prepared
+  are the plan's members. The coordinator answers `backup` to every member and takes
+  its own backup, waits for every `backed_up` (a failure aborts, nothing swapped),
+  answers `swap` to every member, waits for every `swapped`, swaps the Gateway host,
+  waits for every `healthy`, and only then commits. A member that does not do its part
+  in time (backup 15, swap 10, health 5 minutes) fails the plan: before the commit the
+  plan rolls back as on one host, and every member answers `rollback` for the same plan
+  ID, also when it returns later. After the commit every member answers `commit`, also
+  when it returns later. A participant that is not a member of a plan under way is
+  answered `wait` while the plan is before its backup and `discard` after.
+- **Offline hosts.** A node that is not present when members are chosen is left out; it
+  keeps working when the release changes neither the node protocol nor the node schema.
+  When it returns, its `hello` is answered `catch_up` for the last finished update
+  whose approval (the consent, or the plan's creation for a plan run by hand) is under
+  7 days old, else `lapsed`. When the release changes the node protocol or schema, the
+  Gateway refuses to prepare the plan while a registered node has no present
+  participant (P38).
+- **Durability.** The participant keeps the plan in its own journal (the coordinator's
+  format, `consent: participant`, the coordinator's plan ID) and a restart continues
+  from it; it never rolls back by itself after it has swapped, only on `rollback`
+  (before the commit) or on its own failed health check. The coordinator's answer comes
+  from its journal, so a restarted coordinator that finds the plan under way rolls it
+  back and every member learns that from its next report.
+- **Eligibility.** A participant takes part in a plan when the release is newer than
+  the release it runs and it does not run a release newer than the plan's `fromVersion`;
+  otherwise it reports `discarded` (with `error` saying why) for `prepare` and is left
+  out without stopping the plan; only `failed` stops it.
+
+**Source:** `plans/updates.md` step 6 (Participants, the seventeenth progress part);
+`plans/README.md` P38, P48, P66 and P69.
+
 ## Open acceptance gaps
 
 Invariants above that are specified but not yet accepted:
