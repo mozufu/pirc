@@ -1382,6 +1382,38 @@ Choices made here, for the owner to accept:
   node's own user, and the state job knows only the Gateway and the chat node) stays
   manual; a Compose coordinator takes part in the same exchange.
 
+_Progress (eighteenth part: participants on node hosts, 2026-12-16, P66 part 2, built):_
+the participant protocol, both sides, and the plan across hosts are built and tested.
+
+- **Built.** `pirc-update-plan::participant` (the messages), `pirc-updater/src/cross.rs` (the
+  coordinator's `Roster`: presence, members, the order, the limits; `Cross` is how
+  `native` and `compose` apply wait for the nodes), `pirc-updater/src/participate.rs`
+  (`pirc-updater native participate`, the node host's updater, and `install` renders it
+  for a node-only same-user host), `backup::NodeHost` (the node's state snapshot on a node
+  host), the Gateway's presence map and `manualUpdate`/`participant` in
+  `GET /api/updates`, and the About page's line for a node updated by hand with the release
+  link. The Gateway and the node still do not read the envelope's body (P69).
+- **Tests.** Unit: `cross/tests.rs` (the order, a failure, a lost member, the 7 days, the
+  eligibility), `participate/tests.rs` (every step, a lost link, rollback, catch-up, refusal),
+  native and compose apply with a recording `Cross`, the Gateway's relay and presence, the
+  client and the app. Conformance, with the real executables (`tests/participants.rs`: the
+  Gateway and a node from the build, the coordinator and a participant on two roots and
+  two state directories, a `systemctl` per host that records what is asked while the test
+  restarts the real processes): a plan across both hosts with the participant killed and
+  restarted mid-plan and the Gateway restarted by the swap; a participant lost after it
+  swapped (the plan rolls back, and the node host puts its release and state back under the
+  same plan ID when it returns); an offline node updated when its participant returns; a
+  node away for more than 7 days left alone. Not recorded in snapshots.
+- **Two-host systemd/launchd scenario in `native-update.yml`.** Feasible on Linux in
+  same-user mode (a second `systemd --user` install under another root, state directory
+  and unit names on the same runner), not done here: it adds a second node and a second
+  updater service to `scripts/native-update/linux.sh` and repeats what the conformance
+  test above checks with the service manager's own restarts. macOS (launchd) would need a
+  second set of labels as well. Worth adding if the service manager's part (a node
+  restarted by its own updater) proves fragile.
+- **Left for the owner.** Whether the "new approval after 7 days" is the next approved
+  plan taking the node along (built) or a screen of its own; system-mode node hosts.
+
 **Step 6 is done for M10 (2026-12-15).** Its done-when holds except the node-host cases (an
 offline node with a protocol change, an unsupported node), which belong to the participants
 moved before 0.11.0 (P66).
