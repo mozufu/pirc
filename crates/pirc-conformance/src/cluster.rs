@@ -508,6 +508,17 @@ impl LoneNode {
         self.process.read_log()
     }
 
+    /// The socket an update participant talks to this node through
+    /// (`<state>/participant.sock`, the default).
+    pub fn participant_socket(&self) -> PathBuf {
+        self.dir
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("node-state")
+            .join("participant.sock")
+    }
+
     /// Values that differ between runs, to be replaced in recorded transcripts.
     pub fn volatile(&self) -> Vec<(String, &'static str)> {
         let canonical = self.dir.path().canonicalize().unwrap();
