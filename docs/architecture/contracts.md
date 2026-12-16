@@ -889,15 +889,15 @@ Gateway never read it. Two kinds go from the participant, one comes back.
   from the plan's journal and the report, never from what was sent before.
 - **`hello`** (envelope `plan: null`), from a participant that holds no plan:
   `{ "kind": "hello", "updater": "<version>", "installed": "<version>", "platform":
-  "linux-x86_64", "role": "node" }`. It also tells the coordinator the node is present.
+"linux-x86_64", "role": "node" }`. It also tells the coordinator the node is present.
 - **`report`** (envelope `plan: "upd_…"`), from a participant that holds the plan:
   `{ "kind": "report", "phase": …, "installed": "<version>", "error": "<text, at most
-  512 characters>" }`. `phase` is one of `prepared`, `backed_up`, `swapping`, `swapped`
+512 characters>" }`. `phase` is one of `prepared`, `backed_up`, `swapping`, `swapped`
   (the new release runs and its service stayed up), `healthy` (swapped, and the node is
   registered with the Gateway: the answer's `link` was `work`), `done`, `rolled_back`,
   `discarded` or `failed` (this host cannot go on; `error` says why).
 - **`step`**, the coordinator's answer: `{ "kind": "step", "step": …, "link": "work" |
-  "update_only", "plan": {…}, "digest": "…" }`. `link` is how the node's link to the
+"update_only", "plan": {…}, "digest": "…" }`. `link` is how the node's link to the
   Gateway is now (an `update_only` link carries no work, section 19); a participant
   counts itself healthy only when it is `work`. `plan` and `digest` are the plan as the
   coordinator's journal holds it (`pirc_update_plan::Plan`) when the step names one. The

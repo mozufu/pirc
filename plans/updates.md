@@ -1364,7 +1364,7 @@ Choices made here, for the owner to accept:
   back as it does on one host, which every member learns from its next report.
 - **Members.** The participants present when the Gateway has drained and that prepared (a
   node host runs `pirc-updater native participate`, registered with `install --service
-  node --state <dir>`, same-user mode). A present participant that fails preflight or
+node --state <dir>`, same-user mode). A present participant that fails preflight or
   does not prepare in 5 minutes aborts the plan before it drains; one that fails after
   backing up rolls it back before the commit. An absent node is left out and caught up.
 - **Catch-up and the 7 days.** A returning node whose release is older than the last
