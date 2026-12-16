@@ -1471,8 +1471,8 @@ data, and post-commit recovery does not discard new writes.
 **After M10, before 0.11.0 (P66).** Moved out of M10's done-when on 2026-12-14; `v0.11.0`
 is not tagged until they pass:
 
-- the updater envelope, its shape and accepted version window decided by the owner,
-  built and shipped in the 0.11.0 binaries;
+- the updater envelope (shape and version window decided by the owner on 2026-12-16,
+  P69), built and shipped in the 0.11.0 binaries;
 - the update-only node link between different node protocols;
 - an offline Node without a protocol change updated on reconnect, and refused after
   7 days without a new approval;
