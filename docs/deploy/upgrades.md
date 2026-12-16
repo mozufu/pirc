@@ -136,6 +136,8 @@ The Gateway and every node (the chat node, each coding node, local and remote) m
 
 Only the Gateway checks the version; the node does not check the Gateway's. No data changes: when the versions match again, the node registers on its next try.
 
+**The update-only link.** From 0.11.0 a node also announces, in `register`, the versions of the updater envelope it speaks (`updater: { "envelope": [1] }`). When the node protocols differ and the Gateway accepts one of those versions, it does not close the link: it keeps it open for the updater's messages alone, logs that the link is update-only, and registers nothing. The node does no work until it runs the Gateway's node protocol, and it is missing from `GET /api/nodes`, as above. The updater on the node host uses this link to update the node with the Gateway. A node that announces no version the Gateway accepts, which includes every node before 0.11.0, is closed with `4426` as above, and `GET /api/updates` lists it with `manualUpdate: true`: update it by hand, together with the Gateway. The node's updater reaches the node through an owner-only socket, `PIRC_PARTICIPANT_SOCKET` ([Node](node.md#state)).
+
 **Order.**
 
 1. Take a [backup](backup-and-recovery.md#taking-a-backup) of the Gateway and of each node. A newer executable migrates its database in place on start (see Downgrade below).

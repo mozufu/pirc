@@ -1161,7 +1161,7 @@ participants, as the owner chose ("block-only first").
   checked counts as changing nodes. Other releases update the Gateway host alone.
 - **The owner's choice for participants:** the update-only node link is accepted
   (a link whose node protocol differs from the Gateway's is kept open for the
-  updater envelope alone, with the node's token as today). It is not built yet.
+  updater envelope alone, with the node's token as today). Built in the sixteenth part.
 
 _Progress (eleventh part: the forward-auth confirmation, 2026-12-13):_ built (P37:
 "Web-only owners use the equivalent forward-auth confirmation").
@@ -1289,6 +1289,71 @@ passed):
   once by a daemon restart); the scenarios test the updater's recovery, not Docker's restart
   policy.
 
+_Progress (sixteenth part: the updater envelope and the update-only link, 2026-12-16, P66 part 1):_
+built on branch `p66-envelope` (`8cefa12f` the types, the link and the relay, `5b631a7c` the conformance tests); checks in Actions run 49734674519 (see the next paragraph for its one failure). What P69 fixed
+is built as follows (the contract is section 19 of
+[behavioral contracts](../docs/architecture/contracts.md#19-the-updater-envelope-and-the-update-only-node-link)):
+
+- **The register field and the frames** (`pirc_protocol::updater`, `fixtures/updater-envelope/`).
+  `register` carries `updater: { envelope: [1] }`, read by the Gateway from the raw frame
+  before it compares node protocols (`LinkSession::register`). The envelope is
+  `{ type: "updater", envelope, id, plan, body }`; `body` is any JSON value and is never read
+  by the node or the Gateway. Every release before 1.0 accepts version 1
+  (`ACCEPTED_ENVELOPE_VERSIONS`). `NODE_PROTOCOL_VERSION` did not change: the register field is
+  optional and the new frames (`updater`, `updater_refused`, `update_only`) are additions the
+  update-only mode itself exists to carry. The fixtures are the frames a 0.11.0 build sends; a
+  test in `pirc-protocol` parses and re-serializes them, and `register-later-protocol.json`
+  shows the field read from a frame of a protocol this build cannot parse.
+- **Size limit: 64 KiB for a whole frame**, checked by the participant socket, the node, the
+  Gateway (both directions) and the coordinator's reply. It matches the other small node-link
+  requests (an agent request is 64 KiB), holds a plan step, a digest, a result and a log
+  excerpt, and stays far below the control socket's 256 KiB line.
+- **Update-only link** (`nodes.rs`): protocols differ and a version is shared: the Gateway sends
+  `update_only` instead of `registered`, keeps the link in its own table (never in the registry
+  that work is dispatched through) and reads `updater` frames and heartbeats only; anything else
+  is ignored and logged once per link. The node sees `update_only`, registers nothing, starts no
+  agent gateway, mirror or activity, and says so in its log. No common version: closed with
+  `4426` as before, and the Gateway remembers the node so that `GET /api/updates` lists it with
+  `link: "refused"` and `manualUpdate: true`. A node on the Gateway's protocol that announced no
+  envelope (before 0.11.0) is `manualUpdate: true` too. A registration on the Gateway's protocol
+  replaces an update-only link, and the reverse.
+- **Relay.** Node side (`participant.rs`): a Unix socket, `PIRC_PARTICIPANT_SOCKET`, default
+  `<state>/participant.sock`, mode `0600` (set right after bind, like the updater's own socket),
+  peers other than the node's user or root refused, one participant at a time (a new connection
+  replaces the old). Gateway side (`updates/relay.rs`): one `relay` request over the existing
+  control socket per participant message; the coordinator's answer may carry one envelope for
+  that node, which goes back on the same link. The coordinator never opens a connection, so a
+  participant that waits for something asks with a message of its own. **Buffering:** none
+  beyond one message of a node in flight to the coordinator and eight nodes at once on the
+  Gateway; on the node, the link may hold four envelopes' worth before a message is refused
+  as `busy` and four messages wait for the participant, the rest dropped. The participant asks
+  and waits, so a bigger buffer would only hide a stuck peer; refusals are named
+  (`updater_refused`: `invalid`, `too_large`, `version`, `unavailable`, `busy`, `unsupported`).
+  Delivery is at most once, by message `id`.
+- **The updater** answers `relay` as `unsupported` for now (`serve.rs`): the coordinator's
+  side of the participants is part 2.
+- **Tests.** Unit: `pirc-protocol` (types, fixtures), `nodes/update_only_tests.rs` (the
+  update-only mode, the page, replacement), `updates/relay/tests.rs` (the relay with a
+  stand-in coordinator), `participant/tests.rs` and `link.rs` (the socket and the node's mode),
+  `serve/tests.rs`, `pirc-config`. Conformance (`update_only_link.rs`, `update_only_node.rs`):
+  the real Gateway and node binaries, a node and a Gateway played by the test, a stand-in
+  coordinator; no snapshots.
+- **CI.** Actions run 49734674519 (`check.yml` dispatched on the branch): every job passed
+  except the conformance step of "Release executables", which failed on one snapshot:
+  `node_side_link` (`crates/pirc-conformance/tests/snapshots/node_side__node_side_link.snap`),
+  whose recorded `register` frame now also holds `updater: { envelope: [1] }`, the field P69
+  asks for. The snapshot is not accepted here: it is the owner's to record from the Linux run.
+  The two new conformance test files and every other conformance test passed in that run.
+- **Still the block-only rule.** A registered node still blocks a protocol- or schema-changing
+  update (`nodes_left.rs`), also one with an update-only link: no participant steps exist yet.
+
+**Still to do for P66 (part 2):** the coordinator's side of `relay` and the participant in
+`pirc-updater` (hello, a participant that is a real updater of the node host), the plan across
+hosts (preflight, backup, swap and health on node hosts, in the order of the participants
+bullet), offline nodes updated on reconnect and refused after 7 days, a participant lost after
+swapping, replacing the block-only rule by the participants' presence, and the Flutter app's
+page for `manualUpdate` nodes (the release link).
+
 **Step 6 is done for M10 (2026-12-15).** Its done-when holds except the node-host cases (an
 offline node with a protocol change, an unsupported node), which belong to the participants
 moved before 0.11.0 (P66).
@@ -1296,8 +1361,8 @@ moved before 0.11.0 (P66).
 Still to do for 6a: participants on node hosts (the plan across hosts, the
 update-only link, offline nodes updated on reconnect). They leave M10 (P66, 2026-12-14)
 but stay a **release gate for 0.11.0**: the updater envelope that the participants
-design says "ships in 0.11.0" does not exist yet (only `v0.11.0-dev.1` is tagged), and
-it must land before 0.11.0 is released, or every 0.11.0 node lacks it. Its shape and
+design says "ships in 0.11.0" did not exist when this was written (only `v0.11.0-dev.1` is tagged; it was built on
+2026-12-16, see above), and it must be in 0.11.0, or every 0.11.0 node lacks it. Its shape and
 the version window it is accepted across are decided first, by the owner; then the
 envelope and the participants are built and tested with the checks listed under
 **After M10, before 0.11.0** below.

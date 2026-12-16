@@ -122,6 +122,7 @@ Nodes do not pair the way phones do. To add a node (the chat node too), add an e
 | `PIRC_STATE_DIR`            | `./.state`                | Sessions, uploads, SQLite, browser profiles, workspace memory, chat directories. Set it explicitly.                                        |
 | `PIRC_DATABASE_PATH`        | `$STATE/gateway.sqlite`   | The node's own SQLite (sessions, runs, interactions, uploads, workspaces).                                                                 |
 | `PIRC_SESSIONS_DIR`         | `$STATE/sessions`         | One directory per session holding `session.jsonl` (the conversation source of truth).                                                      |
+| `PIRC_PARTICIPANT_SOCKET`   | `$STATE/participant.sock` | The owner-only socket (mode 0600) for the updater on this host, an update participant (P69). An absolute path, or `off`.                   |
 | `PIRC_UPLOADS_DIR`          | `$STATE/uploads`          | Uploaded files.                                                                                                                            |
 | `PIRC_WORKSPACE_MEMORY_DIR` | `$STATE/workspace-memory` | Per-repository memory ledgers appended by the node on behalf of builtin agents; mirrored to the gateway (without paths) for the assistant. |
 | `PIRC_MEMORY_MIRROR_MS`     | `30000`                   | How often new workspace memory is mirrored.                                                                                                |

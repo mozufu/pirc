@@ -809,6 +809,70 @@ compatibility and rollback.
 
 **Source:** `plans/unified-completion-contracts.md` § C0 Reliability and gate fixes.
 
+## 19. The updater envelope and the update-only node link
+
+An update spans hosts: the updater on the Gateway host (the **coordinator**) drives
+the plan, and the updater on each node host (a **participant**) acts for its node.
+They must be able to talk while the Gateway and a node run different node
+protocols, which is exactly when a node protocol changes. So they speak an
+**envelope** that is versioned separately from `NODE_PROTOCOL_VERSION`, and the node
+link has an **update-only** mode for it. Only the outer layer is fixed; the rest is
+between the participant and the coordinator.
+
+- **Announcing.** A node says which envelope versions it speaks in its `register`
+  message as `updater: { "envelope": [1] }`. The field never changes from 0.11.0 on.
+  The Gateway reads it from the raw message **before** it checks the node protocol,
+  so it recognises a 0.11.0 node whatever the node protocols are, and whatever else
+  that node's registration holds. A missing or malformed field announces nothing.
+- **Accepting.** Every release before 1.0 accepts envelope version 1. A later
+  release may drop an accepted version only after a release that warns about it on
+  the updates page.
+- **The envelope.** `{ "type": "updater", "envelope": 1, "id": …, "plan": …, "body": … }`:
+  `id` names the message (an answer repeats the id it answers), `plan` is the update
+  plan's ID or `null`, and `body` is any JSON value. A frame is at most **64 KiB**
+  (`ENVELOPE_MAX_BYTES`), in both directions and on every hop: that holds a plan
+  step, a digest, a result and a log excerpt with room, matches the other small
+  node-link requests (an agent request, a browser input), and keeps a relayed message
+  far below the node link's 16 MiB frame and the control socket's 256 KiB line.
+  The Gateway and the node check the version, the names and the size and never read
+  the body.
+- **Update-only link.** When the node protocols differ and the node announced a
+  version the Gateway accepts, the Gateway answers `register` with
+  `{ "type": "update_only", "envelope": 1, "nodeProtocol": … }` instead of
+  `registered` and keeps the link open. The link is authenticated with the node's
+  token as always, and carries only `updater` messages and heartbeats: the node is
+  not registered, no work, request, stream or model call is dispatched to it, and
+  anything else it sends is ignored (logged once for the link). No mixed-version
+  installation processes work. The Gateway logs that the link is update-only (once a
+  minute for each node), and so does the node. The link ends as any link does; when
+  the node runs the Gateway's node protocol it registers normally and replaces it.
+- **No common version.** A node with no version the Gateway accepts, including every
+  node before 0.11.0, gets no update-only link: it is closed as before (`4426`).
+  `GET /api/updates` lists it with `link: "refused"` (or `"work"` for a node before
+  0.11.0 on the Gateway's own protocol) and `manualUpdate: true`: it is updated by
+  hand, and it blocks an update that changes the node protocol or the node schema
+  as a node without the updater does (P38).
+- **The relay.** A participant talks to its node through an owner-only Unix socket
+  (`PIRC_PARTICIPANT_SOCKET`, default `<state>/participant.sock`, mode `0600`; the
+  peer must be the node's user or root): one JSON line each way, an `updater` frame.
+  The node sends it over its link, ordinary or update-only. The Gateway hands it to
+  the coordinator through its updater control socket (`PIRC_UPDATER_SOCKET`, the
+  `relay` request with the node ID and the frame) and sends the coordinator's reply,
+  if it has one, back on the same link. The coordinator never opens a connection of
+  its own, so a participant that waits for something asks with a message of its own.
+- **No queue.** One message of a node is in flight to the coordinator at a time and
+  at most eight nodes at once; the node refuses a message when its link already holds
+  a few envelopes' worth, and keeps four messages for the participant at most.
+  Past that a message is refused with `{ "type": "updater_refused", "id": …,
+"code": … }`, the code one of `invalid`, `too_large`, `version`, `unavailable`,
+  `busy` or `unsupported`, so the sender asks again later instead of waiting.
+  Delivery is at most once; a participant repeats a message by its `id`.
+- **Fixtures.** `fixtures/updater-envelope/` holds the frames above as 0.11.0 sends
+  them; every release before 1.0 must keep reading them.
+
+**Source:** `plans/updates.md` step 6 (Participants); `plans/README.md` P38, P48, P66
+and P69.
+
 ## Open acceptance gaps
 
 Invariants above that are specified but not yet accepted:
