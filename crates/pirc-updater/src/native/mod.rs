@@ -29,7 +29,7 @@ use pirc_update_plan::{
 };
 use serde_json::{Value, json};
 
-use crate::backup::{Hosts, Snapshots};
+use crate::backup::{Hosts, NodeHost, Snapshots};
 use crate::cross::{Alone, Cross};
 use crate::journal::{Entry, Journal, new_id, now};
 use crate::target::{self, Request};
@@ -43,7 +43,7 @@ const REGISTRATION_FORMAT: u64 = 1;
 pub const LOCK: &str = "native.lock";
 /// The release `current` named before the last update, in the state
 /// directory: what `native rollback` returns to.
-const PREVIOUS: &str = "native-previous";
+pub(crate) const PREVIOUS: &str = "native-previous";
 /// How often a settling service is looked at.
 pub const PAUSE: Duration = Duration::from_secs(1);
 
@@ -255,6 +255,25 @@ impl Registration {
         }
     }
 
+    /// A host with a node and no Gateway: the updater there is a participant
+    /// of the Gateway host's coordinator (P48).
+    pub fn is_node_host(&self) -> bool {
+        self.service(Role::Gateway).is_none() && self.service(Role::Node).is_some()
+    }
+
+    /// The node's state, for the snapshot of a node host.
+    pub(crate) fn node_host(&self) -> Result<NodeHost, String> {
+        let service = self
+            .service(Role::Node)
+            .ok_or("no node is registered on this host")?;
+        let state = service.state.as_ref().ok_or_else(|| {
+            "no node state directory is registered: the backup needs it \
+             (pirc-updater install --service node --state <dir>)"
+                .to_owned()
+        })?;
+        NodeHost::at(state)
+    }
+
     /// The Gateway's and the chat node's state, for the snapshot.
     fn hosts(&self) -> Result<Hosts, String> {
         let state = |role: Role| {
@@ -385,7 +404,15 @@ impl Native {
     /// Takes the snapshot of the Gateway's and the chat node's state and
     /// reads it back. System mode: the state's owner takes it, by a job
     /// (the updater's account cannot read the state).
-    fn take_snapshot(&self, plan: &str, from: &str, transcripts: bool) -> Result<(), String> {
+    pub(crate) fn take_snapshot(
+        &self,
+        plan: &str,
+        from: &str,
+        transcripts: bool,
+    ) -> Result<(), String> {
+        if self.registration.is_node_host() {
+            return self.take_node_snapshot(plan, from, transcripts);
+        }
         if self.registration.mode == NativeMode::System {
             let op = statejob::Op::Snapshot {
                 version: from.to_owned(),
@@ -398,8 +425,28 @@ impl Native {
             .and_then(|hosts| self.snapshots().take(&hosts, plan, from, transcripts))
     }
 
+    /// A node host's snapshot: user mode only (the node's own user runs the
+    /// participant; in system mode the state is the `pirc` account's).
+    fn take_node_snapshot(&self, plan: &str, from: &str, transcripts: bool) -> Result<(), String> {
+        if self.registration.mode == NativeMode::System {
+            return Err(
+                "a node host in system mode is updated by hand: its participant is \
+                        not supported yet"
+                    .to_owned(),
+            );
+        }
+        let host = self.registration.node_host()?;
+        self.snapshots().take_node(&host, plan, from, transcripts)
+    }
+
     /// Puts back the snapshot of `plan`, with the services stopped.
     fn restore_snapshot(&self, plan: &str, transcripts: bool) -> Result<(), String> {
+        if self.registration.is_node_host() {
+            return self
+                .snapshots()
+                .restore_node(plan, true, transcripts)
+                .map(|_| ());
+        }
         if self.registration.mode == NativeMode::System {
             return self.ask_job(plan, statejob::Op::Restore { transcripts });
         }
@@ -409,7 +456,17 @@ impl Native {
     }
 
     /// Keeps the newest snapshots; a failure leaves them for the next time.
-    fn prune_snapshots(&self) {
+    /// Every registered service is running now.
+    pub(crate) fn services_running(&self) -> bool {
+        self.registration.ordered().into_iter().all(|service| {
+            self.registration
+                .manager
+                .running(self.runner.as_ref(), &service.name)
+                .is_ok_and(|running| running.active)
+        })
+    }
+
+    pub(crate) fn prune_snapshots(&self) {
         if self.registration.mode == NativeMode::System {
             let _ = self.ask_job("", statejob::Op::Prune);
         } else {
@@ -417,7 +474,7 @@ impl Native {
         }
     }
 
-    fn discard_snapshot(&self, plan: &str) {
+    pub(crate) fn discard_snapshot(&self, plan: &str) {
         discard_with(
             &self.registration,
             &self.state_dir,
@@ -440,13 +497,13 @@ impl Native {
         Version::parse(&current).map_err(|_| format!("`{current}` is not a version"))
     }
 
-    fn journal(&self) -> Result<Journal, String> {
+    pub(crate) fn journal(&self) -> Result<Journal, String> {
         Journal::open(&self.state_dir)
     }
 
     /// Restarts every service from the release `current` names, the
     /// Gateway first, each kept up for `settle`.
-    fn start(&self, settle: Duration) -> Result<(), String> {
+    pub(crate) fn start(&self, settle: Duration) -> Result<(), String> {
         for service in self.registration.ordered() {
             self.registration.manager.restart_and_settle(
                 self.runner.as_ref(),
@@ -471,7 +528,7 @@ impl Native {
     /// Puts the release `version` back, and the state from the plan's
     /// snapshot when it was backed up and `restore`, with the services
     /// stopped while it is restored.
-    fn put_back(
+    pub(crate) fn put_back(
         &self,
         entry: &Entry,
         version: &str,
@@ -773,7 +830,7 @@ impl Native {
 
 /// The plan's one change: the archive, from the release running now to
 /// the archive's digest.
-fn archive_change(from: &str, sha256: &str) -> Change {
+pub(crate) fn archive_change(from: &str, sha256: &str) -> Change {
     Change {
         component: "archive".to_owned(),
         from: format!("v{from}"),

@@ -309,6 +309,11 @@ fn play(roster: &Arc<Roster>, node: &str, plan_id: &str, steps: &[(&str, &str)])
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+    // A participant goes on reporting where it is.
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(10));
+        ask(roster, node, &report(plan_id, &phase), true);
+    }
 }
 
 #[test]

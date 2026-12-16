@@ -183,17 +183,35 @@ pub fn this_platform() -> Result<&'static str, String> {
 /// not see the services' state (private to `pirc`): the backup and the
 /// restore are the state job's (`render_state_unit`).
 pub fn render_unit(mode: NativeMode, root: &Path) -> String {
+    render_unit_for(mode, root, false)
+}
+
+/// [`render_unit`]; `participant`: the host runs a node and no Gateway, so
+/// the updater takes part in the Gateway host's plans through the node's
+/// participant socket (`native participate`, same-user mode) instead of
+/// serving a control socket nobody on this host asks.
+pub fn render_unit_for(mode: NativeMode, root: &Path, participant: bool) -> String {
     let exec = root.join("updater/bin/pirc-updater");
     let exec = exec.display();
+    let (command, description) = match (mode, participant) {
+        (NativeMode::User, true) => (
+            "native participate".to_owned(),
+            "pirc updater (takes part in the Gateway host's updates)",
+        ),
+        _ => (
+            "native serve --socket %t/pirc-updater/control.sock".to_owned(),
+            "pirc updater",
+        ),
+    };
     match mode {
         NativeMode::User => format!(
             "# Written by pirc-updater install (same-user mode, P46): the updater runs as the\n\
              # user who runs pirc, with no privilege separation.\n\
              [Unit]\n\
-             Description=pirc updater\n\
+             Description={description}\n\
              \n\
              [Service]\n\
-             ExecStart={exec} native serve --socket %t/pirc-updater/control.sock\n\
+             ExecStart={exec} {command}\n\
              RuntimeDirectory=pirc-updater\n\
              RuntimeDirectoryMode=0700\n\
              Restart=on-failure\n\
@@ -234,11 +252,23 @@ pub fn render_unit(mode: NativeMode, root: &Path) -> String {
     }
 }
 
-/// The updater's own LaunchAgent (same-user mode on macOS).
-pub fn render_plist(root: &Path, home: &Path) -> String {
+/// The updater's own LaunchAgent (same-user mode on macOS); `participant`
+/// as for [`render_unit_for`].
+pub fn render_plist_for(root: &Path, home: &Path, participant: bool) -> String {
     let exec = root.join("updater/bin/pirc-updater");
     let socket = home.join("Library/Application Support/pirc-updater/control.sock");
     let log = home.join("Library/Logs/pirc-updater.log");
+    let argument = |text: &str| format!("\t\t<string>{}</string>\n", xml(text));
+    let arguments = if participant {
+        argument("participate")
+    } else {
+        [
+            argument("serve"),
+            argument("--socket"),
+            argument(&socket.display().to_string()),
+        ]
+        .concat()
+    };
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
@@ -251,9 +281,7 @@ pub fn render_plist(root: &Path, home: &Path) -> String {
          \t<array>\n\
          \t\t<string>{}</string>\n\
          \t\t<string>native</string>\n\
-         \t\t<string>serve</string>\n\
-         \t\t<string>--socket</string>\n\
-         \t\t<string>{}</string>\n\
+         {}\
          \t</array>\n\
          \t<key>RunAtLoad</key>\n\
          \t<true/>\n\
@@ -271,7 +299,7 @@ pub fn render_plist(root: &Path, home: &Path) -> String {
          </dict>\n\
          </plist>\n",
         xml(&exec.display().to_string()),
-        xml(&socket.display().to_string()),
+        arguments,
         xml(&log.display().to_string()),
     )
 }
@@ -598,12 +626,15 @@ pub fn install(request: &Request, paths: &Paths, runner: &dyn Runner) -> Result<
     });
     registration.write(&paths.state_dir)?;
 
+    // A host with a node and no Gateway: its updater takes part in the
+    // Gateway host's plans (same-user mode).
+    let participant = registration.is_node_host() && request.mode == NativeMode::User;
     let updater_file = paths.updater_file(request.mode);
     let next = match (request.mode, paths.launchd) {
         (NativeMode::User, true) => {
             write_file(
                 &updater_file,
-                &render_plist(&request.root, &paths.home),
+                &render_plist_for(&request.root, &paths.home, participant),
                 0o644,
             )?;
             format!(
@@ -615,7 +646,7 @@ pub fn install(request: &Request, paths: &Paths, runner: &dyn Runner) -> Result<
         (NativeMode::User, false) => {
             write_file(
                 &updater_file,
-                &render_unit(request.mode, &request.root),
+                &render_unit_for(request.mode, &request.root, participant),
                 0o644,
             )?;
             format!(
@@ -832,6 +863,39 @@ mod tests {
         let removed = uninstall(&f.paths).unwrap();
         assert!(removed.contains("pirc-updater.service"), "{removed}");
         assert!(Registration::read(&f.paths.state_dir).is_err());
+    }
+
+    #[test]
+    fn a_node_host_s_updater_takes_part_in_the_gateway_host_s_plans() {
+        let f = fixture(false);
+        let fake = Fake::default();
+        fake.answer(Ok(&loaded(&f)));
+        let mut node = request(&f, Role::Node, "pirc-node.service");
+        node.state = Some(PathBuf::from("/srv/node-state"));
+        install(&node, &f.paths, &fake).unwrap();
+        let file = f
+            .paths
+            .home
+            .join(".config/systemd/user/pirc-updater.service");
+        let unit = fs::read_to_string(&file).unwrap();
+        assert!(unit.contains("pirc-updater native participate\n"), "{unit}");
+        assert!(!unit.contains("control.sock"), "{unit}");
+        // With a Gateway registered on the same host it serves instead.
+        fake.answer(Ok(&loaded(&f)));
+        install(
+            &request(&f, Role::Gateway, "pirc-gateway.service"),
+            &f.paths,
+            &fake,
+        )
+        .unwrap();
+        let unit = fs::read_to_string(&file).unwrap();
+        assert!(unit.contains("native serve --socket"), "{unit}");
+        // The LaunchAgent's arguments, for a node host.
+        let plist = render_plist_for(&f.root, &f.paths.home, true);
+        assert!(plist.contains("<string>participate</string>"), "{plist}");
+        assert!(!plist.contains("control.sock"), "{plist}");
+        let plist = render_plist_for(&f.root, &f.paths.home, false);
+        assert!(plist.contains("<string>serve</string>"), "{plist}");
     }
 
     #[test]

@@ -19,6 +19,7 @@ mod docker;
 mod images;
 mod journal;
 mod native;
+mod participate;
 mod serve;
 mod target;
 
@@ -34,6 +35,7 @@ const USAGE: &str = "usage:
   pirc-updater native update <version> [--system] [--prereleases] [--now] [--settle <seconds>] [--no-backup]
   pirc-updater native rollback [--system] [--settle <seconds>] [--no-backup]
   pirc-updater native serve --socket <path> [--system] [--socket-owner <uid>:<gid>] [--settle <seconds>]
+  pirc-updater native participate [--socket <the node's participant socket>] [--settle <seconds>]
   pirc-updater native update-updater --to <version> [--system]
   pirc-updater native state-job --gateway <dir> --chat <dir>   (system mode: run by pirc-updater-state.service)
   pirc-updater compose update-updater --to <image>@<digest>   (started by the updater itself)
@@ -56,6 +58,9 @@ fn main() -> ExitCode {
         Some("uninstall") => return finish(uninstall(&args[1..])),
         Some("native") if args.get(1).map(String::as_str) == Some("update-updater") => {
             return finish(update_updater(&args[2..]));
+        }
+        Some("native") if args.get(1).map(String::as_str) == Some("participate") => {
+            return finish(participate(&args[2..]));
         }
         Some("native") if args.get(1).map(String::as_str) == Some("state-job") => {
             return finish(state_job(&args[2..]));
@@ -138,6 +143,82 @@ fn update_updater(args: &[String]) -> Result<(), String> {
     };
     println!("{}", swap.run(to)?);
     Ok(())
+}
+
+/// `native participate`: the updater of a node host takes part in the
+/// coordinator's plans through its node's participant socket (step 6a,
+/// P48).
+fn participate(args: &[String]) -> Result<(), String> {
+    let mut socket = None;
+    let mut settle = Duration::from_secs(DEFAULT_SETTLE_SECONDS);
+    let mut words = args.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        match word {
+            "--socket" => {
+                let path = words.next().ok_or("--socket takes a path")?;
+                if !path.starts_with('/') {
+                    return Err("--socket takes an absolute path".to_owned());
+                }
+                socket = Some(PathBuf::from(path));
+            }
+            "--settle" => {
+                let seconds = words
+                    .next()
+                    .and_then(|seconds| seconds.parse::<u64>().ok())
+                    .filter(|seconds| (1..=600).contains(seconds))
+                    .ok_or("--settle takes 1 to 600 seconds")?;
+                settle = Duration::from_secs(seconds);
+            }
+            other => return Err(format!("unknown argument `{other}`")),
+        }
+    }
+    let state_dir = native::state_dir(false);
+    let registration = native::Registration::read(&state_dir)?;
+    if registration.mode == pirc_update_plan::NativeMode::System {
+        return Err(
+            "a node host in system mode is updated by hand: its participant is not \
+                    supported yet (same-user mode only)"
+                .to_owned(),
+        );
+    }
+    // The backup needs the node's state, whichever socket it is reached by.
+    registration.node_host()?;
+    let socket = match socket {
+        Some(socket) => socket,
+        None => participate::default_socket(&registration)?,
+    };
+    let (github, _) = stand_ins()?;
+    let mut setup = participate::Setup::new(state_dir, github.clone(), settle);
+    // For tests on this host only, with the GitHub stand-in: the rounds'
+    // pace, `idle,active,reply` in milliseconds.
+    if let Some(pace) = std::env::var("PIRC_UPDATER_PARTICIPANT_POLL_MILLIS")
+        .ok()
+        .filter(|text| !text.trim().is_empty())
+    {
+        if github.is_none() {
+            return Err(
+                "PIRC_UPDATER_PARTICIPANT_POLL_MILLIS may only be set together with \
+                        PIRC_UPDATES_GITHUB_BASE (tests)"
+                    .to_owned(),
+            );
+        }
+        let millis: Vec<u64> = pace
+            .split(',')
+            .map(|part| part.trim().parse())
+            .collect::<Result<_, _>>()
+            .map_err(|_| "PIRC_UPDATER_PARTICIPANT_POLL_MILLIS takes whole numbers".to_owned())?;
+        let [idle, active, reply, health] = millis[..] else {
+            return Err(
+                "PIRC_UPDATER_PARTICIPANT_POLL_MILLIS takes idle,active,reply,health".to_owned(),
+            );
+        };
+        setup.idle_poll = Duration::from_millis(idle);
+        setup.active_poll = Duration::from_millis(active);
+        setup.reply_wait = Duration::from_millis(reply);
+        setup.catch_up_health = Duration::from_millis(health);
+        setup.pause = Duration::from_millis(100);
+    }
+    participate::run(participate::Participant::new(setup), &socket)
 }
 
 /// `native state-job --gateway <dir> --chat <dir>`: the backup or restore the

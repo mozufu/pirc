@@ -134,6 +134,10 @@ struct Reported {
     plan: String,
     phase: Phase,
     error: Option<String>,
+    /// When it arrived, and whether over an ordinary link (the node is
+    /// registered with the Gateway).
+    at: Instant,
+    registered: bool,
 }
 
 #[derive(Debug)]
@@ -297,6 +301,8 @@ impl Roster {
                             plan: plan.to_owned(),
                             phase: *phase,
                             error: error.clone(),
+                            at: Instant::now(),
+                            registered: link == Link::Work,
                         });
                     }
                 }
@@ -529,8 +535,37 @@ impl Cross for Roster {
         if members.is_empty() {
             return Ok(());
         }
+        // Health is judged now, after the Gateway host swapped: a node that
+        // reported healthy to the old Gateway is not enough; it must say so
+        // again over a registered link to this one.
+        let since = Instant::now();
         self.wait("the nodes' health", self.limits.health, |inner| {
-            members_reached(inner, plan, &members, |phase| phase == Phase::Healthy)
+            let mut waiting = Vec::new();
+            for node in &members {
+                let report = inner
+                    .seen
+                    .get(node)
+                    .and_then(|seen| seen.report.as_ref())
+                    .filter(|report| report.plan == plan);
+                match report {
+                    Some(report) if report.phase == Phase::Failed => {
+                        return Verdict::Failed(format!(
+                            "node {node:?} cannot go on: {}",
+                            report.error.as_deref().unwrap_or("no reason given")
+                        ));
+                    }
+                    Some(report)
+                        if report.phase == Phase::Healthy
+                            && report.registered
+                            && report.at >= since => {}
+                    _ => waiting.push(node.clone()),
+                }
+            }
+            if waiting.is_empty() {
+                Verdict::Done
+            } else {
+                Verdict::Waiting(waiting)
+            }
         })
     }
 
@@ -724,4 +759,4 @@ fn decide_report(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

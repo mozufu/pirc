@@ -267,7 +267,7 @@ fn hold_install(path: &Path) -> Result<File, Failure> {
     Ok(lock)
 }
 
-fn runtime() -> Result<tokio::runtime::Runtime, String> {
+pub(crate) fn runtime() -> Result<tokio::runtime::Runtime, String> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
