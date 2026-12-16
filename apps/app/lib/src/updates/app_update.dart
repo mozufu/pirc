@@ -1,5 +1,5 @@
 /// The app updates itself on Android (P70, plans/updates.md "After M10, before
-/// 0.11.0"): which release and asset the Gateway's report offers this app,
+/// 0.11.0"; P71): which release and asset the Gateway's report offers this app,
 /// and the download and the hand-over to Android's package installer.
 library;
 
@@ -21,41 +21,76 @@ import 'updates.dart';
 /// `arm64-v8a`.
 const androidAssetPlatform = 'android';
 
-/// A release this app can install over itself: an offer the Gateway made, and
-/// the one APK its release file lists.
+/// A release this app can install over itself: the release the Gateway
+/// reported, and the one APK its release file lists.
 @immutable
 class AppUpdate {
-  const AppUpdate({required this.offer, required this.asset});
+  const AppUpdate({
+    required this.version,
+    required this.tag,
+    required this.asset,
+    required this.publishedAt,
+    required this.waitHours,
+    required this.prerelease,
+  });
 
-  final UpdateOffer offer;
+  final ReleaseVersion version;
+  final String tag;
   final ReleaseAsset asset;
+  final bool prerelease;
 
-  ReleaseVersion get version => offer.version;
-  String get tag => offer.tag;
+  /// GitHub's `published_at`.
+  final DateTime publishedAt;
+
+  /// The waiting period before an update is offered as ready: the offer's own
+  /// (24 hours for a security fix), else the usual [waitHours].
+  final int waitHours;
+
+  /// When the waiting period ends.
+  DateTime get readyAt => publishedAt.add(Duration(hours: waitHours));
+
+  /// The waiting period is over at [now].
+  bool ready(DateTime now) => !now.isBefore(readyAt);
 }
 
-/// The newest offered release that has an APK and is newer than [installed],
-/// or null. Everything the app already shows about updates holds here too:
-/// a version the index withdrew is never taken, a pre-release only while the
-/// Gateway's **Also offer pre-releases** is on ([releaseUrl]), and the release
-/// file must be the offer's own. Whether the check is recent enough to
-/// install from ([UpdateCheck.installAllowed]) and the waiting period
-/// ([UpdateOffer.ready]) are for the caller to show.
+/// The release the app takes (P71): the newest release in the Gateway's
+/// report whose release file has the API version this Gateway serves, that is
+/// newer than [installed], with one APK. It may be newer than the Gateway
+/// itself (an app-only patch release), or the Gateway's own version when the
+/// app is older. A release with another API version is never taken: the app
+/// and that release would not work with this Gateway.
+///
+/// Everything the app already shows about updates holds here too: a version
+/// the index withdrew or does not list is never taken, a pre-release only
+/// while the Gateway's **Also offer pre-releases** is on ([releaseUrl]), and
+/// the release file must agree with the index entry and GitHub's answer
+/// ([checkConsistency], as the Gateway checks an offer). Whether the check is
+/// recent enough to install from ([UpdateCheck.installAllowed]) and the
+/// waiting period ([AppUpdate.ready]) are for the caller to show.
 AppUpdate? appUpdateFor(
   UpdatesReport? report, {
   required ReleaseVersion installed,
 }) {
-  if (report == null) return null;
-  // Newest first.
-  for (final offer in report.offers) {
-    if (offer.version.compareTo(installed) <= 0) continue;
-    if (releaseUrl(report, offer.version) == null) continue;
-    final file = report.releaseFiles[offer.tag];
-    if (file == null ||
-        file.tag != offer.tag ||
-        file.version.compareTo(offer.version) != 0) {
+  final index = report?.index?.index;
+  final gatewayApi = report?.gateway.apiVersion;
+  if (report == null || index == null || gatewayApi == null) return null;
+  final entries = [
+    for (final entry in index.releases)
+      if (entry.version.compareTo(installed) > 0) entry,
+  ]..sort((a, b) => b.version.compareTo(a.version));
+  for (final entry in entries) {
+    if (releaseUrl(report, entry.version) == null) continue;
+    final file = report.releaseFiles[entry.tag];
+    final github = report.releaseGithub[entry.tag];
+    if (file == null || github == null) continue;
+    if (checkConsistency(
+          entry,
+          ReleaseFacts(tag: entry.tag, file: file, github: github),
+        ) !=
+        null) {
       continue;
     }
+    if (file.apiVersion != gatewayApi) continue;
     final assets = [
       for (final asset in file.assets)
         if (asset.platform == androidAssetPlatform) asset,
@@ -66,7 +101,15 @@ AppUpdate? appUpdateFor(
     if (!isApkName(asset.name) || asset.size <= 0 || asset.size > maxApkBytes) {
       continue;
     }
-    return AppUpdate(offer: offer, asset: asset);
+    final offer = report.offers.where((offer) => offer.tag == entry.tag);
+    return AppUpdate(
+      version: entry.version,
+      tag: entry.tag,
+      asset: asset,
+      publishedAt: github.publishedAt,
+      waitHours: offer.isEmpty ? waitHours : offer.first.waitHours,
+      prerelease: entry.prerelease,
+    );
   }
   return null;
 }

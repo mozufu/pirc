@@ -134,6 +134,7 @@ void main() {
     );
     // A release file of an unknown format is not kept, and nothing throws.
     expect(report.releaseFiles, isEmpty);
+    expect(report.releaseGithub, isEmpty);
   });
 
   test('a document from another Gateway version reads as no data', () {

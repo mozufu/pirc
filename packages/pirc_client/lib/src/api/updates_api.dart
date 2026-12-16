@@ -6,7 +6,8 @@ import '../api_client.dart';
 import '../json.dart';
 import '../release_info/index.dart';
 import '../release_info/offers.dart' as offers;
-import '../release_info/offers.dart' show UpdateFreshness, matchingAdvisories;
+import '../release_info/offers.dart'
+    show GithubRelease, UpdateFreshness, matchingAdvisories;
 import '../release_info/release_file.dart';
 import '../release_info/version.dart';
 
@@ -264,6 +265,7 @@ class UpdatesReport {
     this.index,
     this.needsNewerVersion = false,
     this.releaseFiles = const {},
+    this.releaseGithub = const {},
     this.offers = const [],
   });
 
@@ -282,6 +284,7 @@ class UpdatesReport {
       }
     }
     final files = <String, ReleaseFile>{};
+    final github = <String, GithubRelease>{};
     for (final release in array(field(json, 'releases')) ?? const []) {
       final tag = str(field(release, 'tag'));
       final file = field(release, 'file');
@@ -291,6 +294,17 @@ class UpdatesReport {
       } on ReleaseInfoException {
         // A release file of a newer format: its version is still listed by
         // the index, only its details are unknown here.
+        continue;
+      }
+      final published = _timestamp(
+        str(field(field(release, 'github'), 'publishedAt')),
+      );
+      if (published != null) {
+        github[tag] = GithubRelease(
+          immutable: field(field(release, 'github'), 'immutable') == true,
+          prerelease: field(field(release, 'github'), 'prerelease') == true,
+          publishedAt: published,
+        );
       }
     }
     return UpdatesReport(
@@ -317,6 +331,7 @@ class UpdatesReport {
           field(json, 'needsNewerVersion') == true ||
           (index?.needsNewerVersion ?? false),
       releaseFiles: files,
+      releaseGithub: github,
       offers: [
         for (final offer in array(field(json, 'offers')) ?? const [])
           ?UpdateOffer._fromJson(offer),
@@ -335,8 +350,13 @@ class UpdatesReport {
   /// The index holds something the Gateway or this app does not know.
   final bool needsNewerVersion;
 
-  /// The release files of newer versions, by tag.
+  /// The release files of newer versions and of the Gateway's own version
+  /// (P71), by tag.
   final Map<String, ReleaseFile> releaseFiles;
+
+  /// What GitHub's API reported for each of [releaseFiles], by tag; a release
+  /// without a readable answer has none.
+  final Map<String, GithubRelease> releaseGithub;
 
   /// Consistent newer versions, newest first.
   final List<UpdateOffer> offers;

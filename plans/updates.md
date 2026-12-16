@@ -1566,11 +1566,14 @@ the installer, and a mismatch deletes it. The hand-over is a `PackageInstaller` 
 another app), with `REQUEST_INSTALL_PACKAGES`; "Install unknown apps" off sends the user to
 the system setting and the update goes on when they are back; Android's answers (confirm,
 cancelled, signature mismatch, incompatible, storage) are named in the page. The file is
-deleted once handed over, and whatever is left is deleted when the app starts. **Limit**: the
-Gateway keeps release files only for releases newer than itself, so the button is shown only
-while the Gateway is older than the release; an app that is older than its Gateway is not
-offered an update (a Gateway that also keeps its own release file would close it; owner
-decision).
+deleted once handed over, and whatever is left is deleted when the app starts. **P71 (2026-12-16)**: the target is
+not an offer but the newest release in the report whose release file has the Gateway's
+`apiVersion` (`gateway.apiVersion`), newer than the app, with the Gateway's index entry,
+GitHub facts and consistency check; it may be newer than the Gateway or the Gateway's own
+version. The Gateway now keeps and reports the release file of its own version too (when
+the index lists it and has not withdrawn it); `offers` stay for newer versions only, so
+the Gateway never offers itself. Release CI refuses `X.Y.Z` (Z > 0) whose `apiVersion`
+differs from the published `X.Y.0`'s.
 
 ## Step 7 — Release pipeline (M10A)
 

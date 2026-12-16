@@ -46,22 +46,17 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
   Future<void> _start(AppUpdate update) async {
     final l10n = AppLocalizations.of(context);
     final controller = ref.read(appUpdateControllerProvider.notifier);
-    if (!update.offer.ready) {
+    final now = ref.read(clockProvider)();
+    if (!update.ready(now)) {
       // As for the Gateway's update (P54): inside the waiting period, after
       // an extra confirmation that shows the release's age.
-      final hours = ref
-          .read(clockProvider)()
-          .toUtc()
-          .difference(update.offer.publishedAt)
-          .inHours;
+      final hours = now.toUtc().difference(update.publishedAt).inHours;
       final sure = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           key: const Key('app-update-confirm'),
           title: Text(l10n.appUpdateConfirmTitle),
-          content: Text(
-            l10n.updateSheetConfirmBody(hours, update.offer.waitHours),
-          ),
+          content: Text(l10n.updateSheetConfirmBody(hours, update.waitHours)),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),

@@ -31,14 +31,12 @@ UpdatesReport _report({
   List<Map<String, Object?>>? assets,
   Map<String, Object?> Function(Map<String, Object?> file)? file,
   void Function(Map<String, Object?> json)? edit,
-  bool ready = true,
   String latestStatus = 'supported',
   String freshness = 'current',
 }) {
   final releaseFile = releaseFileJson(assets: assets ?? [apkAssetJson(_apk)]);
   final json = updatesJson(
     releases: [if (file == null) releaseFile else file(releaseFile)],
-    ready: ready,
     latestStatus: latestStatus,
     freshness: freshness,
   );
@@ -65,6 +63,9 @@ void _prerelease(Map<String, Object?> json, {required bool offered}) {
   for (final offer in (json['offers']! as List).cast<Map>()) {
     offer['prerelease'] = true;
   }
+  for (final release in (json['releases']! as List).cast<Map>()) {
+    (release['github']! as Map)['prerelease'] = true;
+  }
   (json['settings']! as Map<String, Object?>)['alsoOfferPrereleases'] = offered;
 }
 
@@ -90,11 +91,11 @@ void main() {
       expect(update.tag, 'v0.12.2');
       expect(update.asset.name, 'pirc-0.12.2-beta.apk');
       expect(update.asset.size, _apk.length);
-      expect(update.offer.ready, isTrue);
-      expect(
-        appUpdateFor(_report(ready: false), installed: _installed)!.offer.ready,
-        isFalse,
-      );
+      // 24 hours after GitHub's published_at, the offer's own wait.
+      expect(update.publishedAt, DateTime.utc(2026, 12, 19, 7, 40));
+      expect(update.waitHours, 24);
+      expect(update.ready(DateTime.utc(2026, 12, 20, 7, 39)), isFalse);
+      expect(update.ready(DateTime.utc(2026, 12, 20, 7, 40)), isTrue);
     });
 
     test('nothing when the report is missing or the app is not older', () {
@@ -226,6 +227,156 @@ void main() {
         installed: _installed,
       );
       expect(update?.version.text, '0.12.2');
+    });
+  });
+
+  group('the release for the Gateway\'s API version (P71)', () {
+    /// A report of a Gateway on [gateway] (API version [api]) that lists the
+    /// releases of [versions] with the given API version and an APK.
+    UpdatesReport report(
+      String gateway,
+      Map<String, int> versions, {
+      int api = 2,
+      bool offers = false,
+    }) {
+      final json = updatesJson(gatewayVersion: gateway, offers: offers);
+      (json['gateway']! as Map<String, Object?>)['apiVersion'] = api;
+      final index = json['index']! as Map<String, Object?>;
+      final entries = <Map<String, Object?>>[
+        (index['releases']! as List).cast<Map<String, Object?>>().first,
+      ];
+      final files = <Map<String, Object?>>[];
+      for (final MapEntry(key: version, value: fileApi) in versions.entries) {
+        entries.add({
+          'version': version,
+          'tag': 'v$version',
+          'publishedAt': '2026-12-19T07:40:00Z',
+          'status': 'supported',
+          'prerelease': false,
+          'summary': {'en': 'Version $version'},
+        });
+        final release =
+            jsonDecode(
+                  jsonEncode(
+                    releaseFileJson(
+                      apiVersion: fileApi,
+                      assets: [
+                        apkAssetJson(_apk, name: 'pirc-$version-beta.apk'),
+                      ],
+                    ),
+                  ),
+                )
+                as Map<String, Object?>;
+        release['tag'] = 'v$version';
+        (release['file']! as Map<String, Object?>)
+          ..['tag'] = 'v$version'
+          ..['version'] = version
+          ..['url'] = 'https://github.com/mozufu/pirc/releases/tag/v$version';
+        files.add(release);
+      }
+      index['releases'] = entries;
+      json['releases'] = files;
+      return UpdatesReport.fromJson(json);
+    }
+
+    test(
+      'an app older than its Gateway is offered the Gateway\'s own release',
+      () {
+        // The Gateway runs 0.12.2 and offers nothing; the app is on 0.11.0-dev.2.
+        final update = appUpdateFor(
+          report('0.12.2', {'0.12.2': 2}),
+          installed: _installed,
+        );
+        expect(update?.version.text, '0.12.2');
+        expect(update?.asset.name, 'pirc-0.12.2-beta.apk');
+      },
+    );
+
+    test(
+      'a release newer than the Gateway is taken when its API version is the Gateway\'s',
+      () {
+        // An app-only patch release: the Gateway need not install it.
+        final report0 = report('0.12.2', {
+          '0.12.2': 2,
+          '0.12.3': 2,
+        }, offers: true);
+        expect(
+          appUpdateFor(report0, installed: _installed)?.version.text,
+          '0.12.3',
+        );
+        expect(
+          appUpdateFor(
+            report0,
+            installed: ReleaseVersion.parse('0.12.2'),
+          )?.version.text,
+          '0.12.3',
+        );
+      },
+    );
+
+    test('a release for another API version is never taken', () {
+      // 0.13.0 speaks API 3; the Gateway serves API 2.
+      final mixed = report('0.12.2', {'0.12.2': 2, '0.13.0': 3});
+      expect(
+        appUpdateFor(mixed, installed: _installed)?.version.text,
+        '0.12.2',
+      );
+      expect(
+        appUpdateFor(report('0.12.2', {'0.13.0': 3}), installed: _installed),
+        isNull,
+      );
+      // And the other way: a Gateway on API 3 takes 0.13.0 only.
+      expect(
+        appUpdateFor(
+          report('0.13.0', {'0.12.2': 2, '0.13.0': 3}, api: 3),
+          installed: _installed,
+        )?.version.text,
+        '0.13.0',
+      );
+      // A Gateway that did not say its API version gives no answer.
+      final json = updatesJson(
+        releases: [
+          releaseFileJson(assets: [apkAssetJson(_apk)]),
+        ],
+      );
+      (json['gateway']! as Map<String, Object?>).remove('apiVersion');
+      expect(
+        appUpdateFor(UpdatesReport.fromJson(json), installed: _installed),
+        isNull,
+      );
+    });
+
+    test('the newest release is the app\'s own: nothing to install', () {
+      final current = report('0.12.2', {'0.12.2': 2, '0.12.3': 2});
+      expect(
+        appUpdateFor(current, installed: ReleaseVersion.parse('0.12.3')),
+        isNull,
+      );
+      expect(
+        appUpdateFor(current, installed: ReleaseVersion.parse('0.13.0')),
+        isNull,
+      );
+    });
+
+    test('a release that disagrees with GitHub or the index is refused', () {
+      final json = updatesJson(
+        releases: [
+          releaseFileJson(assets: [apkAssetJson(_apk)]),
+        ],
+      );
+      final release = (json['releases']! as List).first as Map<String, Object?>;
+      (release['github']! as Map<String, Object?>)['immutable'] = false;
+      expect(
+        appUpdateFor(UpdatesReport.fromJson(json), installed: _installed),
+        isNull,
+      );
+      (release['github']! as Map<String, Object?>)
+        ..['immutable'] = true
+        ..['publishedAt'] = '2026-12-19T08:00:00Z';
+      expect(
+        appUpdateFor(UpdatesReport.fromJson(json), installed: _installed),
+        isNull,
+      );
     });
   });
 
@@ -391,8 +542,9 @@ void main() {
       _Download? download, {
       bool supported = true,
       BuildVariant variant = BuildVariant.standard,
+      DateTime? now,
     }) => [
-      clockProvider.overrideWithValue(() => updatesNow),
+      clockProvider.overrideWithValue(() => now ?? updatesNow),
       appUpdateSupportedProvider.overrideWithValue(supported),
       buildVariantProvider.overrideWithValue(variant),
       appInstallerProvider.overrideWithValue(installer),
@@ -402,14 +554,12 @@ void main() {
     ];
 
     FakeGateway gateway({
-      bool ready = true,
       String freshness = 'current',
       int? size,
       List<Map<String, Object?>>? assets,
     }) {
       final gateway = FakeGateway();
       gateway.json['GET /api/updates'] = (_) => updatesJson(
-        ready: ready,
         freshness: freshness,
         releases: [
           releaseFileJson(
@@ -667,14 +817,15 @@ void main() {
       final download = _Download(Stream.value(_apk));
       await pumpApp(
         tester,
-        gateway: gateway(ready: false),
+        gateway: gateway(),
         location: '/settings/about',
-        overrides: overrides(download),
+        // 12 hours after publishing; the offer waits 24.
+        overrides: overrides(download, now: DateTime.utc(2026, 12, 19, 19, 40)),
       );
       await tap(tester, 'app-update-start');
       await tester.pumpAndSettle();
       expect(key('app-update-confirm'), findsOneWidget);
-      expect(find.textContaining('published 28 hours ago'), findsOneWidget);
+      expect(find.textContaining('published 12 hours ago'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(download.requests, isEmpty);
