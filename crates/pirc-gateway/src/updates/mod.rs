@@ -379,21 +379,26 @@ struct NodeEntry<'a> {
     updater: Option<&'a pirc_protocol::UpdaterSupport>,
     /// When the Gateway last heard from it (ms).
     seen_at: i64,
+    /// An updater on the node's host takes part in plans: the coordinator
+    /// answered it recently (P66).
+    participant: bool,
 }
 
 impl NodeEntry<'_> {
     fn json(&self) -> Value {
         let host = self.host;
-        // The updater can reach a node through an envelope version the
-        // Gateway accepts (P69); the chat node is updated with the Gateway
-        // by the coordinator. A node that cannot be reached is updated by
-        // hand, with the release's own instructions, and blocks an update
-        // that changes the node protocol or schema (P38).
-        let reachable = self.updater.is_some_and(|updater| {
-            updater
-                .common(&pirc_protocol::updater::ACCEPTED_ENVELOPE_VERSIONS)
-                .is_some()
-        });
+        // The chat node is updated with the Gateway by the coordinator. Any
+        // other node is updated by the updater on its host, which takes part
+        // through an envelope version the Gateway accepts (P69) once it is
+        // running; a node without one is updated by hand, with the release's
+        // own instructions, and blocks an update that changes the node
+        // protocol or schema (P38, P66).
+        let reachable = self.participant
+            && self.updater.is_some_and(|updater| {
+                updater
+                    .common(&pirc_protocol::updater::ACCEPTED_ENVELOPE_VERSIONS)
+                    .is_some()
+            });
         let covered = self.role == Some(pirc_protocol::NodeRole::Chat);
         json!({
             "id": self.id,
@@ -411,6 +416,8 @@ impl NodeEntry<'_> {
             // The updater envelope versions it announced; `null` from a node
             // before 0.11.0.
             "envelope": self.updater.map(|updater| &updater.envelope),
+            // An updater on the node's host takes part in plans.
+            "participant": reachable,
             "manualUpdate": !reachable && !covered,
         })
     }
@@ -422,6 +429,7 @@ pub(crate) fn nodes_document(app: &App) -> Vec<Value> {
     let connected = app.nodes.list();
     let update_only = app.nodes.update_only_list();
     let refused = app.nodes.refused_list();
+    let present = app.nodes.participants_present(now_ms());
     let mut entries: Vec<NodeEntry> = connected
         .iter()
         .map(|node| NodeEntry {
@@ -432,6 +440,7 @@ pub(crate) fn nodes_document(app: &App) -> Vec<Value> {
             protocol: Some(i64::from(pirc_protocol::NODE_PROTOCOL_VERSION)),
             updater: node.updater.as_ref(),
             seen_at: node.last_seen_at,
+            participant: present.contains(&node.id),
         })
         .collect();
     entries.extend(update_only.iter().map(|node| NodeEntry {
@@ -442,6 +451,7 @@ pub(crate) fn nodes_document(app: &App) -> Vec<Value> {
         protocol: node.protocol.or(Some(1)),
         updater: Some(&node.updater),
         seen_at: node.last_seen_at,
+        participant: present.contains(&node.id),
     }));
     // A refused node is named only while the Gateway still has a token for it.
     entries.extend(
@@ -456,6 +466,7 @@ pub(crate) fn nodes_document(app: &App) -> Vec<Value> {
                 protocol: node.protocol.or(Some(1)),
                 updater: node.updater.as_ref(),
                 seen_at: node.refused_at,
+                participant: false,
             }),
     );
     entries.iter().map(NodeEntry::json).collect()

@@ -99,8 +99,15 @@ async fn a_node_of_another_protocol_with_an_accepted_envelope_gets_an_update_onl
     assert_eq!(node["id"], "gpu");
     assert_eq!(node["link"], "update_only");
     assert_eq!(node["envelope"], json!([1]));
-    assert_eq!(node["manualUpdate"], false);
     assert_eq!(node["nodeProtocol"], NODE_PROTOCOL_VERSION + 1);
+    // No updater on its host has taken part yet: it is updated by hand,
+    // until the coordinator answers a message of its participant (P66).
+    assert_eq!(node["participant"], false);
+    assert_eq!(node["manualUpdate"], true);
+    app.nodes.participant_seen("gpu", crate::util::now_ms());
+    let document = json!({ "nodes": crate::updates::nodes_document(&app) });
+    assert_eq!(document["nodes"][0]["participant"], true);
+    assert_eq!(document["nodes"][0]["manualUpdate"], false);
 }
 
 #[tokio::test]
@@ -155,6 +162,9 @@ async fn a_node_on_the_same_protocol_registers_as_always_and_keeps_its_versions(
     assert!(app.nodes.update_only_list().is_empty());
     let document = json!({ "nodes": crate::updates::nodes_document(&app) });
     assert_eq!(document["nodes"][0]["link"], "work");
+    assert_eq!(document["nodes"][0]["manualUpdate"], true);
+    app.nodes.participant_seen("gpu", crate::util::now_ms());
+    let document = json!({ "nodes": crate::updates::nodes_document(&app) });
     assert_eq!(document["nodes"][0]["manualUpdate"], false);
     // A node before 0.11.0 announces nothing and is updated by hand.
     let (_session, _receiver) = connect(

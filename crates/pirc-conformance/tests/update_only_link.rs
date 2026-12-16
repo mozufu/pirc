@@ -197,7 +197,8 @@ async fn a_node_of_another_protocol_is_kept_for_the_envelope_alone() {
     assert_eq!(entry["envelope"], json!([1]));
     assert_eq!(entry["nodeProtocol"], newer);
     assert_eq!(entry["version"], "0.11.0");
-    assert_eq!(entry["manualUpdate"], false);
+    // No participant has spoken yet.
+    assert_eq!(entry["manualUpdate"], true);
 
     // A participant's message reaches the coordinator, which is told the
     // node; the coordinator's reply comes back on the same link.
@@ -277,10 +278,13 @@ async fn a_node_of_another_protocol_is_kept_for_the_envelope_alone() {
     let entry = listed(&api).await.expect("listed");
     assert_eq!(entry["link"], "work");
     assert_eq!(entry["envelope"], json!([1]));
-    assert_eq!(entry["manualUpdate"], false);
     // On the ordinary link envelope messages are relayed too.
     updated.send_json(&envelope("p-6", json!({}))).await;
     asked(&coordinator, 4).await;
+    // The coordinator took them: the node has a participant.
+    let entry = listed(&api).await.expect("listed");
+    assert_eq!(entry["participant"], true);
+    assert_eq!(entry["manualUpdate"], false);
 }
 
 #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
