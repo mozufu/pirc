@@ -9,6 +9,7 @@ pub mod drain;
 mod fetch;
 mod nodes_left;
 mod plan;
+pub mod relay;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -323,25 +324,7 @@ fn document(app: &App, now: i64) -> ApiResult<Value> {
         }
         None => (Vec::new(), Vec::new()),
     };
-    let nodes: Vec<Value> = app
-        .nodes
-        .list()
-        .iter()
-        .map(|node| {
-            let host = node.host.as_ref();
-            json!({
-                "id": node.id,
-                "role": node.role,
-                "version": host.map(|host| &host.version),
-                "platform": host.map(|host| &host.platform),
-                "schema": host.map(|host| host.schema),
-                "installKind": host.map(|host| &host.install_kind),
-                // The node's host Chromium against its release's minimum
-                // (P53); `null` from a node that does not report it.
-                "chromium": host.and_then(|host| host.chromium.as_ref()),
-            })
-        })
-        .collect();
+    let nodes = nodes_document(app);
     Ok(json!({
         "gateway": {
             "version": pirc_protocol::host::PRODUCT_VERSION,
@@ -371,6 +354,101 @@ fn document(app: &App, now: i64) -> ApiResult<Value> {
         "offers": offers,
         "refused": refused,
     }))
+}
+
+/// What one node of the page says about itself and its updater link.
+struct NodeEntry<'a> {
+    id: &'a str,
+    role: Option<pirc_protocol::NodeRole>,
+    host: Option<&'a pirc_protocol::HostReport>,
+    /// `work`: the ordinary link; `update_only`: the node protocols differ and
+    /// the link carries updater messages alone (P69); `refused`: the node is
+    /// not connected, its last attempt was closed for its node protocol.
+    link: &'static str,
+    protocol: Option<i64>,
+    updater: Option<&'a pirc_protocol::UpdaterSupport>,
+    /// When the Gateway last heard from it (ms).
+    seen_at: i64,
+}
+
+impl NodeEntry<'_> {
+    fn json(&self) -> Value {
+        let host = self.host;
+        // The updater can reach a node through an envelope version the
+        // Gateway accepts (P69); the chat node is updated with the Gateway
+        // by the coordinator. A node that cannot be reached is updated by
+        // hand, with the release's own instructions, and blocks an update
+        // that changes the node protocol or schema (P38).
+        let reachable = self.updater.is_some_and(|updater| {
+            updater
+                .common(&pirc_protocol::updater::ACCEPTED_ENVELOPE_VERSIONS)
+                .is_some()
+        });
+        let covered = self.role == Some(pirc_protocol::NodeRole::Chat);
+        json!({
+            "id": self.id,
+            "role": self.role,
+            "version": host.map(|host| &host.version),
+            "platform": host.map(|host| &host.platform),
+            "schema": host.map(|host| host.schema),
+            "installKind": host.map(|host| &host.install_kind),
+            // The node's host Chromium against its release's minimum
+            // (P53); `null` from a node that does not report it.
+            "chromium": host.and_then(|host| host.chromium.as_ref()),
+            "link": self.link,
+            "lastSeenAt": self.seen_at,
+            "nodeProtocol": self.protocol,
+            // The updater envelope versions it announced; `null` from a node
+            // before 0.11.0.
+            "envelope": self.updater.map(|updater| &updater.envelope),
+            "manualUpdate": !reachable && !covered,
+        })
+    }
+}
+
+/// The nodes the page lists: the connected ones, those on an update-only
+/// link and those whose last attempt was refused for their node protocol.
+pub(crate) fn nodes_document(app: &App) -> Vec<Value> {
+    let connected = app.nodes.list();
+    let update_only = app.nodes.update_only_list();
+    let refused = app.nodes.refused_list();
+    let mut entries: Vec<NodeEntry> = connected
+        .iter()
+        .map(|node| NodeEntry {
+            id: &node.id,
+            role: Some(node.role),
+            host: node.host.as_ref(),
+            link: "work",
+            protocol: Some(i64::from(pirc_protocol::NODE_PROTOCOL_VERSION)),
+            updater: node.updater.as_ref(),
+            seen_at: node.last_seen_at,
+        })
+        .collect();
+    entries.extend(update_only.iter().map(|node| NodeEntry {
+        id: &node.id,
+        role: node.role,
+        host: node.host.as_ref(),
+        link: "update_only",
+        protocol: node.protocol.or(Some(1)),
+        updater: Some(&node.updater),
+        seen_at: node.last_seen_at,
+    }));
+    // A refused node is named only while the Gateway still has a token for it.
+    entries.extend(
+        refused
+            .iter()
+            .filter(|node| app.config.node_tokens.contains_key(&node.id))
+            .map(|node| NodeEntry {
+                id: &node.id,
+                role: node.role,
+                host: node.host.as_ref(),
+                link: "refused",
+                protocol: node.protocol.or(Some(1)),
+                updater: node.updater.as_ref(),
+                seen_at: node.refused_at,
+            }),
+    );
+    entries.iter().map(NodeEntry::json).collect()
 }
 
 /// The decision inputs of a kept release; `None` if it no longer reads.

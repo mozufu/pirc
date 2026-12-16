@@ -293,6 +293,7 @@ mod tests {
 
     fn node(id: &str) -> ConnectedNode {
         ConnectedNode {
+            updater: None,
             host: None,
             id: id.into(),
             role: pirc_protocol::NodeRole::Node,

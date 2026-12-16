@@ -2353,6 +2353,7 @@ mod runtime {
 
     fn chat_node() -> ConnectedNode {
         ConnectedNode {
+            updater: None,
             host: None,
             id: "chat".into(),
             role: pirc_protocol::NodeRole::Chat,
@@ -5186,6 +5187,7 @@ mod work {
 
     fn node() -> ConnectedNode {
         ConnectedNode {
+            updater: None,
             host: None,
             id: "node".into(),
             role: pirc_protocol::NodeRole::Node,

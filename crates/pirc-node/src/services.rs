@@ -27,6 +27,7 @@ use crate::inference::InferenceServer;
 use crate::link::LinkSender;
 use crate::memory_mirror::MemoryMirror;
 use crate::models::ModelStore;
+use crate::participant::Participant;
 use crate::reader::Reader;
 use crate::router::Router;
 use crate::runner::RunnerManager;
@@ -69,6 +70,8 @@ pub struct Services {
     /// Page reads waiting for the Gateway's reader (`web_read`).
     pub reader: Arc<Reader>,
     pub inference: InferenceServer,
+    /// The socket the update participant on this host talks through.
+    pub participant: Arc<Participant>,
     pub runners: RunnerManager,
     pub(crate) incarnation: String,
     pub(crate) host_commands: Arc<crate::host_commands::Commands>,
@@ -343,6 +346,7 @@ impl Services {
                 agent_gateway: AgentGateway::new(weak.clone()),
                 reader: Arc::new(Reader::new(weak.clone())),
                 inference: InferenceServer::new(weak.clone()),
+                participant: Arc::new(Participant::new(weak.clone())),
                 runners: RunnerManager::new(weak.clone()),
                 execution_drains: Arc::default(),
                 host_commands: Arc::default(),
@@ -377,6 +381,7 @@ impl Services {
         let inference = node.inference.start().await?;
         // Even before registration, never fall back to direct provider inference.
         node.models.set_inference(Some(inference));
+        node.participant.start();
         Ok(node)
     }
 
@@ -407,6 +412,7 @@ impl Services {
         self.reader.disconnect();
         self.mirror.disconnect();
         self.inference.close().await;
+        self.participant.close();
         self.terminate.send_replace(true);
         // Fastify's `onClose`.
         self.terminals.shutdown().await;

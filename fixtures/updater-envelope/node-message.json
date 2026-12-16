@@ -1,0 +1,7 @@
+{
+  "type": "updater",
+  "envelope": 1,
+  "id": "m-0001",
+  "plan": "upd_00112233445566778899aabbccddeeff",
+  "body": { "anything": ["the", "coordinator", "and", "the", "participant", "agree", "on"], "n": 1 }
+}

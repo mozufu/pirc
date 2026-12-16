@@ -1962,6 +1962,7 @@ mod tests {
             session
         };
         let node = crate::nodes::ConnectedNode {
+            updater: None,
             host: None,
             id: "node".into(),
             role: pirc_protocol::NodeRole::Node,

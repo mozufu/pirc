@@ -98,7 +98,7 @@ impl Fake {
                 });
                 active.clone()
             }
-            Op::Idle { .. } | Op::Drained { .. } => {
+            Op::Idle { .. } | Op::Drained { .. } | Op::Relay { .. } => {
                 return Response::failure(Failure::new(Failure::CONFLICT, "not draining"));
             }
             Op::Cancel { .. } => {
@@ -751,6 +751,7 @@ async fn an_update_that_would_leave_a_node_behind_is_refused() {
     };
     f.app.nodes.set_test_node(
         crate::nodes::ConnectedNode {
+            updater: None,
             host: Some(pirc_protocol::HostReport {
                 version: "0.11.0".to_owned(),
                 platform: "linux-x86_64".to_owned(),

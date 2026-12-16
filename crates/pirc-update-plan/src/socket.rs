@@ -87,6 +87,13 @@ pub enum Op {
     /// The Gateway holds its drain fence for this `draining` plan and no run
     /// is in progress.
     Drained { plan: String },
+    /// A participant's message (P48, P69), passed on by the Gateway from the
+    /// link of node `node` without reading its body: `envelope` is the whole
+    /// `updater` frame, at most `pirc_protocol::updater::ENVELOPE_MAX_BYTES`.
+    /// The answer carries the coordinator's reply for that node, if it has
+    /// one ([`Response::envelope`]). The coordinator speaks only when asked,
+    /// so a participant that expects a message asks (polls) with its own.
+    Relay { node: String, envelope: Value },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,6 +172,10 @@ pub struct Response {
     pub plan: Option<PlanView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<Failure>,
+    /// The answer to [`Op::Relay`]: an `updater` frame for the node, if the
+    /// coordinator has one to give.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub envelope: Option<Value>,
 }
 
 impl Response {
@@ -180,6 +191,15 @@ impl Response {
         Self {
             protocol: PROTOCOL,
             plan: Some(plan),
+            ..Self::default()
+        }
+    }
+
+    /// The answer to a relayed message: the coordinator's reply, if any.
+    pub fn relayed(envelope: Option<Value>) -> Self {
+        Self {
+            protocol: PROTOCOL,
+            envelope,
             ..Self::default()
         }
     }
@@ -255,6 +275,9 @@ impl Failure {
     pub const CONFLICT: &'static str = "conflict";
     /// The release or the choice is refused by the updater's own checks.
     pub const REFUSED: &'static str = "refused";
+    /// The updater does not take this request (a part of the plan it does not
+    /// run yet, or a request of a later release).
+    pub const UNSUPPORTED: &'static str = "unsupported";
     /// Something failed on the updater's side.
     pub const INTERNAL: &'static str = "internal";
 
@@ -303,6 +326,18 @@ mod tests {
             serde_json::to_value(Request::new(Op::Status {})).unwrap(),
             json!({"protocol": 1, "request": {"op": "status"}})
         );
+        let relay = json!({"protocol": 1, "request": {"op": "relay", "node": "gpu",
+            "envelope": {"type": "updater", "envelope": 1, "id": "m", "plan": null, "body": [1]}}});
+        let parsed: Request = serde_json::from_value(relay.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), relay);
+        assert_eq!(
+            serde_json::to_value(Response::relayed(Some(json!({"type": "updater"})))).unwrap(),
+            json!({"protocol": 1, "envelope": {"type": "updater"}})
+        );
+        assert_eq!(
+            serde_json::to_value(Response::relayed(None)).unwrap(),
+            json!({"protocol": 1})
+        );
         for (op, expected) in [
             ("idle", Op::Idle { plan: "p".into() }),
             ("drained", Op::Drained { plan: "p".into() }),
@@ -322,6 +357,8 @@ mod tests {
             json!({"protocol": 1, "request": {"op": "renew", "plan": "x"}}),
             json!({"protocol": 1, "request": {"op": "idle", "plan": "x", "since": 1}}),
             json!({"protocol": 1, "request": {"op": "prepare", "version": "1.0.0", "images": []}}),
+            json!({"protocol": 1, "request": {"op": "relay", "node": "gpu"}}),
+            json!({"protocol": 1, "request": {"op": "relay", "node": "gpu", "envelope": {}, "x": 1}}),
         ] {
             assert!(
                 serde_json::from_value::<Request>(refused.clone()).is_err(),

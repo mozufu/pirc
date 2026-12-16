@@ -7,7 +7,7 @@
 //! `onEvent`, ...) goes to the [`App`] methods in `node_events.rs`. The
 //! registry's lock is never held while they run.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -16,7 +16,8 @@ use axum::extract::ws::WebSocket;
 use pirc_protocol::{
     AssistantDelta, InferenceRequest, Message, NODE_FRAME_MAX_BYTES, NODE_PROTOCOL_VERSION,
     NodeHttpRequest, NodeHttpResponse, NodeMessage, NodeRole, PROTOCOL_MISMATCH_CLOSE,
-    RegisteredWorkspace, Registration,
+    RegisteredWorkspace, Registration, UpdaterEnvelope, UpdaterSupport,
+    updater::ACCEPTED_ENVELOPE_VERSIONS,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -43,6 +44,14 @@ pub(crate) fn mirror_ack(key: &str, offset: u64, end: u64, result: ApiResult<u64
     ack
 }
 
+/// Nodes whose updater messages may be in flight to the coordinator at
+/// once, each with one message. A participant asks and waits for the answer
+/// (the coordinator speaks only when asked), so more than one message of a
+/// node in flight is a misbehaving participant, and a handful of nodes
+/// updating together is the real load: the relay needs no queue, and a
+/// message that finds the allowance used is refused as `busy`, which its
+/// sender retries.
+pub const MAX_RELAYS: usize = 8;
 /// Requests waiting on one node; each node has its own allowance, so a
 /// busy or stalled node cannot starve the others (security audit L7).
 const MAX_PENDING_REQUESTS: usize = 100;
@@ -107,6 +116,26 @@ impl Link {
     pub fn close(&self, code: u16, reason: &str) {
         self.outbox.close(code, reason);
     }
+
+    /// Send a frame of the updater relay (at most
+    /// [`pirc_protocol::updater::ENVELOPE_MAX_BYTES`]); false when the link
+    /// is closed or has too much waiting.
+    pub(crate) fn send_relayed(&self, frame: &Value) -> bool {
+        self.outbox.is_open() && self.send(frame, 0).is_ok()
+    }
+
+    /// A link with no socket behind it; what it is sent queues in the
+    /// returned receiver.
+    #[cfg(test)]
+    pub(crate) fn detached(
+        id: u64,
+    ) -> (
+        Arc<Self>,
+        tokio::sync::mpsc::UnboundedReceiver<crate::ws::Outgoing>,
+    ) {
+        let (outbox, receiver) = Outbox::detached();
+        (Arc::new(Self { id, outbox }), receiver)
+    }
 }
 
 /// In-process identity of one registered connection, never a reusable Node ID.
@@ -135,6 +164,9 @@ pub struct ConnectedNode {
     /// What the node reported about itself when it registered; `None` shows
     /// as "version unknown" and never counts as up to date.
     pub host: Option<pirc_protocol::HostReport>,
+    /// The updater envelope versions it announced when it registered (P69);
+    /// `None` from a node before 0.11.0.
+    pub updater: Option<UpdaterSupport>,
     /// The node's whole answer for each workspace added through
     /// `POST /api/workspaces` since it registered, by id: the TS gateway
     /// listed that answer as it was (with `canonicalPath`, `defaults` and
@@ -183,6 +215,37 @@ struct Connection {
     node: ConnectedNode,
 }
 
+struct UpdateOnlyConnection {
+    link: Arc<Link>,
+    node: UpdateOnlyNode,
+}
+
+/// A node on an update-only link, as the updates page lists it.
+#[derive(Clone, Debug)]
+pub struct UpdateOnlyNode {
+    pub id: String,
+    pub role: Option<NodeRole>,
+    pub host: Option<pirc_protocol::HostReport>,
+    /// The node protocol it registered with.
+    pub protocol: Option<i64>,
+    pub updater: UpdaterSupport,
+    pub connected_at: i64,
+    pub last_seen_at: i64,
+}
+
+/// A node the Gateway closed for its node protocol: nothing could be done for
+/// it but to say that it needs updating by hand.
+#[derive(Clone, Debug)]
+pub struct RefusedNode {
+    pub id: String,
+    pub role: Option<NodeRole>,
+    pub host: Option<pirc_protocol::HostReport>,
+    pub protocol: Option<i64>,
+    /// What it announced, if anything: no version the Gateway accepts.
+    pub updater: Option<UpdaterSupport>,
+    pub refused_at: i64,
+}
+
 struct Pending {
     node_id: String,
     reply: oneshot::Sender<ApiResult<NodeHttpResponse>>,
@@ -218,6 +281,16 @@ struct State {
     #[cfg(test)]
     test_request: Option<Arc<dyn Fn(NodeHttpRequest) -> ApiResult<NodeHttpResponse> + Send + Sync>>,
     pending_registrations: usize,
+    /// Links of nodes whose node protocol differs from this Gateway's, kept
+    /// open for the updater envelope alone (P69). Never in `connections`:
+    /// nothing is dispatched to them.
+    update_only: HashMap<String, UpdateOnlyConnection>,
+    /// Nodes closed for a node protocol the Gateway could not serve, kept to
+    /// name them on the updates page as needing a manual update.
+    refused: HashMap<String, RefusedNode>,
+    /// Nodes with a message in flight to the coordinator; see
+    /// [`crate::updates::relay`].
+    relaying: HashSet<String>,
     requests: HashMap<String, Pending>,
     streams: HashMap<String, Stream>,
     inferences: HashMap<(String, String), Running>,
@@ -250,6 +323,18 @@ pub fn valid_node_token(
 
 fn too_many_streams() -> ApiError {
     ApiError::new(503, "node_error", "Too many open terminal streams")
+}
+
+/// One message of a node in flight to the coordinator ([`NodeRegistry::relay_slot`]).
+pub(crate) struct RelaySlot {
+    registry: Arc<NodeRegistry>,
+    node_id: String,
+}
+
+impl Drop for RelaySlot {
+    fn drop(&mut self) {
+        self.registry.lock().relaying.remove(&self.node_id);
+    }
 }
 
 pub fn node_offline() -> ApiError {
@@ -319,6 +404,41 @@ impl NodeRegistry {
         nodes.extend(state.test_connections.values().cloned());
         nodes.sort_by_key(|node| node.connected_at);
         nodes
+    }
+
+    /// The nodes on update-only links (P69), oldest first.
+    pub fn update_only_list(&self) -> Vec<UpdateOnlyNode> {
+        let state = self.lock();
+        let mut nodes: Vec<_> = state
+            .update_only
+            .values()
+            .map(|connection| connection.node.clone())
+            .collect();
+        nodes.sort_by_key(|node| node.connected_at);
+        nodes
+    }
+
+    /// The nodes closed for a node protocol the Gateway cannot serve and
+    /// that have not connected since, by id.
+    pub fn refused_list(&self) -> Vec<RefusedNode> {
+        let state = self.lock();
+        let mut nodes: Vec<_> = state.refused.values().cloned().collect();
+        nodes.sort_by(|a, b| a.id.cmp(&b.id));
+        nodes
+    }
+
+    /// The allowance for one message of `node_id` in flight to the
+    /// coordinator ([`MAX_RELAYS`] nodes at once, one message each): the
+    /// whole relay buffer. Dropping the slot frees it.
+    pub(crate) fn relay_slot(self: &Arc<Self>, node_id: &str) -> Option<RelaySlot> {
+        let mut state = self.lock();
+        if state.relaying.len() >= MAX_RELAYS || !state.relaying.insert(node_id.to_owned()) {
+            return None;
+        }
+        Some(RelaySlot {
+            registry: self.clone(),
+            node_id: node_id.to_owned(),
+        })
     }
 
     pub fn count(&self) -> usize {
@@ -844,6 +964,8 @@ pub async fn serve(app: AppState, node_id: String, socket: WebSocket) {
         node_id,
         link,
         registered: false,
+        update_only: None,
+        ignored: false,
         seen,
     };
     receive(&outbox, &mut stream, |received| session.handle(received)).await;
@@ -856,6 +978,11 @@ struct LinkSession {
     node_id: String,
     link: Arc<Link>,
     registered: bool,
+    /// The envelope version of an update-only link (P69): the node protocols
+    /// differ, and nothing but updater messages and heartbeats is carried.
+    update_only: Option<u64>,
+    /// A frame an update-only link ignored was logged.
+    ignored: bool,
     seen: Arc<Mutex<(Instant, bool)>>,
 }
 
@@ -1095,11 +1222,19 @@ impl LinkSession {
         if text.len() > NODE_FRAME_MAX_BYTES {
             return self.close(1009, "message too large");
         }
+        // An update-only link carries envelope messages and heartbeats:
+        // anything larger than an envelope is refused before it is parsed.
+        if self.update_only.is_some() && text.len() > pirc_protocol::updater::ENVELOPE_MAX_BYTES {
+            return self.refuse_updater(None, pirc_protocol::updater::RefusalCode::TooLarge);
+        }
         let Ok(message) = serde_json::from_str::<Value>(&text) else {
             return self.close(1007, "invalid JSON");
         };
         if !self.registered {
             return self.register(message);
+        }
+        if self.update_only.is_some() {
+            return self.handle_update_only(message);
         }
         let current = self
             .app
@@ -1119,18 +1254,240 @@ impl LinkSession {
 
     /// Close a node that speaks another node protocol, and say so in the log
     /// (once a minute for each node: a node retries every few seconds).
-    fn refuse_protocol(&self, mismatch: &str) {
+    fn refuse_protocol(&self, mismatch: &str, announced: Option<&UpdaterSupport>) {
+        let hint = match announced {
+            Some(support) => format!(
+                "it announces updater envelope versions {:?}, none of which this gateway accepts, so no update-only link",
+                support.envelope
+            ),
+            None => "it announces no updater envelope, so no update-only link".to_owned(),
+        };
         crate::log::warn_limited(
             "node protocol",
             &self.node_id,
             crate::sockets::REFUSED_NODE_LOG_INTERVAL,
             &format!(
-                "refused node {:?}: {mismatch}; closed with {PROTOCOL_MISMATCH_CLOSE}. Upgrade the \
-                 gateway and the node together",
+                "refused node {:?}: {mismatch}; closed with {PROTOCOL_MISMATCH_CLOSE}; {hint}. \
+                 Update this node by hand together with the gateway (docs/deploy/upgrades.md)",
                 self.node_id
             ),
         );
         self.close(PROTOCOL_MISMATCH_CLOSE, mismatch);
+    }
+
+    /// The node protocols differ and the node speaks an envelope version the
+    /// gateway accepts (P69): keep the link open for updater messages alone.
+    /// The node is authenticated as on any link; it is not registered, so
+    /// nothing is dispatched to it and nothing it sends but updater messages
+    /// and heartbeats is read.
+    fn open_update_only(
+        &mut self,
+        message: &Value,
+        protocol: Option<i64>,
+        updater: UpdaterSupport,
+        version: u64,
+    ) {
+        let host = message
+            .get("host")
+            .and_then(|host| serde_json::from_value(host.clone()).ok())
+            .and_then(sanitized_host);
+        let role = message
+            .get("role")
+            .and_then(|role| serde_json::from_value(role.clone()).ok());
+        self.registered = true;
+        self.update_only = Some(version);
+        let registry = &self.app.nodes;
+        {
+            let mut state = registry.lock();
+            state.pending_registrations = state.pending_registrations.saturating_sub(1);
+        }
+        self.replace_previous_links();
+        self.touch(true);
+        let stamp = now_ms();
+        let previous = {
+            let mut state = registry.lock();
+            state.refused.remove(&self.node_id);
+            state.update_only.insert(
+                self.node_id.clone(),
+                UpdateOnlyConnection {
+                    link: self.link.clone(),
+                    node: UpdateOnlyNode {
+                        id: self.node_id.clone(),
+                        role,
+                        host,
+                        protocol,
+                        updater,
+                        connected_at: stamp,
+                        last_seen_at: stamp,
+                    },
+                },
+            )
+        };
+        if let Some(previous) = previous {
+            previous.link.close(4000, "replaced by new connection");
+        }
+        self.send(json!({
+            "type": "update_only",
+            "envelope": version,
+            "nodeProtocol": NODE_PROTOCOL_VERSION,
+        }));
+        crate::log::warn_limited(
+            "update-only link",
+            &self.node_id,
+            crate::sockets::REFUSED_NODE_LOG_INTERVAL,
+            &format!(
+                "node {:?} speaks node protocol {} and this gateway {NODE_PROTOCOL_VERSION}: its \
+                 link is update-only (updater envelope {version}); no work is dispatched to it \
+                 until it runs the same node protocol",
+                self.node_id,
+                protocol.map_or_else(|| "1".to_owned(), |protocol| protocol.to_string()),
+            ),
+        );
+        self.app.updates_changed();
+    }
+
+    /// A node that registers replaces its earlier links: the ordinary one,
+    /// with the disconnect events its clients see, and an update-only one.
+    fn replace_previous_links(&self) {
+        let registry = &self.app.nodes;
+        let previous = registry
+            .lock()
+            .connections
+            .get(&self.node_id)
+            .map(|c| c.link.clone());
+        if let Some(previous) = previous {
+            self.app.on_node_disconnect(&self.node_id);
+            previous.close(4000, "replaced by new connection");
+            // The TS gateway's `ws` emitted the old socket's close at once,
+            // while it was still the registered one: a second disconnect.
+            // Reproduced, since clients see its events.
+            registry.lock().connections.remove(&self.node_id);
+            registry.fail_node(&self.node_id);
+            self.app.on_node_disconnect(&self.node_id);
+            registry.fail_node(&self.node_id);
+        }
+        let update_only = registry.lock().update_only.remove(&self.node_id);
+        if let Some(previous) = update_only {
+            previous.link.close(4000, "replaced by new connection");
+        }
+    }
+
+    /// Keep what a refused node said about itself, to name it on the updates
+    /// page as needing an update by hand.
+    fn remember_refused(
+        &self,
+        message: &Value,
+        protocol: Option<i64>,
+        updater: Option<UpdaterSupport>,
+    ) {
+        let node = RefusedNode {
+            id: self.node_id.clone(),
+            role: message
+                .get("role")
+                .and_then(|role| serde_json::from_value(role.clone()).ok()),
+            host: message
+                .get("host")
+                .and_then(|host| serde_json::from_value(host.clone()).ok())
+                .and_then(sanitized_host),
+            protocol,
+            updater,
+            refused_at: now_ms(),
+        };
+        let changed = {
+            let mut state = self.app.nodes.lock();
+            let changed = state.refused.get(&node.id).is_none_or(|known| {
+                (&known.host, known.protocol, &known.updater, known.role)
+                    != (&node.host, node.protocol, &node.updater, node.role)
+            });
+            state.refused.insert(node.id.clone(), node);
+            changed
+        };
+        if changed {
+            self.app.updates_changed();
+        }
+    }
+
+    /// Tell the sender of an updater message that it was not relayed.
+    fn refuse_updater(&self, id: Option<&str>, code: pirc_protocol::updater::RefusalCode) {
+        self.send(pirc_protocol::updater::refusal_frame(id, code));
+    }
+
+    /// One frame on an update-only link: updater messages and heartbeats
+    /// only. Everything else is ignored (and logged once for the link): the
+    /// node protocols differ, so the Gateway cannot tell what it means, and
+    /// nothing is dispatched to the node in return.
+    fn handle_update_only(&mut self, message: Value) {
+        let current = self
+            .app
+            .nodes
+            .lock()
+            .update_only
+            .get(&self.node_id)
+            .is_some_and(|connection| connection.link.id == self.link.id);
+        if !current {
+            return self.close(4000, "replaced by new connection");
+        }
+        match message.get("type").and_then(Value::as_str) {
+            Some("heartbeat") => {
+                self.touch(true);
+                if let Some(connection) = self.app.nodes.lock().update_only.get_mut(&self.node_id) {
+                    connection.node.last_seen_at = now_ms();
+                }
+                self.send(json!({ "type": "heartbeat_ack" }));
+            }
+            Some("updater") => {
+                let id = message.get("id").and_then(Value::as_str).map(str::to_owned);
+                match serde_json::from_value::<UpdaterEnvelope>(message) {
+                    Ok(envelope) => self.relay(envelope),
+                    Err(_) => self.refuse_updater(
+                        id.as_deref(),
+                        pirc_protocol::updater::RefusalCode::Invalid,
+                    ),
+                }
+            }
+            other => {
+                if !self.ignored {
+                    self.ignored = true;
+                    crate::log::warn(&format!(
+                        "node {:?} sent {} on an update-only link; ignored (only updater messages are carried)",
+                        self.node_id,
+                        other.map_or_else(
+                            || "a frame without a type".to_owned(),
+                            |t| format!("{t:?}")
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Pass an updater message on to the coordinator
+    /// ([`crate::updates::relay`]).
+    fn relay(&self, envelope: UpdaterEnvelope) {
+        let speaks = {
+            let state = self.app.nodes.lock();
+            match (
+                state.update_only.get(&self.node_id),
+                state.connections.get(&self.node_id),
+            ) {
+                (Some(connection), _) => Some(connection.node.updater.envelope.clone()),
+                (None, Some(connection)) => connection
+                    .node
+                    .updater
+                    .as_ref()
+                    .map(|updater| updater.envelope.clone()),
+                (None, None) => None,
+            }
+        };
+        // A node on an ordinary link that announced no envelope has no
+        // participant to send for; its frame is not an updater message.
+        let Some(speaks) = speaks else {
+            return self.refuse_updater(
+                Some(&envelope.id),
+                pirc_protocol::updater::RefusalCode::Version,
+            );
+        };
+        crate::updates::relay::from_node(&self.app, &self.node_id, &self.link, envelope, speaks);
     }
 
     fn register(&mut self, message: Value) {
@@ -1153,7 +1510,19 @@ impl LinkSession {
             });
             let envelope_ok = protocol.is_none() || integer.is_some();
             if envelope_ok && integer != Some(i64::from(NODE_PROTOCOL_VERSION)) {
-                return self.refuse_protocol(&mismatch(integer));
+                // The updater envelope is read from the raw frame before the
+                // node protocol is checked: whatever else a node of another
+                // protocol sends, a Gateway can tell whether it can be
+                // updated (P69).
+                let announced = UpdaterSupport::in_register(&message);
+                let version = announced
+                    .as_ref()
+                    .and_then(|support| support.common(&ACCEPTED_ENVELOPE_VERSIONS));
+                if let (Some(updater), Some(version)) = (announced.clone(), version) {
+                    return self.open_update_only(&message, integer, updater, version);
+                }
+                self.remember_refused(&message, integer, announced.clone());
+                return self.refuse_protocol(&mismatch(integer), announced.as_ref());
             }
         }
         let mut parsed = match serde_json::from_value::<NodeMessage>(message) {
@@ -1163,7 +1532,7 @@ impl LinkSession {
             _ => return self.close(1008, "invalid registration"),
         };
         if parsed.protocol != Some(i64::from(NODE_PROTOCOL_VERSION)) {
-            return self.refuse_protocol(&mismatch(parsed.protocol));
+            return self.refuse_protocol(&mismatch(parsed.protocol), parsed.updater.as_ref());
         }
         // A repository key the gateway would not store is not relayed to
         // browsers either; the workspace itself is still registered.
@@ -1200,22 +1569,8 @@ impl LinkSession {
             let mut state = registry.lock();
             state.pending_registrations = state.pending_registrations.saturating_sub(1);
         }
-        let previous = registry
-            .lock()
-            .connections
-            .get(&self.node_id)
-            .map(|c| c.link.clone());
-        if let Some(previous) = previous {
-            self.app.on_node_disconnect(&self.node_id);
-            previous.close(4000, "replaced by new connection");
-            // The TS gateway's `ws` emitted the old socket's close at once,
-            // while it was still the registered one: a second disconnect.
-            // Reproduced, since clients see its events.
-            registry.lock().connections.remove(&self.node_id);
-            registry.fail_node(&self.node_id);
-            self.app.on_node_disconnect(&self.node_id);
-            registry.fail_node(&self.node_id);
-        }
+        self.replace_previous_links();
+        registry.lock().refused.remove(&self.node_id);
         self.touch(true);
         let stamp = now_ms();
         let node = ConnectedNode {
@@ -1224,6 +1579,7 @@ impl LinkSession {
             role: parsed.role,
             modes: parsed.modes,
             workspaces: parsed.workspaces,
+            updater: parsed.updater,
             connected_at: stamp,
             last_seen_at: stamp,
             added: HashMap::new(),
@@ -1384,6 +1740,7 @@ impl LinkSession {
             NodeMessage::ReaderCancel { request_id } => {
                 app.nodes.cancel_reader(node_id, &request_id);
             }
+            NodeMessage::Updater(envelope) => self.relay(envelope),
         }
     }
 
@@ -1393,6 +1750,23 @@ impl LinkSession {
         if !self.registered {
             let mut state = registry.lock();
             state.pending_registrations = state.pending_registrations.saturating_sub(1);
+            return;
+        }
+        if self.update_only.is_some() {
+            let current = {
+                let mut state = registry.lock();
+                let current = state
+                    .update_only
+                    .get(&self.node_id)
+                    .is_some_and(|connection| connection.link.id == self.link.id);
+                if current {
+                    state.update_only.remove(&self.node_id);
+                }
+                current
+            };
+            if current {
+                self.app.updates_changed();
+            }
             return;
         }
         let current = {
@@ -1814,6 +2188,9 @@ pub(crate) async fn run_charged(
 }
 
 #[cfg(test)]
+mod update_only_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1868,6 +2245,8 @@ mod tests {
             node_id: node_id.to_owned(),
             link: Arc::new(Link { id: 1, outbox }),
             registered: false,
+            update_only: None,
+            ignored: false,
             seen: Arc::new(Mutex::new((Instant::now(), false))),
         };
         let mut frame = json!({ "type": "register", "role": "node",
@@ -2091,6 +2470,7 @@ mod tests {
             Connection {
                 link: link.clone(),
                 node: ConnectedNode {
+                    updater: None,
                     host: None,
                     id: "node".into(),
                     role: NodeRole::Node,

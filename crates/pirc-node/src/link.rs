@@ -89,6 +89,11 @@ pub const CLOSE_HANDSHAKE_MS: u64 = 1_000;
 /// Browser live-view frames are skipped while this much is queued on the link.
 pub const BROWSER_FRAME_BACKLOG_BYTES: usize = 4 * 1024 * 1024;
 
+/// Bytes the link may have queued before an update participant's message is
+/// refused as `busy`: a few envelopes, never a backlog behind the node's
+/// other traffic.
+pub const UPDATER_BACKLOG_MAX_BYTES: usize = 4 * pirc_protocol::updater::ENVELOPE_MAX_BYTES;
+
 /// What every module sends frames to the gateway with. Cheap to clone; the
 /// frames of one sender keep their order.
 ///
@@ -104,6 +109,9 @@ pub struct LinkSender {
 struct LinkState {
     socket: Option<Socket>,
     registered: bool,
+    /// The Gateway keeps this link for updater messages alone (the node
+    /// protocols differ): the envelope version it answered with.
+    update_only: Option<u64>,
     next_id: u64,
 }
 
@@ -156,6 +164,7 @@ impl LinkSender {
             buffered: buffered.clone(),
         });
         state.registered = false;
+        state.update_only = None;
         LinkQueue {
             id: state.next_id,
             frames,
@@ -171,6 +180,21 @@ impl LinkSender {
         }
     }
 
+    /// The Gateway answered `update_only` on socket `id`: the link carries
+    /// updater messages and heartbeats, nothing else, until it closes.
+    pub fn set_update_only(&self, id: u64, envelope: u64) {
+        let mut state = self.lock();
+        if state.socket.as_ref().is_some_and(|socket| socket.id == id) {
+            state.update_only = Some(envelope);
+        }
+    }
+
+    /// Whether the open link is update-only.
+    pub fn is_update_only(&self) -> bool {
+        let state = self.lock();
+        state.update_only.is_some() && state.socket.is_some()
+    }
+
     /// Socket `id` closed (core). False when another socket had already
     /// replaced it: its close is not the link's.
     pub fn close(&self, id: u64) -> bool {
@@ -180,6 +204,7 @@ impl LinkSender {
         }
         state.socket = None;
         state.registered = false;
+        state.update_only = None;
         true
     }
 
@@ -215,6 +240,32 @@ impl LinkSender {
             return false;
         };
         Self::queue(socket, frame(message))
+    }
+
+    /// An update participant's message, on an ordinary link or an
+    /// update-only one ([`pirc_protocol::updater`]). Refused, with the
+    /// code to tell the participant, when there is no such link or the link
+    /// has a backlog.
+    pub fn send_updater(
+        &self,
+        message: &NodeMessage,
+    ) -> Result<(), pirc_protocol::updater::RefusalCode> {
+        use pirc_protocol::updater::RefusalCode;
+        let state = self.lock();
+        let Some(socket) = &state.socket else {
+            return Err(RefusalCode::Unavailable);
+        };
+        if !(state.registered || state.update_only.is_some()) {
+            return Err(RefusalCode::Unavailable);
+        }
+        if socket.buffered.load(Ordering::Acquire) > UPDATER_BACKLOG_MAX_BYTES {
+            return Err(RefusalCode::Busy);
+        }
+        if Self::queue(socket, frame(message)) {
+            Ok(())
+        } else {
+            Err(RefusalCode::Unavailable)
+        }
     }
 
     /// `sendAgentFrame`: frames that need a registered link (agent
@@ -846,8 +897,14 @@ fn within_limits(message: &GatewayMessage) -> bool {
         | GatewayMessage::Modes { .. }
         | GatewayMessage::Models { .. }
         | GatewayMessage::HeartbeatAck
+        | GatewayMessage::UpdateOnly { .. }
+        | GatewayMessage::UpdaterRefused { .. }
         | GatewayMessage::TerminalInput { .. }
         | GatewayMessage::TerminalClose { .. } => true,
+        // The outer layer, as the Gateway checks it on its side of the link.
+        GatewayMessage::Updater(envelope) => envelope
+            .check(&pirc_protocol::updater::SPOKEN_ENVELOPE_VERSIONS)
+            .is_ok(),
     }
 }
 
@@ -878,6 +935,35 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
                 node.config.daemon_url,
                 providers.join(", ")
             ));
+            return;
+        }
+        GatewayMessage::UpdateOnly {
+            envelope,
+            node_protocol,
+        } => {
+            if !*registered && pirc_protocol::updater::SPOKEN_ENVELOPE_VERSIONS.contains(&envelope)
+            {
+                node.link.set_update_only(id, envelope);
+                crate::log::warn(&format!(
+                    "the gateway runs node protocol {node_protocol} and this node {NODE_PROTOCOL_VERSION}: \
+                     the link is update-only (updater envelope {envelope}); this node does no work \
+                     until it is updated to the gateway's version"
+                ));
+            }
+            return;
+        }
+        GatewayMessage::Updater(envelope) => {
+            if *registered || node.link.is_update_only() {
+                node.participant.deliver(&envelope.frame());
+            }
+            return;
+        }
+        GatewayMessage::UpdaterRefused { id: refused, code } => {
+            if *registered || node.link.is_update_only() {
+                node.participant.deliver(
+                    &serde_json::json!({ "type": "updater_refused", "id": refused, "code": code }),
+                );
+            }
             return;
         }
         _ => {}
@@ -944,7 +1030,10 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
         }
         GatewayMessage::HeartbeatAck
         | GatewayMessage::RegistrationError { .. }
-        | GatewayMessage::Registered { .. } => {}
+        | GatewayMessage::Registered { .. }
+        | GatewayMessage::UpdateOnly { .. }
+        | GatewayMessage::Updater(_)
+        | GatewayMessage::UpdaterRefused { .. } => {}
     }
 }
 
@@ -1017,6 +1106,7 @@ async fn registration(node: &Node) -> Registration {
         modes: node.config.modes.clone(),
         protocol: Some(i64::from(NODE_PROTOCOL_VERSION)),
         host: Some(host_report(node).await),
+        updater: Some(pirc_protocol::UpdaterSupport::this_binary()),
         workspaces: workspaces
             .into_iter()
             .zip(details)
@@ -1468,6 +1558,7 @@ mod tests {
             protocol: Some(9),
             workspaces: Vec::new(),
             host: None,
+            updater: None,
         })
     }
 
@@ -1626,6 +1717,80 @@ mod tests {
             "gateway_offline",
             "the node's close answers it"
         );
+    }
+
+    /// The link the Gateway kept for the updater envelope alone takes its
+    /// `updater` messages and nothing else, and the participant gets them.
+    #[tokio::test]
+    async fn an_update_only_link_hands_updater_frames_to_the_participant_and_does_no_work() {
+        use tokio::io::{AsyncBufReadExt, BufReader};
+        let (_dir, node) = crate::app::tests::workspace_test_node().await;
+        let queue = node.link.open();
+        let id = queue.id;
+        let stream =
+            tokio::net::UnixStream::connect(node.config.participant_socket.clone().unwrap())
+                .await
+                .unwrap();
+        let mut participant = BufReader::new(stream);
+        let message = || {
+            GatewayMessage::Updater(pirc_protocol::UpdaterEnvelope {
+                envelope: 1,
+                id: "a-1".into(),
+                plan: None,
+                body: serde_json::json!({ "x": 1 }),
+            })
+        };
+        let mut registered = false;
+        // Before the Gateway says `update_only` the node is not registered
+        // and not update-only: nothing is delivered.
+        handle(&node, id, &mut registered, message()).await;
+        assert!(received(&mut participant).await.is_none());
+        // An envelope version this node does not speak changes nothing.
+        let update_only = |envelope| GatewayMessage::UpdateOnly {
+            envelope,
+            node_protocol: NODE_PROTOCOL_VERSION + 1,
+        };
+        handle(&node, id, &mut registered, update_only(2)).await;
+        assert!(!node.link.is_update_only());
+        handle(&node, id, &mut registered, update_only(1)).await;
+        assert!(node.link.is_update_only());
+        assert!(!node.link.is_registered() && !registered);
+        // Updater frames reach the participant, nothing else is handled.
+        handle(&node, id, &mut registered, message()).await;
+        let line = received(&mut participant).await.expect("delivered");
+        let delivered: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(delivered, message_frame());
+        handle(
+            &node,
+            id,
+            &mut registered,
+            GatewayMessage::UpdaterRefused {
+                id: Some("m".into()),
+                code: "busy".into(),
+            },
+        )
+        .await;
+        let refused = received(&mut participant).await.expect("delivered");
+        assert!(refused.contains(r#""code":"busy""#), "{refused}");
+        handle(&node, id, &mut registered, GatewayMessage::HeartbeatAck).await;
+        assert!(received(&mut participant).await.is_none());
+        // A new socket starts as an ordinary link again.
+        let _next = node.link.open();
+        assert!(!node.link.is_update_only());
+        node.close().await;
+
+        async fn received(participant: &mut BufReader<tokio::net::UnixStream>) -> Option<String> {
+            let mut line = String::new();
+            tokio::time::timeout(Duration::from_millis(300), participant.read_line(&mut line))
+                .await
+                .ok()
+                .map(|_| line)
+        }
+
+        fn message_frame() -> Value {
+            serde_json::json!({ "type": "updater", "envelope": 1, "id": "a-1", "plan": null,
+                "body": { "x": 1 } })
+        }
     }
 
     #[test]

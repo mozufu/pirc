@@ -1,0 +1,7 @@
+{
+  "type": "updater",
+  "envelope": 1,
+  "id": "m-0001",
+  "plan": null,
+  "body": "an answer that is not an object"
+}

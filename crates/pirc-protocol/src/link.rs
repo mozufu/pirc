@@ -10,6 +10,7 @@ use crate::inference::{AssistantDelta, InferenceErrorCode, InferenceRequest, Mes
 use crate::mode::{Mode, ModeId};
 use crate::models::Models;
 use crate::reader::{ReaderDigest, ReaderError};
+use crate::updater::{UpdaterEnvelope, UpdaterSupport};
 
 /// Node → gateway. `Register` must be the first frame and only the first:
 /// the receiver rejects a later one (TS parses registration separately).
@@ -125,6 +126,10 @@ pub enum NodeMessage {
     ReaderCancel {
         request_id: String,
     },
+    /// An update participant's message for the update coordinator, relayed
+    /// by the Gateway without reading its `body` (P69, [`crate::updater`]).
+    /// Also valid on an update-only link.
+    Updater(UpdaterEnvelope),
 }
 
 /// The registration a node sends first.
@@ -149,6 +154,16 @@ pub struct Registration {
         deserialize_with = "lenient_host"
     )]
     pub host: Option<HostReport>,
+    /// The updater envelope versions this node speaks (P69). A field that
+    /// never changes from 0.11.0 on: the Gateway reads it from the raw frame
+    /// before it checks `protocol` ([`UpdaterSupport::in_register`]). Absent
+    /// from earlier nodes; a value that is not valid reads as absent.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::updater::lenient_support"
+    )]
+    pub updater: Option<UpdaterSupport>,
 }
 
 /// A host report that is a valid [`HostReport`], else `None`: a report must
@@ -369,6 +384,27 @@ pub enum GatewayMessage {
         request_id: String,
         #[serde(with = "crate::reader::result")]
         result: Result<ReaderDigest, ReaderError>,
+    },
+    /// The update coordinator's message for an update participant, relayed
+    /// without reading its `body` (P69, [`crate::updater`]).
+    Updater(UpdaterEnvelope),
+    /// The Gateway could not pass an `updater` message on, so its sender does
+    /// not wait for an answer ([`crate::updater::RefusalCode`]). `id` is the
+    /// message's, when it had a readable one.
+    UpdaterRefused {
+        #[serde(default)]
+        id: Option<String>,
+        code: String,
+    },
+    /// The node protocols differ and the Gateway keeps the link open for the
+    /// updater envelope alone (instead of closing it with
+    /// [`crate::PROTOCOL_MISMATCH_CLOSE`]), at envelope version `envelope`.
+    /// It comes first and replaces `registered`: nothing but `updater`
+    /// messages and heartbeats is carried, and no work is dispatched.
+    /// `node_protocol` is the Gateway's, for the node's log.
+    UpdateOnly {
+        envelope: u64,
+        node_protocol: u32,
     },
 }
 

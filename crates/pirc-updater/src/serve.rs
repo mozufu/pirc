@@ -474,6 +474,13 @@ impl Server {
             }
             Op::Drained { plan } => self.on_drained(&plan).map(Response::plan),
             Op::Renew { plan, digest } => self.renew(&plan, &digest).map(Response::plan),
+            // Participants' messages (P48, P69) have no coordinator side yet;
+            // the Gateway tells the participant so, and the node stays one
+            // that is updated by hand.
+            Op::Relay { node, .. } => Err(Failure::new(
+                Failure::UNSUPPORTED,
+                format!("this updater does not take part messages yet (from node {node:?})"),
+            )),
         };
         result.unwrap_or_else(|failure| {
             // Escaped: the message may repeat what the client sent.

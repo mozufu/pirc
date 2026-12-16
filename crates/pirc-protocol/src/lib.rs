@@ -22,6 +22,7 @@ pub mod pot_result;
 pub mod reader;
 mod repo;
 mod socket_path;
+pub mod updater;
 
 pub use host::{ChromiumReport, ChromiumStatus};
 pub use inference::{
@@ -40,6 +41,7 @@ pub use models::{InferenceConfig, Model, ModelApi, ModelRef, Models, Provider, T
 pub use reader::{ReaderDigest, ReaderError};
 pub use repo::{REPO_MAX_CHARS, normalize_origin, valid_repo};
 pub use socket_path::SocketPath;
+pub use updater::{UpdaterEnvelope, UpdaterSupport};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;

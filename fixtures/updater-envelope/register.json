@@ -1,0 +1,14 @@
+{
+  "type": "register",
+  "role": "node",
+  "protocol": 22,
+  "workspaces": [],
+  "modes": ["directory"],
+  "host": {
+    "version": "0.11.0",
+    "platform": "linux-x86_64",
+    "schema": 2104,
+    "installKind": "native"
+  },
+  "updater": { "envelope": [1] }
+}

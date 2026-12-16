@@ -534,6 +534,12 @@ fn the_socket_is_owner_only_and_answers_one_request_per_connection() {
             "{\"protocol\":1,\"request\":{\"op\":\"prepare\",\"version\":\"latest\"}}\n",
             "invalid",
         ),
+        // A participant's message (P69): this updater has no coordinator
+        // side for it yet, and says so.
+        (
+            "{\"protocol\":1,\"request\":{\"op\":\"relay\",\"node\":\"gpu\",\"envelope\":{}}}\n",
+            "unsupported",
+        ),
     ] {
         let answer = ask(&path, line.as_bytes());
         assert_eq!(answer["error"]["code"], expected, "{line}");

@@ -201,6 +201,7 @@ pub(super) fn app_with(extra: &[(&str, &str)]) -> (AppState, tempfile::TempDir, 
 }
 pub(super) fn node() -> crate::nodes::ConnectedNode {
     crate::nodes::ConnectedNode {
+        updater: None,
         host: None,
         id: "node".into(),
         role: pirc_protocol::NodeRole::Node,

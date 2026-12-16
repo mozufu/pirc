@@ -123,6 +123,10 @@ pub struct NodeConfig {
     pub grant_roots: Vec<std::path::PathBuf>,
     pub browser: BrowserSettings,
     pub sandbox: SandboxSettings,
+    /// The owner-only Unix socket an update participant (the updater on this
+    /// host) talks to this node through (`PIRC_PARTICIPANT_SOCKET`, P48,
+    /// P69). Default `<state>/participant.sock`; `off` turns it off.
+    pub participant_socket: Option<PathBuf>,
     pub lease_ttl_ms: u64,
     pub interaction_ttl_ms: u64,
     pub shutdown_grace_ms: u64,
@@ -202,6 +206,8 @@ impl NodeConfig {
         let (agent_command, agent_args) = agent_command(env)?;
         let upload_max_bytes = upload_limit(env)?;
         let truthy = |name: &str| env.get(name).filter(|value| !value.is_empty());
+        let participant_socket =
+            participant_socket(env.get("PIRC_PARTICIPANT_SOCKET"), &dirs.state_dir)?;
         let browser = BrowserSettings {
             enabled: bool_var(env.get("PIRC_BROWSER"), true),
             executable: find_browser_executable(env, truthy("PIRC_BROWSER_EXECUTABLE")),
@@ -252,6 +258,7 @@ impl NodeConfig {
             sandbox: SandboxSettings {
                 srt: truthy("PIRC_SANDBOX_SRT").map(str::to_owned),
             },
+            participant_socket,
             lease_ttl_ms: integer(env.get("PIRC_LEASE_TTL_MS"), 30_000),
             interaction_ttl_ms: integer(env.get("PIRC_INTERACTION_TTL_MS"), 3_600_000),
             shutdown_grace_ms: integer(env.get("PIRC_SHUTDOWN_GRACE_MS"), 5_000),
@@ -422,11 +429,45 @@ fn which(env: &Env, name: &str) -> Option<PathBuf> {
         .find(|candidate| executable(candidate))
 }
 
+/// `PIRC_PARTICIPANT_SOCKET`: an absolute path, `off`, or unset (the
+/// socket in the state directory, which is private to the node).
+fn participant_socket(
+    value: Option<&str>,
+    state_dir: &Path,
+) -> Result<Option<PathBuf>, ConfigError> {
+    match value.map(str::trim) {
+        None | Some("") => Ok(Some(state_dir.join("participant.sock"))),
+        Some("off") => Ok(None),
+        Some(path) if Path::new(path).is_absolute() => Ok(Some(PathBuf::from(path))),
+        Some(_) => error("PIRC_PARTICIPANT_SOCKET must be an absolute path or `off`"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const TOKEN: &str = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+
+    #[test]
+    fn the_participant_socket_is_private_by_default_and_can_be_moved_or_off() {
+        let state = Path::new("/var/lib/pirc");
+        assert_eq!(
+            participant_socket(None, state).unwrap(),
+            Some(PathBuf::from("/var/lib/pirc/participant.sock"))
+        );
+        assert_eq!(
+            participant_socket(Some(" "), state).unwrap(),
+            Some(PathBuf::from("/var/lib/pirc/participant.sock"))
+        );
+        assert_eq!(participant_socket(Some("off"), state).unwrap(), None);
+        assert_eq!(
+            participant_socket(Some("/run/pirc/p.sock"), state).unwrap(),
+            Some(PathBuf::from("/run/pirc/p.sock"))
+        );
+        assert!(participant_socket(Some("p.sock"), state).is_err());
+        assert!(participant_socket(Some("@abstract"), state).is_err());
+    }
 
     /// `nodeEnvironment()` of role-executables.test.ts.
     fn node_env<'a>(state: &'a str, extra: &[(&'a str, &'a str)]) -> Env {

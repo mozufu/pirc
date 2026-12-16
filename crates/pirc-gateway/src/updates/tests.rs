@@ -712,6 +712,7 @@ async fn reading_needs_authentication_but_no_client_version() {
 async fn nodes_without_a_report_are_listed_as_unknown() {
     let (app, _dir) = app_with_models(json!({}));
     let mut node = crate::nodes::ConnectedNode {
+        updater: None,
         id: "unreported".into(),
         role: pirc_protocol::NodeRole::Node,
         modes: Vec::new(),
@@ -748,6 +749,7 @@ async fn a_nodes_reported_chromium_is_listed_with_it() {
         status: pirc_protocol::ChromiumStatus::TooOld,
     };
     let node = crate::nodes::ConnectedNode {
+        updater: None,
         id: "old-chromium".into(),
         role: pirc_protocol::NodeRole::Node,
         modes: Vec::new(),
@@ -929,6 +931,7 @@ async fn the_wait_counts_only_components_this_installation_runs() {
     // No chat node: the normal 48 hours.
     assert_eq!(now_document(&app)["offers"][0]["waitHours"], 48);
     let chat = crate::nodes::ConnectedNode {
+        updater: None,
         id: "chat".into(),
         role: pirc_protocol::NodeRole::Chat,
         modes: Vec::new(),

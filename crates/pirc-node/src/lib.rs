@@ -5,7 +5,9 @@
 //! ptc-guest`, `pirc_ptc`).
 //!
 //! The node never listens on a port: it connects out to the gateway and
-//! answers relayed requests through its own router. Its agents run as
+//! answers relayed requests through its own router. (Its only listening
+//! sockets are Unix sockets in its private state directory: the inference
+//! socket of its agents and [`participant`], the update participant's.) Its agents run as
 //! sandboxed subprocesses speaking JSONL RPC, and reach models through the
 //! node's inference socket.
 //!
@@ -63,6 +65,7 @@ pub mod memory_mirror;
 pub mod models;
 pub mod node;
 pub mod panels;
+pub mod participant;
 #[doc(hidden)]
 pub mod persistence;
 pub mod pot_browser;

@@ -89,7 +89,7 @@ fn bad_answer(problem: &str) -> ApiError {
 
 /// One request over the socket and the answer's line; none when the
 /// updater cannot be reached in time.
-async fn exchange(path: &Path, op: Op, limit: Duration) -> Option<Vec<u8>> {
+pub(super) async fn exchange(path: &Path, op: Op, limit: Duration) -> Option<Vec<u8>> {
     let exchange = async {
         let mut stream = UnixStream::connect(path).await.ok()?;
         let mut line = serde_json::to_vec(&Request::new(op)).ok()?;
@@ -107,7 +107,7 @@ async fn exchange(path: &Path, op: Op, limit: Duration) -> Option<Vec<u8>> {
 }
 
 /// The answer's line read, or why not.
-fn answer_of(answer: &[u8]) -> Result<Response, String> {
+pub(super) fn answer_of(answer: &[u8]) -> Result<Response, String> {
     if answer.len() > MAX_LINE_BYTES {
         return Err("too long".to_owned());
     }

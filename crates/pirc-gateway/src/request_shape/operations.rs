@@ -36,6 +36,7 @@ impl World {
         let node_log = log.clone();
         app.nodes.set_test_node(
             crate::nodes::ConnectedNode {
+                updater: None,
                 host: None,
                 id: "work".into(),
                 role: NodeRole::Node,

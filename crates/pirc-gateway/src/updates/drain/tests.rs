@@ -368,6 +368,7 @@ fn record_node(f: &Fixture) -> Arc<Mutex<Vec<pirc_protocol::NodeHttpRequest>>> {
     let recorded = requests.clone();
     f.app.nodes.set_test_node(
         crate::nodes::ConnectedNode {
+            updater: None,
             host: None,
             id: "node".into(),
             role: pirc_protocol::NodeRole::Chat,

@@ -1,0 +1,8 @@
+{
+  "type": "register",
+  "role": "node",
+  "protocol": 9999,
+  "workspaces": "a shape this node protocol changed",
+  "modes": { "also": "changed" },
+  "updater": { "envelope": [1] }
+}
