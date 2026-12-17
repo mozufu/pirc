@@ -12,8 +12,10 @@ import 'package:pirc_app/src/notifications/notification_open.dart';
 import 'package:pirc_app/src/platform/notifications.dart';
 import 'package:pirc_app/src/platform/push.dart';
 import 'package:pirc_app/src/router.dart';
+import 'package:pirc_app/src/work/work_conversation.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 
@@ -431,17 +433,108 @@ void main() {
         expect(_location().toString(), location);
         if (target['type'] == 'approval' || target['type'] == 'budget') {
           final requested = gateway.requests.map((r) => r.path).toSet();
-          expect(
-            requested,
-            contains(
-              target['type'] == 'approval'
-                  ? '/api/model-approvals/a1'
-                  : '/api/budget-requests/b1',
-            ),
-          );
+          final detail = target['type'] == 'approval'
+              ? '/api/model-approvals/a1'
+              : '/api/budget-requests/b1';
+          expect(requested, contains(detail));
+          expect(gateway.sent('GET', detail), hasLength(1));
         }
       });
     }
+    appTest(
+      'a one-shot decision link opens one sheet, clears only its query and '
+      'does not reopen',
+      (tester) async {
+        final session = FixtureSession('joined-mid-stream.json');
+        final gateway = session.install();
+        final approval = {
+          'id': 'a1',
+          'potId': 'p-butler',
+          'workTitle': 'Tidy the API docs',
+          'workspaceId': 'm3air:notes',
+          'provider': 'anthropic',
+          'model': 'Claude Opus',
+          'thinking': 'high',
+          'instruction': 'Compare the three API specs.',
+          'instructionDigest': 'digest123',
+          'reason': 'Three specs disagree',
+          'estimateMicros': 300000,
+          'remainingMicros': 15800000,
+          'state': 'pending',
+          'createdAt': _now.millisecondsSinceEpoch,
+        };
+        gateway.json['GET /api/model-approvals/a1'] = (_) => {
+          'approval': approval,
+        };
+        gateway.json['GET /api/model-approvals'] = (_) => {
+          'approvals': <Object?>[],
+        };
+        gateway.json['GET /api/effect-approvals'] = (_) => {
+          'effectApprovals': <Object?>[],
+        };
+        gateway.json['GET /api/pots'] = (_) => {
+          'pots': [potJson('p-butler', 'Butler', color: 1)],
+        };
+        gateway.json['GET /api/pot-works'] = (_) => {'works': <Object?>[]};
+        gateway.json['GET /api/workspaces'] = (_) => {
+          'workspaces': [
+            {
+              'id': 'm3air:notes',
+              'hostId': 'h',
+              'displayName': 'Notes',
+              'mode': 'default',
+              'kind': 'directory',
+            },
+          ],
+        };
+        _container = await pumpApp(
+          tester,
+          gateway: gateway,
+          width: 375,
+          height: 900,
+          location: '/work?open=s2&approval=a1',
+          notifications: FakeNotifications(),
+          reduceMotion: true,
+          overrides: [clockProvider.overrideWithValue(() => _now)],
+        );
+        expect(_location().toString(), '/work?open=s2');
+        expect(find.byType(WorkConversation), findsOneWidget);
+        expect(find.text('Allow once'), findsOneWidget);
+        expect(gateway.sent('GET', '/api/model-approvals/a1'), hasLength(1));
+        expect(gateway.sent('POST', '/api/model-approvals/a1/answer'), isEmpty);
+
+        // A resize rebuilds the tab under the open sheet: one sheet, one
+        // request, same open item.
+        tester.view.physicalSize = const Size(700, 900);
+        await tester.pumpAndSettle();
+        expect(_location().toString(), '/work?open=s2');
+        expect(find.byType(WorkConversation), findsOneWidget);
+        expect(find.text('Allow once'), findsOneWidget);
+        expect(gateway.sent('GET', '/api/model-approvals/a1'), hasLength(1));
+
+        tester.view.physicalSize = const Size(375, 900);
+        await tester.pumpAndSettle();
+        expect(find.text('Allow once'), findsOneWidget);
+        expect(gateway.sent('GET', '/api/model-approvals/a1'), hasLength(1));
+
+        // Back closes the sheet without writing or losing the open item.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Allow once'), findsNothing);
+        expect(_location().toString(), '/work?open=s2');
+        expect(find.byType(WorkConversation), findsOneWidget);
+        expect(gateway.sent('POST', '/api/model-approvals/a1/answer'), isEmpty);
+
+        // Later rebuilds do not reopen the sheet or repeat the request.
+        tester.view.physicalSize = const Size(700, 900);
+        await tester.pumpAndSettle();
+        expect(find.text('Allow once'), findsNothing);
+        expect(_location().toString(), '/work?open=s2');
+        expect(find.byType(WorkConversation), findsOneWidget);
+        expect(gateway.sent('GET', '/api/model-approvals/a1'), hasLength(1));
+        expect(gateway.sent('POST', '/api/model-approvals/a1/answer'), isEmpty);
+      },
+    );
   });
 
   group('the background client target', () {
