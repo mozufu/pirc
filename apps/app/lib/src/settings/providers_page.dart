@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
@@ -78,7 +79,22 @@ class ProvidersPage extends ConsumerWidget {
                   ),
                   trailing: p['readOnly'] == true || p['source'] == 'oauth'
                       ? null
-                      : PopupMenuButton<String>(
+                      : PircActionMenu<String>(
+                          tooltip: l10n.moreActions,
+                          semanticLabel: l10n.moreActions,
+                          barrierLabel: l10n.close,
+                          items: [
+                            PircSelectOption(
+                              value: 'key',
+                              label: l10n.providersReplaceKey,
+                            ),
+                            PircSelectOption(
+                              value: 'remove',
+                              label: l10n.providersRemove,
+                              danger: true,
+                              dividerBefore: true,
+                            ),
+                          ],
                           onSelected: (action) async {
                             if (action == 'remove') {
                               await run((api) => api.remove('${p['id']}'));
@@ -100,16 +116,6 @@ class ProvidersPage extends ConsumerWidget {
                               }
                             }
                           },
-                          itemBuilder: (_) => [
-                            PopupMenuItem(
-                              value: 'key',
-                              child: Text(l10n.providersReplaceKey),
-                            ),
-                            PopupMenuItem(
-                              value: 'remove',
-                              child: Text(l10n.providersRemove),
-                            ),
-                          ],
                         ),
                 ),
               ListTile(
@@ -193,15 +199,20 @@ class _DefaultModel extends StatelessWidget {
         : '${current['provider']}/${current['id']}';
     return ListTile(
       title: Text(l10n.providersDefaultModel),
-      trailing: DropdownButton<String?>(
+      trailing: PircSelectField<String?>(
         key: const Key('default-model'),
+        variant: PircSelectFieldVariant.settings,
         value: options.any((o) => '${o.$1}/${o.$2}' == selected)
             ? selected
             : null,
-        hint: Text(l10n.modelDefault),
-        items: [
+        hint: l10n.modelDefault,
+        semanticLabel: l10n.providersDefaultModel,
+        closeLabel: l10n.close,
+        barrierLabel: l10n.close,
+        title: l10n.providersDefaultModel,
+        options: [
           for (final (provider, id, name) in options)
-            DropdownMenuItem(value: '$provider/$id', child: Text(name)),
+            PircSelectOption<String?>(value: '$provider/$id', label: name),
         ],
         onChanged: (value) {
           if (value == null) return;
@@ -328,18 +339,22 @@ class _AddProviderState extends ConsumerState<_AddProvider> {
             if (presets == null && _error == null)
               const Center(child: CircularProgressIndicator())
             else if (presets != null)
-              DropdownButton<Map<String, Object?>>(
-                isExpanded: true,
+              PircSelectField<Map<String, Object?>>(
+                key: const Key('provider-preset'),
                 value: _preset,
-                hint: Text(l10n.providersPreset),
-                items: [
+                hint: l10n.providersPreset,
+                semanticLabel: l10n.providersPreset,
+                title: l10n.providersPreset,
+                closeLabel: l10n.close,
+                barrierLabel: l10n.close,
+                options: [
                   for (final p in presets)
-                    DropdownMenuItem(value: p, child: Text('${p['name']}')),
+                    PircSelectOption(value: p, label: '${p['name']}'),
                 ],
                 onChanged: (p) => setState(() {
                   _preset = p;
                   _models = null;
-                  _id.text = '${p?['id'] ?? ''}';
+                  _id.text = '${p['id'] ?? ''}';
                 }),
               ),
             TextField(
