@@ -154,6 +154,13 @@ go to the owner first.
 
 **Done when:** the owner marks the list complete.
 
+### 3.1 — Flutter interaction and visual consistency
+
+[Implementation plan and baseline](app-ui-consistency.md) (P0–P3). Start with motion
+tokens, Material defaults and the connection frame. After P1-1, verify Back on an
+Android phone and a portrait tablet before continuing with the side pane and drawer.
+The baseline checks are not acceptance of the proposed changes.
+
 ## Step 4 — Reliability items from M9
 
 Behavior the M9 review checked that is about reliability, not security; each
