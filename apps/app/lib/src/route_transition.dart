@@ -9,20 +9,25 @@ bool pircRouteIsWide(double width) => width >= PircBreakpoints.landscape;
 /// Push duration of a shared pirc page: 300 ms `enter` below 900, 150 ms
 /// `fast` for the wide cross-fade; the policy turns it into a 150 ms fade
 /// under reduced motion and zero when off.
-Duration pircRouteForwardDuration(PircMotionPolicy policy, double width) {
-  if (policy.isOff) return Duration.zero;
-  return policy.transition(
-    pircRouteIsWide(width) ? PircMotion.fast : PircMotion.enter,
-  );
-}
+Duration pircRouteForwardDuration(PircMotionPolicy policy, double width) =>
+    _pircRouteDuration(policy, width, reverse: false);
 
 /// Pop duration of a shared pirc page: 200 ms `exit` below 900, 150 ms `fast`
 /// for the wide cross-fade; 150 ms under reduced motion and zero when off.
-Duration pircRouteReverseDuration(PircMotionPolicy policy, double width) {
-  if (policy.isOff) return Duration.zero;
-  return policy.transition(
-    pircRouteIsWide(width) ? PircMotion.fast : PircMotion.exit,
-  );
+Duration pircRouteReverseDuration(PircMotionPolicy policy, double width) =>
+    _pircRouteDuration(policy, width, reverse: true);
+
+Duration _pircRouteDuration(
+  PircMotionPolicy policy,
+  double width, {
+  required bool reverse,
+}) {
+  final full = pircRouteIsWide(width)
+      ? PircMotion.fast
+      : reverse
+      ? PircMotion.exit
+      : PircMotion.enter;
+  return policy.transition(full);
 }
 
 /// Builds the shared page for a real route (`/settings`, `/me` and the
@@ -80,32 +85,27 @@ class PircTransitionPage<T> extends CustomTransitionPage<T> {
 class _PircTransitionRoute<T> extends PageRoute<T> {
   _PircTransitionRoute(PircTransitionPage<T> page)
     : _motion = page.motion,
-      _wide = pircRouteIsWide(page.width),
+      _width = page.width,
       super(settings: page);
 
   PircTransitionPage<T> get _page => settings as PircTransitionPage<T>;
 
   PircMotionPolicy _motion;
-  bool _wide;
+  double _width;
+  bool _nextIsShared = false;
+  bool get nextIsShared => _nextIsShared;
   AnimationController? _controller;
   PircMotionPolicy? _pendingMotion;
   double? _pendingWidth;
   bool _motionUpdateScheduled = false;
   bool _disposed = false;
 
-  Duration _forward(PircMotionPolicy policy) => policy.isOff
-      ? Duration.zero
-      : policy.transition(_wide ? PircMotion.fast : PircMotion.enter);
-
-  Duration _reverse(PircMotionPolicy policy) => policy.isOff
-      ? Duration.zero
-      : policy.transition(_wide ? PircMotion.fast : PircMotion.exit);
+  @override
+  Duration get transitionDuration => pircRouteForwardDuration(_motion, _width);
 
   @override
-  Duration get transitionDuration => _forward(_motion);
-
-  @override
-  Duration get reverseTransitionDuration => _reverse(_motion);
+  Duration get reverseTransitionDuration =>
+      pircRouteReverseDuration(_motion, _width);
 
   @override
   Color? get barrierColor => _page.barrierColor;
@@ -124,6 +124,12 @@ class _PircTransitionRoute<T> extends PageRoute<T> {
 
   @override
   bool get opaque => _page.opaque;
+
+  @override
+  void didChangeNext(Route<dynamic>? nextRoute) {
+    _nextIsShared = nextRoute is _PircTransitionRoute;
+    super.didChangeNext(nextRoute);
+  }
 
   @override
   Widget buildPage(
@@ -162,8 +168,10 @@ class _PircTransitionRoute<T> extends PageRoute<T> {
   /// Called from the transition widget when its live policy or width changes.
   void scheduleMotionSync(PircMotionPolicy motion, double width) {
     if (_disposed) return;
-    final wide = pircRouteIsWide(width);
-    if (motion == _motion && wide == _wide) return;
+    if (motion == _motion &&
+        pircRouteIsWide(width) == pircRouteIsWide(_width)) {
+      return;
+    }
     _pendingMotion = motion;
     _pendingWidth = width;
     if (_motionUpdateScheduled) return;
@@ -180,14 +188,14 @@ class _PircTransitionRoute<T> extends PageRoute<T> {
   }
 
   void _applyMotion(PircMotionPolicy motion, double width) {
-    final wide = pircRouteIsWide(width);
-    if (motion == _motion && wide == _wide) return;
+    final wideChanged = pircRouteIsWide(width) != pircRouteIsWide(_width);
+    if (motion == _motion && !wideChanged) return;
     _motion = motion;
-    _wide = wide;
+    _width = width;
     final controller = _controller;
     if (controller == null || _disposed) return;
-    final forward = _forward(motion);
-    final reverse = _reverse(motion);
+    final forward = transitionDuration;
+    final reverse = reverseTransitionDuration;
     final animating =
         controller.isAnimating ||
         controller.status == AnimationStatus.forward ||
@@ -212,6 +220,8 @@ class _PircTransitionRoute<T> extends PageRoute<T> {
     if (remaining <= Duration.zero) {
       controller.stop();
       controller.value = target;
+    } else if (reversing) {
+      controller.animateBack(target, duration: remaining, curve: Curves.linear);
     } else {
       controller.animateTo(target, duration: remaining, curve: Curves.linear);
     }
@@ -251,6 +261,9 @@ class PircRouteTransition extends StatefulWidget {
 
 class _PircRouteTransitionState extends State<PircRouteTransition> {
   _PircTransitionRoute? _route;
+  final _primaryPresence = _PresenceTracker();
+  final _secondaryPresence = _PresenceTracker();
+  bool? _fullNarrow;
 
   @override
   void didChangeDependencies() {
@@ -268,92 +281,166 @@ class _PircRouteTransitionState extends State<PircRouteTransition> {
     final motion = PircMotionPolicy.of(context);
     final width = MediaQuery.sizeOf(context).width;
     final wide = pircRouteIsWide(width);
+    final fullNarrow = !wide && motion.isFull;
+    if (fullNarrow != _fullNarrow) {
+      _fullNarrow = fullNarrow;
+      if (fullNarrow) {
+        _primaryPresence.reset();
+        _secondaryPresence.reset();
+      }
+    }
+
     final animation = widget.animation;
     final secondary = widget.secondaryAnimation;
     final reversing = animation.status == AnimationStatus.reverse;
     final primaryRaw = animation.value.clamp(0.0, 1.0);
     final secondaryRaw = secondary.value.clamp(0.0, 1.0);
-    final colors = PircColorTokens.of(context);
     final location = widget.location;
 
     double opacity = 1;
-    double? slideX;
+    double slideX = 0;
+    double retreatX = 0;
+    double scrimProgress = 0;
     if (motion.isOff) {
       opacity = reversing ? 0 : 1;
     } else if (wide) {
       final curve = motion.isFull ? PircMotion.ease : Curves.linear;
       opacity = curve.transform(primaryRaw);
     } else if (motion.isFull) {
-      final curve = reversing ? PircMotion.exitCurve : PircMotion.enterCurve;
-      final progress = curve.transform(primaryRaw);
-      slideX = 1 - progress;
+      final presence = _primaryPresence.update(
+        raw: primaryRaw,
+        status: animation.status,
+        enterCurve: PircMotion.enterCurve,
+        exitCurve: PircMotion.exitCurve,
+      );
+      slideX = 1 - presence;
     } else {
       // Reduced motion: a 150 ms linear fade with no displacement.
       opacity = primaryRaw;
     }
 
-    Widget content = widget.child;
-    if (slideX != null) {
-      content = FractionalTranslation(
-        key: ValueKey('pirc-route-slide:$location'),
-        translation: Offset(slideX, 0),
-        child: content,
+    final route = _route;
+    final sharedNext =
+        (route?.nextIsShared ?? false) &&
+        !widget.secondaryAnimation.isDismissed;
+    if (fullNarrow) {
+      final presence = _secondaryPresence.update(
+        raw: secondaryRaw,
+        status: secondary.status,
+        enterCurve: PircMotion.enterCurve,
+        exitCurve: PircMotion.exitCurve,
       );
+      if (sharedNext) {
+        retreatX = -PircGeometry.pageRetreatRatio * presence;
+        scrimProgress = presence;
+      }
+    } else if (!wide && motion.isReduced && sharedNext) {
+      scrimProgress = secondaryRaw;
     }
-    content = Opacity(
+
+    final colors = PircColorTokens.of(context);
+    final scrimColor = colors['scrim.push'];
+    final isCurrent = route?.isCurrent ?? true;
+    final active =
+        isCurrent && !reversing && widget.secondaryAnimation.isDismissed;
+
+    // Keep the wrapper tree stable across every state: changing motion, width
+    // or secondary animation only updates properties, never replacing the
+    // subtree under the route (so drafts, focus and scroll positions stay).
+    Widget content = Opacity(
       key: ValueKey('pirc-route-opacity:$location'),
       opacity: opacity,
+      child: widget.child,
+    );
+    content = FractionalTranslation(
+      key: ValueKey('pirc-route-slide:$location'),
+      translation: Offset(slideX, 0),
       child: content,
     );
-
-    if (!wide && !motion.isOff && secondaryRaw > 0) {
-      final double progress;
-      if (motion.isFull) {
-        final curve = secondary.status == AnimationStatus.reverse
-            ? PircMotion.exitCurve
-            : PircMotion.enterCurve;
-        progress = curve.transform(secondaryRaw);
-        content = FractionalTranslation(
-          key: ValueKey('pirc-route-retreat:$location'),
-          translation: Offset(-PircGeometry.pageRetreatRatio * progress, 0),
-          child: content,
-        );
-      } else {
-        // Reduced motion keeps the fade of the scrim but does not retreat.
-        progress = secondaryRaw;
-      }
-      final scrimColor = colors['scrim.push'];
-      content = Stack(
-        fit: StackFit.expand,
-        children: [
-          content,
-          Positioned.fill(
-            child: IgnorePointer(
-              child: ExcludeSemantics(
-                child: ColoredBox(
-                  key: ValueKey('pirc-route-scrim:$location'),
-                  color: scrimColor.withValues(alpha: scrimColor.a * progress),
+    content = FractionalTranslation(
+      key: ValueKey('pirc-route-retreat:$location'),
+      translation: Offset(retreatX, 0),
+      child: content,
+    );
+    content = Stack(
+      fit: StackFit.expand,
+      children: [
+        content,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: ColoredBox(
+                key: ValueKey('pirc-route-scrim:$location'),
+                color: scrimColor.withValues(
+                  alpha: scrimColor.a * scrimProgress.clamp(0.0, 1.0),
                 ),
               ),
             ),
           ),
-        ],
-      );
-    }
-
-    final route = _route;
-    final isCurrent = route?.isCurrent ?? true;
-    final active =
-        isCurrent && !reversing && widget.secondaryAnimation.isDismissed;
-    if (!active) {
-      content = ExcludeSemantics(
-        excluding: true,
-        child: ExcludeFocus(
-          excluding: true,
-          child: IgnorePointer(ignoring: true, child: content),
         ),
-      );
-    }
+      ],
+    );
+    content = ExcludeSemantics(
+      excluding: !active,
+      child: IgnorePointer(ignoring: !active, child: content),
+    );
     return content;
+  }
+}
+
+/// Maps a route controller's raw value to how much of the route is still
+/// present, keeping the visual position continuous when the direction flips
+/// mid-transition. Normal pushes use `enter` over elapsed time; normal pops
+/// use `exit` over elapsed time, so the 200 ms exit starts slowly.
+class _PresenceTracker {
+  bool _initialized = false;
+  bool _reversing = false;
+  double _anchorRaw = 0;
+  double _anchorPresence = 0;
+  double _lastRaw = 0;
+  double _lastPresence = 0;
+
+  void reset() => _initialized = false;
+
+  double update({
+    required double raw,
+    required AnimationStatus status,
+    required Curve enterCurve,
+    required Curve exitCurve,
+  }) {
+    final reversing =
+        status == AnimationStatus.reverse ||
+        status == AnimationStatus.dismissed;
+    if (!_initialized) {
+      _initialized = true;
+      _reversing = reversing;
+      _anchorRaw = reversing ? 1 : 0;
+      _anchorPresence = reversing ? 1 : 0;
+      _lastRaw = raw;
+      _lastPresence = _anchorPresence;
+    } else if (reversing != _reversing) {
+      _anchorRaw = _lastRaw;
+      _anchorPresence = _lastPresence;
+      _reversing = reversing;
+    }
+    final double presence;
+    if (reversing) {
+      final span = _anchorRaw;
+      final elapsed = span <= 0
+          ? 1.0
+          : ((_anchorRaw - raw) / span).clamp(0.0, 1.0);
+      presence = _anchorPresence * (1 - exitCurve.transform(elapsed));
+    } else {
+      final span = 1 - _anchorRaw;
+      final elapsed = span <= 0
+          ? 1.0
+          : ((raw - _anchorRaw) / span).clamp(0.0, 1.0);
+      presence =
+          _anchorPresence +
+          (1 - _anchorPresence) * enterCurve.transform(elapsed);
+    }
+    _lastRaw = raw;
+    _lastPresence = presence;
+    return presence.clamp(0.0, 1.0);
   }
 }

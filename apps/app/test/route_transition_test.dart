@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,7 @@ import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/route_transition.dart';
 import 'package:pirc_app/src/router.dart';
+import 'package:pirc_app/src/settings/settings_screen.dart';
 import 'package:pirc_app/src/tab_screen.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -27,6 +30,10 @@ const _settingsSubpages = [
   'modes',
 ];
 
+final _generalSlide = find.byKey(
+  const ValueKey('pirc-route-slide:/settings/general'),
+);
+
 Saved _saved(String motion) => Saved(
   prefs: {
     PrefKeys.gatewayUrl: 'https://gateway.test/',
@@ -38,6 +45,7 @@ Future<ProviderContainer> _pump(
   WidgetTester tester, {
   String location = '/settings',
   double width = 375,
+  double height = 900,
   String motion = 'full',
   FakeGateway? gateway,
   bool reduceMotion = false,
@@ -45,13 +53,14 @@ Future<ProviderContainer> _pump(
   tester,
   gateway: gateway ?? FakeGateway(),
   width: width,
+  height: height,
   location: location,
   saved: _saved(motion),
   reduceMotion: reduceMotion,
 );
 
 Finder _part(String part, String location) =>
-    find.byKey(ValueKey('pirc-route-$part:$location'));
+    find.byKey(ValueKey('pirc-route-$part:$location'), skipOffstage: false);
 
 FractionalTranslation _translation(
   WidgetTester tester,
@@ -59,11 +68,33 @@ FractionalTranslation _translation(
   String location,
 ) => tester.widget<FractionalTranslation>(_part(part, location));
 
+double _slideX(WidgetTester tester, String location) =>
+    _translation(tester, 'slide', location).translation.dx;
+
+double _retreatX(WidgetTester tester, String location) =>
+    _translation(tester, 'retreat', location).translation.dx;
+
 double _opacity(WidgetTester tester, String location) =>
     tester.widget<Opacity>(_part('opacity', location)).opacity;
 
 double _scrimAlpha(WidgetTester tester, String location) =>
     tester.widget<ColoredBox>(_part('scrim', location)).color.a;
+
+void _expectIdentity(WidgetTester tester, String location) {
+  expect(_slideX(tester, location), 0, reason: '$location slide');
+  expect(_retreatX(tester, location), 0, reason: '$location retreat');
+  expect(_scrimAlpha(tester, location), 0, reason: '$location scrim');
+}
+
+void _expectDisposed(WidgetTester tester, String location) {
+  for (final part in ['opacity', 'slide', 'retreat', 'scrim']) {
+    expect(
+      find.byKey(ValueKey('pirc-route-$part:$location'), skipOffstage: false),
+      findsNothing,
+      reason: '$part of $location must be disposed',
+    );
+  }
+}
 
 List<Page<dynamic>> _rootPages(WidgetTester tester) =>
     tester.widgetList<Navigator>(find.byType(Navigator)).first.pages;
@@ -76,11 +107,17 @@ String _path(ProviderContainer container) {
 Future<void> _openGeneral(WidgetTester tester) async {
   await tester.tap(find.text('General'));
   await tester.pump();
+  await tester.pump();
 }
 
 Future<void> _back(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Back'));
   await tester.pump();
+}
+
+Future<void> _finishPop(WidgetTester tester, int milliseconds) async {
+  await tester.pump(Duration(milliseconds: milliseconds));
+  await tester.pump(const Duration(milliseconds: 1));
 }
 
 void main() {
@@ -111,6 +148,8 @@ void main() {
           reason: location,
         );
         expect(find.byType(ErrorWidget), findsNothing, reason: location);
+        expect(_opacity(tester, location), 1, reason: location);
+        _expectIdentity(tester, location);
         await disposeApp(tester);
       }
     });
@@ -187,6 +226,59 @@ void main() {
       expect(pages.single, isNot(isA<PircTransitionPage>()));
       await disposeApp(tester);
     });
+
+    appTest('cold and direct links show the end state without an entrance', (
+      tester,
+    ) async {
+      for (final location in ['/work', '/settings/general']) {
+        await pumpApp(
+          tester,
+          gateway: FakeGateway(),
+          width: 375,
+          location: location,
+          saved: _saved('full'),
+          settle: false,
+        );
+        await tester.pump();
+        final pages = _rootPages(tester);
+        expect(pages, hasLength(1), reason: location);
+        expect(pages.single, isA<PircTransitionPage>(), reason: location);
+        expect(
+          (pages.single as PircTransitionPage).location,
+          location,
+          reason: location,
+        );
+        expect(_opacity(tester, location), 1, reason: location);
+        _expectIdentity(tester, location);
+        await disposeApp(tester);
+      }
+    });
+
+    appTest('a non-shared route on top of the shell adds no retreat or scrim', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        location: '/work',
+        width: 375,
+        motion: 'full',
+      );
+      final router = container.read(routerProvider);
+      unawaited(router.push('/notification?session=s1&interaction=q1&epoch=1'));
+      await tester.pump();
+      expect(_rootPages(tester), hasLength(2));
+      expect(_rootPages(tester)[1], isNot(isA<PircTransitionPage>()));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_opacity(tester, '/work'), 1);
+      _expectIdentity(tester, '/work');
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(_rootPages(tester), hasLength(1));
+      expect(_path(container), '/work');
+      await tester.tap(find.byTooltip('Open the menu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hosts'), findsOneWidget);
+    });
   });
 
   group('push and back below 900', () {
@@ -205,8 +297,8 @@ void main() {
               );
           await tester.pumpAndSettle();
           expect(_rootPages(tester), hasLength(1));
-          expect(_translation(tester, 'slide', '/settings').translation.dx, 0);
           expect(_opacity(tester, '/settings'), 1);
+          _expectIdentity(tester, '/settings');
 
           await _openGeneral(tester);
           expect(_rootPages(tester), hasLength(2));
@@ -215,12 +307,12 @@ void main() {
           await tester.pump(const Duration(milliseconds: 150));
           final progress = PircMotion.enterCurve.transform(0.5);
           expect(
-            _translation(tester, 'slide', '/settings/general').translation.dx,
+            _slideX(tester, '/settings/general'),
             closeTo(1 - progress, 0.003),
           );
           expect(_opacity(tester, '/settings/general'), 1);
           expect(
-            _translation(tester, 'retreat', '/settings').translation.dx,
+            _retreatX(tester, '/settings'),
             closeTo(-PircGeometry.pageRetreatRatio * progress, 0.002),
           );
           final token = PircTheme.colors(brightness)['scrim.push']!;
@@ -231,34 +323,42 @@ void main() {
           expect(_opacity(tester, '/settings'), 1);
 
           await tester.pump(const Duration(milliseconds: 150));
-          expect(
-            _translation(tester, 'slide', '/settings/general').translation.dx,
-            0,
-          );
+          expect(_slideX(tester, '/settings/general'), 0);
 
           await _back(tester);
-          await tester.pump(const Duration(milliseconds: 100));
-          final backProgress = PircMotion.exitCurve.transform(0.5);
+          // Quarter of the 200 ms exit.
+          await tester.pump(const Duration(milliseconds: 50));
+          final quarter = PircMotion.exitCurve.transform(0.25);
+          expect(_slideX(tester, '/settings/general'), closeTo(quarter, 0.003));
           expect(
-            _translation(tester, 'slide', '/settings/general').translation.dx,
-            closeTo(1 - backProgress, 0.003),
-          );
-          expect(
-            _translation(tester, 'retreat', '/settings').translation.dx,
-            closeTo(-PircGeometry.pageRetreatRatio * backProgress, 0.002),
+            _retreatX(tester, '/settings'),
+            closeTo(-PircGeometry.pageRetreatRatio * (1 - quarter), 0.002),
           );
           expect(
             _scrimAlpha(tester, '/settings'),
-            closeTo(token.a * backProgress, 0.002),
+            closeTo(token.a * (1 - quarter), 0.002),
+          );
+          // Half of the 200 ms exit.
+          await tester.pump(const Duration(milliseconds: 50));
+          final half = PircMotion.exitCurve.transform(0.5);
+          expect(_slideX(tester, '/settings/general'), closeTo(half, 0.003));
+          expect(
+            _retreatX(tester, '/settings'),
+            closeTo(-PircGeometry.pageRetreatRatio * (1 - half), 0.002),
+          );
+          expect(
+            _scrimAlpha(tester, '/settings'),
+            closeTo(token.a * (1 - half), 0.002),
           );
 
-          await tester.pump(const Duration(milliseconds: 100));
-          await tester.pump(const Duration(milliseconds: 1));
+          await _finishPop(tester, 100);
           expect(_rootPages(tester), hasLength(1));
           expect(_path(container), '/settings');
           expect(find.text('General'), findsOneWidget);
-          expect(_translation(tester, 'slide', '/settings').translation.dx, 0);
+          _expectDisposed(tester, '/settings/general');
+          expect(find.text('Language', skipOffstage: false), findsNothing);
           expect(_opacity(tester, '/settings'), 1);
+          _expectIdentity(tester, '/settings');
         });
       }
     }
@@ -277,21 +377,19 @@ void main() {
         await _openGeneral(tester);
         await tester.pump(const Duration(milliseconds: 75));
         final wide = width >= 900;
-        expect(
-          _part('slide', '/settings/general').evaluate().isEmpty,
-          wide,
-          reason: '$width',
-        );
-        expect(
-          _part('retreat', '/settings').evaluate().isEmpty,
-          wide,
-          reason: '$width',
-        );
         if (wide) {
+          expect(_slideX(tester, '/settings/general'), 0);
+          expect(_retreatX(tester, '/settings'), 0);
+          expect(_scrimAlpha(tester, '/settings'), 0);
           expect(
             _opacity(tester, '/settings/general'),
             closeTo(PircMotion.ease.transform(0.5), 0.01),
           );
+        } else {
+          expect(_slideX(tester, '/settings/general'), isNot(0));
+          expect(_retreatX(tester, '/settings'), isNot(0));
+          expect(_scrimAlpha(tester, '/settings'), isNot(0));
+          expect(_opacity(tester, '/settings/general'), 1, reason: '$width');
         }
         await tester.pumpAndSettle();
         await disposeApp(tester);
@@ -312,40 +410,74 @@ void main() {
       expect(_path(container), '/settings');
       await tester.pump(const Duration(milliseconds: 150));
       final progress = PircMotion.enterCurve.transform(0.5);
+      expect(_slideX(tester, '/settings'), closeTo(1 - progress, 0.003));
       expect(
-        _translation(tester, 'slide', '/settings').translation.dx,
-        closeTo(1 - progress, 0.003),
-      );
-      expect(
-        _translation(tester, 'retreat', shellLocation).translation.dx,
+        _retreatX(tester, shellLocation),
         closeTo(-PircGeometry.pageRetreatRatio * progress, 0.002),
       );
       await tester.pumpAndSettle();
       expect(find.text('General'), findsOneWidget);
       await _back(tester);
       await tester.pump(const Duration(milliseconds: 100));
+      final half = PircMotion.exitCurve.transform(0.5);
+      expect(_slideX(tester, '/settings'), closeTo(half, 0.003));
       expect(
-        _translation(tester, 'slide', '/settings').translation.dx,
-        closeTo(1 - PircMotion.exitCurve.transform(0.5), 0.003),
+        _retreatX(tester, shellLocation),
+        closeTo(-PircGeometry.pageRetreatRatio * (1 - half), 0.002),
       );
       await tester.pumpAndSettle();
       expect(_rootPages(tester), hasLength(1));
       expect(_path(container), '/work');
+      _expectDisposed(tester, '/settings');
+      expect(_opacity(tester, shellLocation), 1);
+      _expectIdentity(tester, shellLocation);
       expect(find.text('Hosts'), findsNothing);
+    });
+
+    appTest('popping while still pushing keeps the live position', (
+      tester,
+    ) async {
+      final container = await _pump(tester, width: 375, motion: 'full');
+      await _openGeneral(tester);
+      await tester.pump(const Duration(milliseconds: 150));
+      final slide = _slideX(tester, '/settings/general');
+      final retreat = _retreatX(tester, '/settings');
+      final scrim = _scrimAlpha(tester, '/settings');
+      final presence = PircMotion.enterCurve.transform(0.5);
+      expect(slide, closeTo(1 - presence, 0.003));
+      expect(
+        retreat,
+        closeTo(-PircGeometry.pageRetreatRatio * presence, 0.002),
+      );
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(
+        _slideX(tester, '/settings/general'),
+        closeTo(slide, 0.02),
+        reason: 'no jump when reversing mid-push',
+      );
+      expect(_retreatX(tester, '/settings'), closeTo(retreat, 0.02));
+      expect(_scrimAlpha(tester, '/settings'), closeTo(scrim, 0.02));
+
+      await _finishPop(tester, 100);
+      expect(_rootPages(tester), hasLength(1));
+      expect(_path(container), '/settings');
+      _expectDisposed(tester, '/settings/general');
     });
   });
 
   group('wide fade', () {
     for (final width in [1000.0, 1300.0]) {
-      appTest('$width cross-fades with fast and no retreat or scrim', (
+      appTest('$width cross-fades with fast and identity transforms', (
         tester,
       ) async {
         await _pump(tester, width: width);
         await _openGeneral(tester);
         expect(_rootPages(tester), hasLength(2));
-        expect(_part('slide', '/settings/general'), findsNothing);
-        expect(_part('retreat', '/settings'), findsNothing);
-        expect(_part('scrim', '/settings'), findsNothing);
+        expect(_slideX(tester, '/settings/general'), 0);
+        expect(_retreatX(tester, '/settings'), 0);
+        expect(_scrimAlpha(tester, '/settings'), 0);
 
         await tester.pump(const Duration(milliseconds: 75));
         expect(
@@ -353,6 +485,9 @@ void main() {
           closeTo(PircMotion.ease.transform(0.5), 0.01),
         );
         expect(_opacity(tester, '/settings'), 1);
+        expect(_slideX(tester, '/settings/general'), 0);
+        expect(_retreatX(tester, '/settings'), 0);
+        expect(_scrimAlpha(tester, '/settings'), 0);
         await tester.pump(const Duration(milliseconds: 75));
         expect(_opacity(tester, '/settings/general'), closeTo(1, 0.001));
 
@@ -362,11 +497,12 @@ void main() {
           _opacity(tester, '/settings/general'),
           closeTo(PircMotion.ease.transform(0.5), 0.01),
         );
-        expect(_part('slide', '/settings/general'), findsNothing);
-        expect(_part('retreat', '/settings'), findsNothing);
-        expect(_part('scrim', '/settings'), findsNothing);
-        await tester.pump(const Duration(milliseconds: 75));
+        expect(_slideX(tester, '/settings/general'), 0);
+        expect(_retreatX(tester, '/settings'), 0);
+        expect(_scrimAlpha(tester, '/settings'), 0);
+        await _finishPop(tester, 75);
         expect(_rootPages(tester), hasLength(1));
+        _expectDisposed(tester, '/settings/general');
       });
     }
   });
@@ -387,8 +523,8 @@ void main() {
         );
         await _openGeneral(tester);
         expect(_rootPages(tester), hasLength(2));
-        expect(_part('slide', '/settings/general'), findsNothing);
-        expect(_part('retreat', '/settings'), findsNothing);
+        expect(_slideX(tester, '/settings/general'), 0);
+        expect(_retreatX(tester, '/settings'), 0);
         await tester.pump(const Duration(milliseconds: 75));
         expect(_opacity(tester, '/settings/general'), closeTo(0.5, 0.01));
         final token = PircTheme.colors(Brightness.light)['scrim.push']!;
@@ -399,9 +535,10 @@ void main() {
         await _back(tester);
         await tester.pump(const Duration(milliseconds: 75));
         expect(_opacity(tester, '/settings/general'), closeTo(0.5, 0.01));
-        expect(_part('slide', '/settings/general'), findsNothing);
-        await tester.pump(const Duration(milliseconds: 75));
+        expect(_slideX(tester, '/settings/general'), 0);
+        await _finishPop(tester, 75);
         expect(_rootPages(tester), hasLength(1));
+        _expectDisposed(tester, '/settings/general');
       });
     }
 
@@ -411,9 +548,8 @@ void main() {
       await _pump(tester, width: 375, motion: 'off');
       await _openGeneral(tester);
       expect(_rootPages(tester), hasLength(2));
-      expect(_part('slide', '/settings/general'), findsNothing);
-      expect(_part('retreat', '/settings'), findsNothing);
-      expect(_part('scrim', '/settings'), findsNothing);
+      _expectIdentity(tester, '/settings/general');
+      _expectIdentity(tester, '/settings');
       expect(_opacity(tester, '/settings/general'), 1);
       expect(find.text('Language'), findsOneWidget);
 
@@ -421,6 +557,8 @@ void main() {
       expect(_rootPages(tester), hasLength(1));
       expect(find.text('Language'), findsNothing);
       expect(find.text('General'), findsOneWidget);
+      _expectDisposed(tester, '/settings/general');
+      _expectIdentity(tester, '/settings');
     });
   });
 
@@ -431,14 +569,15 @@ void main() {
       final container = await _pump(tester, width: 375, motion: 'full');
       await _openGeneral(tester);
       await tester.pump(const Duration(milliseconds: 150));
-      expect(_part('slide', '/settings/general'), findsOneWidget);
+      expect(_slideX(tester, '/settings/general'), isNot(0));
 
       container
           .read(motionPreferenceProvider.notifier)
           .select(PircMotionPreference.reduced);
       await tester.pump();
-      expect(_part('slide', '/settings/general'), findsNothing);
-      expect(_part('retreat', '/settings'), findsNothing);
+      expect(_generalSlide, findsOneWidget);
+      expect(_slideX(tester, '/settings/general'), 0);
+      expect(_retreatX(tester, '/settings'), 0);
       expect(_opacity(tester, '/settings/general'), closeTo(0.5, 0.03));
 
       await tester.pump();
@@ -455,15 +594,14 @@ void main() {
       final container = await _pump(tester, width: 375, motion: 'full');
       await _openGeneral(tester);
       await tester.pump(const Duration(milliseconds: 100));
-      expect(_part('slide', '/settings/general'), findsOneWidget);
+      expect(_slideX(tester, '/settings/general'), isNot(0));
 
       container
           .read(motionPreferenceProvider.notifier)
           .select(PircMotionPreference.off);
       await tester.pump();
-      expect(_part('slide', '/settings/general'), findsNothing);
-      expect(_part('retreat', '/settings'), findsNothing);
-      expect(_part('scrim', '/settings'), findsNothing);
+      _expectIdentity(tester, '/settings/general');
+      _expectIdentity(tester, '/settings');
       expect(_opacity(tester, '/settings/general'), 1);
       expect(_rootPages(tester), hasLength(2));
 
@@ -474,7 +612,7 @@ void main() {
       await tester.pumpAndSettle();
       await _back(tester);
       await tester.pump(const Duration(milliseconds: 100));
-      expect(_part('slide', '/settings/general'), findsOneWidget);
+      expect(_slideX(tester, '/settings/general'), isNot(0));
       container
           .read(motionPreferenceProvider.notifier)
           .select(PircMotionPreference.off);
@@ -482,9 +620,10 @@ void main() {
       await tester.pump();
       expect(_rootPages(tester), hasLength(1));
       expect(find.text('General'), findsOneWidget);
+      _expectDisposed(tester, '/settings/general');
     });
 
-    appTest('full to reduced mid-pop finishes the 150 ms linear exit', (
+    appTest('full to reduced mid-pop finishes the 150 ms exit and frees taps', (
       tester,
     ) async {
       final container = await _pump(tester, width: 375, motion: 'full');
@@ -492,22 +631,57 @@ void main() {
       await tester.pumpAndSettle();
       await _back(tester);
       await tester.pump(const Duration(milliseconds: 100));
-      expect(_part('slide', '/settings/general'), findsOneWidget);
+      expect(_slideX(tester, '/settings/general'), isNot(0));
 
       container
           .read(motionPreferenceProvider.notifier)
           .select(PircMotionPreference.reduced);
       await tester.pump();
-      expect(_part('slide', '/settings/general'), findsNothing);
-      expect(_part('retreat', '/settings'), findsNothing);
+      expect(_slideX(tester, '/settings/general'), 0);
+      expect(_retreatX(tester, '/settings'), 0);
       expect(_opacity(tester, '/settings/general'), closeTo(0.5, 0.03));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 38));
       expect(_opacity(tester, '/settings/general'), closeTo(0.25, 0.04));
-      await tester.pump(const Duration(milliseconds: 40));
-      await tester.pump(const Duration(milliseconds: 1));
+      await _finishPop(tester, 40);
       expect(_rootPages(tester), hasLength(1));
       expect(find.text('General'), findsOneWidget);
+      _expectDisposed(tester, '/settings/general');
+
+      await tester.tap(find.text('This device'));
+      await tester.pumpAndSettle();
+      expect(_path(container), '/settings/device');
+      expect(_rootPages(tester), hasLength(2));
+    });
+
+    appTest('resizing mid-pop completes and restores the underlying page', (
+      tester,
+    ) async {
+      for (final (from, to) in [(375.0, 1000.0), (1000.0, 375.0)]) {
+        final container = await _pump(tester, width: from, motion: 'full');
+        await _openGeneral(tester);
+        await tester.pumpAndSettle();
+        await _back(tester);
+        await tester.pump(Duration(milliseconds: from < 900 ? 100 : 75));
+        expect(_part('opacity', '/settings/general'), findsOneWidget);
+
+        tester.view.physicalSize = Size(to, 900);
+        await tester.pump();
+        if (to >= 900) {
+          expect(_slideX(tester, '/settings/general'), 0);
+          expect(_retreatX(tester, '/settings'), 0);
+          expect(_scrimAlpha(tester, '/settings'), 0);
+        }
+        await tester.pumpAndSettle();
+        expect(_rootPages(tester), hasLength(1), reason: '$from->$to');
+        expect(_path(container), '/settings');
+        _expectDisposed(tester, '/settings/general');
+
+        await tester.tap(find.text('This device'));
+        await tester.pumpAndSettle();
+        expect(_path(container), '/settings/device', reason: '$from->$to');
+        await disposeApp(tester);
+      }
     });
 
     appTest('system reduce-motion switch mid-flight also lowers the route', (
@@ -516,7 +690,7 @@ void main() {
       await _pump(tester, width: 375, motion: 'full');
       await _openGeneral(tester);
       await tester.pump(const Duration(milliseconds: 150));
-      expect(_part('slide', '/settings/general'), findsOneWidget);
+      expect(_generalSlide, findsOneWidget);
 
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(disableAnimations: true);
@@ -524,11 +698,101 @@ void main() {
         tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
       );
       await tester.pump();
-      expect(_part('slide', '/settings/general'), findsNothing);
+      expect(_generalSlide, findsOneWidget);
+      expect(_slideX(tester, '/settings/general'), 0);
       expect(_opacity(tester, '/settings/general'), closeTo(0.5, 0.03));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 75));
       expect(_opacity(tester, '/settings/general'), closeTo(1, 0.001));
+    });
+  });
+
+  group('underlying subtree state', () {
+    appTest('a draft and focus survive push, motion and width changes', (
+      tester,
+    ) async {
+      final gateway = FakeGateway();
+      gateway.json['GET /api/device'] = (_) => {
+        'device': {
+          'id': 'd1',
+          'name': 'Pixel 9',
+          'createdAt': 1000,
+          'expiresAt': 2000,
+          'lastUsedAt': 1500,
+        },
+      };
+      final container = await _pump(
+        tester,
+        width: 375,
+        motion: 'full',
+        gateway: gateway,
+        location: '/settings/device',
+      );
+      final field = find.byKey(const Key('this-device-name'));
+      await tester.tap(field);
+      await tester.enterText(field, 'Draft name');
+      await tester.pump();
+      expect(_fieldHasFocus(tester), isTrue);
+
+      GoRouter.of(tester.element(field)).push('/settings/general');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      container
+          .read(motionPreferenceProvider.notifier)
+          .select(PircMotionPreference.reduced);
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(1000, 900);
+      await tester.pumpAndSettle();
+
+      final coveredField = find.byKey(
+        const Key('this-device-name'),
+        skipOffstage: false,
+      );
+      expect(
+        tester.widget<TextField>(coveredField).controller!.text,
+        'Draft name',
+      );
+      expect(_path(container), '/settings/general');
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(_path(container), '/settings/device');
+      expect(_rootPages(tester), hasLength(1));
+      _expectDisposed(tester, '/settings/general');
+      expect(tester.widget<TextField>(field).controller!.text, 'Draft name');
+      expect(_fieldHasFocus(tester), isTrue);
+    });
+
+    appTest('a scroll position survives a covered push and pop', (
+      tester,
+    ) async {
+      final container = await _pump(tester, height: 400, motion: 'full');
+      await tester.drag(find.byType(ListView).first, const Offset(0, -240));
+      await tester.pumpAndSettle();
+      final scroll = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      final before = scroll.position.pixels;
+      expect(before, greaterThan(0));
+
+      GoRouter.of(
+        tester.element(find.byType(SettingsScreen)),
+      ).push('/settings/general');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(_path(container), '/settings/general');
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(_path(container), '/settings');
+      expect(_rootPages(tester), hasLength(1));
+      _expectDisposed(tester, '/settings/general');
+      final after = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      expect(identical(after, scroll), isTrue);
+      expect(after.position.pixels, closeTo(before, 0.01));
     });
   });
 
@@ -598,6 +862,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(_path(container), '/settings');
         expect(_rootPages(tester), hasLength(1));
+        _expectDisposed(tester, '/settings/general');
         expect(find.semantics.byLabel('This device'), findsOne);
       } finally {
         semantics.dispose();
@@ -628,10 +893,7 @@ void main() {
       expect(_path(container), '/settings/device');
       expect(_rootPages(tester), hasLength(2));
       expect(_opacity(tester, '/settings/device'), 1);
-      expect(
-        _translation(tester, 'slide', '/settings/device').translation.dx,
-        0,
-      );
+      expect(_slideX(tester, '/settings/device'), 0);
 
       final field = find.byKey(const Key('this-device-name'));
       await tester.tap(field);
@@ -644,10 +906,7 @@ void main() {
       expect(_path(container), '/settings/device');
       expect(_rootPages(tester), hasLength(2));
       expect(_opacity(tester, '/settings/device'), 1);
-      expect(
-        _translation(tester, 'slide', '/settings/device').translation.dx,
-        0,
-      );
+      expect(_slideX(tester, '/settings/device'), 0);
       expect(tester.widget<TextField>(field).controller!.text, 'Studio Pixel');
       expect(_fieldHasFocus(tester), isTrue);
     });
@@ -667,6 +926,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(_rootPages(tester), hasLength(1));
       expect(_path(container), '/settings');
+      _expectDisposed(tester, '/settings/general');
       expect(find.text('Language'), findsNothing);
     });
 
@@ -687,12 +947,15 @@ void main() {
       await tester.pump();
       expect(_path(container), '/settings');
       await tester.pump(const Duration(milliseconds: 100));
+      final half = PircMotion.exitCurve.transform(0.5);
+      expect(_slideX(tester, '/settings/general'), closeTo(half, 0.003));
       expect(
-        _translation(tester, 'slide', '/settings/general').translation.dx,
-        closeTo(1 - PircMotion.exitCurve.transform(0.5), 0.003),
+        _retreatX(tester, '/settings'),
+        closeTo(-PircGeometry.pageRetreatRatio * (1 - half), 0.002),
       );
       await tester.pumpAndSettle();
       expect(_rootPages(tester), hasLength(1));
+      _expectDisposed(tester, '/settings/general');
       expect(find.text('Language'), findsNothing);
       expect(find.text('General'), findsOneWidget);
     });
@@ -719,11 +982,11 @@ void main() {
       expect(_path(container), '/me');
       await tester.pump(const Duration(milliseconds: 150));
       expect(
-        _translation(tester, 'slide', '/me').translation.dx,
+        _slideX(tester, '/me'),
         closeTo(1 - PircMotion.enterCurve.transform(0.5), 0.003),
       );
       expect(
-        _translation(tester, 'retreat', '/chat').translation.dx,
+        _retreatX(tester, '/chat'),
         closeTo(
           -PircGeometry.pageRetreatRatio * PircMotion.enterCurve.transform(0.5),
           0.002,
@@ -733,12 +996,15 @@ void main() {
       expect(find.byKey(const ValueKey('me')), findsOneWidget);
       await _back(tester);
       await tester.pump(const Duration(milliseconds: 100));
+      final half = PircMotion.exitCurve.transform(0.5);
+      expect(_slideX(tester, '/me'), closeTo(half, 0.003));
       expect(
-        _translation(tester, 'slide', '/me').translation.dx,
-        closeTo(1 - PircMotion.exitCurve.transform(0.5), 0.003),
+        _retreatX(tester, '/chat'),
+        closeTo(-PircGeometry.pageRetreatRatio * (1 - half), 0.002),
       );
       await tester.pumpAndSettle();
       expect(_rootPages(tester), hasLength(1));
+      _expectDisposed(tester, '/me');
       expect(_path(container), '/chat');
     });
   });
