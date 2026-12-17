@@ -136,11 +136,23 @@ Future<void> _offlineAndRetry(
 
   work.gateway.holdCapabilities = null;
   hold.complete();
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 300));
-  await tester.pumpAndSettle();
+  await _pumpUntilOnline(tester, container);
   expect(container.read(connectionProvider).phase, ConnectionPhase.online);
   expect(container.read(connectionProvider).restoringSession, isFalse);
+}
+
+Future<void> _pumpUntilOnline(
+  WidgetTester tester,
+  ProviderContainer container,
+) async {
+  for (var i = 0; i < 20; i++) {
+    await tester.pump(const Duration(milliseconds: 25));
+    if (container.read(connectionProvider).phase == ConnectionPhase.online) {
+      break;
+    }
+  }
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pump();
 }
 
 Future<String> _stageComposer(
@@ -192,6 +204,33 @@ Future<void> _waitForUpload(WidgetTester tester, _Work work) async {
     }
   }
   fail('upload request was not sent');
+}
+
+Future<void> _waitForCommandPost(WidgetTester tester, _Work work) async {
+  for (var i = 0; i < 20; i++) {
+    await tester.pump(const Duration(milliseconds: 10));
+    if (work.gateway.sent('POST', '/api/sessions/s2/commands').isNotEmpty) {
+      return;
+    }
+  }
+  fail('command POST was not sent');
+}
+
+Completer<ApiResponse> _delayCommandPost(
+  _Work work, {
+  required void Function(String commandId) onId,
+}) {
+  work.gateway.json.remove('POST /api/sessions/s2/commands');
+  final gate = Completer<ApiResponse>();
+  work.gateway.routes.add((request) {
+    if (request.method == 'POST' &&
+        request.path == '/api/sessions/s2/commands') {
+      onId((request.json! as Map)['commandId'] as String);
+      return gate.future;
+    }
+    return null;
+  });
+  return gate;
 }
 
 void main() {
@@ -345,6 +384,263 @@ void main() {
       },
     );
   }
+
+  appTest(
+    'a delayed prompt receipt becomes one uncertain command after a same-gateway retry',
+    (tester) async {
+      final work = _Work();
+      final container = await _open(tester, work);
+      final field = find.byKey(const Key('composer-field'));
+      await tester.enterText(field, 'Delayed prompt');
+      await tester.pump();
+      String? postedId;
+      final post = _delayCommandPost(work, onId: (id) => postedId = id);
+      await tester.tap(find.byTooltip('Send'));
+      await _waitForCommandPost(tester, work);
+      expect(postedId, isNotNull);
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+      expect(container.read(composerProvider('s2')).sending, isTrue);
+      expect(container.read(composerProvider('s2')).draft, 'Delayed prompt');
+
+      work.gateway.sendError = const TransportException('down');
+      await container.read(connectionProvider.notifier).start();
+      await tester.pump();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
+      var state = container.read(composerProvider('s2'));
+      expect(state.sending, isTrue);
+      expect(state.uncertain, isNull);
+      expect(state.draft, 'Delayed prompt');
+
+      work.gateway.sendError = null;
+      final hold = Completer<void>();
+      work.gateway.holdCapabilities = hold;
+      container.read(connectionProvider.notifier).retryNow();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.connecting,
+      );
+      expect(container.read(connectionProvider).restoringSession, isTrue);
+      expect(container.read(connectionProvider).connection, isNull);
+      state = container.read(composerProvider('s2'));
+      expect(state.sending, isTrue);
+      expect(state.uncertain, isNull);
+      expect(state.draft, 'Delayed prompt');
+
+      work.gateway.holdCapabilities = null;
+      hold.complete();
+      await _pumpUntilOnline(tester, container);
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      state = container.read(composerProvider('s2'));
+      expect(state.sending, isTrue);
+      expect(state.uncertain, isNull);
+      expect(state.draft, 'Delayed prompt');
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+      expect(
+        work.gateway.sent('GET', '/api/sessions/s2/commands/$postedId'),
+        isEmpty,
+      );
+
+      await tester.tap(find.byTooltip('Send'), warnIfMissed: false);
+      await tester.pump();
+      await container
+          .read(composerProvider('s2').notifier)
+          .send(runActive: false);
+      await tester.pump();
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+
+      post.completeError(const TransportException('dropped'));
+      await tester.pumpAndSettle();
+      state = container.read(composerProvider('s2'));
+      expect(state.sending, isFalse);
+      expect(state.draft, isEmpty);
+      expect(state.uncertain?.commandId, postedId);
+      expect(state.uncertain?.text, 'Delayed prompt');
+      expect(find.text('Not sure it arrived'), findsOneWidget);
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+      expect(
+        work.gateway.sent('GET', '/api/sessions/s2/commands/$postedId'),
+        isEmpty,
+      );
+
+      work.gateway.json['GET /api/sessions/s2/commands/$postedId'] = (_) => {
+        'command': {'id': postedId, 'sessionId': 's2', 'status': 'accepted'},
+      };
+      await tester.tap(find.text('Check status'));
+      await tester.pumpAndSettle();
+      final checks = work.gateway.sent(
+        'GET',
+        '/api/sessions/s2/commands/$postedId',
+      );
+      expect(checks, hasLength(1));
+      expect(checks.single.path, '/api/sessions/s2/commands/$postedId');
+      state = container.read(composerProvider('s2'));
+      expect(state.uncertain, isNull);
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+    },
+  );
+
+  appTest('a delayed prompt success settles once after a null-account retry', (
+    tester,
+  ) async {
+    final work = _Work(includeAccount: false);
+    final container = await _open(tester, work);
+    expect(container.read(connectionProvider).connection?.account, isNull);
+    final field = find.byKey(const Key('composer-field'));
+    await tester.enterText(field, 'Delayed success');
+    await tester.pump();
+    String? postedId;
+    final post = _delayCommandPost(work, onId: (id) => postedId = id);
+    await tester.tap(find.byTooltip('Send'));
+    await _waitForCommandPost(tester, work);
+    expect(postedId, isNotNull);
+
+    await _offlineAndRetry(tester, container, work);
+    expect(container.read(connectionProvider).connection?.account, isNull);
+    expect(container.read(composerProvider('s2')).sending, isTrue);
+    expect(container.read(composerProvider('s2')).draft, 'Delayed success');
+    await tester.tap(find.byTooltip('Send'), warnIfMissed: false);
+    await tester.pump();
+    expect(
+      work.gateway.sent('POST', '/api/sessions/s2/commands'),
+      hasLength(1),
+    );
+    expect(
+      work.gateway.sent('GET', '/api/sessions/s2/commands/$postedId'),
+      isEmpty,
+    );
+
+    post.complete(
+      reply(202, {
+        'command': {'id': postedId, 'sessionId': 's2', 'status': 'accepted'},
+      }),
+    );
+    await tester.pumpAndSettle();
+    final state = container.read(composerProvider('s2'));
+    expect(state.sending, isFalse);
+    expect(state.draft, isEmpty);
+    expect(state.attachments, isEmpty);
+    expect(state.uncertain, isNull);
+    expect(find.text('Not sure it arrived'), findsNothing);
+    expect(
+      work.gateway.sent('POST', '/api/sessions/s2/commands'),
+      hasLength(1),
+    );
+    expect(
+      work.gateway.sent('GET', '/api/sessions/s2/commands/$postedId'),
+      isEmpty,
+    );
+  });
+
+  appTest(
+    'a delayed dispatched prompt is dropped on account change and unpair',
+    (tester) async {
+      final work = _Work();
+      final container = await _open(tester, work);
+      final field = find.byKey(const Key('composer-field'));
+      await tester.enterText(field, 'Old account pending');
+      await tester.pump();
+      String? postedId;
+      final post = _delayCommandPost(work, onId: (id) => postedId = id);
+      await tester.tap(find.byTooltip('Send'));
+      await _waitForCommandPost(tester, work);
+      expect(postedId, isNotNull);
+
+      work.gateway.capabilities = {
+        ...capabilitiesJson(),
+        'account': {'user': 'bob'},
+      };
+      await container.read(connectionProvider.notifier).start();
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).connection?.account, 'bob');
+      var fresh = container.read(composerProvider('s2'));
+      expect(fresh.sending, isFalse);
+      expect(fresh.uncertain, isNull);
+      container
+          .read(composerProvider('s2').notifier)
+          .setDraft('New account draft');
+      await tester.pump();
+
+      post.completeError(const TransportException('dropped'));
+      await tester.pumpAndSettle();
+      fresh = container.read(composerProvider('s2'));
+      expect(fresh.draft, 'New account draft');
+      expect(fresh.sending, isFalse);
+      expect(fresh.uncertain, isNull);
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+      expect(
+        work.gateway.sent('GET', '/api/sessions/s2/commands/$postedId'),
+        isEmpty,
+      );
+    },
+  );
+
+  appTest('unpair drops a delayed dispatched prompt and its late reply', (
+    tester,
+  ) async {
+    final work = _Work();
+    final container = await _open(tester, work);
+    final keep = container.listen(composerProvider('s2'), (_, _) {});
+    final field = find.byKey(const Key('composer-field'));
+    await tester.enterText(field, 'Pending before unpair');
+    await tester.pump();
+    String? postedId;
+    final post = _delayCommandPost(work, onId: (id) => postedId = id);
+    await tester.tap(find.byTooltip('Send'));
+    await _waitForCommandPost(tester, work);
+    expect(postedId, isNotNull);
+
+    await container.read(connectionProvider.notifier).unpair();
+    await tester.pumpAndSettle();
+    expect(container.read(connectionProvider).phase, ConnectionPhase.unpaired);
+    var state = container.read(composerProvider('s2'));
+    expect(state.sending, isFalse);
+    expect(state.draft, isEmpty);
+    expect(state.uncertain, isNull);
+    expect(
+      work.gateway.sent('GET', '/api/sessions/s2/commands/$postedId'),
+      isEmpty,
+    );
+
+    post.complete(
+      reply(202, {
+        'command': {'id': postedId, 'sessionId': 's2', 'status': 'accepted'},
+      }),
+    );
+    await tester.pumpAndSettle();
+    state = container.read(composerProvider('s2'));
+    expect(state.sending, isFalse);
+    expect(state.draft, isEmpty);
+    expect(state.uncertain, isNull);
+    expect(
+      work.gateway.sent('POST', '/api/sessions/s2/commands'),
+      hasLength(1),
+    );
+    expect(
+      work.gateway.sent('GET', '/api/sessions/s2/commands/$postedId'),
+      isEmpty,
+    );
+    keep.close();
+  });
 
   appTest('a delayed old upload cannot send or overwrite a new draft', (
     tester,
