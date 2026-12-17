@@ -402,3 +402,90 @@ work (surface, buttons, overlays, fields, menus/pickers) lives in
   pots to express themselves proactively (off; pending load treated off), Natural
   idle motion (on), Haptic feedback (on, supported devices). Grouped rows use pirc
   style; all copy through zh-TW/en l10n.
+
+---
+
+## Shared selection and action menus (P0-2g)
+
+Reference screens and prototypes: E10 model fields (`.c-field`), E22 settings
+trailing values, E34 member option rows (`.c-opt`), E17 picker lists and the
+C/F bottom sheet (`.c-sheet`, `.c-grab`). The closest existing components are
+`GroupedRow`, `MentionPopover` and `PanelTabs`; the shared implementation
+replaces framework `DropdownButton`, `DropdownButtonFormField`,
+`PopupMenuButton`, `CheckedPopupMenuItem` and selection sheets.
+
+### PircSelectField
+
+- Typed single-select trigger in three variants: `form` (`surface.subtle`,
+  52 high, 14/15 padding, `md` radius, 1.5 focus border), `settings` (compact
+  value + Lucide arrow for a grouped row's trailing, 44 minimum target) and
+  `pill` (36 high `fill.hover` capsule, composer `.c-sel`). Shares the Lucide
+  `chevronDown` / `chevronUp` expand icon, disabled 50 % opacity and error
+  border in `status.danger`.
+- Accepts nullable values and a null/empty option without confusing it with
+  cancellation: selecting calls `onChanged(value)` (including `null`);
+  cancelling never calls it.
+- Opens the anchored menu, or `PircSelectSheet` on a narrow window
+  (`< 600`) with a long list (> 8 options by default). Anchored placement uses
+  the trigger rectangle in the nearest navigator overlay's coordinates,
+  aligns/clamps inside safe area, flips when space below is short, scrolls
+  inside a 336 height cap and repositions on keyboard inset or resize.
+- Keyboard Enter/Space/Arrow opens; focus returns to the trigger after close.
+  Stale selections are ignored when the trigger becomes disabled/removed or
+  the option disappeared/became disabled while open. The selected value
+  dispatches immediately on commit, not after the exit animation.
+
+### PircSelectFormField
+
+- `FormField<T>` wrapper around `PircSelectField` with `initialValue`,
+  `validator`, `autovalidateMode`, `forceErrorText`, required check and
+  helper/error text. `hint`, `requiredHint` and `requiredMessage` are
+  app-supplied localized strings (no English fallback); `closeLabel` and
+  barrier labels derive from `MaterialLocalizations` unless supplied.
+- Reference: E10/D25 forms. Added states: validation error border/text,
+  required hint, disabled, empty nullable option, cancel preserving form
+  state. Golden samples in the gallery for both themes.
+
+### PircSelectSheet
+
+- Long-list single selection on `surface.layer` with `panel` top radius,
+  `pop` shadow, 36×5 handle, 20/600 title, close button, wrapping option rows
+  and a Lucide check. Scrim uses `scrim`; safe area and keyboard inset lift
+  and cap the sheet at 86 % of available height. Opens with the current option
+  in view and keeps it visible when the viewport shrinks or resizes.
+- Keyboard Up/Down/Home/End traversal skips disabled options; Enter selects
+  once; Esc/Back/close/scrim cancel only the topmost overlay. Close/barrier
+  labels default from `MaterialLocalizations`. When embedded in a Material
+  `BottomSheet` whose theme already shows a drag handle, the shared handle is
+  suppressed to avoid a duplicate.
+- Similarities/differences vs `.c-sheet`: same handle, title hierarchy and
+  surface; shared option rows are inset with rounded hover/focus instead of a
+  full-width highlight or default ripple. Motion: full enter/exit slide+fade;
+  reduced motion linear 150 ms fade; off instant.
+
+### PircActionMenu
+
+- Shared icon or custom-child trigger (44 minimum target) with token
+  hover/pressed/focus states, themed tooltip, keyboard activation and focus
+  restoration. Menu items reuse `PircSelectOption`: Lucide icon, selected
+  check, disabled, danger (`status.danger`) and hairline divider.
+- Same anchored placement, flipping, safe-area/keyboard/resize handling,
+  selected-in-view and one-layer Esc/Back/scrim behavior as `PircSelectField`;
+  narrow windows with more than 8 items reuse `PircSelectSheet`.
+  `showPircActionMenu` also converts global anchor rectangles/points into the
+  nearest navigator overlay's coordinates.
+- Same guarded commit as the select field: stale/removed/disabled items or a
+  disabled/removed trigger never dispatch; double activation during the exit
+  animation is ignored; `onSelected` runs immediately before the exit
+  animation finishes so follow-up actions (for example a confirmation sheet)
+  start without waiting on motion. `PanelTabs` overflow uses this menu and
+  keeps the selected tab's check.
+
+### PircOptionRow
+
+- Reusable option/action row used by the menu, sheet and action menu:
+  48 minimum height, wrapping label and subtitle, optional icon or leading
+  widget, trailing Lucide check when selected, danger foreground, shared
+  disabled opacity, rounded inset hover/press fill and 1.5 px inner focus
+  ring; button/selected/enabled/group semantics. `PircMenuDivider` is the
+  shared hairline between rows.

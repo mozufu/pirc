@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
-import 'package:pirc_ui/src/components/progress.dart';
 
 /// Sample data for the component tests and goldens (English, so the golden
 /// fonts cover every glyph).
@@ -530,6 +529,196 @@ abstract final class Samples {
               ),
             ),
           ],
+        ),
+      ),
+      (
+        'PircSelectField',
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            PircSelectField<String>(
+              label: 'Repeat',
+              value: 'weekly',
+              options: const [
+                PircSelectOption(value: 'none', label: 'Does not repeat'),
+                PircSelectOption(value: 'weekly', label: 'Every week'),
+              ],
+              onChanged: (_) {},
+            ),
+            PircSelectField<String>(
+              hint: 'Pick a host',
+              value: null,
+              options: const [
+                PircSelectOption(value: 'node-a', label: 'node-a'),
+                PircSelectOption(
+                  value: 'node-b',
+                  label: 'node-b',
+                  enabled: false,
+                ),
+              ],
+              onChanged: (_) {},
+            ),
+            PircSelectFormField<String>(
+              label: 'Host',
+              hint: 'Pick a host',
+              isRequired: true,
+              requiredHint: 'Required field',
+              requiredMessage: 'Choose a host',
+              options: const [
+                PircSelectOption(value: 'node-a', label: 'node-a'),
+                PircSelectOption(value: 'node-b', label: 'node-b'),
+              ],
+              onChanged: (_) {},
+            ),
+            Row(
+              spacing: 12,
+              children: [
+                PircSelectField<String>(
+                  variant: PircSelectFieldVariant.settings,
+                  hint: 'Choose',
+                  value: 'Weekly digest',
+                  options: const [
+                    PircSelectOption(
+                      value: 'Weekly digest',
+                      label: 'Weekly digest',
+                    ),
+                    PircSelectOption(value: 'Instant', label: 'Instant'),
+                  ],
+                  onChanged: (_) {},
+                ),
+                PircSelectField<String>(
+                  variant: PircSelectFieldVariant.pill,
+                  hint: 'Rate',
+                  value: '1x',
+                  options: const [
+                    PircSelectOption(value: '1x', label: '1x'),
+                    PircSelectOption(value: '2x', label: '2x'),
+                  ],
+                  onChanged: (_) {},
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      (
+        'PircOptionRow',
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 2,
+          children: [
+            PircOptionRow(
+              label: 'Selected option',
+              subtitle: 'Current value',
+              icon: LucideIcons.palette,
+              selected: true,
+              selectionGroup: true,
+              onTap: () {},
+            ),
+            PircOptionRow(
+              label: 'Another option',
+              icon: LucideIcons.calendar,
+              selectionGroup: true,
+              onTap: () {},
+            ),
+            const PircMenuDivider(),
+            PircOptionRow(
+              label: 'Remove',
+              icon: LucideIcons.trash2,
+              danger: true,
+              onTap: () {},
+            ),
+            const PircOptionRow(label: 'Disabled', enabled: false),
+            PircOptionRow(
+              label:
+                  'A long option label that wraps on narrow widths without pushing the check mark out',
+              subtitle:
+                  'Supporting text wraps as well and stays readable at large text sizes',
+              selected: true,
+              selectionGroup: true,
+              onTap: () {},
+            ),
+          ],
+        ),
+      ),
+      (
+        'PircActionMenu',
+        Row(
+          spacing: 12,
+          children: [
+            PircActionMenu<String>(
+              tooltip: 'More actions',
+              icon: LucideIcons.ellipsis,
+              items: const [
+                PircSelectOption(
+                  value: 'copy',
+                  label: 'Copy',
+                  icon: LucideIcons.copy,
+                ),
+                PircSelectOption(
+                  value: 'remove',
+                  label: 'Remove',
+                  icon: LucideIcons.trash2,
+                  danger: true,
+                  dividerBefore: true,
+                ),
+              ],
+              onSelected: (_) {},
+            ),
+            PircActionMenu<String>(
+              tooltip: 'Add',
+              icon: LucideIcons.plus,
+              items: const [
+                PircSelectOption(value: 'event', label: 'New event'),
+                PircSelectOption(value: 'task', label: 'New task'),
+              ],
+              onSelected: (_) {},
+            ),
+            PircActionMenu<String>(
+              tooltip: 'Playback speed',
+              items: const [
+                PircSelectOption(value: '1x', label: '1x'),
+                PircSelectOption(value: '2x', label: '2x'),
+              ],
+              onSelected: (_) {},
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                child: Text('1x'),
+              ),
+            ),
+          ],
+        ),
+      ),
+      (
+        'PircSelectSheet',
+        SizedBox(
+          height: 310,
+          child: PircSelectSheet<String>(
+            title: 'Pick a model',
+            options: const [
+              PircSelectOption(
+                value: 'sonnet',
+                label: 'Claude Sonnet',
+                subtitle: 'Anthropic',
+              ),
+              PircSelectOption(
+                value: 'gpt',
+                label: 'GPT-5',
+                subtitle: 'OpenAI',
+              ),
+              PircSelectOption(
+                value: 'qwen',
+                label: 'qwen3 (Home-NAS)',
+                subtitle: 'Ollama',
+                enabled: false,
+              ),
+            ],
+            value: 'sonnet',
+            onSelected: (_) {},
+            onCancel: () {},
+            closeLabel: 'Close',
+          ),
         ),
       ),
     ];
