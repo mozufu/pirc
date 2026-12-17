@@ -56,6 +56,8 @@ class ProjectScreen extends ConsumerWidget {
         .firstOrNull;
     final rules = mode?['project_config'] == true;
     final text = Theme.of(context).textTheme;
+    final centered =
+        MediaQuery.sizeOf(context).width < PircBreakpoints.portrait;
     return DefaultTabController(
       length: rules ? 3 : 2,
       child: Scaffold(
@@ -68,13 +70,25 @@ class ProjectScreen extends ConsumerWidget {
                   onPressed: () => context.go('/work'),
                 )
               : null,
-          centerTitle: true,
           title: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: centered
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
             children: [
-              Text(workspace?.displayName ?? '', style: text.titleSmall),
+              Text(
+                workspace?.displayName ?? '',
+                style: text.titleSmall,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               if (workspace != null)
-                Text(workspace.nodeId, style: text.labelSmall),
+                Text(
+                  workspace.nodeId,
+                  style: text.labelSmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
             ],
           ),
           actions: [

@@ -101,7 +101,6 @@ class ConversationScreen extends ConsumerWidget {
                 onPressed: () => context.go(workBackLocation(context)),
               )
             : null,
-        centerTitle: true,
         title: session == null
             ? null
             : InkWell(
@@ -142,6 +141,8 @@ class _Title extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
+    final centered =
+        MediaQuery.sizeOf(context).width < PircBreakpoints.portrait;
     final project = ref
         .watch(workspacesProvider)
         .value
@@ -155,6 +156,9 @@ class _Title extends ConsumerWidget {
     final line = [?project, ?session.nodeId].join(' · ');
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: centered
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
       children: [
         Text(
           sessionTitle(AppLocalizations.of(context), session.name),

@@ -188,8 +188,11 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                 onPressed: () => context.go('/work'),
               )
             : null,
-        centerTitle: true,
-        title: Text(l10n.newConversation),
+        title: Text(
+          l10n.newConversation,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
