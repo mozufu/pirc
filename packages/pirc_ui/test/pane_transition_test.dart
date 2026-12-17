@@ -1,0 +1,642 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_ui/pirc_ui.dart';
+
+const _destinations = [
+  PircDestination(icon: Icons.chat_bubble_outline, label: 'Chat', badge: 3),
+  PircDestination(icon: Icons.work_outline, label: 'Work'),
+  PircDestination(icon: Icons.notifications_none, label: 'Activity'),
+  PircDestination(icon: Icons.calendar_today_outlined, label: 'Calendar'),
+];
+
+class _ListBody extends StatelessWidget {
+  const _ListBody({this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => ListView.builder(
+    key: const Key('list'),
+    itemCount: 100,
+    itemBuilder: (_, i) => InkWell(
+      key: Key('list-item-$i'),
+      onTap: i == 0 ? onTap : null,
+      child: SizedBox(
+        height: 48,
+        child: Row(
+          children: [
+            if (i == 0)
+              const PircPaneAnchor(
+                potId: 'p1',
+                role: PircPaneAnchorRole.list,
+                child: SizedBox(key: Key('list-avatar'), width: 32, height: 32),
+              ),
+            Text('item $i'),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _ContentBody extends StatefulWidget {
+  const _ContentBody({
+    super.key,
+    required this.id,
+    this.childKey,
+    this.withAnchor = false,
+  });
+
+  final String id;
+  final Key? childKey;
+  final bool withAnchor;
+
+  @override
+  State<_ContentBody> createState() => _ContentBodyState();
+}
+
+class _ContentBodyState extends State<_ContentBody> {
+  int taps = 0;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    key: ValueKey(widget.id),
+    child: Column(
+      children: [
+        if (widget.withAnchor)
+          const PircPaneAnchor(
+            potId: 'p1',
+            role: PircPaneAnchorRole.header,
+            child: SizedBox(key: Key('header-avatar'), width: 40, height: 40),
+          ),
+        TextField(key: Key('draft-${widget.id}')),
+        TextButton(
+          key: Key('content-tap-${widget.id}'),
+          onPressed: () {
+            setState(() => taps++);
+          },
+          child: Text('${widget.id}: $taps'),
+        ),
+        Expanded(child: SizedBox(key: widget.childKey)),
+      ],
+    ),
+  );
+}
+
+Widget _app({
+  String? open,
+  Brightness brightness = Brightness.light,
+  PircMotionPreference preference = PircMotionPreference.system,
+  bool systemReduced = false,
+  PircPaneController? controller,
+  bool canGoBack = false,
+  VoidCallback? onBack,
+  VoidCallback? onListTap,
+  bool withAnchor = false,
+  Key? contentChildKey,
+}) => MaterialApp(
+  theme: PircTheme.of(brightness),
+  home: Builder(
+    builder: (context) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(disableAnimations: systemReduced),
+      child: PircMotionScope(
+        preference: preference,
+        child: AdaptiveScaffold(
+          destinations: _destinations,
+          selectedIndex: 0,
+          onDestinationSelected: (_) {},
+          list: _ListBody(onTap: onListTap),
+          content: open == null
+              ? null
+              : _ContentBody(
+                  key: ValueKey(open),
+                  id: open,
+                  childKey: contentChildKey,
+                  withAnchor: withAnchor,
+                ),
+          placeholder: const Center(child: Text('Nothing open')),
+          canGoBack: canGoBack,
+          onBack: onBack,
+          paneController: controller,
+        ),
+      ),
+    ),
+  ),
+);
+
+Future<void> _size(WidgetTester tester, double width) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = Size(width, 800);
+  await tester.pump();
+}
+
+double _dx(WidgetTester tester, Key key) =>
+    tester.getTopLeft(find.byKey(key)).dx;
+
+double _scrimAmount(WidgetTester tester, Brightness brightness) {
+  final box = tester.widget<ColoredBox>(find.byKey(PircPaneKeys.scrim));
+  final token = PircColorTokens(PircTheme.colors(brightness))['scrim.push'];
+  return (box.color.a / token.a).clamp(0.0, 2.0);
+}
+
+double _ancestorOpacity(WidgetTester tester, Key key) {
+  final opacity = tester.widget<Opacity>(
+    find.ancestor(of: find.byKey(key), matching: find.byType(Opacity)).first,
+  );
+  return opacity.opacity;
+}
+
+void main() {
+  tearDown(() {
+    final view = TestWidgetsFlutterBinding.instance.platformDispatcher.views;
+    for (final v in view) {
+      v.resetPhysicalSize();
+      v.resetDevicePixelRatio();
+    }
+  });
+
+  testWidgets(
+    '375 enter: content enters from +100%, list retreats and scrims',
+    (tester) async {
+      await _size(tester, 375);
+      await tester.pumpWidget(_app());
+      await tester.pumpWidget(_app(open: 'A'));
+      await tester.pump(const Duration(milliseconds: 150));
+      final progress = PircMotion.enterCurve.transform(0.5);
+      expect(
+        _dx(tester, const Key('draft-A')),
+        closeTo((1 - progress) * 375, 0.2),
+      );
+      expect(
+        _dx(tester, const Key('list')),
+        closeTo(-0.26 * progress * 375, 0.2),
+      );
+      expect(_scrimAmount(tester, Brightness.light), closeTo(progress, 0.01));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+      expect(find.byKey(const Key('list')), findsNothing);
+      expect(_scrimAmount(tester, Brightness.light), closeTo(1, 0.01));
+    },
+  );
+
+  testWidgets('700 enter: pane starts after rail, list moves -26% of body', (
+    tester,
+  ) async {
+    await _size(tester, 700);
+    await tester.pumpWidget(_app());
+    await tester.pumpWidget(_app(open: 'A'));
+    await tester.pump(const Duration(milliseconds: 150));
+    final progress = PircMotion.enterCurve.transform(0.5);
+    const left = 76 + 1;
+    const width = 700 - 76 - 1;
+    expect(
+      _dx(tester, const Key('draft-A')),
+      closeTo(left + (1 - progress) * width, 0.2),
+    );
+    expect(
+      _dx(tester, const Key('list')),
+      closeTo(left - 0.26 * progress * width, 0.2),
+    );
+    await tester.pumpAndSettle();
+    expect(_dx(tester, const Key('draft-A')), closeTo(left, 0.01));
+  });
+
+  testWidgets('375 exit: content leaves right, exiting is inert, list returns', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    var exitedTaps = 0;
+    var listTaps = 0;
+    await tester.pumpWidget(_app(open: 'A', onListTap: () => listTaps++));
+    await tester.pumpAndSettle();
+    // Put a tap counter in the exiting content by tapping once before exit.
+    await tester.tap(find.byKey(const Key('content-tap-A')));
+    await tester.pump();
+    expect(find.text('A: 1'), findsOneWidget);
+
+    await tester.pumpWidget(_app(open: null, onListTap: () => listTaps++));
+    await tester.pump(const Duration(milliseconds: 100));
+    final progress = PircMotion.exitCurve.transform(0.5);
+    expect(_dx(tester, const Key('draft-A')), closeTo(progress * 375, 0.2));
+    expect(
+      _dx(tester, const Key('list')),
+      closeTo(-0.26 * (1 - progress) * 375, 0.2),
+      reason: 'list returns from -26% to 0',
+    );
+    expect(_scrimAmount(tester, Brightness.light), closeTo(1 - progress, 0.01));
+    // The exiting content ignores input and does not pass through to the list.
+    final center = tester.getCenter(find.byKey(const Key('content-tap-A')));
+    await tester.tapAt(center);
+    expect(find.text('A: 1'), findsOneWidget);
+    expect(listTaps, 0);
+    await tester.tapAt(const Offset(20, 20));
+    expect(listTaps, 0);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('draft-A')), findsNothing);
+    expect(find.byKey(const Key('list')), findsOneWidget);
+    expect(exitedTaps, 0);
+  });
+
+  testWidgets('dark scrim uses scrim.push token', (tester) async {
+    await _size(tester, 375);
+    await tester.pumpWidget(_app(brightness: Brightness.dark));
+    await tester.pumpWidget(_app(open: 'A', brightness: Brightness.dark));
+    await tester.pumpAndSettle();
+    final token = PircColorTokens(
+      PircTheme.colors(Brightness.dark),
+    )['scrim.push'];
+    final box = tester.widget<ColoredBox>(find.byKey(PircPaneKeys.scrim));
+    expect(box.color.a, closeTo(token.a, 0.001));
+    expect(token.a, closeTo(0.30, 0.01));
+  });
+
+  testWidgets('1000 cross-fades content locally over fast without slide', (
+    tester,
+  ) async {
+    await _size(tester, 1000);
+    await tester.pumpWidget(_app(open: 'A'));
+    await tester.pumpAndSettle();
+    final left = _dx(tester, const Key('draft-A'));
+    await tester.pumpWidget(_app(open: 'B'));
+    await tester.pump(const Duration(milliseconds: 75));
+    final eased = PircMotion.ease.transform(0.5);
+    expect(_dx(tester, const Key('draft-B')), closeTo(left, 0.01));
+    expect(
+      _ancestorOpacity(tester, const Key('draft-A')),
+      closeTo(1 - eased, 0.02),
+    );
+    expect(
+      _ancestorOpacity(tester, const Key('draft-B')),
+      closeTo(eased, 0.02),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('draft-A')), findsNothing);
+    expect(_dx(tester, const Key('draft-B')), closeTo(left, 0.01));
+  });
+
+  testWidgets('1300 content cross-fade keeps list and content width', (
+    tester,
+  ) async {
+    await _size(tester, 1300);
+    await tester.pumpWidget(_app(open: 'A'));
+    await tester.pumpAndSettle();
+    final width = tester.getSize(find.byKey(const Key('draft-A'))).width;
+    await tester.pumpWidget(_app(open: 'B'));
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(find.byKey(const Key('draft-A')), findsOneWidget);
+    expect(find.byKey(const Key('draft-B')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('draft-A')), findsNothing);
+    expect(tester.getSize(find.byKey(const Key('draft-B'))).width, width);
+  });
+
+  testWidgets('A→B→A mid-flight reverse converges without remounting A', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    await tester.pumpWidget(_app(open: 'A'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('draft-A')), 'kept');
+    await tester.pumpWidget(_app(open: 'B'));
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(find.byKey(const Key('draft-A')), findsOneWidget);
+    expect(find.byKey(const Key('draft-B')), findsOneWidget);
+    await tester.pumpWidget(_app(open: 'A'));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(tester.takeException(), isNull);
+    expect(find.text('kept'), findsOneWidget);
+    expect(find.byKey(const Key('draft-B')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('kept'), findsOneWidget);
+    expect(find.byKey(const Key('draft-B')), findsNothing);
+    expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+  });
+
+  testWidgets('cold start with null content shows the tappable list', (
+    tester,
+  ) async {
+    for (final preference in [
+      PircMotionPreference.system,
+      PircMotionPreference.reduced,
+      PircMotionPreference.off,
+    ]) {
+      for (final width in [375.0, 700.0]) {
+        await _size(tester, width);
+        var taps = 0;
+        await tester.pumpWidget(
+          _app(preference: preference, onListTap: () => taps++),
+        );
+        expect(
+          find.byKey(const Key('list')),
+          findsOneWidget,
+          reason: '$preference $width list',
+        );
+        expect(
+          find.byKey(const Key('draft-A')),
+          findsNothing,
+          reason: '$preference $width no content',
+        );
+        expect(find.text('Nothing open'), findsNothing);
+        final itemLeft = width >= 600 ? 77.0 : 0.0;
+        expect(
+          _dx(tester, const Key('list')),
+          closeTo(itemLeft, 0.01),
+          reason: '$preference $width list position',
+        );
+        await tester.tap(find.byKey(const Key('list-item-0')));
+        expect(taps, 1, reason: '$preference $width list tap');
+      }
+    }
+  });
+
+  testWidgets('content→null mid-enter reverses to the list', (tester) async {
+    await _size(tester, 375);
+    await tester.pumpWidget(_app());
+    await tester.pumpWidget(_app(open: 'A'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpWidget(_app());
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('draft-A')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('draft-A')), findsNothing);
+    expect(find.byKey(const Key('list')), findsOneWidget);
+    expect(_dx(tester, const Key('list')), closeTo(0, 0.01));
+  });
+
+  testWidgets('exiting to null under reduced and off shows the tappable list', (
+    tester,
+  ) async {
+    for (final preference in [
+      PircMotionPreference.reduced,
+      PircMotionPreference.off,
+    ]) {
+      await _size(tester, 375);
+      var listTaps = 0;
+      await tester.pumpWidget(
+        _app(open: 'A', preference: preference, onListTap: () => listTaps++),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('draft-A')), findsOneWidget);
+      await tester.pumpWidget(
+        _app(preference: preference, onListTap: () => listTaps++),
+      );
+      if (preference == PircMotionPreference.reduced) {
+        await tester.pump(const Duration(milliseconds: 75));
+        expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+        expect(
+          _ancestorOpacity(tester, const Key('draft-A')),
+          closeTo(0.5, 0.03),
+        );
+      } else {
+        expect(find.byKey(const Key('draft-A')), findsNothing);
+      }
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('draft-A')), findsNothing);
+      expect(find.byKey(const Key('list')), findsOneWidget);
+      expect(_dx(tester, const Key('list')), closeTo(0, 0.01));
+      await tester.tap(find.byKey(const Key('list-item-0')));
+      await tester.pump();
+      expect(listTaps, 1, reason: '$preference list tap after exit');
+    }
+  });
+
+  testWidgets(
+    'normal back to a previous content destination exits, not pushes',
+    (tester) async {
+      await _size(tester, 375);
+      await tester.pumpWidget(_app(open: 'A'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(_app(open: 'B'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(_app(open: 'A'));
+      await tester.pump(const Duration(milliseconds: 100));
+      final progress = PircMotion.exitCurve.transform(0.5);
+      expect(_dx(tester, const Key('draft-B')), closeTo(progress * 375, 0.2));
+      expect(
+        _dx(tester, const Key('draft-A')),
+        closeTo(-0.26 * (1 - progress) * 375, 0.2),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('draft-B')), findsNothing);
+      expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    },
+  );
+
+  testWidgets('back B→A→B mid-flight reverses toward B', (tester) async {
+    await _size(tester, 375);
+    await tester.pumpWidget(_app(open: 'A'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(_app(open: 'B'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(_app(open: 'A'));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.byKey(const Key('draft-A')), findsOneWidget);
+    await tester.pumpWidget(_app(open: 'B'));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('draft-B')), findsOneWidget);
+    expect(find.byKey(const Key('draft-A')), findsNothing);
+    expect(_dx(tester, const Key('draft-B')), closeTo(0, 0.01));
+  });
+
+  testWidgets('exiting content is excluded from semantics and focus', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    await tester.pumpWidget(_app(open: 'A'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('draft-A')));
+    await tester.pump();
+    final focused = FocusManager.instance.primaryFocus;
+    expect(focused, isNotNull);
+    await tester.pumpWidget(_app(open: null));
+    await tester.pump(const Duration(milliseconds: 80));
+    final excluded = tester
+        .widgetList<ExcludeSemantics>(
+          find.ancestor(
+            of: find.byKey(const Key('content-tap-A')),
+            matching: find.byType(ExcludeSemantics),
+          ),
+        )
+        .any((e) => e.excluding);
+    expect(
+      excluded,
+      isTrue,
+      reason: 'exiting content is hidden from semantics',
+    );
+    await tester.tap(find.byKey(const Key('draft-A')), warnIfMissed: false);
+    await tester.pump();
+    expect(
+      FocusManager.instance.primaryFocus,
+      isNot(same(focused)),
+      reason: 'exiting content cannot keep or take focus',
+    );
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('updating same content key does not replay the transition', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final controller = PircPaneController();
+    await tester.pumpWidget(_app(open: 'A', controller: controller));
+    await tester.pumpAndSettle();
+    expect(controller.phase, PircPanePhase.idle);
+    expect(controller.progress, 1);
+    await tester.pumpWidget(_app(open: 'A', controller: controller));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(controller.phase, PircPanePhase.idle);
+    expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    controller.dispose();
+  });
+
+  testWidgets('reduced motion fades without offset during enter and exit', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    await tester.pumpWidget(_app(preference: PircMotionPreference.reduced));
+    await tester.pumpWidget(
+      _app(open: 'A', preference: PircMotionPreference.reduced),
+    );
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    expect(_dx(tester, const Key('list')), closeTo(0, 0.01));
+    expect(_ancestorOpacity(tester, const Key('draft-A')), closeTo(0.5, 0.03));
+    await tester.pumpAndSettle();
+    expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    expect(_ancestorOpacity(tester, const Key('draft-A')), closeTo(1, 0.01));
+    await tester.pumpWidget(_app(preference: PircMotionPreference.reduced));
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('draft-A')), findsNothing);
+  });
+
+  testWidgets('system reduced motion overrides app full preference', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    await tester.pumpWidget(
+      _app(preference: PircMotionPreference.full, systemReduced: true),
+    );
+    await tester.pumpWidget(
+      _app(
+        open: 'A',
+        preference: PircMotionPreference.full,
+        systemReduced: true,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('off preference reaches the end state immediately', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    await tester.pumpWidget(_app(preference: PircMotionPreference.off));
+    await tester.pumpWidget(
+      _app(open: 'A', preference: PircMotionPreference.off),
+    );
+    expect(find.byKey(const Key('draft-A')), findsOneWidget);
+    expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    expect(find.byKey(const Key('list')), findsNothing);
+    await tester.pumpWidget(_app(preference: PircMotionPreference.off));
+    expect(find.byKey(const Key('draft-A')), findsNothing);
+    expect(find.byKey(const Key('list')), findsOneWidget);
+  });
+
+  testWidgets('live motion change midway finishes toward the end state', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    await tester.pumpWidget(_app());
+    await tester.pumpWidget(_app(open: 'A'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpWidget(
+      _app(open: 'A', preference: PircMotionPreference.reduced),
+    );
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    await tester.pumpAndSettle();
+    expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    expect(find.byKey(const Key('list')), findsNothing);
+  });
+
+  testWidgets('resize crosses breakpoints without remounting content or list', (
+    tester,
+  ) async {
+    await _size(tester, 1300);
+    await tester.pumpWidget(_app(open: 'A'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('draft-A')), 'kept');
+    final listState = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byKey(const Key('list')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    for (final width in [
+      599.0,
+      600.0,
+      700.0,
+      899.0,
+      900.0,
+      1000.0,
+      1199.0,
+      1200.0,
+      1300.0,
+    ]) {
+      await _size(tester, width);
+      expect(find.text('kept'), findsOneWidget, reason: '$width');
+      expect(tester.takeException(), isNull, reason: '$width');
+    }
+    final after = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byKey(const Key('list')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(identical(after, listState), isTrue);
+  });
+
+  testWidgets('controller exposes progress, direction and initial deep link', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final controller = PircPaneController();
+    await tester.pumpWidget(
+      _app(open: 'A', controller: controller, withAnchor: true),
+    );
+    expect(controller.phase, PircPanePhase.idle);
+    expect(controller.progress, 1);
+    expect(controller.direction, PircPaneDirection.forward);
+    expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    final header = controller.anchorRect(
+      potId: 'p1',
+      role: PircPaneAnchorRole.header,
+    );
+    expect(header, tester.getRect(find.byKey(const Key('header-avatar'))));
+    expect(
+      controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.list),
+      isNull,
+    );
+    await tester.pumpWidget(_app(controller: controller));
+    await tester.pumpAndSettle();
+    final list = controller.anchorRect(
+      potId: 'p1',
+      role: PircPaneAnchorRole.list,
+    );
+    expect(list, tester.getRect(find.byKey(const Key('list-avatar'))));
+    expect(
+      controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.header),
+      isNull,
+    );
+    controller.dispose();
+  });
+}

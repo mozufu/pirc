@@ -76,6 +76,64 @@ void main() {
     expect(_visible(tester, const Key('content')), isTrue);
   });
 
+  testWidgets('enter and exit measure half-frame content, list and scrim', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final colors = PircColorTokens(PircTheme.colors(Brightness.light));
+    await tester.pumpWidget(_frame());
+    await tester.pumpWidget(_frame(open: true));
+    await tester.pump(const Duration(milliseconds: 150));
+    final enter = PircMotion.enterCurve.transform(0.5);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('content'))).dx,
+      closeTo((1 - enter) * 375, 0.2),
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const Key('list'))).dx,
+      closeTo(-0.26 * enter * 375, 0.2),
+    );
+    expect(
+      tester.widget<ColoredBox>(find.byKey(PircPaneKeys.scrim)).color.a,
+      closeTo(colors['scrim.push'].a * enter, 0.001),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byKey(const Key('content'))).dx,
+      closeTo(0, 0.01),
+    );
+    await tester.pumpWidget(_frame(open: false));
+    await tester.pump(const Duration(milliseconds: 100));
+    final exit = PircMotion.exitCurve.transform(0.5);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('content'))).dx,
+      closeTo(exit * 375, 0.2),
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const Key('list'))).dx,
+      closeTo(-0.26 * (1 - exit) * 375, 0.2),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('content')), findsNothing);
+    expect(find.byKey(const Key('list')), findsOneWidget);
+  });
+
+  testWidgets('reduced motion cold start with no open item shows the list', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    await tester.pumpWidget(
+      PircMotionScope(
+        preference: PircMotionPreference.reduced,
+        child: _frame(),
+      ),
+    );
+    expect(find.byKey(const Key('list')), findsOneWidget);
+    expect(find.byKey(const Key('content')), findsNothing);
+    expect(tester.getTopLeft(find.byKey(const Key('list'))).dx, 0);
+    expect(find.text('Nothing open'), findsNothing);
+  });
+
   testWidgets('700: rail and one pane; info slides over at 440', (
     tester,
   ) async {
