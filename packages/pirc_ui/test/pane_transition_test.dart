@@ -95,6 +95,7 @@ Widget _app({
   bool withAnchor = false,
   Key? contentChildKey,
   Widget? side,
+  Widget? customContent,
 }) => MaterialApp(
   theme: PircTheme.of(brightness),
   home: Builder(
@@ -109,12 +110,13 @@ Widget _app({
           list: _ListBody(onTap: onListTap),
           content: open == null
               ? null
-              : _ContentBody(
-                  key: ValueKey(open),
-                  id: open,
-                  childKey: contentChildKey,
-                  withAnchor: withAnchor,
-                ),
+              : customContent ??
+                    _ContentBody(
+                      key: ValueKey(open),
+                      id: open,
+                      childKey: contentChildKey,
+                      withAnchor: withAnchor,
+                    ),
           side: side,
           placeholder: const Center(child: Text('Nothing open')),
           canGoBack: canGoBack,
@@ -673,4 +675,219 @@ void main() {
       controller.dispose();
     },
   );
+
+  testWidgets(
+    'compact full-page side occludes header anchor; visible headers stay usable',
+    (tester) async {
+      const profileAnchor = PircPaneAnchor(
+        potId: 'p1',
+        role: PircPaneAnchorRole.profile,
+        child: SizedBox(key: Key('profile-avatar'), width: 44, height: 44),
+      );
+      final side = Material(child: Center(child: profileAnchor));
+      final controller = PircPaneController();
+
+      // 375: the side is a full page and covers the conversation (and header).
+      await _size(tester, 375);
+      await tester.pumpWidget(
+        _app(open: 'A', withAnchor: true, side: side, controller: controller),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.header),
+        isNull,
+      );
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.profile),
+        tester.getRect(find.byKey(const Key('profile-avatar'))),
+      );
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.list),
+        isNull,
+      );
+      // Without the overlay the header is visible again at the same size.
+      await tester.pumpWidget(
+        _app(open: 'A', withAnchor: true, controller: controller),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.header),
+        tester.getRect(find.byKey(const Key('header-avatar'))),
+      );
+
+      // 700: the 440 side overlays the right edge; the header on the left stays
+      // visible and usable, as does the profile endpoint in the side.
+      await _size(tester, 700);
+      await tester.pumpWidget(
+        _app(open: 'A', withAnchor: true, side: side, controller: controller),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.header),
+        tester.getRect(find.byKey(const Key('header-avatar'))),
+      );
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.profile),
+        tester.getRect(find.byKey(const Key('profile-avatar'))),
+      );
+
+      // 1300: both the content header and the side/profile remain visible.
+      await _size(tester, 1300);
+      await tester.pumpWidget(
+        _app(open: 'A', withAnchor: true, side: side, controller: controller),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.header),
+        tester.getRect(find.byKey(const Key('header-avatar'))),
+      );
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.profile),
+        tester.getRect(find.byKey(const Key('profile-avatar'))),
+      );
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.list),
+        tester.getRect(find.byKey(const Key('list-avatar'))),
+      );
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'anchorRect drops an anchor clipped by its local scroll viewport',
+    (tester) async {
+      await _size(tester, 375);
+      final controller = PircPaneController();
+      final scroll = ScrollController(initialScrollOffset: 60);
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        _app(
+          open: 'A',
+          controller: controller,
+          customContent: Material(
+            key: const ValueKey('A'),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 375,
+                height: 200,
+                child: SingleChildScrollView(
+                  key: const Key('anchor-scroll'),
+                  controller: scroll,
+                  child: Column(
+                    children: [
+                      const PircPaneAnchor(
+                        potId: 'p1',
+                        role: PircPaneAnchorRole.appearance,
+                        child: SizedBox(
+                          key: Key('cached-avatar'),
+                          width: 40,
+                          height: 40,
+                        ),
+                      ),
+                      const SizedBox(height: 400),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Still mounted in the scroll content above the local viewport, clipped
+      // completely outside it; the pane itself is visible.
+      expect(find.byKey(const Key('cached-avatar')), findsOneWidget);
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.appearance),
+        isNull,
+      );
+      scroll.jumpTo(0);
+      await tester.pump();
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.appearance),
+        tester.getRect(find.byKey(const Key('cached-avatar'))),
+      );
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'anchorRect keeps an off-display endpoint while content slides in',
+    (tester) async {
+      await _size(tester, 375);
+      final controller = PircPaneController();
+      await tester.pumpWidget(_app(controller: controller));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _app(open: 'A', withAnchor: true, controller: controller),
+      );
+      // First frame of the enter: the destination header is translated a full
+      // pane width to the right, beyond the screen, but flight still needs it.
+      final header = tester.getRect(find.byKey(const Key('header-avatar')));
+      expect(header.left, greaterThanOrEqualTo(375));
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.header),
+        header,
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.header),
+        tester.getRect(find.byKey(const Key('header-avatar'))),
+      );
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.list),
+        tester.getRect(find.byKey(const Key('list-avatar'))),
+      );
+      await tester.pumpAndSettle();
+      controller.dispose();
+    },
+  );
+
+  testWidgets('hidden IndexedStack branch and appearance role anchors', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final visible = PircPaneController();
+    final hidden = PircPaneController();
+    Widget pane(PircPaneController controller, Key avatarKey) =>
+        AdaptiveScaffold(
+          destinations: _destinations,
+          selectedIndex: 0,
+          onDestinationSelected: (_) {},
+          list: const _ListBody(),
+          content: Material(
+            key: const ValueKey('A'),
+            child: PircPaneAnchor(
+              potId: 'p1',
+              role: PircPaneAnchorRole.appearance,
+              child: SizedBox(key: avatarKey, width: 40, height: 40),
+            ),
+          ),
+          paneController: controller,
+        );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PircTheme.of(Brightness.light),
+        home: IndexedStack(
+          index: 0,
+          children: [
+            pane(visible, const Key('visible-appearance')),
+            pane(hidden, const Key('hidden-appearance')),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      visible.anchorRect(potId: 'p1', role: PircPaneAnchorRole.appearance),
+      tester.getRect(find.byKey(const Key('visible-appearance'))),
+    );
+    expect(
+      hidden.anchorRect(potId: 'p1', role: PircPaneAnchorRole.appearance),
+      isNull,
+    );
+    visible.dispose();
+    hidden.dispose();
+  });
 }

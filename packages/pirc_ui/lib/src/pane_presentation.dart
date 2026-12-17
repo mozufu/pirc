@@ -461,7 +461,12 @@ extension _PanePresentation on _AdaptiveScaffoldState {
     bool hasSide,
   ) {
     final colors = PircColorTokens.of(context);
-    final slide = _slideContent(context, layout);
+    final sideCovers =
+        hasSide && (layout == PircLayout.compact || widget.sideFullPage);
+    final slide = _PircPaneVisibility(
+      visible: !sideCovers,
+      child: _slideContent(context, layout),
+    );
     return Stack(
       fit: StackFit.expand,
       children: [

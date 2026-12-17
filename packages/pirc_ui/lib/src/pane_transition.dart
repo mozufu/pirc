@@ -42,6 +42,9 @@ enum PircPaneAnchorRole {
 
   /// The pot avatar on the profile screen.
   profile,
+
+  /// The pot avatar or preview in the appearance editor.
+  appearance,
 }
 
 /// Stable keys for pane transition widgets used by tests and host screens.
@@ -131,9 +134,10 @@ class PircPaneController extends ChangeNotifier {
   ///
   /// Wire existing avatars with [PircPaneAnchor] using the same [potId] and
   /// [PircPaneAnchorRole.list], [PircPaneAnchorRole.header] or
-  /// [PircPaneAnchorRole.profile]. Hidden/offstage panes return null; a
-  /// visible back-preview destination is included so its endpoint rect can be
-  /// used before commit.
+  /// [PircPaneAnchorRole.profile] or [PircPaneAnchorRole.appearance].
+  /// Hidden/offstage panes, fully occluded full-page overlays, hidden tabs and
+  /// completely off-screen anchors return null; a visible back-preview
+  /// destination is included so its endpoint rect can be used before commit.
   Rect? anchorRect({required String potId, required PircPaneAnchorRole role}) =>
       _host?.paneAnchorRect(potId, role);
 
@@ -225,15 +229,59 @@ class _PircPaneAnchorRegistry {
           anchor.widget.role != role) {
         continue;
       }
-      final visibility = anchor.context
-          .getInheritedWidgetOfExactType<_PircPaneVisibility>();
-      if (visibility != null && !visibility.visible) continue;
+      if (!_isPainted(anchor)) continue;
       final box = anchor.context.findRenderObject();
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
       if (box.size.width <= 0 || box.size.height <= 0) continue;
-      return box.localToGlobal(Offset.zero) & box.size;
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (_isClippedOutByViewport(box, rect)) continue;
+      return rect;
     }
     return null;
+  }
+
+  /// Scroll caches keep rows mounted outside the list's local viewport. An
+  /// anchor entirely outside any enclosing scroll viewport is not visible;
+  /// pane transforms during a transition are intentionally not treated as
+  /// clipping so both flight endpoints remain available while off display.
+  bool _isClippedOutByViewport(RenderBox box, Rect rect) {
+    RenderObject? node = box;
+    while (node != null) {
+      if (node is RenderAbstractViewport) {
+        final RenderObject viewportObject = node;
+        if (viewportObject is RenderBox &&
+            viewportObject.attached &&
+            viewportObject.hasSize) {
+          final viewport =
+              viewportObject.localToGlobal(Offset.zero) & viewportObject.size;
+          final visible = rect.intersect(viewport);
+          if (visible.width <= 0 || visible.height <= 0) return true;
+        }
+      }
+      node = node.parent;
+    }
+    return false;
+  }
+
+  bool _isPainted(_PircPaneAnchorState anchor) {
+    var painted = true;
+    anchor.context.visitAncestorElements((element) {
+      final widget = element.widget;
+      if (widget is _PircPaneVisibility && !widget.visible) {
+        painted = false;
+        return false;
+      }
+      if (widget is Offstage && widget.offstage) {
+        painted = false;
+        return false;
+      }
+      if (widget is Visibility && !widget.visible) {
+        painted = false;
+        return false;
+      }
+      return true;
+    });
+    return painted;
   }
 }
 
