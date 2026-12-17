@@ -71,6 +71,13 @@ class PircPaneController extends ChangeNotifier {
   double get progress => _progress;
 
   /// Direction of the current (or last completed) transition.
+  ///
+  /// For avatar movement between existing endpoint anchors, interpolate from
+  /// the source role ([PircPaneAnchorRole.list] when entering) to the
+  /// destination role ([PircPaneAnchorRole.header] or
+  /// [PircPaneAnchorRole.profile]) at [progress]; on a back transition the
+  /// endpoints are reversed, and [isCancelling] asks for retraction to the
+  /// source. [anchorRect] returns the currently visible endpoint rectangles.
   PircPaneDirection get direction => _direction;
 
   /// Current transition phase.
@@ -92,6 +99,9 @@ class PircPaneController extends ChangeNotifier {
   /// content, or is already handling a back gesture/commit. On success the
   /// pane enters [PircPanePhase.dragging] at [progress] 0 and the app may feed
   /// per-frame progress through [updateBack]. Does not change navigation.
+  ///
+  /// A lazy [AdaptiveScaffold.backPreview] is built here when the back
+  /// destination is not the list, and is adopted on a matching commit.
   bool beginBack() => _host?.paneBeginBack() ?? false;
 
   /// Sets how far a back gesture has moved, from 0 (content at rest) to 1
@@ -115,8 +125,15 @@ class PircPaneController extends ChangeNotifier {
     _host?.paneCommitBack();
   }
 
-  /// The current global rectangle of the visible anchor identified by
-  /// [potId] and [role], or null when no such anchor is mounted and visible.
+  /// The current global rectangle (logical pixels) of the visible anchor
+  /// identified by [potId] and [role], or null when no such anchor is mounted
+  /// and painted.
+  ///
+  /// Wire existing avatars with [PircPaneAnchor] using the same [potId] and
+  /// [PircPaneAnchorRole.list], [PircPaneAnchorRole.header] or
+  /// [PircPaneAnchorRole.profile]. Hidden/offstage panes return null; a
+  /// visible back-preview destination is included so its endpoint rect can be
+  /// used before commit.
   Rect? anchorRect({required String potId, required PircPaneAnchorRole role}) =>
       _host?.paneAnchorRect(potId, role);
 

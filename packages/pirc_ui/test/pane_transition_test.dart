@@ -94,6 +94,7 @@ Widget _app({
   VoidCallback? onListTap,
   bool withAnchor = false,
   Key? contentChildKey,
+  Widget? side,
 }) => MaterialApp(
   theme: PircTheme.of(brightness),
   home: Builder(
@@ -114,6 +115,7 @@ Widget _app({
                   childKey: contentChildKey,
                   withAnchor: withAnchor,
                 ),
+          side: side,
           placeholder: const Center(child: Text('Nothing open')),
           canGoBack: canGoBack,
           onBack: onBack,
@@ -639,4 +641,36 @@ void main() {
     );
     controller.dispose();
   });
+
+  testWidgets(
+    'profile anchor in the portrait side pane is visible only when shown',
+    (tester) async {
+      await _size(tester, 700);
+      final controller = PircPaneController();
+      const profileAnchor = PircPaneAnchor(
+        potId: 'p1',
+        role: PircPaneAnchorRole.profile,
+        child: SizedBox(key: Key('profile-avatar'), width: 48, height: 48),
+      );
+      await tester.pumpWidget(
+        _app(
+          open: 'A',
+          controller: controller,
+          side: const Material(child: Center(child: profileAnchor)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.profile),
+        tester.getRect(find.byKey(const Key('profile-avatar'))),
+      );
+      await tester.pumpWidget(_app(open: 'A', controller: controller));
+      await tester.pumpAndSettle();
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.profile),
+        isNull,
+      );
+      controller.dispose();
+    },
+  );
 }

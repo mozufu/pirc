@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'motion.dart';
@@ -116,6 +117,7 @@ class AdaptiveScaffold extends StatefulWidget {
     this.onSideDismiss,
     this.canGoBack = false,
     this.onBack,
+    this.backPreview,
     this.paneController,
   });
 
@@ -157,6 +159,19 @@ class AdaptiveScaffold extends StatefulWidget {
   /// gesture. The app decides where to navigate (possibly not the list).
   final VoidCallback? onBack;
 
+  /// Optional lazy preview shown under the current content while a back
+  /// gesture or predictive-back drag previews a destination that is not the
+  /// list (for example a project or point of view).
+  ///
+  /// The builder is called only when a back gesture actually starts. The
+  /// preview stays inert (no pointer, focus or semantics) until commit. When
+  /// the committed [content] has the same widget key/type as the preview, its
+  /// element and state are adopted instead of rebuilt. If previewing the real
+  /// destination would start writes or is otherwise unsafe, return a stable
+  /// inert substitute (without duplicate [GlobalKey]s); commit still goes to
+  /// the real destination.
+  final WidgetBuilder? backPreview;
+
   /// Optional app-owned controller for predictive-back progress and avatar
   /// endpoint anchors.
   final PircPaneController? paneController;
@@ -193,6 +208,12 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
   PircLayout _currentLayout = PircLayout.compact;
 
   bool _backCommitted = false;
+  bool _gestureDriven = false;
+  bool _staleBackGesture = false;
+  FocusNode? _gestureFocus;
+  double? _gesturePaneWidth;
+  PircLayout? _gestureLayout;
+  double _lastPaneWidth = 0;
 
   bool get _isWide =>
       _currentLayout == PircLayout.landscape ||
@@ -235,6 +256,11 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       oldWidget.paneController?._attach(null);
       _attachController(widget.paneController);
       _publish();
+    }
+    if (_phase == PircPanePhase.dragging &&
+        !_backCommitted &&
+        (!widget.canGoBack || widget.onBack == null)) {
+      _markStaleBackGesture();
     }
     final oldId = _contentId;
     final content = widget.content;
@@ -294,23 +320,171 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
   }
 
   // ---------------------------------------------------------------------------
-  // Back gesture / predictive hook (completed in the edge-gesture stage).
+  // Back gesture / predictive hook.
 
   @override
-  bool paneBeginBack() => false;
+  bool paneBeginBack() => _beginBackGesture();
 
   @override
-  void paneUpdateBack(double progress) {}
+  void paneUpdateBack(double progress) => _updateBackGesture(progress);
 
   @override
-  void paneCancelBack() {}
+  void paneCancelBack() => _cancelBackGesture();
 
   @override
-  void paneCommitBack() {}
+  void paneCommitBack() => _commitBackGesture();
 
   @override
   Rect? paneAnchorRect(String potId, PircPaneAnchorRole role) =>
       _anchors.rectFor(potId, role);
+
+  bool _canStartEdgeBack() =>
+      mounted &&
+      _phase == PircPanePhase.idle &&
+      _active != null &&
+      widget.canGoBack &&
+      widget.onBack != null;
+
+  bool _beginBackGesture() {
+    if (!widget.canGoBack || widget.onBack == null) return false;
+    if (_phase == PircPanePhase.dragging) return false;
+    if (_phase == PircPanePhase.idle) {
+      final source = _active;
+      if (source == null) return false;
+      _outgoing = source;
+      _active = null;
+      _preview = null;
+      _backCommitted = false;
+      _gestureDriven = true;
+      _staleBackGesture = false;
+      _gesturePaneWidth = _lastPaneWidth;
+      _gestureLayout = _currentLayout;
+      _rememberGestureFocus();
+      _direction = PircPaneDirection.back;
+      _phase = PircPanePhase.dragging;
+      _progress = 0;
+      _anim.stop();
+      _anim.value = 0;
+      _buildBackPreviewIfNeeded();
+      _publish();
+      if (mounted) setState(() {});
+      return true;
+    }
+    if (_phase == PircPanePhase.forward) {
+      final source = _active;
+      if (source == null) return false;
+      final previous = _outgoing;
+      final topFraction = 1 - _progress.clamp(0.0, 1.0);
+      _anim.stop();
+      _backCommitted = false;
+      _gestureDriven = true;
+      _staleBackGesture = false;
+      _gesturePaneWidth = _lastPaneWidth;
+      _gestureLayout = _currentLayout;
+      _rememberGestureFocus();
+      if (previous != null) {
+        _outgoing = source;
+        _active = previous;
+        _preview = null;
+      } else {
+        _outgoing = source;
+        _active = null;
+        _preview = null;
+      }
+      _direction = PircPaneDirection.back;
+      _phase = PircPanePhase.dragging;
+      _progress = topFraction;
+      _anim.value = _progress;
+      if (_active == null) _buildBackPreviewIfNeeded();
+      _publish();
+      if (mounted) setState(() {});
+      return true;
+    }
+    return false;
+  }
+
+  void _buildBackPreviewIfNeeded() {
+    final builder = widget.backPreview;
+    if (builder == null) return;
+    final preview = builder(context);
+    _preview = _PaneEntry(identity: _paneIdentityOf(preview), widget: preview);
+  }
+
+  void _updateBackGesture(double progress) {
+    if (_phase != PircPanePhase.dragging ||
+        _backCommitted ||
+        _staleBackGesture) {
+      return;
+    }
+    final clamped = progress.clamp(0.0, 1.0).toDouble();
+    if ((clamped - _progress).abs() < 1e-9) return;
+    _direction = PircPaneDirection.back;
+    _phase = PircPanePhase.dragging;
+    _anim.stop();
+    _anim.value = clamped;
+    _progress = clamped;
+    _publish();
+    if (mounted) setState(() {});
+  }
+
+  void _cancelBackGesture() {
+    if (_phase != PircPanePhase.dragging || _backCommitted) return;
+    _direction = PircPaneDirection.back;
+    _progress = _progress.clamp(0.0, 1.0);
+    if (_progress <= 1e-9 || _currentPolicy.isOff) {
+      _completeCancelNow();
+      return;
+    }
+    _phase = PircPanePhase.cancelling;
+    _anim.stop();
+    _anim.value = _progress;
+    _publish();
+    _beginAnimationTo(0);
+    if (mounted) setState(() {});
+  }
+
+  void _completeCancelNow() {
+    if (_outgoing != null) _active = _outgoing;
+    _outgoing = null;
+    _preview = null;
+    _phase = PircPanePhase.idle;
+    _direction = PircPaneDirection.forward;
+    _progress = 1;
+    _anim.stop();
+    _anim.value = 1;
+    _animationTarget = null;
+    _backCommitted = false;
+    _gestureDriven = false;
+    _staleBackGesture = false;
+    _gesturePaneWidth = null;
+    _gestureLayout = null;
+    _publish();
+    if (mounted) setState(() {});
+    _restoreGestureFocus();
+  }
+
+  void _commitBackGesture() {
+    if (_phase != PircPanePhase.dragging ||
+        _backCommitted ||
+        _staleBackGesture) {
+      return;
+    }
+    final onBack = widget.onBack;
+    if (onBack == null || !widget.canGoBack) {
+      _cancelBackGesture();
+      return;
+    }
+    _backCommitted = true;
+    _direction = PircPaneDirection.back;
+    _phase = PircPanePhase.back;
+    _progress = _progress.clamp(0.0, 1.0);
+    _anim.stop();
+    _anim.value = _progress;
+    _publish();
+    _beginAnimationTo(1);
+    if (mounted) setState(() {});
+    onBack();
+  }
 
   // ---------------------------------------------------------------------------
   // Transition state machine.
@@ -373,16 +547,8 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       _publish();
       _scheduleZeroCompletion();
     } else {
-      final remaining = duration * distance;
-      if (remaining == Duration.zero) {
-        _anim.value = target;
-        _progress = target;
-        _publish();
-        _scheduleZeroCompletion();
-      } else {
-        _anim.animateTo(target, duration: remaining, curve: curve);
-        _publish();
-      }
+      _anim.animateTo(target, duration: duration, curve: curve);
+      _publish();
     }
     if (mounted) setState(() {});
   }
@@ -448,7 +614,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
         _scheduleZeroCompletionFrom(target);
         if (mounted) setState(() {});
       } else {
-        _anim.animateTo(target, duration: duration * distance, curve: curve);
+        _anim.animateTo(target, duration: duration, curve: curve);
       }
     }
     if (mounted) setState(() {});
@@ -502,9 +668,18 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       _progress = 1;
     }
     _backCommitted = false;
+    _gestureDriven = false;
+    _staleBackGesture = false;
+    _gesturePaneWidth = null;
+    _gestureLayout = null;
     _anim.value = 1;
     _publish();
     if (rebuild && mounted) setState(() {});
+    if (wasPhase == PircPanePhase.cancelling) {
+      _restoreGestureFocus();
+    } else {
+      _forgetGestureFocus();
+    }
   }
 
   void _historyPush(Object id) {
@@ -576,6 +751,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       _phase = PircPanePhase.back;
       _progress = 0;
       _backCommitted = false;
+      _gestureDriven = false;
       _anim.stop();
       _anim.value = 0;
       _publish();
@@ -599,6 +775,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     _phase = PircPanePhase.forward;
     _progress = 0;
     _backCommitted = false;
+    _gestureDriven = false;
     _anim.stop();
     _anim.value = 0;
     _publish();
@@ -944,7 +1121,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     }
     final retreat = (1 - topFraction).clamp(0.0, 1.0);
 
-    if (policy.isFull || _phase == PircPanePhase.idle) {
+    if (policy.isFull || _phase == PircPanePhase.idle || _gestureDriven) {
       final bool listHidden;
       if (_phase == PircPanePhase.idle) {
         listHidden = _active != null;
@@ -1201,11 +1378,102 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
         ),
       );
 
+  bool _canStartEdgePointerBack() {
+    if (!_canStartEdgeBack()) return false;
+    // The keyboard owns Back first (plan P1-1). Text fields and scrollables
+    // still win their own gesture arena inside the edge region.
+    if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
+    return true;
+  }
+
+  void _markStaleBackGesture() {
+    if (_phase != PircPanePhase.dragging || _backCommitted) return;
+    if (_staleBackGesture) return;
+    _staleBackGesture = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_phase == PircPanePhase.dragging && !_backCommitted) {
+        _cancelBackGesture();
+      }
+    });
+  }
+
+  void _rememberGestureFocus() {
+    final focused = FocusManager.instance.primaryFocus;
+    _gestureFocus = focused is FocusScopeNode || focused?.context == null
+        ? null
+        : focused;
+  }
+
+  void _restoreGestureFocus() {
+    final focused = _gestureFocus;
+    _gestureFocus = null;
+    if (focused == null || focused.context == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || focused.context == null) return;
+      if (FocusManager.instance.primaryFocus != focused) {
+        focused.requestFocus();
+      }
+    });
+  }
+
+  void _forgetGestureFocus() {
+    _gestureFocus = null;
+  }
+
+  bool _beginEdgeBack() => _canStartEdgePointerBack() && _beginBackGesture();
+
+  void _updateEdgeBack(double progress) => _updateBackGesture(progress);
+
+  void _endEdgeBack(double velocity) {
+    if (_phase != PircPanePhase.dragging ||
+        _backCommitted ||
+        _staleBackGesture) {
+      if (_phase == PircPanePhase.dragging && !_backCommitted) {
+        _cancelBackGesture();
+      }
+      return;
+    }
+    if (_progress >= 0.4 || velocity > 700) {
+      _commitBackGesture();
+    } else {
+      _cancelBackGesture();
+    }
+  }
+
+  void _cancelEdgeBack() {
+    if (_phase == PircPanePhase.dragging && !_backCommitted) {
+      _cancelBackGesture();
+    }
+  }
+
   Widget _slideContent(BuildContext context, PircLayout layout) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        _lastPaneWidth = width;
+        if (_phase == PircPanePhase.dragging &&
+            !_backCommitted &&
+            _gesturePaneWidth != null &&
+            (_gesturePaneWidth != width || _gestureLayout != layout)) {
+          _markStaleBackGesture();
+        }
         final stack = _slideStack(context, layout);
-        return stack;
+        final canDrag =
+            widget.side == null &&
+            widget.canGoBack &&
+            widget.onBack != null &&
+            widget.content != null;
+        if (!canDrag) return stack;
+        return _PircEdgeBackDetector(
+          paneWidth: width,
+          isEnabled: _canStartEdgePointerBack,
+          onBegin: _beginEdgeBack,
+          onUpdate: _updateEdgeBack,
+          onEnd: _endEdgeBack,
+          onCancel: _cancelEdgeBack,
+          child: stack,
+        );
       },
     );
   }
