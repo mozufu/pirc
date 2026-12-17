@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/work/project_screen.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
 import 'support/work_fixtures.dart';
+
+const _menuKey = ValueKey<String>('pirc-select-menu');
 
 Future<FakeGateway> _project(
   WidgetTester tester, {
@@ -224,5 +228,137 @@ void main() {
       'path': '~/code/app',
     });
     expect(find.byType(ProjectScreen), findsOneWidget);
+  });
+
+  appTest('project actions cancel with Escape and return focus; selecting '
+      'asks for confirmation once', (tester) async {
+    final g = await _project(tester);
+    final semantics = tester.ensureSemantics();
+    g.json['DELETE /api/workspaces/laptop%3Apirc'] = (_) => reply(204);
+    expect(find.bySemanticsLabel('More actions'), findsOneWidget);
+    final trigger = find.byTooltip('More actions').last;
+    await tester.tap(trigger);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsOneWidget);
+    expect(find.bySemanticsLabel('Remove project…'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(g.sent('DELETE', '/api/workspaces/laptop%3Apirc'), isEmpty);
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircActionMenu<String>>(),
+      isNotNull,
+    );
+
+    await tester.tap(trigger);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PircOptionRow, 'Remove project…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove pirc mobile?'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(g.sent('DELETE', '/api/workspaces/laptop%3Apirc'), isEmpty);
+
+    await tester.tap(trigger);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PircOptionRow, 'Remove project…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.pumpAndSettle();
+    expect(g.sent('DELETE', '/api/workspaces/laptop%3Apirc'), hasLength(1));
+    expect(find.byType(ProjectScreen), findsNothing);
+    semantics.dispose();
+  });
+
+  appTest('new project host select cancels, returns focus and selects once', (
+    tester,
+  ) async {
+    final g = FakeGateway();
+    g.json['GET /api/sessions'] = (_) => {'sessions': <Object?>[]};
+    g.json['GET /api/nodes'] = (_) => {
+      'nodes': [
+        {'id': 'laptop', 'workspaces': <Object?>[]},
+        {'id': 'desktop', 'workspaces': <Object?>[]},
+      ],
+    };
+    g.json['POST /api/workspaces'] = (_) => reply(201, {
+      'workspace': {
+        'id': 'desktop:app',
+        'hostId': 'h',
+        'displayName': 'app',
+        'mode': 'directory',
+      },
+    });
+    await pumpApp(tester, gateway: g, location: '/work');
+    await tester.tap(find.byTooltip('New project'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('project-host'));
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('Host'), findsOneWidget);
+    expect(
+      tester.getSemantics(field),
+      isSemantics(
+        label: 'Host',
+        value: 'Host',
+        isButton: true,
+        hasEnabledState: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsOneWidget);
+    expect(find.widgetWithText(PircOptionRow, 'laptop'), findsOneWidget);
+    expect(find.widgetWithText(PircOptionRow, 'desktop'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(find.text('Host'), findsOneWidget);
+    expect(find.text('desktop'), findsNothing);
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircSelectField<String>>(),
+      isNotNull,
+    );
+
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PircOptionRow, 'desktop'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(find.text('desktop'), findsOneWidget);
+    expect(
+      tester.getSemantics(field),
+      isSemantics(
+        label: 'Host',
+        value: 'desktop',
+        isButton: true,
+        hasEnabledState: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircSelectField<String>>(),
+      isNotNull,
+    );
+    semantics.dispose();
+    await tester.enterText(find.byKey(const Key('project-name')), 'app');
+    await tester.enterText(find.byKey(const Key('project-path')), '~/code/app');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('project-create')));
+    await tester.pumpAndSettle();
+    expect(g.sent('POST', '/api/workspaces').single.json, {
+      'nodeId': 'desktop',
+      'displayName': 'app',
+      'path': '~/code/app',
+    });
   });
 }

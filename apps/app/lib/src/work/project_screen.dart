@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
@@ -77,12 +78,16 @@ class ProjectScreen extends ConsumerWidget {
             ],
           ),
           actions: [
-            PopupMenuButton<String>(
+            PircActionMenu<String>(
               tooltip: l10n.moreActions,
-              onSelected: (_) => _remove(context, ref, workspace),
-              itemBuilder: (_) => [
-                PopupMenuItem(value: 'remove', child: Text(l10n.projectRemove)),
+              items: [
+                PircSelectOption(
+                  value: 'remove',
+                  label: l10n.projectRemove,
+                  danger: true,
+                ),
               ],
+              onSelected: (_) => _remove(context, ref, workspace),
             ),
           ],
           bottom: TabBar(
@@ -415,14 +420,14 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            DropdownButtonFormField<String>(
+            PircSelectFormField<String>(
               key: const Key('project-host'),
               initialValue: _node,
-              hint: Text(l10n.projectHost),
-              isExpanded: true,
-              items: [
+              hint: l10n.projectHost,
+              semanticLabel: l10n.projectHost,
+              options: [
                 for (final node in nodes)
-                  DropdownMenuItem(value: node.id, child: Text(node.id)),
+                  PircSelectOption(value: node.id, label: node.id),
               ],
               onChanged: (v) => setState(() => _node = v),
             ),
