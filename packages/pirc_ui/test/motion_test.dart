@@ -551,6 +551,32 @@ void main() {
       await tester.pump();
       expect(knobLeft(tester), 24);
     });
+
+    testWidgets('reduced or off mid-motion finishes the knob immediately', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host(PircMotionPreference.full));
+      await tester.tap(find.byKey(const Key('switch')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(knobLeft(tester), greaterThan(4));
+      expect(knobLeft(tester), lessThan(24));
+
+      await tester.pumpWidget(host(PircMotionPreference.reduced));
+      await tester.pump();
+      expect(knobLeft(tester), 24);
+
+      await tester.pumpWidget(host(PircMotionPreference.full));
+      await tester.tap(find.byKey(const Key('switch')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(knobLeft(tester), greaterThan(4));
+      expect(knobLeft(tester), lessThan(24));
+
+      await tester.pumpWidget(host(PircMotionPreference.off));
+      await tester.pump();
+      expect(knobLeft(tester), 4);
+    });
   });
 
   group('avatar working pulse uses the motion policy', () {

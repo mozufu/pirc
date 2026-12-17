@@ -216,6 +216,9 @@ class PircSwitch extends StatelessWidget {
         child: Stack(
           children: [
             AnimatedPositioned(
+              // Changing to reduced/off mid-flight rebuilds at the target so
+              // the knob finishes immediately instead of continuing.
+              key: ValueKey(policy.moves),
               // Moving the knob is displacement: reduced motion and off jump
               // straight to the new side.
               duration: policy.moves ? PircMotion.fast : Duration.zero,
