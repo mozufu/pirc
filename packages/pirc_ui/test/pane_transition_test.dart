@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -101,7 +102,10 @@ Widget _app({
   theme: PircTheme.of(brightness),
   home: Builder(
     builder: (context) => MediaQuery(
-      data: MediaQuery.of(context).copyWith(disableAnimations: systemReduced),
+      data: MediaQuery.of(context).copyWith(
+        disableAnimations:
+            systemReduced || MediaQuery.disableAnimationsOf(context),
+      ),
       child: PircMotionScope(
         preference: preference,
         child: AdaptiveScaffold(
@@ -648,6 +652,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('draft-A')), findsNothing);
   });
+
+  testWidgets(
+    'system disableAnimations uses the full 150ms reduced fade for push and pop',
+    (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await _size(tester, 375);
+      expect(SemanticsBinding.instance.disableAnimations, isTrue);
+      final controller = PircPaneController();
+      await tester.pumpWidget(
+        _app(preference: PircMotionPreference.full, controller: controller),
+      );
+      await tester.pumpAndSettle();
+      // Push with app preference full, reduced only by the real system flag.
+      await tester.pumpWidget(
+        _app(
+          open: 'A',
+          preference: PircMotionPreference.full,
+          controller: controller,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(controller.phase, PircPanePhase.forward);
+      expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+      expect(_dx(tester, const Key('list')), closeTo(0, 0.01));
+      expect(
+        _ancestorOpacity(tester, const Key('draft-A')),
+        closeTo(0.5, 0.05),
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(controller.phase, PircPanePhase.idle);
+      expect(_ancestorOpacity(tester, const Key('draft-A')), closeTo(1, 0.01));
+      expect(find.byKey(const Key('list')), findsNothing);
+
+      // Pop with the same real system flag: fade, no translation.
+      await tester.pumpWidget(
+        _app(preference: PircMotionPreference.full, controller: controller),
+      );
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(controller.phase, PircPanePhase.back);
+      expect(find.byKey(const Key('draft-A')), findsOneWidget);
+      expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+      expect(
+        _ancestorOpacity(tester, const Key('draft-A')),
+        closeTo(0.5, 0.05),
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(controller.phase, PircPanePhase.idle);
+      expect(find.byKey(const Key('draft-A')), findsNothing);
+      expect(find.byKey(const Key('list')), findsOneWidget);
+      controller.dispose();
+    },
+  );
 
   testWidgets('system reduced motion overrides app full preference', (
     tester,

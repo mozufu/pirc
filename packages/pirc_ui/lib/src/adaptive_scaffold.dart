@@ -200,6 +200,9 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     vsync: this,
     duration: PircMotion.enter,
     value: 1,
+    // Reduced motion uses our own full 150 ms linear fade; do not let the
+    // framework compress that duration to 5% under system disableAnimations.
+    animationBehavior: AnimationBehavior.preserve,
   );
 
   PircMotionPolicy? _policy;
