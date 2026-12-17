@@ -6,7 +6,10 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
+import '../connection/pairing_widgets.dart';
 import '../format.dart';
+
+const double _approvalCodeLetterSpacing = 4;
 
 final _pairingApprovalProvider = FutureProvider.autoDispose
     .family<PairingApproval, String>(
@@ -63,28 +66,32 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
 
   Widget _code(BuildContext context, PairingApproval approved) {
     final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
     final code = approved.code ?? '';
     final expires = ref
         .read(clockProvider)()
         .add(Duration(milliseconds: approved.expiresAt - approved.serverNow));
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(l10n.pairApprovalCodeTitle, style: text.titleMedium),
-        const SizedBox(height: 12),
-        SelectableText(
-          // Two groups of three, read aloud more easily.
-          code.length == 6
-              ? '${code.substring(0, 3)} ${code.substring(3)}'
-              : code,
-          key: const Key('pairing-approval-code'),
-          style: text.displayMedium?.copyWith(
-            fontFeatures: const [FontFeature.tabularFigures()],
-            letterSpacing: 4,
+        const SizedBox(height: PircSpacing.stackMd),
+        PairingCard(
+          child: SelectableText(
+            // Two groups of three, read aloud more easily.
+            code.length == 6
+                ? '${code.substring(0, 3)} ${code.substring(3)}'
+                : code,
+            key: const Key('pairing-approval-code'),
+            style: text.displayMedium?.copyWith(
+              color: colors['text.primary'],
+              fontFeatures: const [FontFeature.tabularFigures()],
+              letterSpacing: _approvalCodeLetterSpacing,
+            ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: PircSpacing.stackSm),
         Text(
           l10n.pairApprovalCodeNote(
             clockTime(
@@ -99,91 +106,128 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
     );
   }
 
+  Widget _content(
+    BuildContext context,
+    AppLocalizations l10n,
+    TextTheme text,
+    PircColorTokens colors,
+    PairingApproval value,
+  ) {
+    final decided = _decided;
+    final Widget decision;
+    if (decided != null && decided.status == 'approved') {
+      decision = _code(context, decided);
+    } else if (decided == null &&
+        value.status == 'approved' &&
+        (value.code ?? '').isNotEmpty) {
+      // Approved by this user, reloaded: the Gateway gives the code again
+      // while the app can still claim, so the approver can finish.
+      decision = _code(context, value);
+    } else if (decided != null) {
+      decision = Text(l10n.pairApprovalDenied, style: text.titleMedium);
+    } else if (value.status == 'expired') {
+      decision = Text(l10n.pairApprovalExpired, style: text.titleMedium);
+    } else if (value.status != 'pending') {
+      decision = Text(l10n.pairApprovalDecided, style: text.titleMedium);
+    } else {
+      decision = PairingActions(
+        expandSecondary: true,
+        secondary: OutlinedButton(
+          key: const Key('pairing-approval-deny'),
+          onPressed: _busy ? null : () => _decide(false),
+          child: Text(l10n.approvalDeny),
+        ),
+        primary: FilledButton(
+          key: const Key('pairing-approval-approve'),
+          onPressed: _busy ? null : () => _decide(true),
+          child: Text(l10n.approvalApprove),
+        ),
+      );
+    }
+    final leadingColor = colors['text.secondary'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            l10n.pairApprovalTitle(value.deviceName),
+            style: text.headlineSmall,
+          ),
+        ),
+        const SizedBox(height: PircSpacing.stackLg),
+        PairingCard(
+          padding: EdgeInsets.zero,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              GroupedRow(
+                leading: Icon(
+                  LucideIcons.smartphone,
+                  size: PircSize.iconRow,
+                  color: leadingColor,
+                ),
+                titleWidget: Text(value.deviceName, style: text.bodyMedium),
+                subtitle: l10n.pairApprovalPlatform(value.platform),
+                wrapSubtitle: true,
+              ),
+              if (value.maxDays != null) ...[
+                Divider(
+                  height: 1,
+                  indent: PircSpacing.gutterPhone,
+                  color: colors['line.hairline'],
+                ),
+                GroupedRow(
+                  leading: Icon(
+                    LucideIcons.clock,
+                    size: PircSize.iconRow,
+                    color: leadingColor,
+                  ),
+                  titleWidget: Text(
+                    l10n.approvalPairingLifetime(
+                      value.idleDays ?? 0,
+                      value.maxDays!,
+                    ),
+                    style: text.bodyMedium,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: PircSpacing.stackMd),
+        Text(l10n.pairApprovalNote, style: text.bodySmall),
+        if (_error != null) ...[
+          const SizedBox(height: PircSpacing.stackMd),
+          PairingFeedback(
+            tone: PairingFeedbackTone.danger,
+            icon: LucideIcons.circleX,
+            text: _error!,
+          ),
+        ],
+        const SizedBox(height: PircSpacing.stackLg),
+        decision,
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
     final request = ref.watch(_pairingApprovalProvider(widget.requestId));
-    final decided = _decided;
     final Widget body = switch (request) {
-      AsyncValue(:final value?) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            l10n.pairApprovalTitle(value.deviceName),
-            style: text.titleLarge,
-          ),
-          const SizedBox(height: 12),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(LucideIcons.smartphone),
-            title: Text(value.deviceName),
-            subtitle: Text(l10n.pairApprovalPlatform(value.platform)),
-          ),
-          if (value.maxDays != null)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(LucideIcons.clock),
-              title: Text(
-                l10n.approvalPairingLifetime(
-                  value.idleDays ?? 0,
-                  value.maxDays!,
-                ),
-              ),
-            ),
-          const SizedBox(height: 4),
-          Text(l10n.pairApprovalNote, style: text.bodySmall),
-          const SizedBox(height: 16),
-          if (decided != null && decided.status == 'approved')
-            _code(context, decided)
-          // Approved by this user, reloaded: the Gateway gives the code
-          // again while the app can still claim, so the approver can finish.
-          else if (decided == null &&
-              value.status == 'approved' &&
-              (value.code ?? '').isNotEmpty)
-            _code(context, value)
-          else if (decided != null)
-            Text(l10n.pairApprovalDenied, style: text.titleMedium)
-          else if (value.status == 'expired')
-            Text(l10n.pairApprovalExpired, style: text.titleMedium)
-          else if (value.status != 'pending')
-            Text(l10n.pairApprovalDecided, style: text.titleMedium)
-          else
-            Row(
-              children: [
-                OutlinedButton(
-                  key: const Key('pairing-approval-deny'),
-                  onPressed: _busy ? null : () => _decide(false),
-                  child: Text(l10n.approvalDeny),
-                ),
-                const SizedBox(width: 12),
-                FilledButton(
-                  key: const Key('pairing-approval-approve'),
-                  onPressed: _busy ? null : () => _decide(true),
-                  child: Text(l10n.approvalApprove),
-                ),
-              ],
-            ),
-          if (_error != null) Text(_error!, style: text.bodySmall),
-        ],
-      ),
+      AsyncValue(:final value?) => _content(context, l10n, text, colors, value),
       AsyncValue(:final error?) when error is! NotConnected => Text(
         l10n.approvalMissing,
+        style: text.bodyMedium,
       ),
-      _ => const Center(child: CircularProgressIndicator()),
+      _ => const Padding(
+        padding: EdgeInsets.symmetric(vertical: PircSpacing.stackXl),
+        child: Center(child: CircularProgressIndicator()),
+      ),
     };
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(PircSpacing.stackXl),
-              child: body,
-            ),
-          ),
-        ),
-      ),
-    );
+    return PairingPage(children: [body]);
   }
 }

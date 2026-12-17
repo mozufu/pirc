@@ -18,6 +18,7 @@ import 'connection.dart';
 import 'hints.dart';
 import 'pairing.dart';
 import 'pairing_v2.dart';
+import 'pairing_widgets.dart';
 import 'rotation.dart';
 import 'storage.dart';
 
@@ -157,111 +158,131 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
       children = [PairingV2Flow(state: flow)];
     } else {
       children = [
-        Text(l10n.pairTitle, style: text.headlineSmall),
+        Semantics(
+          header: true,
+          child: Text(l10n.pairTitle, style: text.headlineSmall),
+        ),
         if (expired) ...[
-          const SizedBox(height: PircSpacing.stackSm),
-          _Notice(key: const Key('pairing-expired'), text: l10n.pairExpired),
+          const SizedBox(height: PircSpacing.stackMd),
+          PairingFeedback(
+            key: const Key('pairing-expired'),
+            tone: PairingFeedbackTone.warning,
+            icon: LucideIcons.clock,
+            text: l10n.pairExpired,
+          ),
         ],
         const SizedBox(height: PircSpacing.stackSm),
         Text(l10n.pairBody, style: text.bodySmall),
-        const SizedBox(height: PircSpacing.stackXl),
-        TextField(
-          key: const Key('pairing-link'),
-          controller: _link,
-          enabled: !checking,
-          autocorrect: false,
-          enableSuggestions: false,
-          keyboardType: TextInputType.url,
-          decoration: InputDecoration(
-            labelText: l10n.pairLinkLabel,
-            hintText: 'pirc://pair?url=…&token=…',
-            border: const OutlineInputBorder(),
-          ),
-          onChanged: (_) {
-            if (_opened != null || _scanProblem != null) {
-              setState(() {
-                _opened = null;
-                _scanProblem = null;
-              });
-            }
-            if (pairing.phase == PairingPhase.invalid) {
-              ref.read(pairingProvider.notifier).reset();
-            }
-          },
-          onSubmitted: (_) => _submit(),
-        ),
-        if (_opened != null && problem == null) ...[
-          const SizedBox(height: PircSpacing.stackSm),
-          Text(
-            _scanned
-                ? l10n.pairLinkScanned(_opened!)
-                : l10n.pairLinkOpened(_opened!),
-            style: text.bodySmall,
-          ),
-        ],
-        if (problem != null) ...[
-          const SizedBox(height: PircSpacing.stackSm),
-          _Problem(text: problem),
-        ],
         const SizedBox(height: PircSpacing.stackLg),
-        Row(
-          children: [
-            if (scanner != null) ...[
-              OutlinedButton.icon(
-                key: const Key('pairing-scan'),
-                onPressed: checking ? null : _scan,
-                icon: const Icon(LucideIcons.scanQrCode),
-                label: Text(l10n.pairScan),
+        PairingCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('pairing-link'),
+                controller: _link,
+                enabled: !checking,
+                autocorrect: false,
+                enableSuggestions: false,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(
+                  labelText: l10n.pairLinkLabel,
+                  hintText: 'pirc://pair?url=…&token=…',
+                ),
+                onChanged: (_) {
+                  if (_opened != null || _scanProblem != null) {
+                    setState(() {
+                      _opened = null;
+                      _scanProblem = null;
+                    });
+                  }
+                  if (pairing.phase == PairingPhase.invalid) {
+                    ref.read(pairingProvider.notifier).reset();
+                  }
+                },
+                onSubmitted: (_) => _submit(),
               ),
-              const SizedBox(width: PircSpacing.stackSm),
+              if (_opened != null && problem == null) ...[
+                const SizedBox(height: PircSpacing.stackMd),
+                PairingFeedback(
+                  tone: PairingFeedbackTone.info,
+                  icon: LucideIcons.link,
+                  text: _scanned
+                      ? l10n.pairLinkScanned(_opened!)
+                      : l10n.pairLinkOpened(_opened!),
+                ),
+              ],
+              if (problem != null) ...[
+                const SizedBox(height: PircSpacing.stackMd),
+                PairingFeedback(
+                  tone: PairingFeedbackTone.danger,
+                  icon: LucideIcons.circleX,
+                  text: problem,
+                ),
+              ],
             ],
-            Expanded(
-              child: FilledButton(
-                key: const Key('pairing-submit'),
-                onPressed: checking ? null : _submit,
-                child: Text(switch (pairing.phase) {
-                  PairingPhase.checking => l10n.pairChecking,
-                  PairingPhase.paired => l10n.pairPaired,
-                  _ => l10n.pairAction,
-                }),
-              ),
-            ),
-          ],
+          ),
+        ),
+        const SizedBox(height: PircSpacing.stackLg),
+        PairingActions(
+          secondary: scanner == null
+              ? null
+              : OutlinedButton.icon(
+                  key: const Key('pairing-scan'),
+                  onPressed: checking ? null : _scan,
+                  icon: const Icon(LucideIcons.scanQrCode),
+                  label: Text(l10n.pairScan),
+                ),
+          primary: FilledButton(
+            key: const Key('pairing-submit'),
+            onPressed: checking ? null : _submit,
+            child: Text(switch (pairing.phase) {
+              PairingPhase.checking => l10n.pairChecking,
+              PairingPhase.paired => l10n.pairPaired,
+              _ => l10n.pairAction,
+            }),
+          ),
         ),
         if (flow != null) ...[
           const SizedBox(height: PircSpacing.stackXl),
-          const Divider(),
-          const SizedBox(height: PircSpacing.stackXl),
-          Text(l10n.pairV2Title, style: text.titleMedium),
+          Semantics(
+            header: true,
+            child: Text(l10n.pairV2Title, style: text.titleMedium),
+          ),
           const SizedBox(height: PircSpacing.stackSm),
           Text(l10n.pairV2Body, style: text.bodySmall),
           const SizedBox(height: PircSpacing.stackLg),
-          TextField(
-            key: const Key('pairing-v2-address'),
-            controller: _address,
-            autocorrect: false,
-            enableSuggestions: false,
-            keyboardType: TextInputType.url,
-            decoration: InputDecoration(
-              labelText: l10n.pairV2AddressLabel,
-              hintText: 'https://pirc.example',
-              border: const OutlineInputBorder(),
+          PairingCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: PircSpacing.stackMd,
+              children: [
+                TextField(
+                  key: const Key('pairing-v2-address'),
+                  controller: _address,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(
+                    labelText: l10n.pairV2AddressLabel,
+                    hintText: 'https://pirc.example',
+                  ),
+                ),
+                TextField(
+                  key: const Key('pairing-v2-name'),
+                  controller: _name,
+                  maxLength: 100,
+                  decoration: InputDecoration(labelText: l10n.deviceName),
+                ),
+                if (flow.problem != null)
+                  PairingFeedback(
+                    tone: PairingFeedbackTone.danger,
+                    icon: LucideIcons.circleX,
+                    text: pairingV2ProblemText(l10n, flow.problem!),
+                  ),
+              ],
             ),
           ),
-          const SizedBox(height: PircSpacing.stackMd),
-          TextField(
-            key: const Key('pairing-v2-name'),
-            controller: _name,
-            maxLength: 100,
-            decoration: InputDecoration(
-              labelText: l10n.deviceName,
-              border: const OutlineInputBorder(),
-            ),
-          ),
-          if (flow.problem != null) ...[
-            const SizedBox(height: PircSpacing.stackSm),
-            _Problem(text: pairingV2ProblemText(l10n, flow.problem!)),
-          ],
           const SizedBox(height: PircSpacing.stackLg),
           FilledButton(
             key: const Key('pairing-v2-start'),
@@ -273,22 +294,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
         ],
       ];
     }
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(PircSpacing.stackXl),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    return PairingPage(children: children);
   }
 }
 
@@ -356,78 +362,115 @@ class _PairingV2FlowState extends ConsumerState<PairingV2Flow> {
       _ => false,
     };
     final address = flow.approveAddress;
+    final colors = PircColorTokens.of(context);
+    final statusIsProblem = ended || flow.phase == PairingV2Phase.wrongCode;
+    final statusIcon = switch (flow.phase) {
+      PairingV2Phase.approved ||
+      PairingV2Phase.paired => LucideIcons.circleCheck,
+      PairingV2Phase.creating || PairingV2Phase.claiming => LucideIcons.loader,
+      _ => LucideIcons.clock,
+    };
     return Column(
       key: ValueKey('pairing-v2-${flow.phase.name}'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(l10n.pairV2Title, style: text.headlineSmall),
-        const SizedBox(height: PircSpacing.stackSm),
-        if (flow.deviceName.isNotEmpty)
-          Text(l10n.pairV2Device(flow.deviceName), style: text.bodyMedium),
+        Semantics(
+          header: true,
+          child: Text(l10n.pairV2Title, style: text.headlineSmall),
+        ),
+        if (flow.deviceName.isNotEmpty) ...[
+          const SizedBox(height: PircSpacing.stackSm),
+          Text(l10n.pairV2Device(flow.deviceName), style: text.bodySmall),
+        ],
         if (address != null && !ended) ...[
           const SizedBox(height: PircSpacing.stackLg),
-          Text(l10n.pairV2OpenInBrowser, style: text.titleSmall),
-          const SizedBox(height: PircSpacing.stackXs),
-          if (flow.browserFailed)
-            Text(l10n.pairV2BrowserFailed, style: text.bodySmall),
-          SelectableText(
-            address.toString(),
-            key: const Key('pairing-v2-approve-address'),
-            style: text.bodyMedium,
-          ),
-          if (flow.expiresAt != null)
-            Text(
-              l10n.pairV2Expires(
-                clockTime(
-                  context,
-                  flow.expiresAt!.millisecondsSinceEpoch,
-                  now: ref.read(clockProvider)(),
+          PairingCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(l10n.pairV2OpenInBrowser, style: text.titleMedium),
+                if (flow.browserFailed) ...[
+                  const SizedBox(height: PircSpacing.stackSm),
+                  PairingFeedback(
+                    tone: PairingFeedbackTone.warning,
+                    icon: LucideIcons.triangleAlert,
+                    text: l10n.pairV2BrowserFailed,
+                  ),
+                ],
+                const SizedBox(height: PircSpacing.stackMd),
+                Container(
+                  padding: const EdgeInsets.all(PircSpacing.stackMd),
+                  decoration: BoxDecoration(
+                    color: colors['surface.subtle'],
+                    borderRadius: BorderRadius.circular(PircRadius.md),
+                  ),
+                  child: SelectableText(
+                    address.toString(),
+                    key: const Key('pairing-v2-approve-address'),
+                    style: text.bodyMedium,
+                  ),
                 ),
-              ),
-              style: text.bodySmall,
-            ),
-          const SizedBox(height: PircSpacing.stackSm),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: OutlinedButton.icon(
-              key: const Key('pairing-v2-open'),
-              onPressed: controller.openBrowser,
-              icon: const Icon(LucideIcons.externalLink),
-              label: Text(l10n.pairV2OpenBrowser),
+                if (flow.expiresAt != null) ...[
+                  const SizedBox(height: PircSpacing.stackSm),
+                  Text(
+                    l10n.pairV2Expires(
+                      clockTime(
+                        context,
+                        flow.expiresAt!.millisecondsSinceEpoch,
+                        now: ref.read(clockProvider)(),
+                      ),
+                    ),
+                    style: text.bodySmall,
+                  ),
+                ],
+                const SizedBox(height: PircSpacing.stackMd),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    key: const Key('pairing-v2-open'),
+                    onPressed: controller.openBrowser,
+                    icon: const Icon(LucideIcons.externalLink),
+                    label: Text(l10n.pairV2OpenBrowser),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
         const SizedBox(height: PircSpacing.stackLg),
-        if (ended)
-          _Problem(key: const Key('pairing-v2-status'), text: status)
-        else
-          Text(
-            status,
-            key: const Key('pairing-v2-status'),
-            style: text.bodyMedium,
-          ),
+        PairingFeedback(
+          key: const Key('pairing-v2-status'),
+          tone: statusIsProblem
+              ? PairingFeedbackTone.danger
+              : PairingFeedbackTone.info,
+          icon: statusIsProblem ? LucideIcons.circleX : statusIcon,
+          text: status,
+        ),
         if (flow.open && flow.problem != null) ...[
-          const SizedBox(height: PircSpacing.stackSm),
-          _Problem(text: pairingV2ProblemText(l10n, flow.problem!)),
+          const SizedBox(height: PircSpacing.stackMd),
+          PairingFeedback(
+            tone: PairingFeedbackTone.danger,
+            icon: LucideIcons.circleX,
+            text: pairingV2ProblemText(l10n, flow.problem!),
+          ),
         ],
         if (flow.open) ...[
           const SizedBox(height: PircSpacing.stackLg),
-          TextField(
-            key: const Key('pairing-v2-code'),
-            controller: _code,
-            enabled: flow.phase != PairingV2Phase.claiming,
-            keyboardType: TextInputType.number,
-            maxLength: 6,
-            autocorrect: false,
-            enableSuggestions: false,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: InputDecoration(
-              labelText: l10n.pairV2CodeLabel,
-              border: const OutlineInputBorder(),
+          PairingCard(
+            child: TextField(
+              key: const Key('pairing-v2-code'),
+              controller: _code,
+              enabled: flow.phase != PairingV2Phase.claiming,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              autocorrect: false,
+              enableSuggestions: false,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: InputDecoration(labelText: l10n.pairV2CodeLabel),
+              onSubmitted: (_) => _claim(),
             ),
-            onSubmitted: (_) => _claim(),
           ),
-          const SizedBox(height: PircSpacing.stackSm),
+          const SizedBox(height: PircSpacing.stackLg),
           FilledButton(
             key: const Key('pairing-v2-claim'),
             onPressed: flow.phase == PairingV2Phase.claiming ? null : _claim,
@@ -435,66 +478,13 @@ class _PairingV2FlowState extends ConsumerState<PairingV2Flow> {
           ),
         ],
         if (flow.phase != PairingV2Phase.paired) ...[
-          const SizedBox(height: PircSpacing.stackLg),
+          const SizedBox(height: PircSpacing.stackSm),
           TextButton(
             key: const Key('pairing-v2-restart'),
             onPressed: controller.restart,
             child: Text(l10n.pairV2StartAgain),
           ),
         ],
-      ],
-    );
-  }
-}
-
-class _Problem extends StatelessWidget {
-  const _Problem({super.key, required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    return Row(
-      children: [
-        Icon(
-          LucideIcons.circleX,
-          size: PircSize.iconInline,
-          color: colors['status.danger'],
-        ),
-        const SizedBox(width: PircSpacing.stackXs),
-        Expanded(
-          child: Text(
-            text,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: colors['status.danger']),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _Notice extends StatelessWidget {
-  const _Notice({super.key, required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    return Row(
-      children: [
-        Icon(
-          LucideIcons.clock,
-          size: PircSize.iconInline,
-          color: colors['status.warning'],
-        ),
-        const SizedBox(width: PircSpacing.stackXs),
-        Expanded(
-          child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
-        ),
       ],
     );
   }
