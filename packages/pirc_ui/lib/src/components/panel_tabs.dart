@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
-import '../tokens.g.dart';
+import 'pirc_action_menu.dart';
+import 'select_option_row.dart';
 
 class PanelTab<T> {
   const PanelTab(this.value, this.icon, this.label);
@@ -88,20 +89,17 @@ class PanelTabs<T> extends StatelessWidget {
             ),
           if (more.isNotEmpty)
             Expanded(
-              child: PopupMenuButton<T>(
+              child: PircActionMenu<T>(
                 tooltip: moreLabel,
+                value: selected,
+                selectionGroup: true,
                 onSelected: onSelected,
-                itemBuilder: (_) => [
+                items: [
                   for (final t in more)
-                    PopupMenuItem(
+                    PircSelectOption<T>(
                       value: t.value,
-                      child: Row(
-                        children: [
-                          Icon(t.icon, size: 18),
-                          const SizedBox(width: PircSpacing.stackSm),
-                          Text(t.label),
-                        ],
-                      ),
+                      label: t.label,
+                      icon: t.icon,
                     ),
                 ],
                 child: Row(
