@@ -48,6 +48,14 @@ void main() {
     );
     expect(withResponsiveAppBar(theme, 375).appBarTheme.centerTitle, isTrue);
     expect(withResponsiveAppBar(theme, 700).appBarTheme.centerTitle, isFalse);
+    expect(
+      withResponsiveAppBar(theme, 375).snackBarTheme.width,
+      375 - 2 * PircSpacing.gutterPhone,
+    );
+    expect(
+      withResponsiveAppBar(theme, 700).snackBarTheme.width,
+      PircSize.snackbarWidth,
+    );
   });
 
   appTest('settings title is centered at 375 and left aligned at 700', (
@@ -268,6 +276,39 @@ void main() {
       () => _pixelAt(tester, field, Offset(1, size.height / 2)),
     ))!;
     expect(edge, colors['surface.input'], reason: 'no themed focus border');
+    expect(tester.takeException(), isNull);
+  });
+  appTest('floating snackbars keep phone gutters and a long notice wraps', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      width: 375,
+      height: 700,
+      location: '/settings',
+    );
+    final context = tester.element(find.byType(Scaffold).first);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Saved. A long notice keeps its side gutters and wraps without '
+          'clipping on a phone-width window.',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsOneWidget);
+    final rect = tester.getRect(
+      find
+          .descendant(
+            of: find.byType(SnackBar),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(rect.left, PircSpacing.gutterPhone);
+    expect(rect.right, 375 - PircSpacing.gutterPhone);
     expect(tester.takeException(), isNull);
   });
 }

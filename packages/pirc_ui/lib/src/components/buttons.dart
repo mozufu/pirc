@@ -63,13 +63,14 @@ ButtonStyle _buttonBase(
   overlayColor: pircButtonOverlay(colors),
   side: side,
   shape: const WidgetStatePropertyAll(StadiumBorder()),
-  minimumSize: const WidgetStatePropertyAll(Size(0, PircSize.touchTargetMin)),
+  minimumSize: const WidgetStatePropertyAll(
+    Size(PircSize.touchTargetMin, PircSize.touchTargetMin),
+  ),
   padding: const WidgetStatePropertyAll(
     EdgeInsets.symmetric(horizontal: PircSpacing.buttonPaddingInline),
   ),
   textStyle: WidgetStatePropertyAll(pircButtonLabel(text)),
   iconSize: const WidgetStatePropertyAll(PircSize.iconRow),
-  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
   animationDuration: PircMotion.standard,
   mouseCursor: WidgetStateProperty.resolveWith(
     (states) => states.contains(WidgetState.disabled)

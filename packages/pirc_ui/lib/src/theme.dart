@@ -97,12 +97,13 @@ abstract final class PircTheme {
           error: colors['status.danger'],
           errorContainer: colors['status.dangerSoft'],
           scrim: colors['scrim'],
+          shadow: Colors.transparent,
           surfaceTint: Colors.transparent,
         );
     TextStyle text(PircTypeSpec spec) => spec.style(
       color: spec.color == null ? colors['text.primary'] : colors[spec.color!],
     );
-    final textTheme = TextTheme(
+    final rawTextTheme = TextTheme(
       headlineSmall: text(PircType.display),
       titleLarge: text(PircType.titleSheet),
       titleMedium: text(PircType.titleCard),
@@ -114,10 +115,19 @@ abstract final class PircTheme {
       labelMedium: text(PircType.labelSection),
       labelSmall: text(PircType.caption),
     );
+    // ThemeData resolves the platform font family on its text theme. Start
+    // from that resolved theme so component text styles keep that family
+    // instead of falling back to the engine default.
+    final resolvedTextTheme = ThemeData(
+      useMaterial3: true,
+      brightness: brightness,
+      textTheme: rawTextTheme,
+    ).textTheme;
     final theme = ThemeData(
       useMaterial3: true,
       brightness: brightness,
       colorScheme: scheme,
+      shadowColor: Colors.transparent,
       scaffoldBackgroundColor: colors['surface.page'],
       dividerColor: colors['line.hairline'],
       // One feedback vocabulary: no flashes or ripples, a token fill on hover
@@ -138,17 +148,17 @@ abstract final class PircTheme {
           pop: dark ? PircElevation.popDark : PircElevation.popLight,
         ),
       ],
-      textTheme: textTheme,
+      textTheme: resolvedTextTheme,
       materialTapTargetSize: MaterialTapTargetSize.padded,
       visualDensity: VisualDensity.standard,
       filledButtonTheme: FilledButtonThemeData(
-        style: pircFilledButtonThemeStyle(colors, textTheme),
+        style: pircFilledButtonThemeStyle(colors, resolvedTextTheme),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: pircOutlinedButtonStyle(colors, textTheme),
+        style: pircOutlinedButtonStyle(colors, resolvedTextTheme),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: pircTextButtonStyle(colors, textTheme),
+        style: pircTextButtonStyle(colors, resolvedTextTheme),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: ButtonStyle(
@@ -181,7 +191,7 @@ abstract final class PircTheme {
         scrolledUnderElevation: 0,
         shadowColor: Colors.transparent,
         toolbarHeight: PircSize.topBar,
-        titleTextStyle: textTheme.titleSmall,
+        titleTextStyle: resolvedTextTheme.titleSmall,
         iconTheme: IconThemeData(
           color: colors['text.primary'],
           size: PircSize.iconBar,
@@ -197,12 +207,12 @@ abstract final class PircTheme {
         elevation: dark
             ? PircElevation.overlayDark
             : PircElevation.overlayLight,
-        shadowColor: dark ? Colors.transparent : colors['text.primary'],
+        shadowColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(PircRadius.xl),
         ),
-        titleTextStyle: textTheme.titleLarge,
-        contentTextStyle: textTheme.bodyMedium,
+        titleTextStyle: resolvedTextTheme.titleLarge,
+        contentTextStyle: resolvedTextTheme.bodyMedium,
         actionsPadding: const EdgeInsets.fromLTRB(
           PircSpacing.stackLg,
           0,
@@ -224,7 +234,7 @@ abstract final class PircTheme {
         modalElevation: dark
             ? PircElevation.overlayDark
             : PircElevation.overlayLight,
-        shadowColor: dark ? Colors.transparent : colors['text.primary'],
+        shadowColor: Colors.transparent,
         modalBarrierColor: colors['scrim'],
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
@@ -243,7 +253,7 @@ abstract final class PircTheme {
         behavior: SnackBarBehavior.floating,
         width: PircSize.snackbarWidth,
         backgroundColor: colors['text.primary'],
-        contentTextStyle: textTheme.bodyMedium?.copyWith(
+        contentTextStyle: resolvedTextTheme.bodyMedium?.copyWith(
           fontSize: PircType.snackbar.size,
           height: PircType.snackbar.lineHeight! / PircType.snackbar.size,
           fontWeight: pircFontWeight(PircType.snackbar.weight),
@@ -265,12 +275,12 @@ abstract final class PircTheme {
         elevation: dark
             ? PircElevation.overlayDark
             : PircElevation.overlayLight,
-        shadowColor: dark ? Colors.transparent : colors['text.primary'],
+        shadowColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(PircRadius.lg),
         ),
         menuPadding: const EdgeInsets.symmetric(vertical: PircSpacing.stackXs),
-        textStyle: textTheme.bodyMedium,
+        textStyle: resolvedTextTheme.bodyMedium,
       ),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
@@ -312,20 +322,24 @@ abstract final class PircTheme {
             width: PircSize.strokeFocus,
           ),
         ),
-        hintStyle: textTheme.bodyMedium?.copyWith(color: colors['text.muted']),
-        labelStyle: textTheme.bodySmall?.copyWith(color: colors['text.muted']),
-        floatingLabelStyle: textTheme.bodySmall?.copyWith(
+        hintStyle: resolvedTextTheme.bodyMedium?.copyWith(
+          color: colors['text.muted'],
+        ),
+        labelStyle: resolvedTextTheme.bodySmall?.copyWith(
+          color: colors['text.muted'],
+        ),
+        floatingLabelStyle: resolvedTextTheme.bodySmall?.copyWith(
           color: colors['accent.default'],
         ),
-        helperStyle: textTheme.bodySmall,
-        errorStyle: textTheme.bodySmall?.copyWith(
+        helperStyle: resolvedTextTheme.bodySmall,
+        errorStyle: resolvedTextTheme.bodySmall?.copyWith(
           color: colors['status.danger'],
         ),
         errorMaxLines: 3,
         helperMaxLines: 3,
-        prefixStyle: textTheme.bodyMedium,
-        suffixStyle: textTheme.bodyMedium,
-        counterStyle: textTheme.bodySmall,
+        prefixStyle: resolvedTextTheme.bodyMedium,
+        suffixStyle: resolvedTextTheme.bodyMedium,
+        counterStyle: resolvedTextTheme.bodySmall,
         iconColor: colors['text.muted'],
         prefixIconColor: colors['text.muted'],
         suffixIconColor: colors['text.muted'],
@@ -337,13 +351,13 @@ abstract final class PircTheme {
         ),
         minVerticalPadding: PircSpacing.stackSm,
         horizontalTitleGap: PircSpacing.stackMd,
-        titleTextStyle: textTheme.bodyMedium?.copyWith(
+        titleTextStyle: resolvedTextTheme.bodyMedium?.copyWith(
           color: colors['text.primary'],
         ),
-        subtitleTextStyle: textTheme.bodySmall?.copyWith(
+        subtitleTextStyle: resolvedTextTheme.bodySmall?.copyWith(
           color: colors['text.muted'],
         ),
-        leadingAndTrailingTextStyle: textTheme.bodySmall,
+        leadingAndTrailingTextStyle: resolvedTextTheme.bodySmall,
         iconColor: colors['text.secondary'],
         tileColor: Colors.transparent,
         selectedTileColor: colors['fill.active'],
@@ -399,7 +413,7 @@ abstract final class PircTheme {
           color: colors['text.primary'],
           borderRadius: BorderRadius.circular(PircRadius.sm),
         ),
-        textStyle: textTheme.bodySmall?.copyWith(
+        textStyle: resolvedTextTheme.bodySmall?.copyWith(
           fontSize: PircType.caption.size,
           height: PircType.caption.lineHeight! / PircType.caption.size,
           fontWeight: pircFontWeight(PircType.caption.weight),
@@ -474,7 +488,7 @@ abstract final class PircTheme {
             ),
           ),
           textStyle: WidgetStatePropertyAll(
-            textTheme.labelLarge?.copyWith(
+            resolvedTextTheme.labelLarge?.copyWith(
               fontSize: PircType.segment.size,
               height: PircType.segment.lineHeight! / PircType.segment.size,
               fontWeight: pircFontWeight(PircType.segment.weight),
@@ -508,7 +522,7 @@ abstract final class PircTheme {
         disabledThumbColor: colors['text.faint'],
         overlayColor: colors['fill.hoverStrong'],
         valueIndicatorColor: colors['action.primary'],
-        valueIndicatorTextStyle: textTheme.bodySmall?.copyWith(
+        valueIndicatorTextStyle: resolvedTextTheme.bodySmall?.copyWith(
           color: colors['surface.page'],
         ),
         trackShape: const RoundedRectSliderTrackShape(),
@@ -590,13 +604,13 @@ abstract final class PircTheme {
         dividerHeight: PircSize.strokeBorder,
         labelColor: colors['text.primary'],
         unselectedLabelColor: colors['text.muted'],
-        labelStyle: textTheme.bodyMedium?.copyWith(
+        labelStyle: resolvedTextTheme.bodyMedium?.copyWith(
           fontSize: PircType.tabLabel.size,
           height: PircType.tabLabel.lineHeight! / PircType.tabLabel.size,
           fontWeight: pircFontWeight(PircType.tabLabel.weight),
           letterSpacing: PircType.tabLabel.letterSpacing,
         ),
-        unselectedLabelStyle: textTheme.bodyMedium?.copyWith(
+        unselectedLabelStyle: resolvedTextTheme.bodyMedium?.copyWith(
           fontSize: PircType.tabUnselected.size,
           height:
               PircType.tabUnselected.lineHeight! / PircType.tabUnselected.size,
@@ -630,7 +644,7 @@ abstract final class PircTheme {
         ),
         // `e-tab`: navigation label, muted until chosen, then accent.
         labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => textTheme.labelSmall!.copyWith(
+          (states) => resolvedTextTheme.labelSmall!.copyWith(
             fontSize: PircType.navigationLabel.size,
             height:
                 PircType.navigationLabel.lineHeight! /
@@ -669,7 +683,7 @@ abstract final class PircTheme {
           color: colors['text.muted'],
           size: PircSize.iconBar,
         ),
-        selectedLabelTextStyle: textTheme.labelSmall?.copyWith(
+        selectedLabelTextStyle: resolvedTextTheme.labelSmall?.copyWith(
           fontSize: PircType.navigationLabel.size,
           height:
               PircType.navigationLabel.lineHeight! /
@@ -678,7 +692,7 @@ abstract final class PircTheme {
           letterSpacing: PircType.navigationLabel.letterSpacing,
           color: colors['accent.pressed'],
         ),
-        unselectedLabelTextStyle: textTheme.labelSmall?.copyWith(
+        unselectedLabelTextStyle: resolvedTextTheme.labelSmall?.copyWith(
           fontSize: PircType.navigationLabel.size,
           height:
               PircType.navigationLabel.lineHeight! /

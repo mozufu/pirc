@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -47,11 +49,23 @@ class AppRenderLocalizations extends CatalogRenderLocalizations {
 }
 
 /// The compact layout centres AppBar titles; panes at 600 and wider left-align
-/// them. The theme itself is cached by brightness only, so the app applies
-/// this by available width in its builder.
+/// them. A floating snackbar stays within the 420 max width and keeps the
+/// phone side gutters when the window is narrower. The theme itself is cached
+/// by brightness only, so the app applies this by available width in its
+/// builder.
 ThemeData withResponsiveAppBar(ThemeData theme, double width) {
   final compact = width < PircBreakpoints.portrait;
   final appBar = theme.appBarTheme;
-  if (appBar.centerTitle == compact) return theme;
-  return theme.copyWith(appBarTheme: appBar.copyWith(centerTitle: compact));
+  final snackWidth = math.min(
+    PircSize.snackbarWidth,
+    math.max(0.0, width - 2 * PircSpacing.gutterPhone),
+  );
+  final snackBar = theme.snackBarTheme;
+  if (appBar.centerTitle == compact && snackBar.width == snackWidth) {
+    return theme;
+  }
+  return theme.copyWith(
+    appBarTheme: appBar.copyWith(centerTitle: compact),
+    snackBarTheme: snackBar.copyWith(width: snackWidth),
+  );
 }

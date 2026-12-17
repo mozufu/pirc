@@ -1,11 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_ui/pirc_ui.dart';
-
-import 'package:pirc_ui/src/components/progress.dart';
 
 Future<void> _pump(
   WidgetTester tester,
@@ -109,6 +108,56 @@ void main() {
   }
   group('buttons', () {
     for (final brightness in Brightness.values) {
+      test('$brightness component text keeps the resolved ThemeData font', () {
+        final theme = PircTheme.of(brightness);
+        final family = theme.textTheme.bodyMedium?.fontFamily;
+        expect(family, isNotNull);
+        expect(theme.textTheme.labelLarge?.fontFamily, family);
+        expect(
+          theme.filledButtonTheme.style!.textStyle!.resolve({})!.fontFamily,
+          family,
+        );
+        expect(
+          theme.outlinedButtonTheme.style!.textStyle!.resolve({})!.fontFamily,
+          family,
+        );
+        expect(
+          theme.textButtonTheme.style!.textStyle!.resolve({})!.fontFamily,
+          family,
+        );
+        expect(theme.appBarTheme.titleTextStyle?.fontFamily, family);
+        expect(theme.dialogTheme.titleTextStyle?.fontFamily, family);
+        expect(theme.dialogTheme.contentTextStyle?.fontFamily, family);
+        expect(theme.snackBarTheme.contentTextStyle?.fontFamily, family);
+        expect(theme.tabBarTheme.labelStyle?.fontFamily, family);
+        expect(theme.tabBarTheme.unselectedLabelStyle?.fontFamily, family);
+        expect(theme.listTileTheme.titleTextStyle?.fontFamily, family);
+        expect(theme.listTileTheme.subtitleTextStyle?.fontFamily, family);
+        expect(
+          theme.segmentedButtonTheme.style!.textStyle!.resolve({})!.fontFamily,
+          family,
+        );
+        expect(
+          theme.navigationBarTheme.labelTextStyle!.resolve({
+            WidgetState.selected,
+          })!.fontFamily,
+          family,
+        );
+        expect(
+          theme.navigationRailTheme.selectedLabelTextStyle?.fontFamily,
+          family,
+        );
+        expect(theme.tooltipTheme.textStyle?.fontFamily, family);
+        final colors = PircColorTokens(PircTheme.colors(brightness));
+        final helper = pircFilledButtonStyle(
+          colors,
+          theme.textTheme,
+          background: colors['action.primary'],
+          foreground: colors['action.onPrimary'],
+        );
+        expect(helper.textStyle!.resolve({})!.fontFamily, family);
+      });
+
       test('$brightness shared button styles use the token pairs', () {
         final theme = PircTheme.of(brightness);
         final colors = PircTheme.colors(brightness);
@@ -119,7 +168,7 @@ void main() {
         ]) {
           expect(
             style.minimumSize!.resolve({}),
-            const Size(0, PircSize.touchTargetMin),
+            const Size(PircSize.touchTargetMin, PircSize.touchTargetMin),
           );
           expect(style.shape!.resolve({}), isA<StadiumBorder>());
           expect(
@@ -262,6 +311,21 @@ void main() {
                         onPressed: null,
                         child: const Text('Disabled text'),
                       ),
+                      FilledButton(
+                        key: const Key('short-filled'),
+                        onPressed: () {},
+                        child: const Text('i'),
+                      ),
+                      OutlinedButton(
+                        key: const Key('short-outlined'),
+                        onPressed: () {},
+                        child: const Text('1'),
+                      ),
+                      TextButton(
+                        key: const Key('short-text'),
+                        onPressed: () {},
+                        child: const Text('i'),
+                      ),
                     ],
                   ),
                 ),
@@ -301,7 +365,23 @@ void main() {
             Key('text'),
             Key('text-icon'),
           ]) {
-            expect(tester.getSize(find.byKey(key)).height, 44, reason: '$key');
+            expect(
+              tester.getSize(find.byKey(key)).height,
+              greaterThanOrEqualTo(PircSize.touchTargetMin),
+              reason: '$key tap target',
+            );
+            expect(
+              tester
+                  .getSize(
+                    find.descendant(
+                      of: find.byKey(key),
+                      matching: find.byType(Material),
+                    ),
+                  )
+                  .height,
+              44,
+              reason: '$key visual height',
+            );
           }
           expect(material(const Key('filled')).color, colors['action.primary']);
           expect(material(const Key('filled')).shape, isA<StadiumBorder>());
@@ -337,6 +417,39 @@ void main() {
           await tester.tap(find.byKey(const Key('disabled-outlined')));
           await tester.tap(find.byKey(const Key('disabled-text')));
           expect(taps, 6);
+          for (final key in const [
+            Key('short-filled'),
+            Key('short-outlined'),
+            Key('short-text'),
+          ]) {
+            final size = tester.getSize(find.byKey(key));
+            expect(
+              size.width,
+              greaterThanOrEqualTo(PircSize.touchTargetMin),
+              reason: '$key tap target width',
+            );
+            expect(
+              size.height,
+              greaterThanOrEqualTo(PircSize.touchTargetMin),
+              reason: '$key tap target height',
+            );
+            final visual = tester.getSize(
+              find.descendant(
+                of: find.byKey(key),
+                matching: find.byType(Material),
+              ),
+            );
+            expect(
+              visual.width,
+              greaterThanOrEqualTo(PircSize.touchTargetMin),
+              reason: '$key visual width',
+            );
+            expect(
+              visual.height,
+              greaterThanOrEqualTo(44),
+              reason: '$key visual height',
+            );
+          }
         },
       );
     }
@@ -352,6 +465,11 @@ void main() {
         expect(theme.dialogTheme.backgroundColor, colors['surface.layer']);
         expect(theme.dialogTheme.surfaceTintColor, Colors.transparent);
         expect(theme.dialogTheme.elevation, overlayElevation);
+        expect(theme.dialogTheme.shadowColor, Colors.transparent);
+        expect(theme.bottomSheetTheme.shadowColor, Colors.transparent);
+        expect(theme.popupMenuTheme.shadowColor, Colors.transparent);
+        expect(theme.shadowColor, Colors.transparent);
+        expect(theme.colorScheme.shadow, Colors.transparent);
         expect(theme.dialogTheme.titleTextStyle?.fontSize, 20);
         expect(theme.dialogTheme.titleTextStyle?.fontWeight, FontWeight.w600);
         expect(theme.dialogTheme.barrierColor, colors['scrim']);
@@ -539,6 +657,97 @@ void main() {
           tester.getSize(find.byType(SnackBar)).width,
           lessThanOrEqualTo(420),
         );
+      });
+    }
+
+    for (final brightness in Brightness.values) {
+      testWidgets('$brightness wraps long dialog and snackbar text at 280', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          Scaffold(
+            body: Builder(
+              builder: (context) =>
+                  TextButton(onPressed: () {}, child: const Text('Open')),
+            ),
+          ),
+          brightness: brightness,
+          size: const Size(280, 800),
+        );
+        final context = tester.element(find.byType(Scaffold));
+        unawaited(
+          showDialog<void>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text(
+                'Delete this very long named pot and keep every saved '
+                'conversation available?',
+              ),
+              content: const Text(
+                'This explanation intentionally wraps over several lines in a '
+                'narrow window so the actions stay visible and reachable '
+                'without clipping any of the text or controls.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancel and keep'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Delete pot'),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.bySemanticsLabel('Delete pot'), findsOneWidget);
+        final dialogRect = tester.getRect(find.byType(AlertDialog));
+        expect(dialogRect.left, greaterThanOrEqualTo(0));
+        expect(dialogRect.right, lessThanOrEqualTo(280));
+        expect(dialogRect.top, greaterThanOrEqualTo(0));
+        expect(dialogRect.bottom, lessThanOrEqualTo(800));
+        final deleteRect = tester.getRect(
+          find.widgetWithText(FilledButton, 'Delete pot'),
+        );
+        expect(
+          deleteRect.height,
+          greaterThanOrEqualTo(PircSize.touchTargetMin),
+        );
+        expect(deleteRect.width, greaterThanOrEqualTo(PircSize.touchTargetMin));
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('Delete pot'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Saved. A very long notice still wraps within the narrow '
+              'window without clipping its sides.',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(SnackBar), findsOneWidget);
+        final snackRect = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(SnackBar),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(snackRect.left, greaterThanOrEqualTo(0));
+        expect(snackRect.right, lessThanOrEqualTo(280));
+        expect(tester.takeException(), isNull);
+        ScaffoldMessenger.of(
+          tester.element(find.byType(Scaffold)),
+        ).hideCurrentSnackBar();
+        await tester.pumpAndSettle();
       });
     }
 
