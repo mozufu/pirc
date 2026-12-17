@@ -66,11 +66,33 @@ class TabScreen extends ConsumerStatefulWidget {
 
 class _TabScreenState extends ConsumerState<TabScreen> {
   final _pane = PircPaneController();
+  bool _routeTopmost = true;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_onFocusChanged);
+  }
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_onFocusChanged);
     _pane.dispose();
     super.dispose();
+  }
+
+  /// A root-navigator sheet or dialog can take focus without changing this
+  /// branch's inherited route state; re-evaluate topmost so the pane's local
+  /// edge drag becomes stale and cancels instead of committing under it.
+  void _onFocusChanged() {
+    if (!mounted) return;
+    final topmost = isBackRouteTopmost(context);
+    if (topmost == _routeTopmost) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final next = isBackRouteTopmost(context);
+      if (next != _routeTopmost) setState(() => _routeTopmost = next);
+    });
   }
 
   @override
@@ -87,7 +109,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
     final open = widget.openItem;
     final here = location ?? Uri(path: tab.path);
     final content = open == null ? null : _content(context, open, desktop);
-    if (open != null && open.startsWith('handover:')) {
+    if (tab == AppTab.chat && open != null && open.startsWith('handover:')) {
       // Rebuild when the handover record arrives so its Back destination is
       // the source pot's profile, not the temporary `/chat` fallback.
       ref.watch(
@@ -105,32 +127,50 @@ class _TabScreenState extends ConsumerState<TabScreen> {
     final canGoBack = content != null && back != null;
     final drawerOpen = ref.watch(drawerOpenProvider);
     final blocked = ref.watch(connectionProvider.select(isBackInputBlocked));
+    // Establish inherited-route/TickerMode dependencies so hiding the branch
+    // or pushing a route on its navigator rebuilds this tab and disables its
+    // local edge gesture. Root-navigator modals are tracked through focus.
+    final topmost = isBackRouteTopmost(context);
+    _routeTopmost = topmost;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final preview = back == null
         ? null
         : resolveBackPreview(tab: tab, destination: Uri.parse(back));
-    final eligible =
+    final paneBackEnabled =
         compactOrPortrait &&
         canGoBack &&
         side == null &&
         !drawerOpen &&
-        !blocked;
-    void goBack() {
+        !blocked &&
+        topmost &&
+        !keyboardOpen;
+    void navigateBack() {
       final latest = resolveBack();
       if (latest != null) context.go(latest);
     }
 
+    // The local edge drag owns its own pointer; re-check live state at commit
+    // so a stale release can never route under an overlay. Focused drafts
+    // stay allowed when the IME is not shown (UI restores focus on cancel).
+    void localBack() {
+      if (!compactOrPortrait || side != null || !canGoBack) return;
+      if (ref.read(drawerOpenProvider) ||
+          isBackInputBlocked(ref.read(connectionProvider)) ||
+          MediaQuery.viewInsetsOf(context).bottom > 0 ||
+          !isBackRouteTopmost(context)) {
+        return;
+      }
+      navigateBack();
+    }
+
     bool canStartBackGesture() {
-      if (!compactOrPortrait || side != null || !canGoBack) return false;
-      if (!isBackRouteTopmost(context)) return false;
-      if (ref.read(drawerOpenProvider)) return false;
-      if (isBackInputBlocked(ref.read(connectionProvider))) return false;
+      if (!paneBackEnabled) return false;
       if (hasEditableFocus()) return false;
-      if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
       return true;
     }
 
     final page = BackGestureRegion(
-      eligible: eligible,
+      eligible: paneBackEnabled,
       canStart: canStartBackGesture,
       gestureKey: backGesturePageKey(here),
       beginBack: _pane.beginBack,
@@ -139,7 +179,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
       commitBack: _pane.commitBack,
       child: _BackPopScope(
         canGoBack: canGoBack,
-        onBack: canGoBack ? goBack : null,
+        onBack: canGoBack ? navigateBack : null,
         drawerOpen: drawerOpen,
         blocked: blocked,
         child: PushDrawer(
@@ -226,8 +266,8 @@ class _TabScreenState extends ConsumerState<TabScreen> {
                       !open.contains(':')
                 ? () => context.go(chatLocation(open))
                 : null,
-            canGoBack: canGoBack,
-            onBack: canGoBack ? goBack : null,
+            canGoBack: paneBackEnabled,
+            onBack: paneBackEnabled ? localBack : null,
             backPreview: preview,
             paneController: _pane,
             placeholder: _Empty(text: l10n.nothingOpen),
