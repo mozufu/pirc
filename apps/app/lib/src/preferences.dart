@@ -4,19 +4,6 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import 'connection/storage.dart';
 
-/// Keys for the local interaction preferences that live in this file.
-///
-/// They are kept beside their notifiers; older preferences keep their keys
-/// in `PrefKeys`.
-abstract final class PreferenceKeys {
-  static const motion = 'motion';
-  static const avatarMovement = 'avatarMovement';
-  static const characterReveal = 'characterReveal';
-  static const proactiveExpressions = 'proactiveExpressions';
-  static const idleMotion = 'idleMotion';
-  static const haptics = 'haptics';
-}
-
 /// The interface language: null follows the system, otherwise `en` or
 /// `zh-TW`. Language belongs to this client, independently of the Gateway.
 final languageProvider = NotifierProvider<LanguageNotifier, String?>(
@@ -25,8 +12,10 @@ final languageProvider = NotifierProvider<LanguageNotifier, String?>(
 
 class LanguageNotifier extends Notifier<String?> {
   @override
-  String? build() =>
-      _valid(ref.read(sharedPreferencesProvider).getString(PrefKeys.language));
+  String? build() {
+    final saved = ref.read(sharedPreferencesProvider).get(PrefKeys.language);
+    return _valid(saved is String ? saved : null);
+  }
 
   static String? _valid(String? language) =>
       language == 'en' || language == 'zh-TW' ? language : null;
@@ -50,9 +39,8 @@ final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   @override
   ThemeMode build() {
-    final saved = ref
-        .read(sharedPreferencesProvider)
-        .getString(PrefKeys.appearance);
+    final saved = ref.read(sharedPreferencesProvider).get(PrefKeys.appearance);
+    if (saved is! String) return ThemeMode.system;
     return ThemeMode.values.firstWhere(
       (mode) => mode.name == saved,
       orElse: () => ThemeMode.system,
@@ -77,10 +65,8 @@ final textScaleProvider = NotifierProvider<TextScaleNotifier, double>(
 class TextScaleNotifier extends Notifier<double> {
   @override
   double build() {
-    final saved = ref
-        .read(sharedPreferencesProvider)
-        .getDouble(PrefKeys.textScale);
-    return textScales.contains(saved) ? saved! : 1.0;
+    final saved = ref.read(sharedPreferencesProvider).get(PrefKeys.textScale);
+    return saved is double && textScales.contains(saved) ? saved : 1.0;
   }
 
   void select(double scale) {
@@ -100,10 +86,8 @@ const startTabs = ['/chat', '/work', '/activity', '/calendar'];
 class StartTabNotifier extends Notifier<String> {
   @override
   String build() {
-    final saved = ref
-        .read(sharedPreferencesProvider)
-        .getString(PrefKeys.startTab);
-    return startTabs.contains(saved) ? saved! : '/chat';
+    final saved = ref.read(sharedPreferencesProvider).get(PrefKeys.startTab);
+    return saved is String && startTabs.contains(saved) ? saved : '/chat';
   }
 
   void select(String path) {
@@ -132,10 +116,8 @@ final timeZoneProvider = NotifierProvider<TimeZoneNotifier, String?>(
 class TimeZoneNotifier extends Notifier<String?> {
   @override
   String? build() {
-    final saved = ref
-        .read(sharedPreferencesProvider)
-        .getString(PrefKeys.timeZone);
-    return timeZoneChoices.contains(saved) ? saved : null;
+    final saved = ref.read(sharedPreferencesProvider).get(PrefKeys.timeZone);
+    return saved is String && timeZoneChoices.contains(saved) ? saved : null;
   }
 
   void select(String? offset) {
@@ -161,9 +143,8 @@ final motionPreferenceProvider =
 class MotionPreferenceNotifier extends Notifier<PircMotionPreference> {
   @override
   PircMotionPreference build() {
-    final saved = ref
-        .read(sharedPreferencesProvider)
-        .getString(PreferenceKeys.motion);
+    final saved = ref.read(sharedPreferencesProvider).get(PrefKeys.motion);
+    if (saved is! String) return PircMotionPreference.system;
     return PircMotionPreference.values.firstWhere(
       (value) => value.name == saved,
       orElse: () => PircMotionPreference.system,
@@ -172,22 +153,20 @@ class MotionPreferenceNotifier extends Notifier<PircMotionPreference> {
 
   void select(PircMotionPreference value) {
     state = value;
-    ref
-        .read(sharedPreferencesProvider)
-        .setString(PreferenceKeys.motion, value.name);
+    ref.read(sharedPreferencesProvider).setString(PrefKeys.motion, value.name);
   }
 }
 
 /// Shared storage for a boolean interaction preference. A missing or
-/// unreadable value uses [defaultValue].
+/// wrong-type value uses [defaultValue] without throwing.
 abstract class _BoolPreferenceNotifier extends Notifier<bool> {
   String get preferenceKey;
   bool get defaultValue;
 
   @override
   bool build() {
-    final saved = ref.read(sharedPreferencesProvider).getBool(preferenceKey);
-    return saved ?? defaultValue;
+    final saved = ref.read(sharedPreferencesProvider).get(preferenceKey);
+    return saved is bool ? saved : defaultValue;
   }
 
   void select(bool value) {
@@ -205,7 +184,7 @@ final avatarMovementProvider = NotifierProvider<AvatarMovementNotifier, bool>(
 
 class AvatarMovementNotifier extends _BoolPreferenceNotifier {
   @override
-  String get preferenceKey => PreferenceKeys.avatarMovement;
+  String get preferenceKey => PrefKeys.avatarMovement;
 
   @override
   bool get defaultValue => true;
@@ -222,7 +201,7 @@ final characterRevealProvider = NotifierProvider<CharacterRevealNotifier, bool>(
 
 class CharacterRevealNotifier extends _BoolPreferenceNotifier {
   @override
-  String get preferenceKey => PreferenceKeys.characterReveal;
+  String get preferenceKey => PrefKeys.characterReveal;
 
   @override
   bool get defaultValue => false;
@@ -239,7 +218,7 @@ final proactiveExpressionsProvider =
 
 class ProactiveExpressionsNotifier extends _BoolPreferenceNotifier {
   @override
-  String get preferenceKey => PreferenceKeys.proactiveExpressions;
+  String get preferenceKey => PrefKeys.proactiveExpressions;
 
   @override
   bool get defaultValue => false;
@@ -254,7 +233,7 @@ final idleMotionProvider = NotifierProvider<IdleMotionNotifier, bool>(
 
 class IdleMotionNotifier extends _BoolPreferenceNotifier {
   @override
-  String get preferenceKey => PreferenceKeys.idleMotion;
+  String get preferenceKey => PrefKeys.idleMotion;
 
   @override
   bool get defaultValue => true;
@@ -269,7 +248,7 @@ final hapticsProvider = NotifierProvider<HapticsNotifier, bool>(
 
 class HapticsNotifier extends _BoolPreferenceNotifier {
   @override
-  String get preferenceKey => PreferenceKeys.haptics;
+  String get preferenceKey => PrefKeys.haptics;
 
   @override
   bool get defaultValue => true;

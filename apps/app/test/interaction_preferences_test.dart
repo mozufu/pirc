@@ -46,7 +46,7 @@ void main() {
     expect(container.read(idleMotionProvider), isTrue);
     expect(container.read(hapticsProvider), isTrue);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString(PreferenceKeys.motion), isNull);
+    expect(prefs.getString(PrefKeys.motion), isNull);
   });
 
   appTest('invalid stored values fall back to the safe defaults', (
@@ -58,7 +58,7 @@ void main() {
       saved: Saved(
         prefs: {
           PrefKeys.gatewayUrl: 'https://gateway.test/',
-          PreferenceKeys.motion: 'not-a-motion-level',
+          PrefKeys.motion: 'not-a-motion-level',
         },
       ),
       location: '/settings/general',
@@ -74,6 +74,48 @@ void main() {
     expect(container.read(hapticsProvider), isTrue);
   });
 
+  appTest('wrong-type stored values fall back safely without throwing', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      saved: Saved(
+        prefs: {
+          PrefKeys.gatewayUrl: 'https://gateway.test/',
+          // A wrong type would throw in SharedPreferences.getString/getBool;
+          // every interaction preference must fall back instead.
+          PrefKeys.motion: 7,
+          PrefKeys.avatarMovement: 'true',
+          PrefKeys.characterReveal: 1,
+          PrefKeys.proactiveExpressions: 'on',
+          PrefKeys.idleMotion: 0,
+          PrefKeys.haptics: 'off',
+          PrefKeys.language: 12,
+          PrefKeys.appearance: true,
+          PrefKeys.textScale: 'large',
+          PrefKeys.startTab: 3,
+          PrefKeys.timeZone: false,
+        },
+      ),
+      location: '/settings/general',
+    );
+    expect(
+      container.read(motionPreferenceProvider),
+      PircMotionPreference.system,
+    );
+    expect(container.read(avatarMovementProvider), isTrue);
+    expect(container.read(characterRevealProvider), isFalse);
+    expect(container.read(proactiveExpressionsProvider), isFalse);
+    expect(container.read(idleMotionProvider), isTrue);
+    expect(container.read(hapticsProvider), isTrue);
+    expect(container.read(languageProvider), isNull);
+    expect(container.read(themeModeProvider), ThemeMode.system);
+    expect(container.read(textScaleProvider), 1.0);
+    expect(container.read(startTabProvider), '/chat');
+    expect(container.read(timeZoneProvider), isNull);
+  });
+
   appTest('stored interaction preferences are read back', (tester) async {
     final container = await pumpApp(
       tester,
@@ -81,12 +123,12 @@ void main() {
       saved: Saved(
         prefs: {
           PrefKeys.gatewayUrl: 'https://gateway.test/',
-          PreferenceKeys.motion: 'reduced',
-          PreferenceKeys.avatarMovement: false,
-          PreferenceKeys.characterReveal: true,
-          PreferenceKeys.proactiveExpressions: true,
-          PreferenceKeys.idleMotion: false,
-          PreferenceKeys.haptics: false,
+          PrefKeys.motion: 'reduced',
+          PrefKeys.avatarMovement: false,
+          PrefKeys.characterReveal: true,
+          PrefKeys.proactiveExpressions: true,
+          PrefKeys.idleMotion: false,
+          PrefKeys.haptics: false,
         },
       ),
       location: '/settings/general',
@@ -141,7 +183,7 @@ void main() {
       saved: Saved(
         prefs: {
           PrefKeys.gatewayUrl: 'https://gateway.test/',
-          PreferenceKeys.motion: 'full',
+          PrefKeys.motion: 'full',
         },
       ),
       location: '/settings/general',
@@ -178,7 +220,7 @@ void main() {
       isTrue,
     );
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString(PreferenceKeys.motion), 'off');
+    expect(prefs.getString(PrefKeys.motion), 'off');
 
     await _scrollToTop(tester);
     await _scrollTo(tester, find.byKey(const ValueKey('motion-system')));
@@ -195,7 +237,7 @@ void main() {
       container.read(motionPreferenceProvider),
       PircMotionPreference.reduced,
     );
-    expect(prefs.getString(PreferenceKeys.motion), 'reduced');
+    expect(prefs.getString(PrefKeys.motion), 'reduced');
   });
 
   appTest(
@@ -217,28 +259,28 @@ void main() {
       );
       await _toggle(tester, 'avatar-movement');
       expect(container.read(avatarMovementProvider), isFalse);
-      expect(prefs.getBool(PreferenceKeys.avatarMovement), isFalse);
+      expect(prefs.getBool(PrefKeys.avatarMovement), isFalse);
 
       await _toggle(tester, 'idle-motion');
       expect(container.read(idleMotionProvider), isFalse);
-      expect(prefs.getBool(PreferenceKeys.idleMotion), isFalse);
+      expect(prefs.getBool(PrefKeys.idleMotion), isFalse);
 
       await _toggle(tester, 'character-reveal');
       expect(container.read(characterRevealProvider), isTrue);
-      expect(prefs.getBool(PreferenceKeys.characterReveal), isTrue);
+      expect(prefs.getBool(PrefKeys.characterReveal), isTrue);
 
       await _toggle(tester, 'haptics');
       expect(container.read(hapticsProvider), isFalse);
-      expect(prefs.getBool(PreferenceKeys.haptics), isFalse);
+      expect(prefs.getBool(PrefKeys.haptics), isFalse);
 
       await _toggle(tester, 'proactive-expressions');
       expect(container.read(proactiveExpressionsProvider), isTrue);
-      expect(prefs.getBool(PreferenceKeys.proactiveExpressions), isTrue);
+      expect(prefs.getBool(PrefKeys.proactiveExpressions), isTrue);
 
       // Turning proactive expressions off takes effect immediately.
       container.read(proactiveExpressionsProvider.notifier).select(false);
       expect(container.read(proactiveExpressionsProvider), isFalse);
-      expect(prefs.getBool(PreferenceKeys.proactiveExpressions), isFalse);
+      expect(prefs.getBool(PrefKeys.proactiveExpressions), isFalse);
       await tester.pump();
       expect(
         tester.widget<PircSwitch>(_switchIn('proactive-expressions')).value,
@@ -321,5 +363,67 @@ void main() {
           .wrapSubtitle,
       isTrue,
     );
+  });
+
+  appTest('a switch row toggles once per tap', (tester) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      location: '/settings/general',
+    );
+    await _scrollTo(
+      tester,
+      find.byKey(const ValueKey('proactive-expressions')),
+    );
+    final switchFinder = _switchIn('proactive-expressions');
+    expect(tester.widget<PircSwitch>(switchFinder).value, isFalse);
+
+    await tester.tap(switchFinder);
+    await tester.pumpAndSettle();
+    expect(container.read(proactiveExpressionsProvider), isTrue);
+    expect(tester.widget<PircSwitch>(switchFinder).value, isTrue);
+
+    await tester.tap(switchFinder);
+    await tester.pumpAndSettle();
+    expect(container.read(proactiveExpressionsProvider), isFalse);
+    expect(tester.widget<PircSwitch>(switchFinder).value, isFalse);
+  });
+
+  appTest('settings switches drop knob motion when motion is reduced or off', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      saved: Saved(
+        prefs: {
+          PrefKeys.gatewayUrl: 'https://gateway.test/',
+          PrefKeys.motion: 'full',
+        },
+      ),
+      location: '/settings/general',
+    );
+    await _scrollTo(tester, find.byKey(const ValueKey('avatar-movement')));
+    Finder knobAnimation() => find.descendant(
+      of: _switchIn('avatar-movement'),
+      matching: find.byType(AnimatedPositioned),
+    );
+    Duration knobDuration() =>
+        tester.widget<AnimatedPositioned>(knobAnimation()).duration;
+
+    expect(knobDuration(), PircMotion.fast);
+    for (final preference in [
+      PircMotionPreference.reduced,
+      PircMotionPreference.off,
+    ]) {
+      container.read(motionPreferenceProvider.notifier).select(preference);
+      await tester.pump();
+      expect(knobDuration(), Duration.zero, reason: preference.name);
+    }
+    container
+        .read(motionPreferenceProvider.notifier)
+        .select(PircMotionPreference.full);
+    await tester.pump();
+    expect(knobDuration(), PircMotion.fast);
   });
 }

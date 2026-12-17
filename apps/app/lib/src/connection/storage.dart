@@ -39,6 +39,16 @@ abstract final class PrefKeys {
   /// The advisory IDs whose banner the user hid on this device.
   static const hiddenAdvisories = 'hiddenAdvisories';
 
+  /// Local interaction preferences: motion effects, avatar movement,
+  /// character-by-character replies, proactive expressions, idle motion and
+  /// haptic feedback. None is synced to the Gateway.
+  static const motion = 'motion';
+  static const avatarMovement = 'avatarMovement';
+  static const characterReveal = 'characterReveal';
+  static const proactiveExpressions = 'proactiveExpressions';
+  static const idleMotion = 'idleMotion';
+  static const haptics = 'haptics';
+
   /// Per-session drafts and the first-send journal use these prefixes.
   static const draftPrefix = 'draft.';
   static const firstSendJournal = 'firstSendJournal';
