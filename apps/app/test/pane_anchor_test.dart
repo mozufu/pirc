@@ -11,9 +11,6 @@ import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
 import 'support/work_fixtures.dart';
 
-// Temporary until PircPaneAnchorRole.appearance lands in pirc_ui.
-const _appearanceRole = PircPaneAnchorRole.profile;
-
 Future<ProviderContainer> _pump(
   WidgetTester tester, {
   required double width,
@@ -96,6 +93,7 @@ void main() {
       );
       _expectRects(pane, 'p-butler', PircPaneAnchorRole.header, null);
       _expectRects(pane, 'p-butler', PircPaneAnchorRole.profile, null);
+      _expectRects(pane, 'p-butler', PircPaneAnchorRole.appearance, null);
       // Stale, missing and non-pot (group) IDs have no endpoint.
       _expectRects(pane, 'p-gone', PircPaneAnchorRole.list, null);
       _expectRects(pane, 't-mobile', PircPaneAnchorRole.list, null);
@@ -116,6 +114,7 @@ void main() {
         listVisibleWithContent ? tester.getRect(_listAvatar('Butler')) : null,
       );
       _expectRects(pane, 'p-butler', PircPaneAnchorRole.profile, null);
+      _expectRects(pane, 'p-butler', PircPaneAnchorRole.appearance, null);
       _expectRects(pane, 'p-gone', PircPaneAnchorRole.header, null);
       _expectRects(pane, 'p-tester', PircPaneAnchorRole.header, null);
 
@@ -128,6 +127,18 @@ void main() {
         PircPaneAnchorRole.profile,
         tester.getRect(_profileAvatar),
       );
+      if (width < PircBreakpoints.portrait) {
+        // A compact full-page profile covers the conversation beneath it.
+        _expectRects(pane, 'p-butler', PircPaneAnchorRole.header, null);
+      } else {
+        _expectRects(
+          pane,
+          'p-butler',
+          PircPaneAnchorRole.header,
+          tester.getRect(_headerAvatar),
+        );
+      }
+      _expectRects(pane, 'p-butler', PircPaneAnchorRole.appearance, null);
       _expectRects(
         pane,
         'p-butler',
@@ -135,6 +146,7 @@ void main() {
         listVisibleWithContent ? tester.getRect(_listAvatar('Butler')) : null,
       );
       _expectRects(pane, 'p-gone', PircPaneAnchorRole.profile, null);
+      _expectRects(pane, 'p-tester', PircPaneAnchorRole.profile, null);
 
       container.read(routerProvider).go('/chat?open=settings:p-butler');
       await tester.pumpAndSettle();
@@ -142,20 +154,18 @@ void main() {
       _expectRects(
         pane,
         'p-butler',
-        _appearanceRole,
+        PircPaneAnchorRole.appearance,
         tester.getRect(_appearanceAvatar),
       );
+      _expectRects(pane, 'p-butler', PircPaneAnchorRole.profile, null);
       _expectRects(pane, 'p-butler', PircPaneAnchorRole.header, null);
-      if (_appearanceRole != PircPaneAnchorRole.profile) {
-        _expectRects(pane, 'p-butler', PircPaneAnchorRole.profile, null);
-      }
       _expectRects(
         pane,
         'p-butler',
         PircPaneAnchorRole.list,
         listVisibleWithContent ? tester.getRect(_listAvatar('Butler')) : null,
       );
-      _expectRects(pane, 'p-tester', _appearanceRole, null);
+      _expectRects(pane, 'p-tester', PircPaneAnchorRole.appearance, null);
 
       // Returning to the list removes every content endpoint for the pot.
       container.read(routerProvider).go('/chat');
@@ -168,9 +178,7 @@ void main() {
       );
       _expectRects(pane, 'p-butler', PircPaneAnchorRole.header, null);
       _expectRects(pane, 'p-butler', PircPaneAnchorRole.profile, null);
-      if (_appearanceRole != PircPaneAnchorRole.profile) {
-        _expectRects(pane, 'p-butler', _appearanceRole, null);
-      }
+      _expectRects(pane, 'p-butler', PircPaneAnchorRole.appearance, null);
       expect(tester.takeException(), isNull);
     });
   }
@@ -189,6 +197,8 @@ void main() {
           settledHeader,
         );
         _expectRects(pane, 'p-butler', PircPaneAnchorRole.list, null);
+        _expectRects(pane, 'p-butler', PircPaneAnchorRole.profile, null);
+        _expectRects(pane, 'p-butler', PircPaneAnchorRole.appearance, null);
 
         expect(pane.beginBack(), isTrue);
         await tester.pump();
@@ -206,6 +216,8 @@ void main() {
           PircPaneAnchorRole.header,
           tester.getRect(_headerAvatar),
         );
+        _expectRects(pane, 'p-butler', PircPaneAnchorRole.profile, null);
+        _expectRects(pane, 'p-butler', PircPaneAnchorRole.appearance, null);
 
         pane.updateBack(0.35);
         await tester.pump();
@@ -225,6 +237,8 @@ void main() {
           PircPaneAnchorRole.header,
           draggedHeader,
         );
+        _expectRects(pane, 'p-butler', PircPaneAnchorRole.profile, null);
+        _expectRects(pane, 'p-butler', PircPaneAnchorRole.appearance, null);
 
         pane.cancelBack();
         await tester.pumpAndSettle();
@@ -239,6 +253,7 @@ void main() {
         );
         _expectRects(pane, 'p-butler', PircPaneAnchorRole.list, null);
         _expectRects(pane, 'p-butler', PircPaneAnchorRole.profile, null);
+        _expectRects(pane, 'p-butler', PircPaneAnchorRole.appearance, null);
         expect(tester.takeException(), isNull);
       },
     );

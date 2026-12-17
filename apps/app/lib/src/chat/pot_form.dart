@@ -319,7 +319,7 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
                 ? avatar
                 : PircPaneAnchor(
                     potId: potId,
-                    role: PircPaneAnchorRole.profile,
+                    role: PircPaneAnchorRole.appearance,
                     child: avatar,
                   ),
           ),
