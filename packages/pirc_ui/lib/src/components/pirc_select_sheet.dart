@@ -165,7 +165,7 @@ class PircSelectSheet<T> extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors['surface.layer'],
         borderRadius: radius,
-        boxShadow: elevation.pop,
+        boxShadow: elevation.overlayPop,
       ),
       child: ClipRRect(borderRadius: radius, child: body),
     );

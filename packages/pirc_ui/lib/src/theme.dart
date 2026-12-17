@@ -35,13 +35,31 @@ class PircColorTokens extends ThemeExtension<PircColorTokens> {
 /// fill alone separates a surface (design rule: one separation per surface).
 class PircElevationTokens extends ThemeExtension<PircElevationTokens> {
   const PircElevationTokens({
+    required this.brightness,
     required this.card,
     required this.float,
     required this.floatFocus,
     required this.pop,
   });
 
+  final Brightness brightness;
   final List<BoxShadow> card, float, floatFocus, pop;
+
+  /// Material overlay depth for this brightness (`depth.overlay`). Dark
+  /// overlays separate by fill alone, so their depth is zero.
+  double get overlayDepth => brightness == Brightness.dark
+      ? PircElevation.overlayDark
+      : PircElevation.overlayLight;
+
+  /// Shadow for anchored/floating overlays (menus, toolbars, pickers): the
+  /// light `float` token, or none where overlay depth is zero.
+  List<BoxShadow> get overlayFloat =>
+      overlayDepth > 0 ? float : const <BoxShadow>[];
+
+  /// Shadow for bottom overlay sheets: the light `pop` token, or none where
+  /// overlay depth is zero.
+  List<BoxShadow> get overlayPop =>
+      overlayDepth > 0 ? pop : const <BoxShadow>[];
 
   @override
   PircElevationTokens copyWith() => this;
@@ -152,6 +170,7 @@ abstract final class PircTheme {
       extensions: [
         colors,
         PircElevationTokens(
+          brightness: brightness,
           card: dark ? PircElevation.cardDark : PircElevation.cardLight,
           float: dark ? PircElevation.floatDark : PircElevation.floatLight,
           floatFocus: dark

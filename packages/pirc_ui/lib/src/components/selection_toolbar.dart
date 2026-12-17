@@ -136,7 +136,7 @@ class PircTextSelectionToolbar extends StatelessWidget {
         decoration: BoxDecoration(
           color: colors['surface.layer'],
           borderRadius: BorderRadius.circular(PircRadius.lg),
-          boxShadow: elevation.float,
+          boxShadow: elevation.overlayFloat,
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(PircRadius.lg),

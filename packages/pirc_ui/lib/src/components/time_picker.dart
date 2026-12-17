@@ -406,7 +406,7 @@ class _PircTimePickerDialogState extends State<PircTimePickerDialog> {
               decoration: BoxDecoration(
                 color: colors['surface.layer'],
                 borderRadius: BorderRadius.circular(PircRadius.xl),
-                boxShadow: elevation.float,
+                boxShadow: elevation.overlayFloat,
               ),
               child: Material(
                 type: MaterialType.transparency,
