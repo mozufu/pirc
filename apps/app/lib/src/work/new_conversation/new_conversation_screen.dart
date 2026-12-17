@@ -306,34 +306,36 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                     }
                                   },
                           ),
-                          Flexible(
-                            child: TextButton(
-                              onPressed: () => showModelSheet(
-                                context,
-                                provider: _model?.provider,
-                                modelId: _model?.id,
-                                thinking: _thinking,
-                                onModel: (model) =>
-                                    setState(() => _model = model),
-                                onThinking: (level) =>
-                                    setState(() => _thinking = level),
-                              ),
-                              style: TextButton.styleFrom(
-                                backgroundColor: colors['fill.hover'],
-                                shape: const StadiumBorder(),
-                              ),
-                              child: Text(
-                                [
-                                  _model?.name ?? l10n.modelDefault,
-                                  if (_thinking != null)
-                                    thinkingLabel(l10n, _thinking),
-                                ].join(' · '),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton(
+                                onPressed: () => showModelSheet(
+                                  context,
+                                  provider: _model?.provider,
+                                  modelId: _model?.id,
+                                  thinking: _thinking,
+                                  onModel: (model) =>
+                                      setState(() => _model = model),
+                                  onThinking: (level) =>
+                                      setState(() => _thinking = level),
+                                ),
+                                style: TextButton.styleFrom(
+                                  backgroundColor: colors['fill.hover'],
+                                  shape: const StadiumBorder(),
+                                ),
+                                child: Text(
+                                  [
+                                    _model?.name ?? l10n.modelDefault,
+                                    if (_thinking != null)
+                                      thinkingLabel(l10n, _thinking),
+                                  ].join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
                           ),
-                          const Spacer(),
                           IconButton.filled(
                             tooltip: l10n.send,
                             style: IconButton.styleFrom(

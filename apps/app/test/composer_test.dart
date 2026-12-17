@@ -2,16 +2,19 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/work/composer/attachments.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
+import 'support/work_fixtures.dart';
 
 const _binding = {
   'version': 1,
@@ -642,6 +645,69 @@ void main() {
       );
       expect(g.requests.any((r) => r.path.endsWith('/dispatch')), isFalse);
       expect(location(tester), '/work?open=new-s');
+    });
+  });
+
+  group('new conversation toolbar', () {
+    Future<void> openDraft(WidgetTester tester, {double textScale = 1}) async {
+      final gateway = WorkFixture().install();
+      gateway.json['GET /api/models'] = (_) => {'models': _models};
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 812,
+        location: '/work?open=new',
+        reduceMotion: true,
+      );
+      if (textScale != 1) {
+        container.read(textScaleProvider.notifier).select(textScale);
+        await tester.pumpAndSettle();
+      }
+    }
+
+    RenderParagraph paragraph(WidgetTester tester, String text) =>
+        tester.renderObject<RenderParagraph>(
+          find
+              .descendant(of: find.text(text), matching: find.byType(RichText))
+              .first,
+        );
+
+    appTest('at phone width the model label uses the remaining space', (
+      tester,
+    ) async {
+      await openDraft(tester);
+      final label = paragraph(tester, 'Default model');
+      expect(label.didExceedMaxLines, isFalse);
+      final attach = tester.getRect(find.byTooltip('Attach files'));
+      final model = tester.getRect(
+        find.widgetWithText(TextButton, 'Default model'),
+      );
+      final send = tester.getRect(find.byTooltip('Send'));
+      expect(model.left, greaterThanOrEqualTo(attach.right));
+      expect(model.right, lessThanOrEqualTo(send.left));
+      expect(
+        tester.getRect(find.byKey(const Key('new-conversation-field'))).right,
+        greaterThan(0),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    appTest('at large text the toolbar controls stay in bounds', (
+      tester,
+    ) async {
+      await openDraft(tester, textScale: 1.3);
+      final attach = tester.getRect(find.byTooltip('Attach files'));
+      final model = tester.getRect(
+        find.widgetWithText(TextButton, 'Default model'),
+      );
+      final send = tester.getRect(find.byTooltip('Send'));
+      expect(attach.left, greaterThanOrEqualTo(12));
+      expect(model.left, greaterThanOrEqualTo(attach.right));
+      expect(model.right, lessThanOrEqualTo(send.left));
+      expect(send.right, lessThanOrEqualTo(375 - 12 - 6 + 0.01));
+      expect(find.byKey(const Key('new-conversation-field')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }
