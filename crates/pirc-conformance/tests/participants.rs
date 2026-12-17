@@ -602,11 +602,13 @@ async fn a_plan_across_a_gateway_host_and_a_node_host_updates_both_in_one_plan()
         return;
     };
     world.start_coordinator().await;
+    // Before its participant runs, the node is updated by hand. Checked
+    // before the participant starts: its first hello can arrive at once.
+    let listed = world.listed().await;
+    assert_eq!(listed["manualUpdate"], true, "{listed}");
     world.start_participant();
     // The participant's hello is relayed and answered: the Gateway knows
     // that this node's updater is there.
-    let listed = world.listed().await;
-    assert_eq!(listed["manualUpdate"], true, "{listed}");
     for _ in 0..100 {
         let node = world.listed().await;
         if node["participant"] == true {
