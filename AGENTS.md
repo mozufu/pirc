@@ -35,11 +35,25 @@ work in the repository. What to build is in `plans/`.
 - Never create tags or releases, edit `release/index.json`, or change repository,
   Actions or package settings. Releases are the owner's.
 
+## Language
+
+- Write everything you commit in English: commit messages, branch names, code,
+  comments, tests, plans (`plans/`) and docs. This holds even when the owner writes
+  to you in Chinese.
+- The exceptions are content that is Chinese by nature: the Traditional Chinese
+  catalog (`app_zh.arb` and its generated file), test data that checks Chinese
+  text, and the design handoff in `docs/design/` that is already written in
+  Chinese. Quote a Chinese UI string by its English meaning, with the original in
+  parentheses.
+- No emoji anywhere you commit: messages, code, comments, plans or docs.
+
 ## Commits
 
-- Use the repository's configured author. Messages are English, in the form
+- Use the repository's configured author. Messages are in the form
   `type(scope): summary`, for example
   `fix(app): keep the work draft steady when the connection banner opens`.
+- Merge into `main` by rebasing (`git pull --rebase`, fast-forward only). Never
+  create a merge commit.
 - Do not name any AI agent or tool in a commit, branch or file, and add no
   co-author trailers.
 - Make one commit for each problem that can be checked on its own, with its tests.
