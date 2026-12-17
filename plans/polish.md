@@ -176,9 +176,11 @@ there before applying any handoff defaults. Keep the G1 stop in 3.1.
 (§11, [stage order](app-ui-f.md#2-merged-execution-order)). **Plan only; not
 implemented, verified or accepted.**
 
-- **Stage 1 before G1:** visual restyle of the existing pairing surface under the
-  UI gate and P0-2d; keep v1 link paste/scan/deep link, optional v2 until M11 and
-  P1-1e's pairing route exemption.
+- **Stage 1 before G1:** style only existing pairing controls, fields, notices and
+  keyboard fit under the UI gate and P0-2d using existing behaviors; keep v1 link
+  paste/scan/deep link, optional v2/approval states, widget keys and protocols/gates
+  until M11 and P1-1e's pairing route exemption. No new composition, inline
+  expansion, help sheet or startup flow yet.
 - **Stage 2b after owner G1 gate:** lightweight welcome only on first native launch
   (brand visual, short copy, Get started; optional styled preferences sheet),
   direct re-pair, coherent one-primary-action pairing screen with scanner primary
@@ -190,12 +192,12 @@ implemented, verified or accepted.**
 - **Stage 3b after stage 3/G2:** connect F avatar illustration and motion (gentle
   idle blink, no work breathing; thinking/awaiting/success/failed semantics;
   reduced/off). Until then use a static brand visual.
-- **Acceptance:** light/dark, locale, keyboard/resize tests and goldens in
-  `apps/app/test/first_run_test.dart`, `first_run_golden_test.dart` and the
-  affected pairing/connection/chat/locale/preferences tests; no protocol,
-  capability or unapproved storage change. Open questions in §11.9 must be
-  resolved before implementation where needed. Do not mark this item done before
-  the stage gates and owner review.
+- **Acceptance:** light/dark, locale, keyboard/resize tests and goldens in the
+  planned new `apps/app/test/first_run_test.dart`, `first_run_golden_test.dart` and
+  the affected existing pairing/connection/chat/locale/preferences tests; no
+  protocol, capability or unapproved storage change. Resolve the open questions in
+  [§11.5](app-ui-f.md#115-open-questions) where needed before implementation. Do
+  not mark this item done before the stage gates and owner review.
 
 ## Step 4 — Reliability items from M9
 
