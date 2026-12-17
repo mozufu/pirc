@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../platform/media.dart';
@@ -280,16 +281,17 @@ class _RecordingPlayerState extends State<RecordingPlayer> {
                       )
                     : const SizedBox.shrink(),
               ),
-              PopupMenuButton<double>(
+              PircActionMenu<double>(
                 key: const Key('recording-speed'),
                 tooltip: l10n.recordingSpeed,
-                initialValue: status.rate,
+                value: status.rate,
+                selectionGroup: true,
+                items: [
+                  for (final rate in recordingRates)
+                    PircSelectOption(value: rate, label: rateLabel(rate)),
+                ],
                 onSelected: (rate) =>
                     _command((id) => widget.media.setRate(id, rate)),
-                itemBuilder: (context) => [
-                  for (final rate in recordingRates)
-                    PopupMenuItem(value: rate, child: Text(rateLabel(rate))),
-                ],
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Text(rateLabel(status.rate), style: text.labelSmall),

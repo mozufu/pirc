@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/connection.dart';
@@ -14,11 +15,13 @@ import 'package:pirc_app/src/work/panels/panel_container.dart';
 import 'package:pirc_app/src/work/panels/terminal_panel.dart';
 import 'package:pirc_app/src/work/work_conversation.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 
 const _base = '/api/sessions/s2';
+const _menuKey = ValueKey<String>('pirc-select-menu');
 
 /// Panel replies with content.
 final _full = <String, Object?>{
@@ -940,6 +943,80 @@ void main() {
       expect(media.players, isEmpty);
     });
 
+    appTest('speed menu cancels without moving progress, returns focus and '
+        'selects once', (tester) async {
+      final media = FakeMediaPlayers();
+      await load(tester, media);
+      final id = media.players.keys.single;
+      final seek = find.byKey(const Key('recording-seek'));
+      final seekContext = tester.element(seek);
+      final sliderTheme = SliderTheme.of(seekContext);
+      final expectedSlider = PircTheme.of(
+        Theme.of(seekContext).brightness,
+      ).sliderTheme;
+      expect(sliderTheme.trackHeight, expectedSlider.trackHeight);
+      expect(sliderTheme.activeTrackColor, expectedSlider.activeTrackColor);
+      expect(sliderTheme.inactiveTrackColor, expectedSlider.inactiveTrackColor);
+      expect(sliderTheme.thumbColor, expectedSlider.thumbColor);
+      await tester.ensureVisible(seek);
+      await tester.pump();
+      await tester.drag(seek, const Offset(400, 0));
+      await tester.pumpAndSettle();
+      final position = media.players[id]!.position;
+      final actionsBefore = media.actions.length;
+      final progress = tester
+          .widget<Text>(find.textContaining(' / ').first)
+          .data!;
+      final semantics = tester.ensureSemantics();
+      expect(find.bySemanticsLabel('Playback speed'), findsOneWidget);
+      await tap(tester, find.byKey(const Key('recording-speed')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_menuKey), findsOneWidget);
+      expect(find.widgetWithText(PircOptionRow, '1×'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.widgetWithText(PircOptionRow, '1×')),
+        isSemantics(
+          label: '1×',
+          isButton: true,
+          isEnabled: true,
+          isSelected: true,
+          isInMutuallyExclusiveGroup: true,
+          hasTapAction: true,
+        ),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(_menuKey), findsNothing);
+      expect(media.actions.length, actionsBefore);
+      expect(media.players[id]!.position, position);
+      expect(find.text(progress), findsOneWidget);
+      expect(
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<PircActionMenu<double>>(),
+        isNotNull,
+      );
+
+      await tap(tester, find.byKey(const Key('recording-speed')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_menuKey), findsOneWidget);
+      await tester.tap(find.widgetWithText(PircOptionRow, '0.5×'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_menuKey), findsNothing);
+      expect(
+        media.actions.skip(actionsBefore).where((a) => a.startsWith('rate ')),
+        ['rate 0.5'],
+      );
+      expect(media.players[id]!.position, position);
+      expect(find.text(progress), findsOneWidget);
+      expect(find.text('0.5×'), findsOneWidget);
+      expect(
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<PircActionMenu<double>>(),
+        isNotNull,
+      );
+      semantics.dispose();
+    });
+
     appTest('the seek bar reads out the position', (tester) async {
       final media = FakeMediaPlayers();
       await load(tester, media);
@@ -1034,6 +1111,53 @@ void main() {
       expect(media.closedAll, 1);
       expect(media.players, isEmpty);
     });
+  });
+
+  appTest('context expand uses the pirc expansion tile theme', (tester) async {
+    await _open(tester, PanelSection.context);
+    final tile = find.byType(ExpansionTile);
+    expect(tile, findsOneWidget);
+    final context = tester.element(tile);
+    final actual = ExpansionTileTheme.of(context);
+    final expected = PircTheme.of(
+      Theme.of(context).brightness,
+    ).expansionTileTheme;
+    expect(actual.iconColor, expected.iconColor);
+    expect(actual.collapsedIconColor, expected.collapsedIconColor);
+    expect(actual.tilePadding, expected.tilePadding);
+    expect(actual.childrenPadding, expected.childrenPadding);
+    expect(actual.backgroundColor, expected.backgroundColor);
+    expect(actual.collapsedBackgroundColor, expected.collapsedBackgroundColor);
+    await tester.tap(find.text('System prompt'));
+    await tester.pumpAndSettle();
+    expect(find.text('You are pi.'), findsOneWidget);
+  });
+
+  appTest('checkpoint checkboxes use the pirc theme and toggle once', (
+    tester,
+  ) async {
+    await _open(tester, PanelSection.checkpoints);
+    await tester.tap(find.textContaining('1 files'));
+    await tester.pumpAndSettle();
+    final row = find.byType(CheckboxListTile);
+    expect(row, findsOneWidget);
+    final context = tester.element(row);
+    final actual = CheckboxTheme.of(context);
+    final expected = PircTheme.of(Theme.of(context).brightness).checkboxTheme;
+    expect(
+      actual.fillColor!.resolve({WidgetState.selected}),
+      expected.fillColor!.resolve({WidgetState.selected}),
+    );
+    expect(actual.fillColor!.resolve({}), expected.fillColor!.resolve({}));
+    expect(
+      actual.checkColor!.resolve({WidgetState.selected}),
+      expected.checkColor!.resolve({WidgetState.selected}),
+    );
+    expect(actual.side, expected.side);
+    expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
   });
 
   appTest('tasks: statuses are words, not codes', (tester) async {
