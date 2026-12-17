@@ -68,23 +68,40 @@ class TabScreen extends ConsumerWidget {
     final open = openItem;
     final here = location ?? Uri(path: tab.path);
     final content = open == null ? null : _content(context, open, desktop);
-    final back = open == null
-        ? null
-        : resolveBackLocation(
-            tab: tab,
-            location: here,
-            handoverFromPot: (id) =>
-                ref.read(handoverProvider(id)).value?.fromPotId,
-          );
+    if (open != null && open.startsWith('handover:')) {
+      // Rebuild when the handover record arrives so its Back destination is
+      // the source pot's profile, not the temporary `/chat` fallback.
+      ref.watch(
+        handoverProvider(
+          open.substring('handover:'.length),
+        ).select((value) => value.value?.fromPotId),
+      );
+    }
+    String? resolveBack() => resolveBackLocation(
+      tab: tab,
+      location: here,
+      handoverFromPot: (id) => ref.read(handoverProvider(id)).value?.fromPotId,
+    );
+    final back = open == null ? null : resolveBack();
     final canGoBack = content != null && back != null;
+    final drawerOpen = ref.watch(drawerOpenProvider);
+    final blocked = ref.watch(connectionProvider.select(isBackInputBlocked));
     final page = _BackPopScope(
       canGoBack: canGoBack,
-      onBack: back == null ? null : () => context.go(back),
-      drawerOpen: ref.watch(drawerOpenProvider),
-      blocked: ref.watch(connectionProvider.select(isBackInputBlocked)),
+      onBack: back == null
+          ? null
+          : () {
+              final latest = resolveBack();
+              if (latest != null) context.go(latest);
+            },
+      drawerOpen: drawerOpen,
+      blocked: blocked,
       child: PushDrawer(
-        open: ref.watch(drawerOpenProvider),
-        onClose: ref.read(drawerOpenProvider.notifier).close,
+        open: drawerOpen,
+        onClose: () {
+          if (blocked) return;
+          ref.read(drawerOpenProvider.notifier).close();
+        },
         closeLabel: l10n.closeDrawer,
         drawer: const AppDrawer(),
         child: AdaptiveScaffold(

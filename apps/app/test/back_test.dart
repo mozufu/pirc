@@ -46,16 +46,22 @@ final _binding = {
   },
 };
 
-Map<String, Object?> _filesRoot() => {
+Map<String, Object?> _filesRoot(int extraFiles) => {
   'path': '',
   'entries': [
     {'name': 'lib', 'kind': 'dir'},
     {'name': 'README.md', 'kind': 'file', 'size': 12},
+    for (var i = 0; i < extraFiles; i++)
+      {'name': 'note-$i.txt', 'kind': 'file', 'size': 12},
   ],
   'truncated': false,
 };
 
-FakeGateway _sessionGateway({bool composer = false, bool budget = false}) {
+FakeGateway _sessionGateway({
+  bool composer = false,
+  bool budget = false,
+  int extraFiles = 0,
+}) {
   final session = FixtureSession('joined-mid-stream.json');
   if (composer) {
     (session.snapshot['session']! as Map)['binding'] = _binding;
@@ -125,11 +131,13 @@ FakeGateway _sessionGateway({bool composer = false, bool budget = false}) {
           'path': 'lib',
           'entries': [
             {'name': 'main.dart', 'kind': 'file', 'size': 20},
+            for (var i = 0; i < extraFiles; i++)
+              {'name': 'lib-$i.txt', 'kind': 'file', 'size': 20},
           ],
           'truncated': false,
         });
       }
-      return reply(200, _filesRoot());
+      return reply(200, _filesRoot(extraFiles));
     }
     if (request.path == '$base/files/content') {
       return reply(200, {
@@ -168,9 +176,14 @@ Future<ProviderContainer> pumpSession(
   double width = 1300,
   bool composer = false,
   bool budget = false,
+  int extraFiles = 0,
 }) => pumpApp(
   tester,
-  gateway: _sessionGateway(composer: composer, budget: budget),
+  gateway: _sessionGateway(
+    composer: composer,
+    budget: budget,
+    extraFiles: extraFiles,
+  ),
   width: width,
   location: location,
   overrides: [clockProvider.overrideWithValue(() => fixedNow)],
@@ -357,6 +370,44 @@ void main() {
       });
     });
 
+    appTest('a delayed handover still returns to its source pot profile', (
+      tester,
+    ) async {
+      final fixture = HandoverFixture();
+      final gateway = fixture.install();
+      final pending = Completer<ApiResponse>();
+      gateway.json.remove('GET /api/handovers/h1');
+      gateway.routes.insert(0, (request) {
+        if (request.method == 'GET' && request.path == '/api/handovers/h1') {
+          return pending.future;
+        }
+        return null;
+      });
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 2400,
+        location: '/chat?open=handover:h1',
+        reduceMotion: true,
+        settle: false,
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(_location(container).queryParameters, {'open': 'handover:h1'});
+
+      pending.complete(reply(200, {'handover': fixture.handover}));
+      await tester.pumpAndSettle();
+      await _back(tester);
+      expect(_location(container).queryParameters, {
+        'open': 'pot:p-butler',
+        'side': 'profile',
+      });
+      expect(find.byType(PotProfileScreen), findsOneWidget);
+    });
+
     appTest('activity thread, point of view and filtered list', (tester) async {
       final fixture = ActivityFixture();
       final gateway = fixture.install();
@@ -540,6 +591,57 @@ void main() {
       expect(find.byType(PanelContainer), findsOneWidget);
     });
 
+    appTest(
+      'files: a pushed route keeps the listing scroll and the listener returns',
+      (tester) async {
+        final container = await pumpSession(
+          tester,
+          location: '/work?open=s2&side=panel:files',
+          extraFiles: 40,
+        );
+        await tester.tap(find.text('lib'));
+        await tester.pumpAndSettle();
+        final listing = find.descendant(
+          of: find.byType(FilesPanel),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        );
+        expect(listing, findsOneWidget);
+        await tester.drag(listing, const Offset(0, -300));
+        await tester.pumpAndSettle();
+        final before = tester.state<ScrollableState>(listing).position.pixels;
+        expect(before, greaterThan(0));
+
+        await tester.tap(find.byTooltip('Open the menu'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Settings'));
+        await tester.pumpAndSettle();
+        expect(find.text('General'), findsOneWidget);
+        await _back(tester);
+        expect(find.text('General'), findsNothing);
+        expect(find.byType(FilesPanel), findsOneWidget);
+        expect(
+          tester.state<ScrollableState>(listing).position.pixels,
+          before,
+          reason: 'a route above the shell must not remount the listing',
+        );
+
+        // The listener is active again after the pushed route returns: Back
+        // leaves the folder for the root listing instead of closing the panel.
+        await _back(tester);
+        expect(find.text('README.md'), findsOneWidget);
+        expect(find.text('lib-0.txt'), findsNothing);
+        expect(find.byType(PanelContainer), findsOneWidget);
+        expect(_location(container).queryParameters, {
+          'open': 's2',
+          'side': 'panel:files',
+        });
+      },
+    );
+
     appTest('a decision query clears once; Back closes the sheet first', (
       tester,
     ) async {
@@ -638,6 +740,48 @@ void main() {
       expect(container.read(connectionProvider).phase, ConnectionPhase.online);
       await _back(tester);
       expect(_location(container).toString(), '/work');
+    });
+
+    appTest('restoring a session also blocks closing an open drawer', (
+      tester,
+    ) async {
+      final gateway = _RetryGateway();
+      gateway.json['GET /api/activity'] = (_) => {'activity': <Object?>[]};
+      gateway.json['GET /api/pots'] = (_) => {'pots': <Object?>[]};
+      gateway.json['GET /api/threads'] = (_) => {'threads': <Object?>[]};
+      final session = FixtureSession('joined-mid-stream.json');
+      session.install(gateway);
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 1300,
+        location: '/work?open=s2',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      );
+      await tester.tap(find.byTooltip('Open the menu'));
+      await tester.pumpAndSettle();
+      expect(container.read(drawerOpenProvider), isTrue);
+
+      final pending = Completer<ApiResponse>();
+      gateway.nextCapabilities = pending;
+      unawaited(container.read(connectionProvider.notifier).start());
+      await tester.pump();
+      await tester.pump();
+      final status = container.read(connectionProvider);
+      expect(status.phase, ConnectionPhase.connecting);
+      expect(status.restoringSession, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(container.read(drawerOpenProvider), isTrue);
+      expect(_location(container).toString(), '/work?open=s2');
+
+      pending.complete(reply(200, capabilitiesJson()));
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      await _back(tester);
+      expect(container.read(drawerOpenProvider), isFalse);
+      expect(_location(container).toString(), '/work?open=s2');
     });
   });
 }

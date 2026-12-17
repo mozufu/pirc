@@ -51,8 +51,9 @@ class _FilesPanelState extends ConsumerState<FilesPanel> {
     // folder at a time; at the root it closes the panel (tab_screen.dart).
     // A hidden branch or a higher layer keeps Back for itself; the child
     // dispatcher below would otherwise take priority over the router.
-    final body = _body(context, l10n, key, value, parts);
-    if (!isBackRouteTopmost(context)) return body;
+    // Keep the listener and body stable across tab changes and routes above
+    // the shell, so the listing keeps its scroll state; the callback decides
+    // whether this visible branch may handle Back.
     return BackButtonListener(
       onBackButtonPressed: () async {
         if (!isBackRouteTopmost(context)) return false;
@@ -70,7 +71,7 @@ class _FilesPanelState extends ConsumerState<FilesPanel> {
         });
         return true;
       },
-      child: body,
+      child: _body(context, l10n, key, value, parts),
     );
   }
 
