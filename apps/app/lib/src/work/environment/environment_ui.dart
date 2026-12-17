@@ -276,15 +276,15 @@ class _GrantDialogState extends State<_GrantDialog> {
             controller: _path,
             decoration: InputDecoration(labelText: l10n.envFolderPath),
           ),
-          DropdownButton<String>(
+          PircSelectField<String>(
+            key: const Key('grant-access'),
             value: _access,
-            isExpanded: true,
-            items: [
-              DropdownMenuItem(value: 'read', child: Text(l10n.envRead)),
-              DropdownMenuItem(value: 'write', child: Text(l10n.envWrite)),
-              DropdownMenuItem(value: 'deny', child: Text(l10n.envDeny)),
+            options: [
+              PircSelectOption(value: 'read', label: l10n.envRead),
+              PircSelectOption(value: 'write', label: l10n.envWrite),
+              PircSelectOption(value: 'deny', label: l10n.envDeny),
             ],
-            onChanged: (v) => setState(() => _access = v ?? 'read'),
+            onChanged: (v) => setState(() => _access = v),
           ),
         ],
       ),

@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/work/environment/environment_controller.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 
 const _base = '/api/sessions/s2';
+const _menuKey = ValueKey<String>('pirc-select-menu');
 const _binding = {
   'version': 1,
   'membership': {'revision': 3, 'legacyWorkspaceId': 'laptop:pirc'},
@@ -140,6 +143,101 @@ void main() {
     expect(find.text('/data'), findsOneWidget);
     expect(find.text('Read'), findsOneWidget);
     expect(find.text('Switch host…'), findsOneWidget);
+  });
+
+  appTest('grant access select cancels without saving, returns focus and '
+      'sends once', (tester) async {
+    final e = await _open(tester);
+    e.gateway.json['POST $_base/grants'] = (_) => {
+      'grantsEnabled': true,
+      'effectiveAccess': {'grants': []},
+    };
+    await tester.tap(find.byKey(const Key('environment-line')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add a folder'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('grant-access'));
+    final semantics = tester.ensureSemantics();
+    expect(
+      tester.getSemantics(field),
+      isSemantics(
+        label: 'Read',
+        isButton: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsOneWidget);
+    expect(find.widgetWithText(PircOptionRow, 'Read'), findsOneWidget);
+    expect(
+      find.widgetWithText(PircOptionRow, 'Read and write'),
+      findsOneWidget,
+    );
+    expect(
+      tester.getSemantics(find.widgetWithText(PircOptionRow, 'Read')),
+      isSemantics(
+        label: 'Read',
+        isButton: true,
+        isEnabled: true,
+        isSelected: true,
+        isInMutuallyExclusiveGroup: true,
+        hasTapAction: true,
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(e.gateway.sent('POST', '$_base/grants'), isEmpty);
+    expect(
+      tester.getSemantics(field),
+      isSemantics(label: 'Read', isButton: true, isEnabled: true),
+    );
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircSelectField<String>>(),
+      isNotNull,
+    );
+
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PircOptionRow, 'Read and write'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(
+      tester.getSemantics(field),
+      isSemantics(
+        label: 'Read and write',
+        isButton: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircSelectField<String>>(),
+      isNotNull,
+    );
+    await tester.enterText(find.byKey(const Key('grant-path')), '/tmp');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final post = e.gateway.sent('POST', '$_base/grants').single.json! as Map;
+    expect(post['path'], '/tmp');
+    expect(post['access'], 'write');
+    expect(post['clientId'], isNotEmpty);
+    expect(post['generation'], 1);
+
+    await tester.tap(find.text('Add a folder'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.byKey(const Key('grant-access'))),
+      isSemantics(label: 'Read', isButton: true, isEnabled: true),
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(e.gateway.sent('POST', '$_base/grants'), hasLength(1));
+    semantics.dispose();
   });
 
   appTest('a preview sends the binding; Cancel changes nothing', (
