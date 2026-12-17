@@ -99,17 +99,22 @@ class ChoiceRow extends StatelessWidget {
   const ChoiceRow({
     super.key,
     required this.label,
+    this.labelWidget,
     required this.selected,
     required this.onTap,
   });
 
   final String label;
+
+  /// A replacement title when the label itself needs special rendering; the
+  /// list tile still owns the G1 row styling and tap target.
+  final Widget? labelWidget;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => ListTile(
-    title: Text(label),
+    title: labelWidget ?? Text(label),
     selected: selected,
     trailing: selected ? const Icon(Icons.check) : null,
     onTap: onTap,

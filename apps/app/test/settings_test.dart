@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/settings/settings_widgets.dart';
+import 'package:pirc_app/src/settings/traditional_chinese_label.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/harness.dart';
@@ -64,6 +65,18 @@ void main() {
     expect(container.read(startTabProvider), '/calendar');
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString(PrefKeys.startTab), '/calendar');
+  });
+
+  appTest('general: the Chinese language choice keeps its native label', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      location: '/settings/general',
+    );
+    expect(find.byType(TraditionalChineseLabel), findsOneWidget);
+    expect(find.text('繁體中文'), findsOneWidget);
   });
 
   appTest('general: the time zone is the device\'s or a fixed offset', (

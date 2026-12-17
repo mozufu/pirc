@@ -9,6 +9,7 @@ import '../connection/connection.dart';
 import '../format.dart';
 import '../preferences.dart';
 import 'settings_widgets.dart';
+import 'traditional_chinese_label.dart';
 
 /// General: language, appearance, text size, time zone and the tab the app
 /// opens on.
@@ -48,6 +49,9 @@ class GeneralPage extends ConsumerWidget {
             ),
             ChoiceRow(
               label: l10n.languageTraditionalChinese,
+              labelWidget: TraditionalChineseLabel(
+                l10n.languageTraditionalChinese,
+              ),
               selected: language == 'zh-TW',
               onTap: () => languages.select('zh-TW'),
             ),
