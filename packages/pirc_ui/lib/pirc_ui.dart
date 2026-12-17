@@ -18,6 +18,7 @@ export 'src/components/pov_bar.dart';
 export 'src/components/profile_header.dart';
 export 'src/components/push_drawer.dart';
 export 'src/components/stats.dart';
+export 'src/motion.dart';
 export 'src/theme.dart';
 export 'src/token_types.dart';
 export 'src/tokens.g.dart';

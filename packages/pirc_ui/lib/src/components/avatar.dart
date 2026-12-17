@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../motion.dart';
 import '../theme.dart';
 
 /// The four avatar sizes of `e-av` (E spec § 10): 28, 36, 48 and 88.
@@ -23,7 +24,7 @@ enum AvatarStatus {
   none,
 
   /// "Working": a green capsule with three dots that pulse gently (still
-  /// when the system asks for less motion).
+  /// when the motion policy disables loops).
   working,
 
   /// "Unavailable": a grey dot.
@@ -206,10 +207,10 @@ class _WorkingPillState extends State<_WorkingPill>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (PircMotionPolicy.of(context).allowsLoops) {
+      if (!_pulse.isAnimating) _pulse.repeat();
+    } else if (_pulse.isAnimating) {
       _pulse.stop();
-    } else if (!_pulse.isAnimating) {
-      _pulse.repeat();
     }
   }
 
@@ -230,7 +231,7 @@ class _WorkingPillState extends State<_WorkingPill>
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    final still = MediaQuery.disableAnimationsOf(context);
+    final still = !PircMotionPolicy.of(context).allowsLoops;
     final small = widget.small;
     final dot = small ? 3.5 : 4.0;
     return Container(
