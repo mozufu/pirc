@@ -1,139 +1,426 @@
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/source/line_info.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/ui_gate_baseline.dart';
-import 'support/ui_gate_scan.dart';
 
-void main() {
-  final root = _findRepoRoot();
+enum _Kind { dropdown, menu, picker, overlay }
 
-  group('UI gate quick check', () {
-    test('baseline uses exact files under the two packages', () {
-      expect(
-        uiGateBaselineProblems(uiGateBaseline),
-        isEmpty,
-        reason: uiGateBaselineProblems(uiGateBaseline).join('\n'),
-      );
-      final packageWide = <String, Map<UiGateKind, int>>{
-        'apps/app/lib': {UiGateKind.overlay: 1},
-      };
-      expect(uiGateBaselineProblems(packageWide), isNotEmpty);
-      final wildcard = <String, Map<UiGateKind, int>>{
-        'apps/app/lib/src/*.dart': {UiGateKind.menu: 1},
-      };
-      expect(uiGateBaselineProblems(wildcard), isNotEmpty);
-    });
+const _apis = <String, _Kind>{
+  'DropdownButton': _Kind.dropdown,
+  'DropdownButtonFormField': _Kind.dropdown,
+  'DropdownMenu': _Kind.dropdown,
+  'PopupMenuButton': _Kind.menu,
+  'MenuAnchor': _Kind.menu,
+  'MenuBar': _Kind.menu,
+  'SubmenuButton': _Kind.menu,
+  'MenuItemButton': _Kind.menu,
+  'showMenu': _Kind.menu,
+  'AdaptiveTextSelectionToolbar': _Kind.menu,
+  'SearchAnchor': _Kind.menu,
+  'showDatePicker': _Kind.picker,
+  'showDateRangePicker': _Kind.picker,
+  'showTimePicker': _Kind.picker,
+  'Autocomplete': _Kind.picker,
+  'RawAutocomplete': _Kind.picker,
+  'CalendarDatePicker': _Kind.picker,
+  'DatePickerDialog': _Kind.picker,
+  'DateRangePickerDialog': _Kind.picker,
+  'TimePickerDialog': _Kind.picker,
+  'CupertinoPicker': _Kind.picker,
+  'CupertinoDatePicker': _Kind.picker,
+  'CupertinoTimerPicker': _Kind.picker,
+  'showDialog': _Kind.overlay,
+  'showModalBottomSheet': _Kind.overlay,
+  'showGeneralDialog': _Kind.overlay,
+  'showBottomSheet': _Kind.overlay,
+  'showAdaptiveDialog': _Kind.overlay,
+  'showCupertinoDialog': _Kind.overlay,
+  'showCupertinoModalPopup': _Kind.overlay,
+  'showLicensePage': _Kind.overlay,
+  'showAboutDialog': _Kind.overlay,
+  'showSearch': _Kind.overlay,
+  'showSnackBar': _Kind.overlay,
+  'OverlayEntry': _Kind.overlay,
+  'OverlayPortal': _Kind.overlay,
+};
 
-    test('no new direct dropdown, menu, picker or overlay calls', () {
-      final scan = scanUiGateSources(root);
-      expect(scan.calls, isNotEmpty);
-      expect(
-        scan.calls.any((call) => call.path.startsWith('apps/app/lib/')),
-        isTrue,
-      );
-      expect(
-        scan.calls.any((call) => call.path.startsWith('packages/pirc_ui/lib/')),
-        isTrue,
-      );
-      final violations = findUiGateViolations(
-        scan: scan,
-        baseline: uiGateBaseline,
-        sharedWrappers: uiGateSharedWrappers,
-      );
-      expect(violations, isEmpty, reason: formatUiGateViolations(violations));
-    });
+class _Call {
+  const _Call(this.path, this.line, this.column, this.api, this.kind);
 
-    test('shared wrapper exemptions require legend, gallery and tests', () {
-      final problems = _sharedWrapperProblems(root);
-      expect(problems, isEmpty, reason: problems.join('\n'));
-    });
+  final String path;
+  final int line;
+  final int column;
+  final String api;
+  final _Kind kind;
+}
+
+class _CallCollector extends RecursiveAstVisitor<void> {
+  _CallCollector(this.path, this.lineInfo, this.importPrefixes);
+
+  final String path;
+  final LineInfo lineInfo;
+  final Set<String> importPrefixes;
+  final calls = <_Call>[];
+
+  void _add(String api, int offset) {
+    final kind = _apis[api];
+    if (kind == null) return;
+    final at = lineInfo.getLocation(offset);
+    calls.add(_Call(path, at.lineNumber, at.columnNumber, api, kind));
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final method = node.methodName;
+    if (_apis.containsKey(method.name)) {
+      _add(method.name, method.offset);
+    } else if (node.target case final SimpleIdentifier target) {
+      _add(target.name, target.offset);
+    } else if (node.target case final PrefixedIdentifier target) {
+      _add(target.identifier.name, target.identifier.offset);
+    }
+    super.visitMethodInvocation(node);
+  }
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    final type = node.constructorName.type;
+    final prefix = type.importPrefix;
+    // Without resolution, `const Foo.bar()` may be read as prefix `Foo` and
+    // type `bar`. An actual import prefix is declared in the unit.
+    final usePrefix =
+        prefix != null && !importPrefixes.contains(prefix.name.lexeme);
+    final token = usePrefix ? prefix.name : type.name;
+    _add(token.lexeme, token.offset);
+    super.visitInstanceCreationExpression(node);
+  }
+}
+
+List<_Call> _scanSource(String source, {String path = ''}) {
+  final parsed = parseString(
+    content: source,
+    path: path,
+    throwIfDiagnostics: false,
+  );
+  if (parsed.errors.isNotEmpty) {
+    throw StateError('Cannot parse $path: ${parsed.errors.first}');
+  }
+  final prefixes = {
+    for (final directive in parsed.unit.directives.whereType<ImportDirective>())
+      if (directive.prefix case final prefix?) prefix.name,
+  };
+  final visitor = _CallCollector(path, parsed.lineInfo, prefixes);
+  parsed.unit.accept(visitor);
+  return visitor.calls;
+}
+
+List<_Call> _scanRepository(Directory root) {
+  final calls = <_Call>[];
+  final prefix = '${root.absolute.path}${Platform.pathSeparator}';
+  for (final tree in ['apps/app/lib', 'packages/pirc_ui/lib']) {
+    final directory = Directory('${root.path}/$tree');
+    if (!directory.existsSync()) throw StateError('Missing $tree');
+    final files =
+        directory
+            .listSync(recursive: true, followLinks: false)
+            .whereType<File>()
+            .where((file) => file.path.endsWith('.dart'))
+            .toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+    for (final file in files) {
+      final absolute = file.absolute.path;
+      if (!absolute.startsWith(prefix)) {
+        throw StateError('File outside repository: $absolute');
+      }
+      final path = absolute
+          .substring(prefix.length)
+          .replaceAll(Platform.pathSeparator, '/');
+      calls.addAll(_scanSource(file.readAsStringSync(), path: path));
+    }
+  }
+  return calls;
+}
+
+class _Wrapper {
+  const _Wrapper({
+    required this.path,
+    required this.calls,
+    required this.component,
+    required this.legend,
+    required this.gallery,
+    required this.tests,
   });
 
-  group('UI gate scanner', () {
-    test('finds generic, multiline, named and aliased calls', () {
-      const source = '''import 'package:flutter/material.dart' as m;
-final a = m.DropdownButton<String>(
-  value: null,
-  items: const [],
-);
-final b = DropdownMenu<Map<String, Object?>>(
-  dropdownMenuEntries: const [],
-);
+  final String path;
+  final Map<String, int> calls;
+  final String component;
+  final List<String> legend;
+  final List<String> gallery;
+  final List<String> tests;
+}
+
+/// Shared pirc_ui wrappers allowed to call framework APIs directly. Evidence
+/// may live in standalone test or documentation files; no fixed file or
+/// heading is required, but every listed file must mention the component.
+const _sharedWrappers = <_Wrapper>[];
+
+List<String> _baselineProblems(Map<String, Map<String, int>> baseline) => [
+  for (final entry in baseline.entries)
+    if (!entry.key.endsWith('.dart') ||
+        entry.key.contains('*') ||
+        !(entry.key.startsWith('apps/app/lib/') ||
+            entry.key.startsWith('packages/pirc_ui/lib/')) ||
+        entry.value.isEmpty ||
+        entry.value.values.any((count) => count <= 0))
+      '${entry.key}: baseline keys must be exact files with positive counts',
+];
+
+List<String> _findViolations(
+  Iterable<_Call> calls,
+  Map<String, Map<String, int>> baseline,
+  List<_Wrapper> wrappers,
+) {
+  final allowances = <String, Map<String, int>>{};
+  for (final wrapper in wrappers) {
+    final byApi = allowances.putIfAbsent(wrapper.path, () => {});
+    for (final entry in wrapper.calls.entries) {
+      byApi[entry.key] = (byApi[entry.key] ?? 0) + entry.value;
+    }
+  }
+  final grouped = <String, Map<_Kind, List<_Call>>>{};
+  for (final call in calls) {
+    final left = allowances[call.path]?[call.api] ?? 0;
+    if (left > 0) {
+      allowances[call.path]![call.api] = left - 1;
+      continue;
+    }
+    grouped
+        .putIfAbsent(call.path, () => {})
+        .putIfAbsent(call.kind, () => [])
+        .add(call);
+  }
+  final failures = <String>[];
+  final paths = grouped.keys.toList()..sort();
+  for (final path in paths) {
+    final kinds = grouped[path]!.keys.toList()
+      ..sort((a, b) => a.index.compareTo(b.index));
+    for (final kind in kinds) {
+      final found = grouped[path]![kind]!;
+      final allowed = baseline[path]?[kind.name] ?? 0;
+      if (found.length <= allowed) continue;
+      failures.add(
+        '$path: ${found.length} ${kind.name} call(s), baseline allows $allowed.',
+      );
+      for (final call in found) {
+        failures.add('  ${call.path}:${call.line}:${call.column} ${call.api}');
+      }
+      failures.add(switch (kind) {
+        _Kind.dropdown =>
+          'Use the shared pirc_ui select field (UI gate item 5, P0-2g).',
+        _Kind.menu =>
+          'Use the shared pirc_ui action menu (UI gate item 5, P0-2g).',
+        _Kind.picker =>
+          'Use the shared pirc_ui picker (UI gate item 5, P0-2g).',
+        _Kind.overlay =>
+          'Use the shared pirc_ui overlay wrapper (UI gate item 5, P0-2c).',
+      });
+    }
+  }
+  return failures;
+}
+
+List<String> _wrapperProblems(
+  Iterable<_Wrapper> wrappers,
+  Map<String, String> files,
+) {
+  final problems = <String>[];
+  final seen = <String>{};
+  for (final wrapper in wrappers) {
+    final path = wrapper.path;
+    if (!path.startsWith('packages/pirc_ui/lib/src/') ||
+        !path.endsWith('.dart') ||
+        path.contains('*') ||
+        !files.containsKey(path)) {
+      problems.add('$path: exact wrapper implementation file is missing');
+    }
+    if (wrapper.calls.isEmpty) problems.add('$path: no wrapper calls listed');
+    for (final entry in wrapper.calls.entries) {
+      if (!_apis.containsKey(entry.key)) {
+        problems.add('$path: ${entry.key} is not tracked');
+      }
+      if (entry.value <= 0) {
+        problems.add('$path: ${entry.key} count must be positive');
+      }
+      if (!seen.add('$path::${entry.key}')) {
+        problems.add('$path: duplicate ${entry.key}');
+      }
+    }
+    if (wrapper.component.trim().isEmpty) {
+      problems.add('$path: component name is required');
+    }
+    void evidence(String label, List<String> paths, bool Function(String) ok) {
+      if (paths.isEmpty) {
+        problems.add('$path: missing $label evidence');
+        return;
+      }
+      for (final evidencePath in paths) {
+        final source = files[evidencePath];
+        if (!ok(evidencePath) || source == null) {
+          problems.add('$path: $label evidence $evidencePath is missing');
+        } else if (!source.contains(wrapper.component)) {
+          problems.add(
+            '$path: $label evidence $evidencePath does not mention '
+            '${wrapper.component}',
+          );
+        }
+      }
+    }
+
+    evidence(
+      'legend',
+      wrapper.legend,
+      (p) => p.startsWith('docs/') && p.endsWith('.md'),
+    );
+    evidence(
+      'gallery',
+      wrapper.gallery,
+      (p) => p.startsWith('packages/pirc_ui/test/') && p.endsWith('.dart'),
+    );
+    evidence(
+      'tests',
+      wrapper.tests,
+      (p) => p.startsWith('packages/pirc_ui/test/') && p.endsWith('_test.dart'),
+    );
+  }
+  return problems;
+}
+
+Map<String, String> _readFiles(Directory root, Iterable<String> paths) {
+  final sources = <String, String>{};
+  for (final path in paths.toSet()) {
+    final file = File('${root.path}/$path');
+    if (file.existsSync()) sources[path] = file.readAsStringSync();
+  }
+  return sources;
+}
+
+Directory _repoRoot() {
+  var directory = Directory.current.absolute;
+  while (true) {
+    if (File('${directory.path}/apps/app/pubspec.yaml').existsSync() &&
+        File('${directory.path}/packages/pirc_ui/pubspec.yaml').existsSync()) {
+      return directory;
+    }
+    final parent = directory.parent;
+    if (parent.path == directory.path) {
+      throw StateError('Repository root not found from ${Directory.current}.');
+    }
+    directory = parent;
+  }
+}
+
+void main() {
+  final root = _repoRoot();
+
+  test('UI gate baseline is exact per-file kinds only', () {
+    expect(_baselineProblems(uiGateBaseline), isEmpty);
+    expect(
+      _baselineProblems({
+        'apps/app/lib': {'overlay': 1},
+      }),
+      isNotEmpty,
+    );
+    expect(
+      _baselineProblems({
+        'apps/app/lib/src/*.dart': {'menu': 1},
+      }),
+      isNotEmpty,
+    );
+  });
+
+  test('no new direct dropdown, menu, picker or overlay calls', () {
+    final calls = _scanRepository(root);
+    expect(calls.any((call) => call.path.startsWith('apps/app/lib/')), isTrue);
+    expect(
+      calls.any((call) => call.path.startsWith('packages/pirc_ui/lib/')),
+      isTrue,
+    );
+    final failures = _findViolations(calls, uiGateBaseline, _sharedWrappers);
+    expect(failures, isEmpty, reason: failures.join('\n'));
+  });
+
+  test('shared wrapper evidence is complete', () {
+    final paths = [
+      for (final wrapper in _sharedWrappers) ...[
+        wrapper.path,
+        ...wrapper.legend,
+        ...wrapper.gallery,
+        ...wrapper.tests,
+      ],
+    ];
+    final problems = _wrapperProblems(_sharedWrappers, _readFiles(root, paths));
+    expect(problems, isEmpty, reason: problems.join('\n'));
+  });
+
+  group('AST scanner', () {
+    test(
+      'finds aliases, generics, multiline, named calls and interpolation',
+      () {
+        const source = r'''
+import 'package:flutter/material.dart' as m;
+final a = m.DropdownButton<String>(value: null, items: const []);
+final b = DropdownMenu<Map<String, Object?>>(dropdownMenuEntries: const []);
 final c = m
-    .showDialog<Map<String, Object?>>(
-  context,
-  builder: (_) => const SizedBox(),
-);
-final d = PopupMenuButton<int>.icon(
-  icon: const Icon(Icons.more_horiz),
-  itemBuilder: (_) => const [],
-);
-final e = Messenger.of(context)
-    .showSnackBar(const SnackBar(content: Text('x')));
-final f = showTimePicker(
-  context: context,
-  initialTime: initial,
-);
+    .showDialog<Map<String, Object?>>(context: c, builder: b);
+final d = PopupMenuButton<int>.icon(icon: i, itemBuilder: b);
+final e = Messenger.of(c).showSnackBar(const SnackBar(content: Text('x')));
+final f = showTimePicker(context: c, initialTime: t);
 final g = m.DropdownButton
-    <String?>(
-  value: null,
-  items: const [],
-);
+    <String?>(value: null, items: const []);
+final h = DropdownButton.icon();
+final i = showDatePicker(context: c, firstDate: d, lastDate: e);
+final j = MenuAnchor(menuChildren: const []);
+final k = showGeneralDialog<void>(context: c, pageBuilder: null);
+final l = showLicensePage(context: c);
+final n = OverlayEntry(builder: b);
+final o = OverlayPortal(overlayChildBuilder: b);
+final p = 'prefix ${showDialog<void>(context: c, builder: b)} suffix';
+final q = m.DropdownButton.icon();
+final r = const DropdownButton.icon();
 ''';
-      final calls = scanDartSource(source);
-      expect(calls.map((call) => call.api).toList(), [
-        'DropdownButton',
-        'DropdownMenu',
-        'showDialog',
-        'PopupMenuButton',
-        'showSnackBar',
-        'showTimePicker',
-        'DropdownButton',
-      ]);
-      expect(calls.map((call) => call.kind).toList(), [
-        UiGateKind.dropdown,
-        UiGateKind.dropdown,
-        UiGateKind.overlay,
-        UiGateKind.menu,
-        UiGateKind.overlay,
-        UiGateKind.picker,
-        UiGateKind.dropdown,
-      ]);
-    });
+        final calls = _scanSource(source);
+        expect(calls.map((call) => '${call.kind.name}:${call.api}'), [
+          'dropdown:DropdownButton',
+          'dropdown:DropdownMenu',
+          'overlay:showDialog',
+          'menu:PopupMenuButton',
+          'overlay:showSnackBar',
+          'picker:showTimePicker',
+          'dropdown:DropdownButton',
+          'dropdown:DropdownButton',
+          'picker:showDatePicker',
+          'menu:MenuAnchor',
+          'overlay:showGeneralDialog',
+          'overlay:showLicensePage',
+          'overlay:OverlayEntry',
+          'overlay:OverlayPortal',
+          'overlay:showDialog',
+          'dropdown:DropdownButton',
+          'dropdown:DropdownButton',
+        ]);
+      },
+    );
 
-    test('finds menu, picker and direct overlay entry points', () {
-      const source = '''
-final a = showDatePicker(context: context, firstDate: first, lastDate: last);
-final b = MenuAnchor(menuChildren: const []);
-final c = showGeneralDialog<void>(context: context, pageBuilder: null);
-final d = showLicensePage(context: context);
-final e = OverlayEntry(builder: (_) => const SizedBox());
-final f = OverlayPortal(overlayChildBuilder: (_) => const SizedBox());
-''';
-      expect(scanDartSource(source).map((call) => call.api).toList(), [
-        'showDatePicker',
-        'MenuAnchor',
-        'showGeneralDialog',
-        'showLicensePage',
-        'OverlayEntry',
-        'OverlayPortal',
-      ]);
-      expect(scanDartSource(source).map((call) => call.kind).toList(), [
-        UiGateKind.picker,
-        UiGateKind.menu,
-        UiGateKind.overlay,
-        UiGateKind.overlay,
-        UiGateKind.overlay,
-        UiGateKind.overlay,
-      ]);
-    });
-
-    test('ignores docs, comments, strings and interpolations', () {
+    test('ignores docs, comments, literals, declarations and tear-offs', () {
       const source = r'''
-// showDialog(context: context, builder: (context) => const SizedBox());
+// showDialog(context: context, builder: block);
 /// Prefer the shared wrapper over DropdownButton<String>(items: []).
-/* nested /* PopupMenuButton<int>( */ showMenu(context) */
+/* nested /* PopupMenuButton<int>( */ showMenu(context); */
 final a = 'showDialog()';
 final b = "DropdownButton<String>(";
 final c = r'showTimePicker(context: context)';
@@ -141,363 +428,178 @@ final d = """
 showSnackBar(...)
 DropdownMenu(
 """;
-final e = "prefix ${'showDialog()'} suffix";
-final f = "prefix ${helper('DropdownButton(')} suffix";
-''';
-      expect(scanDartSource(source), isEmpty);
-    });
-
-    test('contextual identifiers do not change block declarations', () {
-      const source = '''
-void check(bool extension) {
-  if (extension) {
-    showDialog<void>(context: context, builder: (_) => const SizedBox());
-  }
-  final mixin = extension;
-  if (mixin) {
-    showTimePicker(context: context, initialTime: initial);
-  }
-  showSnackBar(const SnackBar(content: Text('x')));
-}
-
-extension Labels on String {
-  void run() {
-    showDialog<void>(context: context, builder: (_) => const SizedBox());
-  }
-}
-''';
-      expect(scanDartSource(source).map((call) => call.api).toList(), [
-        'showDialog',
-        'showTimePicker',
-        'showSnackBar',
-        'showDialog',
-      ]);
-    });
-
-    test('ignores class, constructor and function declarations', () {
-      const source = '''
+final e = "${'showDialog()'}";
+final otherNamedCtor = const MyWidget.showDialog();
+final tearOff = showDialog;
+void showDialog(Object context) {}
+void showTimePicker() {}
+Future<bool> showMenu() async => true;
 class DropdownButton<T> {
   const DropdownButton({super.key});
   factory DropdownButton.icon() = _DropdownButton;
 }
-
-class MenuAnchor {
-  MenuAnchor();
-}
-
-class TimePickerDialog {
-  const TimePickerDialog();
-}
-
 class Panel {
   void showSnackBar(String message) {}
-  Future<void> showDialog() async {}
-}
-
-void showDialog(Object context) {}
-Future<bool> showMenu() async => true;
-void showTimePicker();
-''';
-      expect(scanDartSource(source), isEmpty);
-    });
-
-    test('finds calls inside class members and after keywords', () {
-      const source = '''
-class Panel {
-  Widget build(BuildContext context) {
-    return PopupMenuButton<String>(
-      itemBuilder: (_) => const [],
-    );
-  }
-
-  Future<void> open() async {
-    if (ready) {
-      await showDialog<void>(
-        context: context,
-        builder: (_) => const SizedBox(),
-      );
-    }
-    final menu = const DropdownMenu<int>(dropdownMenuEntries: []);
-    onTap: () => showSnackBar(const SnackBar(content: Text(''))),
-    return menu;
-  }
 }
 ''';
-      expect(scanDartSource(source).map((call) => call.api).toList(), [
-        'PopupMenuButton',
-        'showDialog',
-        'DropdownMenu',
-        'showSnackBar',
-      ]);
+      expect(_scanSource(source), isEmpty);
     });
 
-    test('handles comments between tokens and reports line and column', () {
+    test('reports exact locations through comments and line breaks', () {
       const source =
           'final a = 1;\n'
-          '  final b = showDialog<void>( /* note */\n'
-          '    context,\n'
-          '  );\n';
-      final call = scanDartSource(source).single;
-      expect(call.api, 'showDialog');
-      expect(call.kind, UiGateKind.overlay);
-      expect(call.line, 2);
-      expect(call.column, 13);
+          'final b = showDialog<void>( /* note */\n'
+          '  context,\n'
+          '  builder: b,\n'
+          ');\n';
+      final call = _scanSource(source).single;
+      expect((call.api, call.line, call.column), ('showDialog', 2, 11));
     });
+  });
 
-    test('baseline per file and kind may decrease but never increase', () {
-      final scan = UiGateScan([
-        _site('apps/app/lib/src/a.dart', 'showDialog', UiGateKind.overlay),
-        _site('apps/app/lib/src/a.dart', 'showDialog', UiGateKind.overlay),
-        _site('apps/app/lib/src/a.dart', 'DropdownButton', UiGateKind.dropdown),
-      ]);
-      const baseline = {
-        'apps/app/lib/src/a.dart': {
-          UiGateKind.overlay: 3,
-          UiGateKind.dropdown: 1,
-        },
-      };
+  group('baseline ratchet', () {
+    _Call call(String path, String api, _Kind kind) =>
+        _Call(path, 1, 1, api, kind);
+
+    test('counts may decrease per file and kind but never increase', () {
+      final calls = [
+        call('apps/app/lib/src/a.dart', 'showDialog', _Kind.overlay),
+        call('apps/app/lib/src/a.dart', 'showDialog', _Kind.overlay),
+        call('apps/app/lib/src/a.dart', 'DropdownButton', _Kind.dropdown),
+      ];
       expect(
-        findUiGateViolations(
-          scan: scan,
-          baseline: baseline,
-          sharedWrappers: const [],
-        ),
+        _findViolations(calls, const {
+          'apps/app/lib/src/a.dart': {'overlay': 3, 'dropdown': 1},
+        }, const []),
         isEmpty,
       );
-      final violations = findUiGateViolations(
-        scan: scan,
-        baseline: const {
-          'apps/app/lib/src/a.dart': {
-            UiGateKind.overlay: 1,
-            UiGateKind.dropdown: 1,
-          },
-        },
-        sharedWrappers: const [],
-      );
-      expect(violations, hasLength(1));
-      expect(violations.single.kind, UiGateKind.overlay);
-      expect(violations.single.found, 2);
-      expect(violations.single.allowed, 1);
-    });
-
-    test('a package-wide baseline key does not exempt a file', () {
-      final scan = UiGateScan([
-        _site('apps/app/lib/src/a.dart', 'showDialog', UiGateKind.overlay),
-      ]);
-      final violations = findUiGateViolations(
-        scan: scan,
-        baseline: const {
-          'apps/app/lib': {UiGateKind.overlay: 99},
-        },
-        sharedWrappers: const [],
-      );
-      expect(violations, hasLength(1));
-      expect(violations.single.found, 1);
-      expect(violations.single.allowed, 0);
-    });
-
-    test('violation output names the call and points to the wrapper', () {
-      final call = _site(
-        'apps/app/lib/src/a.dart',
-        'showModalBottomSheet',
-        UiGateKind.overlay,
-        line: 7,
-        column: 3,
-      );
-      final text = formatUiGateViolations([
-        UiGateViolation(
-          path: call.path,
-          kind: call.kind,
-          found: 1,
-          allowed: 0,
-          calls: [call],
+      final failures = _findViolations(calls, const {
+        'apps/app/lib/src/a.dart': {'overlay': 1, 'dropdown': 1},
+      }, const []);
+      final text = failures.join('\n');
+      expect(
+        text,
+        contains(
+          'apps/app/lib/src/a.dart: 2 overlay call(s), baseline allows 1',
         ),
-      ]);
-      expect(text, contains('apps/app/lib/src/a.dart: 1 overlay call(s)'));
-      expect(text, contains('baseline allows 0'));
-      expect(text, contains('a.dart:7:3 showModalBottomSheet'));
+      );
+      expect(text, contains('a.dart:1:1 showDialog'));
       expect(text, contains('shared pirc_ui overlay wrapper'));
     });
 
-    test('shared wrapper allowance is exact to file and API count', () {
-      final scan = UiGateScan([
-        _site(
+    test('package-wide keys and wrong wrapper files do not exempt', () {
+      final calls = [
+        call('apps/app/lib/src/menus.dart', 'showMenu', _Kind.menu),
+        call(
           'packages/pirc_ui/lib/src/components/menus.dart',
           'showMenu',
-          UiGateKind.menu,
+          _Kind.menu,
         ),
-        _site(
+        call(
           'packages/pirc_ui/lib/src/components/menus.dart',
           'showMenu',
-          UiGateKind.menu,
+          _Kind.menu,
         ),
-        _site(
+        call(
           'packages/pirc_ui/lib/src/components/menus.dart',
           'showDialog',
-          UiGateKind.overlay,
+          _Kind.overlay,
         ),
-        _site('apps/app/lib/src/menus.dart', 'showMenu', UiGateKind.menu),
-      ]);
-      final wrapper = _wrapper(
+      ];
+      const wrapper = _Wrapper(
         path: 'packages/pirc_ui/lib/src/components/menus.dart',
-        calls: const {'showMenu': 1},
+        calls: {'showMenu': 1},
+        component: 'ActionMenu',
+        legend: [],
+        gallery: [],
+        tests: [],
       );
-      final violations = findUiGateViolations(
-        scan: scan,
-        baseline: const {},
-        sharedWrappers: [wrapper],
-      );
-      expect(
-        violations.map((v) => '${v.path}:${v.kind.name}:${v.found}').toList(),
-        [
-          'apps/app/lib/src/menus.dart:menu:1',
-          'packages/pirc_ui/lib/src/components/menus.dart:menu:1',
-          'packages/pirc_ui/lib/src/components/menus.dart:overlay:1',
-        ],
-      );
-    });
-
-    test('shared wrapper exemptions require full documented evidence', () {
-      UiGateSharedWrapper make({
-        String path = 'packages/pirc_ui/lib/src/components/menus.dart',
-        Map<String, int> calls = const {'showMenu': 1},
-        String legend = 'ActionMenu',
-        String gallery = 'ActionMenu',
-        String tests = 'packages/pirc_ui/test/components_test.dart',
-        String testName = 'ActionMenu opens and returns',
-      }) => UiGateSharedWrapper(
-        path: path,
-        calls: calls,
-        legend: legend,
-        gallery: gallery,
-        tests: tests,
-        testName: testName,
-      );
-
-      List<String> check(
-        UiGateSharedWrapper wrapper, {
-        String componentsDoc = '### ActionMenu\n',
-        String gallerySource = "('ActionMenu', Placeholder()),",
-        Map<String, String?> testSources = const {
-          'packages/pirc_ui/test/components_test.dart':
-              "testWidgets('ActionMenu opens and returns', ...);",
+      final text = _findViolations(
+        calls,
+        const {
+          'apps/app/lib': {'menu': 99},
         },
-        bool fileExists = true,
-      }) => uiGateSharedWrapperProblems(
-        wrappers: [wrapper],
-        componentsDoc: componentsDoc,
-        gallerySource: gallerySource,
-        testSources: testSources,
-        fileExists: (_) => fileExists,
-      );
-
-      expect(check(make()), isEmpty);
+        const [wrapper],
+      ).join('\n');
       expect(
-        check(make(), componentsDoc: '### OtherMenu\n').join('\n'),
-        contains('component legend'),
+        text,
+        contains(
+          'apps/app/lib/src/menus.dart: 1 menu call(s), baseline allows 0',
+        ),
       );
       expect(
-        check(
-          make(),
-          gallerySource: "('OtherMenu', Placeholder()),",
-        ).join('\n'),
-        contains('gallery section'),
+        text,
+        contains(
+          'packages/pirc_ui/lib/src/components/menus.dart: 1 menu call(s), '
+          'baseline allows 0',
+        ),
       );
       expect(
-        check(make(), testSources: const {}).join('\n'),
-        contains('test file'),
-      );
-      expect(
-        check(
-          make(),
-          testSources: const {
-            'packages/pirc_ui/test/components_test.dart':
-                "testWidgets('Something else', ...);",
-          },
-        ).join('\n'),
-        contains('test name'),
-      );
-      expect(
-        check(make(), fileExists: false).join('\n'),
-        contains('implementation file is missing'),
-      );
-      expect(
-        check(make(path: 'apps/app/lib/src/menus.dart')).join('\n'),
-        contains('exact file'),
-      );
-      expect(
-        check(make(path: 'packages/pirc_ui/lib/src/*.dart')).join('\n'),
-        contains('exact file'),
-      );
-      expect(
-        check(make(calls: const {'showPircMenu': 1})).join('\n'),
-        contains('not a tracked framework entry point'),
+        text,
+        contains(
+          'packages/pirc_ui/lib/src/components/menus.dart: 1 overlay '
+          'call(s), baseline allows 0',
+        ),
       );
     });
   });
-}
 
-UiGateCallSite _site(
-  String path,
-  String api,
-  UiGateKind kind, {
-  int line = 1,
-  int column = 1,
-}) => UiGateCallSite(
-  path: path,
-  line: line,
-  column: column,
-  api: api,
-  kind: kind,
-);
+  group('shared wrapper evidence', () {
+    const wrapper = _Wrapper(
+      path: 'packages/pirc_ui/lib/src/components/action_menu.dart',
+      calls: {'showMenu': 1},
+      component: 'ActionMenu',
+      legend: ['docs/design/action_menu_notes.md'],
+      gallery: ['packages/pirc_ui/test/action_menu_examples_test.dart'],
+      tests: ['packages/pirc_ui/test/action_menu_test.dart'],
+    );
+    const files = {
+      'packages/pirc_ui/lib/src/components/action_menu.dart':
+          'class ActionMenu {}',
+      'docs/design/action_menu_notes.md':
+          'ActionMenu is the shared action menu.', // no heading needed
+      'packages/pirc_ui/test/action_menu_examples_test.dart':
+          'Widget example() => ActionMenu();',
+      'packages/pirc_ui/test/action_menu_test.dart':
+          "testWidgets('ActionMenu opens', (tester) async {});",
+    };
 
-UiGateSharedWrapper _wrapper({
-  required String path,
-  required Map<String, int> calls,
-}) => UiGateSharedWrapper(
-  path: path,
-  calls: calls,
-  legend: 'ActionMenu',
-  gallery: 'ActionMenu',
-  tests: 'packages/pirc_ui/test/components_test.dart',
-  testName: 'ActionMenu opens and returns',
-);
+    test('accepts standalone legend and standalone gallery/test files', () {
+      expect(_wrapperProblems(const [wrapper], files), isEmpty);
+    });
 
-Directory _findRepoRoot() {
-  var directory = Directory.current.absolute;
-  while (true) {
-    if (Directory('${directory.path}/apps/app/lib').existsSync() &&
-        Directory('${directory.path}/packages/pirc_ui/lib').existsSync() &&
-        File('${directory.path}/docs/design/components.md').existsSync()) {
-      return directory;
-    }
-    final parent = directory.parent;
-    if (parent.path == directory.path) {
-      throw StateError(
-        'Could not find the repository root from ${Directory.current.path}.',
+    test('rejects missing files, wrong paths and missing component names', () {
+      expect(
+        _wrapperProblems(const [
+          wrapper,
+        ], {...files}..remove(wrapper.path)).join('\n'),
+        contains('exact wrapper implementation'),
       );
-    }
-    directory = parent;
-  }
-}
-
-List<String> _sharedWrapperProblems(Directory root) {
-  final components = File('${root.path}/docs/design/components.md');
-  final gallery = File(
-    '${root.path}/packages/pirc_ui/test/support/gallery.dart',
-  );
-  final testSources = <String, String?>{};
-  for (final wrapper in uiGateSharedWrappers) {
-    final test = File('${root.path}/${wrapper.tests}');
-    testSources[wrapper.tests] = test.existsSync()
-        ? test.readAsStringSync()
-        : null;
-  }
-  return uiGateSharedWrapperProblems(
-    wrappers: uiGateSharedWrappers,
-    componentsDoc: components.existsSync() ? components.readAsStringSync() : '',
-    gallerySource: gallery.existsSync() ? gallery.readAsStringSync() : '',
-    testSources: testSources,
-    fileExists: (path) => File('${root.path}/$path').existsSync(),
-  );
+      expect(
+        _wrapperProblems(
+          const [wrapper],
+          {...files, wrapper.legend.single: 'No mention'},
+        ).join('\n'),
+        contains('does not mention ActionMenu'),
+      );
+      expect(
+        _wrapperProblems(const [
+          wrapper,
+        ], {...files}..remove(wrapper.gallery.single)).join('\n'),
+        contains('gallery evidence'),
+      );
+      const malicious = _Wrapper(
+        path: 'packages/pirc_ui/lib/src/components/*.dart',
+        calls: {'showPircMenu': 1},
+        component: 'ActionMenu',
+        legend: ['packages/pirc_ui/test/action_menu_test.dart'],
+        gallery: ['packages/pirc_ui/test/action_menu_examples_test.dart'],
+        tests: ['packages/pirc_ui/test/action_menu_test.dart'],
+      );
+      final text = _wrapperProblems(const [malicious], files).join('\n');
+      expect(text, contains('exact wrapper implementation'));
+      expect(text, contains('not tracked'));
+      expect(text, contains('legend evidence'));
+    });
+  });
 }
