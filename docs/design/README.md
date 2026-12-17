@@ -28,6 +28,7 @@ pirc; unadapted framework defaults are not allowed.
 
 | File                               | Contents                                                                                                                                                                                                   |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `controls.md`                      | Shared theme/control legend: P0-2a–f primitives, `PircProgress`, reconnect banner, `PircTimePickerDialog`/`showPircTimePicker`, `PircTextSelectionToolbar`, tokens, differences and test/golden links      |
 | `design-spec-D.md`                 | D (original reference): unified conversation, workspace switching, projects, leaving/deleting, file references, notification priority, calendar                                                            |
 | `design-spec-C.md`                 | C (original reference): visuals, layout/back, input/keyboard, Android interactive notifications and quick-reply window, results container, work panels, states                                             |
 | `tokens.json`                      | Semantic design tokens: E avatar colors, working colors, avatar/tab sizes, four layouts; F theme `motion` (times, curves, loops) and `pot` (palette, badge, outline, small-eye, crop/tab/avatar additions) |

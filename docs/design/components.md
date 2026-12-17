@@ -12,6 +12,9 @@ Every control and overlay — including the closed dropdown, opened list, nested
 menu, picker, sheet and transient states — must pass the UI gate in
 `plans/app-ui-consistency.md`. Never ship an unadapted framework visual.
 
+Shared theme/control symbols, tokens, implementation links and current design
+differences: [controls.md](controls.md).
+
 ---
 
 ## Navigation
