@@ -314,65 +314,97 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     final target = _target(targets);
     return [
       if (android) ...[
-        _StatusCard(
-          push: _push,
-          target: target,
-          distributorName: _distributors
-              ?.where((d) => d.id == _push?.distributor)
-              .firstOrNull
-              ?.name,
-          onSendTest: targets.isEmpty ? null : _sendTest,
+        KeyedSubtree(
+          key: const ValueKey('push-status'),
+          child: _StatusCard(
+            push: _push,
+            target: target,
+            distributorName: _distributors
+                ?.where((d) => d.id == _push?.distributor)
+                .firstOrNull
+                ?.name,
+            onSendTest: targets.isEmpty ? null : _sendTest,
+          ),
         ),
-        _pushGroup(context),
+        KeyedSubtree(
+          key: const ValueKey('push-group'),
+          child: _pushGroup(context),
+        ),
         if (_conflict)
-          _Note(text: l10n.pushConflict, icon: LucideIcons.circleAlert),
-        if (_push?.state == PushState.on && target == null)
-          _Note(text: l10n.pushTargetGone, icon: LucideIcons.circleAlert),
-        if (target != null) ..._preferences(context, target),
-        _permissionGroup(context),
-        _styleGroup(context),
-      ],
-      SettingsGroup(
-        title: l10n.pushTargets,
-        children: [
-          if (targets.isEmpty) ListTile(title: Text(l10n.pushNone)),
-          for (final t in targets)
-            ListTile(
-              leading: Icon(
-                t['failing'] == true ? LucideIcons.bellOff : LucideIcons.bell,
-                size: 20,
-              ),
-              title: Text('${t['name']}'),
-              subtitle: Text(
-                t['failing'] == true
-                    ? l10n.pushFailing
-                    : t['id'] == _push?.subscriptionId
-                    ? l10n.pushThisDevice
-                    : '${t['kind']}',
-              ),
-              trailing: TextButton(
-                onPressed: () async {
-                  try {
-                    await PushApi(ref.read(apiProvider)!).remove('${t['id']}');
-                    ref.invalidate(pushTargetsProvider);
-                  } on PircException catch (error) {
-                    _failed(error.message);
-                  }
-                },
-                child: Text(l10n.deviceRevoke),
-              ),
+          KeyedSubtree(
+            key: const ValueKey('push-conflict'),
+            child: _Note(
+              text: l10n.pushConflict,
+              icon: LucideIcons.circleAlert,
             ),
-        ],
+          ),
+        if (_push?.state == PushState.on && target == null)
+          KeyedSubtree(
+            key: const ValueKey('push-target-gone'),
+            child: _Note(
+              text: l10n.pushTargetGone,
+              icon: LucideIcons.circleAlert,
+            ),
+          ),
+        if (target != null) ..._preferences(context, target),
+        KeyedSubtree(
+          key: const ValueKey('push-permission'),
+          child: _permissionGroup(context),
+        ),
+        KeyedSubtree(
+          key: const ValueKey('push-style'),
+          child: _styleGroup(context),
+        ),
+      ],
+      KeyedSubtree(
+        key: const ValueKey('push-targets'),
+        child: SettingsGroup(
+          title: l10n.pushTargets,
+          children: [
+            if (targets.isEmpty) ListTile(title: Text(l10n.pushNone)),
+            for (final t in targets)
+              ListTile(
+                leading: Icon(
+                  t['failing'] == true ? LucideIcons.bellOff : LucideIcons.bell,
+                  size: 20,
+                ),
+                title: Text('${t['name']}'),
+                subtitle: Text(
+                  t['failing'] == true
+                      ? l10n.pushFailing
+                      : t['id'] == _push?.subscriptionId
+                      ? l10n.pushThisDevice
+                      : '${t['kind']}',
+                ),
+                trailing: TextButton(
+                  onPressed: () async {
+                    try {
+                      await PushApi(
+                        ref.read(apiProvider)!,
+                      ).remove('${t['id']}');
+                      ref.invalidate(pushTargetsProvider);
+                    } on PircException catch (error) {
+                      _failed(error.message);
+                    }
+                  },
+                  child: Text(l10n.deviceRevoke),
+                ),
+              ),
+          ],
+        ),
       ),
       if (!android && targets.isNotEmpty)
-        SettingsGroup(
-          children: [
-            ListTile(
-              leading: const Icon(LucideIcons.send, size: 20),
-              title: Text(l10n.pushSendTest),
-              onTap: _sendTest,
-            ),
-          ],
+        KeyedSubtree(
+          key: const ValueKey('push-send-test'),
+          child: SettingsGroup(
+            children: [
+              ListTile(
+                leading: const Icon(LucideIcons.send, size: 20),
+                title: Text(l10n.pushSendTest),
+                onTap: _sendTest,
+              ),
+            ],
+          ),
         ),
     ];
   }
@@ -406,17 +438,20 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
         else if (installed != null)
           ListTile(
             title: Text(l10n.pushDistributor),
-            trailing: DropdownButton<String>(
+            trailing: PircSelectField<String?>(
               key: const Key('push-distributor'),
+              variant: PircSelectFieldVariant.settings,
               value: _distributor,
-              hint: Text(l10n.pushChooseDistributor),
-              underline: const SizedBox.shrink(),
-              onChanged: _switching
-                  ? null
-                  : (id) => id == null ? null : _chooseDistributor(id),
-              items: [
+              hint: l10n.pushChooseDistributor,
+              title: l10n.pushDistributor,
+              closeLabel: l10n.close,
+              enabled: !_switching,
+              onChanged: (id) {
+                if (id != null) _chooseDistributor(id);
+              },
+              options: [
                 for (final d in installed)
-                  DropdownMenuItem(value: d.id, child: Text(d.name)),
+                  PircSelectOption<String?>(value: d.id, label: d.name),
               ],
             ),
           ),
@@ -449,122 +484,143 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
           child: Text(value),
         );
     return [
-      SettingsGroup(
-        title: l10n.pushCategories,
-        children: [
-          for (final category in pushCategories)
-            ListTile(
-              title: Text(_categoryName(l10n, category)),
-              subtitle: Text(_categoryNote(l10n, category)),
-              trailing: DropdownButton<String>(
-                key: Key('level-$category'),
-                value: levels[category],
-                underline: const SizedBox.shrink(),
-                onChanged: enabled
-                    ? (level) => level == null || level == levels[category]
-                          ? null
-                          : _save(target, levels: {category: level})
-                    : null,
-                items: [
-                  for (final (level, label) in [
-                    ('immediate', l10n.pushLevelImmediate),
-                    ('digest', l10n.pushLevelDigest),
-                    ('off', l10n.pushLevelOff),
-                  ])
-                    DropdownMenuItem(value: level, child: Text(label)),
-                ],
+      KeyedSubtree(
+        key: const ValueKey('pref-categories'),
+        child: SettingsGroup(
+          title: l10n.pushCategories,
+          children: [
+            for (final category in pushCategories)
+              ListTile(
+                title: Text(_categoryName(l10n, category)),
+                subtitle: Text(_categoryNote(l10n, category)),
+                trailing: PircSelectField<String>(
+                  key: Key('level-$category'),
+                  variant: PircSelectFieldVariant.settings,
+                  value: levels[category],
+                  hint: l10n.pushChooseDistributor,
+                  title: _categoryName(l10n, category),
+                  closeLabel: l10n.close,
+                  enabled: enabled,
+                  onChanged: (level) {
+                    if (level != levels[category]) {
+                      _save(target, levels: {category: level});
+                    }
+                  },
+                  options: [
+                    for (final (level, label) in [
+                      ('immediate', l10n.pushLevelImmediate),
+                      ('digest', l10n.pushLevelDigest),
+                      ('off', l10n.pushLevelOff),
+                    ])
+                      PircSelectOption<String>(value: level, label: label),
+                  ],
+                ),
               ),
-            ),
-          ListTile(
-            title: Text(l10n.pushDigestAt),
-            subtitle: Text(l10n.pushDigestAtNote),
-            trailing: time(
-              'digest-at',
-              digestAt,
-              (picked) => _save(target, digestAt: picked),
-            ),
-          ),
-        ],
-      ),
-      SettingsGroup(
-        title: l10n.pushQuietHours,
-        children: [
-          SwitchListTile(
-            key: const Key('quiet-hours'),
-            title: Text(l10n.pushQuietHours),
-            subtitle: Text(l10n.pushQuietHoursNote),
-            value: quiet is Map,
-            onChanged: enabled
-                ? (on) => _save(
-                    target,
-                    setQuietHours: true,
-                    quietHours: on ? (start: '22:00', end: '07:00') : null,
-                  )
-                : null,
-          ),
-          if (quietStart != null && quietEnd != null) ...[
             ListTile(
-              title: Text(l10n.pushQuietStart),
+              title: Text(l10n.pushDigestAt),
+              subtitle: Text(l10n.pushDigestAtNote),
               trailing: time(
-                'quiet-start',
-                quietStart,
-                (picked) => picked == quietEnd
-                    ? null
-                    : _save(
-                        target,
-                        setQuietHours: true,
-                        quietHours: (start: picked, end: quietEnd),
-                      ),
-              ),
-            ),
-            ListTile(
-              title: Text(l10n.pushQuietEnd),
-              trailing: time(
-                'quiet-end',
-                quietEnd,
-                (picked) => picked == quietStart
-                    ? null
-                    : _save(
-                        target,
-                        setQuietHours: true,
-                        quietHours: (start: quietStart, end: picked),
-                      ),
+                'digest-at',
+                digestAt,
+                (picked) => _save(target, digestAt: picked),
               ),
             ),
           ],
-        ],
+        ),
       ),
-      SettingsGroup(
-        title: l10n.pushLockScreen,
-        children: [
-          ListTile(
-            title: Text(l10n.pushLockScreenShows),
-            trailing: DropdownButton<String>(
-              key: const Key('lock-screen'),
-              value: lock,
-              underline: const SizedBox.shrink(),
+      KeyedSubtree(
+        key: const ValueKey('pref-quiet'),
+        child: SettingsGroup(
+          title: l10n.pushQuietHours,
+          children: [
+            SwitchListTile(
+              key: const Key('quiet-hours'),
+              title: Text(l10n.pushQuietHours),
+              subtitle: Text(l10n.pushQuietHoursNote),
+              value: quiet is Map,
               onChanged: enabled
-                  ? (value) => value == null || value == lock
-                        ? null
-                        : _save(target, lockScreen: value)
+                  ? (on) => _save(
+                      target,
+                      setQuietHours: true,
+                      quietHours: on ? (start: '22:00', end: '07:00') : null,
+                    )
                   : null,
-              items: [
-                for (final (value, label) in [
-                  ('hidden', l10n.pushLockHidden),
-                  ('title', l10n.pushLockTitle),
-                  ('full', l10n.pushLockFull),
-                ])
-                  DropdownMenuItem(value: value, child: Text(label)),
-              ],
             ),
-          ),
-        ],
+            if (quietStart != null && quietEnd != null) ...[
+              ListTile(
+                title: Text(l10n.pushQuietStart),
+                trailing: time(
+                  'quiet-start',
+                  quietStart,
+                  (picked) => picked == quietEnd
+                      ? null
+                      : _save(
+                          target,
+                          setQuietHours: true,
+                          quietHours: (start: picked, end: quietEnd),
+                        ),
+                ),
+              ),
+              ListTile(
+                title: Text(l10n.pushQuietEnd),
+                trailing: time(
+                  'quiet-end',
+                  quietEnd,
+                  (picked) => picked == quietStart
+                      ? null
+                      : _save(
+                          target,
+                          setQuietHours: true,
+                          quietHours: (start: quietStart, end: picked),
+                        ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      KeyedSubtree(
+        key: const ValueKey('pref-lock'),
+        child: SettingsGroup(
+          title: l10n.pushLockScreen,
+          children: [
+            ListTile(
+              title: Text(l10n.pushLockScreenShows),
+              trailing: PircSelectField<String>(
+                key: const Key('lock-screen'),
+                variant: PircSelectFieldVariant.settings,
+                value: lock,
+                hint: l10n.pushChooseDistributor,
+                title: l10n.pushLockScreen,
+                closeLabel: l10n.close,
+                enabled: enabled,
+                onChanged: (value) {
+                  if (value != lock) _save(target, lockScreen: value);
+                },
+                options: [
+                  for (final (value, label) in [
+                    ('hidden', l10n.pushLockHidden),
+                    ('title', l10n.pushLockTitle),
+                    ('full', l10n.pushLockFull),
+                  ])
+                    PircSelectOption<String>(value: value, label: label),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
       // Android uses the public version only while its own lock screen
       // setting hides sensitive content.
-      _Note(text: l10n.pushLockScreenNote),
+      KeyedSubtree(
+        key: const ValueKey('pref-lock-note'),
+        child: _Note(text: l10n.pushLockScreenNote),
+      ),
       if ('${target['timeZone'] ?? ''}'.isNotEmpty)
-        _Note(text: l10n.pushTimeZone('${target['timeZone']}')),
+        KeyedSubtree(
+          key: const ValueKey('pref-timezone'),
+          child: _Note(text: l10n.pushTimeZone('${target['timeZone']}')),
+        ),
     ];
   }
 

@@ -4,6 +4,7 @@ import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/platform/notifications.dart';
 import 'package:pirc_app/src/platform/push.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
 
@@ -110,7 +111,8 @@ Map _patch(FakeGateway g, [int index = 0]) =>
         as Map;
 
 String? _dropdownValue(WidgetTester tester, String key) =>
-    tester.widget<DropdownButton<String>>(find.byKey(Key(key))).value;
+    tester.widget<PircSelectField<Object?>>(find.byKey(Key(key))).value
+        as String?;
 
 void main() {
   appTest('shows this phone, its distributor and its preferences', (
