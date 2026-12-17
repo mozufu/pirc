@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import '../../connection/connection.dart';
-import '../../connection/data.dart';
 import '../../connection/storage.dart';
 import '../session_controller.dart';
 import 'attachments.dart';
@@ -89,14 +88,92 @@ class ComposerController extends Notifier<ComposerState> {
   /// A send is taking control or asking first; it has not started uploading.
   bool _preparing = false;
 
+  Connection? _connection;
+  ({Uri gateway, String? account})? _identity;
+  ComposerState _view = const ComposerState();
+  int _generation = 0;
+  bool _built = false;
+
   String get _draftKey => '${PrefKeys.draftPrefix}$sessionId';
+
+  ComposerState _draftState() {
+    final saved = ref.read(sharedPreferencesProvider).getString(_draftKey);
+    return ComposerState(draft: saved ?? '');
+  }
+
+  bool _isCurrent(int generation, Connection connection) =>
+      ref.mounted &&
+      generation == _generation &&
+      identical(_connection, connection) &&
+      identical(ref.read(connectionProvider).connection, connection);
+
+  void _resetTransport() {
+    _connection = null;
+    _sender = null;
+    _generation++;
+    _preparing = false;
+  }
 
   @override
   ComposerState build() {
-    final api = ref.watch(apiProvider);
-    _sender = api == null ? null : CommandSender(api);
-    final saved = ref.read(sharedPreferencesProvider).getString(_draftKey);
-    return ComposerState(draft: saved ?? '');
+    listenSelf((_, next) => _view = next);
+    final status = ref.watch(connectionProvider);
+    final connection = status.connection;
+    var current = _built ? _view : _draftState();
+    final wasBuilt = _built;
+    _built = true;
+    final fatal = switch (status.phase) {
+      ConnectionPhase.unpaired ||
+      ConnectionPhase.upgradeRequired ||
+      ConnectionPhase.signedOut => true,
+      _ => false,
+    };
+    if (fatal) {
+      _resetTransport();
+      _identity = null;
+      return _draftState();
+    }
+    if (connection == null) {
+      if (_connection != null || _sender != null) {
+        _resetTransport();
+        if (wasBuilt) {
+          current = current.copyWith(
+            sending: false,
+            checking: false,
+            clearError: true,
+          );
+        }
+      }
+      if (_identity == null || !status.restoringSession) {
+        _identity = null;
+        _preparing = false;
+        return _draftState();
+      }
+      return current;
+    }
+    final identity = (gateway: connection.gateway, account: connection.account);
+    if (_identity != null && _identity != identity) {
+      _resetTransport();
+      _identity = identity;
+      _connection = connection;
+      _sender = CommandSender(connection.api);
+      return _draftState();
+    }
+    if (!identical(_connection, connection) || _sender == null) {
+      _connection = connection;
+      _sender = CommandSender(connection.api);
+      _generation++;
+      _preparing = false;
+      if (wasBuilt) {
+        current = current.copyWith(
+          sending: false,
+          checking: false,
+          clearError: true,
+        );
+      }
+    }
+    _identity ??= identity;
+    return current;
   }
 
   SessionController get _session =>
@@ -139,39 +216,56 @@ class ComposerController extends Notifier<ComposerState> {
         state.uncertain != null) {
       return;
     }
+    final generation = _generation;
+    final connection = ref.read(connectionProvider).connection;
+    final sender = _sender;
+    if (connection == null ||
+        sender == null ||
+        !_isCurrent(generation, connection)) {
+      return;
+    }
     _preparing = true;
     state = state.copyWith(clearError: true);
     try {
       final lease = await _session.leaseForSend(confirm: confirmTakeover);
-      if (lease == null) return;
+      if (lease == null || !_isCurrent(generation, connection)) return;
       state = state.copyWith(sending: true);
       final uploads = <String>[];
-      final api = ref.read(apiProvider);
       try {
-        for (final attachment in state.attachments) {
-          uploads.add(
-            await SessionsApi(api!).upload(
-              sessionId,
-              attachment.bytes,
-              filename: attachment.name,
-              contentType: attachment.mimeType,
-            ),
+        final attachments = [...state.attachments];
+        for (final attachment in attachments) {
+          final id = await SessionsApi(connection.api).upload(
+            sessionId,
+            attachment.bytes,
+            filename: attachment.name,
+            contentType: attachment.mimeType,
           );
+          if (!_isCurrent(generation, connection)) return;
+          uploads.add(id);
         }
       } on PircException catch (error) {
+        if (!_isCurrent(generation, connection)) return;
         // Nothing was sent: the draft and the attachments stay.
         if (!ref.read(connectionProvider.notifier).report(error)) {
           state = state.copyWith(error: error.message);
         }
         return;
       }
+      if (!_isCurrent(generation, connection)) return;
       final ids = uploads.isEmpty ? null : uploads;
       final payload = !runActive
           ? CommandPayload.prompt(text, uploadIds: ids)
           : state.when == SendWhen.steer
           ? CommandPayload.steer(text, uploadIds: ids)
           : CommandPayload.followUp(text, uploadIds: ids);
-      final outcome = await _send(payload, lease: lease);
+      final outcome = await _send(
+        payload,
+        lease: lease,
+        sender: sender,
+        generation: generation,
+        connection: connection,
+      );
+      if (!_isCurrent(generation, connection)) return;
       switch (outcome) {
         case CommandAccepted() || CommandDuplicate():
           setDraft('');
@@ -186,8 +280,10 @@ class ComposerController extends Notifier<ComposerState> {
           break;
       }
     } finally {
-      _preparing = false;
-      if (state.sending) state = state.copyWith(sending: false);
+      if (_isCurrent(generation, connection)) {
+        _preparing = false;
+        if (state.sending) state = state.copyWith(sending: false);
+      }
     }
   }
 
@@ -199,8 +295,23 @@ class ComposerController extends Notifier<ComposerState> {
               const <QueueItem>[])
         item.content,
     ];
-    final outcome = await _send(CommandPayload.stop());
-    if (outcome is CommandAccepted && queued.isNotEmpty) {
+    final generation = _generation;
+    final connection = _connection;
+    final sender = _sender;
+    if (connection == null ||
+        sender == null ||
+        !_isCurrent(generation, connection)) {
+      return;
+    }
+    final outcome = await _send(
+      CommandPayload.stop(),
+      sender: sender,
+      generation: generation,
+      connection: connection,
+    );
+    if (outcome is CommandAccepted &&
+        queued.isNotEmpty &&
+        _isCurrent(generation, connection)) {
       final draft = state.draft.trim();
       setDraft([if (draft.isNotEmpty) draft, ...queued].join('\n\n'));
     }
@@ -219,7 +330,11 @@ class ComposerController extends Notifier<ComposerState> {
     final next = before == null
         ? null
         : fitThinkingToLevels(before, model.thinkingLevels);
+    final generation = _generation;
+    final connection = _connection;
+    if (connection == null || !_isCurrent(generation, connection)) return;
     await setModel(model);
+    if (!_isCurrent(generation, connection)) return;
     if (next != null && next != before) await setThinking(next);
   }
 
@@ -233,10 +348,14 @@ class ComposerController extends Notifier<ComposerState> {
   Future<void> checkStatus() async {
     final uncertain = state.uncertain;
     final sender = _sender;
-    if (uncertain == null || sender == null) return;
+    final connection = _connection;
+    if (uncertain == null || sender == null || connection == null) return;
+    final generation = _generation;
+    if (!_isCurrent(generation, connection)) return;
     state = state.copyWith(checking: true);
     try {
       final outcome = await sender.resolve(sessionId, uncertain.commandId);
+      if (!_isCurrent(generation, connection)) return;
       switch (outcome) {
         case CommandAccepted() || CommandDuplicate():
           state = state.copyWith(clearUncertain: true);
@@ -251,9 +370,12 @@ class ComposerController extends Notifier<ComposerState> {
           break;
       }
     } on PircException catch (error) {
+      if (!_isCurrent(generation, connection)) return;
       state = state.copyWith(error: error.message);
     } finally {
-      state = state.copyWith(checking: false);
+      if (_isCurrent(generation, connection) && state.checking) {
+        state = state.copyWith(checking: false);
+      }
     }
   }
 
@@ -264,22 +386,32 @@ class ComposerController extends Notifier<ComposerState> {
   Future<CommandOutcome?> _send(
     CommandPayload payload, {
     ControlLease? lease,
+    CommandSender? sender,
+    int? generation,
+    Connection? connection,
   }) async {
-    final sender = _sender;
+    final guard = generation ?? _generation;
+    final conn = connection ?? ref.read(connectionProvider).connection;
+    final useSender = sender ?? _sender;
     final view = ref.read(sessionControllerProvider(sessionId));
     final control = lease ?? _session.heldLease;
     final stop = payload.type == 'stop';
-    if (sender == null || (!stop && control == null) || view.state == null) {
+    if (useSender == null ||
+        conn == null ||
+        !_isCurrent(guard, conn) ||
+        (!stop && control == null) ||
+        view.state == null) {
       return null;
     }
     try {
-      final outcome = await sender.send(
+      final outcome = await useSender.send(
         sessionId: sessionId,
         payload: payload,
         lease: control,
         clientId: ref.read(clientIdProvider),
         binding: view.state!.session.binding,
       );
+      if (!_isCurrent(guard, conn)) return null;
       if (outcome is CommandRejected) {
         state = state.copyWith(
           error: switch (outcome.command?.error) {
@@ -292,12 +424,15 @@ class ComposerController extends Notifier<ComposerState> {
       }
       return outcome;
     } on StaleEnvironment {
+      if (!_isCurrent(guard, conn)) return null;
       // The draft stays; a new snapshot brings the current binding.
       unawaited(_session.reload());
       state = state.copyWith(error: 'stale_environment');
     } on LostControl {
+      if (!_isCurrent(guard, conn)) return null;
       _session.lostControl();
     } on PircException catch (error) {
+      if (!_isCurrent(guard, conn)) return null;
       if (error is ApiError && error.code == updateDrainingError) {
         // The Gateway drains for an update: nothing was sent, the draft
         // stays, and the owner sends it again once the update is done.
@@ -308,6 +443,7 @@ class ComposerController extends Notifier<ComposerState> {
         state = state.copyWith(error: error.message);
       }
     } on ArgumentError {
+      if (!_isCurrent(guard, conn)) return null;
       // No binding yet: load it again.
       unawaited(_session.reload());
     }
