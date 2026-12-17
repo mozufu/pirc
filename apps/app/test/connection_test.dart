@@ -11,6 +11,7 @@ import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/connection/pairing.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_app/src/work/session_controller.dart';
 import 'package:pirc_app/src/work/timeline.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -51,6 +52,7 @@ const _workModels = [
 /// A Gateway whose capabilities request can be held to observe connecting.
 class _HoldGateway extends FakeGateway {
   Completer<void>? holdCapabilities;
+  Completer<void>? holdNextSnapshot;
 
   @override
   Future<ApiResponse> answer(ApiRequest request) async {
@@ -61,6 +63,14 @@ class _HoldGateway extends FakeGateway {
       requests.add(request);
       await hold.future;
       return reply(200, capabilities);
+    }
+    final snapshotHold = holdNextSnapshot;
+    if (snapshotHold != null &&
+        request.method == 'GET' &&
+        request.path == '/api/sessions/s2/snapshot') {
+      holdNextSnapshot = null;
+      await snapshotHold.future;
+      return super.answer(request);
     }
     return super.answer(request);
   }
@@ -1182,6 +1192,81 @@ void main() {
       await tester.pump(PircMotion.standard);
       expect(find.byKey(const Key('composer-field')), findsNothing);
       expect(_focusInComposer(), isFalse);
+    });
+
+    appTest('a changed saved gateway is a fresh load, not a restored session', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+      );
+      expect(container.read(connectionProvider).connection?.account, 'ana');
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(PrefKeys.gatewayUrl, 'https://other.test/');
+      final hold = Completer<void>();
+      fixture.gateway.holdCapabilities = hold;
+      final connecting = container.read(connectionProvider.notifier).start();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.connecting,
+      );
+      expect(container.read(connectionProvider).restoringSession, isFalse);
+      expect(find.byType(LoadingOverlay), findsOneWidget);
+      expect(find.byType(ConnectionBanner), findsNothing);
+      expect(find.byType(Scaffold), findsNothing);
+      fixture.gateway.holdCapabilities = null;
+      hold.complete();
+      await connecting;
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      expect(container.read(connectionProvider).connection?.account, 'ana');
+    });
+
+    appTest('a changed account clears the old snapshot before reloading it', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+      );
+      expect(container.read(sessionControllerProvider('s2')).state, isNotNull);
+      expect(
+        find.textContaining('History item 29', findRichText: true),
+        findsOneWidget,
+      );
+      fixture.gateway.capabilities = {
+        ...capabilitiesJson(),
+        'account': {'user': 'bob'},
+      };
+      final snapshotHold = Completer<void>();
+      fixture.gateway.holdNextSnapshot = snapshotHold;
+      final connecting = container.read(connectionProvider.notifier).start();
+      await connecting;
+      await tester.pump();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      expect(container.read(connectionProvider).connection?.account, 'bob');
+      expect(container.read(connectionProvider).restoringSession, isFalse);
+      // The previous account's snapshot and authorization are gone while
+      // the new snapshot is still loading.
+      final session = container.read(sessionControllerProvider('s2'));
+      expect(session.state, isNull);
+      expect(session.control, ControlState.unknown);
+      expect(session.lease, isNull);
+      expect(
+        find.textContaining('History item 29', findRichText: true),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('composer-field')), findsNothing);
+      snapshotHold.complete();
+      await tester.pumpAndSettle();
+      expect(container.read(sessionControllerProvider('s2')).state, isNotNull);
     });
 
     appTest('a retry with an existing session keeps the tree blocked', (

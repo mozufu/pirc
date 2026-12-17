@@ -130,8 +130,6 @@ class SessionController extends Notifier<SessionView> {
   String? _identityAccount;
   int _generation = 0;
 
-  ApiClient get _api => _connection!.api;
-  ControlLeaseClient get _leases => ControlLeaseClient(_api);
   String get _clientId => ref.read(clientIdProvider);
 
   /// Names this browser where it holds control; a paired app is named by its
@@ -214,13 +212,16 @@ class SessionController extends Notifier<SessionView> {
       cursor: snapshot.watermark,
     );
     _stream = stream;
-    _signals = stream.signals.listen(_onSignal);
+    _signals = stream.signals.listen((signal) {
+      if (_disposed || generation != _generation) return;
+      _onSignal(signal);
+    });
     stream.start();
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) =>
           _heartbeat?.visible = state == AppLifecycleState.resumed,
     );
-    await _takeControlIfFree();
+    await _takeControlIfFree(generation, connection);
   }
 
   /// Reads a snapshot into the state; null when it failed.
@@ -426,7 +427,11 @@ class SessionController extends Notifier<SessionView> {
   }
 
   /// Reads the name of a holder this Gateway did not name itself.
-  void _resolveHolder(ControlLease? lease, {bool forNotice = false}) {
+  void _resolveHolder(
+    ControlLease? lease, {
+    bool forNotice = false,
+    int? generation,
+  }) {
     if (lease == null ||
         (lease.holder?.name.isNotEmpty ?? false) ||
         lease.expired ||
@@ -434,9 +439,10 @@ class SessionController extends Notifier<SessionView> {
       return;
     }
     final clientId = lease.clientId;
+    final guard = generation ?? _generation;
     unawaited(
       ref.read(clientNamesProvider.notifier).resolve(clientId).then((client) {
-        if (_disposed || client == null) return;
+        if (_disposed || guard != _generation || client == null) return;
         final current = state.lease;
         if (current == null || current.clientId != clientId) return;
         final holder = ControlHolder(
@@ -456,20 +462,24 @@ class SessionController extends Notifier<SessionView> {
     );
   }
 
-  Future<void> _takeControlIfFree() async {
+  Future<void> _takeControlIfFree(int generation, Connection connection) async {
+    final leases = ControlLeaseClient(connection.api);
     try {
-      final lease = await _leases.read(sessionId);
-      if (_disposed) return;
+      final lease = await leases.read(sessionId);
+      if (_disposed || generation != _generation) return;
       if (lease == null || lease.expired || lease.clientId == _clientId) {
         await takeControl(
           generation: lease?.clientId == _clientId ? lease?.generation : null,
+          generationGuard: generation,
         );
       } else {
         _emit(state.copyWith(control: ControlState.other, lease: lease));
-        _resolveHolder(lease);
+        _resolveHolder(lease, generation: generation);
       }
     } on PircException catch (error) {
-      if (!_disposed && error is LostControl) await readControl();
+      if (!_disposed && generation == _generation && error is LostControl) {
+        await readControl(generationGuard: generation);
+      }
     }
   }
 
@@ -478,25 +488,34 @@ class SessionController extends Notifier<SessionView> {
   Future<ControlLease?> takeControl({
     bool force = false,
     int? generation,
+    int? generationGuard,
   }) async {
+    final guard = generationGuard ?? _generation;
+    final connection = _connection;
+    if (connection == null) return null;
+    final leases = ControlLeaseClient(connection.api);
     try {
-      final lease = await _leases.acquire(
+      final lease = await leases.acquire(
         sessionId,
         clientId: _clientId,
         generation: generation,
         force: force,
         clientName: _clientName,
       );
-      if (_disposed) return null;
+      if (_disposed || guard != _generation) return null;
       _heartbeat?.stop();
       _heartbeat = LeaseHeartbeat(
-        _leases,
+        leases,
         sessionId,
         lease,
         visible:
             WidgetsBinding.instance.lifecycleState == null ||
             WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
-        onLost: (_) => unawaited(readControl()),
+        onLost: (_) {
+          if (guard == _generation) {
+            unawaited(readControl(generationGuard: guard));
+          }
+        },
         clientName: _clientName,
       )..start();
       _emit(
@@ -508,9 +527,13 @@ class SessionController extends Notifier<SessionView> {
       );
       return lease;
     } on LostControl {
-      if (!_disposed) await readControl(retake: false);
+      if (!_disposed && guard == _generation) {
+        await readControl(retake: false, generationGuard: guard);
+      }
     } on ApiError catch (error) {
-      if (!_disposed && error.status == 409) await readControl(retake: false);
+      if (!_disposed && guard == _generation && error.status == 409) {
+        await readControl(retake: false, generationGuard: guard);
+      }
     }
     return null;
   }
@@ -523,9 +546,13 @@ class SessionController extends Notifier<SessionView> {
   }) async {
     final held = heldLease;
     if (held != null) return held;
+    final guard = _generation;
+    final connection = _connection;
+    if (connection == null) return null;
+    final leases = ControlLeaseClient(connection.api);
     try {
-      final lease = await _leases.read(sessionId);
-      if (_disposed) return null;
+      final lease = await leases.read(sessionId);
+      if (_disposed || guard != _generation) return null;
       final other =
           lease != null && !lease.expired && lease.clientId != _clientId;
       if (other) {
@@ -534,6 +561,7 @@ class SessionController extends Notifier<SessionView> {
           final client = await ref
               .read(clientNamesProvider.notifier)
               .resolve(lease.clientId);
+          if (_disposed || guard != _generation) return null;
           if (client != null) {
             holder = ControlHolder(
               name: client.name,
@@ -557,11 +585,12 @@ class SessionController extends Notifier<SessionView> {
           final name = holder?.name ?? '';
           if (confirm == null || !await confirm(name)) return null;
         }
-        if (_disposed) return null;
-        return await takeControl(force: true);
+        if (_disposed || guard != _generation) return null;
+        return await takeControl(force: true, generationGuard: guard);
       }
       return await takeControl(
         generation: lease?.clientId == _clientId ? lease?.generation : null,
+        generationGuard: guard,
       );
     } on PircException {
       return null;
@@ -570,10 +599,14 @@ class SessionController extends Notifier<SessionView> {
 
   /// Reads who holds the lease now (after losing it); takes a free lease
   /// unless [retake] is false.
-  Future<void> readControl({bool retake = true}) async {
+  Future<void> readControl({bool retake = true, int? generationGuard}) async {
+    final guard = generationGuard ?? _generation;
+    final connection = _connection;
+    if (connection == null) return;
+    final leases = ControlLeaseClient(connection.api);
     try {
-      final lease = await _leases.read(sessionId);
-      if (_disposed) return;
+      final lease = await leases.read(sessionId);
+      if (_disposed || guard != _generation) return;
       final mine =
           lease != null && !lease.expired && lease.clientId == _clientId;
       if (!mine) _heartbeat?.stop();
@@ -589,8 +622,10 @@ class SessionController extends Notifier<SessionView> {
           clearContinuedOn: mine,
         ),
       );
-      _resolveHolder(lease);
-      if (retake && (lease == null || lease.expired)) await takeControl();
+      _resolveHolder(lease, generation: guard);
+      if (retake && (lease == null || lease.expired) && guard == _generation) {
+        await takeControl(generationGuard: guard);
+      }
     } on PircException {
       // Leave the state as it is; the next action reads it again.
     }

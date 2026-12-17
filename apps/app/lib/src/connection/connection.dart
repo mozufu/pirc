@@ -128,6 +128,8 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   int _attempts = 0;
   int _generation = 0;
   bool _hasSession = false;
+  Uri? _sessionGateway;
+  String? _sessionAccount;
   final _random = Random();
 
   @override
@@ -181,10 +183,14 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     final saved = await _saved();
     if (generation != _generation) return;
     if (saved == null) {
+      _clearSessionIdentity();
       state = const ConnectionStatus(ConnectionPhase.unpaired);
       return;
     }
     final (gateway, tokens, startedWith) = saved;
+    final restoring =
+        _hasSession && _sessionGateway == gateway && _sessionAccount != null;
+    if (!restoring) _clearSessionIdentity();
     _transport?.close();
     final transport = ref.read(transportFactoryProvider)(
       TransportConfig(
@@ -200,7 +206,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     _account = null;
     state = ConnectionStatus(
       ConnectionPhase.connecting,
-      restoringSession: _hasSession,
+      restoringSession: restoring,
     );
     await _connect(generation, gateway, transport);
   }
@@ -225,6 +231,14 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       if (generation != _generation) return;
       _attempts = 0;
       _account = capabilities.accountUser;
+      if (_sessionGateway != gateway ||
+          _sessionAccount != capabilities.accountUser) {
+        // The identity changed while connecting: do not carry the previous
+        // session's restoration state into the new account.
+        _hasSession = false;
+      }
+      _sessionGateway = gateway;
+      _sessionAccount = capabilities.accountUser;
       _hasSession = true;
       state = ConnectionStatus(
         ConnectionPhase.online,
@@ -320,6 +334,12 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     _set(ConnectionPhase.unpaired, error, pairingExpired: true);
   }
 
+  void _clearSessionIdentity() {
+    _hasSession = false;
+    _sessionGateway = null;
+    _sessionAccount = null;
+  }
+
   void _set(
     ConnectionPhase phase,
     Object error, {
@@ -333,7 +353,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     _tokens = null;
     _startedWith = null;
     _account = null;
-    _hasSession = false;
+    _clearSessionIdentity();
     state = ConnectionStatus(
       phase,
       error: error,
@@ -406,7 +426,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   /// Saves a checked pairing and connects with it. A pairing change is a
   /// fresh session, not a retry of the previous account's router tree.
   Future<void> savePairing(Uri gateway, String token) async {
-    _hasSession = false;
+    _clearSessionIdentity();
     await _closeMedia();
     await ref.read(secretStoreProvider).write(deviceTokenKey, token);
     await ref
