@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_render/pirc_render.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import 'connection/connection_screens.dart';
@@ -54,6 +55,7 @@ class PircApp extends ConsumerWidget {
     ref.listen(notificationTapsProvider, (_, _) {});
     ref.listen(backgroundTargetProvider, (_, _) {});
     final textScale = ref.watch(textScaleProvider);
+    final motionPreference = ref.watch(motionPreferenceProvider);
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
@@ -80,7 +82,10 @@ class PircApp extends ConsumerWidget {
                 ? media.textScaler
                 : TextScaler.linear(media.textScaler.scale(1) * textScale),
           ),
-          child: ConnectionFrame(child: child!),
+          child: PircMotionScope(
+            preference: motionPreference,
+            child: ConnectionFrame(child: child!),
+          ),
         );
       },
     );

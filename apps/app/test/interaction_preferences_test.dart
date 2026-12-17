@@ -1,0 +1,325 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/connection/storage.dart';
+import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_app/src/settings/settings_widgets.dart';
+import 'package:pirc_ui/pirc_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/harness.dart';
+
+Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
+  await tester.scrollUntilVisible(finder, 200);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _scrollToTop(WidgetTester tester) async {
+  await tester.fling(find.byType(ListView).first, const Offset(0, 5000), 5000);
+  await tester.pumpAndSettle();
+}
+
+Finder _switchIn(String rowKey) => find.descendant(
+  of: find.byKey(ValueKey(rowKey)),
+  matching: find.byType(PircSwitch),
+);
+
+Future<void> _toggle(WidgetTester tester, String rowKey) async {
+  await _scrollTo(tester, find.byKey(ValueKey(rowKey)));
+  await tester.tap(_switchIn(rowKey));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  appTest('interaction preferences have the P72 defaults', (tester) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      location: '/settings/general',
+    );
+    expect(
+      container.read(motionPreferenceProvider),
+      PircMotionPreference.system,
+    );
+    expect(container.read(avatarMovementProvider), isTrue);
+    expect(container.read(characterRevealProvider), isFalse);
+    expect(container.read(proactiveExpressionsProvider), isFalse);
+    expect(container.read(idleMotionProvider), isTrue);
+    expect(container.read(hapticsProvider), isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(PreferenceKeys.motion), isNull);
+  });
+
+  appTest('invalid stored values fall back to the safe defaults', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      saved: Saved(
+        prefs: {
+          PrefKeys.gatewayUrl: 'https://gateway.test/',
+          PreferenceKeys.motion: 'not-a-motion-level',
+        },
+      ),
+      location: '/settings/general',
+    );
+    expect(
+      container.read(motionPreferenceProvider),
+      PircMotionPreference.system,
+    );
+    expect(container.read(avatarMovementProvider), isTrue);
+    expect(container.read(characterRevealProvider), isFalse);
+    expect(container.read(proactiveExpressionsProvider), isFalse);
+    expect(container.read(idleMotionProvider), isTrue);
+    expect(container.read(hapticsProvider), isTrue);
+  });
+
+  appTest('stored interaction preferences are read back', (tester) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      saved: Saved(
+        prefs: {
+          PrefKeys.gatewayUrl: 'https://gateway.test/',
+          PreferenceKeys.motion: 'reduced',
+          PreferenceKeys.avatarMovement: false,
+          PreferenceKeys.characterReveal: true,
+          PreferenceKeys.proactiveExpressions: true,
+          PreferenceKeys.idleMotion: false,
+          PreferenceKeys.haptics: false,
+        },
+      ),
+      location: '/settings/general',
+    );
+    expect(
+      container.read(motionPreferenceProvider),
+      PircMotionPreference.reduced,
+    );
+    expect(container.read(avatarMovementProvider), isFalse);
+    expect(container.read(characterRevealProvider), isTrue);
+    expect(container.read(proactiveExpressionsProvider), isTrue);
+    expect(container.read(idleMotionProvider), isFalse);
+    expect(container.read(hapticsProvider), isFalse);
+  });
+
+  appTest('the app exposes the effective motion policy and updates it', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      location: '/settings/general',
+    );
+    PircMotionLevel level() =>
+        PircMotionPolicy.of(tester.element(find.byType(Scaffold).first)).level;
+
+    expect(level(), PircMotionLevel.full);
+    container
+        .read(motionPreferenceProvider.notifier)
+        .select(PircMotionPreference.reduced);
+    await tester.pump();
+    expect(level(), PircMotionLevel.reduced);
+    container
+        .read(motionPreferenceProvider.notifier)
+        .select(PircMotionPreference.off);
+    await tester.pump();
+    expect(level(), PircMotionLevel.off);
+    container
+        .read(motionPreferenceProvider.notifier)
+        .select(PircMotionPreference.full);
+    await tester.pump();
+    expect(level(), PircMotionLevel.full);
+  });
+
+  appTest('system reduced motion takes priority over the app full setting', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      reduceMotion: true,
+      saved: Saved(
+        prefs: {
+          PrefKeys.gatewayUrl: 'https://gateway.test/',
+          PreferenceKeys.motion: 'full',
+        },
+      ),
+      location: '/settings/general',
+    );
+    expect(container.read(motionPreferenceProvider), PircMotionPreference.full);
+    final policy = PircMotionPolicy.of(
+      tester.element(find.byType(Scaffold).first),
+    );
+    expect(policy.level, PircMotionLevel.reduced);
+  });
+
+  appTest('general settings select motion effects with grouped check rows', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      location: '/settings/general',
+    );
+    for (final value in PircMotionPreference.values) {
+      final finder = find.byKey(ValueKey('motion-${value.name}'));
+      await _scrollTo(tester, finder);
+      final row = tester.widget<ChoiceRow>(finder);
+      expect(row.selected, value == PircMotionPreference.system);
+    }
+    await _scrollTo(tester, find.byKey(const ValueKey('motion-off')));
+    await tester.tap(find.byKey(const ValueKey('motion-off')));
+    await tester.pumpAndSettle();
+    expect(container.read(motionPreferenceProvider), PircMotionPreference.off);
+    expect(
+      tester
+          .widget<ChoiceRow>(find.byKey(const ValueKey('motion-off')))
+          .selected,
+      isTrue,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(PreferenceKeys.motion), 'off');
+
+    await _scrollToTop(tester);
+    await _scrollTo(tester, find.byKey(const ValueKey('motion-system')));
+    expect(
+      tester
+          .widget<ChoiceRow>(find.byKey(const ValueKey('motion-system')))
+          .selected,
+      isFalse,
+    );
+    await _scrollTo(tester, find.byKey(const ValueKey('motion-reduced')));
+    await tester.tap(find.byKey(const ValueKey('motion-reduced')));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(motionPreferenceProvider),
+      PircMotionPreference.reduced,
+    );
+    expect(prefs.getString(PreferenceKeys.motion), 'reduced');
+  });
+
+  appTest(
+    'general settings toggle each interaction preference and persist it',
+    (tester) async {
+      final container = await pumpApp(
+        tester,
+        gateway: FakeGateway(),
+        location: '/settings/general',
+      );
+      final prefs = await SharedPreferences.getInstance();
+
+      await _scrollTo(tester, find.byKey(const ValueKey('avatar-movement')));
+      // Avatar movement, idle motion and haptics are on; proactive
+      // expressions and character-by-character replies are off.
+      expect(
+        tester.widget<PircSwitch>(_switchIn('avatar-movement')).value,
+        isTrue,
+      );
+      await _toggle(tester, 'avatar-movement');
+      expect(container.read(avatarMovementProvider), isFalse);
+      expect(prefs.getBool(PreferenceKeys.avatarMovement), isFalse);
+
+      await _toggle(tester, 'idle-motion');
+      expect(container.read(idleMotionProvider), isFalse);
+      expect(prefs.getBool(PreferenceKeys.idleMotion), isFalse);
+
+      await _toggle(tester, 'character-reveal');
+      expect(container.read(characterRevealProvider), isTrue);
+      expect(prefs.getBool(PreferenceKeys.characterReveal), isTrue);
+
+      await _toggle(tester, 'haptics');
+      expect(container.read(hapticsProvider), isFalse);
+      expect(prefs.getBool(PreferenceKeys.haptics), isFalse);
+
+      await _toggle(tester, 'proactive-expressions');
+      expect(container.read(proactiveExpressionsProvider), isTrue);
+      expect(prefs.getBool(PreferenceKeys.proactiveExpressions), isTrue);
+
+      // Turning proactive expressions off takes effect immediately.
+      container.read(proactiveExpressionsProvider.notifier).select(false);
+      expect(container.read(proactiveExpressionsProvider), isFalse);
+      expect(prefs.getBool(PreferenceKeys.proactiveExpressions), isFalse);
+      await tester.pump();
+      expect(
+        tester.widget<PircSwitch>(_switchIn('proactive-expressions')).value,
+        isFalse,
+      );
+    },
+  );
+
+  appTest('visual motion and haptics are independent preferences', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      location: '/settings/general',
+    );
+    await _scrollTo(tester, find.byKey(const ValueKey('motion-off')));
+    await tester.tap(find.byKey(const ValueKey('motion-off')));
+    await tester.pumpAndSettle();
+    expect(container.read(motionPreferenceProvider), PircMotionPreference.off);
+    expect(container.read(hapticsProvider), isTrue);
+    expect(container.read(avatarMovementProvider), isTrue);
+    expect(container.read(idleMotionProvider), isTrue);
+
+    await _toggle(tester, 'haptics');
+    expect(container.read(hapticsProvider), isFalse);
+    expect(container.read(motionPreferenceProvider), PircMotionPreference.off);
+  });
+
+  appTest('general settings interaction copy is localized in Chinese', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      saved: Saved(
+        prefs: {
+          PrefKeys.gatewayUrl: 'https://gateway.test/',
+          PrefKeys.language: 'zh-TW',
+        },
+      ),
+      location: '/settings/general',
+    );
+    await _scrollTo(tester, find.text('動態效果'));
+    expect(find.text('動態效果'), findsOneWidget);
+    await _scrollTo(tester, find.byKey(const ValueKey('motion-reduced')));
+    expect(find.text('減少'), findsOneWidget);
+    expect(find.text('關閉'), findsOneWidget);
+    for (final label in [
+      '互動',
+      '頭像移動',
+      '自然待命動作',
+      '逐字顯示回覆',
+      '觸覺回饋',
+      'Pot 表情',
+      '允許 pot 主動表達',
+    ]) {
+      await _scrollTo(tester, find.text(label));
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+  });
+
+  appTest('the settings rows use the shared grouped row and switch', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      location: '/settings/general',
+    );
+    await _scrollTo(tester, find.byKey(const ValueKey('avatar-movement')));
+    expect(
+      tester.widget(find.byKey(const ValueKey('avatar-movement'))).runtimeType,
+      GroupedRow,
+    );
+    expect(_switchIn('avatar-movement'), findsOneWidget);
+    expect(
+      tester
+          .widget<GroupedRow>(find.byKey(const ValueKey('avatar-movement')))
+          .wrapSubtitle,
+      isTrue,
+    );
+  });
+}

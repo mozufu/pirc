@@ -1286,6 +1286,60 @@ class AppLocalizationsEn extends AppLocalizations {
   String get startTab => 'When the app opens';
 
   @override
+  String get motionEffects => 'Motion effects';
+
+  @override
+  String get motionEffectsSystem => 'Follow the system';
+
+  @override
+  String get motionEffectsFull => 'Full';
+
+  @override
+  String get motionEffectsReduced => 'Reduced';
+
+  @override
+  String get motionEffectsOff => 'Off';
+
+  @override
+  String get interaction => 'Interaction';
+
+  @override
+  String get avatarMovement => 'Avatar movement';
+
+  @override
+  String get avatarMovementDetail =>
+      'Fly a pot\'s avatar into the conversation header when you open it.';
+
+  @override
+  String get characterReveal => 'Show replies character by character';
+
+  @override
+  String get characterRevealDetail =>
+      'Reveal replies that have already arrived, a few characters at a time.';
+
+  @override
+  String get idleMotion => 'Natural idle motion';
+
+  @override
+  String get idleMotionDetail => 'Idle blinking and small shape actions.';
+
+  @override
+  String get hapticFeedback => 'Haptic feedback';
+
+  @override
+  String get hapticFeedbackDetail => 'Light feedback for switches and actions.';
+
+  @override
+  String get potExpressions => 'Pot expressions';
+
+  @override
+  String get proactiveExpressions => 'Allow pots to express proactively';
+
+  @override
+  String get proactiveExpressionsDetail =>
+      'Pots may add a short expression to new replies. Never used for questions, failures or approvals.';
+
+  @override
   String get settingsThisDevice => 'This device';
 
   @override

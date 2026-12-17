@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../calendar/calendar_data.dart';
@@ -21,6 +22,12 @@ class GeneralPage extends ConsumerWidget {
     final mode = ref.watch(themeModeProvider);
     final scale = ref.watch(textScaleProvider);
     final start = ref.watch(startTabProvider);
+    final motion = ref.watch(motionPreferenceProvider);
+    final avatarMovement = ref.watch(avatarMovementProvider);
+    final characterReveal = ref.watch(characterRevealProvider);
+    final idleMotion = ref.watch(idleMotionProvider);
+    final haptics = ref.watch(hapticsProvider);
+    final proactiveExpressions = ref.watch(proactiveExpressionsProvider);
     final languages = ref.read(languageProvider.notifier);
     final modes = ref.read(themeModeProvider.notifier);
     return SettingsPage(
@@ -105,9 +112,102 @@ class GeneralPage extends ConsumerWidget {
               ),
           ],
         ),
+        SettingsGroup(
+          title: l10n.motionEffects,
+          children: [
+            for (final (value, label) in [
+              (PircMotionPreference.system, l10n.motionEffectsSystem),
+              (PircMotionPreference.full, l10n.motionEffectsFull),
+              (PircMotionPreference.reduced, l10n.motionEffectsReduced),
+              (PircMotionPreference.off, l10n.motionEffectsOff),
+            ])
+              ChoiceRow(
+                key: ValueKey('motion-${value.name}'),
+                label: label,
+                selected: motion == value,
+                onTap: () =>
+                    ref.read(motionPreferenceProvider.notifier).select(value),
+              ),
+          ],
+        ),
+        SettingsGroup(
+          title: l10n.interaction,
+          children: [
+            _SwitchRow(
+              rowKey: const Key('avatar-movement'),
+              label: l10n.avatarMovement,
+              detail: l10n.avatarMovementDetail,
+              value: avatarMovement,
+              onChanged: ref.read(avatarMovementProvider.notifier).select,
+            ),
+            _SwitchRow(
+              rowKey: const Key('idle-motion'),
+              label: l10n.idleMotion,
+              detail: l10n.idleMotionDetail,
+              value: idleMotion,
+              onChanged: ref.read(idleMotionProvider.notifier).select,
+            ),
+            _SwitchRow(
+              rowKey: const Key('character-reveal'),
+              label: l10n.characterReveal,
+              detail: l10n.characterRevealDetail,
+              value: characterReveal,
+              onChanged: ref.read(characterRevealProvider.notifier).select,
+            ),
+            _SwitchRow(
+              rowKey: const Key('haptics'),
+              label: l10n.hapticFeedback,
+              detail: l10n.hapticFeedbackDetail,
+              value: haptics,
+              onChanged: ref.read(hapticsProvider.notifier).select,
+            ),
+          ],
+        ),
+        SettingsGroup(
+          title: l10n.potExpressions,
+          children: [
+            _SwitchRow(
+              rowKey: const Key('proactive-expressions'),
+              label: l10n.proactiveExpressions,
+              detail: l10n.proactiveExpressionsDetail,
+              value: proactiveExpressions,
+              onChanged: ref.read(proactiveExpressionsProvider.notifier).select,
+            ),
+          ],
+        ),
       ],
     );
   }
+}
+
+/// A grouped row whose shared switch toggles a local preference.
+class _SwitchRow extends StatelessWidget {
+  const _SwitchRow({
+    required this.rowKey,
+    required this.label,
+    required this.detail,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final Key rowKey;
+  final String label;
+  final String detail;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => GroupedRow(
+    key: rowKey,
+    title: label,
+    subtitle: detail,
+    wrapSubtitle: true,
+    trailing: PircSwitch(
+      value: value,
+      semanticLabel: label,
+      onChanged: onChanged,
+    ),
+  );
 }
 
 String _zoneLabel(AppLocalizations l10n, WidgetRef ref, String? offset) =>

@@ -1,7 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'connection/storage.dart';
+
+/// Keys for the local interaction preferences that live in this file.
+///
+/// They are kept beside their notifiers; older preferences keep their keys
+/// in `PrefKeys`.
+abstract final class PreferenceKeys {
+  static const motion = 'motion';
+  static const avatarMovement = 'avatarMovement';
+  static const characterReveal = 'characterReveal';
+  static const proactiveExpressions = 'proactiveExpressions';
+  static const idleMotion = 'idleMotion';
+  static const haptics = 'haptics';
+}
 
 /// The interface language: null follows the system, otherwise `en` or
 /// `zh-TW`. Language belongs to this client, independently of the Gateway.
@@ -134,6 +148,131 @@ class TimeZoneNotifier extends Notifier<String?> {
       prefs.setString(PrefKeys.timeZone, offset);
     }
   }
+}
+
+/// Motion effects: follow the system by default, or force full, reduced or
+/// off. The system's reduced-motion setting always takes priority over full;
+/// [PircMotionPolicy] combines both for a widget.
+final motionPreferenceProvider =
+    NotifierProvider<MotionPreferenceNotifier, PircMotionPreference>(
+      MotionPreferenceNotifier.new,
+    );
+
+class MotionPreferenceNotifier extends Notifier<PircMotionPreference> {
+  @override
+  PircMotionPreference build() {
+    final saved = ref
+        .read(sharedPreferencesProvider)
+        .getString(PreferenceKeys.motion);
+    return PircMotionPreference.values.firstWhere(
+      (value) => value.name == saved,
+      orElse: () => PircMotionPreference.system,
+    );
+  }
+
+  void select(PircMotionPreference value) {
+    state = value;
+    ref
+        .read(sharedPreferencesProvider)
+        .setString(PreferenceKeys.motion, value.name);
+  }
+}
+
+/// Shared storage for a boolean interaction preference. A missing or
+/// unreadable value uses [defaultValue].
+abstract class _BoolPreferenceNotifier extends Notifier<bool> {
+  String get preferenceKey;
+  bool get defaultValue;
+
+  @override
+  bool build() {
+    final saved = ref.read(sharedPreferencesProvider).getBool(preferenceKey);
+    return saved ?? defaultValue;
+  }
+
+  void select(bool value) {
+    state = value;
+    ref.read(sharedPreferencesProvider).setBool(preferenceKey, value);
+  }
+}
+
+/// Let a pot's avatar fly between visible endpoints when opening or leaving a
+/// conversation. Skipped under reduced motion, when motion is off, when an
+/// endpoint is not visible, and when both columns are visible at once.
+final avatarMovementProvider = NotifierProvider<AvatarMovementNotifier, bool>(
+  AvatarMovementNotifier.new,
+);
+
+class AvatarMovementNotifier extends _BoolPreferenceNotifier {
+  @override
+  String get preferenceKey => PreferenceKeys.avatarMovement;
+
+  @override
+  bool get defaultValue => true;
+}
+
+/// Show replies that have already arrived one grapheme cluster at a time.
+/// This is only a way to display received content; it does not stream or
+/// block the next step. Off by default. Only used while the effective motion
+/// policy allows it (`PircMotionPolicy.allowsCharacterReveal`): reduced motion
+/// shows the whole received text directly, and off removes it too.
+final characterRevealProvider = NotifierProvider<CharacterRevealNotifier, bool>(
+  CharacterRevealNotifier.new,
+);
+
+class CharacterRevealNotifier extends _BoolPreferenceNotifier {
+  @override
+  String get preferenceKey => PreferenceKeys.characterReveal;
+
+  @override
+  bool get defaultValue => false;
+}
+
+/// Whether pots may attach their own short expressions to new replies.
+/// Always off when unset or unreadable. When turned on it applies only to
+/// current chat events received afterwards; turning it off removes proactive
+/// expressions immediately.
+final proactiveExpressionsProvider =
+    NotifierProvider<ProactiveExpressionsNotifier, bool>(
+      ProactiveExpressionsNotifier.new,
+    );
+
+class ProactiveExpressionsNotifier extends _BoolPreferenceNotifier {
+  @override
+  String get preferenceKey => PreferenceKeys.proactiveExpressions;
+
+  @override
+  bool get defaultValue => false;
+}
+
+/// Idle blinking and the small special actions of shapes. Turning it off
+/// stops only those; work breathing and other state indication still follow
+/// the motion policy. On by default.
+final idleMotionProvider = NotifierProvider<IdleMotionNotifier, bool>(
+  IdleMotionNotifier.new,
+);
+
+class IdleMotionNotifier extends _BoolPreferenceNotifier {
+  @override
+  String get preferenceKey => PreferenceKeys.idleMotion;
+
+  @override
+  bool get defaultValue => true;
+}
+
+/// Light haptic feedback on actions. On by default; separate from visual
+/// motion. Callers apply it only where the device supports haptics and the
+/// system allows them.
+final hapticsProvider = NotifierProvider<HapticsNotifier, bool>(
+  HapticsNotifier.new,
+);
+
+class HapticsNotifier extends _BoolPreferenceNotifier {
+  @override
+  String get preferenceKey => PreferenceKeys.haptics;
+
+  @override
+  bool get defaultValue => true;
 }
 
 /// The one Chinese locale of the app: Traditional Chinese as written in

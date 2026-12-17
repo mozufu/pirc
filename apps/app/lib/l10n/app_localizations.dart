@@ -2312,6 +2312,108 @@ abstract class AppLocalizations {
   /// **'When the app opens'**
   String get startTab;
 
+  /// No description provided for @motionEffects.
+  ///
+  /// In en, this message translates to:
+  /// **'Motion effects'**
+  String get motionEffects;
+
+  /// No description provided for @motionEffectsSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow the system'**
+  String get motionEffectsSystem;
+
+  /// No description provided for @motionEffectsFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Full'**
+  String get motionEffectsFull;
+
+  /// No description provided for @motionEffectsReduced.
+  ///
+  /// In en, this message translates to:
+  /// **'Reduced'**
+  String get motionEffectsReduced;
+
+  /// No description provided for @motionEffectsOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get motionEffectsOff;
+
+  /// No description provided for @interaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Interaction'**
+  String get interaction;
+
+  /// No description provided for @avatarMovement.
+  ///
+  /// In en, this message translates to:
+  /// **'Avatar movement'**
+  String get avatarMovement;
+
+  /// No description provided for @avatarMovementDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Fly a pot\'s avatar into the conversation header when you open it.'**
+  String get avatarMovementDetail;
+
+  /// No description provided for @characterReveal.
+  ///
+  /// In en, this message translates to:
+  /// **'Show replies character by character'**
+  String get characterReveal;
+
+  /// No description provided for @characterRevealDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Reveal replies that have already arrived, a few characters at a time.'**
+  String get characterRevealDetail;
+
+  /// No description provided for @idleMotion.
+  ///
+  /// In en, this message translates to:
+  /// **'Natural idle motion'**
+  String get idleMotion;
+
+  /// No description provided for @idleMotionDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Idle blinking and small shape actions.'**
+  String get idleMotionDetail;
+
+  /// No description provided for @hapticFeedback.
+  ///
+  /// In en, this message translates to:
+  /// **'Haptic feedback'**
+  String get hapticFeedback;
+
+  /// No description provided for @hapticFeedbackDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Light feedback for switches and actions.'**
+  String get hapticFeedbackDetail;
+
+  /// No description provided for @potExpressions.
+  ///
+  /// In en, this message translates to:
+  /// **'Pot expressions'**
+  String get potExpressions;
+
+  /// No description provided for @proactiveExpressions.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow pots to express proactively'**
+  String get proactiveExpressions;
+
+  /// No description provided for @proactiveExpressionsDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Pots may add a short expression to new replies. Never used for questions, failures or approvals.'**
+  String get proactiveExpressionsDetail;
+
   /// No description provided for @settingsThisDevice.
   ///
   /// In en, this message translates to:

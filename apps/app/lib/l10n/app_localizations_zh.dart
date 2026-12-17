@@ -1238,6 +1238,57 @@ class AppLocalizationsZh extends AppLocalizations {
   String get startTab => '打開 App 時';
 
   @override
+  String get motionEffects => '動態效果';
+
+  @override
+  String get motionEffectsSystem => '跟隨系統';
+
+  @override
+  String get motionEffectsFull => '完整';
+
+  @override
+  String get motionEffectsReduced => '減少';
+
+  @override
+  String get motionEffectsOff => '關閉';
+
+  @override
+  String get interaction => '互動';
+
+  @override
+  String get avatarMovement => '頭像移動';
+
+  @override
+  String get avatarMovementDetail => '開啟對話時，讓 pot 的頭像飛到對話標題。';
+
+  @override
+  String get characterReveal => '逐字顯示回覆';
+
+  @override
+  String get characterRevealDetail => '已收到的回覆會逐字顯示。';
+
+  @override
+  String get idleMotion => '自然待命動作';
+
+  @override
+  String get idleMotionDetail => '待命時的眨眼與形狀小動作。';
+
+  @override
+  String get hapticFeedback => '觸覺回饋';
+
+  @override
+  String get hapticFeedbackDetail => '切換與操作時的輕微回饋。';
+
+  @override
+  String get potExpressions => 'Pot 表情';
+
+  @override
+  String get proactiveExpressions => '允許 pot 主動表達';
+
+  @override
+  String get proactiveExpressionsDetail => 'Pot 可以在新回覆附上短暫表情；不會用於提問、失敗或核准。';
+
+  @override
   String get settingsThisDevice => '這台裝置';
 
   @override
