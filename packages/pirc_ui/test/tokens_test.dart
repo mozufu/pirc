@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../tool/generate_tokens.dart';
+
+Map<String, dynamic> _tokens() =>
+    jsonDecode(File(tokensPath).readAsStringSync()) as Map<String, dynamic>;
+
+List<double> _points(Cubic curve) => [curve.a, curve.b, curve.c, curve.d];
 
 void main() {
   test('tokens.g.dart is generated from the current tokens.json', () {
@@ -17,6 +23,10 @@ void main() {
       compact(generateTokens(File(tokensPath).readAsStringSync())),
       reason: 'Run `dart run tool/generate_tokens.dart` in packages/pirc_ui.',
     );
+    expect(
+      generateTokens(File(tokensPath).readAsStringSync()),
+      generateTokens(File(tokensPath).readAsStringSync()),
+    );
   });
 
   test('light and dark define the same color names', () {
@@ -24,9 +34,219 @@ void main() {
     expect(pircLightColors['accent.default'], const Color(0xFF4B6BA6));
   });
 
+  test('F pot and page-push colors are merged into both themes', () {
+    expect(pircLightColors['pot.badgeLead'], const Color(0xFFE0A526));
+    expect(pircDarkColors['pot.badgeLead'], const Color(0xFFE0A526));
+    expect(pircLightColors['pot.badgeOnColor'], const Color(0xFFFFFFFF));
+    expect(pircDarkColors['pot.badgeOnColor'], const Color(0xFFFFFFFF));
+    expect(pircLightColors['pot.badgeWorkingDot'], const Color(0xFFFFFFFF));
+    expect(pircDarkColors['pot.badgeWorkingDot'], const Color(0xFF0F2A1C));
+    expect(pircLightColors['scrim.push'], const Color(0x0F000000));
+    expect(pircDarkColors['scrim.push'], const Color(0x4D000000));
+    expect(pircLightColors['scrim'], const Color(0x520F1115));
+    expect(pircDarkColors['scrim'], const Color(0x80000000));
+  });
+
   test('breakpoints are ordered', () {
     expect(PircBreakpoints.portrait, lessThan(PircBreakpoints.landscape));
     expect(PircBreakpoints.landscape, lessThan(PircBreakpoints.desktop));
+  });
+
+  test('motion durations, curves, loops and press match F and plans', () {
+    expect(PircMotion.fast, const Duration(milliseconds: 150));
+    expect(PircMotion.standard, const Duration(milliseconds: 250));
+    expect(PircMotion.enter, const Duration(milliseconds: 300));
+    expect(PircMotion.exit, const Duration(milliseconds: 200));
+    expect(PircMotion.react, const Duration(milliseconds: 450));
+    expect(PircMotion.eyeMorph, const Duration(milliseconds: 320));
+    expect(PircMotion.bubbleIn, const Duration(milliseconds: 250));
+    expect(PircMotion.flight, const Duration(milliseconds: 340));
+    expect(PircMotion.flightBack, const Duration(milliseconds: 260));
+    expect(PircMotion.ringDone, const Duration(milliseconds: 650));
+    expect(PircMotion.reducedFade, const Duration(milliseconds: 150));
+    expect(PircMotion.tabIcon, const Duration(milliseconds: 420));
+    expect(PircMotion.badgePop, const Duration(milliseconds: 400));
+    expect(PircMotion.badgeRoll, const Duration(milliseconds: 320));
+    expect(PircMotion.invalidShake, const Duration(milliseconds: 300));
+    expect(PircMotion.attentionFlash, const Duration(milliseconds: 250));
+    expect(PircMotion.attentionFade, const Duration(milliseconds: 600));
+    expect(PircMotion.streamTail, const Duration(milliseconds: 150));
+    expect(PircMotion.cropGuides, const Duration(milliseconds: 250));
+    // E compatibility aliases stay usable.
+    expect(PircMotion.sheet, const Duration(milliseconds: 250));
+    expect(PircMotion.sheet, PircMotion.standard);
+
+    expect(_points(PircMotion.ease), [0.4, 0, 0.2, 1]);
+    expect(_points(PircMotion.standardCurve), [0.4, 0, 0.2, 1]);
+    expect(_points(PircMotion.enterCurve), [0.05, 0.7, 0.1, 1]);
+    expect(_points(PircMotion.exitCurve), [0.3, 0, 0.8, 0.15]);
+    expect(_points(PircMotion.springCurve), [0.2, 0.9, 0.3, 1.25]);
+    expect(_points(PircMotion.eyeMorphCurve), [0.3, 0.8, 0.25, 1]);
+    expect(_points(PircMotion.linearCurve), [0, 0, 1, 1]);
+
+    expect(PircMotion.blink, const Duration(milliseconds: 5600));
+    expect(PircMotion.blinkWorking, const Duration(milliseconds: 6400));
+    expect(PircMotion.breathe, const Duration(milliseconds: 2400));
+    expect(PircMotion.think, const Duration(milliseconds: 4000));
+    expect(PircMotion.talk, const Duration(milliseconds: 900));
+    expect(PircMotion.nudge, const Duration(milliseconds: 3200));
+    expect(PircMotion.typingDots, const Duration(milliseconds: 1200));
+    expect(PircMotion.typingDotStagger, const Duration(milliseconds: 150));
+    expect(PircMotion.ringLap, const Duration(milliseconds: 1000));
+    expect(PircMotion.avatarPulse, const Duration(milliseconds: 1200));
+
+    expect(PircMotion.idleBlinkMin, const Duration(milliseconds: 4000));
+    expect(PircMotion.idleBlinkMax, const Duration(milliseconds: 9000));
+    expect(PircMotion.doubleBlinkChance, 0.05);
+    expect(PircMotion.breatheVariation, 0.05);
+    expect(PircMotion.gazeVariation, 0.08);
+    expect(PircMotion.specialVariation, 0.1);
+    expect(PircMotion.pressScale, 0.94);
+    expect(PircMotion.pressDuration, const Duration(milliseconds: 150));
+  });
+
+  test('E sizes stay usable and F sizes are generated', () {
+    expect(PircSize.touchTargetMin, 44);
+    expect(PircSize.topBar, 56);
+    expect(PircSize.avatarSm, 28);
+    expect(PircSize.avatarMd, 36);
+    expect(PircSize.avatarDefault, 48);
+    expect(PircSize.avatarLg, 88);
+    expect(PircSize.avatarXs, 20);
+    expect(PircSize.avatarStack, 32);
+    expect(PircSize.avatarCrop, 280);
+    expect(PircSize.tabIndicatorWidth, 60);
+    expect(PircSize.tabIndicatorHeight, 32);
+    expect(PircSize.typingBubbleHeight, 40);
+    expect(PircSize.typingBubbleMinWidth, 62);
+    expect(PircSize.typingDotDiameter, 6);
+    expect(PircSize.typingDotGap, 4);
+    expect(PircSize.typingDotRise, 4);
+    expect(PircSize.messageRise, 18);
+    expect(PircSize.messageRiseSmall, 8);
+    expect(PircSize.tabContentShift, 16);
+    expect(PircSize.streamCursorWidth, 2);
+    expect(PircSize.streamCursorHeight, 15);
+    expect(PircRadius.sm, 8);
+    expect(PircRadius.bubble, 18);
+    expect(PircRadius.bubbleTail, 6);
+    expect(PircRadius.tabIndicator, 16);
+  });
+
+  test('pot tokens carry badge, contrast and random-shape values', () {
+    expect(PircPot.paletteDefault.length, 8);
+    expect(PircPot.paletteDefault.first, const Color(0xFFA9BCDD));
+    expect(PircPot.paletteMono.length, 5);
+    expect(PircPot.eyeDark, const Color(0xFF1B1D22));
+    expect(PircPot.eyeLight, const Color(0xFFF4F5F7));
+    expect(PircPot.badgeSizeRatio, 0.34);
+    expect(PircPot.badgeMinSize, 14);
+    expect(PircPot.badgePillRatio, 1.55);
+    expect(PircPot.badgeRing, 2);
+    expect(PircPot.badgeIconRatio, 0.62);
+    expect(PircPot.badgeCrownRatio, 0.68);
+    expect(PircPot.badgeDotRatio, 0.2);
+    expect(PircPot.badgeDotGapRatio, 0.1);
+    expect(PircPot.outlineWidth, 2.4);
+    expect(PircPot.outlineMaxUnits, 16);
+    expect(PircPot.smallEyeMaxSize, 32);
+    expect(PircPot.smallEyeFactor, 1.3);
+    expect(PircPot.eyeLuminanceThreshold, 0.5);
+    expect(PircPot.letterSizeRatio, 0.4);
+    expect(PircPot.letterLuminanceThreshold, 0.55);
+    expect(PircPot.offOpacity, 0.5);
+    expect(PircPot.motionStyleCalm, 1.45);
+    expect(PircPot.motionStyleNatural, 1);
+    expect(PircPot.motionStyleLively, 0.7);
+    expect(PircPot.motionStyleStatic, 0);
+    expect(PircPot.randomSeedMultiplier, 9973);
+    expect(PircPot.randomSeedOffset, 7);
+    expect(PircPot.randomStepIncrement, 1831565813);
+    expect(PircPot.randomAmplitudeBase, 0.025);
+    expect(PircPot.randomAmplitudeSpan, 0.085);
+    expect(PircPot.randomLowHarmonicGain, 1.1);
+    expect(PircPot.randomHighHarmonicGain, 0.6);
+    expect(PircPot.randomPhaseRange, 6.2832);
+    expect(PircPot.randomSampleCount, 72);
+    expect(PircPot.randomRadius, 44);
+    expect(PircPot.randomCenterX, 50);
+    expect(PircPot.randomCenterY, 51);
+    expect(PircPot.randomEyeScaleMin, 0.82);
+    expect(PircPot.randomEyeScaleMax, 1);
+    expect(PircPot.randomEyeScaleFactor, 1.15);
+    expect(PircPot.randomBadgeSample, 27);
+    expect(PircPot.randomBadgeRadiusFactor, 0.9);
+    expect(PircPot.randomBadgeDiagonal, 0.707);
+  });
+
+  test('thresholds and unitless geometry keep their types', () {
+    expect(PircThresholds.replyShow, const Duration(milliseconds: 250));
+    expect(PircThresholds.loadingDelay, const Duration(milliseconds: 300));
+    expect(PircThresholds.gestureEdge, 20);
+    expect(PircThresholds.gestureCommit, 0.4);
+    expect(PircThresholds.gestureFling, 700);
+    expect(PircThresholds.collapseHeight, 0.5);
+    expect(PircThresholds.collapseMaxLines, 12);
+    expect(PircThresholds.collapseMinLines, 3);
+    expect(PircGeometry.pageRetreatRatio, 0.26);
+    expect(PircGeometry.messageInScale, 0.98);
+    expect(PircGeometry.bubbleInScale, 0.9);
+    expect(PircGeometry.sendArrowOutScale, 0.6);
+    expect(PircGeometry.sendStopInScale, 0.5);
+    expect(PircGeometry.typingDotRestOpacity, 0.45);
+    expect(PircGeometry.typingDotPeakOpacity, 1.0);
+  });
+
+  test('tokens and geometry carry the same shared pot values', () {
+    final tokensSource = File(tokensPath).readAsStringSync();
+    final geometrySource = File(geometryPath).readAsStringSync();
+    expect(
+      () => validateTokenGeometryConsistency(tokensSource, geometrySource),
+      returnsNormally,
+    );
+    expect(
+      () => validateTokenGeometryConsistency(
+        tokensSource.replaceFirst('#A9BCDD', '#A9BCDC'),
+        geometrySource,
+      ),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
+  test('malformed token data fails validation', () {
+    final source = File(tokensPath).readAsStringSync();
+    expect(
+      () => generateTokens('{"color": {'),
+      throwsA(isA<FormatException>()),
+    );
+
+    final missingMode = _tokens();
+    (missingMode['color']['dark'] as Map).remove('surface.page');
+    expect(
+      () => generateTokens(jsonEncode(missingMode)),
+      throwsA(isA<FormatException>()),
+    );
+
+    final invalidColor = _tokens();
+    invalidColor['color']['light']['accent.default'] = 'blue';
+    expect(
+      () => generateTokens(jsonEncode(invalidColor)),
+      throwsA(isA<FormatException>()),
+    );
+
+    final invalidCurve = _tokens();
+    invalidCurve['motion']['curve']['standard'] = [0.4, 0, 1];
+    expect(
+      () => generateTokens(jsonEncode(invalidCurve)),
+      throwsA(isA<FormatException>()),
+    );
+
+    final duplicateKey = source.replaceFirst(
+      '"duration": {',
+      '"duration": { "fast": 150,',
+    );
+    expect(duplicateKey, isNot(source));
+    expect(() => generateTokens(duplicateKey), throwsA(isA<FormatException>()));
   });
 
   for (final brightness in Brightness.values) {

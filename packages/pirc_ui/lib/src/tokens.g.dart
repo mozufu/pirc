@@ -7,6 +7,8 @@ import 'package:flutter/painting.dart';
 
 import 'token_types.dart';
 
+export 'pot_geometry.g.dart';
+
 const pircLightColors = <String, Color>{
   'surface.page': Color(0xFFFFFFFF),
   'surface.sidebar': Color(0xFFF9FAFB),
@@ -40,6 +42,7 @@ const pircLightColors = <String, Color>{
   'code.bg': Color(0xFFF6F7F9),
   'code.text': Color(0xFF24292F),
   'scrim': Color(0x520F1115),
+  'scrim.push': Color(0x0F000000),
   'action.primary': Color(0xFF0F1115),
   'action.onPrimary': Color(0xFFFFFFFF),
   'avatar.1': Color(0xFF5A6E93),
@@ -50,6 +53,9 @@ const pircLightColors = <String, Color>{
   'avatar.ink': Color(0xFFFFFFFF),
   'status.working': Color(0xFF308E63),
   'status.workingDot': Color(0xFFFFFFFF),
+  'pot.badgeLead': Color(0xFFE0A526),
+  'pot.badgeOnColor': Color(0xFFFFFFFF),
+  'pot.badgeWorkingDot': Color(0xFFFFFFFF),
 };
 
 const pircDarkColors = <String, Color>{
@@ -85,6 +91,7 @@ const pircDarkColors = <String, Color>{
   'code.bg': Color(0xFF1E1E20),
   'code.text': Color(0xFFE1E4E8),
   'scrim': Color(0x80000000),
+  'scrim.push': Color(0x4D000000),
   'action.primary': Color(0xFFF9FAFB),
   'action.onPrimary': Color(0xFF151517),
   'avatar.1': Color(0xFF8EA3CC),
@@ -95,6 +102,9 @@ const pircDarkColors = <String, Color>{
   'avatar.ink': Color(0xFF141416),
   'status.working': Color(0xFF66C093),
   'status.workingDot': Color(0xFF0F2A1C),
+  'pot.badgeLead': Color(0xFFE0A526),
+  'pot.badgeOnColor': Color(0xFFFFFFFF),
+  'pot.badgeWorkingDot': Color(0xFF0F2A1C),
 };
 
 const pircTerminalColors = <String, Color>{
@@ -114,43 +124,59 @@ const pircTerminalColors = <String, Color>{
 
 /// Type scale: font size, line height and weight per role.
 abstract final class PircType {
-  static const display = PircTypeSpec(size: 24, lineHeight: 32, weight: 600);
-  static const titleSheet = PircTypeSpec(size: 20, lineHeight: 28, weight: 600);
-  static const titleCard = PircTypeSpec(size: 17, lineHeight: 24, weight: 600);
-  static const titleBar = PircTypeSpec(size: 16, lineHeight: 22, weight: 600);
+  static const display = PircTypeSpec(
+    size: 24.0,
+    lineHeight: 32.0,
+    weight: 600,
+  );
+  static const titleSheet = PircTypeSpec(
+    size: 20.0,
+    lineHeight: 28.0,
+    weight: 600,
+  );
+  static const titleCard = PircTypeSpec(
+    size: 17.0,
+    lineHeight: 24.0,
+    weight: 600,
+  );
+  static const titleBar = PircTypeSpec(
+    size: 16.0,
+    lineHeight: 22.0,
+    weight: 600,
+  );
   static const bodyReading = PircTypeSpec(
-    size: 16,
-    lineHeight: 28,
+    size: 16.0,
+    lineHeight: 28.0,
     weight: 400,
   );
   static const bodyReader = PircTypeSpec(
     size: 16.5,
-    lineHeight: 29,
+    lineHeight: 29.0,
     weight: 400,
   );
-  static const row = PircTypeSpec(size: 15, lineHeight: 22, weight: 400);
-  static const button = PircTypeSpec(size: 15, lineHeight: 20, weight: 500);
+  static const row = PircTypeSpec(size: 15.0, lineHeight: 22.0, weight: 400);
+  static const button = PircTypeSpec(size: 15.0, lineHeight: 20.0, weight: 500);
   static const secondary = PircTypeSpec(
-    size: 13,
-    lineHeight: 18,
+    size: 13.0,
+    lineHeight: 18.0,
     weight: 400,
     color: 'text.muted',
   );
   static const labelSection = PircTypeSpec(
     size: 12.5,
-    lineHeight: 18,
+    lineHeight: 18.0,
     weight: 600,
     letterSpacing: 0.5,
     color: 'text.muted',
   );
   static const caption = PircTypeSpec(
     size: 12.5,
-    lineHeight: 18,
+    lineHeight: 18.0,
     weight: 400,
     color: 'text.muted',
   );
-  static const monoCode = PircTypeSpec(size: 13, lineHeight: 20);
-  static const monoTerminal = PircTypeSpec(size: 12.5, lineHeight: 18);
+  static const monoCode = PircTypeSpec(size: 13.0, lineHeight: 20.0);
+  static const monoTerminal = PircTypeSpec(size: 12.5, lineHeight: 18.0);
 }
 
 abstract final class PircRadius {
@@ -161,6 +187,9 @@ abstract final class PircRadius {
   static const double panel = 28;
   static const double pill = 999;
   static const double deviceTablet = 24;
+  static const double bubble = 18;
+  static const double bubbleTail = 6;
+  static const double tabIndicator = 16;
 }
 
 abstract final class PircSpacing {
@@ -197,6 +226,21 @@ abstract final class PircSize {
   static const double statusPillHeightMd = 14;
   static const double tabBarHeight = 56;
   static const double railWidth = 72;
+  static const double avatarXs = 20;
+  static const double avatarStack = 32;
+  static const double avatarCrop = 280;
+  static const double tabIndicatorWidth = 60;
+  static const double tabIndicatorHeight = 32;
+  static const double typingBubbleHeight = 40;
+  static const double typingBubbleMinWidth = 62;
+  static const double typingDotDiameter = 6;
+  static const double typingDotGap = 4;
+  static const double typingDotRise = 4;
+  static const double messageRise = 18;
+  static const double messageRiseSmall = 8;
+  static const double tabContentShift = 16;
+  static const double streamCursorWidth = 2;
+  static const double streamCursorHeight = 15;
 }
 
 /// Shadows; an empty list means the surface relies on its fill.
@@ -231,13 +275,145 @@ abstract final class PircElevation {
 
 /// Smallest window width of each layout.
 abstract final class PircBreakpoints {
-  static const double portrait = 600;
-  static const double landscape = 900;
-  static const double desktop = 1200;
+  static const double portrait = 600.0;
+  static const double landscape = 900.0;
+  static const double desktop = 1200.0;
 }
 
+/// Shared motion durations, loops, curves and press values.
 abstract final class PircMotion {
-  static const ease = Cubic(0.4, 0, 0.2, 1);
   static const fast = Duration(milliseconds: 150);
-  static const sheet = Duration(milliseconds: 250);
+  static const standard = Duration(milliseconds: 250);
+  static const enter = Duration(milliseconds: 300);
+  static const exit = Duration(milliseconds: 200);
+  static const react = Duration(milliseconds: 450);
+  static const eyeMorph = Duration(milliseconds: 320);
+  static const bubbleIn = Duration(milliseconds: 250);
+  static const flight = Duration(milliseconds: 340);
+  static const flightBack = Duration(milliseconds: 260);
+  static const ringDone = Duration(milliseconds: 650);
+  static const reducedFade = Duration(milliseconds: 150);
+  static const tabIcon = Duration(milliseconds: 420);
+  static const badgePop = Duration(milliseconds: 400);
+  static const badgeRoll = Duration(milliseconds: 320);
+  static const invalidShake = Duration(milliseconds: 300);
+  static const attentionFlash = Duration(milliseconds: 250);
+  static const attentionFade = Duration(milliseconds: 600);
+  static const streamTail = Duration(milliseconds: 150);
+  static const cropGuides = Duration(milliseconds: 250);
+  static const sheet = standard;
+  static const blink = Duration(milliseconds: 5600);
+  static const blinkWorking = Duration(milliseconds: 6400);
+  static const breathe = Duration(milliseconds: 2400);
+  static const think = Duration(milliseconds: 4000);
+  static const talk = Duration(milliseconds: 900);
+  static const nudge = Duration(milliseconds: 3200);
+  static const typingDots = Duration(milliseconds: 1200);
+  static const typingDotStagger = Duration(milliseconds: 150);
+  static const ringLap = Duration(milliseconds: 1000);
+  static const avatarPulse = Duration(milliseconds: 1200);
+  static const idleBlinkMin = Duration(milliseconds: 4000);
+  static const idleBlinkMax = Duration(milliseconds: 9000);
+  static const ease = Cubic(0.4, 0, 0.2, 1);
+  static const standardCurve = ease;
+  static const enterCurve = Cubic(0.05, 0.7, 0.1, 1);
+  static const exitCurve = Cubic(0.3, 0, 0.8, 0.15);
+  static const springCurve = Cubic(0.2, 0.9, 0.3, 1.25);
+  static const eyeMorphCurve = Cubic(0.3, 0.8, 0.25, 1);
+  static const linearCurve = Cubic(0, 0, 1, 1);
+  static const double doubleBlinkChance = 0.05;
+  static const double breatheVariation = 0.05;
+  static const double gazeVariation = 0.08;
+  static const double specialVariation = 0.1;
+  static const double pressScale = 0.94;
+  static const pressDuration = Duration(milliseconds: 150);
+}
+
+/// Pot appearance, badge, contrast and random-shape constants.
+abstract final class PircPot {
+  static const paletteDefault = <Color>[
+    Color(0xFFA9BCDD),
+    Color(0xFFA8C9B4),
+    Color(0xFFE2B49C),
+    Color(0xFFC3B5E0),
+    Color(0xFFDCCB96),
+    Color(0xFFC4C9D1),
+    Color(0xFFEDC9A8),
+    Color(0xFF363B44),
+  ];
+  static const paletteMono = <Color>[
+    Color(0xFF5A6E93),
+    Color(0xFF4D8174),
+    Color(0xFFA26A55),
+    Color(0xFF7C6690),
+    Color(0xFF7A7650),
+  ];
+  static const eyeDark = Color(0xFF1B1D22);
+  static const eyeLight = Color(0xFFF4F5F7);
+  static const double badgeSizeRatio = 0.34;
+  static const double badgeMinSize = 14;
+  static const double badgePillRatio = 1.55;
+  static const double badgeRing = 2;
+  static const double outlineWidth = 2.4;
+  static const double smallEyeMaxSize = 32;
+  static const double smallEyeFactor = 1.3;
+  static const double badgeIconRatio = 0.62;
+  static const double badgeCrownRatio = 0.68;
+  static const double badgeDotRatio = 0.2;
+  static const double badgeDotGapRatio = 0.1;
+  static const double eyeLuminanceThreshold = 0.5;
+  static const double letterSizeRatio = 0.4;
+  static const double letterLuminanceThreshold = 0.55;
+  static const double outlineMaxUnits = 16;
+  static const double offOpacity = 0.5;
+  static const double motionStyleCalm = 1.45;
+  static const double motionStyleNatural = 1;
+  static const double motionStyleLively = 0.7;
+  static const double motionStyleStatic = 0;
+  static const double randomEyeDy = 1;
+  static const double randomSeedMultiplier = 9973;
+  static const double randomSeedOffset = 7;
+  static const double randomStepIncrement = 1831565813;
+  static const double randomAmplitudeBase = 0.025;
+  static const double randomAmplitudeSpan = 0.085;
+  static const double randomLowHarmonicGain = 1.1;
+  static const double randomHighHarmonicGain = 0.6;
+  static const double randomPhaseRange = 6.2832;
+  static const double randomSampleCount = 72;
+  static const double randomRadius = 44;
+  static const double randomCenterX = 50;
+  static const double randomCenterY = 51;
+  static const double randomEyeScaleMin = 0.82;
+  static const double randomEyeScaleMax = 1;
+  static const double randomEyeScaleFactor = 1.15;
+  static const double randomBadgeSample = 27;
+  static const double randomBadgeRadiusFactor = 0.9;
+  static const double randomBadgeDiagonal = 0.707;
+}
+
+/// Thresholds in ms, logical px, px/s, ratios and line counts.
+abstract final class PircThresholds {
+  static const replyShow = Duration(milliseconds: 250);
+  static const loadingDelay = Duration(milliseconds: 300);
+
+  /// Logical px.
+  static const double gestureEdge = 20.0;
+  static const double gestureCommit = 0.4;
+  static const double collapseHeight = 0.5;
+
+  /// Logical px per second.
+  static const double gestureFling = 700.0;
+  static const int collapseMaxLines = 12;
+  static const int collapseMinLines = 3;
+}
+
+/// Unitless transition ratios, scale offsets and opacities.
+abstract final class PircGeometry {
+  static const double pageRetreatRatio = 0.26;
+  static const double messageInScale = 0.98;
+  static const double bubbleInScale = 0.9;
+  static const double sendArrowOutScale = 0.6;
+  static const double sendStopInScale = 0.5;
+  static const double typingDotRestOpacity = 0.45;
+  static const double typingDotPeakOpacity = 1.0;
 }
