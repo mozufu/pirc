@@ -301,4 +301,220 @@ void main() {
       );
     }
   });
+  group('overlays', () {
+    for (final brightness in Brightness.values) {
+      test('$brightness dialog, sheet, snackbar and menu tokens', () {
+        final theme = PircTheme.of(brightness);
+        final colors = PircTheme.colors(brightness);
+        expect(theme.dialogTheme.backgroundColor, colors['surface.layer']);
+        expect(theme.dialogTheme.surfaceTintColor, Colors.transparent);
+        expect(theme.dialogTheme.titleTextStyle?.fontSize, 20);
+        expect(theme.dialogTheme.titleTextStyle?.fontWeight, FontWeight.w600);
+        expect(theme.dialogTheme.barrierColor, colors['scrim']);
+        final dialogShape = theme.dialogTheme.shape! as RoundedRectangleBorder;
+        expect(
+          (dialogShape.borderRadius as BorderRadius).topLeft.x,
+          PircRadius.xl,
+        );
+        expect(theme.bottomSheetTheme.backgroundColor, colors['surface.layer']);
+        expect(
+          theme.bottomSheetTheme.modalBackgroundColor,
+          colors['surface.layer'],
+        );
+        expect(theme.bottomSheetTheme.showDragHandle, isTrue);
+        expect(theme.bottomSheetTheme.dragHandleColor, colors['line.strong']);
+        final sheetShape =
+            theme.bottomSheetTheme.shape! as RoundedRectangleBorder;
+        final sheetRadius = sheetShape.borderRadius as BorderRadius;
+        expect(sheetRadius.topLeft.x, PircRadius.panel);
+        expect(sheetRadius.bottomLeft.x, 0);
+        final snack = theme.snackBarTheme;
+        expect(snack.behavior, SnackBarBehavior.floating);
+        expect(snack.backgroundColor, colors['text.primary']);
+        expect(snack.contentTextStyle?.color, colors['surface.page']);
+        expect(snack.shape, isA<StadiumBorder>());
+        expect(snack.width, isNotNull);
+        expect(snack.insetPadding, isNull);
+        expect(theme.popupMenuTheme.color, colors['surface.layer']);
+        expect(theme.popupMenuTheme.surfaceTintColor, Colors.transparent);
+        final menuShape = theme.popupMenuTheme.shape! as RoundedRectangleBorder;
+        expect(
+          (menuShape.borderRadius as BorderRadius).topLeft.x,
+          PircRadius.lg,
+        );
+      });
+
+      testWidgets('$brightness opens styled dialog, sheet and snackbar', (
+        tester,
+      ) async {
+        final colors = PircTheme.colors(brightness);
+        String? dialogResult;
+        await _pump(
+          tester,
+          Scaffold(
+            body: Builder(
+              builder: (context) => Column(
+                children: [
+                  TextButton(
+                    key: const Key('dialog'),
+                    onPressed: () async {
+                      dialogResult = await showDialog<String>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('Dialog title'),
+                          content: const Text('Dialog body'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context, 'yes'),
+                              child: const Text('Confirm'),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                    child: const Text('Dialog'),
+                  ),
+                  TextButton(
+                    key: const Key('sheet'),
+                    onPressed: () => showModalBottomSheet<void>(
+                      context: context,
+                      builder: (context) => const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text('Sheet body'),
+                      ),
+                    ),
+                    child: const Text('Sheet'),
+                  ),
+                  TextButton(
+                    key: const Key('snack'),
+                    onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'A long notice that still fits a narrow window.',
+                        ),
+                      ),
+                    ),
+                    child: const Text('Snack'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          brightness: brightness,
+        );
+        await tester.tap(find.byKey(const Key('dialog')));
+        await tester.pumpAndSettle();
+        final dialogMaterial = tester.widget<Material>(
+          find
+              .descendant(
+                of: find.byType(AlertDialog),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(dialogMaterial.color, colors['surface.layer']);
+        final titleStyle = tester
+            .renderObject<RenderParagraph>(find.text('Dialog title'))
+            .text
+            .style!;
+        expect(titleStyle.fontSize, 20);
+        expect(titleStyle.fontWeight, FontWeight.w600);
+        await tester.tap(find.text('Confirm'));
+        await tester.pumpAndSettle();
+        expect(dialogResult, 'yes');
+
+        await tester.tap(find.byKey(const Key('sheet')));
+        await tester.pumpAndSettle();
+        expect(find.text('Sheet body'), findsOneWidget);
+        final sheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
+        expect(sheet.backgroundColor ?? colors['surface.layer'], isNotNull);
+        final sheetMaterial = tester.widget<Material>(
+          find
+              .descendant(
+                of: find.byType(BottomSheet),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(sheetMaterial.color, colors['surface.layer']);
+        final sheetShape =
+            tester
+                    .widget<Material>(
+                      find
+                          .descendant(
+                            of: find.byType(BottomSheet),
+                            matching: find.byType(Material),
+                          )
+                          .first,
+                    )
+                    .shape!
+                as RoundedRectangleBorder;
+        expect(
+          (sheetShape.borderRadius as BorderRadius).topLeft.x,
+          PircRadius.panel,
+        );
+        Navigator.of(tester.element(find.text('Sheet body'))).pop();
+        await tester.pumpAndSettle();
+        expect(find.text('Sheet body'), findsNothing);
+
+        await tester.tap(find.byKey(const Key('snack')));
+        await tester.pumpAndSettle();
+        expect(find.byType(SnackBar), findsOneWidget);
+        final snackMaterial = tester.widget<Material>(
+          find
+              .descendant(
+                of: find.byType(SnackBar),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(snackMaterial.color, colors['text.primary']);
+        expect(snackMaterial.shape, isA<StadiumBorder>());
+        expect(
+          tester.getSize(find.byType(SnackBar)).width,
+          lessThanOrEqualTo(420),
+        );
+      });
+    }
+
+    testWidgets('snackbar fits a narrow window and stays centered at 700', (
+      tester,
+    ) async {
+      for (final width in [320.0, 700.0]) {
+        await _pump(
+          tester,
+          Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('Saved locally'))),
+                child: const Text('Show'),
+              ),
+            ),
+          ),
+          size: Size(width, 700),
+        );
+        await tester.tap(find.text('Show'));
+        await tester.pumpAndSettle();
+        final rect = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(SnackBar),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(rect.width, lessThanOrEqualTo(420));
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(width));
+        expect(rect.center.dx, closeTo(width / 2, 1));
+        expect(tester.takeException(), isNull);
+        ScaffoldMessenger.of(
+          tester.element(find.byType(Scaffold)),
+        ).hideCurrentSnackBar();
+        await tester.pumpAndSettle();
+      }
+    });
+  });
 }

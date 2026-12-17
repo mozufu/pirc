@@ -755,7 +755,6 @@ Future<void> _showLimitsSheet(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    backgroundColor: PircColorTokens.of(context)['surface.grouped'],
     builder: (context) => SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
@@ -765,7 +764,10 @@ Future<void> _showLimitsSheet(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * 0.85,
           ),
-          child: builder(start),
+          child: ColoredBox(
+            color: PircColorTokens.of(context)['surface.grouped'],
+            child: builder(start),
+          ),
         ),
       ),
     ),
@@ -788,64 +790,66 @@ Future<_ReaderPick?> _showReaderSheet(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    backgroundColor: PircColorTokens.of(context)['surface.grouped'],
     builder: (context) => SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.85,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Text(
-                l10n.potsReaderModel,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.only(top: 8, bottom: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    GroupedList(
-                      children: [
-                        RadioRow(
-                          key: const ValueKey('reader-default'),
-                          title: l10n.potsReaderModelUseDefault,
-                          subtitle: l10n.potsReaderModelUseDefaultDetail,
-                          selected: chosen == null,
-                          onTap: () => Navigator.pop(context, (model: null)),
-                        ),
-                        for (final model in models)
-                          RadioRow(
-                            key: ValueKey(
-                              'reader-pick-${model.provider}-${model.id}',
-                            ),
-                            title: model.name,
-                            subtitle: providerLabel(model.provider),
-                            selected:
-                                chosen?.provider == model.provider &&
-                                chosen?.model == model.id,
-                            onTap: () => Navigator.pop(context, (
-                              model: PotModelChoice(
-                                provider: model.provider,
-                                model: model.id,
-                              ),
-                            )),
-                          ),
-                      ],
-                    ),
-                    if (models.isEmpty) GroupNote(l10n.potNoModels),
-                    GroupNote(l10n.potsReaderModelNote),
-                  ],
+        child: ColoredBox(
+          color: PircColorTokens.of(context)['surface.grouped'],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: Text(
+                  l10n.potsReaderModel,
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
-            ),
-          ],
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(top: 8, bottom: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      GroupedList(
+                        children: [
+                          RadioRow(
+                            key: const ValueKey('reader-default'),
+                            title: l10n.potsReaderModelUseDefault,
+                            subtitle: l10n.potsReaderModelUseDefaultDetail,
+                            selected: chosen == null,
+                            onTap: () => Navigator.pop(context, (model: null)),
+                          ),
+                          for (final model in models)
+                            RadioRow(
+                              key: ValueKey(
+                                'reader-pick-${model.provider}-${model.id}',
+                              ),
+                              title: model.name,
+                              subtitle: providerLabel(model.provider),
+                              selected:
+                                  chosen?.provider == model.provider &&
+                                  chosen?.model == model.id,
+                              onTap: () => Navigator.pop(context, (
+                                model: PotModelChoice(
+                                  provider: model.provider,
+                                  model: model.id,
+                                ),
+                              )),
+                            ),
+                        ],
+                      ),
+                      if (models.isEmpty) GroupNote(l10n.potNoModels),
+                      GroupNote(l10n.potsReaderModelNote),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     ),

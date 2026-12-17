@@ -325,7 +325,6 @@ Future<void> _showSheet(BuildContext context, WidgetBuilder builder) =>
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      backgroundColor: PircColorTokens.of(context)['surface.grouped'],
       builder: (context) => SafeArea(
         child: Padding(
           padding: EdgeInsets.only(
@@ -335,7 +334,10 @@ Future<void> _showSheet(BuildContext context, WidgetBuilder builder) =>
             constraints: BoxConstraints(
               maxHeight: MediaQuery.sizeOf(context).height * 0.85,
             ),
-            child: builder(context),
+            child: ColoredBox(
+              color: PircColorTokens.of(context)['surface.grouped'],
+              child: builder(context),
+            ),
           ),
         ),
       ),

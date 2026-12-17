@@ -172,6 +172,72 @@ abstract final class PircTheme {
           animationDuration: PircMotion.standard,
         ),
       ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: colors['surface.layer'],
+        surfaceTintColor: Colors.transparent,
+        elevation: dark ? 0 : 6,
+        shadowColor: dark ? Colors.transparent : colors['text.primary'],
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(PircRadius.xl),
+        ),
+        titleTextStyle: textTheme.titleLarge,
+        contentTextStyle: textTheme.bodyMedium,
+        actionsPadding: const EdgeInsets.fromLTRB(
+          PircSpacing.stackLg,
+          0,
+          PircSpacing.stackLg,
+          PircSpacing.stackLg,
+        ),
+        insetPadding: const EdgeInsets.symmetric(
+          horizontal: PircSpacing.stackXl,
+          vertical: PircSpacing.stackXl,
+        ),
+        barrierColor: colors['scrim'],
+        clipBehavior: Clip.antiAlias,
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: colors['surface.layer'],
+        modalBackgroundColor: colors['surface.layer'],
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        modalElevation: dark ? 0 : 6,
+        shadowColor: dark ? Colors.transparent : colors['text.primary'],
+        modalBarrierColor: colors['scrim'],
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(PircRadius.panel),
+          ),
+        ),
+        showDragHandle: true,
+        dragHandleColor: colors['line.strong'],
+        dragHandleSize: const Size(36, 5),
+        clipBehavior: Clip.antiAlias,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        width: 420,
+        backgroundColor: colors['text.primary'],
+        contentTextStyle: textTheme.bodyMedium?.copyWith(
+          fontSize: 14,
+          height: 20 / 14,
+          color: colors['surface.page'],
+        ),
+        actionTextColor: colors['surface.page'],
+        disabledActionTextColor: colors['surface.page'].withValues(alpha: 0.5),
+        elevation: dark ? 0 : 6,
+        shape: const StadiumBorder(),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: colors['surface.layer'],
+        surfaceTintColor: Colors.transparent,
+        elevation: dark ? 0 : 6,
+        shadowColor: dark ? Colors.transparent : colors['text.primary'],
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(PircRadius.lg),
+        ),
+        menuPadding: const EdgeInsets.symmetric(vertical: PircSpacing.stackXs),
+        textStyle: textTheme.bodyMedium,
+      ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
           color: colors['text.primary'],

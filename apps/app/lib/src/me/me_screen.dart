@@ -484,7 +484,6 @@ Future<void> showEditProfileSheet(BuildContext context) {
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    backgroundColor: PircColorTokens.of(context)['surface.layer'],
     builder: (context) => SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
