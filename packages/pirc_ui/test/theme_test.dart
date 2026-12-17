@@ -94,6 +94,28 @@ void main() {
       });
     });
   }
+  group('font fallback', () {
+    for (final brightness in Brightness.values) {
+      test('$brightness fallback reaches app text and component styles', () {
+        const fallback = ['PircWebCjk_0', 'PircWebCjk_1'];
+        final theme = PircTheme.of(brightness, fontFamilyFallback: fallback);
+        expect(theme.textTheme.bodyMedium?.fontFamilyFallback, fallback);
+        expect(theme.primaryTextTheme.bodyMedium?.fontFamilyFallback, fallback);
+        expect(
+          theme.listTileTheme.titleTextStyle?.fontFamilyFallback,
+          fallback,
+        );
+        expect(theme.appBarTheme.titleTextStyle?.fontFamilyFallback, fallback);
+        expect(theme.dialogTheme.titleTextStyle?.fontFamilyFallback, fallback);
+        expect(
+          theme.filledButtonTheme.style!.textStyle!
+              .resolve({})!
+              .fontFamilyFallback,
+          fallback,
+        );
+      });
+    }
+  });
   group('buttons', () {
     for (final brightness in Brightness.values) {
       test('$brightness component text keeps the resolved ThemeData font', () {

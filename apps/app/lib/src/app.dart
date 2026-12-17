@@ -14,6 +14,7 @@ import 'notifications/notification_open.dart';
 import 'preferences.dart';
 import 'render_bridge.dart';
 import 'router.dart';
+import 'web_cjk_fonts.dart';
 
 /// The app's locales: the generated catalogs (`en`, and `zh` in Traditional
 /// Chinese) plus `zh_TW`. `zh_TW` has no catalog of its own; the app's strings
@@ -56,12 +57,18 @@ class PircApp extends ConsumerWidget {
     ref.listen(backgroundTargetProvider, (_, _) {});
     final textScale = ref.watch(textScaleProvider);
     final motionPreference = ref.watch(motionPreferenceProvider);
+    final fontFamilyFallback = ref.watch(
+      webCjkFontsProvider.select((state) => state.families),
+    );
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
       routerConfig: ref.watch(routerProvider),
-      theme: appTheme(Brightness.light),
-      darkTheme: appTheme(Brightness.dark),
+      theme: appTheme(Brightness.light, fontFamilyFallback: fontFamilyFallback),
+      darkTheme: appTheme(
+        Brightness.dark,
+        fontFamilyFallback: fontFamilyFallback,
+      ),
       themeMode: ref.watch(themeModeProvider),
       locale: localeFor(ref.watch(languageProvider)),
       supportedLocales: supportedLocales,
@@ -86,7 +93,7 @@ class PircApp extends ConsumerWidget {
             preference: motionPreference,
             child: Theme(
               data: withResponsiveAppBar(Theme.of(context), media.size.width),
-              child: ConnectionFrame(child: child!),
+              child: WebCjkFontsScope(child: ConnectionFrame(child: child!)),
             ),
           ),
         );

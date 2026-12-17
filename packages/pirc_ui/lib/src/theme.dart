@@ -71,12 +71,20 @@ class PircElevationTokens extends ThemeExtension<PircElevationTokens> {
 
 /// Light and dark themes built from `docs/design/tokens.json`.
 abstract final class PircTheme {
-  static final _themes = <Brightness, ThemeData>{};
+  static final _themes = <String, ThemeData>{};
 
   /// Themes are cached: a stable identity avoids theme animations that would
   /// relayout every text block.
-  static ThemeData of(Brightness brightness) =>
-      _themes.putIfAbsent(brightness, () => _build(brightness));
+  static ThemeData of(
+    Brightness brightness, {
+    List<String> fontFamilyFallback = const [],
+  }) {
+    final key = '${brightness.name}:${fontFamilyFallback.join(',')}';
+    return _themes.putIfAbsent(
+      key,
+      () => _build(brightness, fontFamilyFallback),
+    );
+  }
 
   /// Color values for [brightness], including the terminal palette as
   /// `terminal.*`.
@@ -86,7 +94,10 @@ abstract final class PircTheme {
       'terminal.$key': value,
   };
 
-  static ThemeData _build(Brightness brightness) {
+  static ThemeData _build(
+    Brightness brightness,
+    List<String> fontFamilyFallback,
+  ) {
     final dark = brightness == Brightness.dark;
     final colors = PircColorTokens(PircTheme.colors(brightness));
     final scheme =
@@ -136,11 +147,14 @@ abstract final class PircTheme {
     // ThemeData resolves the platform font family on its text theme. Start
     // from that resolved theme so component text styles keep that family
     // instead of falling back to the engine default.
-    final resolvedTextTheme = ThemeData(
+    final baseTextTheme = ThemeData(
       useMaterial3: true,
       brightness: brightness,
       textTheme: rawTextTheme,
     ).textTheme;
+    final resolvedTextTheme = fontFamilyFallback.isEmpty
+        ? baseTextTheme
+        : baseTextTheme.apply(fontFamilyFallback: fontFamilyFallback);
     final iconButtonForeground = WidgetStateProperty.resolveWith<Color?>(
       (states) => states.contains(WidgetState.disabled)
           ? colors['text.faint']
@@ -733,6 +747,11 @@ abstract final class PircTheme {
       ),
     );
     return theme.copyWith(
+      primaryTextTheme: fontFamilyFallback.isEmpty
+          ? theme.primaryTextTheme
+          : theme.primaryTextTheme.apply(
+              fontFamilyFallback: fontFamilyFallback,
+            ),
       badgeTheme: BadgeThemeData(
         // Tab badges are yellow with white 10/700 text, 16 high (E). The
         // style starts from the text theme so it keeps the app's font

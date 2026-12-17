@@ -29,16 +29,24 @@ RenderColors renderColors(Brightness brightness) {
   });
 }
 
-final _themes = <Brightness, ThemeData>{};
+final _themes = <String, ThemeData>{};
 
 /// The app theme: design tokens plus the renderer's color extension.
-ThemeData appTheme(Brightness brightness) =>
-    _themes.putIfAbsent(brightness, () {
-      final base = PircTheme.of(brightness);
-      return base.copyWith(
-        extensions: [...base.extensions.values, renderColors(brightness)],
-      );
-    });
+ThemeData appTheme(
+  Brightness brightness, {
+  List<String> fontFamilyFallback = const [],
+}) => _themes.putIfAbsent(
+  '${brightness.name}:${fontFamilyFallback.join(',')}',
+  () {
+    final base = PircTheme.of(
+      brightness,
+      fontFamilyFallback: fontFamilyFallback,
+    );
+    return base.copyWith(
+      extensions: [...base.extensions.values, renderColors(brightness)],
+    );
+  },
+);
 
 /// Keeps the renderer's language in step with the app's locale.
 class AppRenderLocalizations extends CatalogRenderLocalizations {

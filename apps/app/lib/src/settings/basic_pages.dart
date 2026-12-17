@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,8 +10,17 @@ import '../calendar/calendar_data.dart';
 import '../connection/connection.dart';
 import '../format.dart';
 import '../preferences.dart';
+import '../web_cjk_fonts.dart';
 import 'settings_widgets.dart';
 import 'traditional_chinese_label.dart';
+
+Future<void> _selectTraditionalChinese(
+  WidgetRef ref,
+  LanguageNotifier languages,
+) async {
+  await ref.read(webCjkFontsProvider.notifier).ensureUi();
+  languages.select('zh-TW');
+}
 
 /// General: language, appearance, text size, time zone and the tab the app
 /// opens on.
@@ -53,7 +64,9 @@ class GeneralPage extends ConsumerWidget {
                 l10n.languageTraditionalChinese,
               ),
               selected: language == 'zh-TW',
-              onTap: () => languages.select('zh-TW'),
+              onTap: () {
+                unawaited(_selectTraditionalChinese(ref, languages));
+              },
             ),
           ],
         ),

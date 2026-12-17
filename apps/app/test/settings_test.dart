@@ -79,6 +79,20 @@ void main() {
     expect(find.text('繁體中文'), findsOneWidget);
   });
 
+  appTest('general: choosing Traditional Chinese saves the language', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      location: '/settings/general',
+    );
+    await _open(tester, '繁體中文');
+    expect(container.read(languageProvider), 'zh-TW');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(PrefKeys.language), 'zh-TW');
+  });
+
   appTest('general: the time zone is the device\'s or a fixed offset', (
     tester,
   ) async {
