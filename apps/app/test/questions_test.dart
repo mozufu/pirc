@@ -1,14 +1,18 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/work/questions.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
+
+const _menuKey = ValueKey<String>('pirc-select-menu');
 
 final _now = DateTime(2026, 11, 25, 11);
 int _in(Duration d) => _now.add(d).millisecondsSinceEpoch;
@@ -486,9 +490,52 @@ void main() {
       'watermark': {'epoch': 1, 'sequence': 4},
     });
     await tester.pumpAndSettle();
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('Approval mode'), findsOneWidget);
     await tester.tap(find.byTooltip('Approval mode'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Full access'));
+    expect(find.byKey(_menuKey), findsOneWidget);
+    expect(
+      tester.getSemantics(find.widgetWithText(PircOptionRow, 'Auto')),
+      isSemantics(
+        label: 'Auto',
+        isButton: true,
+        isEnabled: true,
+        isSelected: true,
+        isInMutuallyExclusiveGroup: true,
+        hasTapAction: true,
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(s.gateway!.sent('POST', '/api/sessions/s2/commands'), isEmpty);
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircActionMenu<String>>(),
+      isNotNull,
+    );
+
+    // Selecting the current mode closes without sending.
+    await tester.tap(find.byTooltip('Approval mode'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PircOptionRow, 'Auto'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(s.gateway!.sent('POST', '/api/sessions/s2/commands'), isEmpty);
+
+    await tester.tap(find.byTooltip('Approval mode'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PircOptionRow, 'Full access'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('without asking'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(s.gateway!.sent('POST', '/api/sessions/s2/commands'), isEmpty);
+
+    await tester.tap(find.byTooltip('Approval mode'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PircOptionRow, 'Full access'));
     await tester.pumpAndSettle();
     expect(find.textContaining('without asking'), findsOneWidget);
     await tester.tap(find.text('Allow full access'));
@@ -498,5 +545,7 @@ void main() {
       'type': 'set_approval_mode',
       'mode': 'full-access',
     });
+    expect(s.gateway!.sent('POST', '/api/sessions/s2/commands'), hasLength(1));
+    semantics.dispose();
   });
 }

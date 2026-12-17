@@ -669,17 +669,16 @@ class ApprovalModeButton extends ConsumerWidget {
       'full-access' => l10n.approvalFullAccess,
       _ => l10n.approvalAuto,
     };
-    return PopupMenuButton<String>(
+    return PircActionMenu<String>(
       tooltip: l10n.approvalMode,
       enabled: enabled,
-      icon: Icon(
-        mode == 'full-access'
-            ? LucideIcons.shieldOff
-            : mode == 'read-only'
-            ? LucideIcons.shieldCheck
-            : LucideIcons.shield,
-      ),
-      initialValue: mode,
+      icon: mode == 'full-access'
+          ? LucideIcons.shieldOff
+          : mode == 'read-only'
+          ? LucideIcons.shieldCheck
+          : LucideIcons.shield,
+      value: mode ?? 'auto',
+      selectionGroup: true,
       onSelected: (next) async {
         if (next == mode) return;
         if (next == 'full-access') {
@@ -704,13 +703,9 @@ class ApprovalModeButton extends ConsumerWidget {
         }
         onSelected(next);
       },
-      itemBuilder: (context) => [
+      items: [
         for (final value in const ['read-only', 'auto', 'full-access'])
-          CheckedPopupMenuItem(
-            value: value,
-            checked: value == (mode ?? 'auto'),
-            child: Text(label(value)),
-          ),
+          PircSelectOption(value: value, label: label(value)),
       ],
     );
   }
