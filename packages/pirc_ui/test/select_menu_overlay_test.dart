@@ -366,4 +366,259 @@ void main() {
       await tester.pumpAndSettle();
     });
   });
+
+  group('constrained placement', () {
+    testWidgets(
+      'caps a tall menu inside the keyboard-safe bounds for a fixed low trigger',
+      (tester) async {
+        final picked = <String>[];
+        await pumpPirc(
+          tester,
+          Stack(
+            children: [
+              Positioned(
+                left: 16,
+                top: 700,
+                width: 300,
+                child: SelectHost<String>(
+                  fieldKey: const Key('low-field'),
+                  options: colorOptions(withLong: true),
+                  initialValue: 'blue',
+                  onChanged: picked.add,
+                ),
+              ),
+            ],
+          ),
+        );
+        await tester.tap(find.byKey(const Key('low-field')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(menuKey), findsOneWidget);
+
+        tester.view.viewInsets = const FakeViewPadding(bottom: 660);
+        await tester.pumpAndSettle();
+        final menu = tester.getRect(find.byKey(menuKey));
+        expect(menu.top, greaterThanOrEqualTo(8));
+        expect(menu.bottom, lessThanOrEqualTo(812 - 660 - 8));
+        expect(menu.height, lessThanOrEqualTo(812 - 660 - 16));
+        expect(menu.height, greaterThan(0));
+
+        final scrollable = find.descendant(
+          of: find.byKey(menuKey),
+          matching: find.byType(Scrollable),
+        );
+        expect(scrollable, findsWidgets);
+        expect(
+          tester
+              .state<ScrollableState>(scrollable.first)
+              .position
+              .maxScrollExtent,
+          greaterThan(0),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(menuKey), findsNothing);
+        expect(picked, isEmpty);
+
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('low-field')));
+        await tester.pumpAndSettle();
+        tester.view.viewInsets = const FakeViewPadding(bottom: 660);
+        await tester.pumpAndSettle();
+        final reopened = tester.getRect(find.byKey(menuKey));
+        expect(reopened.top, greaterThanOrEqualTo(8));
+        expect(reopened.bottom, lessThanOrEqualTo(812 - 660 - 8));
+
+        final reopenedScroll = find
+            .descendant(
+              of: find.byKey(menuKey),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        await tester.scrollUntilVisible(
+          find.text('Violet').last,
+          60,
+          scrollable: reopenedScroll,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Violet').last);
+        await tester.pumpAndSettle();
+        expect(picked, ['violet']);
+        expect(find.byKey(menuKey), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'keeps menu actions and barrier cancel accessible when the window shrinks below a fixed low trigger',
+      (tester) async {
+        final picked = <String>[];
+        Widget body() => Stack(
+          children: [
+            Positioned(
+              left: 16,
+              top: 700,
+              width: 300,
+              child: SelectHost<String>(
+                fieldKey: const Key('low-field'),
+                options: colorOptions(withLong: true),
+                initialValue: 'blue',
+                onChanged: picked.add,
+              ),
+            ),
+          ],
+        );
+        await pumpPirc(tester, body());
+        await tester.tap(find.byKey(const Key('low-field')));
+        await tester.pumpAndSettle();
+
+        tester.view.physicalSize = const Size(375, 180);
+        await tester.pumpAndSettle();
+        final menu = tester.getRect(find.byKey(menuKey));
+        expect(menu.top, greaterThanOrEqualTo(8));
+        expect(menu.bottom, lessThanOrEqualTo(180 - 8));
+        expect(menu.height, lessThanOrEqualTo(180 - 16));
+        expect(menu.height, greaterThan(0));
+        expect(menu.left, greaterThanOrEqualTo(8));
+        expect(menu.right, lessThanOrEqualTo(375 - 8));
+
+        // The barrier still covers the window outside the clamped menu.
+        await tester.tapAt(const Offset(365, 100));
+        await tester.pumpAndSettle();
+        expect(find.byKey(menuKey), findsNothing);
+        expect(picked, isEmpty);
+
+        tester.view.physicalSize = const Size(375, 812);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('low-field')));
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = const Size(375, 180);
+        await tester.pumpAndSettle();
+        final reopened = tester.getRect(find.byKey(menuKey));
+        expect(reopened.top, greaterThanOrEqualTo(8));
+        expect(reopened.bottom, lessThanOrEqualTo(180 - 8));
+
+        final scrollable = find
+            .descendant(
+              of: find.byKey(menuKey),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        expect(
+          tester.state<ScrollableState>(scrollable).position.maxScrollExtent,
+          greaterThan(0),
+        );
+        await tester.scrollUntilVisible(
+          find.text('Violet').last,
+          60,
+          scrollable: scrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Violet').last);
+        await tester.pumpAndSettle();
+        expect(picked, ['violet']);
+        expect(find.byKey(menuKey), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'falls back inside the safe bounds for a stale anchor after the trigger is removed and the window shrinks',
+      (tester) async {
+        late StateSetter update;
+        var show = true;
+        final picked = <String>[];
+        await pumpPirc(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              update = setState;
+              return Stack(
+                children: [
+                  if (show)
+                    Positioned(
+                      left: 16,
+                      top: 700,
+                      width: 300,
+                      child: SelectHost<String>(
+                        fieldKey: const Key('low-field'),
+                        options: colorOptions(withLong: true),
+                        initialValue: 'blue',
+                        onChanged: picked.add,
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        );
+        await tester.tap(find.byKey(const Key('low-field')));
+        await tester.pumpAndSettle();
+        update(() => show = false);
+        await tester.pump();
+        expect(find.byKey(const Key('low-field')), findsNothing);
+        expect(find.byKey(menuKey), findsOneWidget);
+
+        tester.view.physicalSize = const Size(375, 160);
+        await tester.pumpAndSettle();
+        final menu = tester.getRect(find.byKey(menuKey));
+        expect(menu.top, greaterThanOrEqualTo(8));
+        expect(menu.bottom, lessThanOrEqualTo(160 - 8));
+        expect(menu.height, lessThanOrEqualTo(160 - 16));
+        expect(menu.height, greaterThan(0));
+        expect(menu.left, greaterThanOrEqualTo(8));
+        expect(menu.right, lessThanOrEqualTo(375 - 8));
+        final scrollable = find
+            .descendant(
+              of: find.byKey(menuKey),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        expect(
+          tester.state<ScrollableState>(scrollable).position.maxScrollExtent,
+          greaterThan(0),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(menuKey), findsNothing);
+        expect(picked, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('remeasures a moved trigger when the window resizes', (
+      tester,
+    ) async {
+      await pumpPirc(
+        tester,
+        Center(
+          child: SizedBox(
+            width: 220,
+            child: SelectHost<String>(
+              fieldKey: const Key('field'),
+              options: colorOptions().take(3).toList(),
+              initialValue: 'blue',
+            ),
+          ),
+        ),
+        size: const Size(800, 700),
+      );
+      await tester.tap(find.byKey(const Key('field')));
+      await tester.pumpAndSettle();
+      final beforeField = tester.getRect(find.byKey(const Key('field')));
+      final beforeMenu = tester.getRect(find.byKey(menuKey));
+      expect(beforeMenu.left, closeTo(beforeField.left, 0.5));
+      expect(beforeMenu.top, closeTo(beforeField.bottom + 4, 0.5));
+
+      tester.view.physicalSize = const Size(375, 500);
+      await tester.pumpAndSettle();
+      final movedField = tester.getRect(find.byKey(const Key('field')));
+      final movedMenu = tester.getRect(find.byKey(menuKey));
+      expect(movedField.left, isNot(closeTo(beforeField.left, 1)));
+      expect(movedField.top, isNot(closeTo(beforeField.top, 1)));
+      expect(movedMenu.left, closeTo(movedField.left, 0.5));
+      expect(movedMenu.top, closeTo(movedField.bottom + 4, 0.5));
+      expect(movedMenu.right, lessThanOrEqualTo(375 - 8));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    });
+  });
 }

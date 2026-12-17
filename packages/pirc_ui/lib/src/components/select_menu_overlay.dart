@@ -609,17 +609,15 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
                 label: semanticLabel,
                 child: menu,
               );
-        return CustomSingleChildLayout(
-          delegate: _PircMenuLayoutDelegate(
-            anchorRect: anchorRect(),
-            padding: mq.padding,
-            viewInsetsBottom: mq.viewInsets.bottom,
-            minWidth: minWidth,
-            maxWidth: maxWidth,
-            matchAnchorWidth: matchAnchorWidth,
-            menuMaxHeight: maxHeight,
-            gap: gap,
-          ),
+        return _PircMenuPlacement(
+          anchorRect: anchorRect,
+          padding: mq.padding,
+          viewInsetsBottom: mq.viewInsets.bottom,
+          minWidth: minWidth,
+          maxWidth: maxWidth,
+          matchAnchorWidth: matchAnchorWidth,
+          menuMaxHeight: maxHeight,
+          gap: gap,
           child: labelled,
         );
       },
@@ -639,6 +637,84 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
       initialLevel: _level,
       onLevelChanged: _syncMotion,
       child: child,
+    );
+  }
+}
+
+class _PircMenuPlacement extends StatefulWidget {
+  const _PircMenuPlacement({
+    required this.anchorRect,
+    required this.padding,
+    required this.viewInsetsBottom,
+    required this.minWidth,
+    required this.maxWidth,
+    required this.matchAnchorWidth,
+    required this.menuMaxHeight,
+    required this.gap,
+    required this.child,
+  });
+
+  final PircAnchorRect anchorRect;
+  final EdgeInsets padding;
+  final double viewInsetsBottom;
+  final double minWidth;
+  final double maxWidth;
+  final bool matchAnchorWidth;
+  final double menuMaxHeight;
+  final double gap;
+  final Widget child;
+
+  @override
+  State<_PircMenuPlacement> createState() => _PircMenuPlacementState();
+}
+
+class _PircMenuPlacementState extends State<_PircMenuPlacement> {
+  late Rect _anchor;
+  bool _measureScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _anchor = widget.anchorRect();
+    _scheduleMeasure();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PircMenuPlacement oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The trigger may move during the same frame as a resize or keyboard
+    // inset change. Read it now and check again after layout.
+    _anchor = widget.anchorRect();
+    _scheduleMeasure();
+  }
+
+  void _scheduleMeasure() {
+    if (_measureScheduled) return;
+    _measureScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measureScheduled = false;
+      if (!mounted) return;
+      final next = widget.anchorRect();
+      if (next != _anchor) {
+        setState(() => _anchor = next);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomSingleChildLayout(
+      delegate: _PircMenuLayoutDelegate(
+        anchorRect: _anchor,
+        padding: widget.padding,
+        viewInsetsBottom: widget.viewInsetsBottom,
+        minWidth: widget.minWidth,
+        maxWidth: widget.maxWidth,
+        matchAnchorWidth: widget.matchAnchorWidth,
+        menuMaxHeight: widget.menuMaxHeight,
+        gap: widget.gap,
+      ),
+      child: widget.child,
     );
   }
 }
@@ -667,16 +743,23 @@ class _PircMenuLayoutDelegate extends SingleChildLayoutDelegate {
   static const _safeInset = PircSpacing.stackSm;
 
   Rect _bounds(Size size) {
-    final top = padding.top + _safeInset;
-    final left = padding.left + _safeInset;
-    final right = size.width - padding.right - _safeInset;
-    final bottom =
+    final left = (padding.left + _safeInset).clamp(0.0, size.width).toDouble();
+    final top = (padding.top + _safeInset).clamp(0.0, size.height).toDouble();
+    final rawRight = size.width - padding.right - _safeInset;
+    final right = rawRight.clamp(left, size.width).toDouble();
+    final rawBottom =
         size.height - math.max(padding.bottom, viewInsetsBottom) - _safeInset;
+    final bottom = rawBottom.clamp(top, size.height).toDouble();
     return Rect.fromLTRB(left, top, right, bottom);
   }
 
+  Rect _anchorForBounds(Rect bounds) {
+    if (anchorRect.isFinite) return anchorRect;
+    return Rect.fromLTWH(bounds.left, bounds.top, 0, 0);
+  }
+
   double _width(Size size, Rect bounds) {
-    final available = math.max(0.0, bounds.width);
+    final available = bounds.width;
     final wanted = matchAnchorWidth
         ? anchorRect.width.clamp(minWidth, maxWidth)
         : minWidth.clamp(minWidth, maxWidth);
@@ -687,10 +770,13 @@ class _PircMenuLayoutDelegate extends SingleChildLayoutDelegate {
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
     final size = constraints.biggest;
     final bounds = _bounds(size);
+    final anchor = _anchorForBounds(bounds);
     final width = _width(size, bounds);
-    final spaceBelow = bounds.bottom - (anchorRect.bottom + gap);
-    final spaceAbove = (anchorRect.top - gap) - bounds.top;
-    final room = math.max(0.0, math.max(spaceBelow, spaceAbove));
+    final spaceBelow = bounds.bottom - (anchor.bottom + gap);
+    final spaceAbove = (anchor.top - gap) - bounds.top;
+    final sideRoom = math.max(0.0, math.max(spaceBelow, spaceAbove));
+    final usableHeight = bounds.height;
+    final room = sideRoom > 0 ? math.min(usableHeight, sideRoom) : usableHeight;
     final maxHeight = math.min(menuMaxHeight, room);
     return BoxConstraints(
       minWidth: width,
@@ -703,7 +789,8 @@ class _PircMenuLayoutDelegate extends SingleChildLayoutDelegate {
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final bounds = _bounds(size);
-    var left = anchorRect.left;
+    final anchor = _anchorForBounds(bounds);
+    var left = anchor.left;
     if (left + childSize.width > bounds.right) {
       left = bounds.right - childSize.width;
     }
@@ -715,10 +802,10 @@ class _PircMenuLayoutDelegate extends SingleChildLayoutDelegate {
         )
         .toDouble();
 
-    final below = anchorRect.bottom + gap;
-    final above = anchorRect.top - gap - childSize.height;
+    final below = anchor.bottom + gap;
+    final above = anchor.top - gap - childSize.height;
     final spaceBelow = bounds.bottom - below;
-    final spaceAbove = anchorRect.top - gap - bounds.top;
+    final spaceAbove = anchor.top - gap - bounds.top;
 
     double top;
     if (childSize.height <= spaceBelow) {
