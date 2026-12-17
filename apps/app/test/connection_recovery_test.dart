@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/work/session_controller.dart';
@@ -173,5 +172,32 @@ void main() {
           .any((m) => m.content.contains('Fresh after reconnect')),
       isTrue,
     );
+  });
+
+  appTest('a hint socket reconnect keeps the same session stream', (
+    tester,
+  ) async {
+    final work = _RecoveryWork();
+    final container = await pumpApp(
+      tester,
+      gateway: work.gateway,
+      location: '/work?open=s2',
+    );
+    int eventSockets() => work.gateway.sockets
+        .where((socket) => socket.target.path == '/api/events')
+        .length;
+    expect(eventSockets(), 1);
+    final snapshotsBefore = work.snapshots();
+    work.gateway.socket('/api/hints')!.serverClose(4400);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Reconnecting…'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(eventSockets(), 1);
+    expect(work.snapshots(), snapshotsBefore);
+    expect(container.read(sessionControllerProvider('s2')).state, isNotNull);
   });
 }
