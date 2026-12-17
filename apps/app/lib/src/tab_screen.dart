@@ -37,6 +37,25 @@ import 'work/work_side.dart';
 import 'work/work_data.dart';
 import 'work/work_list_screen.dart';
 
+/// Whether the active shell branch currently owns Back for its open item,
+/// drawer, IME focus or a blocked restore.
+///
+/// The root shell route mirrors this state with a [PopScope] so Flutter's
+/// root navigation notifications stay correct when a branch is reactivated or
+/// a root route is pushed and popped over an open tab.
+final shellBackBlocksPopProvider = NotifierProvider<ShellBackBlocksPop, bool>(
+  ShellBackBlocksPop.new,
+);
+
+class ShellBackBlocksPop extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool value) {
+    if (state != value) state = value;
+  }
+}
+
 /// One tab in the adaptive frame: the Chat, Work, Activity and Calendar
 /// lists and their open items.
 class TabScreen extends ConsumerStatefulWidget {
@@ -182,6 +201,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
         onBack: canGoBack ? navigateBack : null,
         drawerOpen: drawerOpen,
         blocked: blocked,
+        activeBranch: shell == null || shell.currentIndex == tab.index,
         child: PushDrawer(
           open: drawerOpen,
           onClose: () {
@@ -378,12 +398,13 @@ class _TabScreenState extends ConsumerState<TabScreen> {
 ///
 /// [canGoBack] and [onBack] are the only Back decision the page needs;
 /// [resolveBackLocation] computes them.
-class _BackPopScope extends StatefulWidget {
+class _BackPopScope extends ConsumerStatefulWidget {
   const _BackPopScope({
     required this.canGoBack,
     required this.onBack,
     required this.drawerOpen,
     required this.blocked,
+    required this.activeBranch,
     required this.child,
   });
 
@@ -391,13 +412,14 @@ class _BackPopScope extends StatefulWidget {
   final VoidCallback? onBack;
   final bool drawerOpen;
   final bool blocked;
+  final bool activeBranch;
   final Widget child;
 
   @override
-  State<_BackPopScope> createState() => _BackPopScopeState();
+  ConsumerState<_BackPopScope> createState() => _BackPopScopeState();
 }
 
-class _BackPopScopeState extends State<_BackPopScope> {
+class _BackPopScopeState extends ConsumerState<_BackPopScope> {
   late bool _editing;
 
   @override
@@ -425,6 +447,13 @@ class _BackPopScopeState extends State<_BackPopScope> {
     // Keep the route from popping while this page owns Back: an open item,
     // an editable field (the keyboard closes first) or a blocked restore.
     final canPop = !widget.blocked && !_editing && !widget.canGoBack;
+    final blocksRoot = !canPop || widget.drawerOpen;
+    if (widget.activeBranch) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !widget.activeBranch) return;
+        ref.read(shellBackBlocksPopProvider.notifier).set(blocksRoot);
+      });
+    }
     return PopScope(
       canPop: canPop,
       onPopInvokedWithResult: (didPop, _) {

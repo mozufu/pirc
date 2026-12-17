@@ -79,8 +79,11 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       StatefulShellRoute.indexedStack(
-        pageBuilder: (context, state, shell) =>
-            pircRoutePage(context: context, state: state, child: shell),
+        pageBuilder: (context, state, shell) => pircRoutePage(
+          context: context,
+          state: state,
+          child: _ShellBackScope(child: shell),
+        ),
         branches: [
           for (final tab in AppTab.values)
             StatefulShellBranch(
@@ -191,3 +194,25 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.onDispose(phase.dispose);
   return router;
 });
+
+/// Mirrors the active branch's Back ownership on the root shell route and
+/// stops the still-mounted inactive branch navigators from overwriting it.
+///
+/// Flutter's root Navigator history notifications only see the root route's
+/// own pop disposition. Keeping this shell route's [PopScope] in sync lets a
+/// root push, pop or sheet close restore framework Back registration while an
+/// open tab still owns Back; inactive branches cannot dispatch stale signals.
+class _ShellBackScope extends ConsumerWidget {
+  const _ShellBackScope({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final blocks = ref.watch(shellBackBlocksPopProvider);
+    return NotificationListener<NavigationNotification>(
+      onNotification: (_) => true,
+      child: PopScope(canPop: !blocks, child: child),
+    );
+  }
+}
