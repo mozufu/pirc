@@ -126,6 +126,11 @@ class _PaneEdgeDragRecognizer extends HorizontalDragGestureRecognizer {
     super.handleEvent(event);
   }
 
+  /// The edge gesture is a finger gesture; trackpad pan/zoom stays with the
+  /// content under the pointer (for example horizontal scrollables).
+  @override
+  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) => false;
+
   @override
   bool isPointerAllowed(PointerEvent event) {
     if (!isEnabled()) return false;

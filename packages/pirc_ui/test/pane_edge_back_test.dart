@@ -629,6 +629,83 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('trackpad pan from the middle never starts edge back', (
+    tester,
+  ) async {
+    for (final width in [375.0, 700.0]) {
+      await _size(tester, width);
+      final stats = _Stats();
+      final controller = PircPaneController();
+      final key = GlobalKey<_EdgeHostState>();
+      await tester.pumpWidget(
+        _host(key, stats, controller: controller, backTo: null),
+      );
+      await tester.pumpAndSettle();
+      final initialDx = _dx(tester, const Key('draft-A'));
+      final start = Offset(width * 0.5, 300);
+      final trackpad = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+      await trackpad.panZoomStart(start);
+      await trackpad.panZoomUpdate(start, pan: const Offset(160, 0));
+      await tester.pump();
+      expect(controller.phase, PircPanePhase.idle, reason: '$width pan');
+      expect(_dx(tester, const Key('draft-A')), closeTo(initialDx, 0.01));
+      await trackpad.panZoomEnd();
+      await tester.pumpAndSettle();
+      expect(stats.back, 0, reason: '$width release');
+      expect(find.byKey(const Key('draft-A')), findsOneWidget);
+      controller.dispose();
+    }
+  });
+
+  testWidgets('trackpad horizontal scrolling still works inside the pane', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final stats = _Stats();
+    final controller = PircPaneController();
+    final key = GlobalKey<_EdgeHostState>();
+    await tester.pumpWidget(
+      _host(
+        key,
+        stats,
+        controller: controller,
+        contentBuilder: (open) => Material(
+          key: ValueKey(open),
+          child: ListView(
+            key: const Key('hscroll'),
+            scrollDirection: Axis.horizontal,
+            children: [
+              for (var i = 0; i < 10; i++)
+                SizedBox(width: 200, child: Text('row $i')),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byKey(const Key('hscroll')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    const start = Offset(190, 300);
+    final trackpad = await tester.createGesture(
+      kind: PointerDeviceKind.trackpad,
+    );
+    await trackpad.panZoomStart(start);
+    await trackpad.panZoomUpdate(start, pan: const Offset(-120, 0));
+    await tester.pump();
+    await trackpad.panZoomEnd();
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, isNot(0));
+    expect(stats.back, 0);
+    expect(controller.phase, PircPanePhase.idle);
+    controller.dispose();
+  });
+
   testWidgets('controller begin/update/cancel/commit with predictive events', (
     tester,
   ) async {
