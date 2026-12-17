@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:pirc_app/src/calendar/calendar_screen.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/hints.dart';
@@ -1025,6 +1027,161 @@ void main() {
       expect(container.read(connectionProvider).phase, ConnectionPhase.online);
       expect(container.read(connectionProvider).connection?.account, 'bob');
       expect(find.byType(ConnectionBanner), findsNothing);
+    });
+
+    appTest('a blocked same-session connect ignores keyboard input', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+      );
+      final field = find.byKey(const Key('composer-field'));
+      await tester.tap(field);
+      await tester.enterText(field, 'Keep typing');
+      await tester.pump();
+      tester.widget<TextField>(field).controller!.selection =
+          const TextSelection(baseOffset: 5, extentOffset: 9);
+      await tester.pump();
+      expect(_focusInComposer(), isTrue);
+
+      final hold = Completer<void>();
+      fixture.gateway.holdCapabilities = hold;
+      final connecting = container.read(connectionProvider.notifier).start();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.connecting,
+      );
+      expect(container.read(connectionProvider).connection, isNull);
+      expect(container.read(connectionProvider).restoringSession, isTrue);
+      expect(find.byType(ConnectionBanner), findsOneWidget);
+      expect(_focusInComposer(), isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      final during = tester.widget<TextField>(field);
+      expect(during.controller!.text, 'Keep typing');
+      expect(
+        during.controller!.selection,
+        const TextSelection(baseOffset: 5, extentOffset: 9),
+      );
+      expect(fixture.commandWrites, 0);
+      expect(_focusInComposer(), isFalse);
+
+      fixture.gateway.holdCapabilities = null;
+      hold.complete();
+      await connecting;
+      await tester.pump();
+      await tester.pump(PircMotion.standard);
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      await tester.pump();
+      expect(_focusInComposer(), isTrue);
+      final after = tester.widget<TextField>(field);
+      expect(after.controller!.text, 'Keep typing');
+      expect(
+        after.controller!.selection,
+        const TextSelection(baseOffset: 5, extentOffset: 9),
+      );
+      expect(fixture.commandWrites, 0);
+    });
+
+    appTest('focus is not restored after tapping another control', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+        overrides: _controlledConnection(),
+      );
+      final field = find.byKey(const Key('composer-field'));
+      await tester.tap(field);
+      await tester.enterText(field, 'Keep typing');
+      await tester.pump();
+      expect(_focusInComposer(), isTrue);
+      final control = container.read(_connectionStateControlProvider.notifier);
+      control.set(AppConnectionState.offline);
+      await tester.pump();
+      expect(find.byType(ConnectionBanner), findsOneWidget);
+      await tester.tap(find.byTooltip('Panels'));
+      await tester.pumpAndSettle();
+      control.set(AppConnectionState.online);
+      await tester.pump();
+      await tester.pump(PircMotion.standard);
+      await tester.pump();
+      expect(_focusInComposer(), isFalse);
+    });
+
+    appTest('focus is not restored over a sheet opened during the outage', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+        overrides: _controlledConnection(),
+      );
+      final field = find.byKey(const Key('composer-field'));
+      await tester.tap(field);
+      await tester.enterText(field, 'Keep typing');
+      await tester.pump();
+      expect(_focusInComposer(), isTrue);
+      final control = container.read(_connectionStateControlProvider.notifier);
+      control.set(AppConnectionState.offline);
+      await tester.pump();
+      final context = tester.element(find.byType(Scaffold).first);
+      unawaited(
+        showModalBottomSheet<void>(
+          context: context,
+          builder: (_) => const SafeArea(
+            child: SizedBox(height: 100, child: Text('Offline sheet')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Offline sheet'), findsOneWidget);
+      control.set(AppConnectionState.online);
+      await tester.pump();
+      await tester.pump(PircMotion.standard);
+      await tester.pump();
+      expect(find.text('Offline sheet'), findsOneWidget);
+      expect(_focusInComposer(), isFalse);
+    });
+
+    appTest('focus is not restored after leaving the work screen', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+        overrides: _controlledConnection(),
+      );
+      final field = find.byKey(const Key('composer-field'));
+      await tester.tap(field);
+      await tester.enterText(field, 'Keep typing');
+      await tester.pump();
+      expect(_focusInComposer(), isTrue);
+      final control = container.read(_connectionStateControlProvider.notifier);
+      control.set(AppConnectionState.offline);
+      await tester.pump();
+      GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/settings');
+      await tester.pumpAndSettle();
+      expect(find.text('Settings'), findsWidgets);
+      control.set(AppConnectionState.online);
+      await tester.pump();
+      await tester.pump(PircMotion.standard);
+      expect(find.byKey(const Key('composer-field')), findsNothing);
+      expect(_focusInComposer(), isFalse);
     });
 
     appTest('a retry with an existing session keeps the tree blocked', (

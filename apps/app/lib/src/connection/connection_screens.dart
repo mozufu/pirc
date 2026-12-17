@@ -694,23 +694,42 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
     _hint.animateTo(target, duration: duration, curve: curve);
   }
 
+  void _cancelFocusRestore(PointerDownEvent event) {
+    if (_lastState != AppConnectionState.online) {
+      _focusBeforeOutage = null;
+    }
+  }
+
   void _rememberFocus(AppConnectionState state) {
     final previous = _lastState;
-    if (state == AppConnectionState.online &&
+    if (state == AppConnectionState.unpaired ||
+        state == AppConnectionState.upgradeRequired ||
+        state == AppConnectionState.signedOut) {
+      _focusBeforeOutage = null;
+    } else if (state == AppConnectionState.online &&
         previous != AppConnectionState.online) {
       final focus = _focusBeforeOutage;
       _focusBeforeOutage = null;
       if (focus != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          final context = focus.context;
-          if (context == null || !context.mounted) return;
+          final savedContext = focus.context;
+          if (savedContext == null || !savedContext.mounted) return;
+          final savedRoute = ModalRoute.of(savedContext);
+          if (savedRoute != null && !savedRoute.isCurrent) return;
           final current = FocusManager.instance.primaryFocus;
           if (current == focus) return;
-          final currentEditable =
-              current?.context?.findAncestorWidgetOfExactType<EditableText>() !=
-              null;
-          if (!currentEditable) focus.requestFocus();
+          // A button, link or field now owns focus: never pull it back.
+          if (current != null && current is! FocusScopeNode) return;
+          if (current is FocusScopeNode && current.context != null) {
+            final currentRoute = ModalRoute.of(current.context!);
+            if (savedRoute != null &&
+                currentRoute != null &&
+                currentRoute != savedRoute) {
+              return;
+            }
+          }
+          focus.requestFocus();
         });
       }
     } else if (previous == AppConnectionState.online &&
@@ -786,68 +805,78 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
     final topInset = MediaQuery.paddingOf(context).top;
     final blockRouter = retryWithSession;
 
-    return AnimatedBuilder(
-      animation: _hint,
-      child: AbsorbPointer(
-        absorbing: blockRouter,
-        child: ExcludeSemantics(excluding: blockRouter, child: widget.child),
-      ),
-      builder: (context, child) {
-        final rawProgress = immediate
-            ? target
-            : (policy.isOff ? target : _hint.value);
-        final showing = desired != null || (rawProgress > 0 && !fatal);
-        final hint = showing ? (desired ?? _lastHint) : null;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _cancelFocusRestore,
+      child: AnimatedBuilder(
+        animation: _hint,
+        child: AbsorbPointer(
+          absorbing: blockRouter,
+          child: ExcludeFocus(
+            excluding: blockRouter,
+            child: ExcludeSemantics(
+              excluding: blockRouter,
+              child: widget.child,
+            ),
+          ),
+        ),
+        builder: (context, child) {
+          final rawProgress = immediate
+              ? target
+              : (policy.isOff ? target : _hint.value);
+          final showing = desired != null || (rawProgress > 0 && !fatal);
+          final hint = showing ? (desired ?? _lastHint) : null;
 
-        double factor;
-        final double opacity;
-        if (policy.moves) {
-          factor = rawProgress.clamp(0.0, 1.0);
-          opacity = 1;
-        } else if (policy.isOff) {
-          factor = target;
-          opacity = 1;
-        } else {
-          // Reduced motion: change the layout directly and keep only the
-          // 150 ms linear fade. On exit the slot stays measured while the
-          // last text fades, then closes.
-          factor = target == 1 ? 1 : (rawProgress > 0 ? 1 : 0);
-          opacity = rawProgress.clamp(0.0, 1.0);
-          if (!showing) factor = 0;
-        }
+          double factor;
+          final double opacity;
+          if (policy.moves) {
+            factor = rawProgress.clamp(0.0, 1.0);
+            opacity = 1;
+          } else if (policy.isOff) {
+            factor = target;
+            opacity = 1;
+          } else {
+            // Reduced motion: change the layout directly and keep only the
+            // 150 ms linear fade. On exit the slot stays measured while the
+            // last text fades, then closes.
+            factor = target == 1 ? 1 : (rawProgress > 0 ? 1 : 0);
+            opacity = rawProgress.clamp(0.0, 1.0);
+            if (!showing) factor = 0;
+          }
 
-        final slot = ClipRect(
-          key: const Key('connection-hint-slot'),
-          child: Align(
-            alignment: Alignment.topCenter,
-            heightFactor: factor,
-            child: hint == null
-                ? const SizedBox(width: double.infinity, height: 0)
-                : Opacity(
-                    opacity: opacity,
-                    child: ConnectionBanner(
-                      text: hint.text,
-                      reconnecting: hint.reconnecting,
-                      topInset: topInset,
+          final slot = ClipRect(
+            key: const Key('connection-hint-slot'),
+            child: Align(
+              alignment: Alignment.topCenter,
+              heightFactor: factor,
+              child: hint == null
+                  ? const SizedBox(width: double.infinity, height: 0)
+                  : Opacity(
+                      opacity: opacity,
+                      child: ConnectionBanner(
+                        text: hint.text,
+                        reconnecting: hint.reconnecting,
+                        topInset: topInset,
+                      ),
                     ),
-                  ),
-          ),
-        );
+            ),
+          );
 
-        final media = MediaQuery.of(context);
-        final router = MediaQuery(
-          data: media.copyWith(
-            padding: media.padding.copyWith(top: topInset * (1 - factor)),
-          ),
-          child: child!,
-        );
-        return Column(
-          children: [
-            slot,
-            Expanded(child: router),
-          ],
-        );
-      },
+          final media = MediaQuery.of(context);
+          final router = MediaQuery(
+            data: media.copyWith(
+              padding: media.padding.copyWith(top: topInset * (1 - factor)),
+            ),
+            child: child!,
+          );
+          return Column(
+            children: [
+              slot,
+              Expanded(child: router),
+            ],
+          );
+        },
+      ),
     );
   }
 }
