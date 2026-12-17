@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_ui/pirc_ui.dart';
+// ignore: unnecessary_import
+import 'package:pirc_ui/src/components/progress.dart';
 
 Widget _host(
   Widget child, {
@@ -71,7 +73,7 @@ void main() {
   });
 
   testWidgets(
-    'ConnectionBanner keeps a static reconnect icon with less motion',
+    'ConnectionBanner uses shared progress and is static with less motion',
     (tester) async {
       await tester.pumpWidget(
         _host(
@@ -79,8 +81,25 @@ void main() {
           preference: PircMotionPreference.full,
         ),
       );
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(PircProgress), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.byIcon(Icons.sync), findsNothing);
+      final full = tester.widget<PircProgress>(find.byType(PircProgress));
+      expect(full.size, PircProgressSize.inline);
+      PircProgressPainter painter() =>
+          tester
+                  .widget<CustomPaint>(
+                    find.descendant(
+                      of: find.byType(PircProgress),
+                      matching: find.byType(CustomPaint),
+                    ),
+                  )
+                  .painter!
+              as PircProgressPainter;
+      expect(painter().fullCircle, isFalse);
+      final before = painter().turn;
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(painter().turn, isNot(before));
 
       for (final host in [
         _host(
@@ -98,14 +117,19 @@ void main() {
         ),
       ]) {
         await tester.pumpWidget(host);
+        expect(find.byType(PircProgress), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
-        expect(find.byIcon(Icons.sync), findsOneWidget);
+        expect(find.byIcon(Icons.sync), findsNothing);
+        expect(painter().fullCircle, isTrue);
+        expect(painter().turn, 0);
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(painter().turn, 0);
       }
     },
   );
 
   testWidgets(
-    'LoadingOverlay shows no buttons and turns static with less motion',
+    'LoadingOverlay uses shared progress with no buttons and static with less motion',
     (tester) async {
       await tester.pumpWidget(
         _host(
@@ -117,10 +141,20 @@ void main() {
         ),
       );
       expect(find.byType(LoadingOverlay), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(PircProgress), findsOneWidget);
+      final progress = tester.widget<PircProgress>(find.byType(PircProgress));
+      expect(progress.size, PircProgressSize.block);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.byType(FilledButton), findsNothing);
       expect(find.byType(TextButton), findsNothing);
       expect(find.byType(IconButton), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(LoadingOverlay),
+          matching: find.text('Reconnecting and fetching the latest state…'),
+        ),
+        findsOneWidget,
+      );
 
       await tester.pumpWidget(
         _host(
@@ -131,8 +165,21 @@ void main() {
           preference: PircMotionPreference.reduced,
         ),
       );
+      expect(find.byType(PircProgress), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.byIcon(Icons.sync), findsOneWidget);
+      final painter =
+          tester
+                  .widget<CustomPaint>(
+                    find.descendant(
+                      of: find.byType(PircProgress),
+                      matching: find.byType(CustomPaint),
+                    ),
+                  )
+                  .painter!
+              as PircProgressPainter;
+      expect(painter.fullCircle, isTrue);
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(painter.turn, 0);
     },
   );
 }

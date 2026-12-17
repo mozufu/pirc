@@ -808,7 +808,7 @@ void main() {
       await tester.pump();
       expect(find.byType(LoadingOverlay), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.byIcon(Icons.sync), findsOneWidget);
+      expect(find.byIcon(Icons.sync), findsNothing);
       fixture.gateway.holdCapabilities = null;
       hold.complete();
       await tester.pumpAndSettle();

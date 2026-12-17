@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
+import 'progress.dart';
 
 /// The bar at the top while the Gateway cannot be reached or the app is
 /// reconnecting (C § states). It never offers to resend anything.
@@ -25,7 +25,6 @@ class ConnectionBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    final policy = PircMotionPolicy.of(context);
     return Semantics(
       liveRegion: true,
       container: true,
@@ -40,18 +39,9 @@ class ConnectionBanner extends StatelessWidget {
           ),
           child: Row(
             children: [
-              if (reconnecting && policy.allowsLoops)
-                SizedBox.square(
-                  dimension: PircSize.iconInline,
-                  child: CircularProgressIndicator(
-                    strokeWidth: PircSize.progressStrokeWidth,
-                    color: colors['text.warning'],
-                  ),
-                )
-              else if (reconnecting)
-                Icon(
-                  Icons.sync,
-                  size: PircSize.iconInline,
+              if (reconnecting)
+                PircProgress(
+                  size: PircProgressSize.inline,
                   color: colors['text.warning'],
                 )
               else
@@ -90,7 +80,6 @@ class LoadingOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
-    final policy = PircMotionPolicy.of(context);
     return ColoredBox(
       color: colors['surface.page'],
       child: Center(
@@ -99,16 +88,10 @@ class LoadingOverlay extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (policy.allowsLoops)
-                SizedBox.square(
-                  dimension: 28,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    color: colors['accent.default'],
-                  ),
-                )
-              else
-                Icon(Icons.sync, size: 28, color: colors['accent.default']),
+              PircProgress(
+                size: PircProgressSize.block,
+                color: colors['accent.default'],
+              ),
               const SizedBox(height: PircSpacing.stackLg),
               Text(title, style: text.titleSmall, textAlign: TextAlign.center),
               if (note != null) ...[
