@@ -94,9 +94,22 @@ abstract final class PircTheme {
           error: colors['status.danger'],
           errorContainer: colors['status.dangerSoft'],
           scrim: colors['scrim'],
+          surfaceTint: Colors.transparent,
         );
     TextStyle text(PircTypeSpec spec) => spec.style(
       color: spec.color == null ? colors['text.primary'] : colors[spec.color!],
+    );
+    final textTheme = TextTheme(
+      headlineSmall: text(PircType.display),
+      titleLarge: text(PircType.titleSheet),
+      titleMedium: text(PircType.titleCard),
+      titleSmall: text(PircType.titleBar),
+      bodyLarge: text(PircType.bodyReading),
+      bodyMedium: text(PircType.row),
+      bodySmall: text(PircType.secondary),
+      labelLarge: text(PircType.button),
+      labelMedium: text(PircType.labelSection),
+      labelSmall: text(PircType.caption),
     );
     final theme = ThemeData(
       useMaterial3: true,
@@ -104,6 +117,13 @@ abstract final class PircTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: colors['surface.page'],
       dividerColor: colors['line.hairline'],
+      // One feedback vocabulary: no flashes or ripples, a token fill on hover
+      // and a stronger one while a row is pressed and held.
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      hoverColor: colors['fill.hover'],
+      highlightColor: colors['fill.hoverStrong'],
+      focusColor: colors['fill.hover'],
       extensions: [
         colors,
         PircElevationTokens(
@@ -115,20 +135,21 @@ abstract final class PircTheme {
           pop: dark ? PircElevation.popDark : PircElevation.popLight,
         ),
       ],
-      textTheme: TextTheme(
-        headlineSmall: text(PircType.display),
-        titleLarge: text(PircType.titleSheet),
-        titleMedium: text(PircType.titleCard),
-        titleSmall: text(PircType.titleBar),
-        bodyLarge: text(PircType.bodyReading),
-        bodyMedium: text(PircType.row),
-        bodySmall: text(PircType.secondary),
-        labelLarge: text(PircType.button),
-        labelMedium: text(PircType.labelSection),
-        labelSmall: text(PircType.caption),
-      ),
+      textTheme: textTheme,
       materialTapTargetSize: MaterialTapTargetSize.padded,
       visualDensity: VisualDensity.standard,
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: colors['text.primary'],
+          borderRadius: BorderRadius.circular(PircRadius.sm),
+        ),
+        textStyle: textTheme.bodySmall?.copyWith(
+          fontSize: 12.5,
+          height: 18 / 12.5,
+          color: colors['surface.page'],
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      ),
       navigationBarTheme: NavigationBarThemeData(
         height: PircSize.tabBarHeight,
         backgroundColor: colors['surface.page'],
