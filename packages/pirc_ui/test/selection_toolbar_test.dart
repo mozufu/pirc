@@ -9,6 +9,8 @@ Future<void> _pumpToolbar(
   Brightness brightness = Brightness.light,
   TargetPlatform platform = TargetPlatform.android,
   Size size = const Size(375, 600),
+  EdgeInsets viewInsets = EdgeInsets.zero,
+  EdgeInsets padding = EdgeInsets.zero,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -16,7 +18,11 @@ Future<void> _pumpToolbar(
   final theme = PircTheme.of(brightness);
   await tester.pumpWidget(
     MediaQuery(
-      data: MediaQueryData(size: size),
+      data: MediaQueryData(
+        size: size,
+        viewInsets: viewInsets,
+        padding: padding,
+      ),
       child: Theme(
         data: theme.copyWith(platform: platform),
         child: MaterialApp(
@@ -192,6 +198,125 @@ void main() {
       expect(rect.right, lessThanOrEqualTo(300 - 8));
       expect(rect.top, greaterThanOrEqualTo(28));
       expect(rect.height, greaterThan(48));
+    },
+  );
+
+  testWidgets('Cupertino keeps delete and live text actions localized', (
+    tester,
+  ) async {
+    final log = <String>[];
+    await _pumpToolbar(
+      tester,
+      PircTextSelectionToolbar(
+        anchors: const TextSelectionToolbarAnchors(
+          primaryAnchor: Offset(180, 230),
+        ),
+        buttonItems: [
+          ContextMenuButtonItem(
+            type: ContextMenuButtonType.delete,
+            onPressed: () => log.add('delete'),
+          ),
+          ContextMenuButtonItem(
+            type: ContextMenuButtonType.liveTextInput,
+            onPressed: () => log.add('scan'),
+          ),
+        ],
+      ),
+      platform: TargetPlatform.macOS,
+    );
+    expect(find.text('Delete'), findsOneWidget);
+    expect(find.text('Scan text'), findsOneWidget);
+    await tester.tap(find.text('Delete'));
+    await tester.tap(find.text('Scan text'));
+    expect(log, ['delete', 'scan']);
+  });
+
+  testWidgets('stacked toolbars only dismiss the focused top layer on Esc', (
+    tester,
+  ) async {
+    var bottomDismissed = 0;
+    var topDismissed = 0;
+    final items = _items([]);
+    await _pumpToolbar(
+      tester,
+      Stack(
+        fit: StackFit.expand,
+        children: [
+          PircTextSelectionToolbar(
+            key: const ValueKey('bottom-toolbar'),
+            anchors: const TextSelectionToolbarAnchors(
+              primaryAnchor: Offset(180, 260),
+            ),
+            buttonItems: items,
+            onDismiss: () => bottomDismissed++,
+          ),
+          PircTextSelectionToolbar(
+            key: const ValueKey('top-toolbar'),
+            anchors: const TextSelectionToolbarAnchors(
+              primaryAnchor: Offset(180, 300),
+            ),
+            buttonItems: items,
+            autofocusFirst: true,
+            onDismiss: () => topDismissed++,
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircTextSelectionToolbar>()
+          ?.key,
+      const ValueKey('top-toolbar'),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(topDismissed, 1);
+    expect(bottomDismissed, 0);
+  });
+
+  testWidgets(
+    'stays above the keyboard safe area in a short landscape window and scrolls long labels',
+    (tester) async {
+      await _pumpToolbar(
+        tester,
+        PircTextSelectionToolbar(
+          anchors: const TextSelectionToolbarAnchors(
+            primaryAnchor: Offset(350, 120),
+            secondaryAnchor: Offset(350, 140),
+          ),
+          buttonItems: [
+            for (final label in [
+              'Cut this selection and keep the rest of the draft',
+              'Copy everything selected here',
+              'Paste and attach clipboard images',
+              'Share with a pot',
+              'Search the web for this exact selection',
+              'Select everything on this line',
+              'Look up on this device',
+              'Scan text from the camera',
+            ])
+              ContextMenuButtonItem(label: label, onPressed: () {}),
+          ],
+        ),
+        size: const Size(700, 320),
+        padding: const EdgeInsets.only(top: 24, bottom: 16),
+        viewInsets: const EdgeInsets.only(bottom: 160),
+      );
+      expect(tester.takeException(), isNull);
+      final rect = tester.getRect(
+        find.byKey(const Key('pirc-selection-toolbar-surface')),
+      );
+      expect(rect.top, greaterThanOrEqualTo(32 - 0.01));
+      expect(rect.bottom, lessThanOrEqualTo(320 - 160 - 8 + 0.01));
+      expect(rect.height, lessThanOrEqualTo(120));
+      final scrollable = tester.state<ScrollableState>(
+        find.descendant(
+          of: find.byType(PircTextSelectionToolbar),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(scrollable.position.maxScrollExtent, greaterThan(0));
     },
   );
 

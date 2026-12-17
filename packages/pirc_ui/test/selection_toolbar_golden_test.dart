@@ -31,7 +31,7 @@ Future<void> _pumpToolbar(
               children: [
                 Positioned(
                   left: 16,
-                  top: anchor.dy - 46,
+                  top: anchor.dy > 120 ? anchor.dy + 12 : anchor.dy - 46,
                   right: 16,
                   child: Text(
                     'Check the nightly build and paste the result',

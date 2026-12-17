@@ -93,11 +93,16 @@ Widget composerContextMenu(
   required FilesPlatform? files,
   required void Function(FilePick pick) onPick,
 }) {
+  void dismiss() {
+    editable.hideToolbar();
+    editable.widget.focusNode.requestFocus();
+  }
+
   if (files == null) {
     return PircTextSelectionToolbar(
       anchors: editable.contextMenuAnchors,
       buttonItems: editable.contextMenuButtonItems,
-      onDismiss: () => editable.hideToolbar(),
+      onDismiss: dismiss,
     );
   }
   void paste() {
@@ -128,7 +133,7 @@ Widget composerContextMenu(
   return PircTextSelectionToolbar(
     anchors: editable.contextMenuAnchors,
     buttonItems: items,
-    onDismiss: () => editable.hideToolbar(),
+    onDismiss: dismiss,
   );
 }
 

@@ -121,6 +121,19 @@ void main() {
       expect(find.byType(PircTextSelectionToolbar), findsOneWidget);
       expect(find.text('Paste'), findsOneWidget);
 
+      // The menu is a focused layer of its own: Escape cancels it only while
+      // focus is inside it, and returns focus to the composer field.
+      final menuPaste = find.descendant(
+        of: find.byType(PircTextSelectionToolbar),
+        matching: find.text('Paste'),
+      );
+      Focus.of(tester.element(menuPaste)).requestFocus();
+      await tester.pump();
+      expect(
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<PircTextSelectionToolbar>(),
+        isNotNull,
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byType(PircTextSelectionToolbar), findsNothing);
