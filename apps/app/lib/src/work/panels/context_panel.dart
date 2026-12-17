@@ -62,7 +62,7 @@ class ContextPanel extends ConsumerWidget {
               ),
             const Divider(),
             for (final section in sections)
-              ExpansionTile(
+              PircExpansionTile(
                 title: Text('${section['title']}'),
                 subtitle: Text(
                   l10n.contextTokens(

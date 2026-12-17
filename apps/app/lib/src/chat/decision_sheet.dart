@@ -230,7 +230,7 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
       extra: instruction == null
           ? null
           : longInstruction
-          ? ExpansionTile(
+          ? PircExpansionTile(
               key: ValueKey(digest),
               title: Text(l10n.approvalRowInstruction),
               onExpansionChanged: (expanded) {

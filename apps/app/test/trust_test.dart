@@ -350,6 +350,7 @@ void main() {
         find.textContaining('Line 30 of the plan', findRichText: true),
         findsOneWidget,
       );
+      expect(fixture.answers, isEmpty);
       expect(_enabled(tester, 'effect-allow-once-e1'), isTrue);
       await _tapKey(tester, 'effect-allow-once-e1');
       expect(

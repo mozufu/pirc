@@ -1115,8 +1115,9 @@ void main() {
 
   appTest('context expand uses the pirc expansion tile theme', (tester) async {
     await _open(tester, PanelSection.context);
-    final tile = find.byType(ExpansionTile);
+    final tile = find.byType(PircExpansionTile);
     expect(tile, findsOneWidget);
+    expect(find.byType(ExpansionTile), findsNothing);
     final context = tester.element(tile);
     final actual = ExpansionTileTheme.of(context);
     final expected = PircTheme.of(

@@ -684,7 +684,7 @@ class _Card extends ConsumerWidget {
     final argsView = pretty == null
         ? null
         : long
-        ? ExpansionTile(
+        ? PircExpansionTile(
             key: ValueKey('effect-args-${approval.id}'),
             title: Text(l10n.effectRowArgs),
             initiallyExpanded: reviewed,

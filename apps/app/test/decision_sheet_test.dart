@@ -168,6 +168,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.widgetWithText(SelectableText, instruction), findsOneWidget);
       expect(tester.widget<FilledButton>(allow).onPressed, isNotNull);
+      expect(d.answers, isEmpty);
     });
 
     appTest('a missing or expired instruction cannot be allowed', (
