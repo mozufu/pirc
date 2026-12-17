@@ -196,10 +196,36 @@ class ComposerController extends Notifier<ComposerState> {
   SessionController get _session =>
       ref.read(sessionControllerProvider(sessionId).notifier);
 
-  void setDraft(String text) {
-    state = state.copyWith(draft: text, clearError: true);
+  void _writeDraft(String text) {
     final prefs = ref.read(sharedPreferencesProvider);
     text.isEmpty ? prefs.remove(_draftKey) : prefs.setString(_draftKey, text);
+  }
+
+  void setDraft(String text) {
+    state = state.copyWith(draft: text, clearError: true);
+    _writeDraft(text);
+  }
+
+  String _recoverDraft(String current, String returned) {
+    if (returned.isEmpty) return current;
+    if (current.isEmpty) return returned;
+    if (current.trim() == returned.trim()) return current;
+    return '$current\n\n$returned';
+  }
+
+  void _returnUncertain(
+    UncertainSend uncertain, {
+    String? error,
+    bool clearError = false,
+  }) {
+    final next = _recoverDraft(state.draft, uncertain.text);
+    if (next != state.draft) _writeDraft(next);
+    state = state.copyWith(
+      draft: next,
+      clearUncertain: true,
+      error: error,
+      clearError: clearError,
+    );
   }
 
   void setWhen(SendWhen when) => state = state.copyWith(when: when);
@@ -379,7 +405,12 @@ class ComposerController extends Notifier<ComposerState> {
     final uncertain = state.uncertain;
     final sender = _sender;
     final connection = _connection;
-    if (uncertain == null || sender == null || connection == null) return;
+    if (uncertain == null ||
+        sender == null ||
+        connection == null ||
+        state.checking) {
+      return;
+    }
     final generation = _generation;
     if (!_isCurrent(generation, connection)) return;
     state = state.copyWith(checking: true);
@@ -390,12 +421,10 @@ class ComposerController extends Notifier<ComposerState> {
         case CommandAccepted() || CommandDuplicate():
           state = state.copyWith(clearUncertain: true);
         case CommandRejected():
-          state = state.copyWith(clearUncertain: true, error: _rejected);
-          setDraft(uncertain.text);
+          _returnUncertain(uncertain, error: _rejected);
         case CommandNotReceived():
           // It never arrived, so it did not run: the text is the user's again.
-          state = state.copyWith(clearUncertain: true);
-          setDraft(uncertain.text);
+          _returnUncertain(uncertain, clearError: true);
         case CommandUncertain():
           break;
       }
