@@ -665,13 +665,10 @@ Future<String?> _pickTime(BuildContext context, String value) async {
     hour: int.tryParse(parts.first) ?? 0,
     minute: parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
   );
-  final picked = await showTimePicker(
+  final picked = await showPircTimePicker(
     context: context,
     initialTime: initial,
-    builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-      child: child!,
-    ),
+    alwaysUse24HourFormat: true,
   );
   if (picked == null) return null;
   String two(int n) => n.toString().padLeft(2, '0');
