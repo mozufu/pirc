@@ -117,12 +117,22 @@ void main() {
           theme.outlinedButtonTheme.style!,
           theme.textButtonTheme.style!,
         ]) {
-          expect(style.minimumSize!.resolve({}), const Size(0, 44));
+          expect(
+            style.minimumSize!.resolve({}),
+            const Size(0, PircSize.touchTargetMin),
+          );
           expect(style.shape!.resolve({}), isA<StadiumBorder>());
+          expect(
+            style.padding!.resolve({}),
+            const EdgeInsets.symmetric(
+              horizontal: PircSpacing.buttonPaddingInline,
+            ),
+          );
           final label = style.textStyle!.resolve({})!;
-          expect(label.fontSize, 15);
+          expect(label.fontSize, PircType.button.size);
           expect(label.fontWeight, FontWeight.w500);
-          expect(style.iconSize!.resolve({}), 18);
+          expect(label.letterSpacing, PircType.button.letterSpacing);
+          expect(style.iconSize!.resolve({}), PircSize.iconRow);
           expect(
             style.overlayColor!.resolve({WidgetState.hovered}),
             colors['fill.hover'],
@@ -143,14 +153,40 @@ void main() {
           colors['accent.default'],
         );
         expect(
+          theme.filledButtonTheme.style!.side!.resolve({
+            WidgetState.focused,
+          })!.width,
+          PircSize.strokeFocus,
+        );
+        expect(
           theme.outlinedButtonTheme.style!.side!.resolve({})!.color,
           colors['line.default'],
+        );
+        expect(
+          theme.outlinedButtonTheme.style!.side!.resolve({})!.width,
+          PircSize.strokeBorder,
         );
         expect(
           theme.outlinedButtonTheme.style!.side!.resolve({
             WidgetState.focused,
           })!.color,
           colors['accent.default'],
+        );
+        expect(
+          theme.iconButtonTheme.style!.minimumSize!.resolve({}),
+          const Size.square(PircSize.touchTargetMin),
+        );
+        final filled = pircFilledButtonStyle(
+          PircColorTokens(colors),
+          theme.textTheme,
+          background: colors['action.primary']!,
+          foreground: colors['action.onPrimary']!,
+        );
+        expect(
+          filled.backgroundColor!.resolve({WidgetState.disabled}),
+          colors['action.primary']!.withValues(
+            alpha: colors['action.primary']!.a * PircGeometry.disabledOpacity,
+          ),
         );
       });
 
@@ -310,8 +346,12 @@ void main() {
       test('$brightness dialog, sheet, snackbar and menu tokens', () {
         final theme = PircTheme.of(brightness);
         final colors = PircTheme.colors(brightness);
+        final overlayElevation = brightness == Brightness.dark
+            ? PircElevation.overlayDark
+            : PircElevation.overlayLight;
         expect(theme.dialogTheme.backgroundColor, colors['surface.layer']);
         expect(theme.dialogTheme.surfaceTintColor, Colors.transparent);
+        expect(theme.dialogTheme.elevation, overlayElevation);
         expect(theme.dialogTheme.titleTextStyle?.fontSize, 20);
         expect(theme.dialogTheme.titleTextStyle?.fontWeight, FontWeight.w600);
         expect(theme.dialogTheme.barrierColor, colors['scrim']);
@@ -327,6 +367,11 @@ void main() {
         );
         expect(theme.bottomSheetTheme.showDragHandle, isTrue);
         expect(theme.bottomSheetTheme.dragHandleColor, colors['line.strong']);
+        expect(theme.bottomSheetTheme.modalElevation, overlayElevation);
+        expect(
+          theme.bottomSheetTheme.dragHandleSize,
+          const Size(PircSize.sheetHandleWidth, PircSize.sheetHandleHeight),
+        );
         final sheetShape =
             theme.bottomSheetTheme.shape! as RoundedRectangleBorder;
         final sheetRadius = sheetShape.borderRadius as BorderRadius;
@@ -336,11 +381,27 @@ void main() {
         expect(snack.behavior, SnackBarBehavior.floating);
         expect(snack.backgroundColor, colors['text.primary']);
         expect(snack.contentTextStyle?.color, colors['surface.page']);
+        expect(snack.contentTextStyle?.fontSize, PircType.snackbar.size);
+        expect(
+          snack.contentTextStyle?.height,
+          PircType.snackbar.lineHeight! / PircType.snackbar.size,
+        );
+        expect(snack.contentTextStyle?.fontWeight, FontWeight.w400);
         expect(snack.shape, isA<StadiumBorder>());
-        expect(snack.width, isNotNull);
+        expect(snack.width, PircSize.snackbarWidth);
         expect(snack.insetPadding, isNull);
+        expect(snack.elevation, overlayElevation);
         expect(theme.popupMenuTheme.color, colors['surface.layer']);
         expect(theme.popupMenuTheme.surfaceTintColor, Colors.transparent);
+        expect(theme.popupMenuTheme.elevation, overlayElevation);
+        expect(
+          theme.tooltipTheme.padding,
+          const EdgeInsets.symmetric(
+            horizontal: PircSpacing.tooltipPaddingInline,
+            vertical: PircSpacing.tooltipPaddingBlock,
+          ),
+        );
+        expect(theme.tooltipTheme.textStyle?.fontSize, PircType.caption.size);
         final menuShape = theme.popupMenuTheme.shape! as RoundedRectangleBorder;
         expect(
           (menuShape.borderRadius as BorderRadius).topLeft.x,
@@ -529,16 +590,25 @@ void main() {
         final input = theme.inputDecorationTheme;
         expect(input.filled, isTrue);
         expect(input.fillColor, colors['surface.subtle']);
+        expect(
+          input.contentPadding,
+          const EdgeInsets.symmetric(
+            horizontal: PircSpacing.fieldPaddingInline,
+            vertical: PircSpacing.fieldPaddingBlock,
+          ),
+        );
         final enabled = input.enabledBorder! as OutlineInputBorder;
         expect(enabled.borderSide, BorderSide.none);
         expect(enabled.borderRadius.topLeft.x, PircRadius.md);
         final focused = input.focusedBorder! as OutlineInputBorder;
         expect(focused.borderSide.color, colors['accent.default']);
-        expect(focused.borderSide.width, 1.5);
+        expect(focused.borderSide.width, PircSize.strokeFocus);
         final error = input.errorBorder! as OutlineInputBorder;
         expect(error.borderSide.color, colors['status.danger']);
+        expect(error.borderSide.width, PircSize.strokeBorder);
         final tiles = theme.listTileTheme;
-        expect(tiles.minTileHeight, 56);
+        expect(tiles.minTileHeight, PircSize.listTileMinHeight);
+        expect(tiles.textColor, isNull);
         expect(
           tiles.contentPadding!.resolve(TextDirection.ltr),
           const EdgeInsets.symmetric(horizontal: 16),
@@ -558,6 +628,7 @@ void main() {
           theme.checkboxTheme.checkColor!.resolve({}),
           colors['accent.on'],
         );
+        expect(theme.checkboxTheme.side?.width, PircSize.strokeControl);
         expect(
           theme.radioTheme.fillColor!.resolve({WidgetState.selected}),
           colors['accent.default'],
@@ -668,11 +739,30 @@ void main() {
             .style!;
         expect(titleStyle.fontSize, 15);
         expect(titleStyle.fontWeight, FontWeight.w400);
+        expect(titleStyle.color, colors['text.primary']);
         final subtitleStyle = tester
             .renderObject<RenderParagraph>(find.text('Subtitle'))
             .text
             .style!;
         expect(subtitleStyle.fontSize, 13);
+        expect(subtitleStyle.color, colors['text.muted']);
+        final disabledColor = PircTheme.of(brightness).disabledColor;
+        expect(
+          tester
+              .renderObject<RenderParagraph>(find.text('Disabled'))
+              .text
+              .style
+              ?.color,
+          disabledColor,
+        );
+        expect(
+          tester
+              .renderObject<RenderParagraph>(find.text('Cannot open'))
+              .text
+              .style
+              ?.color,
+          disabledColor,
+        );
         await tester.tap(tile);
         await tester.tap(find.byKey(const Key('disabled-tile')));
         expect(taps, 1);
@@ -801,14 +891,26 @@ void main() {
           segmented.foregroundColor!.resolve({WidgetState.selected}),
           colors['text.primary'],
         );
-        expect(segmented.textStyle!.resolve({})!.fontSize, 13.5);
-        expect(segmented.minimumSize!.resolve({}), const Size(0, 36));
+        expect(
+          segmented.textStyle!.resolve({})!.fontSize,
+          PircType.segment.size,
+        );
+        expect(
+          segmented.textStyle!.resolve({})!.height,
+          PircType.segment.lineHeight! / PircType.segment.size,
+        );
+        expect(
+          segmented.minimumSize!.resolve({}),
+          const Size(0, PircSize.segmentHeight),
+        );
+        expect(segmented.side!.resolve({})!.width, PircSize.strokeBorder);
+        expect(segmented.iconSize!.resolve({}), PircSize.iconRow);
         expect(
           segmented.overlayColor!.resolve({WidgetState.disabled}),
           Colors.transparent,
         );
         final slider = theme.sliderTheme;
-        expect(slider.trackHeight, 4);
+        expect(slider.trackHeight, PircSize.sliderTrackHeight);
         expect(slider.activeTrackColor, colors['action.primary']);
         expect(slider.inactiveTrackColor, colors['line.strong']);
         expect(slider.overlayColor, colors['fill.hoverStrong']);
@@ -818,6 +920,12 @@ void main() {
               ? colors['text.primary']
               : colors['surface.page'],
         );
+        final thumbShape = slider.thumbShape! as RoundSliderThumbShape;
+        expect(thumbShape.enabledThumbRadius, PircSize.sliderThumbRadius);
+        final overlayShape = slider.overlayShape! as RoundSliderOverlayShape;
+        expect(overlayShape.overlayRadius, PircSize.sliderOverlayRadius);
+        final tickShape = slider.tickMarkShape! as RoundSliderTickMarkShape;
+        expect(tickShape.tickMarkRadius, PircSize.sliderTickRadius);
         final expansion = theme.expansionTileTheme;
         expect(expansion.textColor, colors['text.primary']);
         expect(expansion.collapsedIconColor, colors['text.secondary']);
@@ -827,17 +935,30 @@ void main() {
           PircMotion.exit,
         );
         final scrollbar = theme.scrollbarTheme;
-        expect(scrollbar.thickness!.resolve({}), 6);
-        expect(scrollbar.thickness!.resolve({WidgetState.hovered}), 8);
+        expect(scrollbar.thickness!.resolve({}), PircSize.scrollbarThickness);
+        expect(
+          scrollbar.thickness!.resolve({WidgetState.hovered}),
+          PircSize.scrollbarThicknessHover,
+        );
         expect(scrollbar.thumbColor!.resolve({}), colors['line.strong']);
         expect(scrollbar.radius, Radius.circular(PircRadius.pill));
         expect(scrollbar.trackVisibility!.resolve({}), isFalse);
+        expect(scrollbar.crossAxisMargin, PircSize.scrollbarMargin);
+        expect(scrollbar.mainAxisMargin, PircSize.scrollbarMargin);
+        expect(scrollbar.minThumbLength, PircSize.scrollbarMinThumbLength);
         final tabs = theme.tabBarTheme;
         final indicator = tabs.indicator! as BoxDecoration;
         expect(indicator.color, colors['fill.hoverStrong']);
         expect(tabs.dividerColor, colors['line.hairline']);
+        expect(tabs.dividerHeight, PircSize.strokeBorder);
         expect(tabs.labelColor, colors['text.primary']);
         expect(tabs.unselectedLabelColor, colors['text.muted']);
+        expect(tabs.labelStyle?.fontSize, PircType.tabLabel.size);
+        expect(
+          tabs.unselectedLabelStyle?.fontSize,
+          PircType.tabUnselected.size,
+        );
+        expect(tabs.unselectedLabelStyle?.fontWeight, FontWeight.w400);
         expect(tabs.splashFactory, NoSplash.splashFactory);
         expect(
           tabs.overlayColor!.resolve({WidgetState.hovered}),
@@ -847,7 +968,7 @@ void main() {
         expect(progress.color, colors['accent.default']);
         expect(progress.strokeWidth, PircSize.progressStrokeWidth);
         expect(progress.linearTrackColor, colors['surface.subtle']);
-        expect(progress.linearMinHeight, 4);
+        expect(progress.linearMinHeight, PircSize.progressLinearMinHeight);
         final bar = theme.navigationBarTheme;
         expect(bar.backgroundColor, colors['surface.page']);
         expect(bar.surfaceTintColor, Colors.transparent);
@@ -856,6 +977,14 @@ void main() {
         expect(
           bar.labelTextStyle!.resolve({WidgetState.selected})!.color,
           colors['accent.pressed'],
+        );
+        expect(
+          bar.labelTextStyle!.resolve({WidgetState.selected})!.fontSize,
+          PircType.navigationLabel.size,
+        );
+        expect(
+          bar.labelTextStyle!.resolve({WidgetState.selected})!.height,
+          PircType.navigationLabel.lineHeight! / PircType.navigationLabel.size,
         );
         expect(bar.labelTextStyle!.resolve({})!.color, colors['text.muted']);
         expect(
@@ -871,6 +1000,22 @@ void main() {
         expect(rail.indicatorColor, colors['accent.soft']);
         expect(rail.selectedIconTheme!.color, colors['accent.default']);
         expect(rail.unselectedIconTheme!.color, colors['text.muted']);
+        expect(
+          rail.selectedLabelTextStyle?.fontSize,
+          PircType.navigationLabel.size,
+        );
+        expect(
+          rail.unselectedLabelTextStyle?.fontSize,
+          PircType.navigationLabel.size,
+        );
+        final badge = theme.badgeTheme;
+        expect(badge.textStyle?.fontSize, PircType.badge.size);
+        expect(
+          badge.textStyle?.height,
+          PircType.badge.lineHeight! / PircType.badge.size,
+        );
+        expect(badge.textStyle?.fontWeight, FontWeight.w700);
+        expect(badge.largeSize, PircSize.badgeHeight);
       });
 
       testWidgets(

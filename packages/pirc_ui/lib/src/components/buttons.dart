@@ -3,12 +3,16 @@ import 'package:flutter/material.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
 
+/// A token's weight value as a Flutter font weight.
+FontWeight pircFontWeight(int weight) =>
+    FontWeight.values[(weight ~/ 100 - 1).clamp(0, 8)];
+
 /// The pirc button label: 15/500.
 TextStyle? pircButtonLabel(TextTheme text) => text.labelLarge?.copyWith(
   fontSize: PircType.button.size,
   height: PircType.button.lineHeight! / PircType.button.size,
-  fontWeight: FontWeight.w500,
-  letterSpacing: 0,
+  fontWeight: pircFontWeight(PircType.button.weight),
+  letterSpacing: PircType.button.letterSpacing,
 );
 
 /// Button feedback: token hover and press fills, nothing while disabled.
@@ -38,7 +42,10 @@ WidgetStateProperty<BorderSide?> _focusSide(
 }) => WidgetStateProperty.resolveWith((states) {
   if (states.contains(WidgetState.disabled)) return idle;
   if (states.contains(WidgetState.focused)) {
-    return BorderSide(color: colors['accent.default'], width: 1.5);
+    return BorderSide(
+      color: colors['accent.default'],
+      width: PircSize.strokeFocus,
+    );
   }
   return idle;
 });
@@ -56,10 +63,12 @@ ButtonStyle _buttonBase(
   overlayColor: pircButtonOverlay(colors),
   side: side,
   shape: const WidgetStatePropertyAll(StadiumBorder()),
-  minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
-  padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18)),
+  minimumSize: const WidgetStatePropertyAll(Size(0, PircSize.touchTargetMin)),
+  padding: const WidgetStatePropertyAll(
+    EdgeInsets.symmetric(horizontal: PircSpacing.buttonPaddingInline),
+  ),
   textStyle: WidgetStatePropertyAll(pircButtonLabel(text)),
-  iconSize: const WidgetStatePropertyAll(18),
+  iconSize: const WidgetStatePropertyAll(PircSize.iconRow),
   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
   animationDuration: PircMotion.standard,
   mouseCursor: WidgetStateProperty.resolveWith(
@@ -80,9 +89,11 @@ ButtonStyle pircFilledButtonStyle(
   BorderSide? side,
 }) {
   final disabledBackgroundColor =
-      disabledBackground ?? background.withValues(alpha: background.a * 0.5);
+      disabledBackground ??
+      background.withValues(alpha: background.a * PircGeometry.disabledOpacity);
   final disabledForegroundColor =
-      disabledForeground ?? foreground.withValues(alpha: foreground.a * 0.5);
+      disabledForeground ??
+      foreground.withValues(alpha: foreground.a * PircGeometry.disabledOpacity);
   return _buttonBase(
     colors,
     text,
@@ -116,19 +127,25 @@ ButtonStyle pircOutlinedButtonStyle(
   return _buttonBase(
     colors,
     text,
-    foreground: _solidColor(ink, ink.withValues(alpha: ink.a * 0.5)),
+    foreground: _solidColor(
+      ink,
+      ink.withValues(alpha: ink.a * PircGeometry.disabledOpacity),
+    ),
     background: const WidgetStatePropertyAll(Colors.transparent),
     side: WidgetStateProperty.resolveWith((states) {
       if (states.contains(WidgetState.disabled)) {
         return BorderSide(
-          color: line.withValues(alpha: line.a * 0.5),
-          width: 1,
+          color: line.withValues(alpha: line.a * PircGeometry.disabledOpacity),
+          width: PircSize.strokeBorder,
         );
       }
       if (states.contains(WidgetState.focused)) {
-        return BorderSide(color: colors['accent.default'], width: 1.5);
+        return BorderSide(
+          color: colors['accent.default'],
+          width: PircSize.strokeFocus,
+        );
       }
-      return BorderSide(color: line, width: 1);
+      return BorderSide(color: line, width: PircSize.strokeBorder);
     }),
   );
 }
@@ -140,7 +157,10 @@ ButtonStyle pircTextButtonStyle(PircColorTokens colors, TextTheme text) {
   return _buttonBase(
     colors,
     text,
-    foreground: _solidColor(ink, ink.withValues(alpha: ink.a * 0.5)),
+    foreground: _solidColor(
+      ink,
+      ink.withValues(alpha: ink.a * PircGeometry.disabledOpacity),
+    ),
     background: const WidgetStatePropertyAll(Colors.transparent),
     side: _focusSide(colors),
   );
