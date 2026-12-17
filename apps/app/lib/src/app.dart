@@ -84,7 +84,10 @@ class PircApp extends ConsumerWidget {
           ),
           child: PircMotionScope(
             preference: motionPreference,
-            child: ConnectionFrame(child: child!),
+            child: Theme(
+              data: withResponsiveAppBar(Theme.of(context), media.size.width),
+              child: ConnectionFrame(child: child!),
+            ),
           ),
         );
       },

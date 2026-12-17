@@ -702,4 +702,76 @@ void main() {
       });
     }
   });
+  group('title bar', () {
+    for (final brightness in Brightness.values) {
+      test('$brightness AppBar uses titleBar on the page colour', () {
+        final theme = PircTheme.of(brightness);
+        final colors = PircTheme.colors(brightness);
+        final bar = theme.appBarTheme;
+        expect(bar.backgroundColor, colors['surface.page']);
+        expect(bar.foregroundColor, colors['text.primary']);
+        expect(bar.surfaceTintColor, Colors.transparent);
+        expect(bar.scrolledUnderElevation, 0);
+        expect(bar.elevation, 0);
+        expect(bar.titleTextStyle?.fontSize, 16);
+        expect(bar.titleTextStyle?.fontWeight, FontWeight.w600);
+        expect(bar.toolbarHeight, PircSize.topBar);
+      });
+
+      testWidgets('$brightness pane title is left aligned with custom fills', (
+        tester,
+      ) async {
+        final colors = PircTheme.colors(brightness);
+        await _pump(
+          tester,
+          Builder(
+            builder: (context) => Scaffold(
+              appBar: AppBar(
+                key: const Key('bar'),
+                leading: const SizedBox(width: 56),
+                title: const Text('Pane title'),
+                actions: const [SizedBox(width: 44)],
+                backgroundColor: colors['surface.grouped'],
+              ),
+              body: const SizedBox(),
+            ),
+          ),
+          brightness: brightness,
+          size: const Size(700, 700),
+        );
+        final bar = tester.widget<AppBar>(find.byKey(const Key('bar')));
+        expect(bar.backgroundColor, colors['surface.grouped']);
+        final title = tester.getRect(find.text('Pane title'));
+        expect(title.center.dx, lessThan(350));
+        final style = tester
+            .renderObject<RenderParagraph>(find.text('Pane title'))
+            .text
+            .style!;
+        expect(style.fontSize, 16);
+        expect(style.fontWeight, FontWeight.w600);
+      });
+    }
+
+    testWidgets('terminal keeps its own bar background', (tester) async {
+      final colors = PircTheme.colors(Brightness.dark);
+      await _pump(
+        tester,
+        Theme(
+          data: PircTheme.of(Brightness.dark),
+          child: Scaffold(
+            backgroundColor: colors['terminal.bg'],
+            appBar: AppBar(
+              backgroundColor: colors['terminal.bg'],
+              title: const Text('Terminal'),
+            ),
+            body: const SizedBox(),
+          ),
+        ),
+        brightness: Brightness.dark,
+      );
+      final bar = tester.widget<AppBar>(find.byType(AppBar));
+      expect(bar.backgroundColor, colors['terminal.bg']);
+      expect(find.text('Terminal'), findsOneWidget);
+    });
+  });
 }

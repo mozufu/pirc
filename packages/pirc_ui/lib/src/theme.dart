@@ -172,6 +172,24 @@ abstract final class PircTheme {
           animationDuration: PircMotion.standard,
         ),
       ),
+      appBarTheme: AppBarThemeData(
+        backgroundColor: colors['surface.page'],
+        foregroundColor: colors['text.primary'],
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        shadowColor: Colors.transparent,
+        toolbarHeight: PircSize.topBar,
+        titleTextStyle: textTheme.titleSmall,
+        iconTheme: IconThemeData(
+          color: colors['text.primary'],
+          size: PircSize.iconBar,
+        ),
+        actionsIconTheme: IconThemeData(
+          color: colors['text.primary'],
+          size: PircSize.iconBar,
+        ),
+      ),
       dialogTheme: DialogThemeData(
         backgroundColor: colors['surface.layer'],
         surfaceTintColor: Colors.transparent,

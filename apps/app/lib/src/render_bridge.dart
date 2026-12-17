@@ -45,3 +45,13 @@ class AppRenderLocalizations extends CatalogRenderLocalizations {
   @override
   void watch(BuildContext context) => Localizations.localeOf(context);
 }
+
+/// The compact layout centres AppBar titles; panes at 600 and wider left-align
+/// them. The theme itself is cached by brightness only, so the app applies
+/// this by available width in its builder.
+ThemeData withResponsiveAppBar(ThemeData theme, double width) {
+  final compact = width < PircBreakpoints.portrait;
+  final appBar = theme.appBarTheme;
+  if (appBar.centerTitle == compact) return theme;
+  return theme.copyWith(appBarTheme: appBar.copyWith(centerTitle: compact));
+}
