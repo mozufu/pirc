@@ -2582,6 +2582,18 @@ abstract class AppLocalizations {
   /// **'Remove'**
   String get providersRemove;
 
+  /// No description provided for @providersRemoveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name} ({id})?'**
+  String providersRemoveTitle(String name, String id);
+
+  /// No description provided for @providersRemoveBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Its saved API key and models are removed from this Gateway.'**
+  String get providersRemoveBody;
+
   /// No description provided for @providersAdd.
   ///
   /// In en, this message translates to:

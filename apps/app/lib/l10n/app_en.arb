@@ -876,6 +876,18 @@
   },
   "providersReplaceKey": "Replace the API key",
   "providersRemove": "Remove",
+  "providersRemoveTitle": "Remove {name} ({id})?",
+  "@providersRemoveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "providersRemoveBody": "Its saved API key and models are removed from this Gateway.",
   "providersAdd": "Add a provider",
   "providersAccounts": "Accounts",
   "providersConnected": "Signed in",

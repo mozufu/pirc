@@ -1375,6 +1375,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get providersRemove => '移除';
 
   @override
+  String providersRemoveTitle(String name, String id) {
+    return '移除 $name（$id）？';
+  }
+
+  @override
+  String get providersRemoveBody => '它儲存的 API key 和模型會從這個 Gateway 移除。';
+
+  @override
   String get providersAdd => '新增供應商';
 
   @override

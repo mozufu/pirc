@@ -68,56 +68,7 @@ class ProvidersPage extends ConsumerWidget {
             children: [
               for (final p
                   in (value['providers'] as List? ?? const []).cast<Map>())
-                ListTile(
-                  leading: const Icon(LucideIcons.server, size: 20),
-                  title: Text('${p['name'] ?? p['id']}'),
-                  subtitle: Text(
-                    l10n.providersRow(
-                      '${p['api']}',
-                      ((p['models'] as List?) ?? const []).length,
-                    ),
-                  ),
-                  trailing: p['readOnly'] == true || p['source'] == 'oauth'
-                      ? null
-                      : PircActionMenu<String>(
-                          tooltip: l10n.moreActions,
-                          semanticLabel: l10n.moreActions,
-                          barrierLabel: l10n.close,
-                          items: [
-                            PircSelectOption(
-                              value: 'key',
-                              label: l10n.providersReplaceKey,
-                            ),
-                            PircSelectOption(
-                              value: 'remove',
-                              label: l10n.providersRemove,
-                              danger: true,
-                              dividerBefore: true,
-                            ),
-                          ],
-                          onSelected: (action) async {
-                            if (action == 'remove') {
-                              await run((api) => api.remove('${p['id']}'));
-                            } else {
-                              final key = await _askKey(context);
-                              if (key != null) {
-                                await run(
-                                  (api) => api.edit('${p['id']}', {
-                                    'api': p['api'],
-                                    'baseUrl': p['baseUrl'],
-                                    'models': [
-                                      for (final m
-                                          in (p['models'] as List).cast<Map>())
-                                        {'id': m['id']},
-                                    ],
-                                    'apiKey': key,
-                                  }),
-                                );
-                              }
-                            }
-                          },
-                        ),
-                ),
+                _providerTile(context, p, l10n, run),
               ListTile(
                 leading: const Icon(LucideIcons.plus, size: 20),
                 title: Text(l10n.providersAdd),
@@ -136,35 +87,7 @@ class ProvidersPage extends ConsumerWidget {
             children: [
               for (final o
                   in (value['oauthProviders'] as List? ?? const []).cast<Map>())
-                ListTile(
-                  leading: const Icon(LucideIcons.keyRound, size: 20),
-                  title: Text('${o['name']}'),
-                  subtitle: Text(
-                    o['connected'] == true
-                        ? l10n.providersConnected
-                        : l10n.providersNotConnected,
-                  ),
-                  trailing: o['connected'] == true
-                      ? TextButton(
-                          onPressed: () =>
-                              run((api) => api.remove('${o['providerId']}')),
-                          child: Text(l10n.providersSignOut),
-                        )
-                      : TextButton(
-                          onPressed: () async {
-                            await showDialog<void>(
-                              context: context,
-                              builder: (_) => _SignIn(
-                                providerId: '${o['id']}',
-                                name: '${o['name']}',
-                                consent: o['requiresPolicyConsent'] == true,
-                              ),
-                            );
-                            ref.invalidate(providersProvider);
-                          },
-                          child: Text(l10n.providersSignIn),
-                        ),
-                ),
+                _accountTile(context, ref, o, l10n, run),
             ],
           ),
         ],
@@ -176,8 +99,173 @@ class ProvidersPage extends ConsumerWidget {
     );
   }
 
+  Widget _providerTile(
+    BuildContext context,
+    Map p,
+    AppLocalizations l10n,
+    Future<void> Function(Future<Object?> Function(ProvidersApi p)) run,
+  ) {
+    final id = '${p['id']}';
+    final name = '${p['name'] ?? id}';
+    return ListTile(
+      key: ValueKey('provider-$id'),
+      leading: const Icon(LucideIcons.server, size: 20),
+      title: Text(name),
+      subtitle: Text(
+        l10n.providersRow(
+          '${p['api']}',
+          ((p['models'] as List?) ?? const []).length,
+        ),
+      ),
+      trailing: p['readOnly'] == true || p['source'] == 'oauth'
+          ? null
+          : PircActionMenu<String>(
+              key: ValueKey('provider-actions-$id'),
+              tooltip: l10n.moreActions,
+              semanticLabel: l10n.moreActions,
+              barrierLabel: l10n.close,
+              items: [
+                PircSelectOption(value: 'key', label: l10n.providersReplaceKey),
+                PircSelectOption(
+                  value: 'remove',
+                  label: l10n.providersRemove,
+                  danger: true,
+                  dividerBefore: true,
+                ),
+              ],
+              onSelected: (action) async {
+                if (action == 'remove') {
+                  final sure = await _confirmRemove(
+                    context,
+                    name: name,
+                    id: id,
+                  );
+                  if (!sure || !context.mounted) return;
+                  await run((api) => api.remove(id));
+                } else {
+                  final key = await _askKey(context);
+                  if (key != null) {
+                    await run(
+                      (api) => api.edit(id, {
+                        'api': p['api'],
+                        'baseUrl': p['baseUrl'],
+                        'models': [
+                          for (final m in (p['models'] as List).cast<Map>())
+                            {'id': m['id']},
+                        ],
+                        'apiKey': key,
+                      }),
+                    );
+                  }
+                }
+              },
+            ),
+    );
+  }
+
+  Widget _accountTile(
+    BuildContext context,
+    WidgetRef ref,
+    Map o,
+    AppLocalizations l10n,
+    Future<void> Function(Future<Object?> Function(ProvidersApi p)) run,
+  ) {
+    final id = '${o['id']}';
+    final connected = o['connected'] == true;
+    final title = Text('${o['name']}');
+    final subtitle = Text(
+      connected ? l10n.providersConnected : l10n.providersNotConnected,
+    );
+    final action = connected
+        ? TextButton(
+            onPressed: () => run((api) => api.remove('${o['providerId']}')),
+            child: Text(l10n.providersSignOut),
+          )
+        : TextButton(
+            onPressed: () async {
+              await showDialog<void>(
+                context: context,
+                builder: (_) => _SignIn(
+                  providerId: id,
+                  name: '${o['name']}',
+                  consent: o['requiresPolicyConsent'] == true,
+                ),
+              );
+              ref.invalidate(providersProvider);
+            },
+            child: Text(l10n.providersSignIn),
+          );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(1);
+        final stacked = constraints.maxWidth < 320 || scale >= 1.5;
+        if (stacked) {
+          return Column(
+            key: ValueKey('account-$id'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                leading: const Icon(LucideIcons.keyRound, size: 20),
+                title: title,
+                subtitle: subtitle,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Align(alignment: Alignment.centerRight, child: action),
+              ),
+            ],
+          );
+        }
+        return ListTile(
+          key: ValueKey('account-$id'),
+          leading: const Icon(LucideIcons.keyRound, size: 20),
+          title: title,
+          subtitle: subtitle,
+          trailing: action,
+        );
+      },
+    );
+  }
+
+  static Future<bool> _confirmRemove(
+    BuildContext context, {
+    required String name,
+    required String id,
+  }) async {
+    final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
+    final sure = await _providerActionDialog<bool>(
+      context,
+      (dialog) => AlertDialog(
+        key: const ValueKey('provider-remove-confirm'),
+        title: Text(l10n.providersRemoveTitle(name, id)),
+        content: Text(l10n.providersRemoveBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            key: const ValueKey('provider-remove-confirm-yes'),
+            style: FilledButton.styleFrom(
+              backgroundColor: colors['status.danger'],
+            ),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(l10n.providersRemove),
+          ),
+        ],
+      ),
+    );
+    return sure == true;
+  }
+
+  static Future<T?> _providerActionDialog<T>(
+    BuildContext context,
+    WidgetBuilder builder,
+  ) => showDialog<T>(context: context, builder: builder);
+
   static Future<String?> _askKey(BuildContext context) =>
-      showDialog<String>(context: context, builder: (_) => const _KeyDialog());
+      _providerActionDialog<String>(context, (_) => const _KeyDialog());
 }
 
 class _DefaultModel extends StatelessWidget {
@@ -197,34 +285,62 @@ class _DefaultModel extends StatelessWidget {
     final selected = current == null
         ? null
         : '${current['provider']}/${current['id']}';
-    return ListTile(
-      title: Text(l10n.providersDefaultModel),
-      trailing: PircSelectField<String?>(
-        key: const Key('default-model'),
-        variant: PircSelectFieldVariant.settings,
-        value: options.any((o) => '${o.$1}/${o.$2}' == selected)
-            ? selected
-            : null,
-        hint: l10n.modelDefault,
-        semanticLabel: l10n.providersDefaultModel,
-        closeLabel: l10n.close,
-        barrierLabel: l10n.close,
-        title: l10n.providersDefaultModel,
-        options: [
-          for (final (provider, id, name) in options)
-            PircSelectOption<String?>(value: '$provider/$id', label: name),
-        ],
-        onChanged: (value) {
-          if (value == null) return;
-          final slash = value.indexOf('/');
-          run(
-            (api) => api.setDefault(
-              value.substring(0, slash),
-              value.substring(slash + 1),
-            ),
+    final select = PircSelectField<String?>(
+      key: const Key('default-model'),
+      variant: PircSelectFieldVariant.settings,
+      value: options.any((o) => '${o.$1}/${o.$2}' == selected)
+          ? selected
+          : null,
+      hint: l10n.modelDefault,
+      semanticLabel: l10n.providersDefaultModel,
+      closeLabel: l10n.close,
+      barrierLabel: l10n.close,
+      title: l10n.providersDefaultModel,
+      options: [
+        for (final (provider, id, name) in options)
+          PircSelectOption<String?>(value: '$provider/$id', label: name),
+      ],
+      onChanged: (value) {
+        if (value == null) return;
+        final slash = value.indexOf('/');
+        run(
+          (api) => api.setDefault(
+            value.substring(0, slash),
+            value.substring(slash + 1),
+          ),
+        );
+      },
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(1);
+        final stacked = constraints.maxWidth < 320 || scale >= 1.5;
+        if (stacked) {
+          return Column(
+            key: const ValueKey('default-model-row'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(title: Text(l10n.providersDefaultModel)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Align(alignment: Alignment.centerRight, child: select),
+              ),
+            ],
           );
-        },
-      ),
+        }
+        final fraction = scale >= 1.3 ? 0.42 : 0.48;
+        final maxWidth = constraints.maxWidth * fraction;
+        return ListTile(
+          key: const ValueKey('default-model-row'),
+          title: Text(l10n.providersDefaultModel),
+          trailing: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: maxWidth > 280 ? 280 : maxWidth,
+            ),
+            child: select,
+          ),
+        );
+      },
     );
   }
 }

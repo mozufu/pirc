@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/settings/management_access.dart';
+import 'package:pirc_app/src/settings/providers_page.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
@@ -46,29 +47,35 @@ Saved _chinese() => Saved(
   },
 );
 
+Map<String, Object?> _provider(
+  String id,
+  String name, {
+  List<Map<String, Object?>>? models,
+}) => {
+  'id': id,
+  'name': name,
+  'source': 'ui',
+  'readOnly': false,
+  'api': 'openai-chat',
+  'baseUrl': 'https://openrouter.ai/api/v1',
+  'hasApiKey': true,
+  'models':
+      models ??
+      [
+        {'id': 'm1', 'name': 'Model one'},
+        {'id': 'm2', 'name': 'Model two'},
+      ],
+};
+
 Map<String, Object?> _snapshot({
   List<Map<String, Object?>>? models,
   Map<String, Object?>? defaultModel,
   bool accountConnected = true,
   bool consent = false,
+  List<Map<String, Object?>>? providers,
 }) => {
-  'providers': [
-    {
-      'id': 'openrouter',
-      'name': 'OpenRouter',
-      'source': 'ui',
-      'readOnly': false,
-      'api': 'openai-chat',
-      'baseUrl': 'https://openrouter.ai/api/v1',
-      'hasApiKey': true,
-      'models':
-          models ??
-          [
-            {'id': 'm1', 'name': 'Model one'},
-            {'id': 'm2', 'name': 'Model two'},
-          ],
-    },
-  ],
+  'providers':
+      providers ?? [_provider('openrouter', 'OpenRouter', models: models)],
   'oauthProviders': [
     {
       'id': 'anthropic',
@@ -316,36 +323,256 @@ void main() {
         await tester.tap(find.text('移除'));
         await tester.pumpAndSettle();
         expect(find.byKey(_menuKey), findsNothing);
+        expect(g.sent('DELETE', '/api/providers/openrouter'), isEmpty);
+        final confirm = find.byKey(const ValueKey('provider-remove-confirm'));
+        expect(confirm, findsOneWidget);
+        expect(find.text('移除 OpenRouter（openrouter）？'), findsOneWidget);
+        expect(find.text('它儲存的 API key 和模型會從這個 Gateway 移除。'), findsOneWidget);
+        expect(find.widgetWithText(TextButton, '取消'), findsOneWidget);
+        final removeButton = tester.widget<FilledButton>(
+          find.byKey(const ValueKey('provider-remove-confirm-yes')),
+        );
+        expect(
+          removeButton.style?.backgroundColor?.resolve({}),
+          PircTheme.colors(Brightness.light)['status.danger'],
+        );
+        expect(
+          find.descendant(of: confirm, matching: find.text('移除')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('provider-remove-confirm-yes')),
+        );
+        await tester.pumpAndSettle();
+        expect(confirm, findsNothing);
         expect(g.sent('DELETE', '/api/providers/openrouter'), hasLength(1));
         expect(g.sent('PUT', '/api/providers/openrouter'), hasLength(1));
       },
     );
 
-    appTest('failed provider action reports it and the menu opens again', (
+    appTest('provider remove confirmation dismisses without writing', (
       tester,
     ) async {
       final g = await _page(tester, (g) {
         g.json['GET /api/providers'] = (_) => _snapshot();
-        g.json['DELETE /api/providers/openrouter'] = (_) =>
-            apiError(500, 'internal');
+        g.json['DELETE /api/providers/openrouter'] = (_) => _snapshot();
       });
       final trigger = find.byTooltip('More actions');
-      await tester.tap(trigger);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Remove'));
-      await tester.pumpAndSettle();
-      expect(g.sent('DELETE', '/api/providers/openrouter'), hasLength(1));
-      expect(find.text('That did not work: m'), findsOneWidget);
-      expect(find.byKey(_menuKey), findsNothing);
+      final confirm = find.byKey(const ValueKey('provider-remove-confirm'));
+      Future<void> openRemove() async {
+        await tester.tap(trigger);
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsOneWidget);
+        await tester.tap(find.text('Remove'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsNothing);
+        expect(confirm, findsOneWidget);
+        expect(find.text('Remove OpenRouter (openrouter)?'), findsOneWidget);
+        expect(
+          find.text(
+            'Its saved API key and models are removed from this Gateway.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.widgetWithText(TextButton, 'Cancel'), findsOneWidget);
+        expect(find.widgetWithText(FilledButton, 'Remove'), findsOneWidget);
+        expect(g.sent('DELETE', '/api/providers/openrouter'), isEmpty);
+      }
 
-      await tester.tap(trigger);
+      await openRemove();
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await tester.pumpAndSettle();
-      expect(find.byKey(_menuKey), findsOneWidget);
-      await tester.tapAt(const Offset(20, 20));
+      expect(confirm, findsNothing);
+      expect(find.byKey(const ValueKey('provider-openrouter')), findsOneWidget);
+
+      await openRemove();
+      await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
-      expect(find.byKey(_menuKey), findsNothing);
-      expect(g.sent('DELETE', '/api/providers/openrouter'), hasLength(1));
+      expect(confirm, findsNothing);
+
+      await openRemove();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(confirm, findsNothing);
+
+      await openRemove();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(confirm, findsNothing);
+      expect(g.sent('DELETE', '/api/providers/openrouter'), isEmpty);
+      expect(find.byKey(const ValueKey('provider-openrouter')), findsOneWidget);
     });
+
+    appTest(
+      'failed provider remove reports it and can be reopened and retried',
+      (tester) async {
+        var fail = true;
+        var current = _snapshot();
+        final g = await _page(tester, (g) {
+          g.json['GET /api/providers'] = (_) => current;
+          g.json['DELETE /api/providers/openrouter'] = (_) {
+            if (fail) return apiError(500, 'internal');
+            current = _snapshot(providers: const []);
+            return current;
+          };
+        });
+        final trigger = find.byTooltip('More actions');
+        Future<void> openRemove() async {
+          await tester.tap(trigger);
+          await tester.pumpAndSettle();
+          expect(find.byKey(_menuKey), findsOneWidget);
+        }
+
+        Future<void> confirmRemove() async {
+          final before = g.sent('DELETE', '/api/providers/openrouter').length;
+          await tester.tap(find.text('Remove'));
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('provider-remove-confirm')),
+            findsOneWidget,
+          );
+          expect(g.sent('DELETE', '/api/providers/openrouter').length, before);
+          await tester.tap(
+            find.byKey(const ValueKey('provider-remove-confirm-yes')),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await openRemove();
+        await confirmRemove();
+        expect(g.sent('DELETE', '/api/providers/openrouter'), hasLength(1));
+        expect(find.text('That did not work: m'), findsOneWidget);
+        expect(find.byKey(_menuKey), findsNothing);
+        expect(
+          find.byKey(const ValueKey('provider-remove-confirm')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('provider-openrouter')),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(find.text('That did not work: m'), findsNothing);
+
+        fail = false;
+        await openRemove();
+        await confirmRemove();
+        expect(g.sent('DELETE', '/api/providers/openrouter'), hasLength(2));
+        expect(find.text('That did not work: m'), findsNothing);
+        expect(find.byKey(const ValueKey('provider-openrouter')), findsNothing);
+      },
+    );
+
+    appTest(
+      'reordering providers while the menu is open removes the named one',
+      (tester) async {
+        final alpha = _provider('alpha', 'Alpha');
+        final beta = _provider('beta', 'Beta');
+        var current = _snapshot(
+          providers: [alpha, beta],
+          defaultModel: {'provider': 'alpha', 'id': 'm1'},
+        );
+        final gateway = FakeGateway();
+        gateway.json['GET /api/providers'] = (_) => current;
+        gateway.json['DELETE /api/providers/alpha'] = (_) {
+          current = _snapshot(
+            providers: [beta],
+            defaultModel: {'provider': 'beta', 'id': 'm1'},
+          );
+          return current;
+        };
+        gateway.json['DELETE /api/providers/beta'] = (_) => current;
+        final container = await pumpApp(
+          tester,
+          gateway: gateway,
+          location: '/settings/providers',
+          overrides: [
+            managementAccessProvider.overrideWith(
+              () => _Granted(const ['providers']),
+            ),
+          ],
+        );
+        final alphaTile = find.byKey(const ValueKey('provider-alpha'));
+        final alphaTrigger = find.descendant(
+          of: alphaTile,
+          matching: find.byTooltip('More actions'),
+        );
+        await tester.tap(alphaTrigger);
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsOneWidget);
+
+        current = _snapshot(
+          providers: [beta, alpha],
+          defaultModel: {'provider': 'alpha', 'id': 'm1'},
+        );
+        container.invalidate(providersProvider);
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsOneWidget);
+        expect(
+          tester.getRect(alphaTile).top,
+          greaterThan(
+            tester.getRect(find.byKey(const ValueKey('provider-beta'))).top,
+          ),
+        );
+
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(_menuKey),
+            matching: find.text('Remove'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Remove Alpha (alpha)?'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('provider-remove-confirm-yes')),
+        );
+        await tester.pumpAndSettle();
+        expect(gateway.sent('DELETE', '/api/providers/alpha'), hasLength(1));
+        expect(gateway.sent('DELETE', '/api/providers/beta'), isEmpty);
+      },
+    );
+
+    appTest(
+      'default model long name keeps its title readable at 320px and 200% text',
+      (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        const longName =
+            'A very long default model name that must not squeeze the row title out of the narrow card';
+        await _page(tester, (g) {
+          g.json['GET /api/providers'] = (_) => _snapshot(
+            models: [
+              {'id': 'm1', 'name': longName},
+            ],
+          );
+        }, width: 320);
+        final row = find.byKey(const ValueKey('default-model-row'));
+        expect(row, findsOneWidget);
+        final title = find.descendant(
+          of: row,
+          matching: find.text('Default model'),
+        );
+        expect(title, findsOneWidget);
+        final titleWidget = tester.widget<Text>(title);
+        expect(titleWidget.maxLines, isNull);
+        final titleRect = tester.getRect(title);
+        final fieldRect = tester.getRect(
+          find.byKey(const Key('default-model')),
+        );
+        expect(titleRect.width, greaterThan(120));
+        expect(titleRect.left, greaterThanOrEqualTo(16));
+        expect(titleRect.right, lessThanOrEqualTo(320 - 16));
+        expect(titleRect.overlaps(fieldRect), isFalse);
+        expect(fieldRect.width, lessThanOrEqualTo(256));
+        expect(fieldRect.right, lessThanOrEqualTo(320 - 16));
+        expect(
+          find.descendant(of: row, matching: find.text(longName)),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     appTest(
       'add provider preset selects, validates, discovers and saves once',

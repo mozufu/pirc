@@ -1429,6 +1429,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providersRemove => 'Remove';
 
   @override
+  String providersRemoveTitle(String name, String id) {
+    return 'Remove $name ($id)?';
+  }
+
+  @override
+  String get providersRemoveBody =>
+      'Its saved API key and models are removed from this Gateway.';
+
+  @override
   String get providersAdd => 'Add a provider';
 
   @override

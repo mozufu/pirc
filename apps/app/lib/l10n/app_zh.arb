@@ -413,6 +413,8 @@
   "providersRow": "{api} · {count} 個模型",
   "providersReplaceKey": "更換 API key",
   "providersRemove": "移除",
+  "providersRemoveTitle": "移除 {name}（{id}）？",
+  "providersRemoveBody": "它儲存的 API key 和模型會從這個 Gateway 移除。",
   "providersAdd": "新增供應商",
   "providersAccounts": "帳號",
   "providersConnected": "已登入",
