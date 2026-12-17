@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -22,7 +21,7 @@ class _TraditionalChineseLabelState
   @override
   void initState() {
     super.initState();
-    if (kIsWeb) {
+    if (ref.read(webFontFallbackEnabledProvider)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           ref.read(webCjkFontsProvider.notifier).ensureLabel();
@@ -33,9 +32,9 @@ class _TraditionalChineseLabelState
 
   @override
   Widget build(BuildContext context) {
-    if (!kIsWeb) return Text(widget.text);
+    if (!ref.watch(webFontFallbackEnabledProvider)) return Text(widget.text);
     final fonts = ref.watch(webCjkFontsProvider);
-    if (fonts.labelReady || fonts.failed) return Text(widget.text);
+    if (fonts.labelReady || fonts.labelFailed) return Text(widget.text);
     return Semantics(
       label: widget.text,
       child: const ExcludeSemantics(child: SizedBox(width: 64, height: 20)),

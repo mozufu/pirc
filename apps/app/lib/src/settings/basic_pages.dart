@@ -14,21 +14,47 @@ import '../web_cjk_fonts.dart';
 import 'settings_widgets.dart';
 import 'traditional_chinese_label.dart';
 
-Future<void> _selectTraditionalChinese(
-  WidgetRef ref,
-  LanguageNotifier languages,
-) async {
-  await ref.read(webCjkFontsProvider.notifier).ensureUi();
-  languages.select('zh-TW');
-}
-
 /// General: language, appearance, text size, time zone and the tab the app
 /// opens on.
-class GeneralPage extends ConsumerWidget {
+class GeneralPage extends ConsumerStatefulWidget {
   const GeneralPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<GeneralPage> createState() => _GeneralPageState();
+}
+
+class _GeneralPageState extends ConsumerState<GeneralPage> {
+  int _languageRequest = 0;
+  bool _loadingChinese = false;
+
+  @override
+  void dispose() {
+    _languageRequest++;
+    super.dispose();
+  }
+
+  void _selectLanguage(LanguageNotifier languages, String? language) {
+    _languageRequest++;
+    if (_loadingChinese) setState(() => _loadingChinese = false);
+    languages.select(language);
+  }
+
+  Future<void> _selectChinese(LanguageNotifier languages) async {
+    if (!ref.read(webFontFallbackEnabledProvider)) {
+      languages.select('zh-TW');
+      return;
+    }
+    final request = ++_languageRequest;
+    if (!_loadingChinese) setState(() => _loadingChinese = true);
+    final fonts = ref.read(webCjkFontsProvider.notifier);
+    await fonts.ensureUi();
+    if (!mounted || request != _languageRequest) return;
+    setState(() => _loadingChinese = false);
+    languages.select('zh-TW');
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final language = ref.watch(languageProvider);
     final mode = ref.watch(themeModeProvider);
@@ -51,21 +77,27 @@ class GeneralPage extends ConsumerWidget {
             ChoiceRow(
               label: l10n.languageSystem,
               selected: language == null,
-              onTap: () => languages.select(null),
+              onTap: () => _selectLanguage(languages, null),
             ),
             ChoiceRow(
               label: l10n.languageEnglish,
               selected: language == 'en',
-              onTap: () => languages.select('en'),
+              onTap: () => _selectLanguage(languages, 'en'),
             ),
             ChoiceRow(
               label: l10n.languageTraditionalChinese,
               labelWidget: TraditionalChineseLabel(
                 l10n.languageTraditionalChinese,
               ),
+              trailing: _loadingChinese
+                  ? PircProgress(
+                      size: PircProgressSize.inline,
+                      semanticLabel: l10n.languageLoading,
+                    )
+                  : null,
               selected: language == 'zh-TW',
               onTap: () {
-                unawaited(_selectTraditionalChinese(ref, languages));
+                unawaited(_selectChinese(languages));
               },
             ),
           ],

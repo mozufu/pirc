@@ -548,6 +548,12 @@ abstract class AppLocalizations {
   /// **'繁體中文'**
   String get languageTraditionalChinese;
 
+  /// No description provided for @languageLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading Chinese text…'**
+  String get languageLoading;
+
   /// No description provided for @appearance.
   ///
   /// In en, this message translates to:

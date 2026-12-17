@@ -75,6 +75,7 @@
   "languageSystem": "跟隨系統",
   "languageEnglish": "English",
   "languageTraditionalChinese": "繁體中文",
+  "languageLoading": "正在載入中文文字…",
   "appearance": "外觀",
   "appearanceSystem": "跟隨系統",
   "appearanceLight": "淺色",

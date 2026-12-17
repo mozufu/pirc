@@ -195,6 +195,7 @@
   "languageSystem": "Follow the system",
   "languageEnglish": "English",
   "languageTraditionalChinese": "繁體中文",
+  "languageLoading": "Loading Chinese text…",
   "appearance": "Appearance",
   "appearanceSystem": "Follow the system",
   "appearanceLight": "Light",

@@ -264,6 +264,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get languageTraditionalChinese => '繁體中文';
 
   @override
+  String get languageLoading => '正在載入中文文字…';
+
+  @override
   String get appearance => '外觀';
 
   @override

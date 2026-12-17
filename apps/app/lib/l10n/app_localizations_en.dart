@@ -269,6 +269,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get languageTraditionalChinese => '繁體中文';
 
   @override
+  String get languageLoading => 'Loading Chinese text…';
+
+  @override
   String get appearance => 'Appearance';
 
   @override

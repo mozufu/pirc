@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:pirc_ui/pirc_ui.dart';
 
-const _fontBase = '/fonts/';
-const _fontManifest = 'SHA256SUMS';
+import '../l10n/app_localizations.dart';
+
+const _fontManifestPath = 'SHA256SUMS';
 const _traditionalChineseRoot = 'notosanstc/';
 
 /// The self-hosted Noto Sans TC slices carrying 繁, 體, 中 and 文 in the
@@ -49,6 +51,72 @@ const _uiSliceSuffixes = [
   '.119.woff2',
 ];
 
+/// The same-origin URL of a self-hosted font asset, without inheriting a
+/// page query or fragment (for example `?sample=g1#/settings/general`).
+@visibleForTesting
+Uri webFontUri(String path, {Uri? base}) =>
+    (base ?? Uri.base).resolve('/fonts/$path');
+
+@visibleForTesting
+List<String> parseWebFontManifest(String manifest) {
+  final paths = <String>[];
+  for (final line in const LineSplitter().convert(manifest)) {
+    final split = line.indexOf('  ');
+    if (split < 0) continue;
+    final path = line.substring(split + 2).trim();
+    if (path.startsWith(_traditionalChineseRoot) && path.endsWith('.woff2')) {
+      paths.add(path);
+    }
+  }
+  return paths;
+}
+
+/// Where the Web font fallback gets its manifest and slices. Tests replace
+/// this with a delayed or failing source.
+abstract interface class WebFontSource {
+  Future<String> manifest();
+  Future<ByteData> slice(String path);
+  Future<void> registerFamily(String family, ByteData bytes);
+}
+
+class HttpWebFontSource implements WebFontSource {
+  const HttpWebFontSource();
+
+  @override
+  Future<String> manifest() async {
+    final response = await http.get(webFontUri(_fontManifestPath));
+    if (response.statusCode != 200) {
+      throw StateError('Font manifest returned ${response.statusCode}');
+    }
+    return utf8.decode(response.bodyBytes);
+  }
+
+  @override
+  Future<ByteData> slice(String path) async {
+    final response = await http.get(webFontUri(path));
+    if (response.statusCode != 200) {
+      throw StateError('Font slice $path returned ${response.statusCode}');
+    }
+    return ByteData.sublistView(response.bodyBytes);
+  }
+
+  @override
+  Future<void> registerFamily(String family, ByteData bytes) async {
+    final loader = FontLoader(family)..addFont(Future.value(bytes));
+    await loader.load();
+  }
+}
+
+final webFontFallbackEnabledProvider = Provider<bool>((ref) => kIsWeb);
+
+final webFontSourceProvider = Provider<WebFontSource>(
+  (ref) => const HttpWebFontSource(),
+);
+
+final webFontLoadTimeoutProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 12),
+);
+
 @immutable
 class WebCjkFontsState {
   const WebCjkFontsState({
@@ -56,7 +124,8 @@ class WebCjkFontsState {
     this.labelReady = false,
     this.uiReady = false,
     this.fullReady = false,
-    this.failed = false,
+    this.labelFailed = false,
+    this.uiFailed = false,
   });
 
   /// Loaded private font families, passed to app text as `fontFamilyFallback`.
@@ -64,7 +133,8 @@ class WebCjkFontsState {
   final bool labelReady;
   final bool uiReady;
   final bool fullReady;
-  final bool failed;
+  final bool labelFailed;
+  final bool uiFailed;
 }
 
 final webCjkFontsProvider =
@@ -77,85 +147,89 @@ final webCjkFontsProvider =
 ///
 /// The [SHA256SUMS] manifest supplies the paths. The English UI loads only
 /// the three slices the native language name needs; switching the app to
-/// Traditional Chinese loads the remaining slices in the background.
+/// Traditional Chinese loads the UI slices first, then the remaining slices
+/// in small background batches for dynamic content.
 class WebCjkFontsController extends Notifier<WebCjkFontsState> {
   Future<List<String>>? _pathsFuture;
   final Map<int, Future<void>> _loads = {};
   final Map<int, String> _families = {};
-  Set<int>? _labelIndices;
-  bool _labelRequested = false;
-  bool _fullRequested = false;
+  bool _labelInFlight = false;
+  bool _labelReady = false;
+  bool _labelFailed = false;
   bool _uiReady = false;
+  bool _uiFailed = false;
   bool _fullReady = false;
-  bool _failed = false;
-  final Completer<void> _uiCompleter = Completer<void>();
+  bool _backgroundInFlight = false;
+  Future<void>? _uiAttempt;
 
   @override
   WebCjkFontsState build() => const WebCjkFontsState();
 
-  Future<List<String>> _paths() {
-    return _pathsFuture ??= () async {
-      final response = await http.get(
-        Uri.base.replace(
-          path: '$_fontBase$_fontManifest',
-          query: null,
-          fragment: null,
-        ),
-      );
-      if (response.statusCode != 200) {
-        throw StateError('Font manifest returned ${response.statusCode}');
-      }
-      final paths = <String>[];
-      for (final line in const LineSplitter().convert(
-        utf8.decode(response.bodyBytes),
-      )) {
-        final split = line.indexOf('  ');
-        if (split < 0) continue;
-        final path = line.substring(split + 2).trim();
-        if (path.startsWith(_traditionalChineseRoot) &&
-            path.endsWith('.woff2')) {
-          paths.add(path);
-        }
-      }
-      if (paths.isEmpty) throw StateError('Font manifest has no TC slices');
-      return paths;
-    }();
+  void _publish() {
+    if (!ref.mounted) return;
+    final ordered = _families.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    final labelReady = _labelReady || _uiReady || _fullReady;
+    state = WebCjkFontsState(
+      families: [for (final entry in ordered) entry.value],
+      labelReady: labelReady,
+      uiReady: _uiReady,
+      fullReady: _fullReady,
+      labelFailed: _labelFailed && !labelReady,
+      uiFailed: _uiFailed && !_uiReady,
+    );
   }
 
-  Future<ByteData> _fetchFont(String path) async {
-    final response = await http.get(
-      Uri.base.replace(path: '$_fontBase$path', query: null, fragment: null),
-    );
-    if (response.statusCode != 200) {
-      throw StateError('Font slice $path returned ${response.statusCode}');
-    }
-    return ByteData.sublistView(response.bodyBytes);
+  Future<List<String>> _paths() {
+    final cached = _pathsFuture;
+    if (cached != null) return cached;
+    final source = ref.read(webFontSourceProvider);
+    final timeout = ref.read(webFontLoadTimeoutProvider);
+    final future = () async {
+      try {
+        final manifest = await source.manifest().timeout(timeout);
+        final paths = parseWebFontManifest(manifest);
+        if (paths.isEmpty) throw StateError('Font manifest has no TC slices');
+        return paths;
+      } catch (_) {
+        _pathsFuture = null;
+        rethrow;
+      }
+    }();
+    _pathsFuture = future;
+    return future;
   }
 
   Future<void> _load(int index) {
-    return _loads.putIfAbsent(index, () async {
-      final paths = await _paths();
-      final family = 'PircWebCjk_$index';
-      final loader = FontLoader(family)..addFont(_fetchFont(paths[index]));
-      await loader.load();
-      _families[index] = family;
-    });
+    if (!ref.mounted) return Future.value();
+    final existing = _loads[index];
+    if (existing != null) return existing;
+    final source = ref.read(webFontSourceProvider);
+    final timeout = ref.read(webFontLoadTimeoutProvider);
+    final future = () async {
+      try {
+        await _fetchAndRegister(index, source, timeout);
+      } catch (_) {
+        // A failed slice must stay retryable on a later attempt.
+        _loads.remove(index);
+        rethrow;
+      }
+    }();
+    _loads[index] = future;
+    return future;
   }
 
-  void _publish() {
-    final ordered = _families.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-    state = WebCjkFontsState(
-      families: [for (final entry in ordered) entry.value],
-      labelReady:
-          _uiReady ||
-          _fullReady ||
-          (_labelIndices != null &&
-              _labelIndices!.every(_families.containsKey)),
-      uiReady: _uiReady,
-      fullReady: _fullReady,
-      failed: _failed,
-    );
+  Future<void> _fetchAndRegister(
+    int index,
+    WebFontSource source,
+    Duration timeout,
+  ) async {
+    final paths = await _paths().timeout(timeout);
+    final family = 'PircWebCjk_$index';
+    final bytes = await source.slice(paths[index]).timeout(timeout);
+    await source.registerFamily(family, bytes).timeout(timeout);
+    if (!ref.mounted) return;
+    _families[index] = family;
   }
 
   Set<int> _suffixIndices(List<String> paths, List<String> suffixes) {
@@ -169,85 +243,137 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
 
   /// Loads only the three slices needed by the `繁體中文` language row.
   Future<void> ensureLabel() async {
-    if (!kIsWeb || _labelRequested) return;
-    _labelRequested = true;
+    if (!ref.mounted || !ref.read(webFontFallbackEnabledProvider)) return;
+    if (_labelInFlight || _labelReady || _uiReady || _fullReady) return;
+    _labelInFlight = true;
+    _labelFailed = false;
+    _publish();
     try {
-      final paths = await _paths();
+      final timeout = ref.read(webFontLoadTimeoutProvider);
+      final paths = await _paths().timeout(timeout);
       final indices = _suffixIndices(paths, _labelSliceSuffixes);
       if (indices.length != _labelSliceSuffixes.length) {
-        await ensureFull();
+        _labelInFlight = false;
+        await ensureUi();
         return;
       }
-      _labelIndices = indices;
       await Future.wait(indices.map(_load));
+      if (!ref.mounted) return;
+      _labelInFlight = false;
+      _labelReady = indices.every(_families.containsKey);
+      _labelFailed = !_labelReady;
       _publish();
     } catch (_) {
-      _failed = true;
+      if (!ref.mounted) return;
+      _labelInFlight = false;
+      _labelFailed = true;
       _publish();
     }
   }
 
-  void _completeUi() {
-    if (!_uiCompleter.isCompleted) _uiCompleter.complete();
+  void _completeUi(Completer<void> completer) {
+    if (!completer.isCompleted) completer.complete();
   }
 
-  /// Loads the UI slices first and completes once the Chinese UI can paint,
-  /// then loads the remaining slices in small background batches for
-  /// dynamic content. Only used when the UI actually switches to Chinese.
+  /// Loads the UI slices first and completes once the Chinese UI can paint.
+  /// The remaining slices load in small background batches. A failed or
+  /// timed-out attempt clears its future so a later call can retry.
   Future<void> ensureUi() {
-    if (!kIsWeb) return Future.value();
-    if (!_fullRequested) {
-      _fullRequested = true;
-      unawaited(_loadAll());
+    if (!ref.mounted || !ref.read(webFontFallbackEnabledProvider)) {
+      return Future.value();
     }
-    return _uiCompleter.future;
+    if (_uiReady) {
+      if (!_fullReady && !_backgroundInFlight) {
+        unawaited(_startBackground());
+      }
+      return Future.value();
+    }
+    final existing = _uiAttempt;
+    if (existing != null) return existing;
+    _uiFailed = false;
+    _publish();
+    final completer = Completer<void>();
+    _uiAttempt = completer.future;
+    unawaited(_loadUi(completer));
+    return completer.future;
   }
 
   Future<void> ensureFull() => ensureUi();
 
-  Future<void> _loadAll() async {
+  Future<void> _loadUi(Completer<void> completer) async {
     try {
-      final paths = await _paths();
+      final timeout = ref.read(webFontLoadTimeoutProvider);
+      final paths = await _paths().timeout(timeout);
       final uiIndices = _suffixIndices(paths, _uiSliceSuffixes);
-      if (uiIndices.length == _uiSliceSuffixes.length) {
-        await Future.wait(uiIndices.map(_load));
-        _uiReady = true;
-        _publish();
-        _completeUi();
-        final remaining = [
-          for (var index = 0; index < paths.length; index++)
-            if (!uiIndices.contains(index)) index,
-        ];
-        // Let the first Chinese frame paint before loading the remaining
-        // slices for dynamic content in small batches.
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-        for (var start = 0; start < remaining.length; start += 4) {
-          final end = start + 4 < remaining.length
-              ? start + 4
-              : remaining.length;
-          await Future.wait(remaining.sublist(start, end).map(_load));
-          await Future<void>.delayed(const Duration(milliseconds: 30));
-        }
-      } else {
-        await Future.wait([
-          for (var index = 0; index < paths.length; index++) _load(index),
-        ]);
-        _uiReady = true;
-        _publish();
-        _completeUi();
+      final complete = uiIndices.length == _uiSliceSuffixes.length;
+      final indices = complete
+          ? uiIndices
+          : {for (var index = 0; index < paths.length; index++) index};
+      await Future.wait(indices.map(_load));
+      if (!ref.mounted) {
+        _completeUi(completer);
+        return;
       }
+      _uiReady = true;
+      _uiFailed = false;
+      _uiAttempt = null;
+      if (!complete) _fullReady = true;
+      _publish();
+      _completeUi(completer);
+      if (complete && !_fullReady) unawaited(_startBackground());
+    } catch (_) {
+      if (!ref.mounted) {
+        _completeUi(completer);
+        return;
+      }
+      _uiFailed = true;
+      _uiReady = false;
+      _uiAttempt = null;
+      _publish();
+      _completeUi(completer);
+    }
+  }
+
+  Future<void> _startBackground() async {
+    if (!ref.mounted || _backgroundInFlight || _fullReady) return;
+    _backgroundInFlight = true;
+    try {
+      final timeout = ref.read(webFontLoadTimeoutProvider);
+      final paths = await _paths().timeout(timeout);
+      final uiIndices = _suffixIndices(paths, _uiSliceSuffixes);
+      final remaining = [
+        for (var index = 0; index < paths.length; index++)
+          if (!uiIndices.contains(index)) index,
+      ];
+      if (remaining.isEmpty) {
+        _fullReady = true;
+        _publish();
+        return;
+      }
+      // Let the first Chinese frame paint before loading dynamic-content
+      // slices in small batches.
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      for (var start = 0; start < remaining.length; start += 4) {
+        if (!ref.mounted) return;
+        final end = start + 4 < remaining.length ? start + 4 : remaining.length;
+        await Future.wait(remaining.sublist(start, end).map(_load));
+        if (!ref.mounted) return;
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      }
+      if (!ref.mounted) return;
       _fullReady = true;
       _publish();
     } catch (_) {
-      _failed = true;
-      _publish();
-      _completeUi();
+      // Successful slices stay cached; a later ensureUi retries misses.
+    } finally {
+      _backgroundInFlight = false;
     }
   }
 }
 
-/// Applies the loaded Web CJK families as the global text fallback and starts
-/// loading them when the resolved app locale is Chinese.
+/// Applies the loaded Web CJK families and shows a non-destructive loading
+/// cover while a runtime Chinese locale waits for its first UI slices. The
+/// router and connection frame always stay mounted under the cover.
 class WebCjkFontsScope extends ConsumerStatefulWidget {
   const WebCjkFontsScope({super.key, required this.child});
 
@@ -258,32 +384,49 @@ class WebCjkFontsScope extends ConsumerStatefulWidget {
 }
 
 class _WebCjkFontsScopeState extends ConsumerState<WebCjkFontsScope> {
-  bool _requestedFull = false;
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!kIsWeb || _requestedFull) return;
+    if (!ref.read(webFontFallbackEnabledProvider)) return;
     if (Localizations.localeOf(context).languageCode != 'zh') return;
-    _requestedFull = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ref.read(webCjkFontsProvider.notifier).ensureFull();
+        unawaited(ref.read(webCjkFontsProvider.notifier).ensureFull());
       }
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!kIsWeb) return widget.child;
+    if (!ref.watch(webFontFallbackEnabledProvider)) return widget.child;
     final fonts = ref.watch(webCjkFontsProvider);
     final chinese = Localizations.localeOf(context).languageCode == 'zh';
-    if (chinese && !fonts.uiReady && !fonts.failed) {
-      return ColoredBox(
-        color: Theme.of(context).scaffoldBackgroundColor,
-        child: const Center(child: CircularProgressIndicator()),
-      );
-    }
-    return widget.child;
+    final blocked = chinese && !fonts.uiReady && !fonts.uiFailed;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        IgnorePointer(
+          ignoring: blocked,
+          child: ExcludeSemantics(
+            excluding: blocked,
+            child: TickerMode(enabled: !blocked, child: widget.child),
+          ),
+        ),
+        if (blocked)
+          Positioned.fill(
+            child: AbsorbPointer(
+              child: ColoredBox(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                child: Center(
+                  child: PircProgress(
+                    size: PircProgressSize.block,
+                    semanticLabel: AppLocalizations.of(context).languageLoading,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 }
