@@ -517,4 +517,189 @@ void main() {
       }
     });
   });
+  group('fields and rows', () {
+    for (final brightness in Brightness.values) {
+      test('$brightness input and list tokens', () {
+        final theme = PircTheme.of(brightness);
+        final colors = PircTheme.colors(brightness);
+        final input = theme.inputDecorationTheme;
+        expect(input.filled, isTrue);
+        expect(input.fillColor, colors['surface.subtle']);
+        final enabled = input.enabledBorder! as OutlineInputBorder;
+        expect(enabled.borderSide, BorderSide.none);
+        expect((enabled.borderRadius as BorderRadius).topLeft.x, PircRadius.md);
+        final focused = input.focusedBorder! as OutlineInputBorder;
+        expect(focused.borderSide.color, colors['accent.default']);
+        expect(focused.borderSide.width, 1.5);
+        final error = input.errorBorder! as OutlineInputBorder;
+        expect(error.borderSide.color, colors['status.danger']);
+        final tiles = theme.listTileTheme;
+        expect(tiles.minTileHeight, 56);
+        expect(
+          tiles.contentPadding!.resolve(TextDirection.ltr),
+          const EdgeInsets.symmetric(horizontal: 16),
+        );
+        final title = tiles.titleTextStyle!;
+        expect(title.fontSize, 15);
+        expect(title.fontWeight, FontWeight.w400);
+        final subtitle = tiles.subtitleTextStyle!;
+        expect(subtitle.fontSize, 13);
+        expect(subtitle.color, colors['text.muted']);
+        expect(
+          theme.checkboxTheme.fillColor!.resolve({WidgetState.selected}),
+          colors['accent.default'],
+        );
+        expect(theme.checkboxTheme.fillColor!.resolve({}), Colors.transparent);
+        expect(
+          theme.checkboxTheme.checkColor!.resolve({}),
+          colors['accent.on'],
+        );
+        expect(
+          theme.radioTheme.fillColor!.resolve({WidgetState.selected}),
+          colors['accent.default'],
+        );
+        expect(
+          theme.radioTheme.overlayColor!.resolve({WidgetState.hovered}),
+          colors['fill.hover'],
+        );
+        expect(
+          theme.radioTheme.overlayColor!.resolve({WidgetState.disabled}),
+          Colors.transparent,
+        );
+      });
+
+      testWidgets('$brightness fields, rows, checkbox and radio work', (
+        tester,
+      ) async {
+        final colors = PircTheme.colors(brightness);
+        var taps = 0;
+        var selected = false;
+        String? radioValue = 'a';
+        await _pump(
+          tester,
+          Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const TextField(
+                      key: Key('field'),
+                      decoration: InputDecoration(
+                        labelText: 'Name',
+                        hintText: 'Type here',
+                        errorText:
+                            'Long error text that wraps on a narrow window',
+                      ),
+                    ),
+                    ListTile(
+                      key: const Key('tile'),
+                      title: const Text('Title'),
+                      subtitle: const Text('Subtitle'),
+                      leading: const Icon(Icons.person),
+                      onTap: () => taps++,
+                    ),
+                    ListTile(
+                      key: const Key('disabled-tile'),
+                      enabled: false,
+                      title: const Text('Disabled'),
+                      subtitle: const Text('Cannot open'),
+                      onTap: () => taps++,
+                    ),
+                    Checkbox(
+                      key: const Key('checkbox'),
+                      value: selected,
+                      onChanged: (value) =>
+                          setState(() => selected = value ?? false),
+                    ),
+                    const Checkbox(
+                      key: Key('disabled-checkbox'),
+                      value: true,
+                      onChanged: null,
+                    ),
+                    Radio<String>(
+                      value: 'a',
+                      groupValue: radioValue,
+                      onChanged: (value) => setState(() => radioValue = value),
+                    ),
+                    Radio<String>(
+                      value: 'b',
+                      groupValue: radioValue,
+                      onChanged: (value) => setState(() => radioValue = value),
+                    ),
+                    const Radio<String>(
+                      value: 'c',
+                      groupValue: null,
+                      onChanged: null,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          brightness: brightness,
+          size: const Size(320, 900),
+        );
+        final field = find.byKey(const Key('field'));
+        expect(tester.getSize(field).height, greaterThanOrEqualTo(52));
+        await tester.tap(field);
+        await tester.enterText(field, 'Polar');
+        await tester.pump();
+        expect(
+          tester.widget<TextField>(field).controller?.text ?? 'Polar',
+          'Polar',
+        );
+        final errorStyle = tester
+            .renderObject<RenderParagraph>(
+              find.text('Long error text that wraps on a narrow window'),
+            )
+            .text
+            .style!;
+        expect(errorStyle.color, colors['status.danger']);
+        expect(tester.takeException(), isNull);
+
+        final tile = find.byKey(const Key('tile'));
+        expect(tester.getSize(tile).height, greaterThanOrEqualTo(56));
+        final titleStyle = tester
+            .renderObject<RenderParagraph>(find.text('Title'))
+            .text
+            .style!;
+        expect(titleStyle.fontSize, 15);
+        expect(titleStyle.fontWeight, FontWeight.w400);
+        final subtitleStyle = tester
+            .renderObject<RenderParagraph>(find.text('Subtitle'))
+            .text
+            .style!;
+        expect(subtitleStyle.fontSize, 13);
+        await tester.tap(tile);
+        await tester.tap(find.byKey(const Key('disabled-tile')));
+        expect(taps, 1);
+
+        await tester.tap(find.byKey(const Key('checkbox')));
+        await tester.pump();
+        expect(
+          tester.widget<Checkbox>(find.byKey(const Key('checkbox'))).value,
+          isTrue,
+        );
+        await tester.tap(find.byKey(const Key('disabled-checkbox')));
+        expect(
+          tester
+              .widget<Checkbox>(find.byKey(const Key('disabled-checkbox')))
+              .value,
+          isTrue,
+        );
+        await tester.tap(find.byType(Radio<String>).at(1));
+        await tester.pump();
+        expect(
+          tester
+              .widget<Radio<String>>(find.byType(Radio<String>).at(1))
+              .groupValue,
+          'b',
+        );
+        await tester.tap(find.byType(Radio<String>).at(2));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
 }

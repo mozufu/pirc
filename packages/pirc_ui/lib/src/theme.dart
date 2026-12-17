@@ -238,6 +238,113 @@ abstract final class PircTheme {
         menuPadding: const EdgeInsets.symmetric(vertical: PircSpacing.stackXs),
         textStyle: textTheme.bodyMedium,
       ),
+      inputDecorationTheme: InputDecorationThemeData(
+        filled: true,
+        fillColor: colors['surface.subtle'],
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 15,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(PircRadius.md),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(PircRadius.md),
+          borderSide: BorderSide.none,
+        ),
+        disabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(PircRadius.md),
+          borderSide: BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(PircRadius.md),
+          borderSide: BorderSide(color: colors['accent.default'], width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(PircRadius.md),
+          borderSide: BorderSide(color: colors['status.danger']),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(PircRadius.md),
+          borderSide: BorderSide(color: colors['status.danger'], width: 1.5),
+        ),
+        hintStyle: textTheme.bodyMedium?.copyWith(color: colors['text.muted']),
+        labelStyle: textTheme.bodySmall?.copyWith(color: colors['text.muted']),
+        floatingLabelStyle: textTheme.bodySmall?.copyWith(
+          color: colors['accent.default'],
+        ),
+        helperStyle: textTheme.bodySmall,
+        errorStyle: textTheme.bodySmall?.copyWith(
+          color: colors['status.danger'],
+        ),
+        errorMaxLines: 3,
+        helperMaxLines: 3,
+        prefixStyle: textTheme.bodyMedium,
+        suffixStyle: textTheme.bodyMedium,
+        counterStyle: textTheme.bodySmall,
+        iconColor: colors['text.muted'],
+        prefixIconColor: colors['text.muted'],
+        suffixIconColor: colors['text.muted'],
+      ),
+      listTileTheme: ListTileThemeData(
+        minTileHeight: 56,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: PircSpacing.gutterPhone,
+        ),
+        minVerticalPadding: PircSpacing.stackSm,
+        horizontalTitleGap: PircSpacing.stackMd,
+        titleTextStyle: textTheme.bodyMedium,
+        subtitleTextStyle: textTheme.bodySmall,
+        leadingAndTrailingTextStyle: textTheme.bodySmall,
+        textColor: colors['text.primary'],
+        iconColor: colors['text.secondary'],
+        tileColor: Colors.transparent,
+        selectedTileColor: colors['fill.active'],
+        selectedColor: colors['text.primary'],
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return states.contains(WidgetState.disabled)
+                ? colors['line.default']
+                : colors['accent.default'];
+          }
+          return Colors.transparent;
+        }),
+        checkColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? colors['text.muted']
+              : colors['accent.on'],
+        ),
+        side: BorderSide(color: colors['line.strong'], width: 1.5),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(PircRadius.sm / 2),
+        ),
+        overlayColor: pircButtonOverlay(colors),
+        materialTapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: VisualDensity.standard,
+      ),
+      radioTheme: RadioThemeData(
+        fillColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return states.contains(WidgetState.disabled)
+                ? colors['line.default']
+                : colors['accent.default'];
+          }
+          return states.contains(WidgetState.disabled)
+              ? colors['text.faint']
+              : colors['text.muted'];
+        }),
+        overlayColor: pircButtonOverlay(colors),
+        materialTapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: VisualDensity.standard,
+      ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: colors['accent.default'],
+        selectionColor: colors['accent.soft'],
+        selectionHandleColor: colors['accent.default'],
+      ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
           color: colors['text.primary'],
