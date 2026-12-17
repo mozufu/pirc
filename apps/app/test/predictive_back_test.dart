@@ -4,12 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/back_resolver.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/router.dart';
+import 'package:pirc_app/src/shell/app_drawer.dart';
+import 'package:pirc_app/src/work/panels/panel_container.dart';
+import 'package:pirc_app/src/work/project_screen.dart';
 import 'package:pirc_app/src/work/work_conversation.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 import 'support/work_fixtures.dart';
@@ -117,6 +122,46 @@ class _RetryGateway extends FakeGateway {
   }
 }
 
+const _binding = {
+  'version': 1,
+  'membership': {'revision': 3, 'legacyWorkspaceId': 'm3air:notes'},
+  'execution': {
+    'generation': 7,
+    'workspaceId': 'm3air:notes',
+    'nodeId': null,
+    'modeId': 'default',
+  },
+};
+
+FakeGateway _sessionGateway({bool composer = false}) {
+  final session = FixtureSession('joined-mid-stream.json');
+  if (composer) {
+    (session.snapshot['session']! as Map)['binding'] = _binding;
+    session.snapshot['agent'] = {
+      'model': {'provider': 'anthropic', 'id': 'opus'},
+      'thinkingLevel': 'medium',
+    };
+  }
+  final gateway = session.install();
+  gateway.json['GET /api/models'] = (_) => {
+    'models': [
+      {
+        'provider': 'anthropic',
+        'id': 'opus',
+        'name': 'Opus',
+        'reasoning': true,
+        'thinkingLevels': ['low', 'medium', 'high', 'max'],
+      },
+    ],
+  };
+  gateway.json['GET /api/threads'] = (_) => {'threads': <Object?>[]};
+  gateway.json['GET /api/activity'] = (_) => {'activity': <Object?>[]};
+  return gateway;
+}
+
+double _dx(WidgetTester tester) =>
+    tester.getTopLeft(find.byType(WorkConversation)).dx;
+
 void main() {
   test('the engine channel is flutter/backgesture', () {
     expect(SystemChannels.backGesture.name, 'flutter/backgesture');
@@ -222,40 +267,48 @@ void main() {
   });
 
   group('real app channel path', () {
-    appTest('cancel leaves the URL; commit goes through the resolver once', (
-      tester,
-    ) async {
-      final session = FixtureSession('joined-mid-stream.json');
-      final gateway = session.install();
-      gateway.json['GET /api/models'] = (_) => {'models': <Object?>[]};
-      final container = await pumpApp(
-        tester,
-        gateway: gateway,
-        width: 375,
-        location: '/work?open=s2',
-        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
-      );
-      expect(_location(container).toString(), '/work?open=s2');
-      expect(find.byType(WorkConversation), findsOneWidget);
+    appTest(
+      'accepts, moves dx, commits from low progress and cancels cleanly',
+      (tester) async {
+        final gateway = _sessionGateway();
+        final container = await pumpApp(
+          tester,
+          gateway: gateway,
+          width: 375,
+          location: '/work?open=s2',
+          overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        );
+        expect(_location(container).toString(), '/work?open=s2');
+        expect(find.byType(WorkConversation), findsOneWidget);
+        final startDx = _dx(tester);
+        expect(startDx, closeTo(0, 0.01));
 
-      expect(await _start(tester), isFalse);
-      await _update(tester, 0.5);
-      await tester.pumpAndSettle();
-      expect(_location(container).toString(), '/work?open=s2');
-      await _cancel(tester);
-      await tester.pumpAndSettle();
-      expect(_location(container).toString(), '/work?open=s2');
-      expect(find.byType(WorkConversation), findsOneWidget);
+        expect(await _start(tester), isTrue);
+        await _update(tester, 0.3);
+        expect(_dx(tester), closeTo(0.3 * 375, 0.5));
+        expect(_location(container).toString(), '/work?open=s2');
 
-      expect(await _start(tester), isFalse);
-      await _update(tester, 0.7);
-      await _commit(tester);
-      await tester.pumpAndSettle();
-      expect(_location(container).toString(), '/work');
-      expect(find.byType(WorkConversation), findsNothing);
-    });
+        await _cancel(tester);
+        await tester.pumpAndSettle();
+        expect(_dx(tester), closeTo(startDx, 0.01));
+        expect(_location(container).toString(), '/work?open=s2');
+        expect(find.byType(WorkConversation), findsOneWidget);
 
-    appTest('restoring while connecting blocks a predictive commit', (
+        expect(await _start(tester), isTrue);
+        await _update(tester, 0.08);
+        expect(_dx(tester), closeTo(0.08 * 375, 0.5));
+        await _commit(tester);
+        await tester.pumpAndSettle();
+        expect(_location(container).toString(), '/work');
+        expect(find.byType(WorkConversation), findsNothing);
+        // A repeated commit cannot pop a second time.
+        await _commit(tester);
+        await tester.pumpAndSettle();
+        expect(_location(container).toString(), '/work');
+      },
+    );
+
+    appTest('restoring while connecting blocks predictive accept and commit', (
       tester,
     ) async {
       final gateway = _RetryGateway();
@@ -290,11 +343,233 @@ void main() {
       pending.complete(reply(200, capabilitiesJson()));
       await tester.pumpAndSettle();
       expect(container.read(connectionProvider).phase, ConnectionPhase.online);
-      expect(await _start(tester), isFalse);
+      expect(await _start(tester), isTrue);
       await _update(tester, 0.5);
+      expect(_dx(tester), closeTo(0.5 * 375, 0.5));
       await _commit(tester);
       await tester.pumpAndSettle();
       expect(_location(container).toString(), '/work');
+    });
+
+    appTest('branch switch swallows a stale commit and keeps the new URI', (
+      tester,
+    ) async {
+      final fixture = ChatFixture();
+      final gateway = fixture.install();
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        location: '/work?open=s-fix',
+        reduceMotion: true,
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      );
+      expect(await _start(tester), isTrue);
+      await _update(tester, 0.3);
+
+      await tester.tap(find.text('Chat'));
+      await tester.pumpAndSettle();
+      expect(_location(container).path, '/chat');
+      container.read(routerProvider).go('/chat?open=t-butler');
+      await tester.pumpAndSettle();
+      expect(_location(container).queryParameters, {'open': 't-butler'});
+
+      await _commit(tester);
+      await tester.pumpAndSettle();
+      expect(_location(container).queryParameters, {'open': 't-butler'});
+    });
+
+    appTest('a topmost sheet takes precedence and cancels a stale commit', (
+      tester,
+    ) async {
+      final gateway = _sessionGateway();
+      gateway.json.putIfAbsent(
+        'GET /api/pots',
+        () =>
+            (_) => {
+              'pots': [
+                {
+                  'id': 'p-butler',
+                  'state': 'active',
+                  'profile': {'name': 'Butler', 'avatarColor': 1},
+                  'contextTrust': 'clean',
+                },
+              ],
+            },
+      );
+      gateway.json['GET /api/budget-requests/b1'] = (_) => {
+        'budgetRequest': {
+          'id': 'b1',
+          'potId': 'p-butler',
+          'window': 'month',
+          'amountMicros': 10000000,
+          'reason': 'Two more runs',
+          'state': 'pending',
+          'createdAt': at(10, 50),
+        },
+      };
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        location: '/work?open=s2&budget=b1',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      );
+      expect(_location(container).toString(), '/work?open=s2');
+      expect(find.text('Butler asks for more budget'), findsOneWidget);
+
+      // A sheet already on top rejects the pane gesture and commit closes
+      // only the sheet through the normal Back path.
+      expect(await _start(tester), isFalse);
+      await _update(tester, 0.4);
+      await _commit(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Butler asks for more budget'), findsNothing);
+      expect(_location(container).toString(), '/work?open=s2');
+      expect(find.byType(WorkConversation), findsOneWidget);
+
+      // Accept a drag, then open a sheet before commit: the stale commit is
+      // swallowed, the sheet stays on top and the URI does not pop.
+      expect(await _start(tester), isTrue);
+      await _update(tester, 0.2);
+      container.read(routerProvider).go('/work?open=s2&budget=b1');
+      await tester.pumpAndSettle();
+      expect(find.text('Butler asks for more budget'), findsOneWidget);
+      await _update(tester, 0.5);
+      await _commit(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Butler asks for more budget'), findsOneWidget);
+      expect(_location(container).toString(), '/work?open=s2');
+      expect(find.byType(WorkConversation), findsOneWidget);
+    });
+
+    appTest('wide, side and drawer states fall back through normal Back once', (
+      tester,
+    ) async {
+      final gateway = _sessionGateway();
+      gateway.routes.add((request) {
+        if (request.method == 'GET' &&
+            request.path == '/api/sessions/s2/files') {
+          return reply(200, {
+            'path': '',
+            'entries': <Object?>[],
+            'truncated': false,
+          });
+        }
+        return null;
+      });
+
+      final wide = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 1300,
+        location: '/work?open=s2',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      );
+      expect(await _start(tester), isFalse);
+      await _commit(tester);
+      await tester.pumpAndSettle();
+      expect(_location(wide).toString(), '/work');
+
+      await disposeApp(tester);
+      final side = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        location: '/work?open=s2&side=panel:files',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      );
+      expect(find.byType(PanelContainer), findsOneWidget);
+      expect(await _start(tester), isFalse);
+      await _commit(tester);
+      await tester.pumpAndSettle();
+      expect(_location(side).queryParameters, {'open': 's2'});
+      expect(find.byType(PanelContainer), findsNothing);
+      expect(find.byType(WorkConversation), findsOneWidget);
+
+      side.read(drawerOpenProvider.notifier).open();
+      await tester.pumpAndSettle();
+      expect(side.read(drawerOpenProvider), isTrue);
+      expect(await _start(tester), isFalse);
+      await _commit(tester);
+      await tester.pumpAndSettle();
+      expect(side.read(drawerOpenProvider), isFalse);
+      expect(_location(side).queryParameters, {'open': 's2'});
+    });
+
+    appTest(
+      'keyboard focus rejects predictive takeover before closing content',
+      (tester) async {
+        final gateway = _sessionGateway(composer: true);
+        final container = await pumpApp(
+          tester,
+          gateway: gateway,
+          width: 375,
+          location: '/work?open=s2',
+          overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        );
+        await tester.tap(find.byKey(const Key('composer-field')));
+        await tester.pump();
+        expect(hasEditableFocus(), isTrue);
+
+        expect(await _start(tester), isFalse);
+        await _update(tester, 0.4);
+        await _commit(tester);
+        await tester.pumpAndSettle();
+        expect(hasEditableFocus(), isFalse);
+        expect(_location(container).toString(), '/work?open=s2');
+        expect(find.byType(WorkConversation), findsOneWidget);
+      },
+    );
+
+    appTest('project preview is lazy, inert and read-only while dragging', (
+      tester,
+    ) async {
+      final fixture = WorkFixture();
+      final gateway = fixture.install();
+      gateway.json['GET /api/modes'] = (_) => {
+        'modes': [
+          {'id': 'default', 'label': 'Coding', 'project_config': false},
+        ],
+      };
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        location: '/work?open=s-fix&from=project%3Alaptop%3Apirc',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      );
+      expect(find.byType(ProjectScreen), findsNothing);
+      final writesBefore = gateway.requests
+          .where((request) => request.method != 'GET')
+          .length;
+      expect(await _start(tester), isTrue);
+      await _update(tester, 0.3);
+      expect(find.byType(ProjectScreen), findsOneWidget);
+      expect(find.byType(WorkConversation), findsOneWidget);
+      expect(
+        find.ancestor(
+          of: find.byType(ProjectScreen),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is IgnorePointer && widget.ignoring,
+          ),
+        ),
+        findsWidgets,
+      );
+      expect(
+        gateway.requests.where((request) => request.method != 'GET').length,
+        writesBefore,
+      );
+      await _commit(tester);
+      await tester.pumpAndSettle();
+      expect(_location(container).queryParameters, {
+        'open': 'project:laptop:pirc',
+      });
+      expect(find.byType(ProjectScreen), findsOneWidget);
+      expect(
+        gateway.requests.where((request) => request.method != 'GET'),
+        isEmpty,
+      );
     });
   });
 }

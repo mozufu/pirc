@@ -8,6 +8,8 @@ import '../l10n/app_localizations.dart';
 import 'activity/activity_data.dart';
 import 'activity/activity_screen.dart';
 import 'activity/pov_screen.dart';
+import 'back_gesture.dart';
+import 'back_preview.dart';
 import 'back_resolver.dart';
 import 'calendar/calendar_detail.dart';
 import 'calendar/calendar_screen.dart';
@@ -37,7 +39,7 @@ import 'work/work_list_screen.dart';
 
 /// One tab in the adaptive frame: the Chat, Work, Activity and Calendar
 /// lists and their open items.
-class TabScreen extends ConsumerWidget {
+class TabScreen extends ConsumerStatefulWidget {
   const TabScreen({
     super.key,
     required this.tab,
@@ -59,13 +61,30 @@ class TabScreen extends ConsumerWidget {
   final String? side;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TabScreen> createState() => _TabScreenState();
+}
+
+class _TabScreenState extends ConsumerState<TabScreen> {
+  final _pane = PircPaneController();
+
+  @override
+  void dispose() {
+    _pane.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final shell = StatefulNavigationShell.maybeOf(context);
-    final desktop =
-        PircLayout.forWidth(MediaQuery.sizeOf(context).width) ==
-        PircLayout.desktop;
-    final open = openItem;
+    final tab = widget.tab;
+    final side = widget.side;
+    final location = widget.location;
+    final layout = PircLayout.forWidth(MediaQuery.sizeOf(context).width);
+    final desktop = layout == PircLayout.desktop;
+    final compactOrPortrait =
+        layout == PircLayout.compact || layout == PircLayout.portrait;
+    final open = widget.openItem;
     final here = location ?? Uri(path: tab.path);
     final content = open == null ? null : _content(context, open, desktop);
     if (open != null && open.startsWith('handover:')) {
@@ -86,101 +105,133 @@ class TabScreen extends ConsumerWidget {
     final canGoBack = content != null && back != null;
     final drawerOpen = ref.watch(drawerOpenProvider);
     final blocked = ref.watch(connectionProvider.select(isBackInputBlocked));
-    final page = _BackPopScope(
-      canGoBack: canGoBack,
-      onBack: back == null
-          ? null
-          : () {
-              final latest = resolveBack();
-              if (latest != null) context.go(latest);
-            },
-      drawerOpen: drawerOpen,
-      blocked: blocked,
-      child: PushDrawer(
-        open: drawerOpen,
-        onClose: () {
-          if (blocked) return;
-          ref.read(drawerOpenProvider.notifier).close();
-        },
-        closeLabel: l10n.closeDrawer,
-        drawer: const AppDrawer(),
-        child: AdaptiveScaffold(
-          destinations: [
-            PircDestination(
-              icon: LucideIcons.messageSquare,
-              label: l10n.tabChat,
-              badge: ref.watch(chatBadgeProvider),
-            ),
-            PircDestination(
-              icon: LucideIcons.folder,
-              label: l10n.tabWork,
-              badge: ref.watch(workBadgeProvider),
-            ),
-            PircDestination(
-              icon: LucideIcons.activity,
-              label: l10n.tabActivity,
-              badge: ref.watch(activityBadgeProvider),
-            ),
-            PircDestination(
-              icon: LucideIcons.calendar,
-              label: l10n.tabCalendar,
-            ),
-          ],
-          selectedIndex: tab.index,
-          onDestinationSelected: (index) => shell?.goBranch(
-            index,
-            initialLocation: index == shell.currentIndex,
-          ),
-          list: switch (tab) {
-            AppTab.chat => ChatListScreen(openId: open),
-            AppTab.work => WorkListScreen(
-              openId: open,
-              onNew: () => context.go('/work?open=$newConversationKey'),
-            ),
-            AppTab.calendar => const CalendarScreen(),
-            AppTab.activity => ActivityListScreen(location: here),
+    final preview = back == null
+        ? null
+        : resolveBackPreview(tab: tab, destination: Uri.parse(back));
+    final eligible =
+        compactOrPortrait &&
+        canGoBack &&
+        side == null &&
+        !drawerOpen &&
+        !blocked;
+    void goBack() {
+      final latest = resolveBack();
+      if (latest != null) context.go(latest);
+    }
+
+    bool canStartBackGesture() {
+      if (!compactOrPortrait || side != null || !canGoBack) return false;
+      if (!isBackRouteTopmost(context)) return false;
+      if (ref.read(drawerOpenProvider)) return false;
+      if (isBackInputBlocked(ref.read(connectionProvider))) return false;
+      if (hasEditableFocus()) return false;
+      if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
+      return true;
+    }
+
+    final page = BackGestureRegion(
+      eligible: eligible,
+      canStart: canStartBackGesture,
+      gestureKey: backGesturePageKey(here),
+      beginBack: _pane.beginBack,
+      updateBack: _pane.updateBack,
+      cancelBack: _pane.cancelBack,
+      commitBack: _pane.commitBack,
+      child: _BackPopScope(
+        canGoBack: canGoBack,
+        onBack: canGoBack ? goBack : null,
+        drawerOpen: drawerOpen,
+        blocked: blocked,
+        child: PushDrawer(
+          open: drawerOpen,
+          onClose: () {
+            if (blocked) return;
+            ref.read(drawerOpenProvider.notifier).close();
           },
-          content: content,
-          side: open == null || side == null
-              ? null
-              : tab == AppTab.work
-              ? workSide(context, open, side!)
-              : tab == AppTab.chat &&
+          closeLabel: l10n.closeDrawer,
+          drawer: const AppDrawer(),
+          child: AdaptiveScaffold(
+            destinations: [
+              PircDestination(
+                icon: LucideIcons.messageSquare,
+                label: l10n.tabChat,
+                badge: ref.watch(chatBadgeProvider),
+              ),
+              PircDestination(
+                icon: LucideIcons.folder,
+                label: l10n.tabWork,
+                badge: ref.watch(workBadgeProvider),
+              ),
+              PircDestination(
+                icon: LucideIcons.activity,
+                label: l10n.tabActivity,
+                badge: ref.watch(activityBadgeProvider),
+              ),
+              PircDestination(
+                icon: LucideIcons.calendar,
+                label: l10n.tabCalendar,
+              ),
+            ],
+            selectedIndex: tab.index,
+            onDestinationSelected: (index) => shell?.goBranch(
+              index,
+              initialLocation: index == shell.currentIndex,
+            ),
+            list: switch (tab) {
+              AppTab.chat => ChatListScreen(openId: open),
+              AppTab.work => WorkListScreen(
+                openId: open,
+                onNew: () => context.go('/work?open=$newConversationKey'),
+              ),
+              AppTab.calendar => const CalendarScreen(),
+              AppTab.activity => ActivityListScreen(location: here),
+            },
+            content: content,
+            side: open == null || side == null
+                ? null
+                : tab == AppTab.work
+                ? workSide(context, open, side)
+                : tab == AppTab.chat &&
+                      side == profileSide &&
+                      open.startsWith('pot:')
+                ? PotProfileScreen(
+                    key: ValueKey('profile:$open'),
+                    potId: open.substring('pot:'.length),
+                    closeIcon: desktop,
+                    onClose: () => context.go(chatLocation(open)),
+                  )
+                : tab == AppTab.chat &&
+                      side == groupInfoSide &&
+                      !open.contains(':')
+                ? GroupInfoScreen(
+                    key: ValueKey('group-info:$open'),
+                    threadId: open,
+                    closeIcon: desktop,
+                    onClose: () => context.go(chatLocation(open)),
+                  )
+                : null,
+            // Rule C makes work panels a page below 900; information about a
+            // chat item slides in from the right at 600–899 (E spec § 9) and
+            // closes when the user taps outside it.
+            sideFullPage: tab == AppTab.work,
+            onSideDismiss:
+                tab == AppTab.chat &&
+                    open != null &&
                     side == profileSide &&
                     open.startsWith('pot:')
-              ? PotProfileScreen(
-                  key: ValueKey('profile:$open'),
-                  potId: open.substring('pot:'.length),
-                  closeIcon: desktop,
-                  onClose: () => context.go(chatLocation(open)),
-                )
-              : tab == AppTab.chat &&
-                    side == groupInfoSide &&
-                    !open.contains(':')
-              ? GroupInfoScreen(
-                  key: ValueKey('group-info:$open'),
-                  threadId: open,
-                  closeIcon: desktop,
-                  onClose: () => context.go(chatLocation(open)),
-                )
-              : null,
-          // Rule C makes work panels a page below 900; information about a
-          // chat item slides in from the right at 600–899 (E spec § 9) and
-          // closes when the user taps outside it.
-          sideFullPage: tab == AppTab.work,
-          onSideDismiss:
-              tab == AppTab.chat &&
-                  open != null &&
-                  side == profileSide &&
-                  open.startsWith('pot:')
-              ? () => context.go(chatLocation(open))
-              : tab == AppTab.chat &&
-                    open != null &&
-                    side == groupInfoSide &&
-                    !open.contains(':')
-              ? () => context.go(chatLocation(open))
-              : null,
-          placeholder: _Empty(text: l10n.nothingOpen),
+                ? () => context.go(chatLocation(open))
+                : tab == AppTab.chat &&
+                      open != null &&
+                      side == groupInfoSide &&
+                      !open.contains(':')
+                ? () => context.go(chatLocation(open))
+                : null,
+            canGoBack: canGoBack,
+            onBack: canGoBack ? goBack : null,
+            backPreview: preview,
+            paneController: _pane,
+            placeholder: _Empty(text: l10n.nothingOpen),
+          ),
         ),
       ),
     );
@@ -191,7 +242,8 @@ class TabScreen extends ConsumerWidget {
   /// The open item's screen, or null when [open] names nothing this tab
   /// shows (the list then stays).
   Widget? _content(BuildContext context, String open, bool desktop) {
-    final params = location?.queryParameters ?? const <String, String>{};
+    final tab = widget.tab;
+    final params = widget.location?.queryParameters ?? const <String, String>{};
     return switch (tab) {
       AppTab.work when open.startsWith('project:') => ProjectScreen(
         key: ValueKey(open),
