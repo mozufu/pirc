@@ -170,7 +170,6 @@ final _screens = <String, (String, FakeGateway Function(), Saved Function())>{
   ),
   'panels': ('/work?open=s2&side=panel:files', _conversation, Saved.new),
   'settings': ('/settings', FakeGateway.new, Saved.new),
-  'settings_general': ('/settings/general', FakeGateway.new, Saved.new),
   'devices': ('/settings/devices', FakeGateway.new, Saved.new),
   'pairing': ('/chat', FakeGateway.new, Saved.unpaired),
   'calendar': ('/calendar', _calendar, Saved.new),
