@@ -915,12 +915,14 @@ Gateway never read it. Two kinds go from the participant, one comes back.
   - `rollback`: put back the previous release and the backup; report `rolled_back`;
   - `discard`: the plan will not change this host (aborted, expired, or this host is
     not part of it); drop what was prepared; report `discarded`;
-  - `catch_up`: a plan finished while this host was away and its approval is under 7
-    days old: do `prepare`, `backup`, `swap` and the health check on your own, with a
-    new local plan, and put the previous release back yourself if it fails
-    (`approvedAt`, `until` in the step);
-  - `lapsed`: the approval is older than 7 days; the host is updated by hand or by the
-    next plan the owner approves (`approvedAt`).
+  - `catch_up`: a plan finished while this host was away and was committed on the
+    Gateway host less than 14 days ago: do `prepare`, `backup`, `swap` and the health
+    check on your own, with a new local plan, and put the previous release back yourself
+    if it fails (`approvedAt`, `until` in the step);
+  - `lapsed`: the plan was committed more than 14 days ago; the host is updated by hand
+    or by the next plan the owner approves (`approvedAt`, `until`). `until` is the
+    commit time plus 14 days; `approvedAt` is when the owner approved the plan (or, for
+    a plan run by hand, when it started) and is informational only.
 - **Order within a plan.** The coordinator holds the plan at `draining` until every
   present participant has reported `prepared` (a failure or 5 minutes aborts the plan,
   nothing has changed). When the Gateway has drained, the participants that prepared
@@ -936,8 +938,8 @@ Gateway never read it. Two kinds go from the participant, one comes back.
 - **Offline hosts.** A node that is not present when members are chosen is left out; it
   keeps working when the release changes neither the node protocol nor the node schema.
   When it returns, its `hello` is answered `catch_up` for the last finished update
-  whose approval (the consent, or the plan's creation for a plan run by hand) is under
-  7 days old, else `lapsed`. When the release changes the node protocol or schema, the
+  that was committed on the Gateway host less than 14 days ago (the time of the
+  journal's `committed` record, not the owner's consent), else `lapsed`. When the release changes the node protocol or schema, the
   Gateway refuses to prepare the plan while a registered node has no present
   participant (P38).
 - **Durability.** The participant keeps the plan in its own journal (the coordinator's

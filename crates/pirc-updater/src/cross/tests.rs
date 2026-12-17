@@ -85,6 +85,33 @@ pub(crate) fn walk(dir: &std::path::Path, plan: Plan, to: State, approved: Times
     entry
 }
 
+/// Like [`walk`] to `done`, with the owner's consent recorded at `approved`
+/// and the plan committed at `committed` (the journal's own times).
+pub(crate) fn walk_done(
+    dir: &std::path::Path,
+    plan: Plan,
+    approved: Timestamp,
+    committed: Timestamp,
+) {
+    let path = dir.join("journal").join(format!("{}.jsonl", plan.id));
+    walk(dir, plan, State::Done, approved);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut out = String::new();
+    for line in text.lines() {
+        let mut record: Value = serde_json::from_str(line).unwrap();
+        if let Some("committed" | "resuming" | "done") = record["state"].as_str() {
+            record["at"] = json!(committed.to_rfc3339());
+        }
+        if record["consent"].is_object() {
+            record["consent"]["at"] = json!(approved.to_rfc3339());
+            record["at"] = json!(approved.to_rfc3339());
+        }
+        out.push_str(&record.to_string());
+        out.push('\n');
+    }
+    std::fs::write(&path, out).unwrap();
+}
+
 fn hello(installed: &str) -> Value {
     json!({"type": "updater", "envelope": 1, "id": "m-1", "plan": null,
         "body": {"kind": "hello", "updater": "0.11.0", "installed": installed,
@@ -162,38 +189,63 @@ fn a_hello_is_answered_from_the_journal() {
 }
 
 #[test]
-fn a_node_that_was_away_is_caught_up_for_seven_days_and_then_lapsed() {
+fn a_node_that_was_away_is_caught_up_for_fourteen_days_after_the_commit_and_then_lapsed() {
+    let days = |days: i64| Timestamp::from_unix(now().unix() - days * 24 * 3600);
+    // Committed 13 days ago, approved a day before: caught up, and the
+    // window ends 14 days after the commit.
     let (dir, roster) = fixture(quick());
-    let approved = Timestamp::from_unix(now().unix() - 6 * 24 * 3600);
-    walk(
+    let (approved, committed) = (days(14), days(13));
+    walk_done(
         dir.path(),
         plan(&id(1), "0.11.0", "0.11.1"),
-        State::Done,
         approved,
+        committed,
     );
     let (step, answer) = ask(&roster, "gpu", &hello("0.11.0"), true);
     assert_eq!(step, "catch_up");
     assert_eq!(answer["body"]["plan"]["toVersion"], "0.11.1");
     assert_eq!(answer["body"]["approvedAt"], approved.to_rfc3339());
+    assert_eq!(
+        answer["body"]["until"],
+        Timestamp::from_unix(committed.unix() + 14 * 24 * 3600).to_rfc3339()
+    );
     // Already there.
     assert_eq!(ask(&roster, "gpu", &hello("0.11.1"), true).0, "idle");
-    // The next plan's approval is older: lapsed.
+    // A node that returns on day 10 after the commit is caught up although
+    // the approval is 20 days old: the window starts at the commit.
     let (dir, roster) = fixture(quick());
-    let approved = Timestamp::from_unix(now().unix() - 8 * 24 * 3600);
-    walk(
+    let approved = days(20);
+    walk_done(
         dir.path(),
         plan(&id(2), "0.11.0", "0.11.1"),
-        State::Done,
         approved,
+        days(10),
+    );
+    let (step, answer) = ask(&roster, "gpu", &hello("0.11.0"), true);
+    assert_eq!(step, "catch_up");
+    assert_eq!(answer["body"]["approvedAt"], approved.to_rfc3339());
+    // More than 14 days after the commit: lapsed (a day after the consent
+    // or not, only the commit counts).
+    let (dir, roster) = fixture(quick());
+    let (approved, committed) = (days(16), days(15));
+    walk_done(
+        dir.path(),
+        plan(&id(3), "0.11.0", "0.11.1"),
+        approved,
+        committed,
     );
     let (step, answer) = ask(&roster, "gpu", &hello("0.11.0"), true);
     assert_eq!(step, "lapsed");
     assert_eq!(answer["body"]["approvedAt"], approved.to_rfc3339());
+    assert_eq!(
+        answer["body"]["until"],
+        Timestamp::from_unix(committed.unix() + 14 * 24 * 3600).to_rfc3339()
+    );
     // A plan that rolled back or was aborted is nothing to catch up to.
     let (dir, roster) = fixture(quick());
     walk(
         dir.path(),
-        plan(&id(3), "0.11.0", "0.11.1"),
+        plan(&id(4), "0.11.0", "0.11.1"),
         State::Draining,
         now(),
     );

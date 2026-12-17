@@ -18,9 +18,9 @@ use crate::Plan;
 
 /// The longest `error` a report carries, in characters.
 pub const ERROR_MAX_CHARS: usize = 512;
-/// A node that was away is caught up while the approval of the plan that
-/// updated the Gateway is at most this old (P38, P66).
-pub const CATCH_UP_SECONDS: i64 = 7 * 24 * 3600;
+/// A node that was away is caught up for this long after the plan that
+/// updated the Gateway was committed on the Gateway host (P38, P44, P66).
+pub const CATCH_UP_SECONDS: i64 = 14 * 24 * 3600;
 
 /// How far a participant is with a plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -126,10 +126,13 @@ pub struct Step {
     pub plan: Option<Plan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<String>,
-    /// For `catch_up` and `lapsed`: when the plan was approved (RFC 3339).
+    /// For `catch_up` and `lapsed`: when the owner approved the plan, or for
+    /// a plan run by hand when it was started (RFC 3339). It is shown for
+    /// information; the catch-up window does not start here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved_at: Option<String>,
-    /// For `catch_up`: the last moment a catch-up may start (RFC 3339).
+    /// For `catch_up` and `lapsed`: the last moment a catch-up may start,
+    /// 14 days after the plan was committed on the Gateway host (RFC 3339).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<String>,
 }

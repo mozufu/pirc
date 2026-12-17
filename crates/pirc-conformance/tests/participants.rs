@@ -560,7 +560,7 @@ fn unix_of(text: &str) -> i64 {
 }
 
 /// Makes every record of the coordinator's journal `days` days older: the
-/// owner approved the update that long ago. The plan itself, and its digest,
+/// update was approved and committed that long ago. The plan itself, and its digest,
 /// stay as they are.
 fn age_journal(state: &Path, days: i64) {
     for file in fs::read_dir(state.join("journal")).unwrap().flatten() {
@@ -758,11 +758,11 @@ async fn an_offline_node_is_updated_when_its_participant_returns() {
     assert_eq!(world.listed().await["manualUpdate"], false);
 }
 
-/// The same, after more than seven days: the approval has lapsed, and the
+/// The same, after more than 14 days since the commit: the catch-up has lapsed, and the
 /// node is not updated until a new plan is approved.
 #[cfg_attr(not(conformance_enabled), ignore = "needs PIRC_CONFORMANCE_BIN_DIR")]
 #[tokio::test(flavor = "multi_thread")]
-async fn a_node_away_for_more_than_seven_days_is_refused_without_a_new_approval() {
+async fn a_node_away_for_more_than_fourteen_days_is_refused_without_a_new_approval() {
     let Some(mut world) = World::start("60,120,120,120,120").await else {
         return;
     };
@@ -770,10 +770,10 @@ async fn a_node_away_for_more_than_seven_days_is_refused_without_a_new_approval(
     let id = world.update().await;
     let last = world.ended(&id, 180).await;
     assert_eq!(state_of(&last), "done", "{}", last.note);
-    // The coordinator is restarted over a journal in which the owner
-    // approved the update eight days ago.
+    // The coordinator is restarted over a journal in which the update was
+    // committed fifteen days ago.
     world.coordinator.take().unwrap().kill();
-    age_journal(&world.gateway_host.state, 8);
+    age_journal(&world.gateway_host.state, 15);
     world.start_coordinator().await;
 
     world.start_participant();
@@ -784,7 +784,7 @@ async fn a_node_away_for_more_than_seven_days_is_refused_without_a_new_approval(
                 .as_ref()
                 .unwrap()
                 .log()
-                .contains("more than 7 days old")
+                .contains("committed more than 14 days ago")
                 .then_some(())
         })
         .await;

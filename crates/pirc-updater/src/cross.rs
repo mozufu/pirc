@@ -645,8 +645,8 @@ fn decide_hello(journal: &Journal, installed: &str, link: Link) -> Result<Step, 
     if installed >= to {
         return Ok(Step::new(StepKind::Idle, link));
     }
-    // The approval: the owner's consent, or for a plan run by hand its
-    // start.
+    // The approval (shown for information): the owner's consent, or for a
+    // plan run by hand its start.
     let approved = done
         .consent
         .as_ref()
@@ -655,7 +655,15 @@ fn decide_hello(journal: &Journal, installed: &str, link: Link) -> Result<Step, 
     let Ok(approved_at) = Timestamp::parse(approved) else {
         return Ok(Step::new(StepKind::Idle, link));
     };
-    let until = Timestamp::from_unix(approved_at.unix() + CATCH_UP_SECONDS);
+    // The window starts when the plan was committed on this host (P44).
+    let committed = done
+        .committed_at
+        .as_deref()
+        .unwrap_or(done.updated_at.as_str());
+    let Ok(committed_at) = Timestamp::parse(committed) else {
+        return Ok(Step::new(StepKind::Idle, link));
+    };
+    let until = Timestamp::from_unix(committed_at.unix() + CATCH_UP_SECONDS);
     let kind = if now().unix() <= until.unix() {
         StepKind::CatchUp
     } else {

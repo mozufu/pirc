@@ -338,14 +338,19 @@ impl Participant {
                     self.prepare(&native, plan, step.digest.as_deref(), Some(()), line)
                 }
                 (StepKind::Lapsed, _) => {
-                    let approved = step.approved_at.clone().unwrap_or_default();
-                    if self.lapsed.as_deref() != Some(approved.as_str()) {
+                    let until = step
+                        .until
+                        .clone()
+                        .or_else(|| step.approved_at.clone())
+                        .unwrap_or_default();
+                    if self.lapsed.as_deref() != Some(until.as_str()) {
                         log(&format!(
-                            "this node was away and the approval of the update that it missed \
-                             ({approved}) is more than 7 days old: update it by hand, or it \
-                             takes part in the next update that is approved"
+                            "this node was away and the update that it missed was committed \
+                             more than 14 days ago (the last day to catch up was {until}): \
+                             update it by hand, or it takes part in the next update that is \
+                             approved"
                         ));
-                        self.lapsed = Some(approved);
+                        self.lapsed = Some(until);
                     }
                     Ok(false)
                 }

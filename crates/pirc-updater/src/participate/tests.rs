@@ -9,7 +9,7 @@ use pirc_update_plan::{NativeMode, Role};
 use rusqlite::Connection;
 
 use super::*;
-use crate::cross::tests::{id, plan, walk};
+use crate::cross::tests::{id, plan, walk, walk_done};
 use crate::cross::{Cross, Limits, Roster};
 use crate::journal::Journal;
 use crate::native::releases::{EXECUTABLES, Releases};
@@ -521,7 +521,7 @@ fn a_node_that_cannot_prepare_says_so_and_does_not_try_again() {
 }
 
 #[test]
-fn a_node_that_was_away_is_caught_up_on_its_own_while_the_approval_is_fresh() {
+fn a_node_that_was_away_is_caught_up_on_its_own_while_the_update_is_fresh() {
     let host = host();
     let roster = Arc::new(Roster::new(host.coordinator.clone(), quick()));
     let approved = Timestamp::from_unix(now().unix() - 24 * 3600);
@@ -580,15 +580,15 @@ fn a_catch_up_that_never_registers_is_put_back() {
 }
 
 #[test]
-fn a_node_that_was_away_for_more_than_seven_days_is_left_alone() {
+fn a_node_that_was_away_for_more_than_fourteen_days_is_left_alone() {
     let host = host();
     let roster = Arc::new(Roster::new(host.coordinator.clone(), quick()));
-    let approved = Timestamp::from_unix(now().unix() - 8 * 24 * 3600);
-    walk(
+    let committed = Timestamp::from_unix(now().unix() - 15 * 24 * 3600);
+    walk_done(
         &host.coordinator,
         plan(&id(1), "0.11.0", "0.11.1"),
-        State::Done,
-        approved,
+        committed,
+        committed,
     );
     let (registered, down) = (Cell::new(true), Cell::new(false));
     let mut line = Direct {

@@ -117,7 +117,8 @@ Gateway through the node's owner-only participant socket
 (`<state>/participant.sock`, [Node](node.md#state)), so no port is opened. A node
 whose host updater is not running when a plan starts does not hold the plan back unless
 the release changes the node protocol or a node's database: it is updated when its
-updater returns, for 7 days after the approval; after that the next plan you approve
+updater returns, for 14 days after the update was committed on the Gateway host; after
+that the next plan you approve
 takes it along, and until then `GET /api/updates` lists it with `manualUpdate: true`
 and the App shows it with the release link. A node without a participant (a host with
 no updater, or before 0.11.0) still blocks a release that changes the node protocol or a

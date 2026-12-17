@@ -1350,7 +1350,7 @@ is built as follows (the contract is section 19 of
 **Still to do for P66 (part 2):** the coordinator's side of `relay` and the participant in
 `pirc-updater` (hello, a participant that is a real updater of the node host), the plan across
 hosts (preflight, backup, swap and health on node hosts, in the order of the participants
-bullet), offline nodes updated on reconnect and refused after 7 days, a participant lost after
+bullet), offline nodes updated on reconnect and refused after 14 days, a participant lost after
 swapping, replacing the block-only rule by the participants' presence, and the Flutter app's
 page for `manualUpdate` nodes (the release link).
 
@@ -1367,12 +1367,15 @@ Choices made here, for the owner to accept:
 node --state <dir>`, same-user mode). A present participant that fails preflight or
   does not prepare in 5 minutes aborts the plan before it drains; one that fails after
   backing up rolls it back before the commit. An absent node is left out and caught up.
-- **Catch-up and the 7 days.** A returning node whose release is older than the last
-  finished update is told to update itself while that plan's approval (its consent) is
-  under 7 days old; after that it is `lapsed`, and the owner's next approved update takes
-  it along if its release is not newer than that plan's `fromVersion`. No new approval
-  screen is built for it: the node is shown as needing a manual update with the release
-  link until then.
+- **Catch-up and the 14 days.** A returning node whose release is older than the last
+  finished update is told to update itself for 14 days after that plan was committed on
+  the Gateway host (the time of the journal's `committed` record; owner decision of
+  2026-12-17, it was 7 days from the owner's consent); after that it is `lapsed`, and the
+  owner's next approved update takes it along if its release is not newer than that
+  plan's `fromVersion`. The step's `until` is the commit time plus 14 days and
+  `approvedAt` stays the owner's consent time (the plan's start for a plan run by hand),
+  shown for information only; no wire field changed. No new approval screen is built for
+  it: the node is shown as needing a manual update with the release link until then.
 - **Presence at the Gateway.** The Gateway counts a node as having a participant when a
   relayed message of it was answered by the coordinator in the last 90 seconds; that
   replaces `nodes_left` (a node without a present participant still blocks a protocol- or
@@ -1393,8 +1396,8 @@ the participant protocol, both sides, and the plan across hosts are built and te
   host), the Gateway's presence map and `manualUpdate`/`participant` in
   `GET /api/updates`, and the About page's line for a node updated by hand with the release
   link. The Gateway and the node still do not read the envelope's body (P69).
-- **Tests.** Unit: `cross/tests.rs` (the order, a failure, a lost member, the 7 days, the
-  eligibility), `participate/tests.rs` (every step, a lost link, rollback, catch-up, refusal),
+- **Tests.** Unit: `cross/tests.rs` (the order, a failure, a lost member, the 14 days from the
+  commit, the eligibility), `participate/tests.rs` (every step, a lost link, rollback, catch-up, refusal),
   native and compose apply with a recording `Cross`, the Gateway's relay and presence, the
   client and the app. Conformance, with the real executables (`tests/participants.rs`: the
   Gateway and a node from the build, the coordinator and a participant on two roots and
@@ -1403,7 +1406,7 @@ the participant protocol, both sides, and the plan across hosts are built and te
   restarted mid-plan and the Gateway restarted by the swap; a participant lost after it
   swapped (the plan rolls back, and the node host puts its release and state back under the
   same plan ID when it returns); an offline node updated when its participant returns; a
-  node away for more than 7 days left alone. Not recorded in snapshots.
+  node away for more than 14 days left alone. Not recorded in snapshots.
 - **Two-host systemd/launchd scenario in `native-update.yml`.** Feasible on Linux in
   same-user mode (a second `systemd --user` install under another root, state directory
   and unit names on the same runner), not done here: it adds a second node and a second
@@ -1411,7 +1414,7 @@ the participant protocol, both sides, and the plan across hosts are built and te
   test above checks with the service manager's own restarts. macOS (launchd) would need a
   second set of labels as well. Worth adding if the service manager's part (a node
   restarted by its own updater) proves fragile.
-- **Left for the owner.** Whether the "new approval after 7 days" is the next approved
+- **Left for the owner.** Whether the "new approval after 14 days" is the next approved
   plan taking the node along (built) or a screen of its own; system-mode node hosts.
 
 **Step 6 is done for M10 (2026-12-15).** Its done-when holds except the node-host cases (an
@@ -1548,7 +1551,7 @@ automatically restore a snapshot once new writes may have occurred.
    plan runs to `done` or rolls back without asking again. Just before draining,
    the coordinator re-reads the index (a withdrawn release stops here) and checks
    that the prepared plan is unchanged. An offline node that reconnects later is
-   updated under the same consent for 7 days after `committed`; after that it
+   updated under the same consent for 14 days after `committed`; after that it
    needs a new approval. It re-reads the index first and never applies a
    withdrawn release.
 4. **Drain.** The Gateway stops starting new runs, wakes and scheduled runs (they stay
@@ -1600,7 +1603,7 @@ is not tagged until they pass:
   P69), built and shipped in the 0.11.0 binaries;
 - the update-only node link between different node protocols;
 - an offline Node without a protocol change updated on reconnect, and refused after
-  7 days without a new approval;
+  14 days without a new approval;
 - a participant lost after swapping;
 - the plan across hosts with participants (preflight, swap and health on node hosts);
 - the app installing its own Android update (P70, decided 2026-12-16): download from the

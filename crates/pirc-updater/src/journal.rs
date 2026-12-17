@@ -43,6 +43,11 @@ pub struct Entry {
     pub note: String,
     /// When the release's waiting period ends (RFC 3339), for an update.
     pub waiting_until: Option<String>,
+    /// When the plan was committed (RFC 3339), once it was: the time of the
+    /// `committed` record. A node that was away is caught up for a time
+    /// counted from here (P66). It is read from the record's own time, which
+    /// every record carries, so older journals have it too.
+    pub committed_at: Option<String>,
     /// The owner's consent, once recorded (a plan approved by a bound grant).
     pub consent: Option<ConsentRecord>,
     /// The drain's times, once the plan started draining.
@@ -133,6 +138,7 @@ impl Journal {
             updated_at: at,
             note: String::new(),
             waiting_until,
+            committed_at: None,
             consent: None,
             drain: None,
             snapshot_transcripts,
@@ -277,6 +283,7 @@ impl Entry {
                         path: path.to_owned(),
                         keep: text_of("keep"),
                         waiting_until: text_of("waitingUntil"),
+                        committed_at: None,
                         plan,
                         state,
                         updated_at,
@@ -296,6 +303,9 @@ impl Entry {
                         return Err(at("out of sequence"));
                     }
                     entry.state = state;
+                    if state == State::Committed {
+                        entry.committed_at = Some(updated_at.clone());
+                    }
                     entry.updated_at = updated_at;
                     entry.note = note;
                     if record.get("renewed") == Some(&Value::Bool(true)) {
@@ -434,6 +444,9 @@ impl Entry {
             .map_err(|error| format!("cannot open {}: {error}", self.path.display()))?;
         write_line(&mut file, &Value::Object(record), &self.path)?;
         self.state = next;
+        if next == State::Committed {
+            self.committed_at = Some(at.clone());
+        }
         self.updated_at = at;
         self.note = note.to_owned();
         if consent.is_some() {
@@ -645,6 +658,12 @@ mod tests {
         )
         .unwrap();
         assert!(compose.backed_up);
+        // The commit time comes from the `committed` record of a journal
+        // written before it was kept in the entry.
+        assert_eq!(
+            compose.committed_at.as_deref(),
+            Some("2026-12-13T10:44:05Z")
+        );
         assert!(compose.consent.is_some());
         assert!(compose.drain.is_some());
         let native = Entry::read(
@@ -653,6 +672,7 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(native.plan.install, Install::Native { .. }));
+        assert_eq!(native.committed_at, None);
         assert!(journal.active().unwrap().is_none());
         fs::remove_dir_all(dir).unwrap();
     }
