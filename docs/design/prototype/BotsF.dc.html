@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>F · pots 外觀實驗室</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./pirc-c.css">
+<link rel="stylesheet" href="./pirc-f.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>body{margin:0}</style>
+</helmet>
+<div class="{{rootCls}}" style="width: 1840px; height: 4740px">
+
+<header>
+  <h1>pots 外觀實驗室</h1>
+  <p class="f-lead">三種外觀：預設的柔軟生命體、單色、自訂圖片。預設用眼睛和表情說狀態；另外兩種沒有眼睛，改用右下角標記。下面都是實際在跑的動畫，可以直接點選。</p>
+</header>
+
+<section class="f-sec">
+  <div class="f-sech"><h2>三種外觀模式</h2><p>在 pots 設定 › 外觀切換。新建 pots 預設用第一種，並自動分配不重複的顏色與形狀。</p></div>
+  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px">
+    <div class="f-card rec">
+      <h3>預設 · 柔軟生命體<span class="f-tag">預設</span></h3>
+      <p>可選顏色、形狀、眼型、動作風格。狀態與表情都用眼睛和身體表達，所以右下角標記預設全關。</p>
+      <div class="f-stage" style="gap: 16px">
+        <dc-import name="BotF" shape="blob" color="#A9BCDD" size="{{ 88 }}" mood="idle" delay="{{ 0.4 }}" hint-size="88px,88px"></dc-import>
+        <dc-import name="BotF" shape="cloud" color="#EDC9A8" eye="short" size="{{ 48 }}" mood="working" hint-size="48px,48px"></dc-import>
+        <dc-import name="BotF" shape="hexagon" color="#A8C9B4" eye="tilt" size="{{ 36 }}" mood="waiting" hint-size="36px,36px"></dc-import>
+        <dc-import name="BotF" shape="flower" color="#C3B5E0" eye="dot" size="{{ 28 }}" mood="idle" delay="{{ 2 }}" hint-size="28px,28px"></dc-import>
+      </div>
+    </div>
+    <div class="f-card">
+      <h3>單色</h3>
+      <p>一個顏色、同樣的形狀選擇，沒有眼睛。首字可開可關。狀態改由右下角標記顯示（預設開）。</p>
+      <div class="f-stage" style="gap: 16px">
+        <dc-import name="BotF" mode="mono" shape="circle" color="#5A6E93" letter="{{monoLetterA}}" size="{{ 88 }}" hint-size="88px,88px"></dc-import>
+        <dc-import name="BotF" mode="mono" shape="round" color="#4D8174" letter="{{monoLetterB}}" badge="working" size="{{ 48 }}" hint-size="48px,48px"></dc-import>
+        <dc-import name="BotF" mode="mono" shape="hexagon" color="#A26A55" letter="{{monoLetterC}}" badge="waiting" size="{{ 36 }}" hint-size="36px,36px"></dc-import>
+        <dc-import name="BotF" mode="mono" shape="circle" color="#7C6690" letter="{{monoLetterD}}" badge="off" size="{{ 28 }}" hint-size="28px,28px"></dc-import>
+      </div>
+      <div style="display: flex; align-items: center; gap: 10px"><button class="{{monoSw}}" aria-pressed="{{monoOn}}" aria-label="顯示首字" onClick="{{toggleMono}}"></button><span style="font-size: 14px">顯示首字</span></div>
+    </div>
+    <div class="f-card">
+      <h3>自訂圖片</h3>
+      <p>上傳圖片後裁進選定的形狀。沒有眼睛和表情，狀態同樣用右下角標記（預設開）。</p>
+      <div class="f-stage" style="gap: 16px">
+        <dc-import name="BotF" mode="image" img="{{ 2 }}" shape="circle" size="{{ 88 }}" hint-size="88px,88px"></dc-import>
+        <dc-import name="BotF" mode="image" img="{{ 1 }}" shape="round" badge="typing" size="{{ 48 }}" hint-size="48px,48px"></dc-import>
+        <dc-import name="BotF" mode="image" img="{{ 4 }}" shape="circle" badge="lead" size="{{ 36 }}" hint-size="36px,36px"></dc-import>
+        <dc-import name="BotF" mode="image" img="{{ 5 }}" shape="drop" badge="quota" size="{{ 28 }}" hint-size="28px,28px"></dc-import>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="f-sec">
+  <div class="f-sech"><h2>形狀</h2><p>每種形狀各自定義眼睛位置、縮放與右下角標記的位置；28 px 仍要看得到眼睛才收進來。下面依序是基本形狀、特殊形狀、隨機生成。</p></div>
+  <div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px">
+    <sc-for list="{{shapeCells}}" as="s" hint-placeholder-count="12">
+      <div class="f-state" style="gap: 12px; padding: 18px 6px 14px">
+        <dc-import name="BotF" shape="{{s.id}}" color="{{s.hex}}" eye="long" size="{{ 72 }}" mood="idle" delay="{{s.delay}}" hint-size="72px,72px"></dc-import>
+        <dc-import name="BotF" shape="{{s.id}}" color="{{s.hex}}" eye="long" size="{{ 28 }}" mood="idle" delay="{{s.delay}}" hint-size="28px,28px"></dc-import>
+        <b style="font-size: 14px">{{s.label}}</b>
+      </div>
+    </sc-for>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px">
+    <sc-for list="{{specialCells}}" as="s" hint-placeholder-count="8">
+      <div class="f-state" style="gap: 10px; padding: 18px 10px 16px">
+        <div class="pair" style="height: 92px">
+          <dc-import name="BotF" shape="{{s.id}}" color="{{s.hex}}" eye="long" size="{{ 88 }}" mood="{{s.mood}}" delay="{{s.delay}}" hint-size="88px,88px"></dc-import>
+          <dc-import name="BotF" shape="{{s.id}}" color="{{s.hex}}" eye="long" size="{{ 28 }}" mood="idle" quiet="{{ true }}" hint-size="28px,28px"></dc-import>
+        </div>
+        <b>{{s.label}}</b>
+        <span class="mean">{{s.anim}}</span>
+      </div>
+    </sc-for>
+  </div>
+  <div class="f-card" style="flex-direction: row; align-items: center; gap: 24px; background: var(--bg-sidebar); border: 0">
+    <div style="display: flex; flex-direction: column; gap: 10px; width: 260px; flex: none">
+      <h3>隨機生成</h3>
+      <p>每個 pots 存一個種子，同一個種子永遠長一樣。形狀一定完整落在框內，眼睛依最窄處自動縮放。</p>
+      <button class="f-pill on" style="align-self: flex-start" onClick="{{reroll}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4"></rect><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"></circle><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"></circle><circle cx="12" cy="12" r="1.2" fill="currentColor"></circle></svg>重新產生</button>
+    </div>
+    <div style="flex: 1; display: flex; justify-content: space-between; align-items: center">
+      <sc-for list="{{randCells}}" as="r" hint-placeholder-count="8">
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 10px">
+          <dc-import name="BotF" shape="random" seed="{{r.seed}}" color="{{r.hex}}" eye="long" size="{{ 88 }}" mood="idle" delay="{{r.delay}}" hint-size="88px,88px"></dc-import>
+          <dc-import name="BotF" shape="random" seed="{{r.seed}}" color="{{r.hex}}" eye="long" size="{{ 28 }}" mood="idle" quiet="{{ true }}" hint-size="28px,28px"></dc-import>
+          <span class="f-cap">種子 {{r.seed}}</span>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+  <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px">
+    <div class="f-card">
+      <h3>舊：共用圓形外框</h3>
+      <p>疊在一起時，圓框把非圓形的形狀挖出一個不相干的缺口。</p>
+      <div class="f-stage" style="gap: 36px; min-height: 0; padding: 22px 26px; align-items: center">
+        <sc-for list="{{pairs}}" as="p" hint-placeholder-count="5">
+          <div class="f-pair">
+            <div style="line-height: 0"><dc-import name="BotF" shape="{{p.a.shape}}" color="{{p.a.hex}}" eye="{{p.a.eye}}" size="{{ 34 }}" hint-size="34px,34px"></dc-import></div>
+            <div class="f-oldring"><dc-import name="BotF" shape="{{p.b.shape}}" color="{{p.b.hex}}" eye="{{p.b.eye}}" size="{{ 34 }}" hint-size="34px,34px"></dc-import></div>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+    <div class="f-card">
+      <h3>新：沿形狀描邊<span class="f-tag soft">採用</span></h3>
+      <p>外框跟著形狀走，疊加只遮住真正重疊的地方。標記、群組疊加都用同一條輪廓。</p>
+      <div class="f-stage" style="gap: 36px; min-height: 0; padding: 22px 26px; align-items: center">
+        <sc-for list="{{pairs}}" as="p" hint-placeholder-count="5">
+          <div class="f-pair">
+            <div style="line-height: 0"><dc-import name="BotF" shape="{{p.a.shape}}" color="{{p.a.hex}}" eye="{{p.a.eye}}" size="{{ 34 }}" hint-size="34px,34px"></dc-import></div>
+            <div style="line-height: 0"><dc-import name="BotF" shape="{{p.b.shape}}" color="{{p.b.hex}}" eye="{{p.b.eye}}" ring="{{ true }}" size="{{ 34 }}" hint-size="34px,34px"></dc-import></div>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="f-sec">
+  <div class="f-sech"><h2>眼型</h2><p>長條眼改成兩端全圓的膠囊。「歪頭」不是把眼睛轉斜：整組眼睛往一側移、頭微微側傾，遠的那隻稍小一點（約 0.9 倍），差距不能大到像兩種眼睛。思考時眼睛上下左右看：移動快、停留久。</p></div>
+  <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px">
+    <sc-for list="{{eyeCells}}" as="e" hint-placeholder-count="5">
+      <div class="f-state" style="gap: 12px">
+        <dc-import name="BotF" shape="blob" color="#A9BCDD" eye="{{e.id}}" size="{{ 88 }}" mood="idle" delay="{{e.delay}}" hint-size="88px,88px"></dc-import>
+        <b>{{e.label}}</b>
+      </div>
+    </sc-for>
+    <div class="f-state" style="gap: 12px">
+      <dc-import name="BotF" shape="blob" color="#A8C9B4" eye="long" size="{{ 88 }}" mood="thinking" hint-size="88px,88px"></dc-import>
+      <b>思考 · 膠囊</b>
+    </div>
+    <div class="f-state" style="gap: 12px">
+      <dc-import name="BotF" shape="round" color="#EDC9A8" eye="tilt" size="{{ 88 }}" mood="thinking" hint-size="88px,88px"></dc-import>
+      <b>思考 · 歪頭</b>
+    </div>
+  </div>
+</section>
+
+<section class="f-sec">
+  <div class="f-sech"><h2>九種狀態</h2><p>持續的狀態，來自後端事實。最下面一行是「減少動態」時的靜態樣子。</p></div>
+  <div style="display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 12px">
+    <sc-for list="{{states}}" as="s" hint-placeholder-count="9">
+      <div class="f-state">
+        <div class="pair">
+          <dc-import name="BotF" shape="blob" eye="long" color="{{s.hex}}" size="{{ 88 }}" mood="{{s.id}}" hint-size="88px,88px"></dc-import>
+          <dc-import name="BotF" shape="blob" eye="long" color="{{s.hex}}" size="{{ 28 }}" mood="{{s.id}}" hint-size="28px,28px"></dc-import>
+        </div>
+        <b>{{s.label}}</b>
+        <span class="mean">{{s.mean}}</span>
+        <span class="rm">{{s.rm}}</span>
+      </div>
+    </sc-for>
+  </div>
+</section>
+
+<section class="f-sec">
+  <div class="f-sech"><h2>表情庫</h2><p>短暫的表情，實際只出現 1–2 秒就回到原本的狀態（這裡為了看清楚一直循環）。每個表情可以綁事件、交給 pots 自己用，或不用。</p></div>
+  <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px">
+    <sc-for list="{{exprCells}}" as="x" hint-placeholder-count="13">
+      <div class="f-xcell">
+        <dc-import name="BotF" shape="{{x.shape}}" color="{{x.hex}}" eye="long" size="{{ 80 }}" expr="{{x.id}}" hint-size="80px,80px"></dc-import>
+        <b>{{x.label}}</b>
+        <span>{{x.desc}}</span>
+        <label style="width: 100%; display: flex; flex-direction: column; gap: 4px; text-align: left"><span style="font-size: 12px; color: var(--muted)">觸發</span>
+          <select class="f-sel" value="{{x.bind}}" onChange="{{x.onBind}}">
+            <sc-for list="{{bindOpts}}" as="o" hint-placeholder-count="9"><option value="{{o}}">{{o}}</option></sc-for>
+          </select>
+        </label>
+      </div>
+    </sc-for>
+  </div>
+  <p style="margin: 0; font-size: 14px; line-height: 22px; color: var(--text-2)">「pots 自己決定」是主動型表情：pots 回覆時可以附上一個表情，只在聊天中出現，不聊天就不會觸發。綁了事件的表情，事件發生時播一次；同時有多個時只播最新的一個。</p>
+</section>
+
+<section class="f-sec">
+  <div class="f-sech"><h2>表情切換</h2><p>狀態或表情改變時，眼睛本身直接變形：膠囊變圓、壓扁成彎月、拉成愛心或星星，320 ms 減速補間。所有眼型都是同一種 12 點的封閉路徑，所以任兩種之間都能連續變過去，不淡入淡出、也不先閉眼。</p></div>
+  <div class="f-card" style="flex-direction: row; align-items: center; gap: 32px; background: var(--bg-sidebar); border: 0; padding: 28px">
+    <sc-for list="{{swapBots}}" as="s" hint-placeholder-count="4">
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 10px">
+        <dc-import name="BotF" shape="{{s.shape}}" color="{{s.hex}}" eye="{{s.eye}}" size="{{ 112 }}" mood="{{swapNow.mood}}" expr="{{swapNow.expr}}" hint-size="112px,112px"></dc-import>
+      </div>
+    </sc-for>
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0">
+      <div style="display: flex; align-items: baseline; gap: 12px"><span style="font-size: 28px; font-weight: 700">{{swapNow.label}}</span><span class="f-cap">{{swapNow.step}}</span></div>
+      <div class="f-pills"><sc-for list="{{swapPills}}" as="o" hint-placeholder-count="12"><button class="{{o.cls}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div>
+      <button class="f-pill" style="align-self: flex-start" onClick="{{togglePlay}}">{{playLabel}}</button>
+    </div>
+  </div>
+</section>
+
+<section class="f-sec">
+  <div class="f-sech"><h2>右下角標記</h2><p>同一時間只顯示優先度最高的一個。每一種都可以單獨開關；預設外觀已經用表情表達，所以預設全關，單色和圖片預設全開。</p></div>
+  <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start">
+    <div class="f-card" style="gap: 8px; background: var(--bg-sidebar)">
+      <div class="f-pills" role="tablist" aria-label="外觀模式" style="margin-bottom: 8px"><sc-for list="{{bdModes}}" as="o" hint-placeholder-count="3"><button class="{{o.cls}}" role="tab" aria-selected="{{o.on}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div>
+      <sc-for list="{{badgeRows}}" as="b" hint-placeholder-count="7">
+        <div class="f-bdrow">
+          <span class="n">{{b.n}}</span>
+          <dc-import name="BotF" mode="{{b.mode}}" img="{{ 3 }}" shape="blob" color="{{b.hex}}" letter="{{b.letter}}" mood="{{b.mood}}" quiet="{{ true }}" badge="{{b.shown}}" size="{{ 44 }}" hint-size="44px,44px"></dc-import>
+          <div style="flex: 1; min-width: 0"><b>{{b.label}}</b><small>{{b.desc}}</small></div>
+          <button class="{{b.swCls}}" aria-pressed="{{b.on}}" aria-label="{{b.aria}}" onClick="{{b.toggle}}"></button>
+        </div>
+      </sc-for>
+    </div>
+    <div class="f-card">
+      <h3>放在群組裡</h3>
+      <p>群組主理人的標記（金色圓底＋白色皇冠）只在群組裡出現；關機、額度用完蓋過其他標記。</p>
+      <div class="f-stage" style="flex-direction: column; align-items: stretch; gap: 10px; min-height: 0">
+        <sc-for list="{{groupDemo}}" as="g" hint-placeholder-count="4">
+          <div class="f-mini-row">
+            <dc-import name="BotF" mode="{{g.mode}}" img="{{g.img}}" shape="{{g.shape}}" color="{{g.hex}}" letter="{{g.letter}}" mood="{{g.mood}}" quiet="{{ true }}" badge="{{g.badge}}" size="{{ 40 }}" hint-size="40px,40px"></dc-import>
+            <div><b>{{g.name}}</b><small>{{g.note}}</small></div>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="f-sec">
+  <div class="f-sech"><h2>自訂外觀</h2><p>pots 設定 › 外觀。左邊選，右邊即時預覽。</p></div>
+  <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px">
+    <div class="f-card" style="gap: 20px">
+      <div class="f-ctl"><span>模式</span><div class="f-pills"><sc-for list="{{modes}}" as="o" hint-placeholder-count="3"><button class="{{o.cls}}" aria-pressed="{{o.on}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div></div>
+      <div class="f-ctl"><span>形狀</span><div class="f-pills"><sc-for list="{{shapes}}" as="o" hint-placeholder-count="21"><button class="{{o.cls}}" aria-pressed="{{o.on}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div>
+        <sc-if value="{{cuIsRandom}}" hint-placeholder-val="{{ false }}"><button class="f-pill on" style="align-self: flex-start" onClick="{{rerollCu}}">換一個（種子 {{cu.seed}}）</button></sc-if></div>
+      <sc-if value="{{cuIsImage}}" hint-placeholder-val="{{ false }}">
+        <div class="f-ctl"><span>圖片（示意）</span><div class="f-pills" style="gap: 10px"><sc-for list="{{imgs}}" as="o" hint-placeholder-count="5"><button class="{{o.cls}}" aria-pressed="{{o.on}}" aria-label="{{o.label}}" onClick="{{o.pick}}" style="width: 44px; height: 44px; border-radius: 12px; padding: 4px; background: var(--bg-subtle); border: 0"><dc-import name="BotF" mode="image" img="{{o.n}}" shape="round" size="{{ 36 }}" hint-size="36px,36px"></dc-import></button></sc-for></div></div>
+      </sc-if>
+      <sc-if value="{{cuNotImage}}" hint-placeholder-val="{{ true }}">
+        <div class="f-ctl"><span>顏色</span><div class="f-pills" style="gap: 10px"><sc-for list="{{swatches}}" as="o" hint-placeholder-count="8"><button class="{{o.cls}}" style="{{o.style}}" aria-label="{{o.label}}" aria-pressed="{{o.on}}" onClick="{{o.pick}}"></button></sc-for></div></div>
+      </sc-if>
+      <sc-if value="{{cuIsDefault}}" hint-placeholder-val="{{ true }}">
+        <div class="f-ctl"><span>眼型</span><div class="f-pills"><sc-for list="{{eyes}}" as="o" hint-placeholder-count="5"><button class="{{o.cls}}" aria-pressed="{{o.on}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div></div>
+        <div class="f-ctl"><span>眼睛顏色</span><div class="f-pills"><sc-for list="{{eyeColors}}" as="o" hint-placeholder-count="3"><button class="{{o.cls}}" aria-pressed="{{o.on}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div></div>
+        <div class="f-ctl"><span>動作風格</span><div class="f-pills"><sc-for list="{{motions}}" as="o" hint-placeholder-count="4"><button class="{{o.cls}}" aria-pressed="{{o.on}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div></div>
+      </sc-if>
+      <sc-if value="{{cuIsMono}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; gap: 10px"><button class="{{monoSw}}" aria-pressed="{{monoOn}}" aria-label="顯示首字" onClick="{{toggleMono}}"></button><span style="font-size: 14px">顯示首字</span></div>
+      </sc-if>
+    </div>
+    <div class="f-card" style="gap: 16px">
+      <div class="f-stage" style="justify-content: center; min-height: 176px; align-items: center">
+        <dc-import name="BotF" mode="{{cu.mode}}" img="{{cu.img}}" shape="{{cu.shape}}" seed="{{cu.seed}}" eye="{{cu.eye}}" color="{{cu.color}}" eye-color="{{cu.eyeColor}}" motion="{{cu.motion}}" mood="{{cu.mood}}" expr="{{cu.expr}}" letter="{{cu.letter}}" badge="{{cu.badge}}" size="{{ 128 }}" hint-size="128px,128px"></dc-import>
+      </div>
+      <div class="f-pills" role="tablist" aria-label="試播狀態"><sc-for list="{{moodPills}}" as="o" hint-placeholder-count="9"><button class="{{o.cls}}" role="tab" aria-selected="{{o.on}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div>
+      <sc-if value="{{cuIsDefault}}" hint-placeholder-val="{{ true }}"><div class="f-pills" aria-label="試播表情"><sc-for list="{{exprPills}}" as="o" hint-placeholder-count="13"><button class="{{o.cls}}" aria-pressed="{{o.on}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div></sc-if>
+      <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px">
+        <div class="f-stage" style="flex-direction: column; align-items: stretch; gap: 8px; min-height: 0; padding: 12px">
+          <span class="f-cap">聊天列表</span>
+          <div class="f-mini-row">
+            <dc-import name="BotF" mode="{{cu.mode}}" img="{{cu.img}}" shape="{{cu.shape}}" seed="{{cu.seed}}" eye="{{cu.eye}}" color="{{cu.color}}" eye-color="{{cu.eyeColor}}" motion="{{cu.motion}}" mood="{{cu.mood}}" letter="{{cu.letter}}" badge="{{cu.badge}}" quiet="{{ true }}" size="{{ 48 }}" hint-size="48px,48px"></dc-import>
+            <div><b>研究員</b><small>好，我先看 main 最近三次執行。</small></div>
+          </div>
+          <span class="f-cap">群組（疊加）</span>
+          <div class="f-mini-row">
+            <div class="f-pair" style="width: 48px; height: 48px">
+              <div style="line-height: 0"><dc-import name="BotF" shape="drop" eye="short" color="#EDC9A8" size="{{ 32 }}" hint-size="32px,32px"></dc-import></div>
+              <div style="line-height: 0"><dc-import name="BotF" mode="{{cu.mode}}" img="{{cu.img}}" shape="{{cu.shape}}" seed="{{cu.seed}}" eye="{{cu.eye}}" color="{{cu.color}}" eye-color="{{cu.eyeColor}}" letter="{{cu.letter}}" ring="{{ true }}" size="{{ 32 }}" hint-size="32px,32px"></dc-import></div>
+            </div>
+            <div><b>發布小組</b><small>寫手：changelog 草稿好了</small></div>
+          </div>
+        </div>
+        <div class="pc dark f-stage" style="flex-direction: column; align-items: stretch; gap: 8px; min-height: 0; padding: 12px">
+          <span class="f-cap">深色 · 列表</span>
+          <div class="f-mini-row">
+            <dc-import name="BotF" mode="{{cu.mode}}" img="{{cu.img}}" shape="{{cu.shape}}" seed="{{cu.seed}}" eye="{{cu.eye}}" color="{{cu.color}}" eye-color="{{cu.eyeColor}}" motion="{{cu.motion}}" mood="{{cu.mood}}" letter="{{cu.letter}}" badge="{{cu.badge}}" quiet="{{ true }}" size="{{ 48 }}" hint-size="48px,48px"></dc-import>
+            <div><b>研究員</b><small>好，我先看 main 最近三次執行。</small></div>
+          </div>
+          <span class="f-cap">深色 · 群組訊息（28）</span>
+          <div class="f-mini-row">
+            <dc-import name="BotF" mode="{{cu.mode}}" img="{{cu.img}}" shape="{{cu.shape}}" seed="{{cu.seed}}" eye="{{cu.eye}}" color="{{cu.color}}" eye-color="{{cu.eyeColor}}" motion="{{cu.motion}}" mood="{{cu.mood}}" letter="{{cu.letter}}" size="{{ 28 }}" hint-size="28px,28px"></dc-import>
+            <div><small>研究員</small><b style="font-size: 14px">changelog 草稿好了</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="f-sec">
+  <div class="f-sech"><h2>十個 pots 放在一起</h2><p>自動分配：先錯開顏色，再錯開形狀，最後錯開眼型。列表裡只有工作中的會呼吸，其餘錯開時間眨眼。</p></div>
+  <div class="f-stage" style="gap: 0; justify-content: space-between; align-items: flex-start; padding: 22px 28px">
+    <sc-for list="{{crowd}}" as="c" hint-placeholder-count="10">
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 10px; width: 120px">
+        <dc-import name="BotF" shape="{{c.shape}}" eye="{{c.eye}}" color="{{c.hex}}" mood="{{c.mood}}" delay="{{c.delay}}" quiet="{{ true }}" size="{{ 48 }}" hint-size="48px,48px"></dc-import>
+        <dc-import name="BotF" shape="{{c.shape}}" eye="{{c.eye}}" color="{{c.hex}}" mood="{{c.mood}}" delay="{{c.delay}}" quiet="{{ true }}" size="{{ 28 }}" hint-size="28px,28px"></dc-import>
+        <span style="font-size: 14px; font-weight: 500">{{c.name}}</span>
+        <span class="f-cap">{{c.note}}</span>
+      </div>
+    </sc-for>
+  </div>
+  <div class="pc dark f-stage" style="gap: 0; justify-content: space-between; align-items: flex-start; padding: 22px 28px">
+    <sc-for list="{{crowd}}" as="c" hint-placeholder-count="10">
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 10px; width: 120px">
+        <dc-import name="BotF" shape="{{c.shape}}" eye="{{c.eye}}" color="{{c.hex}}" mood="{{c.mood}}" delay="{{c.delay}}" quiet="{{ true }}" size="{{ 48 }}" hint-size="48px,48px"></dc-import>
+        <dc-import name="BotF" shape="{{c.shape}}" eye="{{c.eye}}" color="{{c.hex}}" mood="{{c.mood}}" delay="{{c.delay}}" quiet="{{ true }}" size="{{ 28 }}" hint-size="28px,28px"></dc-import>
+        <span style="font-size: 14px; font-weight: 500; color: var(--ink)">{{c.name}}</span>
+      </div>
+    </sc-for>
+  </div>
+</section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"reduced":{"editor":"boolean","default":false},"$preview":{"width":1840,"height":4740}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      mode: 'default', shape: 'blob', color: '#A9BCDD', eye: 'long', eyeColor: 'auto', motion: 'natural', mood: 'idle', expr: '', img: 2, monoOn: true, seed: 7, seedBase: 11, swapI: 0, playing: true,
+      bdMode: 'mono', bdOn: { default: {}, mono: { typing: true, working: true, waiting: true, lead: true, quota: true, off: true, paused: true }, image: { typing: true, working: true, waiting: true, lead: true, quota: true, off: true, paused: true } },
+      bind: {
+        question: '事件：問你問題', puzzled: 'pots 自己決定', exclaim: '事件：失敗需要處理', dizzy: 'pots 自己決定', bean: 'pots 自己決定', happy: 'pots 自己決定', wink: 'pots 自己決定',
+        heart: 'pots 自己決定', star: 'pots 自己決定', sleep: '不使用', strain: 'pots 自己決定', sweat: '不使用', meh: 'pots 自己決定'
+      }
+    };
+  }
+  componentDidMount() { this.iv = setInterval(() => { if (this.state.playing) this.setState({ swapI: (this.state.swapI + 1) % 12 }); }, 1700); }
+  componentWillUnmount() { clearInterval(this.iv); }
+  renderVals() {
+    const st = this.state;
+    const set = (k, v) => () => this.setState({ [k]: v });
+    const pill = (on) => 'f-pill' + (on ? ' on' : '');
+    const P = [
+      { hex: '#A9BCDD', name: '霧藍' }, { hex: '#A8C9B4', name: '鼠尾草' }, { hex: '#E2B49C', name: '陶土' }, { hex: '#C3B5E0', name: '丁香' },
+      { hex: '#DCCB96', name: '沙' }, { hex: '#C4C9D1', name: '石' }, { hex: '#EDC9A8', name: '杏' }, { hex: '#363B44', name: '墨' }
+    ];
+    const SHAPES = [['blob', '柔軟'], ['circle', '圓'], ['round', '圓角方'], ['pill', '膠囊'], ['cloud', '雲'], ['flower', '花'], ['scallop', '餅乾'], ['star4', '四角星'], ['hexagon', '六角'], ['triangle', '三角'], ['drop', '水滴'], ['tilt', '斜方塊']];
+    const shapeCells = SHAPES.map(([id, label], i) => ({ id, label, hex: P[i % 8].hex, delay: (i * 0.9) % 5.6 }));
+    const SPECIAL = [['pot', '花盆', '沒有專屬動作'], ['pudding', '布丁', '待命時偶爾晃一下；收到時抖得更明顯'], ['slime', '史萊姆', '待命時偶爾壓扁再彈回'], ['ghost', '幽靈', '待命時慢慢上下飄'], ['sprout', '嫩芽', '葉子輕輕擺；收到時葉子往上翹'], ['apple', '蘋果', '葉子輕輕擺'], ['gummy', '軟糖', '慢慢左右扭'], ['cat', '貓耳', '右耳偶爾抖兩下；收到時耳朵豎起']];
+    const shex = ['#C3B5E0', '#DCCB96', '#A8C9B4', '#A9BCDD', '#A8C9B4', '#E2B49C', '#E2B49C', '#C3B5E0'];
+    const specialCells = SPECIAL.map(([id, label, anim], i) => ({ id, label, anim, hex: shex[i], mood: 'idle', delay: i * 0.6 }));
+    const randCells = [0, 1, 2, 3, 4, 5].map((i) => ({ seed: st.seedBase + i * 37, hex: P[(i + 3) % 7].hex, delay: i * 0.8 }));
+    const pairs = [
+      { a: { shape: 'blob', hex: '#A9BCDD', eye: 'long' }, b: { shape: 'drop', hex: '#EDC9A8', eye: 'short' } },
+      { a: { shape: 'hexagon', hex: '#A8C9B4', eye: 'long' }, b: { shape: 'star4', hex: '#C3B5E0', eye: 'dot' } },
+      { a: { shape: 'cloud', hex: '#DCCB96', eye: 'short' }, b: { shape: 'triangle', hex: '#E2B49C', eye: 'long' } },
+      { a: { shape: 'round', hex: '#C4C9D1', eye: 'long' }, b: { shape: 'flower', hex: '#A9BCDD', eye: 'short' } },
+      { a: { shape: 'pill', hex: '#EDC9A8', eye: 'dot' }, b: { shape: 'tilt', hex: '#A8C9B4', eye: 'tilt' } }
+    ];
+    const eyeCells = [['dot', '圓點'], ['short', '短膠囊'], ['long', '長膠囊'], ['tilt', '歪頭（近大遠小）'], ['line', '線']].map(([id, label], i) => ({ id, label, delay: i * 1.1 }));
+    const S = [
+      ['idle', '待命', '沒事。偶爾眨眼，列表裡錯開時間。', '減少動態：睜眼不動'],
+      ['received', '收到', '訊息已送到它手上（後端確認後才播）。', '減少動態：眼睛放大，停住'],
+      ['thinking', '思考', '開始處理，還沒有輸出。眼睛四處看。', '減少動態：看向一側'],
+      ['replying', '回覆中', '這個對話正在回覆。', '減少動態：半瞇眼＋三點不動'],
+      ['working', '工作中', '有工作在跑，取代綠色 pill。', '減少動態：眼睛往下'],
+      ['waiting', '等你', '需要你回應或確認。', '減少動態：眼睛往上，本來就看得出'],
+      ['done', '完成', '剛完成，1.2 秒後回到待命。', '減少動態：⌒⌒ 停 1.2 秒'],
+      ['paused', '暫停', '你暫停了它。', '本來就靜止：閉眼'],
+      ['off', '無法工作', '主機離線或額度用完。', '本來就靜止：灰、閉眼']
+    ];
+    const hues = ['#A9BCDD', '#A8C9B4', '#E2B49C', '#C3B5E0', '#A9BCDD', '#DCCB96', '#A8C9B4', '#C4C9D1', '#C4C9D1'];
+    const states = S.map((s, i) => ({ id: s[0], label: s[1], mean: s[2], rm: s[3], hex: hues[i] }));
+    const X = [
+      ['question', '問號', '歪頭＋問號。', 'blob', '#A9BCDD'],
+      ['puzzled', '疑惑', '一眼縮小、歪頭。', 'sprout', '#A8C9B4'],
+      ['exclaim', '驚嘆號', '眼睛變圓、跳一下。', 'round', '#E2B49C'],
+      ['dizzy', '暈眩', '螺旋眼、左右晃。', 'cloud', '#C3B5E0'],
+      ['bean', '豆豆眼', '眼睛縮成小點，愣住。', 'blob', '#DCCB96'],
+      ['happy', '開心', '⌒⌒ 跳著。', 'flower', '#EDC9A8'],
+      ['wink', '眨眼', '一眼閉、頭微歪。', 'drop', '#A8C9B4'],
+      ['heart', '愛心眼', '眼睛變成愛心，跳動。', 'blob', '#E2B49C'],
+      ['star', '星星眼', '發現好東西。', 'hexagon', '#A9BCDD'],
+      ['sleep', '睡著', '閉眼＋zz 往上飄。', 'pill', '#C4C9D1'],
+      ['strain', '用力', '>< 眼、身體擠扁。', 'scallop', '#DCCB96'],
+      ['sweat', '冒汗', '眼睛往下飄，一滴汗。', 'round', '#A8C9B4'],
+      ['meh', '無言', '半瞇眼看旁邊。', 'tilt', '#C3B5E0']
+    ];
+    const bindOpts = ['不使用', 'pots 自己決定', '事件：問你問題', '事件：失敗需要處理', '事件：出錯重試中', '事件：額度快用完', '事件：完成工作', '事件：排程等待中', '事件：收到交接'];
+    const exprCells = X.map((x) => ({
+      id: x[0], label: x[1], desc: x[2], shape: x[3], hex: x[4], bind: st.bind[x[0]],
+      onBind: (e) => this.setState({ bind: { ...this.state.bind, [x[0]]: e.target.value } })
+    }));
+    const BD = [
+      ['off', '關機', '主機離線、pots 停用', 'off'],
+      ['quota', '額度用完', '金額或 token 上限到了', 'off'],
+      ['waiting', '等你', '需要你確認或回答', 'waiting'],
+      ['typing', '打字中', '正在這個對話回覆', 'replying'],
+      ['working', '工作中', '有工作在跑', 'working'],
+      ['paused', '暫停', '你暫停了它', 'paused'],
+      ['lead', '群組主理人', '金色圓底＋白色皇冠，只在群組裡顯示', 'idle']
+    ];
+    const on = st.bdOn[st.bdMode] || {};
+    const letterFor = st.bdMode === 'mono' ? '研' : '';
+    const badgeRows = BD.map((b, i) => ({
+      n: i + 1, label: b[1], desc: b[2], on: !!on[b[0]], mode: st.bdMode, hex: st.bdMode === 'mono' ? '#5A6E93' : P[i % 8].hex, letter: letterFor,
+      mood: b[3], shown: on[b[0]] ? b[0] : '', swCls: 'f-switch' + (on[b[0]] ? ' on' : ''), aria: '顯示「' + b[1] + '」標記',
+      toggle: () => { const m = { ...this.state.bdOn[this.state.bdMode] }; m[b[0]] = !m[b[0]]; this.setState({ bdOn: { ...this.state.bdOn, [this.state.bdMode]: m } }); }
+    }));
+    const bdModes = [['default', '預設外觀'], ['mono', '單色'], ['image', '自訂圖片']].map(([v, l]) => ({ label: l, on: st.bdMode === v, cls: pill(st.bdMode === v), pick: set('bdMode', v) }));
+    const groupDemo = [
+      { name: '研究員', note: '主理人 · 單色', mode: 'mono', shape: 'circle', hex: '#5A6E93', letter: '研', badge: 'lead', mood: 'idle', img: 1 },
+      { name: '寫手', note: '打字中 · 圖片', mode: 'image', shape: 'round', hex: '#A9BCDD', letter: '', badge: 'typing', mood: 'idle', img: 5 },
+      { name: '測試員', note: '工作中 · 預設外觀（表情，不用標記）', mode: 'default', shape: 'star4', hex: '#C3B5E0', letter: '', badge: '', mood: 'working', img: 1 },
+      { name: '排程', note: '額度用完 · 圖片', mode: 'image', shape: 'circle', hex: '#A9BCDD', letter: '', badge: 'quota', mood: 'idle', img: 4 }
+    ];
+    const modes = [['default', '預設'], ['mono', '單色'], ['image', '自訂圖片']].map(([v, l]) => ({ label: l, on: st.mode === v, cls: pill(st.mode === v), pick: set('mode', v) }));
+    const ALLSH = SHAPES.concat(SPECIAL.map((s) => [s[0], s[1]])).concat([['random', '隨機']]);
+    const shapes = ALLSH.map(([v, l]) => ({ label: l, on: st.shape === v, cls: pill(st.shape === v), pick: set('shape', v) }));
+    const exprPills = [['', '無']].concat(X.map((x) => [x[0], x[1]])).map(([v, l]) => ({ label: l, on: st.expr === v, cls: pill(st.expr === v), pick: () => this.setState({ expr: v, mood: 'idle' }) }));
+    const SEQ = [['idle', '', '待命'], ['received', '', '收到'], ['thinking', '', '思考'], ['replying', '', '回覆中'], ['done', '', '完成'], ['idle', 'question', '問號'], ['idle', 'puzzled', '疑惑'], ['idle', 'exclaim', '驚嘆號'], ['idle', 'dizzy', '暈眩'], ['idle', 'heart', '愛心眼'], ['working', '', '工作中'], ['waiting', '', '等你']];
+    const cur = SEQ[st.swapI % SEQ.length];
+    const swapNow = { mood: cur[0], expr: cur[1], label: cur[2], step: (st.swapI % SEQ.length + 1) + ' / ' + SEQ.length };
+    const swapPills = SEQ.map((q, i) => ({ label: q[2], cls: pill(i === st.swapI % SEQ.length), pick: () => this.setState({ swapI: i, playing: false }) }));
+    const swapBots = [{ shape: 'blob', hex: '#A9BCDD', eye: 'long' }, { shape: 'sprout', hex: '#A8C9B4', eye: 'short' }, { shape: 'cat', hex: '#C3B5E0', eye: 'tilt' }, { shape: 'random', hex: '#EDC9A8', eye: 'dot' }];
+    const swatches = P.map((c) => ({ label: c.name, on: st.color === c.hex, cls: 'f-sw' + (st.color === c.hex ? ' on' : ''), style: 'background:' + c.hex, pick: set('color', c.hex) }));
+    const eyes = [['dot', '圓點'], ['short', '短膠囊'], ['long', '長膠囊'], ['tilt', '歪頭'], ['line', '線']].map(([v, l]) => ({ label: l, on: st.eye === v, cls: pill(st.eye === v), pick: set('eye', v) }));
+    const eyeColors = [['auto', '自動'], ['#1B1D22', '墨'], ['#F4F5F7', '白']].map(([v, l]) => ({ label: l, on: st.eyeColor === v, cls: pill(st.eyeColor === v), pick: set('eyeColor', v) }));
+    const motions = [['calm', '沉穩'], ['natural', '自然'], ['lively', '活潑'], ['static', '靜態']].map(([v, l]) => ({ label: l, on: st.motion === v, cls: pill(st.motion === v), pick: set('motion', v) }));
+    const imgs = [1, 2, 3, 4, 5].map((n) => ({ n, label: '圖片 ' + n, on: st.img === n, cls: st.img === n ? 'f-sw on' : 'f-sw', pick: set('img', n) }));
+    const moodPills = S.map((s) => ({ label: s[1], on: !st.expr && st.mood === s[0], cls: pill(!st.expr && st.mood === s[0]), pick: () => this.setState({ mood: s[0], expr: '' }) }));
+    const moodBadge = { working: 'working', replying: 'typing', waiting: 'waiting', paused: 'paused', off: 'off' }[st.mood] || '';
+    const C = [
+      ['研究員', 'blob', 'long', '#A9BCDD', 'working', '工作中'],
+      ['寫手', 'drop', 'short', '#EDC9A8', 'idle', ''],
+      ['管家', 'hexagon', 'dot', '#A8C9B4', 'waiting', '等你'],
+      ['測試員', 'star4', 'long', '#C3B5E0', 'idle', ''],
+      ['排程', 'pill', 'line', '#DCCB96', 'off', '無法工作'],
+      ['翻譯', 'cat', 'short', '#E2B49C', 'idle', ''],
+      ['審稿', 'round', 'tilt', '#C4C9D1', 'idle', ''],
+      ['部署', 'triangle', 'short', '#363B44', 'working', '工作中'],
+      ['記帳', 'apple', 'dot', '#C3B5E0', 'idle', ''],
+      ['讀書會', 'sprout', 'long', '#DCCB96', 'paused', '暫停']
+    ];
+    const crowd = C.map((c, i) => ({ name: c[0], shape: c[1], eye: c[2], hex: c[3], mood: c[4], note: c[5] || '待命', delay: (i * 1.37) % 5.6 }));
+    const monoSw = 'f-switch' + (st.monoOn ? ' on' : '');
+    const ml = (l) => (st.monoOn ? l : '');
+    return {
+      rootCls: 'pc f-board' + (this.props.dark ? ' dark' : '') + (this.props.reduced ? ' f-reduced' : ''),
+      monoSw, monoOn: st.monoOn, toggleMono: () => this.setState({ monoOn: !this.state.monoOn }),
+      monoLetterA: ml('研'), monoLetterB: ml('寫'), monoLetterC: ml('管'), monoLetterD: ml('排'),
+      shapeCells, specialCells, randCells, pairs, exprPills, swapNow, swapPills, swapBots,
+      reroll: () => this.setState({ seedBase: this.state.seedBase + 101 }),
+      rerollCu: () => this.setState({ seed: this.state.seed + 1 }),
+      togglePlay: () => this.setState({ playing: !this.state.playing }), playLabel: st.playing ? '暫停自動播放' : '自動播放',
+      cuIsRandom: st.shape === 'random', eyeCells, states, exprCells, bindOpts, badgeRows, bdModes, groupDemo,
+      modes, shapes, swatches, eyes, eyeColors, motions, imgs, moodPills, crowd,
+      cuIsImage: st.mode === 'image', cuNotImage: st.mode !== 'image', cuIsDefault: st.mode === 'default', cuIsMono: st.mode === 'mono',
+      cu: {
+        mode: st.mode, img: st.img, shape: st.shape, seed: st.seed, eye: st.eye, color: st.mode === 'mono' && st.color === '#A9BCDD' ? '#5A6E93' : st.color,
+        eyeColor: st.eyeColor, motion: st.motion, mood: st.mood, expr: st.expr, letter: st.mode === 'mono' && st.monoOn ? '研' : '',
+        badge: st.mode === 'default' ? '' : moodBadge
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

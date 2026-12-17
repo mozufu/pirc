@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>F 手機動態原型</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./pirc-c.css">
+<link rel="stylesheet" href="./pirc-f.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>body{margin:0}</style>
+</helmet>
+<div class="{{rootCls}}" style="width: 390px; height: 844px">
+
+<!-- ════════ 底層：四個分頁 ════════ -->
+<div class="{{baseCls}}">
+  <div class="f-safe"></div>
+  <div class="f-top">
+    <button class="f-ib" aria-label="開啟側欄"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg></button>
+    <div class="t"><b>{{tabTitle}}</b></div>
+    <button class="f-ib" aria-label="新增"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
+  </div>
+  <button class="f-search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>搜尋</button>
+  <div class="f-list">
+    <!-- 聊天 -->
+    <div class="{{paneCls.p0}}">
+      <sc-for list="{{chatRows}}" as="r" hint-placeholder-count="6">
+        <button class="{{r.cls}}" onClick="{{r.open}}">
+          <sc-if value="{{r.isGroup}}" hint-placeholder-val="{{ false }}">
+            <div class="f-pair" style="width: 48px; height: 48px">
+              <div style="line-height: 0"><dc-import name="BotF" mode="{{r.a.mode}}" img="{{r.a.img}}" letter="{{r.a.letter}}" shape="{{r.a.shape}}" eye="{{r.a.eye}}" color="{{r.a.hex}}" mood="idle" quiet="{{ true }}" size="{{ 32 }}" delay="{{ 2.2 }}" hint-size="32px,32px"></dc-import></div>
+              <div style="line-height: 0"><dc-import name="BotF" mode="{{r.b.mode}}" img="{{r.b.img}}" letter="{{r.b.letter}}" shape="{{r.b.shape}}" eye="{{r.b.eye}}" color="{{r.b.hex}}" mood="idle" quiet="{{ true }}" ring="{{ true }}" size="{{ 32 }}" delay="{{ 4.4 }}" hint-size="32px,32px"></dc-import></div>
+            </div>
+          </sc-if>
+          <sc-if value="{{r.isPots}}" hint-placeholder-val="{{ true }}">
+            <div class="{{r.avCls}}"><dc-import name="BotF" mode="{{r.p.mode}}" img="{{r.p.img}}" letter="{{r.p.letter}}" shape="{{r.p.shape}}" eye="{{r.p.eye}}" color="{{r.p.hex}}" mood="{{r.mood}}" badge="{{r.badge}}" quiet="{{ true }}" size="{{ 48 }}" delay="{{r.delay}}" label="{{r.name}}" hint-size="48px,48px"></dc-import></div>
+          </sc-if>
+          <div class="m">
+            <div class="tp"><b>{{r.name}}</b><span>{{r.time}}</span></div>
+            <div style="display: flex; align-items: center; gap: 8px"><span class="{{r.pCls}}" style="flex: 1; min-width: 0">{{r.preview}}</span><sc-if value="{{r.unread}}" hint-placeholder-val="{{ false }}"><span class="f-unread">1</span></sc-if></div>
+          </div>
+        </button>
+      </sc-for>
+    </div>
+    <!-- 工作 -->
+    <div class="{{paneCls.p1}}">
+      <sc-for list="{{workRows}}" as="w" hint-placeholder-count="4">
+        <div class="{{w.cls}}">
+          <div class="f-wico">
+            <sc-if value="{{w.isRing}}" hint-placeholder-val="{{ true }}"><svg class="{{w.ringCls}}" viewBox="0 0 24 24" aria-hidden="true"><path class="rr" d="M3 12A9 9 0 0 1 21 12A9 9 0 0 1 3 12"></path><path class="rd" d="M3 12A9 9 0 0 1 21 12A9 9 0 0 1 3 12L10 17L19 7"></path></svg></sc-if>
+            <sc-if value="{{w.isWait}}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="color: var(--warning-ink)"><path d="M9 7v10M15 7v10"></path></svg></sc-if>
+          </div>
+          <div class="m"><div class="tp"><b>{{w.title}}</b><span>{{w.time}}</span></div><span class="p">{{w.sub}}</span></div>
+        </div>
+      </sc-for>
+    </div>
+    <!-- 動態 -->
+    <div class="{{paneCls.p2}}">
+      <sc-for list="{{actRows}}" as="a" hint-placeholder-count="4">
+        <div class="{{a.cls}}">
+          <div class="f-av"><dc-import name="BotF" mode="{{a.p.mode}}" img="{{a.p.img}}" letter="{{a.p.letter}}" shape="{{a.p.shape}}" eye="{{a.p.eye}}" color="{{a.p.hex}}" mood="idle" quiet="{{ true }}" size="{{ 48 }}" delay="{{a.delay}}" hint-size="48px,48px"></dc-import></div>
+          <div class="m"><div class="tp"><b>{{a.title}}</b><span>{{a.time}}</span></div><span class="p">{{a.sub}}</span></div>
+        </div>
+      </sc-for>
+    </div>
+    <!-- 行事曆 -->
+    <div class="{{paneCls.p3}}">
+      <sc-for list="{{calRows}}" as="c" hint-placeholder-count="3">
+        <div class="{{c.cls}}">
+          <div class="f-wico" style="font-size: 13px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums">{{c.tm}}</div>
+          <div class="m"><div class="tp"><b>{{c.title}}</b></div><span class="p">{{c.sub}}</span></div>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+  <nav class="f-tabs" aria-label="主要分頁">
+    <div class="pill" style="{{pillStyle}}"><i></i></div>
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+      <button class="{{t.cls}}" aria-current="{{t.cur}}" onClick="{{t.pick}}">
+        <span class="ic">
+          <sc-if value="{{t.i0}}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="fillme" d="M20 11.5a8 8 0 0 1-11.6 7.1L4 20l1.4-4.2A8 8 0 1 1 20 11.5z"></path></svg></sc-if>
+          <sc-if value="{{t.i1}}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect class="fillme" x="3" y="7" width="18" height="13" rx="2.5"></rect><path d="M8.5 7V5.5A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.5 1.5V7"></path></svg></sc-if>
+          <sc-if value="{{t.i2}}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="fillme" cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></sc-if>
+          <sc-if value="{{t.i3}}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect class="fillme" x="3.5" y="5" width="17" height="15.5" rx="2.5"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path></svg></sc-if>
+          <sc-if value="{{t.hasB}}" hint-placeholder-val="{{ false }}"><span class="{{t.bCls}}"><span>{{t.b}}</span></span></sc-if>
+        </span>
+        {{t.label}}
+      </button>
+    </sc-for>
+  </nav>
+  <div class="f-homebar"><i></i></div>
+</div>
+
+<!-- ════════ 研究員：一對一對話 ════════ -->
+<div class="{{dmCls}}">
+  <div class="f-safe"></div>
+  <div class="f-top">
+    <button class="f-ib" aria-label="返回" onClick="{{back}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+    <div class="f-hbot">
+      <div class="{{headAvCls}}" style="width: 36px; height: 36px"><dc-import name="BotF" mode="{{P.res.mode}}" img="{{P.res.img}}" letter="{{P.res.letter}}" shape="{{P.res.shape}}" eye="{{P.res.eye}}" color="{{P.res.hex}}" mood="{{dmMood}}" badge="{{dmBadge}}" size="{{ 36 }}" label="研究員" hint-size="36px,36px"></dc-import></div>
+      <div class="t">
+        <b>研究員</b>
+        <div class="{{actCls}}"><div>
+          <sc-if value="{{act.a1}}" hint-placeholder-val="{{ false }}"><span class="row f-rise-s"><svg class="f-ring" viewBox="0 0 24 24" aria-hidden="true"><path class="rr" d="M3 12A9 9 0 0 1 21 12A9 9 0 0 1 3 12"></path><path class="rd" d="M3 12A9 9 0 0 1 21 12A9 9 0 0 1 3 12L10 17L19 7"></path></svg>正在讀 #412 的 CI 紀錄</span></sc-if>
+          <sc-if value="{{act.a2}}" hint-placeholder-val="{{ false }}"><span class="row f-rise-s"><svg class="f-ring" viewBox="0 0 24 24" aria-hidden="true"><path class="rr" d="M3 12A9 9 0 0 1 21 12A9 9 0 0 1 3 12"></path><path class="rd" d="M3 12A9 9 0 0 1 21 12A9 9 0 0 1 3 12L10 17L19 7"></path></svg>正在重跑 #412 測試</span></sc-if>
+        </div></div>
+      </div>
+    </div>
+    <button class="f-ib" aria-label="更多"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg></button>
+  </div>
+  <div class="f-thread">
+    <div class="f-thread-in">
+      <span class="f-day">今天</span>
+      <div class="f-msg r"><div class="f-col"><div class="f-bub">早安，今天先幫我看 pirc 的 CI</div></div></div>
+      <div class="f-msg"><div class="f-col"><div class="f-bub">好，我先看 main 最近三次執行。</div></div></div>
+      <div class="f-msg"><div class="f-col"><div class="f-bub">main 都是綠的，只有 #412 那個分支一直失敗。</div></div></div>
+      <sc-for list="{{dmItems}}" as="m" hint-placeholder-count="0">
+        <sc-if value="{{m.isMe}}" hint-placeholder-val="{{ false }}"><div class="f-msg r f-rise"><div class="f-col"><div class="f-bub">{{m.text}}</div></div></div></sc-if>
+        <sc-if value="{{m.isTyping}}" hint-placeholder-val="{{ false }}"><div class="f-msg f-rise"><div class="f-col"><div class="f-bub typing"><span class="f-typing" aria-label="正在回覆"><i></i><i></i><i></i></span></div></div></div></sc-if>
+        <sc-if value="{{m.isStream}}" hint-placeholder-val="{{ false }}"><div class="f-msg"><div class="f-col"><div class="f-bub"><span>{{m.text}}</span><sc-if value="{{m.caret}}" hint-placeholder-val="{{ false }}"><span class="f-caret"></span></sc-if></div></div></div></sc-if>
+        <sc-if value="{{m.isWhole}}" hint-placeholder-val="{{ false }}"><div class="f-msg"><div class="f-col"><div class="f-bub f-bubin">{{m.text}}</div></div></div></sc-if>
+        <sc-if value="{{m.isWork}}" hint-placeholder-val="{{ false }}"><div class="{{m.expCls}}"><div>
+          <div class="f-work">
+            <svg class="{{m.ringCls}}" viewBox="0 0 24 24" aria-hidden="true" style="margin-top: 1px"><path class="rr" d="M3 12A9 9 0 0 1 21 12A9 9 0 0 1 3 12"></path><path class="rd" d="M3 12A9 9 0 0 1 21 12A9 9 0 0 1 3 12L10 17L19 7"></path></svg>
+            <div class="wm">
+              <b>重跑 #412 測試</b>
+              <sc-if value="{{m.running}}" hint-placeholder-val="{{ true }}"><small>pirc · ci.yml · 執行中</small></sc-if>
+              <sc-if value="{{m.done}}" hint-placeholder-val="{{ false }}"><small class="ok f-rise-s"><span>32 通過</span><span class="fail">3 失敗</span><span>· 2 分 14 秒</span></small></sc-if>
+            </div>
+          </div>
+        </div></div></sc-if>
+      </sc-for>
+    </div>
+  </div>
+  <div class="f-comp-wrap">
+    <div class="f-comp">
+      <textarea aria-label="訊息" placeholder="傳訊息給研究員" value="{{draft}}" onChange="{{onDraft}}" style="{{taStyle}}"></textarea>
+      <button class="{{sendCls}}" aria-label="{{sendLabel}}" onClick="{{send}}">
+        <svg class="ic-up" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"></path></svg>
+        <svg class="ic-stop" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect></svg>
+      </button>
+    </div>
+  </div>
+  <div class="f-homebar"><i></i></div>
+</div>
+
+<!-- ════════ 發布小組：群組 ════════ -->
+<div class="{{grCls}}">
+  <div class="f-safe"></div>
+  <div class="f-top">
+    <button class="f-ib" aria-label="返回" onClick="{{back}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+    <div class="f-hbot">
+      <div class="f-pair" style="width: 36px; height: 36px">
+        <div style="line-height: 0"><dc-import name="BotF" mode="{{P.res.mode}}" img="{{P.res.img}}" letter="{{P.res.letter}}" shape="{{P.res.shape}}" eye="{{P.res.eye}}" color="{{P.res.hex}}" mood="{{gMood.res}}" size="{{ 24 }}" hint-size="24px,24px"></dc-import></div>
+        <div style="line-height: 0"><dc-import name="BotF" mode="{{P.wri.mode}}" img="{{P.wri.img}}" letter="{{P.wri.letter}}" shape="{{P.wri.shape}}" eye="{{P.wri.eye}}" color="{{P.wri.hex}}" mood="{{gMood.wri}}" ring="{{ true }}" size="{{ 24 }}" hint-size="24px,24px"></dc-import></div>
+      </div>
+      <div class="t"><b>發布小組</b><small>研究員、寫手、測試員</small></div>
+    </div>
+    <button class="f-ib" aria-label="重播示範" onClick="{{replay}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg></button>
+  </div>
+  <div class="f-thread">
+    <div class="f-thread-in">
+      <span class="f-day">今天</span>
+      <div class="f-msg r"><div class="f-col"><div class="f-bub">誰能把 #412 修好？順便更新 changelog。</div></div></div>
+      <sc-if value="{{g.m1}}" hint-placeholder-val="{{ false }}">
+        <div class="f-msg f-rise">
+          <dc-import name="BotF" mode="{{P.res.mode}}" img="{{P.res.img}}" letter="{{P.res.letter}}" shape="{{P.res.shape}}" eye="{{P.res.eye}}" color="{{P.res.hex}}" mood="{{gMood.res}}" badge="{{g.leadBadge}}" size="{{ 28 }}" hint-size="28px,28px"></dc-import>
+          <div class="f-col">
+            <span class="f-name">研究員</span>
+            <div class="f-bub">看過了，是測試逾時。我請測試員重跑。</div>
+            <div class="{{g.chipExp}}"><div>
+              <div class="f-hchip">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h14M13 6l6 6-6 6"></path></svg>
+                <div class="to">
+                  <dc-import name="BotF" mode="{{P.tes.mode}}" img="{{P.tes.img}}" letter="{{P.tes.letter}}" shape="{{P.tes.shape}}" eye="{{P.tes.eye}}" color="{{P.tes.hex}}" mood="{{gMood.tes}}" size="{{ 20 }}" hint-size="20px,20px"></dc-import>
+                  <span><b>測試員</b> · 重跑 #412 測試</span>
+                </div>
+                <sc-if value="{{g.chipDone}}" hint-placeholder-val="{{ false }}"><span class="res f-rise-s">3 失敗</span></sc-if>
+                <svg class="{{g.chipRing}}" viewBox="0 0 24 24" aria-hidden="true"><path class="rr" d="M3 12A9 9 0 0 1 21 12A9 9 0 0 1 3 12"></path><path class="rd" d="M3 12A9 9 0 0 1 21 12A9 9 0 0 1 3 12L10 17L19 7"></path></svg>
+              </div>
+            </div></div>
+          </div>
+        </div>
+      </sc-if>
+      <sc-if value="{{g.m2}}" hint-placeholder-val="{{ false }}">
+        <div class="f-msg f-rise"><dc-import name="BotF" mode="{{P.wri.mode}}" img="{{P.wri.img}}" letter="{{P.wri.letter}}" shape="{{P.wri.shape}}" eye="{{P.wri.eye}}" color="{{P.wri.hex}}" mood="{{gMood.wri}}" size="{{ 28 }}" hint-size="28px,28px"></dc-import><div class="f-col"><span class="f-name">寫手</span><div class="f-bub">changelog 草稿好了，等測試過再合併。</div></div></div>
+      </sc-if>
+      <sc-if value="{{g.typing}}" hint-placeholder-val="{{ false }}">
+        <div class="f-typerow f-rise">
+          <div class="f-minis">
+            <sc-for list="{{g.typers}}" as="p" hint-placeholder-count="2"><div style="line-height: 0"><dc-import name="BotF" mode="{{p.mode}}" img="{{p.img}}" letter="{{p.letter}}" shape="{{p.shape}}" eye="{{p.eye}}" color="{{p.hex}}" mood="replying" ring="{{ true }}" size="{{ 28 }}" hint-size="28px,28px"></dc-import></div></sc-for>
+          </div>
+          <div class="f-bub typing"><span class="f-typing" aria-label="{{g.typingLabel}}"><i></i><i></i><i></i></span></div>
+        </div>
+      </sc-if>
+    </div>
+  </div>
+  <div class="f-comp-wrap">
+    <div class="f-comp">
+      <textarea aria-label="訊息" placeholder="傳訊息到發布小組" style="height: 38px"></textarea>
+      <button class="f-send off" aria-label="送出"><svg class="ic-up" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"></path></svg></button>
+    </div>
+  </div>
+  <div class="f-homebar"><i></i></div>
+</div>
+
+<!-- 共享元素：頭像從列表飛到對話標題（設定可關，預設開） -->
+<sc-if value="{{fly}}" hint-placeholder-val="{{ false }}">
+  <div class="{{flyCls}}" style="{{flyStyle}}"><dc-import name="BotF" mode="{{P.res.mode}}" img="{{P.res.img}}" letter="{{P.res.letter}}" shape="{{P.res.shape}}" eye="{{P.res.eye}}" color="{{P.res.hex}}" mood="{{dmMood}}" size="{{ 48 }}" hint-size="48px,48px"></dc-import></div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"reduced":{"editor":"boolean","default":false},"mode":{"editor":"enum","options":["default","mono","image"],"default":"default"},"stream":{"editor":"boolean","default":false},"flight":{"editor":"boolean","default":true},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.timers = [];
+    this.gTimers = [];
+    this.state = {
+      tab: 0, screen: null, closing: false, fly: null,
+      draft: '幫我看一下 #412 為什麼失敗', busy: false, dmMood: 'idle', items: [], act: '',
+      workRun: false, workDone: false, badge: 3, flip: '',
+      gstep: 0, chipOpen: false, chipDone: false, gMood: { res: 'idle', wri: 'idle', tes: 'idle' }
+    };
+  }
+  componentWillUnmount() { this.timers.concat(this.gTimers).forEach(clearTimeout); clearInterval(this.iv); }
+  after(ms, fn) { this.timers.push(setTimeout(fn, ms)); }
+  gAfter(ms, fn) { this.gTimers.push(setTimeout(fn, ms)); }
+  reduced() { return !!this.props.reduced; }
+  canFly() { return !this.reduced() && (this.props.flight ?? true); }
+  toCycle(t0) { return 1000 - ((Date.now() - t0) % 1000); }
+
+  openDm() {
+    if (this.state.screen) return;
+    if (!this.canFly()) { this.setState({ screen: 'dm', closing: false }); return; }
+    this.setState({ screen: 'dm', closing: false, fly: { x: 16, y: 167, s: 1, back: false } });
+    this.after(30, () => this.setState({ fly: { x: 54, y: 57, s: 0.75, back: false } }));
+    this.after(380, () => this.setState({ fly: null }));
+  }
+  openGroup() {
+    if (this.state.screen) return;
+    this.setState({ screen: 'group', closing: false });
+    this.runGroup();
+  }
+  back() {
+    const was = this.state.screen;
+    if (!was) return;
+    if (was === 'dm' && this.canFly()) {
+      this.setState({ screen: null, closing: true, fly: { x: 54, y: 57, s: 0.75, back: true } });
+      this.after(30, () => this.setState({ fly: { x: 16, y: 167, s: 1, back: true } }));
+      this.after(300, () => this.setState({ fly: null }));
+    } else {
+      this.setState({ screen: null, closing: true });
+    }
+  }
+  runGroup() {
+    const r = this.reduced() ? 0.4 : 1;
+    this.gTimers.forEach(clearTimeout); this.gTimers = [];
+    this.setState({ gstep: 0, chipOpen: false, chipDone: false, gMood: { res: 'received', wri: 'received', tes: 'idle' } });
+    this.gAfter(600 * r, () => this.setState({ gstep: 1, gMood: { res: 'replying', wri: 'thinking', tes: 'idle' } }));
+    this.gAfter(2100 * r, () => this.setState({ gstep: 2, gMood: { res: 'idle', wri: 'replying', tes: 'idle' } }));
+    this.gAfter(2800 * r, () => { this.chipT0 = Date.now(); this.setState({ chipOpen: true, gMood: { res: 'idle', wri: 'replying', tes: 'received' } }); });
+    this.gAfter(3500 * r, () => this.setState({ gMood: { res: 'idle', wri: 'replying', tes: 'working' } }));
+    this.gAfter(3900 * r, () => this.setState({ gstep: 3, gMood: { res: 'idle', wri: 'done', tes: 'working' } }));
+    this.gAfter(5200 * r, () => this.setState({ gMood: { res: 'idle', wri: 'idle', tes: 'working' } }));
+    this.gAfter(7000 * r, () => this.gAfter(this.toCycle(this.chipT0), () => this.setState({ chipDone: true, gMood: { res: 'idle', wri: 'idle', tes: 'done' } })));
+    this.gAfter(9400 * r, () => this.setState({ gMood: { res: 'idle', wri: 'idle', tes: 'idle' } }));
+  }
+  send() {
+    const s = this.state;
+    if (s.busy || !s.draft.trim()) return;
+    const reply = '看了，#412 是 flutter test 在 Linux runner 上逾時。我先重跑一次，並把逾時的測試列出來。';
+    this.setState({ items: s.items.concat([{ t: 'me', text: s.draft }]), draft: '', busy: true, dmMood: 'received' });
+    this.after(450, () => this.setState({ items: this.state.items.concat([{ t: 'typing' }]), dmMood: 'thinking', act: 'a1' }));
+    const stream = !!this.props.stream && !this.reduced();
+    if (stream) {
+      this.after(1900, () => {
+        this.setState({ dmMood: 'replying' });
+        let i = 0;
+        this.iv = setInterval(() => {
+          i = Math.min(reply.length, i + 2);
+          const it = this.state.items.slice();
+          it[it.length - 1] = { t: 'stream', text: reply.slice(0, i), caret: i < reply.length };
+          this.setState({ items: it });
+          if (i >= reply.length) { clearInterval(this.iv); this.finishReply(); }
+        }, 55);
+      });
+    } else {
+      this.after(1900, () => this.setState({ dmMood: 'replying', act: '' }));
+      this.after(3000, () => {
+        const it = this.state.items.slice();
+        it[it.length - 1] = { t: 'whole', text: reply };
+        this.setState({ items: it });
+        this.finishReply();
+      });
+    }
+  }
+  finishReply() {
+    this.setState({ busy: false, dmMood: 'done', act: '' });
+    this.after(350, () => { this.ringT0 = Date.now(); this.setState({ items: this.state.items.concat([{ t: 'work', open: false }]), workRun: true }); });
+    this.after(400, () => {
+      const it = this.state.items.slice(); it[it.length - 1] = { t: 'work', open: true };
+      this.setState({ items: it });
+    });
+    this.after(1200, () => this.setState({ dmMood: 'working', act: 'a2' }));
+    this.after(4500, () => this.after(this.toCycle(this.ringT0), () => {
+      this.setState({ workDone: true, dmMood: 'done', act: '', badge: this.state.badge + 1, flip: this.state.flip === 'fa' ? 'fb' : 'fa' });
+      this.after(1200, () => this.setState({ dmMood: 'idle' }));
+      this.after(1500, () => this.setState({ items: this.state.items.concat([{ t: 'whole', text: '重跑完了：3 個失敗都是逾時，不是程式錯誤。要我把逾時調到 60 秒嗎？' }]) }));
+    }));
+  }
+  renderVals() {
+    const s = this.state;
+    const mode = this.props.mode ?? 'default';
+    const base = {
+      res: { shape: 'blob', eye: 'long', hex: '#A9BCDD', mono: '#5A6E93', letter: '研', img: 2 },
+      but: { shape: 'hexagon', eye: 'dot', hex: '#A8C9B4', mono: '#4D8174', letter: '管', img: 1 },
+      wri: { shape: 'drop', eye: 'short', hex: '#EDC9A8', mono: '#A26A55', letter: '寫', img: 5 },
+      tes: { shape: 'cat', eye: 'short', hex: '#C3B5E0', mono: '#7C6690', letter: '測', img: 3 },
+      sch: { shape: 'ghost', eye: 'line', hex: '#DCCB96', mono: '#7A7650', letter: '排', img: 4 }
+    };
+    const P = {};
+    Object.keys(base).forEach((k) => {
+      const b = base[k];
+      P[k] = { mode, shape: mode === 'default' ? b.shape : (mode === 'image' ? 'circle' : 'circle'), eye: b.eye, hex: mode === 'mono' ? b.mono : b.hex, letter: mode === 'mono' ? b.letter : '', img: b.img };
+    });
+    const useBadge = mode !== 'default';
+    const badgeOf = (m) => (useBadge ? ({ working: 'working', replying: 'typing', thinking: 'typing', waiting: 'waiting', off: 'off', paused: 'paused' }[m] || '') : '');
+    const items = s.items;
+    const last = items.filter((m) => (m.t === 'me' || m.t === 'whole' || m.t === 'stream') && m.text).slice(-1)[0];
+    const flying = !!s.fly;
+    const resMood = s.dmMood === 'thinking' ? 'replying' : s.dmMood;
+    const chatRows = [
+      { name: '研究員', p: P.res, mood: resMood, time: items.length ? '剛剛' : '09:42', preview: last ? last.text : 'main 都是綠的，只有 #412 那個分支一直失敗。', open: () => this.openDm(), isPots: true, hide: flying },
+      { name: '管家', p: P.but, mood: 'waiting', time: '09:30', preview: '要合併 #409 嗎？', warn: true, unread: true, isPots: true },
+      { name: '發布小組', isGroup: true, a: P.res, b: P.wri, time: '09:12', preview: '寫手：changelog 草稿好了', open: () => this.openGroup() },
+      { name: '寫手', p: P.wri, mood: 'idle', time: '昨天', preview: '好，下午給你第二版。', isPots: true },
+      { name: '測試員', p: P.tes, mood: 'idle', time: '昨天', preview: '全部通過。', isPots: true },
+      { name: '排程', p: P.sch, mood: 'off', time: '週一', preview: '主機離線', isPots: true, dim: true }
+    ].map((r, i) => ({
+      ...r, isGroup: !!r.isGroup, isPots: !!r.isPots, unread: !!r.unread, open: r.open || (() => {}),
+      badge: badgeOf(r.mood),
+      cls: 'f-row' + (i === 0 ? ' first' : '') + (r.dim ? ' dim' : ''), pCls: 'p' + (r.warn ? ' warn' : ''),
+      avCls: 'f-av' + (r.hide ? ' hidden' : ''), delay: [0.8, 3.1, 0, 1.9, 4.6, 0][i]
+    }));
+    const wr = (title, sub, time, st, isNew) => ({ title, sub, time, st, isNew });
+    const workRows = (s.workRun ? [wr('重跑 #412 測試', s.workDone ? '研究員 · 32 通過 · 3 失敗' : '研究員 · 執行中', '剛剛', s.workDone ? 'ok' : 'run', true)] : []).concat([
+      wr('檢查 CI', '研究員 · 完成', '09:40', 'okst'),
+      wr('整理 changelog', '寫手 · 完成', '09:12', 'okst'),
+      wr('合併 #409', '管家 · 等你確認', '09:30', 'wait'),
+      wr('依賴更新', '排程 · 主機離線', '週一', 'wait')
+    ]).map((w, i) => ({ ...w, cls: 'f-row' + (i === 0 ? ' first' : '') + (w.isNew ? ' f-rise' : ''), isRing: w.st !== 'wait', isWait: w.st === 'wait', ringCls: 'f-ring' + (w.st === 'run' ? '' : ' ' + w.st) }));
+    const actRows = [
+      { p: P.res, title: s.workDone ? '研究員完成：重跑 #412 測試' : '研究員開始：檢查 CI', sub: s.workDone ? '32 通過 · 3 失敗' : 'pirc · main', time: s.workDone ? '剛剛' : '09:40' },
+      { p: P.wri, title: '寫手完成：changelog 草稿', sub: 'pirc · docs', time: '09:12' },
+      { p: P.but, title: '管家請你確認：合併 #409', sub: '等你回覆', time: '09:30' },
+      { p: P.tes, title: '測試員完成：夜間測試', sub: '全部通過', time: '03:00' }
+    ].map((a, i) => ({ ...a, cls: 'f-row' + (i === 0 ? ' first' : ''), delay: i * 1.3 }));
+    const calRows = [
+      { tm: '10:00', title: '每日摘要', sub: '管家 · 每天' },
+      { tm: '14:00', title: '依賴更新', sub: '排程 · 每週二' },
+      { tm: '18:30', title: '週報草稿', sub: '寫手 · 每週五' }
+    ].map((c, i) => ({ ...c, cls: 'f-row' + (i === 0 ? ' first' : '') }));
+    const names = ['聊天', '工作', '動態', '行事曆'];
+    const tabs = names.map((label, i) => ({
+      label, cls: 'f-tab' + (s.tab === i ? ' on' : ''), cur: s.tab === i ? 'page' : 'false',
+      i0: i === 0, i1: i === 1, i2: i === 2, i3: i === 3,
+      hasB: i === 2, b: s.badge, bCls: 'b ' + s.flip,
+      pick: () => this.setState({ tab: i })
+    }));
+    const paneCls = {};
+    [0, 1, 2, 3].forEach((i) => { paneCls['p' + i] = 'f-pane' + (s.tab === i ? '' : ' hide ' + (i < s.tab ? 'l' : 'r')); });
+    const dmItems = items.map((m) => {
+      if (m.t === 'me') return { isMe: true, text: m.text };
+      if (m.t === 'typing') return { isTyping: true };
+      if (m.t === 'stream') return { isStream: true, text: m.text, caret: m.caret };
+      if (m.t === 'whole') return { isWhole: true, text: m.text };
+      return { isWork: true, expCls: 'f-expand' + (m.open ? ' open' : ''), running: !s.workDone, done: s.workDone, ringCls: 'f-ring' + (s.workDone ? ' ok' : '') };
+    });
+    const g = s.gstep;
+    const typers = g === 1 ? [P.res, P.wri] : (g === 2 ? [P.wri] : []);
+    const fly = s.fly;
+    return {
+      rootCls: 'pc f-phone' + (this.props.dark ? ' dark' : '') + (this.props.reduced ? ' f-reduced' : ''),
+      baseCls: 'f-screen base' + (s.screen ? ' under' : '') + (s.closing ? ' back' : ''),
+      dmCls: 'f-screen push' + (s.screen === 'dm' ? ' on' : ''),
+      grCls: 'f-screen push' + (s.screen === 'group' ? ' on' : ''),
+      tabTitle: names[s.tab], P, chatRows, workRows, actRows, calRows, tabs, paneCls,
+      pillStyle: 'transform:translateX(' + (s.tab * 100) + '%)',
+      back: () => this.back(),
+      headAvCls: flying ? 'f-av hidden' : 'f-av',
+      dmMood: s.dmMood, dmBadge: badgeOf(s.dmMood),
+      actCls: 'f-act' + (s.act ? ' on' : ''), act: { a1: s.act === 'a1', a2: s.act === 'a2' },
+      dmItems, draft: s.draft,
+      onDraft: (e) => this.setState({ draft: e.target.value }),
+      taStyle: 'height:' + (s.draft.length > 17 ? 60 : 38) + 'px',
+      sendCls: 'f-send' + (s.busy ? ' stop' : (s.draft.trim() ? '' : ' off')),
+      sendLabel: s.busy ? '停止' : '送出',
+      send: () => this.send(),
+      replay: () => this.runGroup(),
+      gMood: s.gMood,
+      g: {
+        m1: g >= 2, m2: g >= 3, typing: g === 1 || g === 2, typers,
+        typingLabel: typers.length > 1 ? '研究員和寫手正在回覆' : '寫手正在回覆',
+        chipExp: 'f-expand' + (s.chipOpen ? ' open' : ''), chipDone: s.chipDone,
+        chipRing: 'f-ring' + (s.chipDone ? ' ok' : ''),
+        leadBadge: useBadge ? 'lead' : ''
+      },
+      fly: flying,
+      flyCls: 'f-fly' + (fly && fly.back ? ' back' : ''),
+      flyStyle: fly ? 'transform:translate(' + fly.x + 'px,' + fly.y + 'px) scale(' + fly.s + ')' : ''
+    };
+  }
+}
+</script>
+</body>
+</html>

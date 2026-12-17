@@ -1,0 +1,517 @@
+/* pirc · 方向 F — 動態語言與 pots 外觀（原型）。建立在 pirc-c.css 的 tokens 上（.pc / .pc.dark）。 */
+.pc{
+  --m-enter:300ms; --m-exit:200ms; --m-std:250ms; --m-fast:150ms; --m-react:450ms;
+  --e-dec:cubic-bezier(.05,.7,.1,1); --e-acc:cubic-bezier(.3,0,.8,.15); --e-std:cubic-bezier(.4,0,.2,1);
+  --e-spring:cubic-bezier(.2,.9,.3,1.25);
+  --fb-plate:var(--bg-subtle);
+}
+
+/* ═════════ pots 外觀（BotF） ═════════ */
+.fb{position:relative;flex:none;display:inline-block;--k:1;--d:0s;--rw:9;line-height:0}
+.fb svg{display:block;width:100%;height:100%;overflow:visible}
+.fb svg *{transform-box:fill-box;transform-origin:center}
+.fb-body,.fb-main{fill:var(--c)}
+.fb.shape-eyes .fb-main{fill:var(--fb-plate)}
+.fb .sp,.fb .img{display:none}
+.fb.special .fb-main{display:none}
+.fb.special.shape-robot .sp-robot,.fb.special.shape-dots .sp-dots{display:inline}
+.fb.mode-image .sp-image,.fb.im1 .img1,.fb.im2 .img2,.fb.im3 .img3,.fb.im4 .img4,.fb.im5 .img5{display:inline}
+.fb:is(.mode-mono,.mode-image) .fb-eyes{display:none}
+.fb:is(.mode-mono,.mode-image) svg *{animation:none!important}
+.fb.mode-image .fb-main{fill:var(--bg-subtle)}
+.fb-visor{fill:#23272E}
+.pc.dark .fb-visor{fill:#121417}
+.fb-ant{stroke:var(--c);stroke-width:5;stroke-linecap:round;fill:none}
+.fb-antball,.fb-dot{fill:var(--c)}
+.fb .fb-eyep{fill:var(--ec);transition:d 320ms cubic-bezier(.3,.8,.25,1)}
+.f-reduced .fb .fb-eyep{transition:none}
+.fb .fs{fill:none;stroke:var(--ec);stroke-width:4.6;stroke-linecap:round;stroke-linejoin:round}
+.fb .sym{transition:opacity .15s linear}
+.fb .sym{opacity:0}
+.fb svg .fx-spiral{opacity:0;transform:scale(.2);transition:opacity .12s linear,transform .32s var(--e-spring)}
+.fb.x-dizzy svg .fx-spiral{opacity:1;transform:scale(1)}
+.fb .sym text{font:800 30px/1 -apple-system,"Segoe UI","Noto Sans TC",sans-serif;fill:var(--ink)}
+.fb .sym-z text{font-size:20px}
+.fb .sym-drop path{fill:#7DB6F0}
+.fb svg .fb-ring{transform-origin:50px 50px;transform-box:view-box}
+.fb svg .fb-eyet{transform-origin:0 0;transform-box:view-box}
+.fb .fx-spiral .fs{stroke-width:2.8}
+.fb.shape-eyes .fb-eyep{fill:color-mix(in oklab,var(--c) 58%,#000)}
+.fb.shape-eyes .fs{stroke:color-mix(in oklab,var(--c) 58%,#000)}
+.pc.dark .fb.shape-eyes .fb-eyep{fill:var(--c)}
+.pc.dark .fb.shape-eyes .fs{stroke:var(--c)}
+.fb.m-calm{--k:1.45}.fb.m-lively{--k:.7}
+.fb-letter{position:absolute;inset:0;display:grid;place-items:center;font-weight:600;line-height:1}
+/* 疊加時沿形狀描邊，不用共用圓框 */
+.fb .fb-ringl{display:none}
+.fb.ringed .fb-ringl{display:inline}
+.fb .fb-ringl path{fill:var(--fb-ring,var(--bg));stroke:var(--fb-ring,var(--bg));stroke-width:var(--rw);stroke-linejoin:round}
+.fb.special.ringed :is(.fb-body,.fb-dot){stroke:var(--fb-ring,var(--bg));stroke-width:var(--rw);paint-order:stroke;stroke-linejoin:round}
+.fb.special.ringed .fb-main{display:none}
+
+/* 右下角標記（每種形狀有自己的錨點） */
+.fb-badge{position:absolute;z-index:2;border-radius:calc(var(--bs) / 2);display:flex;align-items:center;justify-content:center;gap:calc(var(--bs) * .1);box-shadow:0 0 0 2px var(--fb-ring,var(--bg));color:#fff;line-height:0}
+.fb-badge svg{width:62%;height:62%}
+.fb-badge i{width:calc(var(--bs) * .2);height:calc(var(--bs) * .2);border-radius:50%;background:currentColor;display:block}
+.fb-badge.b-typing{background:var(--bg-subtle);color:var(--text-2)}
+.fb-badge.b-typing i{animation:f-dots 1.2s ease-in-out infinite}
+.fb-badge.b-typing i:nth-child(2){animation-delay:.15s}.fb-badge.b-typing i:nth-child(3){animation-delay:.3s}
+.fb-badge.b-working{background:var(--success)}
+.pc.dark .fb-badge.b-working{color:#0f2a1c}
+.fb-badge.b-waiting{background:var(--warning)}
+.fb-badge.b-lead{background:#E0A526;color:#fff}
+.fb-badge.b-lead svg{width:68%;height:68%}
+.fb-badge.b-quota{background:var(--danger)}
+.fb-badge.b-off{background:var(--faint)}
+.fb-badge.b-paused{background:var(--muted)}
+.f-reduced .fb-badge i{animation:none}
+
+/* idle：偶爾眨眼（錯開） */
+.fb.s-idle .fb-eye{animation:fb-blink calc(5.6s*var(--k)) var(--d) infinite}
+/* received：眼睛睜大、身體輕跳一次 */
+.fb.s-received .fb-eyes{transform:translateY(-3px) scale(1.14);animation:fb-wide var(--m-react) var(--e-spring) both}
+.fb.s-received .fb-bodyw{animation:fb-hop var(--m-react) var(--e-spring) both}
+/* thinking：瞇一點，上下左右看（快速移動、停久一點） */
+.fb.s-thinking .fb-eye{transform:scaleY(.78)}
+.fb.s-thinking .fb-eyes{transform:translate(-5px,-3px);animation:fb-look4 calc(4s*var(--k)) var(--e-std) infinite}
+.fb.s-thinking .fb-ring{animation:fb-spin calc(5s*var(--k)) linear infinite}
+/* replying：眼睛有節奏地伸縮、身體小幅上下 */
+.fb.s-replying .fb-eye{animation:fb-talk calc(.9s*var(--k)) ease-in-out infinite}
+.fb.s-replying .fb-eye.r{animation-delay:.09s}
+.fb.s-replying .fb-bodyw{animation:fb-bob calc(.9s*var(--k)) ease-in-out infinite}
+.fb.s-replying .fb-ring{animation:fb-spin calc(2.4s*var(--k)) linear infinite}
+/* working：呼吸、眼睛往下專注 */
+.fb.s-working .fb-bodyw{animation:fb-breathe calc(2.4s*var(--k)) ease-in-out infinite}
+.fb.s-working .fb-eyes{transform:translateY(3px)}
+.fb.s-working .fb-eye{transform:scaleY(.82);animation:fb-blink-f calc(6.4s*var(--k)) var(--d) infinite}
+.fb.s-working .fb-ring{animation:fb-disperse calc(2.4s*var(--k)) ease-in-out infinite}
+.fb.s-working .fb-antball{animation:fb-ant calc(2.4s*var(--k)) ease-in-out infinite}
+/* waiting：眼睛往上看你 */
+.fb.s-waiting .fb-eyes{transform:translateY(-7px)}
+.fb.s-waiting .fb-bodyw{animation:fb-nudge calc(3.2s*var(--k)) ease-in-out infinite}
+.fb.quiet.s-waiting .fb-bodyw{animation:none}
+/* done：⌒⌒ */
+
+/* paused：閉眼 */
+.fb.s-paused .fb-eyes{transform:translateY(2px)}
+/* unavailable：去飽和、靜止 */
+.fb.s-off{filter:grayscale(1);opacity:.5}
+.fb.s-off .fb-eyes{transform:translateY(3px)}
+
+/* ── 表情庫（x-*）：短暫出現，由事件或 pots 自己觸發 ── */
+
+/* 疑惑：單眼縮小、歪頭 */
+.fb.x-puzzled .fb-eyes{transform:translateX(2px)}
+.fb.x-puzzled .fb-bodyw{transform:rotate(-9deg);animation:fb-tilt2 2.4s var(--e-std) infinite}
+@keyframes fb-tilt2{0%,100%{transform:rotate(-9deg)}50%{transform:rotate(-5deg)}}
+/* 表情切換：眼睛本身變形（同一條 12 段路徑在不同形狀之間補間），不淡入淡出 */
+.fb svg .fb-eyes{transition:transform 320ms cubic-bezier(.3,.8,.25,1)}
+/* 特殊形狀的專屬動作 */
+.fb svg .part{transform-box:view-box}
+.fb.shape-sprout .p1,.fb.shape-sprout .p2{transform-origin:50px 35px}
+.fb.shape-apple .p2{transform-origin:53px 21px}
+.fb.shape-cat .p1{transform-origin:22px 48px}
+.fb.shape-cat .p2{transform-origin:78px 48px}
+.fb.shape-sprout:not(.quiet) .p1{animation:fb-leafL 3.6s ease-in-out infinite}
+.fb.shape-sprout:not(.quiet) .p2{animation:fb-leafR 3.6s ease-in-out infinite}
+.fb.shape-apple:not(.quiet) .p2{animation:fb-leafR 3s ease-in-out infinite}
+.fb.shape-cat:not(.quiet) .p2{animation:fb-ear 4.2s var(--d) infinite}
+.fb.shape-cat.s-received .part{animation:fb-perk .45s var(--e-spring)}
+.fb.shape-sprout.s-received .part{animation:fb-perk .45s var(--e-spring)}
+.fb.shape-ghost.s-idle:not(.quiet) .fb-bodyw{animation:fb-float 3.2s ease-in-out infinite}
+.fb.shape-slime .fb-bodyw,.fb.shape-pudding .fb-bodyw{transform-origin:50% 100%}
+.fb.shape-slime.s-idle:not(.quiet) .fb-bodyw{animation:fb-squash 3.6s ease-in-out var(--d) infinite}
+.fb.shape-pudding.s-idle:not(.quiet) .fb-bodyw{animation:fb-jiggle 4s ease-in-out var(--d) infinite}
+.fb.shape-pudding.s-received .fb-bodyw{animation:fb-jiggle-q .6s ease-out}
+.fb.shape-gummy.s-idle:not(.quiet) .fb-bodyw{animation:fb-gummy 3s ease-in-out infinite}
+@keyframes fb-leafL{0%,100%{transform:rotate(0)}50%{transform:rotate(-9deg)}}
+@keyframes fb-leafR{0%,100%{transform:rotate(0)}50%{transform:rotate(9deg)}}
+@keyframes fb-ear{0%,86%,100%{transform:rotate(0)}89%{transform:rotate(-16deg)}92%{transform:rotate(0)}95%{transform:rotate(-10deg)}98%{transform:rotate(0)}}
+@keyframes fb-perk{40%{transform:translateY(-4px)}}
+@keyframes fb-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes fb-squash{0%,70%,100%{transform:scale(1)}80%{transform:scale(1.07,.92)}90%{transform:scale(.97,1.04)}}
+@keyframes fb-jiggle{0%,75%,100%{transform:skewX(0)}80%{transform:skewX(-5deg)}85%{transform:skewX(4deg)}90%{transform:skewX(-2deg)}95%{transform:skewX(1deg)}}
+@keyframes fb-jiggle-q{0%,100%{transform:skewX(0)}20%{transform:skewX(-6deg)}45%{transform:skewX(5deg)}70%{transform:skewX(-2deg)}}
+@keyframes fb-gummy{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(1.04,.96) rotate(2deg)}}
+.fb.x-question .fb-eyes{transform:translate(3px,-3px)}
+.fb.x-question .fb-bodyw{transform:rotate(-7deg);animation:fb-tilt 1.8s var(--e-std) infinite}
+.fb.x-question .sym-q{opacity:1;animation:fb-symbob 1.8s ease-in-out infinite}
+.fb.x-exclaim .sym-ex{opacity:1;animation:fb-sympop 1.8s var(--e-spring) infinite}
+.fb.x-exclaim .fb-bodyw{animation:fb-hop2 1.8s var(--e-spring) infinite}
+.fb.x-dizzy .fx-spiral path{animation:fb-spin 1.1s linear infinite}
+.fb.x-dizzy .fb-bodyw{animation:fb-wobble 1.4s ease-in-out infinite}
+.fb.x-bean .fb-eye{animation:fb-blink 3s infinite}
+.fb.x-happy .fb-bodyw{animation:fb-bob .7s ease-in-out infinite}
+.fb.x-wink .fb-bodyw{transform:rotate(5deg)}
+.fb.x-heart .fb-eye{animation:fb-pulse .9s var(--e-spring) infinite}
+.fb.x-star .fb-eye{animation:fb-twinkle 1.6s var(--e-std) infinite}
+.fb.x-star .fb-eye.r{animation-delay:.2s}
+.fb.x-sleep .fb-eyes{transform:translateY(3px)}
+.fb.x-sleep .sym-z{opacity:1}
+.fb.x-sleep .sym-z text{animation:fb-zz 2.4s ease-out infinite}
+.fb.x-sleep .sym-z .z2{animation-delay:.8s}
+.fb.x-sleep .fb-bodyw{animation:fb-breathe 3.6s ease-in-out infinite}
+.fb.x-strain .fb-bodyw{animation:fb-squish .5s ease-in-out infinite}
+.fb.x-sweat .fb-eyes{transform:translate(-3px,3px)}
+.fb.x-sweat .sym-drop{opacity:1;animation:fb-drip 2s var(--e-acc) infinite}
+.fb.x-meh .fb-eyes{transform:translateX(5px)}
+
+.fb.m-static svg *,.f-reduced .fb svg *{animation:none!important}
+@media (prefers-reduced-motion: reduce){.fb svg *{animation:none!important}}
+
+@keyframes fb-blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.08)}}
+@keyframes fb-blink-f{0%,93%,100%{transform:scaleY(.82)}96%{transform:scaleY(.08)}}
+@keyframes fb-wide{0%{transform:none}60%{transform:translateY(-4px) scale(1.2)}100%{transform:translateY(-3px) scale(1.14)}}
+@keyframes fb-hop{0%,100%{transform:none}40%{transform:translateY(-5px) scale(1.03,.97)}}
+@keyframes fb-hop2{0%,30%,100%{transform:none}10%{transform:translateY(-6px) scale(1.03,.97)}}
+@keyframes fb-look4{0%,20%{transform:translate(-5px,-3px)}26%,45%{transform:translate(5px,-4px)}51%,70%{transform:translate(4px,3px)}76%,94%{transform:translate(-4px,2px)}100%{transform:translate(-5px,-3px)}}
+@keyframes fb-talk{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.55)}}
+@keyframes fb-bob{0%,100%{transform:none}50%{transform:translateY(-2px)}}
+@keyframes fb-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.045,1.035)}}
+@keyframes fb-nudge{0%,80%,100%{transform:none}86%{transform:translateY(-3px)}92%{transform:translateY(0)}}
+@keyframes fb-pop{0%{transform:scale(.6)}100%{transform:scale(1)}}
+@keyframes fb-spin{to{transform:rotate(360deg)}}
+@keyframes fb-disperse{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(1.12) rotate(18deg)}}
+@keyframes fb-ant{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes fb-tilt{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(-3deg)}}
+@keyframes fb-symbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes fb-sympop{0%{transform:scale(.3);opacity:0}12%{transform:scale(1.15);opacity:1}22%,100%{transform:scale(1);opacity:1}}
+@keyframes fb-wobble{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(6deg)}}
+@keyframes fb-pulse{0%,100%{transform:scale(1)}40%{transform:scale(1.22)}}
+@keyframes fb-twinkle{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(.7) rotate(45deg)}}
+@keyframes fb-zz{0%{transform:translate(0,6px);opacity:0}30%{opacity:1}100%{transform:translate(6px,-10px);opacity:0}}
+@keyframes fb-squish{0%,100%{transform:scale(1)}50%{transform:scale(1.05,.93)}}
+@keyframes fb-drip{0%{transform:translateY(-4px);opacity:0}20%{opacity:1}80%{transform:translateY(8px);opacity:1}100%{transform:translateY(12px);opacity:0}}
+
+/* 轉圈 → 打勾：同一條線（圓 56.55 + 勾 22.05）
+   rr = 只有圓（虛線週期剛好一圈，轉起來無縫）；rd = 圓＋勾（完成時用）。
+   兩條在 offset 0 時看起來完全一樣，所以在轉滿一圈的瞬間切換，不會跳。 */
+.f-ring{width:24px;height:24px;display:block;color:var(--accent);transition:color var(--m-std)}
+.f-ring path{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.f-ring .rr{stroke-dasharray:14 42.55;stroke-dashoffset:0;animation:f-ring-run 1s linear infinite}
+.f-ring .rd{opacity:0;stroke-dasharray:14 200}
+.f-ring.ok{color:var(--success-ink)}
+.f-ring.ok .rr,.f-ring.okst .rr,.f-ring.wait .rr,.f-ring.wait .rd{opacity:0;animation:none}
+.f-ring.ok .rd{opacity:1;animation:f-ring-done .65s var(--e-dec) forwards}
+.f-ring.okst{color:var(--success-ink)}
+.f-ring.okst .rd{opacity:1;stroke-dasharray:22.05 200;stroke-dashoffset:-56.55}
+.f-ring.loop .rr{animation:f-ring-loop-r 3.2s infinite}
+.f-ring.loop .rd{animation:f-ring-loop-d 3.2s infinite}
+@keyframes f-ring-run{to{stroke-dashoffset:-56.55}}
+@keyframes f-ring-done{from{stroke-dasharray:14 200;stroke-dashoffset:0}to{stroke-dasharray:22.05 200;stroke-dashoffset:-56.55}}
+@keyframes f-ring-loop-r{0%{stroke-dashoffset:0;opacity:1;animation-timing-function:linear}62.5%{stroke-dashoffset:-113.1;opacity:1}62.51%,100%{opacity:0;stroke-dashoffset:-113.1}}
+@keyframes f-ring-loop-d{0%,62.5%{opacity:0;stroke-dasharray:14 200;stroke-dashoffset:0}62.51%{opacity:1;stroke-dasharray:14 200;stroke-dashoffset:0;animation-timing-function:cubic-bezier(.05,.7,.1,1)}83%,96%{opacity:1;stroke-dasharray:22.05 200;stroke-dashoffset:-56.55}100%{opacity:0;stroke-dasharray:22.05 200;stroke-dashoffset:-56.55}}
+.f-reduced .f-ring .rr{animation:none!important;stroke-dasharray:none}
+.f-reduced .f-ring.ok .rd{animation:none!important;stroke-dasharray:22.05 200;stroke-dashoffset:-56.55}
+
+/* ═════════ 共用動態原件 ═════════ */
+@keyframes f-rise{from{transform:translateY(18px) scale(.98);opacity:0}to{transform:none;opacity:1}}
+@keyframes f-rise-s{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+@keyframes f-fade{from{opacity:0}to{opacity:1}}
+@keyframes f-dots{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-4px);opacity:1}}
+@keyframes f-spin{to{transform:rotate(360deg)}}
+@keyframes f-draw{from{stroke-dashoffset:24}to{stroke-dashoffset:0}}
+@keyframes f-flipA{from{transform:translateY(70%);opacity:0}to{transform:none;opacity:1}}
+@keyframes f-flipB{from{transform:translateY(70%);opacity:0}to{transform:none;opacity:1}}
+@keyframes f-popin{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.12);opacity:1}100%{transform:scale(1)}}
+@keyframes f-bounce{0%,100%{transform:scale(1)}45%{transform:scale(1.14)}}
+@keyframes f-bounceB{0%,100%{transform:scale(1)}45%{transform:scale(1.14)}}
+@keyframes f-travel{0%{left:0;opacity:0;transform:translate(-50%,-50%) scale(.6)}12%{opacity:1;transform:translate(-50%,-50%) scale(1)}88%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{left:100%;opacity:0;transform:translate(-50%,-50%) scale(.6)}}
+@keyframes f-trail{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+
+.f-rise{animation:f-rise var(--m-enter) var(--e-dec) both}
+.f-rise-s{animation:f-rise-s var(--m-enter) var(--e-dec) both}
+.f-typing{display:inline-flex;align-items:center;gap:4px;height:22px}
+.f-typing i{width:6px;height:6px;border-radius:3px;background:var(--text-2);animation:f-dots 1.2s ease-in-out infinite}
+.f-typing i:nth-child(2){animation-delay:.15s}.f-typing i:nth-child(3){animation-delay:.3s}
+
+/* ═════════ 手機原型 ═════════ */
+.f-phone{width:390px;height:844px;position:relative;overflow:hidden;background:var(--bg);color:var(--ink)}
+.f-screen{position:absolute;inset:0 0 0 0;display:flex;flex-direction:column;background:var(--bg);will-change:transform}
+.f-screen.base{transition:transform var(--m-enter) var(--e-dec),filter var(--m-enter) var(--e-dec)}
+.f-screen.base.under{transform:translateX(-26%);filter:brightness(.94)}
+.pc.dark .f-screen.base.under{filter:brightness(.7)}
+.f-screen.push{transform:translateX(100%);transition:transform var(--m-exit) var(--e-acc);box-shadow:-12px 0 32px rgba(15,17,21,.0);z-index:3}
+.f-screen.push.on{transform:none;transition:transform var(--m-enter) var(--e-dec);box-shadow:-12px 0 32px rgba(15,17,21,.10)}
+.f-screen.base.under.back{transition:transform var(--m-exit) var(--e-acc)}
+.f-reduced .f-screen{transform:none!important;filter:none!important;transition:opacity .15s linear!important}
+.f-reduced .f-screen.push{opacity:0;pointer-events:none}
+.f-reduced .f-screen.push.on{opacity:1;pointer-events:auto}
+.f-reduced *{animation-duration:.01ms!important;animation-iteration-count:1!important}
+.f-reduced .f-typing i{opacity:.7}
+.f-reduced .f-expand{transition:opacity .15s linear}
+.f-reduced .f-tabs .pill,.f-reduced .f-pane{transition:opacity .15s linear}
+.f-reduced .f-pane.hide{transform:none}
+
+.f-safe{height:47px;flex:none}
+.f-top{height:56px;flex:none;display:flex;align-items:center;gap:4px;padding:0 6px}
+.f-top .t{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;padding-left:6px}
+.f-top .t b{font-size:17px;line-height:22px;font-weight:600}
+.f-top .t small{font-size:12.5px;line-height:16px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity var(--m-fast)}
+.pc .f-ib{width:44px;height:44px;border:0;background:transparent;border-radius:22px;display:grid;place-items:center;color:var(--ink);flex:none;transition:background var(--m-fast),transform var(--m-fast) var(--e-std)}
+.f-ib:hover{background:var(--bg-hover)}
+.f-ib:active{transform:scale(.92);background:var(--bg-hover-strong)}
+.f-hbot{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
+.f-hbot .t{padding-left:0}
+.pc .f-search{margin:4px 16px 8px;height:40px;border-radius:20px;background:var(--bg-subtle);display:flex;align-items:center;gap:8px;padding:0 14px;color:var(--muted);font-size:15px;flex:none;border:0;text-align:left}
+
+.f-list{flex:1;min-height:0;overflow-y:auto;position:relative}
+.f-pane{position:absolute;inset:0;overflow-y:auto;transition:opacity var(--m-std) var(--e-std),transform var(--m-std) var(--e-dec)}
+.f-pane.hide{opacity:0;pointer-events:none}
+.f-pane.hide.l{transform:translateX(-16px)}
+.f-pane.hide.r{transform:translateX(16px)}
+.pc .f-row{width:100%;min-height:72px;display:flex;align-items:center;gap:12px;padding:8px 16px;border:0;background:transparent;text-align:left;position:relative;transition:background var(--m-fast)}
+.f-row::before{content:"";position:absolute;top:0;left:76px;right:0;height:1px;background:var(--line)}
+.f-row.first::before{display:none}
+.f-row:hover{background:var(--bg-hover)}
+.f-row:active{background:var(--bg-hover-strong)}
+.f-row .m{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.f-row .tp{display:flex;align-items:baseline;gap:6px}
+.f-row .tp b{font-size:16px;line-height:22px;font-weight:500;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f-row .tp span{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.f-row .p{font-size:14px;line-height:20px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f-row .p.warn{color:var(--warning-ink)}
+.f-row.dim .tp b,.f-row.dim .p{color:var(--muted)}
+.f-av{width:48px;height:48px;flex:none;position:relative}
+.f-av.hidden{visibility:hidden}
+.f-stack{width:48px;height:48px;position:relative;flex:none}
+.f-stack > *{position:absolute}
+.f-stack > :first-child{left:0;top:0}
+.f-stack > :nth-child(2){right:0;bottom:0}
+.f-stack .ring{border-radius:50%;box-shadow:0 0 0 2.5px var(--bg);background:var(--bg)}
+.f-wico{width:48px;height:48px;border-radius:14px;background:var(--bg-subtle);display:grid;place-items:center;flex:none;color:var(--text-2)}
+.f-unread{min-width:20px;height:20px;border-radius:10px;background:var(--ink);color:var(--bg);font-size:11.5px;font-weight:600;display:grid;place-items:center;padding:0 6px;flex:none}
+
+/* tab bar：滑動指示 + 圖示彈一下 + 數字翻轉 */
+.f-tabs{flex:none;display:flex;padding:6px 8px 0;position:relative;background:var(--bg);box-shadow:inset 0 1px 0 var(--line)}
+.f-tabs .pill{position:absolute;top:10px;left:8px;width:calc((100% - 16px)/4);height:32px;display:flex;justify-content:center;pointer-events:none;transition:transform var(--m-enter) var(--e-dec)}
+.f-tabs .pill i{width:60px;height:32px;border-radius:16px;background:var(--accent-soft)}
+.pc .f-tab{flex:1;height:56px;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:4px;gap:4px;font-size:11.5px;line-height:14px;color:var(--muted);font-weight:500;position:relative;z-index:1;transition:color var(--m-std)}
+.f-tab .ic{height:32px;width:60px;display:grid;place-items:center;position:relative}
+.pc .f-tab.on{color:var(--accent-ink)}
+.pc.dark .f-tab.on{color:var(--accent-ink)}
+.f-tab.on .ic svg{animation:f-bounce .42s var(--e-spring)}
+.f-tab .ic svg path,.f-tab .ic svg rect,.f-tab .ic svg circle{transition:fill var(--m-std)}
+.f-tab.on .ic svg .fillme{fill:currentColor;fill-opacity:.18}
+.f-tab .b{position:absolute;top:0;left:34px;min-width:18px;height:18px;border-radius:9px;background:var(--warning);color:#fff;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px;box-shadow:0 0 0 2px var(--bg);overflow:hidden}
+.pc.dark .f-tab .b{color:#2A1C08}
+.f-tab .b span{display:block}
+.f-tab .b.fa span{animation:f-flipA .32s var(--e-dec)}
+.f-tab .b.fb span{animation:f-flipB .32s var(--e-dec)}
+.f-tab .b.pop{animation:f-popin .4s var(--e-spring)}
+.f-homebar{height:22px;flex:none;display:grid;place-items:center;background:var(--bg)}
+.f-homebar i{width:134px;height:5px;border-radius:3px;background:var(--ink);opacity:.9}
+
+/* 對話串：column-reverse，新內容從底部長出，不跳捲動 */
+.f-thread{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column-reverse}
+.f-thread-in{display:flex;flex-direction:column;gap:10px;padding:12px 16px 14px}
+.f-day{align-self:center;font-size:12px;color:var(--muted);padding:6px 0}
+.f-msg{display:flex;gap:8px;align-items:flex-end;max-width:100%}
+.f-msg.r{justify-content:flex-end}
+.f-col{display:flex;flex-direction:column;gap:3px;min-width:0;max-width:286px}
+.f-name{font-size:12px;color:var(--muted);padding-left:4px}
+.f-bub{background:var(--bg-subtle);border-radius:18px 18px 18px 6px;padding:9px 13px;font-size:15px;line-height:22px;word-break:break-word;min-width:62px;transition:border-radius var(--m-std)}
+.f-msg.r .f-bub{background:var(--bubble);border-radius:18px 18px 6px 18px}
+.f-bub.typing{display:flex;align-items:center;justify-content:center;height:40px;padding:0 13px}
+.f-bub .txt{animation:f-fade var(--m-fast) linear}
+.f-caret{display:inline-block;width:2px;height:15px;background:var(--text-2);vertical-align:-2px;margin-left:1px;border-radius:1px;opacity:.6}
+.f-typerow{display:flex;align-items:center;gap:8px}
+.f-minis{display:flex;align-items:center}
+.f-minis > *{margin-left:-7px;border-radius:50%;box-shadow:0 0 0 2px var(--bg);background:var(--bg)}
+.f-minis > :first-child{margin-left:0}
+.f-minis > *{animation:f-popin .36s var(--e-spring) both}
+
+/* 工作卡：就地變化，高度動畫 */
+.f-expand{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--m-enter) var(--e-dec),opacity var(--m-enter) var(--e-dec);opacity:0}
+.f-expand.open{grid-template-rows:1fr;opacity:1}
+.f-expand > div{min-height:0;overflow:hidden}
+.f-work{margin-left:0;border:1px solid var(--line-dark);border-radius:14px;background:var(--bg);padding:12px 14px;display:flex;gap:12px;align-items:flex-start;max-width:300px}
+.f-wst{width:24px;height:24px;position:relative;flex:none;margin-top:1px}
+.f-wst > *{position:absolute;inset:0;transition:opacity var(--m-fast),transform var(--m-std) var(--e-spring)}
+.f-wst .spin{animation:f-spin 1s linear infinite;color:var(--accent)}
+.f-wst .chk{opacity:0;transform:scale(.6);color:var(--success-ink)}
+.f-wst .chk path{stroke-dasharray:24;stroke-dashoffset:24}
+.f-wst .wt{opacity:0;color:var(--warning-ink)}
+.f-wst.ok .spin,.f-wst.wait .spin{opacity:0;transform:scale(.5)}
+.f-wst.wait .wt{opacity:1}
+.f-wst.ok .chk{opacity:1;transform:none}
+.f-wst.ok .chk path{animation:f-draw .32s .08s var(--e-dec) forwards}
+.f-work .wm{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.f-work .wm b{font-size:14.5px;line-height:20px;font-weight:600}
+.f-work .wm small{font-size:13px;line-height:18px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.f-work .wm small.ok{color:var(--text-2)}
+.f-work .wm small .fail{color:var(--danger)}
+.f-bar{height:3px;border-radius:2px;background:var(--bg-subtle);overflow:hidden;margin-top:6px}
+.f-bar i{display:block;height:100%;width:40%;border-radius:2px;background:var(--accent);animation:f-indet 1.4s var(--e-std) infinite}
+@keyframes f-indet{from{transform:translateX(-100%)}to{transform:translateX(260%)}}
+
+/* 交接：點從 A 移到 B */
+.f-hand{display:flex;align-items:center;gap:10px;align-self:stretch;padding:10px 12px;border-radius:14px;border:1px dashed var(--line-strong)}
+.f-hand .track{flex:1;height:2px;position:relative}
+.f-hand .track::before{content:"";position:absolute;inset:0;background:var(--line-dark);border-radius:1px}
+.f-hand .track .tr{position:absolute;inset:0;background:var(--accent);opacity:.5;transform-origin:left;transform:scaleX(0);border-radius:1px}
+.f-hand .track .go{position:absolute;top:50%;left:0;width:10px;height:10px;border-radius:5px;background:var(--accent);opacity:0}
+.f-hand.run .track .go{animation:f-travel .9s var(--e-std) forwards}
+.f-hand.run .track .tr{animation:f-trail .9s var(--e-std) forwards}
+.f-hand.arrived .track .tr{transform:scaleX(1)}
+.f-hlbl{font-size:12.5px;color:var(--muted);text-align:center;margin-top:6px}
+
+/* 輸入框：高度平滑、送出按鈕實體回饋 */
+.f-comp-wrap{flex:none;padding:6px 12px 8px;background:var(--bg)}
+.f-comp{display:flex;align-items:flex-end;gap:8px;border-radius:24px;background:var(--input);box-shadow:var(--shadow-soft);padding:6px 6px 6px 16px;transition:box-shadow var(--m-std)}
+.f-comp textarea{flex:1;min-width:0;border:0;outline:0;resize:none;background:transparent;font:inherit;font-size:15.5px;line-height:22px;color:var(--ink);padding:8px 0;transition:height var(--m-std) var(--e-std);overflow:hidden}
+.f-comp textarea::placeholder{color:var(--muted)}
+.pc .f-send{width:40px;height:40px;border:0;border-radius:20px;background:var(--ink);color:var(--bg);position:relative;flex:none;transition:transform var(--m-fast) var(--e-std),background var(--m-std),color var(--m-std)}
+.f-send:active{transform:scale(.94)}
+.pc .f-send.off{background:var(--bg-subtle);color:var(--faint)}
+.f-send > svg{position:absolute;left:50%;top:50%;margin:-9px 0 0 -9px;transition:opacity var(--m-fast),transform var(--m-std) var(--e-spring)}
+.f-send .ic-stop{opacity:0;transform:scale(.5) rotate(-45deg)}
+.f-send.stop .ic-up{opacity:0;transform:translateY(-8px) scale(.6)}
+.f-send.stop .ic-stop{opacity:1;transform:none}
+
+/* 共享元素：頭像飛行 */
+.f-fly{position:absolute;left:0;top:0;z-index:9;pointer-events:none;transform-origin:0 0;transition:transform 340ms var(--e-dec)}
+.f-fly.back{transition:transform 260ms var(--e-std)}
+
+/* ═════════ 說明板（BotsF / MotionF） ═════════ */
+.f-board{box-sizing:border-box;padding:56px 64px 64px;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;gap:40px}
+.f-board h1{margin:0;font-size:40px;line-height:48px;font-weight:700;letter-spacing:-.01em}
+.f-board h2{margin:0;font-size:22px;line-height:30px;font-weight:650}
+.f-lead{margin:6px 0 0;font-size:16px;line-height:25px;color:var(--text-2);max-width:980px}
+.f-sec{display:flex;flex-direction:column;gap:16px}
+.f-sech{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.f-sech p{margin:0;font-size:14.5px;line-height:22px;color:var(--muted)}
+.f-card{border:1px solid var(--line-dark);border-radius:20px;padding:22px;display:flex;flex-direction:column;gap:14px;background:var(--bg);min-width:0}
+.f-card.rec{box-shadow:0 0 0 2px var(--ink)}
+.f-card h3{margin:0;font-size:17px;line-height:24px;font-weight:650;display:flex;align-items:center;gap:8px}
+.f-card p{margin:0;font-size:14px;line-height:21px;color:var(--text-2)}
+.f-tag{font-size:12px;line-height:18px;font-weight:600;padding:1px 8px;border-radius:9px;background:var(--ink);color:var(--bg)}
+.f-tag.soft{background:var(--bg-subtle);color:var(--text-2)}
+.f-stage{display:flex;align-items:flex-end;gap:18px;padding:18px;border-radius:14px;background:var(--bg-sidebar);min-height:128px}
+.f-stage.dk{background:#151517}
+.f-sizes{display:flex;align-items:flex-end;gap:14px}
+.f-cap{font-size:12px;line-height:16px;color:var(--muted);font-variant-numeric:tabular-nums}
+.f-pills{display:flex;flex-wrap:wrap;gap:6px}
+.pc .f-pill{height:34px;padding:0 14px;border-radius:17px;border:0;background:var(--bg-subtle);color:var(--text-2);font-size:14px;font-weight:500;display:flex;align-items:center;gap:8px;transition:background var(--m-std),color var(--m-std),transform var(--m-fast)}
+.f-pill:hover{background:var(--bg-hover-strong)}
+.f-pill:active{transform:scale(.96)}
+.pc .f-pill.on{background:var(--ink);color:var(--bg)}
+.pc .f-sw{width:34px;height:34px;border-radius:17px;border:0;padding:0;transition:box-shadow var(--m-std),transform var(--m-fast)}
+.f-sw:active{transform:scale(.92)}
+.f-sw.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
+.f-ctl{display:flex;flex-direction:column;gap:8px}
+.f-ctl > span{font-size:13px;font-weight:600;color:var(--muted)}
+.f-state{display:flex;flex-direction:column;align-items:center;gap:10px;padding:18px 10px 16px;border-radius:16px;background:var(--bg-sidebar);min-width:0;text-align:center}
+.f-state b{font-size:15px;line-height:20px;font-weight:600}
+.f-state .mean{font-size:13px;line-height:18px;color:var(--text-2)}
+.f-state .rm{font-size:12px;line-height:17px;color:var(--muted)}
+.f-state .pair{display:flex;align-items:flex-end;gap:12px;height:92px}
+.f-mini-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:var(--bg)}
+.f-mini-row b{font-size:15px;font-weight:500}
+.f-mini-row small{display:block;font-size:13px;color:var(--muted)}
+
+/* MotionF demos */
+.f-demo{height:132px;border-radius:14px;background:var(--bg-sidebar);display:grid;place-items:center;position:relative;overflow:hidden}
+.f-loop-rise{animation:f-loop-rise 2.6s var(--e-dec) infinite}
+@keyframes f-loop-rise{0%{transform:translateY(22px);opacity:0}14%,80%{transform:none;opacity:1}100%{transform:none;opacity:0}}
+.f-loop-exp{display:grid;animation:f-loop-exp 3s var(--e-std) infinite;overflow:hidden}
+@keyframes f-loop-exp{0%,15%{grid-template-rows:0fr}40%,75%{grid-template-rows:1fr}100%{grid-template-rows:0fr}}
+.f-loop-exp > div{min-height:0;overflow:hidden}
+.f-loop-slide{animation:f-loop-slide 3.2s var(--e-dec) infinite}
+@keyframes f-loop-slide{0%,20%{transform:translateX(100%)}40%,70%{transform:none}90%,100%{transform:translateX(100%)}}
+.f-loop-under{animation:f-loop-under 3.2s var(--e-dec) infinite}
+@keyframes f-loop-under{0%,20%{transform:none;filter:none}40%,70%{transform:translateX(-26%);filter:brightness(.94)}90%,100%{transform:none;filter:none}}
+.f-loop-seg{animation:f-loop-seg 3s var(--e-dec) infinite}
+@keyframes f-loop-seg{0%,30%{transform:none}45%,80%{transform:translateX(100%)}95%,100%{transform:none}}
+.f-loop-shake{animation:f-loop-shake 2.8s linear infinite}
+@keyframes f-loop-shake{0%,70%,100%{transform:none}73%{transform:translateX(-6px)}76%{transform:translateX(6px)}79%{transform:translateX(-4px)}82%{transform:translateX(3px)}85%{transform:none}}
+.f-loop-attn{animation:f-loop-attn 3s var(--e-std) infinite}
+@keyframes f-loop-attn{0%,55%,100%{background:var(--bg)}65%{background:var(--accent-soft)}}
+.f-loop-spin .spin{animation:f-spin 1s linear infinite,f-loop-hide 3s step-end infinite}
+.f-loop-spin .chk{animation:f-loop-show 3s step-end infinite}
+.f-loop-spin .chk{transform:none}
+.f-loop-spin .chk path{stroke-dasharray:24;animation:f-loop-draw 3s var(--e-dec) infinite}
+@keyframes f-loop-hide{0%{opacity:1}55%{opacity:0}100%{opacity:1}}
+@keyframes f-loop-show{0%{opacity:0}55%{opacity:1}100%{opacity:0}}
+@keyframes f-loop-draw{0%,55%{stroke-dashoffset:24}68%,100%{stroke-dashoffset:0}}
+.f-curve-ball{animation-duration:1.6s;animation-iteration-count:infinite;animation-name:f-curve-x}
+@keyframes f-curve-x{0%,10%{transform:none}60%,100%{transform:translateX(200px)}}
+.f-t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid var(--line-dark);border-radius:16px;font-size:14px;line-height:21px}
+.f-t th,.f-t td{text-align:left;vertical-align:top;padding:12px 16px;border-bottom:1px solid var(--line)}
+.f-t thead th{font-size:12.5px;font-weight:600;color:var(--muted);background:var(--bg-sidebar)}
+.f-t td{color:var(--text-2)}
+.f-t th[scope=row]{font-weight:600;color:var(--ink)}
+.f-t tbody tr:last-child td,.f-t tbody tr:last-child th{border-bottom:0}
+.f-lv{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--ink)}
+.f-lv i{display:inline-block;width:8px;height:8px;border-radius:4px}
+.f-reduced .f-demo *{animation:none!important}
+
+/* 開關（標記設定用） */
+.pc .f-switch{width:44px;height:26px;border-radius:13px;border:0;padding:0;background:var(--line-strong);position:relative;flex:none;transition:background var(--m-std) var(--e-std)}
+.pc .f-switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:10px;background:#fff;box-shadow:0 1px 3px rgba(15,17,21,.2);transition:transform var(--m-enter) var(--e-dec)}
+.pc .f-switch.on{background:var(--ink)}
+.pc .f-switch.on::after{transform:translateX(18px)}
+.f-oldring{border-radius:50%;box-shadow:0 0 0 2.5px var(--bg);background:var(--bg);line-height:0}
+.f-pair{width:52px;height:52px;position:relative;flex:none}
+.f-pair > *{position:absolute}
+.f-pair > :first-child{left:0;top:0}
+.f-pair > :nth-child(2){right:0;bottom:0}
+.f-sel{height:34px;border-radius:10px;border:1px solid var(--line-dark);background:var(--bg);color:var(--ink);font:inherit;font-size:13px;padding:0 8px;width:100%}
+.f-xcell{display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 12px 14px;border-radius:16px;background:var(--bg-sidebar);text-align:center;min-width:0}
+.f-xcell b{font-size:15px;font-weight:600}
+.f-xcell span{font-size:12.5px;line-height:17px;color:var(--text-2)}
+.f-bdrow{display:flex;align-items:center;gap:14px;padding:10px 14px;border-radius:12px;background:var(--bg)}
+.f-bdrow .n{width:22px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.f-bdrow b{font-size:14.5px;font-weight:600;display:block}
+.f-bdrow small{font-size:12.5px;color:var(--muted)}
+
+/* F2：訊息整則出現、私訊標題的「正在做什麼」、群組交接標籤 */
+@keyframes f-bubin{from{transform:scale(.9);opacity:0}to{transform:none;opacity:1}}
+.f-bubin{animation:f-bubin var(--m-std) var(--e-dec) both;transform-origin:0 100%}
+.f-act{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--m-std) var(--e-std)}
+.f-act.on{grid-template-rows:1fr}
+.f-act > div{min-height:0;overflow:hidden}
+.f-act .row{display:flex;align-items:center;gap:5px;font-size:12.5px;line-height:16px;color:var(--muted);white-space:nowrap}
+.f-act .row .f-ring{width:12px;height:12px}
+.f-act .row .f-ring path{stroke-width:3}
+.f-hchip{display:flex;align-items:center;gap:8px;margin-top:4px;padding:6px 10px 6px 8px;border-radius:12px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line-dark);font-size:13px;line-height:18px;color:var(--text-2);max-width:286px}
+.f-hchip .to{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
+.f-hchip .to b{color:var(--ink);font-weight:600}
+.f-hchip .to span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f-hchip .f-ring{width:16px;height:16px}
+.f-hchip .res{font-size:12.5px;color:var(--text-2);white-space:nowrap}
+.f-reduced .f-act{transition:none}
+
+/* 頭像圖片調整 */
+.pc .f-done{height:36px;padding:0 16px;border-radius:18px;border:0;background:var(--ink);color:var(--bg);font-size:15px;font-weight:600;margin-right:6px;transition:transform var(--m-fast) var(--e-std)}
+.pc .f-done:active{transform:scale(.96)}
+.f-crop{position:relative;height:360px;flex:none;touch-action:none;cursor:grab;user-select:none;background:#18191C}
+.f-crop:active{cursor:grabbing}
+.f-crop svg{display:block}
+.f-crop-hint{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-size:12.5px;color:rgba(255,255,255,.78);pointer-events:none}
+.f-grid{opacity:0;transition:opacity var(--m-std)}
+.f-grid.on{opacity:1}
+.f-adj{display:flex;flex-direction:column;gap:2px;padding:10px 16px 4px;flex:none}
+.f-adj-row{display:flex;align-items:center;gap:10px;min-height:46px}
+.f-adj-row .lb,.f-prev .lb{width:64px;flex:none;font-size:14px;font-weight:600;color:var(--ink)}
+.f-adj-row .val{width:40px;text-align:right;font-size:13px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.f-shape-chips{display:flex;gap:6px;flex:1;justify-content:space-between}
+.pc .f-shchip{width:40px;height:40px;border-radius:12px;border:0;background:var(--bg-subtle);color:var(--muted);display:grid;place-items:center;transition:background var(--m-std),color var(--m-std),transform var(--m-fast)}
+.pc .f-shchip:active{transform:scale(.94)}
+.pc .f-shchip.on{background:var(--ink);color:var(--bg)}
+.f-range{flex:1;min-width:0;height:28px;margin:0;background:transparent;-webkit-appearance:none;appearance:none;--p:50%}
+.f-range::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--ink) var(--p),var(--line-strong) var(--p))}
+.f-range.mid::-webkit-slider-runnable-track{background:linear-gradient(to right,var(--line-strong) min(50%,var(--p)),var(--ink) min(50%,var(--p)),var(--ink) max(50%,var(--p)),var(--line-strong) max(50%,var(--p)))}
+.f-range::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:12px;background:#fff;margin-top:-10px;box-shadow:0 0 0 1px rgba(15,17,21,.12),0 2px 6px rgba(15,17,21,.2);transition:transform var(--m-fast)}
+.f-range:active::-webkit-slider-thumb{transform:scale(1.12)}
+.f-range::-moz-range-track{height:4px;border-radius:2px;background:var(--line-strong)}
+.f-range::-moz-range-progress{height:4px;border-radius:2px;background:var(--ink)}
+.f-range::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:12px;background:#fff;box-shadow:0 0 0 1px rgba(15,17,21,.12),0 2px 6px rgba(15,17,21,.2)}
+.f-prev{display:flex;align-items:flex-start;gap:10px;padding:8px 16px 0;flex:none}
+.f-prev .lb{padding-top:6px}
+.f-prev-row{flex:1;display:flex;align-items:flex-end;justify-content:space-between}
+.f-pv{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px;border-radius:14px}
+.f-pv.pc.dark{background:var(--bg)}
+.f-pv .av{position:relative;line-height:0}
+.f-pv .av svg{display:block;overflow:visible}
+.f-adj-foot{display:flex;justify-content:center;gap:8px;padding:12px 16px 6px;margin-top:auto;flex:none}

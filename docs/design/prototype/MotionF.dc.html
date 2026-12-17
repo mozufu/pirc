@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>F · 動態語言</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./pirc-c.css">
+<link rel="stylesheet" href="./pirc-f.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>body{margin:0}</style>
+</helmet>
+<div class="{{rootCls}}" style="width: 1840px; height: 2000px">
+
+<header>
+  <h1>動態語言</h1>
+  <p class="f-lead">每種動作只代表一件事。看到動作就知道發生了什麼，不必再讀狀態文字；文字只留給報讀器和需要你決定的地方。</p>
+</header>
+
+<section class="f-sec">
+  <div class="f-sech"><h2>十種動作，十個意思</h2><p>同一個意思在所有畫面用同一種動作；沒有意思的動作不加。</p></div>
+  <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20px">
+
+    <div class="f-card">
+      <div class="f-demo"><dc-import name="BotF" shape="blob" eye="long" color="#A9BCDD" mood="working" size="{{ 64 }}" hint-size="64px,64px"></dc-import></div>
+      <h3>呼吸</h3><p>正在執行。取代綠色「工作中」pill；在列表裡是唯一會持續動的東西。</p><span class="f-cap">2.4 s 迴圈 · ease-in-out</span>
+    </div>
+
+    <div class="f-card">
+      <div class="f-demo"><div style="display: flex; align-items: center; gap: 8px"><dc-import name="BotF" shape="drop" eye="short" color="#EDC9A8" mood="replying" size="{{ 28 }}" hint-size="28px,28px"></dc-import><div class="f-bub typing" style="background: var(--bg)"><span class="f-typing"><i></i><i></i><i></i></span></div></div></div>
+      <h3>三點跳動</h3><p>正在這個對話回覆。回好後換成整則訊息，泡泡從三點的位置長大；逐字出現預設關、可在設定開。</p><span class="f-cap">1.2 s 迴圈 · 每點錯開 0.15 s</span>
+    </div>
+
+    <div class="f-card">
+      <div class="f-demo"><div class="f-bub f-loop-rise" style="background: var(--bubble); border-radius: 18px 18px 6px 18px">幫我看一下 #412</div></div>
+      <h3>從下方浮起</h3><p>新內容出現：送出的訊息、新回覆、列表新增的一列。</p><span class="f-cap">enter 300 ms · 位移 18 px</span>
+    </div>
+
+    <div class="f-card">
+      <div class="f-demo">
+        <div style="width: 232px; border: 1px solid var(--line-dark); border-radius: 14px; background: var(--bg); padding: 12px 14px; display: flex; flex-direction: column">
+          <b style="font-size: 14.5px; line-height: 20px">重跑 #412 測試</b>
+          <div class="f-loop-exp"><div><div style="padding-top: 6px; font-size: 13px; line-height: 19px; color: var(--text-2)">32 通過 · 3 失敗<br>逾時：widget_test、sync_test</div></div></div>
+        </div>
+      </div>
+      <h3>展開／收合</h3><p>看細節。高度跟著內容走，上下的東西被推開，不跳。</p><span class="f-cap">展開 enter 300 ms · 收合 exit 200 ms</span>
+    </div>
+
+    <div class="f-card">
+      <div class="f-demo">
+        <div style="width: 200px; height: 104px; border-radius: 12px; overflow: hidden; position: relative; box-shadow: 0 0 0 1px var(--line-dark)">
+          <div class="f-loop-under" style="position: absolute; inset: 0; background: var(--bg); padding: 12px; display: flex; flex-direction: column; gap: 8px">
+            <i style="height: 8px; width: 70%; border-radius: 4px; background: var(--bg-hover-strong)"></i><i style="height: 8px; width: 55%; border-radius: 4px; background: var(--bg-hover-strong)"></i><i style="height: 8px; width: 62%; border-radius: 4px; background: var(--bg-hover-strong)"></i>
+          </div>
+          <div class="f-loop-slide" style="position: absolute; inset: 0; background: var(--bg); box-shadow: -8px 0 20px rgba(15,17,21,.10); padding: 12px; display: flex; flex-direction: column; gap: 8px">
+            <i style="height: 10px; width: 40%; border-radius: 5px; background: var(--ink); opacity: .7"></i><i style="height: 24px; width: 80%; border-radius: 10px; background: var(--bg-subtle)"></i>
+          </div>
+        </div>
+      </div>
+      <h3>水平推入</h3><p>進入下一層。下層同時往左退一點並變暗，返回時反過來。</p><span class="f-cap">進入 enter 300 ms · 返回 exit 200 ms</span>
+    </div>
+
+    <div class="f-card">
+      <div class="f-demo">
+        <div style="width: 200px; height: 40px; border-radius: 20px; background: var(--bg-subtle); position: relative; padding: 3px; display: flex">
+          <div class="f-loop-seg" style="position: absolute; top: 3px; left: 3px; width: 97px; height: 34px; border-radius: 17px; background: var(--bg); box-shadow: 0 1px 3px rgba(15,17,21,.12)"></div>
+          <span style="flex: 1; display: grid; place-items: center; position: relative; font-size: 14px; font-weight: 500">對話</span>
+          <span style="flex: 1; display: grid; place-items: center; position: relative; font-size: 14px; font-weight: 500">紀錄</span>
+        </div>
+      </div>
+      <h3>滑塊移動</h3><p>切換選項。分段控制、底部分頁、開關都用同一種滑動。</p><span class="f-cap">enter 300 ms</span>
+    </div>
+
+    <div class="f-card">
+      <div class="f-demo"><svg class="f-ring loop" viewBox="0 0 24 24" aria-hidden="true" style="width: 48px; height: 48px"><path class="rr" d="M3 12A9 9 0 0 1 21 12A9 9 0 0 1 3 12"></path><path class="rd" d="M3 12A9 9 0 0 1 21 12A9 9 0 0 1 3 12L10 17L19 7"></path></svg></div>
+      <h3>轉圈 → 打勾</h3><p>完成。同一條線：轉圈的線段跑完最後一圈，直接收成勾。在轉滿一圈的位置才切換，才不會跳。</p><span class="f-cap">轉圈 1 s／圈 · 收成勾 650 ms</span>
+    </div>
+
+    <div class="f-card">
+      <div class="f-demo"><div class="f-loop-shake" style="width: 220px; height: 44px; border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1.5px var(--danger); display: flex; align-items: center; padding: 0 14px; font-size: 14.5px; color: var(--ink); font-family: var(--mono)">sk-12ab…</div></div>
+      <h3>短晃</h3><p>無效或被拒，例如金鑰格式錯。錯誤文字照樣出現在欄位下方。</p><span class="f-cap">300 ms · 位移 6 px 遞減</span>
+    </div>
+
+    <div class="f-card">
+      <div class="f-demo"><div style="display: flex; gap: 24px; align-items: center"><dc-import name="BotF" shape="round" eye="dot" color="#C3B5E0" mood="paused" size="{{ 56 }}" hint-size="56px,56px"></dc-import><dc-import name="BotF" shape="blob" eye="line" color="#DCCB96" mood="off" size="{{ 56 }}" hint-size="56px,56px"></dc-import></div></div>
+      <h3>變暗、靜止</h3><p>暫停（閉眼）或無法工作（灰、閉眼）。所有迴圈停止。</p><span class="f-cap">淡出 250 ms 後完全靜止</span>
+    </div>
+
+    <div class="f-card">
+      <div class="f-demo"><div class="f-mini-row f-loop-attn" style="width: 240px"><dc-import name="BotF" shape="round" eye="dot" color="#A8C9B4" mood="waiting" quiet="{{ true }}" size="{{ 36 }}" hint-size="36px,36px"></dc-import><div><b>管家</b><small style="color: var(--warning-ink)">要合併 #409 嗎？</small></div></div></div>
+      <h3>背景短暫變色</h3><p>需要你注意：剛到的待確認項目閃一次底色，不發光、不重複。</p><span class="f-cap">一次 · 250 ms 亮起 · 600 ms 退</span>
+    </div>
+
+  </div>
+</section>
+
+<section class="f-sec">
+  <div class="f-sech"><h2>時間與曲線</h2><p>寫進 tokens.json，由產生器輸出 Dart；元件裡不寫死毫秒數。</p></div>
+  <div style="display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 24px; align-items: start">
+    <table class="f-t">
+      <thead><tr><th scope="col" style="width: 16%">名稱</th><th scope="col" style="width: 13%">時間</th><th scope="col" style="width: 19%">曲線</th><th scope="col" style="width: 52%">用在</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">enter</th><td>300 ms</td><td><svg width="84" height="52" viewBox="0 0 84 52" aria-hidden="true"><path d="M6 46H78" stroke="var(--line-dark)" stroke-width="1"></path><path d="M6 46C9.6 18.0 13.2 6.0 78 6" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"></path></svg></td><td>新畫面推入、sheet 出現、新訊息浮起、卡片展開、分頁指示滑動</td></tr>
+        <tr><th scope="row">exit</th><td>200 ms</td><td><svg width="84" height="52" viewBox="0 0 84 52" aria-hidden="true"><path d="M6 46H78" stroke="var(--line-dark)" stroke-width="1"></path><path d="M6 46C27.6 46.0 63.6 40.0 78 6" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"></path></svg></td><td>返回、關閉、收合、離開的元素</td></tr>
+        <tr><th scope="row">standard</th><td>250 ms</td><td><svg width="84" height="52" viewBox="0 0 84 52" aria-hidden="true"><path d="M6 46H78" stroke="var(--line-dark)" stroke-width="1"></path><path d="M6 46C34.8 46.0 20.4 6.0 78 6" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"></path></svg></td><td>分頁內容切換、顏色與背景變化、輸入框長高</td></tr>
+        <tr><th scope="row">fast</th><td>150 ms</td><td><svg width="84" height="52" viewBox="0 0 84 52" aria-hidden="true"><path d="M6 46H78" stroke="var(--line-dark)" stroke-width="1"></path><path d="M6 46C6.0 46.0 78.0 6.0 78 6" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"></path></svg></td><td>按下回饋（縮到 94–96%）、淡入淡出、圖示交換</td></tr>
+        <tr><th scope="row">react</th><td>450 ms</td><td><svg width="84" height="52" viewBox="0 0 84 52" aria-hidden="true"><path d="M6 46H78" stroke="var(--line-dark)" stroke-width="1"></path><path d="M6 46C20.4 10.0 27.6 -4.0 78 6" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"></path></svg></td><td>只給小元素：pots 表情反應、分頁圖示彈一下、徽章出現</td></tr>
+        <tr><th scope="row">迴圈</th><td>—</td><td><br></td><td>眨眼 5.6 s、呼吸 2.4 s、思考 2.8 s、回覆 0.9 s、三點 1.2 s；pots「動作風格」乘上 0.7／1／1.45</td></tr>
+      </tbody>
+    </table>
+    <table class="f-t">
+      <thead><tr><th scope="col" style="width: 42%">動作</th><th scope="col" style="width: 58%">減少動態時</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">水平推入、浮起</th><td>改成 150 ms 淡入淡出，不位移</td></tr>
+        <tr><th scope="row">頭像飛行、交接標籤展開</th><td>不播，直接出現在終點（頭像飛行也可在設定單獨關）</td></tr>
+        <tr><th scope="row">眨眼、呼吸、表情迴圈</th><td>停在該狀態的靜態表情（眼睛位置本身就看得出狀態）</td></tr>
+        <tr><th scope="row">三點、轉圈</th><td>靜止的三點與「執行中」圖示；報讀器讀出狀態文字</td></tr>
+        <tr><th scope="row">逐字出現</th><td>整段直接出現</td></tr>
+        <tr><th scope="row">短晃、底色閃一次</th><td>只留邊框顏色與錯誤文字</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="f-sec">
+  <div class="f-sech"><h2>每個畫面的動態預算</h2><p>越多東西同時動，越沒有東西被注意到。畫面離開視窗就停掉所有迴圈，回來時直接顯示現在的狀態，不補播。</p></div>
+  <table class="f-t">
+    <thead><tr><th scope="col" style="width: 14%">畫面</th><th scope="col" style="width: 9%">預算</th><th scope="col" style="width: 43%">會動</th><th scope="col" style="width: 34%">不動</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">聊天列表</th><td><span class="f-lv"><i style="background: var(--faint)"></i>低</span></td><td>工作中的 pots 呼吸；其他每 5–6 秒錯開眨一次眼；新訊息讓該列浮到最上面</td><td>等你、回覆中只換表情，不做迴圈；預覽文字不逐字</td></tr>
+      <tr><th scope="row">目前對話</th><td><span class="f-lv"><i style="background: var(--accent)"></i>高</span></td><td>標題 pots 完整表情；標題下方顯示正在做什麼；送出 → 三點 → 整則訊息 → 工作卡展開 → 轉圈收成勾</td><td>舊訊息不重播；捲到上面時新內容只顯示「↓ 新訊息」</td></tr>
+      <tr><th scope="row">群組</th><td><span class="f-lv"><i style="background: var(--accent); opacity: .5"></i>中</span></td><td>正在回覆的成員疊在三點旁；交接時訊息下方長出交接標籤，接手者表情反應，標籤裡的轉圈跟著工作狀態</td><td>沒在說話的成員靜止</td></tr>
+      <tr><th scope="row">pots 個人頁</th><td><span class="f-lv"><i style="background: var(--accent)"></i>高</span></td><td>大尺寸表情；自訂外觀即時預覽；從列表飛過來的頭像（預設開，可關）</td><td>統計數字只在第一次出現時浮起</td></tr>
+      <tr><th scope="row">工作列表</th><td><span class="f-lv"><i style="background: var(--faint)"></i>低</span></td><td>執行中的轉圈；完成時轉成勾一次；新工作從上方浮入</td><td>列表本身、篩選列</td></tr>
+      <tr><th scope="row">設定</th><td><span class="f-lv"><i style="background: var(--faint)"></i>低</span></td><td>開關滑動、按下回饋、展開進階選項</td><td>沒有任何迴圈</td></tr>
+      <tr><th scope="row">畫面外／背景</th><td><span class="f-lv"><i style="background: var(--line-strong)"></i>停</span></td><td>無</td><td>全部暫停，省電也避免回來時一堆動畫補播</td></tr>
+    </tbody>
+  </table>
+</section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"reduced":{"editor":"boolean","default":false},"$preview":{"width":1840,"height":2000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { rootCls: 'pc f-board' + (this.props.dark ? ' dark' : '') + (this.props.reduced ? ' f-reduced' : '') };
+  }
+}
+</script>
+</body>
+</html>
