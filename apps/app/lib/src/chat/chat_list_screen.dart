@@ -146,24 +146,12 @@ class _SearchState extends ConsumerState<_Search> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
     return TextField(
       controller: _controller,
       onChanged: ref.read(chatQueryProvider.notifier).set,
       textInputAction: TextInputAction.search,
-      style: const TextStyle(fontSize: 15),
-      decoration: InputDecoration(
-        isDense: true,
-        hintText: widget.hint,
-        hintStyle: const TextStyle(fontSize: 15),
-        prefixIcon: const Icon(LucideIcons.search, size: PircSize.iconRow),
-        filled: true,
-        fillColor: colors['fill.hover'],
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(PircRadius.md),
-          borderSide: BorderSide.none,
-        ),
-      ),
+      style: pircSearchTextStyle,
+      decoration: pircCompactSearchDecoration(context, hint: widget.hint),
     );
   }
 }

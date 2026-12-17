@@ -259,6 +259,83 @@ void main() {
       expect(find.text('No chats here.'), findsOneWidget);
     });
 
+    appTest('search is a compact 44 field that keeps focus and query', (
+      tester,
+    ) async {
+      final container = await pumpApp(
+        tester,
+        gateway: ChatFixture().install(),
+        width: 375,
+        height: 812,
+        location: '/chat',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      final search = find.byType(TextField);
+      expect(search, findsOneWidget);
+      expect(tester.getSize(search).height, PircSize.touchTargetMin);
+      final decoration = tester.widget<TextField>(search).decoration!;
+      final colors = PircTheme.colors(Brightness.light);
+      expect(decoration.filled, isTrue);
+      expect(decoration.fillColor, colors['fill.hover']);
+      expect(decoration.hintStyle?.color, colors['text.muted']);
+      expect((decoration.prefixIcon! as Icon).size, PircSize.iconRow);
+      final idle = decoration.border! as OutlineInputBorder;
+      expect(idle.borderRadius, BorderRadius.circular(PircRadius.md));
+      expect(idle.borderSide, BorderSide.none);
+      final focused = decoration.focusedBorder! as OutlineInputBorder;
+      expect(focused.borderRadius, BorderRadius.circular(PircRadius.md));
+      expect(focused.borderSide.color, colors['accent.default']);
+      expect(focused.borderSide.width, PircSize.strokeFocus);
+
+      await tester.tap(search);
+      await tester.pump();
+      final editable = tester.widget<EditableText>(
+        find.descendant(of: search, matching: find.byType(EditableText)),
+      );
+      expect(editable.focusNode.hasFocus, isTrue);
+
+      const keyboard = 300.0;
+      tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      final rect = tester.getRect(search);
+      expect(rect.top, greaterThanOrEqualTo(0));
+      expect(rect.bottom, lessThanOrEqualTo(812 - keyboard));
+      expect(editable.focusNode.hasFocus, isTrue);
+
+      await tester.enterText(search, 'hotel');
+      await tester.pumpAndSettle();
+      expect(_rowTitles(tester), ['Trip plan']);
+      expect(tester.widget<TextField>(search).controller?.text, 'hotel');
+
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      container.read(themeModeProvider.notifier).select(ThemeMode.dark);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        'hotel',
+      );
+      expect(_rowTitles(tester), ['Trip plan']);
+    });
+
+    appTest('search grows for 200% text without clipping', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pumpChat(tester);
+      final search = find.byType(TextField);
+      expect(
+        tester.getSize(search).height,
+        greaterThan(PircSize.touchTargetMin),
+      );
+      await tester.enterText(search, 'hotel');
+      await tester.pumpAndSettle();
+      expect(_rowTitles(tester), ['Trip plan']);
+      expect(tester.takeException(), isNull);
+    });
+
     appTest('empty state: one line and "New pot"', (tester) async {
       final fixture = ChatFixture()
         ..pots.clear()

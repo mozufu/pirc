@@ -22,6 +22,7 @@ export 'src/components/pov_bar.dart';
 export 'src/components/profile_header.dart';
 export 'src/components/progress.dart';
 export 'src/components/push_drawer.dart';
+export 'src/components/search_field.dart';
 export 'src/components/selection_toolbar.dart';
 export 'src/components/stats.dart';
 export 'src/components/time_picker.dart';
