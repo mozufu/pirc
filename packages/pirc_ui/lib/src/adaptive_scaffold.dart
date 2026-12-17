@@ -14,6 +14,11 @@ part 'pane_presentation.dart';
 /// this object because they come from widget keys or runtime types.
 final Object _basePaneIdentity = Object();
 
+/// How many visited content identities are remembered for recognizing a
+/// hardware Back to a previously visited page. Only the recent path matters;
+/// the list stays bounded as items are opened.
+const int _paneHistoryLimit = 4;
+
 /// The identity used to decide whether a content change is a real pane
 /// switch. The content's own key is authoritative (including composite keys
 /// used by activity destinations); an unkeyed widget falls back to its type.
@@ -165,13 +170,15 @@ class AdaptiveScaffold extends StatefulWidget {
   /// gesture or predictive-back drag previews a destination that is not the
   /// list (for example a project or point of view).
   ///
-  /// The builder is called only when a back gesture actually starts. The
-  /// preview stays inert (no pointer, focus or semantics) until commit. When
-  /// the committed [content] has the same widget key/type as the preview, its
-  /// element and state are adopted instead of rebuilt. If previewing the real
-  /// destination would start writes or is otherwise unsafe, return a stable
-  /// inert substitute (without duplicate [GlobalKey]s); commit still goes to
-  /// the real destination.
+  /// The builder is called lazily: when a back gesture actually starts, or
+  /// when a hardware/normal Back changes to content whose key/type needs to be
+  /// recognized as a non-list destination not in recent history. It is not
+  /// called for ordinary layout builds. The preview stays inert (no pointer,
+  /// focus or semantics) until commit. When the committed [content] has the
+  /// same widget key/type as the preview, its element and state are adopted
+  /// instead of rebuilt. If previewing the real destination would start
+  /// writes or is otherwise unsafe, return a stable inert substitute (without
+  /// duplicate [GlobalKey]s); commit still goes to the real destination.
   final WidgetBuilder? backPreview;
 
   /// Optional app-owned controller for predictive-back progress and avatar
@@ -273,7 +280,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     _contentId = newId;
     switch (_phase) {
       case PircPanePhase.idle:
-        _handleIdleContentChange(oldId, newId, content);
+        _handleIdleContentChange(oldId, newId, content, oldWidget.backPreview);
       case PircPanePhase.forward:
         _handleForwardContentChange(oldId, newId, content);
       case PircPanePhase.back:
@@ -679,10 +686,17 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     }
   }
 
+  void _trimHistory() {
+    if (_history.length > _paneHistoryLimit) {
+      _history.removeRange(0, _history.length - _paneHistoryLimit);
+    }
+  }
+
   void _historyPush(Object id) {
     if (id == _basePaneIdentity) return;
     if (_history.isNotEmpty && _history.last == id) return;
     _history.add(id);
+    _trimHistory();
   }
 
   void _recordBackDestination(Object id) {
@@ -699,6 +713,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       _history.removeLast();
     }
     _history.add(id);
+    _trimHistory();
   }
 
   void _settleOffIdle(_PaneEntry? active, Object destinationId) {
@@ -713,37 +728,56 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     _publish();
   }
 
-  void _handleIdleContentChange(Object oldId, Object newId, Widget? content) {
+  void _handleIdleContentChange(
+    Object oldId,
+    Object newId,
+    Widget? content, [
+    WidgetBuilder? previousBackPreview,
+  ]) {
     final oldActive = _active;
     final hasOldContent = oldActive != null;
     if (!hasOldContent && newId == _basePaneIdentity) return;
-    final isBack =
+    var isBack =
         hasOldContent &&
         (newId == _basePaneIdentity ||
             (_history.length >= 2 && _history[_history.length - 2] == newId));
+    _PaneEntry? backPreviewEntry;
+    if (hasOldContent &&
+        !isBack &&
+        newId != _basePaneIdentity &&
+        content != null &&
+        previousBackPreview != null) {
+      // Hardware Back can land on a destination never visited in this tab
+      // (for example a cold `/work?open=s1&from=project:x` back to the
+      // project). The previous build's lazy preview identifies that
+      // destination without retaining an unbounded history.
+      final preview = previousBackPreview(context);
+      final previewId = _paneIdentityOf(preview);
+      if (previewId == newId) {
+        isBack = true;
+        backPreviewEntry = _PaneEntry(identity: previewId, widget: preview);
+      }
+    }
     final policy = _currentPolicy;
     if (isBack) {
       final source = oldActive;
+      final destination = content == null
+          ? null
+          : (backPreviewEntry ??
+                (_preview != null && _preview!.identity == newId
+                    ? _preview
+                    : _PaneEntry(identity: newId, widget: content)));
+      if (destination != null) destination.widget = content!;
+      if (destination == _preview) _preview = null;
       if (policy.isOff) {
-        _settleOffIdle(
-          content == null ? null : _PaneEntry(identity: newId, widget: content),
-          newId,
-        );
+        _settleOffIdle(destination, newId);
         _direction = PircPaneDirection.back;
         _recordBackDestination(newId);
         _publish();
         return;
       }
       _outgoing = source;
-      if (content == null) {
-        _active = null;
-      } else if (_preview != null && _preview!.identity == newId) {
-        _active = _preview;
-        _preview = null;
-        _active!.widget = content;
-      } else {
-        _active = _PaneEntry(identity: newId, widget: content);
-      }
+      _active = destination;
       _direction = PircPaneDirection.back;
       _phase = PircPanePhase.back;
       _progress = 0;

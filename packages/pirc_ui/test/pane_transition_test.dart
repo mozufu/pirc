@@ -96,6 +96,7 @@ Widget _app({
   Key? contentChildKey,
   Widget? side,
   Widget? customContent,
+  WidgetBuilder? backPreview,
 }) => MaterialApp(
   theme: PircTheme.of(brightness),
   home: Builder(
@@ -121,6 +122,7 @@ Widget _app({
           placeholder: const Center(child: Text('Nothing open')),
           canGoBack: canGoBack,
           onBack: onBack,
+          backPreview: backPreview,
           paneController: controller,
         ),
       ),
@@ -425,6 +427,37 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('draft-B')), findsNothing);
       expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    },
+  );
+
+  testWidgets(
+    'hardware back from a cold deep link uses the previous backPreview destination as BACK',
+    (tester) async {
+      await _size(tester, 375);
+      var previewBuilds = 0;
+      Widget preview(BuildContext context) {
+        previewBuilds++;
+        return const _ContentBody(key: ValueKey('project'), id: 'project');
+      }
+
+      await tester.pumpWidget(_app(open: 'B', backPreview: preview));
+      await tester.pumpAndSettle();
+      expect(previewBuilds, 0, reason: 'no preview is built while settled');
+
+      // Hardware Back navigates directly to a destination never visited in
+      // this tab; it is identified by the previous build's backPreview key.
+      await tester.pumpWidget(_app(open: 'project', backPreview: preview));
+      await tester.pump(const Duration(milliseconds: 100));
+      final progress = PircMotion.exitCurve.transform(0.5);
+      expect(previewBuilds, 1);
+      expect(_dx(tester, const Key('draft-B')), closeTo(progress * 375, 0.2));
+      expect(
+        _dx(tester, const Key('draft-project')),
+        closeTo(-0.26 * (1 - progress) * 375, 0.2),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('draft-B')), findsNothing);
+      expect(_dx(tester, const Key('draft-project')), closeTo(0, 0.01));
     },
   );
 
