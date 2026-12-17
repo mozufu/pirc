@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'components/buttons.dart';
 import 'token_types.dart';
 import 'tokens.g.dart';
 
@@ -75,8 +76,10 @@ abstract final class PircTheme {
           seedColor: colors['accent.default'],
           brightness: brightness,
         ).copyWith(
-          primary: colors['accent.default'],
-          onPrimary: colors['accent.on'],
+          // Actions and default filled buttons use the ink action pair;
+          // accent stays for selection, links and running state.
+          primary: colors['action.primary'],
+          onPrimary: colors['action.onPrimary'],
           primaryContainer: colors['accent.soft'],
           onPrimaryContainer: colors['accent.onSoft'],
           surface: colors['surface.page'],
@@ -138,6 +141,37 @@ abstract final class PircTheme {
       textTheme: textTheme,
       materialTapTargetSize: MaterialTapTargetSize.padded,
       visualDensity: VisualDensity.standard,
+      filledButtonTheme: FilledButtonThemeData(
+        style: pircFilledButtonThemeStyle(colors, textTheme),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: pircOutlinedButtonStyle(colors, textTheme),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: pircTextButtonStyle(colors, textTheme),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? colors['text.faint']
+                : colors['text.secondary'],
+          ),
+          iconColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? colors['text.faint']
+                : colors['text.secondary'],
+          ),
+          backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+          overlayColor: pircButtonOverlay(colors),
+          shape: const WidgetStatePropertyAll(CircleBorder()),
+          minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+          iconSize: const WidgetStatePropertyAll(PircSize.iconBar),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          animationDuration: PircMotion.standard,
+        ),
+      ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
           color: colors['text.primary'],

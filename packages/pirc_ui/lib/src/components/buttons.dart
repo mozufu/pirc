@@ -1,46 +1,177 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import '../tokens.g.dart';
 
-/// The E sheets' buttons (`c-btn`): 44 high, pill shaped, 15/500.
-ButtonStyle _base(BuildContext context, Color background, Color foreground) =>
-    FilledButton.styleFrom(
-      backgroundColor: background,
-      foregroundColor: foreground,
-      disabledBackgroundColor: background.withValues(alpha: background.a * 0.5),
-      disabledForegroundColor: foreground.withValues(alpha: 0.5),
-      minimumSize: const Size(0, 44),
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      shape: const StadiumBorder(),
-      textStyle: _label(context),
+/// The pirc button label: 15/500.
+TextStyle? pircButtonLabel(TextTheme text) => text.labelLarge?.copyWith(
+  fontSize: PircType.button.size,
+  height: PircType.button.lineHeight! / PircType.button.size,
+  fontWeight: FontWeight.w500,
+  letterSpacing: 0,
+);
+
+/// Button feedback: token hover and press fills, nothing while disabled.
+/// Standalone button press motion is added by P2-4; this keeps the color
+/// states in step with tappable rows.
+WidgetStateProperty<Color?> pircButtonOverlay(PircColorTokens colors) =>
+    WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) return Colors.transparent;
+      if (states.contains(WidgetState.pressed) ||
+          states.contains(WidgetState.focused)) {
+        return colors['fill.hoverStrong'];
+      }
+      if (states.contains(WidgetState.hovered)) {
+        return colors['fill.hover'];
+      }
+      return Colors.transparent;
+    });
+
+WidgetStateProperty<Color?> _solidColor(Color enabled, Color disabled) =>
+    WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.disabled) ? disabled : enabled,
     );
 
-/// The theme's label type (its font) at 15/500.
-TextStyle? _label(BuildContext context) => Theme.of(
-  context,
-).textTheme.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w500);
+WidgetStateProperty<BorderSide?> _focusSide(
+  PircColorTokens colors, {
+  BorderSide idle = BorderSide.none,
+}) => WidgetStateProperty.resolveWith((states) {
+  if (states.contains(WidgetState.disabled)) return idle;
+  if (states.contains(WidgetState.focused)) {
+    return BorderSide(color: colors['accent.default'], width: 1.5);
+  }
+  return idle;
+});
 
-/// `c-btn.dark`: the ink fill, for the one main action of a sheet.
-ButtonStyle inkButtonStyle(BuildContext context) {
-  final colors = PircColorTokens.of(context);
-  return _base(context, colors['action.primary'], colors['action.onPrimary']);
-}
+ButtonStyle _buttonBase(
+  PircColorTokens colors,
+  TextTheme text, {
+  WidgetStateProperty<Color?>? foreground,
+  WidgetStateProperty<Color?>? background,
+  required WidgetStateProperty<BorderSide?> side,
+}) => ButtonStyle(
+  foregroundColor: foreground,
+  iconColor: foreground,
+  backgroundColor: background,
+  overlayColor: pircButtonOverlay(colors),
+  side: side,
+  shape: const WidgetStatePropertyAll(StadiumBorder()),
+  minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+  padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18)),
+  textStyle: WidgetStatePropertyAll(pircButtonLabel(text)),
+  iconSize: const WidgetStatePropertyAll(18),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  animationDuration: PircMotion.standard,
+  mouseCursor: WidgetStateProperty.resolveWith(
+    (states) => states.contains(WidgetState.disabled)
+        ? SystemMouseCursors.basic
+        : WidgetStateMouseCursor.adaptiveClickable,
+  ),
+);
 
-/// `c-btn`: the hover fill with ink text.
-ButtonStyle plainButtonStyle(BuildContext context) {
-  final colors = PircColorTokens.of(context);
-  return _base(context, colors['fill.hover'], colors['text.primary']);
-}
-
-/// `c-btn.ghost`: no fill, a 1 line inside, ink text.
-ButtonStyle ghostButtonStyle(BuildContext context) {
-  final colors = PircColorTokens.of(context);
-  return OutlinedButton.styleFrom(
-    foregroundColor: colors['text.primary'],
-    side: BorderSide(color: colors['line.strong']),
-    minimumSize: const Size(0, 44),
-    padding: const EdgeInsets.symmetric(horizontal: 18),
-    shape: const StadiumBorder(),
-    textStyle: _label(context),
+/// A filled button (`c-btn`) with explicit background and foreground tokens.
+ButtonStyle pircFilledButtonStyle(
+  PircColorTokens colors,
+  TextTheme text, {
+  required Color background,
+  required Color foreground,
+  Color? disabledBackground,
+  Color? disabledForeground,
+  BorderSide? side,
+}) {
+  final disabledBackgroundColor =
+      disabledBackground ?? background.withValues(alpha: background.a * 0.5);
+  final disabledForegroundColor =
+      disabledForeground ?? foreground.withValues(alpha: foreground.a * 0.5);
+  return _buttonBase(
+    colors,
+    text,
+    foreground: _solidColor(foreground, disabledForegroundColor),
+    background: _solidColor(background, disabledBackgroundColor),
+    side: _focusSide(colors, idle: side ?? BorderSide.none),
   );
 }
+
+/// The common filled-button theme without fixed colors, so `FilledButton`
+/// keeps `action.primary` and `FilledButton.tonal` keeps its secondary fill.
+ButtonStyle pircFilledButtonThemeStyle(
+  PircColorTokens colors,
+  TextTheme text,
+) => _buttonBase(
+  colors,
+  text,
+  foreground: null,
+  background: null,
+  side: _focusSide(colors),
+);
+
+/// `c-btn.ghost`: no fill, `line.default` inner line and ink text.
+ButtonStyle pircOutlinedButtonStyle(
+  PircColorTokens colors,
+  TextTheme text, {
+  Color? foreground,
+}) {
+  final ink = foreground ?? colors['text.primary'];
+  final line = colors['line.default'];
+  return _buttonBase(
+    colors,
+    text,
+    foreground: _solidColor(ink, ink.withValues(alpha: ink.a * 0.5)),
+    background: const WidgetStatePropertyAll(Colors.transparent),
+    side: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) {
+        return BorderSide(
+          color: line.withValues(alpha: line.a * 0.5),
+          width: 1,
+        );
+      }
+      if (states.contains(WidgetState.focused)) {
+        return BorderSide(color: colors['accent.default'], width: 1.5);
+      }
+      return BorderSide(color: line, width: 1);
+    }),
+  );
+}
+
+/// Text actions use the primary text token, with a focus outline instead of
+/// a permanent border.
+ButtonStyle pircTextButtonStyle(PircColorTokens colors, TextTheme text) {
+  final ink = colors['text.primary'];
+  return _buttonBase(
+    colors,
+    text,
+    foreground: _solidColor(ink, ink.withValues(alpha: ink.a * 0.5)),
+    background: const WidgetStatePropertyAll(Colors.transparent),
+    side: _focusSide(colors),
+  );
+}
+
+/// `c-btn.dark`: the ink fill, for the one main action of a sheet.
+ButtonStyle inkButtonStyle(BuildContext context) => pircFilledButtonStyle(
+  PircColorTokens.of(context),
+  Theme.of(context).textTheme,
+  background: PircColorTokens.of(context)['action.primary'],
+  foreground: PircColorTokens.of(context)['action.onPrimary'],
+);
+
+/// `c-btn`: the hover fill with ink text.
+ButtonStyle plainButtonStyle(BuildContext context) => pircFilledButtonStyle(
+  PircColorTokens.of(context),
+  Theme.of(context).textTheme,
+  background: PircColorTokens.of(context)['fill.hover'],
+  foreground: PircColorTokens.of(context)['text.primary'],
+);
+
+/// `c-btn.danger`: the soft danger fill with danger text.
+ButtonStyle dangerButtonStyle(BuildContext context) => pircFilledButtonStyle(
+  PircColorTokens.of(context),
+  Theme.of(context).textTheme,
+  background: PircColorTokens.of(context)['status.dangerSoft'],
+  foreground: PircColorTokens.of(context)['status.danger'],
+);
+
+/// `c-btn.ghost`: no fill, a 1 line inside, ink text.
+ButtonStyle ghostButtonStyle(BuildContext context) => pircOutlinedButtonStyle(
+  PircColorTokens.of(context),
+  Theme.of(context).textTheme,
+);

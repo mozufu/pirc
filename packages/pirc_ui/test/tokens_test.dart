@@ -258,7 +258,9 @@ void main() {
       final theme = PircTheme.of(brightness);
       expect(theme.brightness, brightness);
       final colors = theme.extension<PircColorTokens>()!;
-      expect(theme.colorScheme.primary, colors['accent.default']);
+      expect(theme.colorScheme.primary, colors['action.primary']);
+      expect(theme.colorScheme.onPrimary, colors['action.onPrimary']);
+      expect(theme.colorScheme.surfaceTint, Colors.transparent);
       expect(theme.scaffoldBackgroundColor, colors['surface.page']);
       expect(colors.values.keys, contains('terminal.bg'));
       expect(theme.extension<PircElevationTokens>(), isNotNull);
