@@ -60,16 +60,26 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
 - **Code/tests:** `lib/src/theme.dart`, `lib/src/components/search_field.dart`, `test/theme_test.dart`, `apps/app/test/theme_test.dart`, app `search`
   callers `chat_list_screen.dart`/`work_list_screen.dart`, tests `apps/app/test/chat_test.dart`/`work_list_test.dart`; gallery `FormControls` /
   `test/goldens/form_controls_{light,dark}.png`; app `apps/app/test/settings_general_golden_test.dart` (CJK golden font).
+- **Composer app behavior:** `work/composer/composer_controller.dart` clears only the submitted draft when unchanged and only submitted attachment IDs on
+  accepted/uncertain receipts; edits/attachments added after dispatch survive, stale old-transport/account/disposed receipts are ignored, and no
+  duplicate command is sent. Tests: `apps/app/test/composer_retry_test.dart`.
 
 ## P0-2e Title bar and responsive width
 
 - **Symbols/tokens:** `appBarTheme` in `PircTheme.of`; app `appTheme`, `withResponsiveAppBar` (`apps/app/lib/src/render_bridge.dart`). Title
   `PircType.titleBar` 16/600 via `titleSmall`, background `surface.page`, foreground `text.primary`, zero elevation/scrolled-under elevation,
   `PircSize.topBar` 56, icons `PircSize.iconBar` 22.
-- **Difference:** `withResponsiveAppBar` centers compact (< 600) titles even with asymmetric actions, left-aligns panes, and caps snackbar width with
-  phone gutters. Settings keeps `surface.grouped`; terminal keeps its dark bar. E22 centers phone titles and left-aligns panes; `PircApp`'s
-  `MaterialApp.builder` applies width, not the cached theme. **Code/tests:** `lib/src/theme.dart`, app `render_bridge.dart`, `test/theme_test.dart`,
-  `apps/app/test/theme_test.dart`, `app_shell_test.dart`, `screens_golden_test.dart`.
+- **Title rule and exceptions (complete list):**
+
+| Context                                                                              | Rule                                                                                                                                                                                                                | Source/tests                                                                                                                                         |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| General AppBar                                                                       | compact (< 600) centered even with asymmetric actions; panes (>= 600) left aligned; `withResponsiveAppBar` also caps snackbar width; width applied in `PircApp`'s `MaterialApp.builder`, not cached theme           | `apps/app/lib/src/render_bridge.dart`; `test/theme_test.dart`, `apps/app/test/theme_test.dart`, `app_shell_test.dart`, `screens_golden_test.dart`    |
+| Work detail headers (`ConversationScreen`, `ProjectScreen`, `NewConversationScreen`) | compact centers the full title+subtitle column as a unit; wide left aligns both to the title edge; long title/subtitle ellipsize one line; asymmetric trailing actions do not shift alignment; back only below 1200 | `apps/app/lib/src/work/{conversation_screen,project_screen,new_conversation/new_conversation_screen}.dart`; `apps/app/test/detail_headers_test.dart` |
+| Settings page                                                                        | keeps `surface.grouped` page background; phone/compact title still centered                                                                                                                                         | `settings/settings_screen.dart`; app screen goldens                                                                                                  |
+| Terminal                                                                             | keeps its dark terminal title bar                                                                                                                                                                                   | `test/theme_test.dart`                                                                                                                               |
+
+- **Detail:** nearest E22 centers phone titles and left-aligns panes. In the Work detail exception, Conversation's environment line stays tappable,
+  Project's tabs sit below the header, and New conversation (back-only asymmetric bar) still centers compact. No title/action overlap at 375/700/1300.
 
 ## P0-2f Controls and PircProgress
 
@@ -86,6 +96,23 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
   migrated later in P3-2; `progressIndicatorTheme` covers them meanwhile.
 - **Code/tests:** `lib/src/theme.dart`, `lib/src/components/progress.dart`, `test/controls_test.dart`, `test/progress_test.dart`,
   `test/connection_states_test.dart`; gallery `Progress`/`FormControls` and `goldens/{progress,form_controls}_{light,dark}.png`.
+
+## Shared expansion tile (PircExpansionTile)
+
+- **Symbols/behavior:** `PircExpansionTile` (`lib/src/components/pirc_expansion_tile.dart`, exported). Header is a `ListTile` (tap, keyboard, focus,
+  semantics with `expanded`, hint and `onTapHint`; Android live region); Lucide `chevronDown`/`chevronUp` at `PircSize.iconRow` (trailing default,
+  optional `controlAffinity` leading). `enabled`, `initiallyExpanded` (does not fire callback), `onExpansionChanged` fires only on actual toggle, never
+  animation/rebuild. Closed body is `IgnorePointer`/`ExcludeSemantics` and unmounted unless `maintainState` (then `Offstage`). Full motion animates
+  body height+opacity using `ExpansionTileThemeData.expansionAnimationStyle` (`PircMotion.enter`/`exit`); reduced shows final height and fades linearly
+  150 ms; off changes immediately; live preference changes mid-flight take effect without restarting callbacks.
+- **Tokens/design:** theme `expansionTileTheme`: transparent background, `text.primary` text, `text.secondary` chevron, tile padding 16, children padding
+  16/0/16/12, `PircRadius.md` shape, `expandedAlignment: centerLeft`. Gallery `FormControls` includes the collapsed tile
+  (`goldens/form_controls_{light,dark}.png`); interaction tests `test/pirc_expansion_tile_test.dart`; theme slots `test/controls_test.dart`.
+- **App contexts:** long Work approval instruction (`chat/decision_sheet.dart`) and long effect args (`chat/effect_sheet.dart`, `initiallyExpanded`
+  when already reviewed; expanding calls reviewed callback), and every context-panel section (`work/panels/context_panel.dart`). Expanding never
+  answers/approves/submits; tests `decision_sheet_test.dart`, `trust_test.dart`, `panels_test.dart` expect `PircExpansionTile` and no framework
+  `ExpansionTile`. Nearest design: E16 expand details, E25/E26 review sheets, C1b / C16–C21 panels; intentional difference: pirc chevron and motion
+  policy (reduced fades at final height, off instant).
 
 ## P0-3 Reconnect banner and connection frame
 
@@ -138,3 +165,33 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
   `test/goldens/selection_toolbar_{light,dark}.png`, `selection_toolbar_wrapped_{light,dark}.png`; app `overlay_paste_menu_test.dart`,
   `overlays_paste_menu_golden_test.dart`, goldens `apps/app/test/goldens/overlays_composer_paste_375_{light,dark}.png`,
   `overlays_composer_standard_menu_375_{light,dark}.png`.
+
+## G1 routing and gesture checks
+
+- **Implementation:** `apps/app/lib/src/back_resolver.dart` (`resolveBackLocation`, `isBackInputBlocked`, `isBackRouteTopmost`,
+  `hasEditableFocus`, `dismissEditableFocus`), `back_gesture.dart` (`BackGestureRegion`, `backGesturePageKey`), `route_transition.dart`
+  (`pircRoutePage`, `PircTransitionPage`), `router.dart`/`tab_screen.dart`; UI pane edge back/transition in `packages/pirc_ui`.
+- **Widget/route/gesture tests (not device acceptance):** `apps/app/test/back_test.dart` (Chat/Work/Activity/Calendar destinations, open A->B/null,
+  handover source, drawer/panel/sheet/decision-query precedence, focus, blocked restore), `route_transition_test.dart` (shared routes,
+  375/700/1000/1300, reduced/off mid-flight, draft/focus/scroll/keyboard, inert/semantics of exiting page), `back_gesture_test.dart`,
+  `back_preview_test.dart`, `predictive_back_test.dart` (channel/progress/cancel/commit, stale commit, sheet precedence, previews),
+  `work_swipe_test.dart` (375/700: slow 30% edge drag cancels keeping draft/selection/focus/scroll anchor and zero command/submission writes;
+  over 40% returns to project once; vertical scroll/attachment chip/selection/keyboard/model sheet take precedence; reconnect+rotation mid-drag commit no
+  stale back), `detail_headers_test.dart`; UI package `packages/pirc_ui/test/pane_edge_back_test.dart`, `pane_transition_test.dart`, `adaptive_scaffold_test.dart`.
+- **Device confirmation still required:** G1 needs a real Android phone (gesture navigation) and a portrait Android tablet (600-899; iPad Web optional)
+  for open conversation, draft, attachment-row swipe, slow-drag cancel, fast-fling back, system Back cancel/commit, return from a project, sheet + Back,
+  rotation and reduced motion. Widget/golden tests do not substitute. No device result or recording is claimed here, and this legend is not an
+  acceptance record or work diary; see `plans/app-ui-consistency.md` G1 rules for evidence.
+
+## Reference index (closest design IDs and intentional differences)
+
+| Affected screen/control group                                 | Closest design reference                            | Intentional difference / note                                                                                                                                                                         |
+| ------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat/Work lists, compact search, selected tabs                | E1, E2-E4, F-手機 01/08/13                          | E1/E2 search design 40 renders 44 at 1x with no fixed height (grows at 200%); token rows; F selected icon/label `accent.onSoft` vs muted                                                              |
+| Theme forms, overlays, settings, notifications, time picker   | E22, E23, E24, E25/E26, C1b, C11/C30                | Material overlays re-themed; grouped content stays on `surface.grouped`; interim snackbar ink pill; E22 compact title centered; custom pirc time picker replaces `showTimePicker`                     |
+| Work detail headers (conversation, project, new conversation) | E2/E4/E36, F-手機 06-08                             | Work stays document-style; compact centers title+subtitle column, wide left aligns; ellipsis; back only < 1200; asymmetric actions do not shift                                                       |
+| Decision/effect review expansion and context panel            | E16, E25/E26, C1b, C16-C21                          | `PircExpansionTile` chevron/theme motion instead of framework `ExpansionTile`; expanding changes no answer/approval; closed body hidden from focus/semantics                                          |
+| Composer fields, selection/paste toolbar, work edge swipe     | C4, C1, E11, F-手機 04/17                           | Composer/new-conversation fields opt out of theme fill/focus; `PircTextSelectionToolbar` replaces framework look; late receipts preserve later edits/attachments; edge swipe obeys gesture precedence |
+| Connection banner/loading and routing/back                    | C states/`c-loading`, C4/C12, E1/E2, E21, F-手機 02 | Persistent hint slot with one top inset; offline icon/inline progress, no resend; shared push/back below 900, cross-fade wide, reduced 150 ms fade; G1 device confirmation still required             |
+
+Design references are comparison targets only; no per-screen pass result, device result, recording or diary is asserted here.
