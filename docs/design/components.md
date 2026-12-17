@@ -417,7 +417,9 @@ C/F bottom sheet (`.c-sheet`, `.c-grab`). The closest existing components are
 replaces framework `DropdownButton`, `DropdownButtonFormField`,
 `PopupMenuButton`, `CheckedPopupMenuItem` and selection sheets. Anchored menus
 and the select sheet use `overlayFloat`/`overlayPop` shadows in light only; dark
-separates by fill (see [controls.md](controls.md) P0-2c).
+separates by fill (see [controls.md](controls.md) P0-2c). Nested dark anchored
+menus inside a dialog/sheet use `surface.subtle` (no shadow); page-dark and
+light menus keep `surface.layer`.
 
 ### PircSelectField
 

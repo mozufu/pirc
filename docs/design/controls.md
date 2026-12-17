@@ -43,7 +43,8 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
 - **Difference:** nearest E25/E26, C1b, C11/C30. Material overlays are fully re-themed; grouped sheet content stays on `surface.grouped` over
   `surface.layer`; existing `SnackBar` call sites use the interim ink pill. Only the new shared time picker, selection toolbar and select/action menu
   use `PircElevationTokens.overlayFloat` and `PircSelectSheet` uses `PircElevationTokens.overlayPop`; light keeps `float`/`pop` shadows, while dark is
-  flat by fill because `depth.overlay.dark == 0` (`PircElevation.overlayDark`).
+  flat by fill because `depth.overlay.dark == 0` (`PircElevation.overlayDark`). Nested dark anchored select/action menus inside a dialog or sheet use
+  `surface.subtle` instead of `surface.layer` (still no shadow); normal page dark menus and light menus keep `surface.layer`.
 - **Code/tests:** `lib/src/theme.dart`, `test/theme_test.dart`, `test/overlay_elevation_test.dart`, `test/theme_overlay_golden_test.dart`,
   `test/goldens/overlay_{dialog,sheet,snackbar}_*.png`; app `apps/app/test/theme_test.dart`, `trust_test.dart`, `screens_golden_test.dart`,
   `goldens/approval_*.png`, `notifications_*.png`.
@@ -178,7 +179,9 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
   handover source, drawer/panel/sheet/decision-query precedence, focus, blocked restore), `route_transition_test.dart` (shared routes,
   375/700/1000/1300, reduced/off mid-flight, draft/focus/scroll/keyboard, inert/semantics of exiting page), `back_gesture_test.dart`,
   `back_preview_test.dart`, `predictive_back_test.dart` (channel/progress/cancel/commit, stale commit, sheet precedence, previews),
-  `work_swipe_test.dart` (375/700: slow 30% edge drag cancels keeping draft/selection/focus/scroll anchor and zero command/submission writes;
+  `back_registration_test.dart` (375/700 Android framework outbound `SystemNavigator.setFrameworkHandlesBack` registration across branch reactivation,
+  local sheets, root routes and drawer; framework checks only, not physical acceptance), `work_swipe_test.dart` (375/700: slow 30% edge drag cancels
+  keeping draft/selection/focus/scroll anchor and zero command/submission writes;
   over 40% returns to project once; vertical scroll/attachment chip/selection/keyboard/model sheet take precedence; reconnect+rotation mid-drag commit no
   stale back), `detail_headers_test.dart`, `pane_anchor_test.dart` (375/700/1300: `PircPaneAnchorRole.list/header/profile/appearance` match the same pot's
   visible widgets, compact profile hides the header, missing/stale/group IDs return null; cancelled back restores anchors at 375/700); UI package
