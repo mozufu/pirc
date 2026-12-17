@@ -68,7 +68,7 @@ class ProvidersPage extends ConsumerWidget {
             children: [
               for (final p
                   in (value['providers'] as List? ?? const []).cast<Map>())
-                _providerTile(context, p, l10n, run),
+                _providerTile(context, ref, p, l10n, run),
               ListTile(
                 leading: const Icon(LucideIcons.plus, size: 20),
                 title: Text(l10n.providersAdd),
@@ -101,6 +101,7 @@ class ProvidersPage extends ConsumerWidget {
 
   Widget _providerTile(
     BuildContext context,
+    WidgetRef ref,
     Map p,
     AppLocalizations l10n,
     Future<void> Function(Future<Object?> Function(ProvidersApi p)) run,
@@ -141,6 +142,22 @@ class ProvidersPage extends ConsumerWidget {
                     id: id,
                   );
                   if (!sure || !context.mounted) return;
+                  Map? latest;
+                  final providers =
+                      (ref.read(providersProvider).value?['providers'] as List?)
+                          ?.cast<Map>() ??
+                      const <Map>[];
+                  for (final row in providers) {
+                    if ('${row['id']}' == id) {
+                      latest = row;
+                      break;
+                    }
+                  }
+                  if (latest == null ||
+                      latest['readOnly'] == true ||
+                      latest['source'] == 'oauth') {
+                    return;
+                  }
                   await run((api) => api.remove(id));
                 } else {
                   final key = await _askKey(context);
@@ -233,11 +250,11 @@ class ProvidersPage extends ConsumerWidget {
     required String id,
   }) async {
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
     final sure = await _providerActionDialog<bool>(
       context,
       (dialog) => AlertDialog(
         key: const ValueKey('provider-remove-confirm'),
+        scrollable: true,
         title: Text(l10n.providersRemoveTitle(name, id)),
         content: Text(l10n.providersRemoveBody),
         actions: [
@@ -247,9 +264,7 @@ class ProvidersPage extends ConsumerWidget {
           ),
           FilledButton(
             key: const ValueKey('provider-remove-confirm-yes'),
-            style: FilledButton.styleFrom(
-              backgroundColor: colors['status.danger'],
-            ),
+            style: dangerButtonStyle(dialog),
             onPressed: () => Navigator.pop(dialog, true),
             child: Text(l10n.providersRemove),
           ),

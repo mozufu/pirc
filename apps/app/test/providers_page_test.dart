@@ -24,6 +24,7 @@ Future<FakeGateway> _page(
   WidgetTester tester,
   void Function(FakeGateway g) routes, {
   double width = 1300,
+  double height = 900,
   Saved? saved,
   List<String> granted = const ['providers'],
 }) async {
@@ -33,6 +34,7 @@ Future<FakeGateway> _page(
     tester,
     gateway: gateway,
     width: width,
+    height: height,
     location: '/settings/providers',
     saved: saved,
     overrides: [managementAccessProvider.overrideWith(() => _Granted(granted))],
@@ -51,11 +53,13 @@ Map<String, Object?> _provider(
   String id,
   String name, {
   List<Map<String, Object?>>? models,
+  bool readOnly = false,
+  String source = 'ui',
 }) => {
   'id': id,
   'name': name,
-  'source': 'ui',
-  'readOnly': false,
+  'source': source,
+  'readOnly': readOnly,
   'api': 'openai-chat',
   'baseUrl': 'https://openrouter.ai/api/v1',
   'hasApiKey': true,
@@ -97,6 +101,22 @@ List<String> _barrierLabels(WidgetTester tester) => tester
     .map((barrier) => barrier.semanticsLabel)
     .whereType<String>()
     .toList();
+
+void _expectDangerStyle(
+  WidgetTester tester,
+  Finder button,
+  Brightness brightness,
+) {
+  final widget = tester.widget<FilledButton>(button);
+  final expected = dangerButtonStyle(tester.element(button));
+  final colors = PircTheme.colors(brightness);
+  final background = widget.style?.backgroundColor?.resolve({});
+  final foreground = widget.style?.foregroundColor?.resolve({});
+  expect(background, expected.backgroundColor?.resolve({}));
+  expect(foreground, expected.foregroundColor?.resolve({}));
+  expect(background, colors['status.dangerSoft']);
+  expect(foreground, colors['status.danger']);
+}
 
 void main() {
   group('providers page shared select and menus', () {
@@ -329,12 +349,10 @@ void main() {
         expect(find.text('移除 OpenRouter（openrouter）？'), findsOneWidget);
         expect(find.text('它儲存的 API key 和模型會從這個 Gateway 移除。'), findsOneWidget);
         expect(find.widgetWithText(TextButton, '取消'), findsOneWidget);
-        final removeButton = tester.widget<FilledButton>(
+        _expectDangerStyle(
+          tester,
           find.byKey(const ValueKey('provider-remove-confirm-yes')),
-        );
-        expect(
-          removeButton.style?.backgroundColor?.resolve({}),
-          PircTheme.colors(Brightness.light)['status.danger'],
+          Brightness.light,
         );
         expect(
           find.descendant(of: confirm, matching: find.text('移除')),
@@ -402,6 +420,81 @@ void main() {
       expect(g.sent('DELETE', '/api/providers/openrouter'), isEmpty);
       expect(find.byKey(const ValueKey('provider-openrouter')), findsOneWidget);
     });
+
+    appTest('remove confirmation uses shared danger style in dark mode', (
+      tester,
+    ) async {
+      final g = await _page(
+        tester,
+        (g) {
+          g.json['GET /api/providers'] = (_) => _snapshot();
+          g.json['DELETE /api/providers/openrouter'] = (_) => _snapshot();
+        },
+        saved: Saved(
+          prefs: {
+            PrefKeys.gatewayUrl: 'https://gateway.test/',
+            PrefKeys.appearance: 'dark',
+          },
+        ),
+      );
+      await tester.tap(find.byTooltip('More actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      final button = find.byKey(const ValueKey('provider-remove-confirm-yes'));
+      expect(Theme.of(tester.element(button)).brightness, Brightness.dark);
+      _expectDangerStyle(tester, button, Brightness.dark);
+      expect(g.sent('DELETE', '/api/providers/openrouter'), isEmpty);
+    });
+
+    final staleCases = <String, Map<String, Object?> Function()>{
+      'removed': () => _snapshot(providers: const []),
+      'read-only': () => _snapshot(
+        providers: [_provider('openrouter', 'OpenRouter', readOnly: true)],
+      ),
+      'oauth': () => _snapshot(
+        providers: [_provider('openrouter', 'OpenRouter', source: 'oauth')],
+      ),
+    };
+    for (final entry in staleCases.entries) {
+      appTest(
+        'confirmation skips DELETE when the provider became ${entry.key} while open',
+        (tester) async {
+          var current = _snapshot();
+          final gateway = FakeGateway();
+          gateway.json['GET /api/providers'] = (_) => current;
+          gateway.json['DELETE /api/providers/openrouter'] = (_) => current;
+          final container = await pumpApp(
+            tester,
+            gateway: gateway,
+            location: '/settings/providers',
+            overrides: [
+              managementAccessProvider.overrideWith(
+                () => _Granted(const ['providers']),
+              ),
+            ],
+          );
+          await tester.tap(find.byTooltip('More actions'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Remove'));
+          await tester.pumpAndSettle();
+          final confirm = find.byKey(const ValueKey('provider-remove-confirm'));
+          expect(confirm, findsOneWidget);
+
+          current = entry.value();
+          container.invalidate(providersProvider);
+          await tester.pumpAndSettle();
+          expect(confirm, findsOneWidget);
+          await tester.tap(
+            find.byKey(const ValueKey('provider-remove-confirm-yes')),
+          );
+          await tester.pumpAndSettle();
+          expect(confirm, findsNothing);
+          expect(gateway.sent('DELETE', '/api/providers/openrouter'), isEmpty);
+          expect(find.text('That did not work: m'), findsNothing);
+        },
+      );
+    }
 
     appTest(
       'failed provider remove reports it and can be reopened and retried',
@@ -570,6 +663,94 @@ void main() {
           find.descendant(of: row, matching: find.text(longName)),
           findsOneWidget,
         );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    appTest(
+      'long provider name and id keep confirmation actions reachable at 320px and 200% text',
+      (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final id = 'provider-${'x' * 48}';
+        final name = '非常長的供應商名稱 ' * 8;
+        var current = _snapshot(
+          providers: [
+            _provider(
+              id,
+              name,
+              models: [
+                {'id': 'm1', 'name': 'Model one'},
+              ],
+            ),
+          ],
+          defaultModel: {'provider': id, 'id': 'm1'},
+        );
+        final g = await _page(
+          tester,
+          (g) {
+            g.json['GET /api/providers'] = (_) => current;
+            g.json['DELETE /api/providers/$id'] = (_) {
+              current = _snapshot(providers: const []);
+              return current;
+            };
+          },
+          width: 320,
+          height: 568,
+        );
+        final tile = find.byKey(ValueKey('provider-$id'));
+        await tester.scrollUntilVisible(tile, 200);
+        await tester.pumpAndSettle();
+        final trigger = find.descendant(
+          of: tile,
+          matching: find.byTooltip('More actions'),
+        );
+        await tester.tap(trigger);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(_menuKey),
+            matching: find.text('Remove'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final confirm = find.byKey(const ValueKey('provider-remove-confirm'));
+        expect(confirm, findsOneWidget);
+        expect(tester.widget<AlertDialog>(confirm).scrollable, isTrue);
+        expect(find.text('Remove $name ($id)?'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: confirm,
+            matching: find.byType(SingleChildScrollView),
+          ),
+          findsOneWidget,
+        );
+        final cancel = find.widgetWithText(TextButton, 'Cancel');
+        final yes = find.byKey(const ValueKey('provider-remove-confirm-yes'));
+        expect(tester.getRect(cancel).bottom, lessThanOrEqualTo(568));
+        expect(tester.getRect(yes).bottom, lessThanOrEqualTo(568));
+        await tester.ensureVisible(cancel);
+        await tester.pumpAndSettle();
+        await tester.tap(cancel);
+        await tester.pumpAndSettle();
+        expect(confirm, findsNothing);
+        expect(g.sent('DELETE', '/api/providers/$id'), isEmpty);
+
+        await tester.tap(trigger);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(_menuKey),
+            matching: find.text('Remove'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(yes);
+        await tester.pumpAndSettle();
+        await tester.tap(yes);
+        await tester.pumpAndSettle();
+        expect(confirm, findsNothing);
+        expect(g.sent('DELETE', '/api/providers/$id'), hasLength(1));
         expect(tester.takeException(), isNull);
       },
     );
