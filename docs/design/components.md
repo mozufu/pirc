@@ -1,158 +1,404 @@
-# pirc 元件清單（以方向 C 為基礎，D／E 增補見文末）
+# pirc component list (direction C base, with D, E and F additions)
 
-每個元件列出：用途、變體、狀態、使用的 tokens。token 名稱見 `tokens.json`。原型 CSS 類別名稱放在括號內，方便對照畫布（`prototype/pirc-c.css`）。
+For each component: purpose, variants, states and tokens used. Token names are in
+`tokens.json`. Prototype CSS class names are in parentheses for canvas comparison
+(`prototype/pirc-c.css`, `pirc-f.css`).
 
-區隔原則：**浮起＝陰影、成組＝底色、細線只給表格與列表分隔**。同一個元件不要同時用外框和陰影。
+Separation principle: **raised = shadow, grouped = background tint, thin lines only
+for table and list separators**. Do not use both outline and shadow on one
+component.
+
+Every control and overlay — including the closed dropdown, opened list, nested
+menu, picker, sheet and transient states — must pass the UI gate in
+`plans/app-ui-consistency.md`. Never ship an unadapted framework visual.
 
 ---
 
-## 導航
+## Navigation
 
-### TopBar（c-top）
-- 高 56；左側一個動作（☰、返回、✕），標題以螢幕置中，右側最多兩個動作。
-- 標題：`title.bar`＋副標 `caption`，各一行省略。
-- 變體：手機（置中）、平板窗格（靠左）、深色終端（`terminal.*`）。
+### TopBar (c-top)
 
-### Drawer／Sidebar（c-drawer／c-side）
-- 手機：覆蓋式，寬 318，`surface.sidebar`，只有陰影（`elevation.float` 向右）。平板：寬 280 內嵌，右側一條 `line.hairline`。
-- 內容順序：品牌列（π、名稱、搜尋鍵、關閉）→ 聊天／工作切換 → 「新聊天／新工作」列 → 內容 → 底部排程、設定。
-- 文字左緣統一 24。
-- 「待你處理」列：黃點＋標題＋最急到期＋右側數字膠囊（`status.warningSoft`／`text.warning`），不用滿版色塊。
+- Height 56; one action on left (menu, back, close), title centered on screen, up
+  to two actions on right.
+- Title: `title.bar` + subtitle `caption`, one line ellipsis each.
+- Variants: phone (centered), tablet pane (left aligned), dark terminal
+  (`terminal.*`).
 
-### ModeSwitch（c-mode）
-- 兩段：聊天／工作；底 `fill.hover`，選中段 `surface.layer`＋細陰影；有待處理時「工作」右上 6px 黃點。
+### Drawer / Sidebar (c-drawer / c-side)
 
-### FilterChips（c-filter／c-fchip）
-- 高 32，全圓，底 `fill.hover`；選中改 `action.primary` 底、`action.onPrimary` 字。可橫向捲動。
-- 用於 workspace 篩選、對話頂部狀態列（高 30）。
+- Phone: overlay, width 318, `surface.sidebar`, shadow only (`elevation.float` to
+  right). Tablet: embedded width 280, right `line.hairline`.
+- Content order: brand row (π, name, search key, close) -> Chat/Work switch -> "New
+  chat / New work" row -> content -> bottom schedules, settings.
+- Text left edge 24.
+- "Needs you" row: yellow dot + title + earliest expiry + right number capsule
+  (`status.warningSoft` / `text.warning`), never full-width color block.
 
-## 列表
+### ModeSwitch (c-mode)
 
-### Row（c-row／c-drow）
-- 最小高 52（側欄 48），左右內距 16（側欄 12）。
-- 標題 `row`（400），副標 `secondary`。前置：狀態點、18 圖示或 32 方形圖示；後置：時間、數字、chevron、按鈕。
-- 狀態：一般、按下（`fill.hover`）、選中（`fill.active`）、停用（50%）。
+- Two segments: Chat / Work; background `fill.hover`, selected segment
+  `surface.layer` + subtle shadow; pending "Work" has 6 px yellow dot top-right.
 
-### InboxItem（c-inbox）
-- 成組底色：頁面上 `surface.layer`，側欄內 `fill.hover`，面板內 `surface.subtle`。
-- 內容：狀態點＋標題（500）＋到期（`text.warning`）；副標；動作列。
-- 狀態：待處理、確認中（轉圈＋「確認最新狀態…」）、已允許、已略過、已由他處處理（顯示處理者）。
+### FilterChips (c-filter / c-fchip)
 
-### GroupedList（c-group／c-grow）
-- 設定式：`surface.grouped` 頁底上放 `surface.layer` 分組，圓角 16，無外框；分隔線從文字起點（16）開始。
-- 分組標題 `label.section`，左緣 32。
+- Height 32, fully rounded, background `fill.hover`; selected `action.primary`
+  background with `action.onPrimary` text. Horizontally scrollable.
+- Used for workspace filters and conversation top status row (height 30).
 
-### StateDot（state-dot）
-- 7px；執行中（accent，脈動，減少動畫時不動）、等待（warning）、完成（success）、失敗（danger）、閒置（空心）。
-- 一律搭配文字，不只靠顏色。
+## Lists
 
-## 對話
+### Row (c-row / c-drow)
 
-### MessageUser（c-user）
-- `surface.bubble`，圓角 20，最大寬 82%，靠右；`body.reading` 但行高 24。
+- Minimum height 52 (sidebar 48), horizontal padding 16 (sidebar 12).
+- Title `row` (400), subtitle `secondary`. Leading: status dot, 18 icon or 32
+  square icon; trailing: time, number, chevron, button.
+- States: normal, pressed (`fill.hover`), selected (`fill.active`), disabled (50%).
 
-### MessageAssistant（c-asst）
-- 無容器，`body.reading`（16／28）；段落間距 10。底下一列訊息動作（複製、模型名），`caption`。
+### InboxItem (c-inbox)
 
-### RunCard（c-run）
-- 工具步驟的收合卡：`surface.subtle` 底、圓角 12、無外框。
-- 摘要列 44 高：chevron、「n 個工具步驟」、失敗數（✕＋文字）、相關檔名小膠囊。
-- 展開：每步驟一列（✓／✕＋指令或標題），輸出以 `code.bg` 等寬字區塊呈現。
-- 標題是規則式摘要，不假設有模型生成標題。
+- Grouped background: `surface.layer` on pages, `fill.hover` in sidebar,
+  `surface.subtle` in panels.
+- Content: status dot + title (500) + expiry (`text.warning`); subtitle; action row.
+- States: pending, checking (spinner + "checking latest state..."), allowed,
+  skipped, handled elsewhere (shows handler).
 
-### QuestionCard（c-int）
-- 浮起卡：`surface.layer`＋`elevation.card`，圓角 16。
-- 頭部：32 圓形圖示（`accent.soft`／`accent.default`）、問題 `title.card`、說明。
-- 選項（c-opt）：48 高，`fill.hover` 底，選中 `accent.soft`＋內框 1px accent；radio 標記。
-- 底列：到期（時鐘＋`text.warning`）、取消、送出。
-- 狀態：待答、送出中、已答（換成一行 ✓ 摘要）、過期（變淡並標示）、控制權不在此裝置（送出停用＋取得控制權）。
-- 變體：select（單／複選）、confirm（是／否）、input、editor（等寬輸入區）。
+### GroupedList (c-group / c-grow)
 
-### ComposerDock（c-dock）
-- 輸入框上方的目標／todo／佇列區：`surface.subtle`，上方圓角 16，左右各內縮 20。
-- 收合一列（狀態點、目標、進度 2/3）；展開列出步驟。鍵盤開啟時自動收合。
+- Settings style: `surface.layer` groups on `surface.grouped` page, radius 16, no
+  outline; divider starts at text edge (16).
+- Group title `label.section`, left edge 32.
 
-### Composer（c-composer）
-- 浮起面板：`surface.input`＋`elevation.float`（輸入中 `floatFocus`），圓角 28，左右距螢幕 12。
-- 輸入區最小 52；工具列 52：＋附件（無外框，按下才有底）、模型與思考按鈕（c-sel，全圓 `fill.hover`）、送出時機、停止、送出。
-- 送出鍵：`action.primary`（墨色）；空白時 `surface.subtle` 底＋`text.faint`；執行中且空白時變停止（墨色方塊）。
-- 變體：新對話、對話中、唯讀（控制權不在此裝置）、離線（上方顯示離線列）。
+### StateDot (state-dot)
+
+- 7 px; running (accent, pulsing, still under reduced motion), waiting (warning),
+  done (success), failed (danger), idle (hollow).
+- Always paired with text, never color alone.
+
+## Conversation
+
+### MessageUser (c-user)
+
+- `surface.bubble`, radius 20, max width 82%, right aligned; `body.reading` with
+  line height 24.
+
+### MessageAssistant (c-asst)
+
+- No container, `body.reading` (16/28); paragraph gap 10. Bottom message actions
+  (copy, model name), `caption`.
+
+### RunCard (c-run)
+
+- Collapsible tool-step card: `surface.subtle` background, radius 12, no outline.
+- Summary row height 44: chevron, "n tool steps", failure count (cross + text),
+  related filename capsules.
+- Expanded: one row per step (check/cross + command or title), output in `code.bg`
+  monospace block.
+- Title is a rule-based summary; do not assume model-generated title.
+
+### QuestionCard (c-int)
+
+- Raised card: `surface.layer` + `elevation.card`, radius 16.
+- Header: 32 circle icon (`accent.soft` / `accent.default`), question `title.card`,
+  explanation.
+- Options (c-opt): height 48, `fill.hover` background, selected `accent.soft` + 1
+  px accent inner border; radio mark.
+- Footer: expiry (clock + `text.warning`), cancel, send.
+- States: waiting, sending, answered (one-line check summary), expired (dimmed and
+  marked), control elsewhere (send disabled + take control).
+- Variants: select (single/multi), confirm (yes/no), input, editor (monospace input
+  area).
+
+### ComposerDock (c-dock)
+
+- Goal / todo / queue area above input: `surface.subtle`, top radius 16, inset 20
+  each side.
+- Collapsed one row (status dot, goal, progress 2/3); expanded lists steps.
+  Auto-collapses when keyboard opens.
+
+### Composer (c-composer)
+
+- Raised panel: `surface.input` + `elevation.float` (`floatFocus` when typing),
+  radius 28, 12 from screen sides.
+- Input area minimum 52; toolbar 52: + attachment (no outline, background only on
+  press), model and thinking buttons (c-sel, fully rounded `fill.hover`), send
+  timing, stop, send.
+- Send button: `action.primary` (ink); empty `surface.subtle` background +
+  `text.faint`; while running and empty becomes stop (ink square).
+- Variants: new conversation, in conversation, read-only (control elsewhere),
+  offline (disconnect row above).
 
 ### ModelSheet
-- 根畫面：GroupedList 兩列「模型」「思考強度」，右側顯示目前值。
-- 子清單：返回＋標題；選項列，選中打勾；選完回根畫面。
-- 模型不支援思考時，「思考強度」列停用並顯示「此模型不支援」。
 
-## 成果
+- Root: GroupedList two rows "Model" and "Thinking level", right side current
+  value.
+- Sub-list: back + title; option rows, selected check; returns to root when
+  chosen.
+- When model does not support thinking, "Thinking level" row disabled showing "This
+  model does not support it".
 
-### ResultCard（c-res）
-- 浮起卡：`surface.layer`＋`elevation.card`，圓角 16。
-- 內容：類型小標（`accent.pressed`，12／600）＋版本、狀態文字、標題 `title.card`、一行摘要、來源數；動作：複製、分享、「開啟」（primary 小按鈕）。
-- 狀態：生成中、完成、有新版本、失敗、不支援（見設計規格第 7 節）。返回時外框高亮 1 秒（2px accent）。
+## Results
 
-### ResultReader（c-reader）
-- 全螢幕：左上 ✕，置中標題，右側複製、分享。
-- 內容 `body.reader`，正文限寬 680；表格可橫向捲動；頂部「來自 … 第 n 則回覆」膠囊可回到原處。
-- 版本提示（c-note）：`accent.soft` 底。
+### ResultCard (c-res)
 
-## 工作面板
+- Raised card: `surface.layer` + `elevation.card`, radius 16.
+- Content: type label (`accent.pressed`, 12/600) + version, state text, title
+  `title.card`, one-line summary, source count; actions: copy, share, "Open" (small
+  primary button).
+- States: generating, done, new version, failed, unsupported (see design spec
+  section 7). Returning highlights outline for 1 s (2 px accent).
 
-### PanelTabs（c-ptabs／c-ptab）
-- 六格（聊天四格）等寬，高 56，圖示 20＋文字 12；選中 `fill.hover` 底＋`text.primary`＋600。
-- 數字徽章在圖示右上，`fill.hoverStrong` 底。
+### ResultReader (c-reader)
+
+- Full screen: top-left close, centered title, right copy and share.
+- Content `body.reader`, body max width 680; tables horizontally scrollable; top
+  "from ... reply n" capsule returns to source.
+- Version note (c-note): `accent.soft` background.
+
+## Work panels
+
+### PanelTabs (c-ptabs / c-ptab)
+
+- Six equal cells (four in chat), height 56, icon 20 + text 12; selected
+  `fill.hover` background + `text.primary` + 600.
+- Number badge at icon top-right, `fill.hoverStrong` background.
 
 ### GitView
-- 分支列（`surface.subtle`）、變更列（狀態字母方塊 M／?、檔名等寬、+n −n）、diff 區塊（`code.bg`，新增列綠底、刪除列紅底）、最近提交。
+
+- Branch row (`surface.subtle`), change rows (status letter square M/?, monospace
+  filename, +n -n), diff blocks (`code.bg`, added row green tint, removed red tint),
+  recent commits.
 
 ### FileBrowser
-- 路徑導覽（每段可點）；資料夾／檔案列；有變更的資料夾標 M。
+
+- Path navigation (each segment clickable); folder/file rows; changed folders mark
+  M.
 
 ### TerminalList
-- 說明、新終端、終端列（名稱、`路徑 · 欄×列 · 狀態`）、已結束可移除。
 
-### TerminalScreen（t-screen）
-- 全螢幕 `terminal.bg`；頂部 52（返回、名稱＋路徑與欄×列、字級、更多）。
-- 字元格 `mono.terminal`，最新一行貼底；游標用反白方塊。
-- 額外按鍵列：`terminal.keys.bg` 底，按鍵 40×38、圓角 8；Ctrl 可鎖定（反白）。
-- 狀態：執行中、已結束（底部顯示 exit code 與「關閉」）、無控制權（唯讀＋取得控制權）、斷線（頂部提示＋重新連線）。
+- Explanation, new terminal, terminal row (name, `path · cols x rows · state`),
+  finished removable.
 
-### TasksView／MemoryView／BrowserView
-- Tasks：背景工作區塊（`surface.subtle`，可停止）、teammates 列、任務板、訊息。
-- 記憶：狀態膠囊、觀察列（附來源）、反思區塊（兩行截斷＋展開）。
-- 瀏覽器：預覽框（網址列＋頁面截圖，標出 agent 游標）、接管／歸還按鈕、分頁數、錄影狀態、操作紀錄。
-- 空狀態（c-empty）：置中標題＋一句說明，不放插圖。
+### TerminalScreen (t-screen)
 
-## 待處理與通知
+- Full screen `terminal.bg`; top 52 (back, name + path and cols x rows, font size,
+  more).
+- Character cell `mono.terminal`, newest line at bottom; cursor inverse block.
+- Extra key row: `terminal.keys.bg` background, keys 40x38, radius 8; Ctrl can lock
+  (inverted).
+- States: running, ended (bottom exit code and "Close"), no control (read-only +
+  take control), disconnected (top notice + reconnect).
+
+### TasksView / MemoryView / BrowserView
+
+- Tasks: background work blocks (`surface.subtle`, stoppable), teammates rows, task
+  board, messages.
+- Memory: state capsule, observation rows (with source), reflection block
+  (two-line truncation + expand).
+- Browser: preview frame (address bar + page screenshot with agent cursor marked),
+  take over / return buttons, tab count, recording state, operation log.
+- Empty state (c-empty): centered title + one sentence, no illustration.
+
+## Pending items and notifications
 
 ### ActivitySheet
-- 底部面板：標題「待處理與動態」；「待你處理」區（依到期）；「最近動態」時間序列表（時間、狀態點、標題、副標）；底部說明「看過不等於處理完」。
+
+- Bottom sheet: title "Pending and activity"; "Needs you" section (by expiry);
+  "Recent activity" chronological list (time, status dot, title, subtitle); footer
+  "Seeing is not handling".
 
 ### ConfirmSheet
-- 從通知或卡片進入：來源說明列（`surface.subtle`，綠點＋「已重新確認…」）、內容、雙按鈕（次要＋primary）。
-- 變體：回答問題（預選答案）、執行錯過的排程、已被處理（只有「好」）、無法確認（只有「重試」）。
 
-### QuickReplyWindow（c-pop）
-- App 繪製的底部浮窗：左右 10、圓角 26、`surface.layer`、較重陰影。
-- 頭部：π、來源、開啟完整對話、關閉；內容：到期、問題、選項；雙按鈕；底部控制權說明。
-- 狀態：確認中、可回答、已送出、已被處理。
+- Entered from notification or card: source explanation row (`surface.subtle`,
+  green dot + "reconfirmed..."), content, two buttons (secondary + primary).
+- Variants: answer question (preselected answer), run missed schedule, handled
+  (only "OK"), cannot confirm (only "Retry").
 
-### AndroidNotification（系統繪製，僅內容規格）
-- 收合、展開（最多 3 選項）、錯過排程、即時進度、完成／失敗、已處理、過期、鎖定畫面公開版本。見通知元件板。
+### QuickReplyWindow (c-pop)
 
-## 共用
+- App-drawn bottom window: 10 sides, radius 26, `surface.layer`, heavier shadow.
+- Header: π, source, open full conversation, close; content: expiry, question,
+  options; two buttons; footer control explanation.
+- States: checking, answerable, sent, handled.
 
-- Button（c-btn）：44 高、全圓；變體 default（`fill.hover`）、primary（accent）、dark（`action.primary`）、ghost（`line.default` 內框）、danger（`status.dangerSoft`）、small（36）。
-- IconButton（c-ib）：44 圓形，圖示 22、線寬 1.75。
-- Switch（c-switch）：52×32；開啟 accent。
-- Segmented（c-seg）：同 ModeSwitch 外觀。
-- Toast（c-toast）：`text.primary` 底、`surface.page` 字，底部 120 上方。
-- LoadingOverlay（c-loading）：整頁；「正在重新連線並取得最新狀態…」＋說明「確認之前不顯示可操作的按鈕」。
-- ProposalTag（tag-new）：**只用於設計稿**，標示提案能力；實作時移除。
+### AndroidNotification (system drawn, content spec only)
+
+- Collapsed, expanded (max 3 options), missed schedule, live progress,
+  done/failed, handled, expired, lock-screen public version. See notification board.
+
+## Shared
+
+- Button (c-btn): height 44, fully rounded; variants default (`fill.hover`),
+  primary (accent), dark (`action.primary`), ghost (`line.default` inner border),
+  danger (`status.dangerSoft`), small (36).
+- IconButton (c-ib): 44 circle, icon 22, stroke 1.75.
+- Switch (c-switch): 52x32; on accent.
+- Segmented (c-seg): same look as ModeSwitch.
+- Toast (c-toast): `text.primary` background, `surface.page` text, above bottom 120.
+- LoadingOverlay (c-loading): full page; "Reconnecting and fetching latest
+  state..." + explanation "No actions shown before confirmation".
+- ProposalTag (tag-new): **design draft only**, marks proposed capability; remove
+  in implementation.
 
 ---
 
-## 方向 D 與 E 的元件
+## Direction D and E components
 
-- D：見 `design-spec-D.md` 第 13 節（任務列、工作區、預覽、行事曆等，類別前綴 `d-`、`k-`）。
-- E：見 `design-spec-pots.md` 第 10 節（頭像、狀態標記、聊天列、分頁列、交接項、動態、視角、統計、版型外殼，類別前綴 `e-`）。
-- E 調整了 C 的兩個元件：Drawer 改成推開頁面；TopBar 在電腦版的對話中不顯示返回鍵。
+- D: see `design-spec-D.md` section 13 (task row, workspace, preview, calendar,
+  etc., prefixes `d-`, `k-`).
+- E: see `design-spec-pots.md` section 10 (avatar, state badge, chat row, tab bar,
+  handoff item, activity, perspective, stats, layout shell, prefix `e-`).
+- E adjusted two C components: Drawer pushes the page aside; TopBar has no back
+  button in desktop conversation.
+
+---
+
+## Direction F components (P72 overrides apply)
+
+F adds appearance, motion and feedback. E decides layout and flow. Shared style
+work (surface, buttons, overlays, fields, menus/pickers) lives in
+`plans/app-ui-consistency.md` P0-2; implement each shared component once.
+
+### PotAvatar / PotAppearance (prototype `BotF`, `data/pot-avatar.json`)
+
+- **Purpose:** draw the pot identity in all surfaces. Entry point
+  `components/avatar.dart` separates the ordinary user avatar from the pot painter.
+- **Sources:** creature (default; shape + two eyes, no mouth; long capsule default;
+  auto contrast; natural rhythm), solid color (E 5 avatar colors + optional simple
+  first letter), custom image (512x512 PNG thumbnail clipped to shape mask).
+- **Internal data (not all settings):** `PotAppearance` holds source, shape ID,
+  seed for random shape, color, image reference and crop parameters; painters also
+  accept internal eye form, motion style, parts and expression for states/lab.
+  P72 settings expose only color and shape; solid color keeps first-letter display;
+  image exposes only pick, composition correction and shape mask. No editor for eye
+  shape, eye color, motion style, parts, expression binding or per-item badges.
+- **Geometry:** 12 basic + 8 special + seeded random shapes; coordinates in 100x100
+  grid scaled to size; 12-point eye paths with `eyeMorph` 320 ms path
+  interpolation; symbols/dizzy spiral separate overlays; 32 px and below eyes
+  enlarged 1.3x; verified sizes 20, 28, 32, 36, 48, 88 logical px.
+- **States:** nine backend-fact states (idle, received, thinking, replying,
+  working, waiting, done, paused, cannot work) resolved by scope then priority
+  (`plans/app-ui-f.md` §4.2). 13 short internal expressions; default question =
+  asks you, exclamation = failure; proactive expressions off by default. Only
+  latest valid plays once, 1-2 s. History/read-only static; deleted author keeps
+  retained data.
+- **Quiet/list:** only working breathing and staggered blinking; no special
+  actions; group animates only live speaker. Off-screen/hidden/background stops
+  ticker and timers.
+- **Outline:** merged body+parts path filled/stroked with surrounding background,
+  outward 2.4 px, no shared round frame; follows body motion.
+- **Tokens:** body/eye contrast (`pot.palette.*`, `pot.eye.*`), `pot.smallEye.*`,
+  `pot.outline.width`, `motion.loop.*`, `motion.duration.*`, `motion.curve.*`.
+- **Accessibility:** reads "name, state"; expressions/decor skipped; static look
+  under reduced motion and full off remains distinguishable.
+
+### PotBadge (part of `pot_avatar`)
+
+- One badge maximum, priority shut down > quota used up > waiting > typing >
+  working > paused > group host.
+- Defaults all off for creature, all on for solid/image; no per-badge editor.
+- Size `max(14, round(size * 0.34))`; typing/working capsule width 1.55x; 2 px ring
+  in surrounding background; centered on per-shape badge anchor.
+- Content/icons: typing three dots jumping; working three white dots (dark text
+  color token in dark); waiting solid; lead gold circle (#E0A526) + white crown,
+  group only; quota gauge; off power; paused pause. Light/dark badge colors in
+  tokens.
+- Not used as a second state layer on top of creature eyes/expressions.
+
+### PotLookForm / AvatarPicker (app side; reference E7/E24 + F lab)
+
+- Shared create/settings appearance editor and draft (no design image for final
+  simplified editor). Reuses fixed-top shrinking preview, grouped sheet, selected
+  check + inner frame, grid shape sheet, 32 swatches with 44+ hit area, large-text
+  labels, reader names and keyboard focus.
+- **Additions relative to draft:** direct color + shape only; "More shapes" grid
+  sheet in pirc style; randomize (color/shape/random seed) with undo; source
+  switch preserving draft; image entry opens `AvatarCropScreen`; cancel writes
+  nothing; done commits once; failure keeps preview/editing; revision conflict
+  refetches first. Reference screens: E7, E24, `screenshots/F-外觀實驗室/08`.
+- Solid color keeps first letter; no old-avatar conversion; existing test data
+  lacking appearance gets new default.
+
+### AvatarCropScreen (reference `screenshots/F-圖片調整`, `PhotoF`, plan §4.3)
+
+- Top bar cancel / Adjust image / done; crop area 360 high (#18191C) with 280x280
+  mask centered top 40 (token crop area 280); dark mask outside shape path, 1.6 px
+  white border, thirds lines while dragging (250 ms fade).
+- Six shape mask options; zoom 1-3x; brightness -50 to +50; previews 88, 48 with
+  badge, 28, dark 48 sharing formal painter.
+- Drag, pinch, wheel (x1.06 per step), clamp cover; reset, change image, cancel,
+  done. Store original + relative center, scale, brightness, shape mask + 512x512
+  PNG thumbnail not baking shape. Additions beyond screenshots: real picker and
+  failure/cancel handling.
+
+### TypingBubble / GroupTypingStack (reference F-手機 04/10, plan §6.2–6.3)
+
+- Three-dot bubble: height 40, min width 62, bottom-left radius 6, others 18; dot
+  diameter 6, gap 4; 1.2 s cycle, 150 ms stagger, max rise 4; reduced static;
+  reader "name is replying". Appears only after real reply state for this thread
+  and 250 ms threshold; never delays content; timer bound to reply ID.
+- Reply content replaces in place: whole reply 0.9 -> 1 bottom-left + fade 250 ms
+  (no dots fast reply also in place); character-by-character off by default,
+  batches grapheme clusters, 150 ms tail height, tap blank reveals all, rich blocks
+  whole, reader once.
+- Group stack: at most three 28 px avatars beside same dots, overlap 7, along
+  shape outlines, then `+N`; stable join/arrival order; pop 360 ms spring; remove
+  only when last round ends with 200 ms gap fill; same pot no bounce;
+  woken/refused/working-only do not join. `+N` list reuses group member row and
+  pirc sheet (record reference/differences), focus preserved when members change;
+  eight replying = three + `+5`.
+- Activity row under DM header: 12 px spinner + summary, height 0 <-> 16 standard
+  250 ms, change local 300 ms enter; no persistent replying text; list preview
+  unchanged.
+
+### HandoffLabel / WorkCard / ProgressRing (reference F-手機 06/07/11/12, plan §9)
+
+- WorkCard: expands 300 ms enter height + fade in place; ring follows state; result
+  in place; multiple works independent.
+- HandoffLabel (no separate card): only confirmed `handoff.confirmed`; arrow, 20 px
+  receiver avatar, name, work, ring; expands 300 ms; receiver shows received then
+  breathing only if working; prototype 700 ms not a business state; proposals stay
+  on original card.
+- ProgressRing (24 grid): circle center 12,12 r 9, length 56.55; check to (10,17)
+  then (19,7), length 22.05; running 14-unit arc 1 s/lap wraps at seam; confirmed
+  success waits current lap then 650 ms extract combined path start 0 -> 56.55 and
+  length 14 -> 22.05, color accent -> success 250 ms; stroke 2.4 round; static
+  complete check without replay; reduced static circle/check. Non-success states
+  use plan UX-07 symbols and never pass through check.
+
+### PircNavigationBar / tabs (reference F-手機 08/09, plan §8)
+
+- Bottom bar/rail indicator block 60x32 radius 16 `accent.soft`, slide 300 ms
+  enter; selected icon 420 ms spring bounce 1 -> 1.14 -> 1, fill fades 18% over 250
+  ms, text 250 ms; new badge pop 400 ms spring, number roll up 320 ms enter;
+  content fade + 16 local shift 250 ms; fast reversal converges latest; hidden tabs
+  not rebuilt; no stacked route transitions.
+- Shared slider/switch press feedback uses `standard`/`enter`/`fast` tokens; press
+  buttons shrink 94-96%.
+
+### VeryLongMessageFold (reference: reused text action inside bubble, plan §7)
+
+- No new bubble shell; reuse the text action inside the bubble. Collapsed preview
+  ends on whole line; explicit "Show full message" (`顯示完整訊息`) with down arrow
+  / "Collapse" (`收合`) with up arrow; tap expands in place, no whole-page jump, no
+  gradient over last line.
+- Threshold by actual content width/font/scale/layout height: smaller of 12 whole
+  visual lines and 50% stable visible height, min 3 lines; whole-block budget for
+  code/tables/images/multi-paragraph docs; bounded block preview when first block
+  too tall; no control when under limit.
+- Actions/warnings outside body; stable ID fold choice persists across reload,
+  reconnect, rotation, width; recompute overflow but do not auto-fold manual
+  expand; anchor scroll compensation; local fade for cross-screen changes;
+  full copy/search; hidden part not focusable; search hit expands locally first.
+- States to add beyond design images: expanded, collapsed, narrow height trigger,
+  large font, streaming crossing threshold, selection active, scrolled-up mode,
+  work document body.
+
+### MotionPreference rows (reference E22 grouped settings, plan §3)
+
+- Reuse E22 grouped settings, selected check and shared switches/segmented rows.
+- Motion effects: Follow system / Full / Reduced / Off (effective strength lower
+  of system and app; off no transitions/loops/per-char display).
+- Switches: Avatar movement (on), Show replies character by character (off), Allow
+  pots to express themselves proactively (off; pending load treated off), Natural
+  idle motion (on), Haptic feedback (on, supported devices). Grouped rows use pirc
+  style; all copy through zh-TW/en l10n.

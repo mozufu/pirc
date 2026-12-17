@@ -1,155 +1,379 @@
-# pirc 設計 · 重點決定
+# pirc design - Key decisions
 
-2026-11-23 · 目前方向是 **E（聊天式 pots）**。E 沿用 D 的架構與 C 的視覺。
+2026-12-17. Current direction: **E (chat-style pots) + F (motion and pot
+appearance)**. E builds on D's unified-conversation architecture and C's visual
+language. F changes only how pots look and how the interface moves; it does not
+change E's layout or flows. Where F conflicts with E, F wins.
 
-閱讀順序：先看本文件，再看 `design-spec-pots.md`（E 規格），需要細節時查 C／D 的規格。
-
----
-
-## 1. 現在的方向：E · 聊天式 pots
-
-### 版面
-- **分頁**：手機底部分頁列，依序是聊天、工作、動態、行事曆。
-  - 聊天：只放 pots 與群組。
-  - 工作：session，依專案分組。
-  - 動態：pots 做的每件事。
-- **側欄**：左上 ☰ 打開。
-  - 內容只有主機狀態。
-  - 底部依序是「設定」按鈕、亮暗切換、你的頭像與名字（點進去是使用者與用量）。
-  - 打開時把頁面推開，不蓋在上面，所以不會有被切一半的圖示（穿模）。
-- **工作（session）不放頭像或資料夾圖示**。誰在協調，用文字寫在「From 測試員」或「你」。
-- **pots 頭像右下角只有兩種標記**：
-  - 綠色三點膠囊（高 16）＝工作中。
-  - 灰點＝無法工作，包括暫停、額度用完、主機或模型都不能用。
-  - 可以工作時不標；封存的 pots 不出現在列表。
-- **對話樣式**：pots 對話用泡泡加頭像；工作沿用 D 的文件式對話。
-- **決定卡**：標題前不放圖示。
-
-### pots（好友）與群組
-- **新增 pots 共四步，建立時就把所有設定配好**：
-  1. 外觀與個性：頭像、名字、soul。
-  2. 工作內容：簡介、工作說明、負責的事。
-  3. 能做什麼：
-     - 能做到哪裡：只回答／觀察並建議／可以開始工作。
-     - 能看什麼。
-     - 私訊其他 pots：傳送與接收分開設，各自可選所有／選擇的／關閉，預設開啟。
-     - 開工位置、額度、同時進行的工作數。
-     - 自主檢視：預設隨「能做到哪裡」——只回答是關閉，觀察並建議與可以開始工作是每 2 天；使用者自己選過之後，再改「能做到哪裡」不會動它。只回答的 pot 也可以自己打開。
-  4. 模型：
-     - 主模型加上依序的備援。
-     - 思考程度，以及「依情況自己調整」。
-     - 開工作時可以用的供應商／模型，每個模型設成「直接用」或「先問你」。
-- **個性與工作說明不給任何權限**。
-- **依情況自己調整思考程度**：平常用設定的程度，需要時自己調高或調低，**不會問你**；每次調整都記在動態並寫出原因。
-- **pots 要用更強的模型，就是開一個工作、選好模型、跟它對話**。只能選被允許的模型。
-- **「先問你」的模型，核准畫面只有三個選項**：拒絕、拒絕並說明原因、允許這一次。
-- **額度一律用金額或 token 計算**，不用「幾個工作」。同時進行的工作數是另一個上限。
-- **群組**：
-  - 建立與設定時都能改名稱和頭像，頭像預設用成員頭像。
-  - 沒有 @ 任何人時由**主持**回覆並分工；@ 誰就由誰回。
-  - **權限不因為在同一個群組而合併**；主持把事交給別人時，對方只用自己的權限。
-
-### 交接、暫停、封存、刪除
-- **pots 之間隨時可以交接**，不必移除。pots 自己提出的交接要你確認。
-- **交接只轉移事情，不轉移權限**。接手者權限不夠時會標出來，範圍會縮小，不會自動加權限。
-- **暫停只是提示**：列出哪些暫停、哪些照常，不移交任何東西。
-- **封存（可恢復）或刪除（刪除個性、記憶、設定）**：
-  - 先逐項決定負責的事、追蹤、它協調的工作、群組主持要交給誰。
-  - 再列出會失效的與會保留的。
-  - 執行順序是先交接、再撤銷權限。
-
-### 透明度
-- **動態**：記錄 pots 之間的私訊、交辦、送進工作的指示、讀取的檔案、思考程度調整、備援切換、提議交接。**沒有你看不到的頻道**。
-- **pots 的視角**：唯讀模擬它看到的聊天列表與對話紀錄，右邊是它送出的訊息，包含送進工作的指示；不能用它的身分發訊息。
-
-### 設定與使用者
-- **設定頁**：
-  - 帳號
-  - AI：pots、模型供應商、你的預設模型、記憶
-  - 通知與權限
-  - 一般：語言、外觀、文字大小、時區、打開 App 時、觸覺回饋
-  - 資料
-  - 關於
-- **設定 → pots**：
-  - 最上面是全部 pots 的合計上限（每月金額、每天 token）、用完時怎麼處理、動態保存天數。
-  - 下面列出所有 pots，點一位打開它的完整設定，內容和建立時的四步相同。
-  - **沒有全域的 pots 設定頁**。
-- **使用者與用量**：
-  - 總覽數字。
-  - token 活動：每日熱度圖、每週、累計。
-  - 本月誰用了多少、用了哪些模型。
-  - 可以改名字與頭像；分享時只產生圖表圖片。
-
-### 尺寸
-| 可用寬度 | 版型 |
-|---|---|
-| ≥ 1200（電腦） | 分頁列 72＋列表 340＋內容。<br>需要時開右欄 400，放 pots 派的工作、群組資訊、pots 資料。<br>對話限寬 760、設定類限寬 720。 |
-| 900–1199（平板橫向） | 分頁列＋列表 320＋內容；右欄類內容取代中間。 |
-| < 900（平板直向） | 分頁列＋一個窗格：點進對話整個換成對話，← 回列表；資訊類從右側滑出 440。 |
-| < 600（手機） | 底部分頁列，單一畫面。 |
-
-切換版型時保留目前對話、捲動位置、草稿、右欄內容。
+Reading order: this document first, then `design-spec-F.md` (F specification) and
+`design-spec-pots.md` (E specification); see C/D specifications for details.
+Implementers of F also read `flutter-F.md`. Owner decision P72 and
+`plans/app-ui-f.md` override older text in this directory.
 
 ---
 
-## 2. D · 統一對話（架構調整）留下來的決定
+## 0. F - Motion and pot appearance (newest; wins over E on conflict)
 
-E 沿用以下內容，畫面在 `screenshots/D-*`：
+**Owner decisions P72 and `plans/app-ui-f.md` take priority.** F conveys state
+through motion and expression with less text. The interface stays quiet; text is
+kept for content, confirmed progress, risks needing a human decision and next
+steps. The pot being interacted with is the motion focus.
 
-- 沒有聊天／工作之分；一個對話可以有多個任務，任務列放在頂部。輸入框可以選訊息要傳給誰。
-- **工作區**：主機、主要資料夾、掛載。切換或移除掛載時：
-  1. 先預覽，再套用。
-  2. 撤銷舊權限完成前，不在新位置開工。
-  3. 失敗也不恢復舊權限。
-- **離開、刪除專案**：預覽分開列出會中斷、會刪除（擁有的）、保留（只是引用）、仍有的獨立權限。
-- **檔案**：已保存的附件和即時檔案參照分開；後者每次都要檢查目前權限。
-- **行事曆**：
-  - Agent 任務的執行目標是「專案＋工作區」；目標被移除時暫停並要你重選，不會自動換地方。
-  - 錯過的執行要你允許才補跑。
-- **通知分級**：立即／摘要／不通知。
-- **「From pots」標示一律由後端給予**，不能用文字冒充。
+### Pot appearance
 
-## 3. C · 網頁風格留下來的決定
+- **Three appearance sources:** default creature body + two eyes; solid color with
+  optional first letter; custom image clipped to a selected shape.
+- **Pot settings pick only color and shape.** The creature always has two eyes and
+  no mouth, long capsule eyes by default, automatic contrast and a natural rhythm.
+  There is no editor for eye shape, eye color, motion style, parts, expression
+  binding or per-item badges. Randomize changes only color and shape (a random
+  shape keeps an internal stored seed). The F lab may show internal forms; do not
+  copy them into settings as they are.
+- **Appearance sources:** keep F's creature, solid color, and the existing image
+  upload entry. Solid color keeps the simple first-letter display. Image offers
+  only picking, composition correction and a shape mask. These entries add no
+  adjustable parameters to the creature.
+- **Shapes:** 12 basic shapes, 8 special shapes (flower pot, pudding, slime, ghost,
+  sprout, apple, gummy, cat ears; most have a special small action), and random
+  shape generated from a stored seed so every device matches. Every shape must
+  keep eyes visible at 28 px and define eye placement/scale and badge anchor.
+- **Outlines:** group stacking and badges use an outline following the actual body
+  and parts (merged silhouette), not a shared round frame. Outward exposure
+  roughly 2.4 px, colored as the surrounding background.
+- **New pots:** use the new specification directly, assigned combinations without
+  repetition (stagger colors, then shapes). Existing test data lacking an
+  appearance gets the new default. There is no old-avatar conversion, per-item
+  color mapping, dual-track compatibility, migration prompt, or dedicated flow to
+  switch back. Do not clear conversations, permissions or other data for this.
 
-E 沿用以下內容，畫面在 `screenshots/C-*`：
+### States, expressions and switching
 
-- 視覺：
-  - 沿用網頁的圓角、陰影、系統字體、Lucide 線條圖示。
-  - 主色改成較沉的 #4B6BA6；送出鍵用墨色，藍色只給選取、連結、執行中。
-  - 每個表面只用一種區隔方式：浮起的用陰影、成組的用底色、細線只給表格與列表分隔。
-  - 深色模式靠明度差區分層次。
-- 模型與思考程度：輸入框只留一個入口，打開後是設定式兩列。
-- **Android 大型互動通知**：
-  - 選項直接放在通知上，最多 3 個。
-  - 點了先開 App、重新取得狀態，確認仍有效後才顯示預選答案，**不會直接送出**。
-  - 其他狀態：已被其他裝置處理、已過期、鎖定畫面只顯示標題。
-- **下方快速回應視窗**：顯示在其他 App 上層，狀態確認前按鈕不能按。
-- 工作面板（檔案、Git、終端、Tasks、記憶、瀏覽器）與全螢幕終端，沿用 Android 現有的終端列表。
-- 狀態一律用文字加符號，不只靠顏色；失聯後不宣稱成功、不自動重送。
+- **Nine states:** idle, received, thinking, replying, working, waiting for you,
+  done, paused, cannot work. All come from backend facts. Replying in this
+  conversation and running work are separate facts.
+- **Resolution:** filter by surface scope, pick one primary state by priority, then
+  consider short expression. Pure function, unit-tested; display priority never
+  changes backend state, permissions, unread counts or work results.
+- **Expression library:** 13 internal forms. Default real-event expressions are
+  only question = asks you and exclamation = failure needs handling; asleep and
+  sweating are not used by default. Short expressions last 1-2 s; only latest valid
+  one plays; repeated event plays once; unknown values ignored; history backfill
+  never replays; expressions never decide success, payment, authorization or a tool
+  trigger.
+- **Allow pots to express themselves proactively: off by default.** Always off when
+  unset, reset, or preference not finished loading. Applies only to current chat
+  events received afterward; turning off removes proactive expressions immediately.
+  It does not turn off real state, the question mark or failure prompts needing
+  handling. There is no expression-binding editor in settings.
+- **Eye switching:** eyes morph directly between 12-point closed paths over 320 ms
+  with `eyeMorph`, no fade and no closing first; a mid-morph target change
+  continues from current path. Dizzy spiral and symbols are separate overlays.
+- **Bottom-right badge:** priority shut down > quota used up > waiting for you >
+  typing > working > paused > group host. Show at most one. Defaults all off for
+  creature (expressions already speak), all on for solid color and image. Group
+  host is gold circle + white crown and only in groups. No per-badge editor.
+- **Replaces E's "only two badges":** the old green working capsule and gray dot
+  appear only in solid-color/image sources (or internal test surface), never as a
+  second state system on top of the creature.
+- **Motion language:** breathing = running; three dots = replying in this
+  conversation; float-up = new content; expand/collapse = details; push-in = next
+  level; slider = switch; ring closing into check = completed successfully; short
+  shake = invalid; dimmed and still = paused/unavailable; background flash once =
+  needs attention. Never repeated flashing, glow, glass or decorative floating orbs.
+- **Motion budget:** list low; current conversation high; group medium; profile
+  high; settings low; off-screen/background stopped. Return shows latest state with
+  no catch-up replay.
+- **Reduced motion and off:** effective strength is lower of system and app
+  selection (Follow system / Full / Reduced / Off). Reduced keeps necessary 150 ms
+  linear fade; avatar flight, eye morph, handoff expand and completion icon go
+  straight to end; loops stop in each state's static look; static three dots and
+  full ring remain distinguishable. Off drops even the fade; no visual transitions,
+  loops or per-character display run. System limits take priority. Screen readers
+  get equivalent information; do not pile state text back onto screen.
+- **Local interaction preferences:** motion effects; avatar movement (on); show
+  replies character by character (off; displays already received content, never
+  fakes streaming); allow proactive expressions (off); natural idle motion (on;
+  only idle blinking and special small actions stop when off); haptic feedback (on,
+  supported devices only, separate from visual motion). Appearance data is stored
+  with the pot in the Gateway; local preferences stay on device.
+
+### Motion in chat
+
+- **DM enter:** avatar flies from list to header (preference on by default,
+  skipped for reduced motion, off, no endpoints, or both columns visible), page
+  pushes in over 300 ms, list retreats 26% with dark scrim 6% light / 30% dark;
+  back 200 ms. Avatar flight 340 ms forward, 260 ms back.
+- **Reply:** three dots mean only that this pot is replying in this conversation.
+  Show only after real reply state and 250 ms threshold (skip if real message
+  arrives/cancelled earlier); never delay content for animation. "Stop this reply"
+  in a DM, "Stop current work" in work, and "Pause pot" in management are three
+  distinct actions and never stand in for one another.
+- **Activity:** "what is happening now" appears only under DM header title with a
+  real summary and 12 px spinner; list preview unchanged.
+- **Whole message:** default reply replaces three dots in place, growing 0.9 -> 1
+  from bottom-left and fading in over 250 ms. Character-by-character display is off
+  by default, works only on already received content in grapheme batches with 150
+  ms tail height adjustment, and can be revealed immediately by tapping blank text
+  area.
+- **Work cards and handoff:** work card expands in place over 300 ms; ring follows
+  state. Handoff label appears under sender's message only after confirmed
+  `handoff.confirmed`, with receiver avatar, name, work and ring; the prototype's
+  700 ms is not a business state. Proposal/refusal/withdrawal stay on original
+  card and never guess message association.
+- **Progress ring:** one path, running arc 1 s per lap, after confirmed success
+  finish current lap then close into check over 650 ms; result and controls update
+  immediately. Non-success never passes through check; first-load completed,
+  scroll-back and reduced motion show terminal directly.
+- **Groups:** at most three 28 px avatars beside three dots, then `+N` (eight
+  replying = three + `+5`), in stable join order by actual arrival; tap opens list
+  reusing group member row and pirc sheet; `@everyone` keeps existing routing and
+  visible scope. Only live speakers animate.
+- **Tabs and buttons:** indicator block 60x32 slides 300 ms, icon bounce 420 ms,
+  text 250 ms; new badge pops 400 ms, number rolls up 320 ms; tab content fades and
+  shifts 16 over 250 ms. Buttons press 94-96%; send/stop icons morph (150 ms / 250
+  ms). New rows float in over 300 ms.
+- **Very long messages collapsed by default:** show readable beginning in place
+  with explicit "Show full message" (`顯示完整訊息`); after expanding it becomes
+  "Collapse" (`收合`). Full data, search and copy remain complete; actions and
+  warnings stay outside collapsed area. Decision uses actual content width, font,
+  scale and layout height; first-round plain text limit is smaller of 12 whole
+  lines and 50% stable visible height, minimum 3 lines; rich blocks use same budget
+  as whole blocks. Details in `design-spec-F.md` §3.7 and `plans/app-ui-f.md` §7.
+
+### F backend and settings needs
+
+- `thread.typing`: pot starts/ends replying in a thread, with reply/run ID, stage,
+  version and expiry; separate from `pot.working`.
+- `pot.activity`: short public summary bound to conversation and work/reply ID.
+- `handoff.confirmed`: sender, receiver, work ID, source thread/message, confirmed
+  version.
+- `pot.expression`: optional whitelisted expression a pot attaches in chat.
+- Appearance data stored with the pot in Gateway: source, swatch/shape IDs,
+  required seed, image reference and crop parameters with explicit types and
+  validation. Gateway stores permission-controlled original and 512x512 PNG
+  thumbnail. Local preferences: motion effects, avatar movement,
+  character-by-character, proactive expressions, natural idle, haptics.
 
 ---
 
-## 4. 還沒決定的事
-- 封存的 pots 恢復後，交接出去的事要不要問你是否拿回。設計稿目前不自動拿回。
-- 群組和專案的關係：目前分開，群組可以綁專案。
-- 摘要時間、勿擾預設、App 登入方式（D 遺留）。
+## 1. Current direction: E - chat-style pots
 
-以下原本列在這裡，已在 pirc 0.11.0 計畫中決定（`plans/README.md`，2026-11-24）：
-- 交接時，給原 pots 的同意會轉給接手者，開始前重新檢查權限（P8）。
-- pots 之間可以不經主持直接交辦，條件是傳送方有交辦權、接收方有執行權（P8）。
-- 每位 pots 的記憶互相隔離（P8）。
-- @所有人保留，只有使用者能用，送出前提醒會叫醒每位 pots（P9）。
-- 成果更新由使用者切換，不自動切換（C 的 3A，P1）。
+### Layout
 
-## 5. 需要後端支援（E 新增；C、D 的需求見各自規格）
-1. 多個 pots 身分，每位各自有個性、記憶、負責的事、授權、額度與暫停狀態。目前 `plans/pots/design.md` 第一階段只有一個 pots 身分。
-2. 群組：成員、主持、名稱與頭像、綁定專案，以及訊息路由（主持、@ 某位、所有人）。
-3. pots 之間的私訊與交辦都要成為有紀錄的事件，使用者全部可讀；每位 pots 有自己的私訊傳送與接收規則。
-4. 動態紀錄與「視角」查詢，可依 pots 篩選與分頁，保存天數可以設定。
-5. 交接、封存、刪除：
-   - 有版本的移轉。
-   - 接手時重新檢查權限。
-   - 先交接，再撤銷權限。
-6. 模型相關設定：主模型與備援順序、思考程度與自動調整、開工作可用的模型與「先問你」規則、一次性的核准事件。
-7. 額度以金額或 token 計算，包含每位 pots 與合計；同時進行的工作數另外計算。
-8. 用量統計：每日 token、費用、連續使用天數、依來源與依模型的分布。
+- **Tabs:** mobile bottom bar in order Chat, Work, Activity, Calendar.
+  - Chat: only pots and groups.
+  - Work: sessions grouped by project.
+  - Activity: everything pots do.
+- **Sidebar:** top-left menu opens it.
+  - Content is host status only.
+  - Bottom in order: Settings button, light/dark toggle, your avatar and name
+    (opens user and usage).
+  - Opening pushes the page aside rather than covering it, so no half-cut icons.
+- **Work (sessions) has no avatar or folder icon.** Who coordinates is written as
+  text: "From Tester" or "You".
+- **Pot avatar bottom-right badges (superseded by F, see section 0):**
+  - Green three-dot capsule (height 16) = working.
+  - Gray dot = cannot work, including paused, quota used up, host or model
+    unavailable.
+  - No badge when able to work; archived pots do not appear in lists.
+- **Conversation style:** pot conversations use bubbles plus avatars; work keeps
+  D's document-style conversation.
+- **Decision card:** no icon before title.
+
+### Pots (contacts) and groups
+
+- **Creating a pot has four steps; all settings are set at creation:**
+  1. Appearance and personality: avatar, name, soul.
+  2. Work content: summary, work instructions, responsibilities.
+  3. What it can do:
+     - Reach: answer only / observe and suggest / may start work.
+     - What it can see.
+     - Direct messages to other pots: send and receive separately, each all /
+       selected / off, default on.
+     - Work location, quota, simultaneous work limit.
+     - Autonomy review: default follows reach (answer-only off, observe/work every
+       2 days); once the user chooses an interval, changing reach does not
+       overwrite it. An answer-only pot may enable it. (P61)
+  4. Model:
+     - Primary model plus ordered fallbacks.
+     - Thinking level and "adjust automatically as needed".
+     - Providers/models allowed when starting work, each "direct" or "ask first".
+- **Personality and work instructions grant no permissions**.
+- **Adjust thinking automatically as needed:** normally use configured level; raise
+  or lower as needed **without asking**; record every adjustment in Activity with
+  reason.
+- **To use a stronger model, start a work, choose the model and talk to it.** Only
+  allowed models are selectable.
+- **"Ask first" approval screen has only three choices:** refuse, refuse with
+  reason, allow this time.
+- **Quota is always in money or tokens**, not "number of works". Simultaneous work
+  limit is separate.
+- **Groups:**
+  - Name and avatar editable at creation and in settings; avatar defaults to member
+    avatar.
+  - With no `@`, host replies and assigns work; `@someone` is answered by them.
+  - **Permissions are not merged by sharing a group**; when host hands work to
+    another, they use only their own permissions.
+
+### Handoff, pause, archive, delete
+
+- **Pots can hand off at any time**, no removal needed. A handoff proposed by a pot
+  needs your confirmation.
+- **Handoff transfers only the task, not permissions**. If receiver lacks
+  permission it is marked and scope shrinks; permissions are never automatically
+  added.
+- **Pause is only a hint:** lists which are paused and which continue; transfers
+  nothing.
+- **Archive (recoverable) or delete (delete personality, memory, settings):**
+  - First decide item by item for responsibilities, tracking, coordinated works and
+    group host succession.
+  - Then list what becomes invalid and what is kept.
+  - Order: hand off first, then revoke permissions.
+
+### Transparency
+
+- **Activity:** records pot-to-pot DMs, assignments, instructions sent into work,
+  files read, thinking-level adjustments, fallback switches, proposed handoffs.
+  **No channels you cannot see.**
+- **Pot perspective:** read-only simulation of the chat list and conversation it
+  sees; right side is messages it sent, including instructions into work. Cannot
+  send as that identity.
+
+### Settings and user
+
+- **Settings pages:**
+  - Account
+  - AI: pots, model providers, your default model, memory
+  - Notifications and permissions
+  - General: language, appearance, text size, time zone, on app open, haptic
+    feedback, motion effects, avatar movement, character-by-character replies,
+    proactive expressions, natural idle motion
+  - Data
+  - About
+- **Settings -> pots:**
+  - Top is combined limits for all pots (monthly money, daily tokens), behavior
+    when used up, activity retention days.
+  - Below lists all pots; tapping opens full settings with the same four steps as
+    creation.
+  - **No global pots settings page.**
+- **User and usage:**
+  - Overview numbers.
+  - Token activity: daily heat map, weekly, cumulative.
+  - Who used how much and which models this month.
+  - Edit name and avatar; sharing produces chart images only.
+
+### Sizes
+
+| Available width             | Layout                                                                                                                                                          |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| >= 1200 (desktop)           | Tab rail 72 + list 340 + content. Right column 400 opens when needed (works pots dispatched, group info, pot data). Conversation width 760; settings pages 720. |
+| 900-1199 (landscape tablet) | Tab rail + list 320 + content; right-column content replaces middle column.                                                                                     |
+| < 900 (portrait tablet)     | Tab rail + one pane: entering conversation replaces list, arrow back to list; info slides in from right at 440.                                                 |
+| < 600 (phone)               | Bottom tab bar, single screen.                                                                                                                                  |
+
+Switching layout preserves current conversation, scroll position, draft and right
+pane content.
+
+---
+
+## 2. D - Unified conversations (architecture decisions retained)
+
+E keeps the following; screens in `screenshots/D-*`:
+
+- No split between chat and work; one conversation can have multiple tasks, task
+  row at top. Composer can choose who receives the message.
+- **Workspace:** host, primary folder, mounts. On switching or removing a mount:
+  1. Preview first, then apply.
+  2. Do not start work in new location before revoking old permissions finishes.
+  3. Failure does not restore old permissions.
+- **Leaving or deleting a project:** preview separately lists interrupted, deleted
+  (owned), kept (only referenced), and still-independent permissions.
+- **Files:** saved attachments and live file references separate; live references
+  re-check current permission each time.
+- **Calendar:**
+  - Agent task execution target is "project + workspace"; if target is removed,
+    pause and ask to re-choose; never silently switch location.
+  - Missed runs require your permission to catch up.
+- **Notification priority:** immediate / digest / silent.
+- **"From pots" marker is always assigned by backend**, never imitated with text.
+
+## 3. C - Web visual language decisions retained
+
+E keeps the following; screens in `screenshots/C-*`:
+
+- Visual:
+  - Web-like radii, shadows, system fonts, Lucide line icons.
+  - Primary color is deeper #4B6BA6; send button uses ink; blue only for selection,
+    links and running states.
+  - One separation per surface: raised uses shadow, grouped uses background tint,
+    thin lines only for tables and list separators.
+  - Dark mode uses lightness steps.
+- Model and thinking level: one entry in composer opens a settings-style two-row
+  panel.
+- **Android large interactive notification:**
+  - Options directly on notification, at most 3.
+  - Tap opens app, refetches state, verifies still valid, then shows preselected
+    answer; **never sends directly**.
+  - Other states: handled on another device, expired, lock screen shows title only.
+- **Bottom quick-reply window:** overlays other apps; buttons disabled until state
+  confirmed.
+- Work panels (files, Git, terminal, Tasks, memory, browser) and full-screen
+  terminal reuse existing Android terminal list.
+- State always uses text + symbol, not color alone; after disconnect never claim
+  success or auto-resend.
+
+---
+
+## 4. Open items
+
+- After restoring an archived pot, whether handed-off tasks should ask you before
+  taking them back. Current design does not automatically take them back.
+- Relationship between groups and projects: currently separate; a group can bind a
+  project.
+- Digest time, Do Not Disturb defaults, app sign-in method (from D).
+
+The following were here before and were decided in the pirc 0.11.0 plan
+(`plans/README.md`, 2026-11-24):
+
+- On handoff, consents given to the original pot transfer to the receiver and
+  permissions are re-checked before starting (P8).
+- Pots may hand work directly to each other without the host when sender has
+  dispatch right and receiver has execution right (P8).
+- Each pot's memory is isolated from others (P8).
+- `@everyone` is kept, user-only, with warning before sending that wakes every pot
+  (P9).
+- Work result updates are switched by the user, not automatic (C decision 3A, P1).
+
+F has no open design decisions beyond `plans/app-ui-f.md`; its thresholds are
+first-round implementation values and real-device tuning must update tokens, tests
+and this documentation together.
+
+## 5. Backend support needed (E and F; C/D needs in their specifications)
+
+1. Multiple pot identities, each with personality, memory, responsibilities,
+   authorization, quota and pause state. `plans/pots/design.md` phase 1 currently
+   has one pot identity.
+2. Groups: members, host, name and avatar, project binding, and message routing
+   (host, `@someone`, everyone).
+3. Pot-to-pot DMs and handoffs become logged events visible to the user; each pot
+   has its own DM send/receive rules.
+4. Activity log and "perspective" query, filterable by pot and paginated, with
+   configurable retention days.
+5. Handoff, archive, delete:
+   - Versioned transfer.
+   - Re-check permissions on takeover.
+   - Hand off first, then revoke permissions.
+6. Model settings: primary and fallback order, thinking level and automatic
+   adjustment, models allowed to start work and "ask first" rule, one-time approval
+   event.
+7. Quota in money or tokens, per pot and combined; simultaneous works counted
+   separately.
+8. Usage statistics: daily tokens, cost, streak, distribution by source and model.
+9. F reply/presence contract: `thread.typing` (with version, expiry, reply/run ID,
+   trigger message ID and stages), `pot.activity`, `pot.expression`, and
+   `handoff.confirmed`; explicit queryable stop-reply bound to DM, pot and reply ID.
+   Hints only prompt reads and never serve as success receipts.
+10. F appearance persistence with explicit types and validation: source, swatch ID,
+    shape ID, required seed, image reference and crop parameters; store
+    permission-controlled image original plus 512x512 PNG thumbnail with safe
+    replacement/reclaim. Do not widen ordinary account/group swatch ranges.
