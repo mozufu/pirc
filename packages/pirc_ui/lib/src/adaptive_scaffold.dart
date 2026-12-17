@@ -1016,7 +1016,8 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       }
       return;
     }
-    if (_progress >= 0.4 || velocity > 700) {
+    if (_progress > PircThresholds.gestureCommit ||
+        velocity > PircThresholds.gestureFling) {
       _commitBackGesture();
     } else {
       _cancelBackGesture();

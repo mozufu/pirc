@@ -1,11 +1,8 @@
 part of 'adaptive_scaffold.dart';
 
-/// The distance from the active pane's left edge where a back drag may start.
-const double _paneEdgeBackWidth = 20;
-
 /// Wraps a pane in a translucent gesture detector. It does not add an opaque
 /// hit test layer: taps still reach children and only a rightward horizontal
-/// drag that starts within [_paneEdgeBackWidth] of the pane's left edge is
+/// drag that starts within [PircThresholds.gestureEdge] of the pane's left edge is
 /// accepted. Child scrollables and selection gestures win their arena
 /// normally.
 class _PircEdgeBackDetector extends StatefulWidget {
@@ -134,7 +131,7 @@ class _PaneEdgeDragRecognizer extends HorizontalDragGestureRecognizer {
     if (!isEnabled()) return false;
     if (event is PointerDownEvent) {
       final x = event.localPosition.dx;
-      if (x < 0 || x > _paneEdgeBackWidth) return false;
+      if (x < 0 || x > PircThresholds.gestureEdge) return false;
     }
     return super.isPointerAllowed(event);
   }

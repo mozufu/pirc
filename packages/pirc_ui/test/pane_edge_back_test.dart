@@ -548,6 +548,38 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('exactly 40% at low velocity cancels; over 40% commits', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    for (final (distance, expectedBack) in [(150.0, 0), (151.5, 1)]) {
+      final stats = _Stats();
+      final controller = PircPaneController();
+      final key = GlobalKey<_EdgeHostState>();
+      await tester.pumpWidget(
+        _host(key, stats, controller: controller, backTo: null),
+      );
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(const Offset(5, 300));
+      await gesture.moveBy(Offset(distance, 0));
+      await tester.pump();
+      expect(controller.progress, closeTo(distance / 375, 0.002));
+      await tester.pump(const Duration(milliseconds: 300));
+      await gesture.up();
+      await tester.pump();
+      if (expectedBack == 0) {
+        expect(controller.phase, PircPanePhase.cancelling);
+      }
+      await tester.pumpAndSettle();
+      expect(stats.back, expectedBack, reason: 'distance $distance');
+      expect(
+        find.byKey(const Key('draft-A')),
+        expectedBack == 0 ? findsOneWidget : findsNothing,
+      );
+      controller.dispose();
+    }
+  });
+
   testWidgets('pointer cancel springs back without committing', (tester) async {
     await _size(tester, 375);
     final stats = _Stats();
