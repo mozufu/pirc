@@ -86,6 +86,7 @@ class ConnectionStatus {
     this.connection,
     this.error,
     this.pairingExpired = false,
+    this.restoringSession = false,
   });
 
   final ConnectionPhase phase;
@@ -96,9 +97,15 @@ class ConnectionStatus {
   final bool pairingExpired;
 
   /// The last good connection; kept while offline so screens can show what
-  /// they had, marked as possibly out of date.
+  /// they had, marked as possibly out of date. Cleared when connecting, so
+  /// no screen can use a transport that was already closed.
   final Connection? connection;
   final Object? error;
+
+  /// While [ConnectionPhase.connecting], this retry follows an existing
+  /// session (rather than first loading or switching accounts). The frame
+  /// keeps the mounted router tree and blocks interaction until it settles.
+  final bool restoringSession;
 }
 
 final connectionProvider =
@@ -120,6 +127,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   String? _account;
   int _attempts = 0;
   int _generation = 0;
+  bool _hasSession = false;
   final _random = Random();
 
   @override
@@ -190,7 +198,10 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     _tokens = tokens;
     _startedWith = startedWith;
     _account = null;
-    state = const ConnectionStatus(ConnectionPhase.connecting);
+    state = ConnectionStatus(
+      ConnectionPhase.connecting,
+      restoringSession: _hasSession,
+    );
     await _connect(generation, gateway, transport);
   }
 
@@ -214,6 +225,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       if (generation != _generation) return;
       _attempts = 0;
       _account = capabilities.accountUser;
+      _hasSession = true;
       state = ConnectionStatus(
         ConnectionPhase.online,
         connection: Connection(
@@ -236,6 +248,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       ConnectionPhase.offline,
       connection: state.connection,
       error: error,
+      restoringSession: state.restoringSession,
     );
     final delay = reconnectDelay(_attempts++, _random.nextDouble());
     _retry = Timer(delay, () => unawaited(again()));
@@ -320,6 +333,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     _tokens = null;
     _startedWith = null;
     _account = null;
+    _hasSession = false;
     state = ConnectionStatus(
       phase,
       error: error,
@@ -389,8 +403,10 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     );
   }
 
-  /// Saves a checked pairing and connects with it.
+  /// Saves a checked pairing and connects with it. A pairing change is a
+  /// fresh session, not a retry of the previous account's router tree.
   Future<void> savePairing(Uri gateway, String token) async {
+    _hasSession = false;
     await _closeMedia();
     await ref.read(secretStoreProvider).write(deviceTokenKey, token);
     await ref

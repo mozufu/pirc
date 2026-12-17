@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/calendar/calendar_screen.dart';
 import 'package:pirc_app/src/connection/connection.dart';
@@ -6,11 +9,13 @@ import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/connection/pairing.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_app/src/work/timeline.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/harness.dart';
+import 'support/session_fixture.dart';
 
 const _link = 'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token';
 
@@ -19,6 +24,162 @@ Future<void> _pairWith(WidgetTester tester, String link) async {
   await tester.tap(find.text('Pair'));
   await tester.pumpAndSettle();
 }
+
+const _workBinding = {
+  'version': 1,
+  'membership': {'revision': 3, 'legacyWorkspaceId': 'm3air:notes'},
+  'execution': {
+    'generation': 7,
+    'workspaceId': 'm3air:notes',
+    'nodeId': null,
+    'modeId': 'default',
+  },
+};
+
+const _workModels = [
+  {
+    'provider': 'anthropic',
+    'id': 'opus',
+    'name': 'Opus',
+    'reasoning': true,
+    'thinkingLevels': ['low', 'medium', 'high', 'max'],
+  },
+];
+
+/// A Gateway whose capabilities request can be held to observe connecting.
+class _HoldGateway extends FakeGateway {
+  Completer<void>? holdCapabilities;
+
+  @override
+  Future<ApiResponse> answer(ApiRequest request) async {
+    final hold = holdCapabilities;
+    if (hold != null &&
+        request.method == 'GET' &&
+        request.path == '/api/capabilities') {
+      requests.add(request);
+      await hold.future;
+      return reply(200, capabilities);
+    }
+    return super.answer(request);
+  }
+}
+
+class _WorkFixture {
+  _WorkFixture({int historyCount = 30}) : gateway = _HoldGateway() {
+    final s = FixtureSession('joined-mid-stream.json');
+    session = s;
+    (s.snapshot['session']! as Map)['binding'] = _workBinding;
+    s.snapshot['agent'] = {
+      'model': {'provider': 'anthropic', 'id': 'opus'},
+      'thinkingLevel': 'medium',
+    };
+    final history = s.snapshot['history']! as List;
+    for (var i = 0; i < historyCount; i++) {
+      history.add({
+        'role': 'user',
+        'content': 'History item $i',
+        'timestamp': 1100 + i,
+      });
+    }
+    s.install(gateway);
+    gateway.json['GET /api/models'] = (_) => {'models': _workModels};
+  }
+
+  final _HoldGateway gateway;
+  late final FixtureSession session;
+
+  Iterable<ApiRequest> sent(String method, String path) =>
+      gateway.sent(method, path);
+
+  int get commandWrites => sent('POST', '/api/sessions/s2/commands').length;
+}
+
+class _ConnectionStateControl extends Notifier<AppConnectionState> {
+  @override
+  AppConnectionState build() => AppConnectionState.online;
+
+  void set(AppConnectionState value) => state = value;
+}
+
+final _connectionStateControlProvider =
+    NotifierProvider<_ConnectionStateControl, AppConnectionState>(
+      _ConnectionStateControl.new,
+    );
+
+List<Object> _controlledConnection() => [
+  appConnectionStateProvider.overrideWith(
+    (ref) => ref.watch(_connectionStateControlProvider),
+  ),
+];
+
+const _historyAnchor = 'History item 12';
+
+Finder _historyFinder() =>
+    find.textContaining(_historyAnchor, findRichText: true);
+
+/// Types a draft with a non-collapsed selection, scrolls the timeline up to a
+/// stable history item, and optionally opens the model sheet.
+Future<Offset> _prepareWork(
+  WidgetTester tester, {
+  bool openModelSheet = true,
+}) async {
+  final field = find.byKey(const Key('composer-field'));
+  await tester.tap(field);
+  await tester.enterText(field, 'Keep this draft');
+  await tester.pump();
+  tester.widget<TextField>(field).controller!.selection = const TextSelection(
+    baseOffset: 5,
+    extentOffset: 9,
+  );
+  await tester.pump();
+  final scrollable = find.descendant(
+    of: find.byType(WorkTimeline),
+    matching: find.byType(Scrollable),
+  );
+  await tester.drag(scrollable, const Offset(0, 600));
+  await tester.pumpAndSettle();
+  expect(_historyFinder(), findsOneWidget);
+  final anchorTop = tester.getTopLeft(_historyFinder());
+  if (openModelSheet) {
+    await tester.tap(find.byKey(const Key('model-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Thinking'), findsOneWidget);
+  }
+  return anchorTop;
+}
+
+void _expectDraftKept(WidgetTester tester) {
+  final field = tester.widget<TextField>(
+    find.byKey(const Key('composer-field')),
+  );
+  expect(field.controller!.text, 'Keep this draft');
+  expect(
+    field.controller!.selection,
+    const TextSelection(baseOffset: 5, extentOffset: 9),
+  );
+}
+
+bool _focusInComposer() =>
+    FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<TextField>() !=
+    null;
+
+double _slotHeight(WidgetTester tester) =>
+    tester.getSize(find.byKey(const Key('connection-hint-slot'))).height;
+
+Finder _bannerInSlotText(String text) => find.descendant(
+  of: find.byType(ConnectionBanner),
+  matching: find.text(text),
+);
+
+double _bannerOpacity(WidgetTester tester) => tester
+    .widget<Opacity>(
+      find.ancestor(
+        of: find.byType(ConnectionBanner),
+        matching: find.byType(Opacity),
+      ),
+    )
+    .opacity;
 
 void main() {
   group('pairing links', () {
@@ -330,6 +491,623 @@ void main() {
       expect(find.text('月'), findsOneWidget, reason: 'in Chinese');
     },
   );
+
+  group('connection frame', () {
+    appTest('without a hint the slot is zero and keeps the top inset', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+        overrides: _controlledConnection(),
+      );
+      tester.view.padding = const FakeViewPadding(top: 24);
+      await tester.pump();
+
+      expect(_slotHeight(tester), 0);
+      expect(find.byType(ConnectionBanner), findsNothing);
+      final content = find.byType(AdaptiveScaffold).first;
+      expect(tester.getTopLeft(content).dy, 0);
+      expect(MediaQuery.paddingOf(tester.element(content)).top, 24);
+    });
+
+    appTest('a hint handles the top inset once and pushes content below it', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+        overrides: _controlledConnection(),
+      );
+      tester.view.padding = const FakeViewPadding(top: 24);
+      await tester.pump();
+      final control = container.read(_connectionStateControlProvider.notifier);
+
+      control.set(AppConnectionState.offline);
+      await tester.pump();
+      await tester.pump(PircMotion.standard);
+
+      expect(find.byType(ConnectionBanner), findsOneWidget);
+      final banner = tester.getRect(find.byType(ConnectionBanner));
+      expect(banner.top, 0);
+      expect(_slotHeight(tester), closeTo(banner.height, 0.01));
+      final bannerText = tester.getTopLeft(
+        find.descendant(
+          of: find.byType(ConnectionBanner),
+          matching: find.text('Offline. What you see may be out of date.'),
+        ),
+      );
+      // 24 top inset + 8 vertical stack: the banner has no second safe area.
+      expect(bannerText.dy, closeTo(24 + PircSpacing.stackSm, 0.5));
+      final content = find.byType(AdaptiveScaffold).first;
+      expect(tester.getTopLeft(content).dy, closeTo(banner.height, 0.01));
+      expect(MediaQuery.paddingOf(tester.element(content)).top, 0);
+
+      control.set(AppConnectionState.online);
+      await tester.pump();
+      await tester.pump(PircMotion.standard);
+      expect(_slotHeight(tester), 0);
+      expect(find.byType(ConnectionBanner), findsNothing);
+      expect(tester.getTopLeft(content).dy, 0);
+      expect(MediaQuery.paddingOf(tester.element(content)).top, 24);
+    });
+
+    appTest('the hint slot expands, reverses and keeps its last text on exit', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+        overrides: _controlledConnection(),
+      );
+      final control = container.read(_connectionStateControlProvider.notifier);
+      const offline = 'Offline. What you see may be out of date.';
+      const reconnecting = 'Reconnecting…';
+
+      control.set(AppConnectionState.offline);
+      await tester.pump();
+      expect(_slotHeight(tester), 0, reason: 'the expand starts clipped');
+      final natural = tester.getSize(find.byType(ConnectionBanner)).height;
+      expect(natural, greaterThan(0));
+      await tester.pump(PircMotion.standard ~/ 2);
+      expect(
+        _slotHeight(tester),
+        closeTo(natural * PircMotion.standardCurve.transform(0.5), 0.01),
+      );
+      expect(_bannerInSlotText(offline), findsOneWidget);
+      expect(_bannerOpacity(tester), 1);
+      await tester.pump(PircMotion.standard);
+      expect(_slotHeight(tester), closeTo(natural, 0.01));
+
+      // Exit keeps the last text while the slot collapses, then removes it.
+      control.set(AppConnectionState.online);
+      await tester.pump();
+      expect(_slotHeight(tester), closeTo(natural, 0.01));
+      expect(_bannerInSlotText(offline), findsOneWidget);
+      await tester.pump(PircMotion.standard ~/ 2);
+      expect(
+        _slotHeight(tester),
+        closeTo(natural * (1 - PircMotion.standardCurve.transform(0.5)), 0.01),
+      );
+      expect(_bannerInSlotText(offline), findsOneWidget);
+      await tester.pump(PircMotion.standard);
+      expect(_slotHeight(tester), 0);
+      expect(find.byType(ConnectionBanner), findsNothing);
+      expect(find.text(offline), findsNothing);
+
+      // Reverse while opening: the height returns toward zero and still keeps
+      // the last text until it reaches it.
+      control.set(AppConnectionState.offline);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final opening = _slotHeight(tester);
+      expect(opening, greaterThan(0));
+      expect(opening, lessThan(natural));
+      control.set(AppConnectionState.online);
+      await tester.pump();
+      await tester.pump(PircMotion.standard ~/ 2);
+      final reversing = _slotHeight(tester);
+      expect(reversing, greaterThan(0));
+      expect(reversing, lessThan(opening));
+      expect(_bannerInSlotText(offline), findsOneWidget);
+      await tester.pump(PircMotion.standard);
+      expect(_slotHeight(tester), 0);
+      expect(find.byType(ConnectionBanner), findsNothing);
+
+      // Reconnecting changing to offline must not close the slot first.
+      control.set(AppConnectionState.reconnecting);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final beforeOffline = _slotHeight(tester);
+      control.set(AppConnectionState.offline);
+      await tester.pump();
+      expect(_slotHeight(tester), greaterThanOrEqualTo(beforeOffline - 0.01));
+      expect(_bannerInSlotText(offline), findsOneWidget);
+      expect(_bannerInSlotText(reconnecting), findsNothing);
+      await tester.pump(PircMotion.standard ~/ 2);
+      final grown = _slotHeight(tester);
+      expect(grown, greaterThan(beforeOffline));
+      expect(grown, lessThan(natural));
+      await tester.pump(PircMotion.standard);
+      expect(_slotHeight(tester), closeTo(natural, 0.01));
+      expect(_bannerInSlotText(offline), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ConnectionBanner),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Semantics && widget.properties.liveRegion == true,
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    appTest('reduced motion fades linearly without moving the slot', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+        reduceMotion: true,
+        saved: Saved(
+          prefs: {
+            PrefKeys.gatewayUrl: 'https://gateway.test/',
+            PrefKeys.motion: 'reduced',
+          },
+        ),
+        overrides: _controlledConnection(),
+      );
+      final control = container.read(_connectionStateControlProvider.notifier);
+      const offline = 'Offline. What you see may be out of date.';
+
+      control.set(AppConnectionState.offline);
+      await tester.pump();
+      expect(find.byType(ConnectionBanner), findsOneWidget);
+      final fullHeight = tester.getSize(find.byType(ConnectionBanner)).height;
+      expect(_slotHeight(tester), closeTo(fullHeight, 0.01));
+      expect(_bannerOpacity(tester), 0);
+      // The system disableAnimations flag is on; the 150 ms fade must not be
+      // shortened to Flutter's default 5% scale.
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(_bannerOpacity(tester), closeTo(0.5, 0.02));
+      expect(_slotHeight(tester), closeTo(fullHeight, 0.01));
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(_bannerOpacity(tester), 1);
+      expect(_slotHeight(tester), closeTo(fullHeight, 0.01));
+
+      control.set(AppConnectionState.online);
+      await tester.pump();
+      expect(_slotHeight(tester), closeTo(fullHeight, 0.01));
+      expect(_bannerOpacity(tester), 1);
+      expect(find.text(offline), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(_bannerOpacity(tester), closeTo(0.5, 0.02));
+      expect(_slotHeight(tester), closeTo(fullHeight, 0.01));
+      expect(find.text(offline), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(_slotHeight(tester), 0);
+      expect(find.byType(ConnectionBanner), findsNothing);
+    });
+
+    appTest('motion off jumps to the end state, including midway', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+        saved: Saved(
+          prefs: {
+            PrefKeys.gatewayUrl: 'https://gateway.test/',
+            PrefKeys.motion: 'full',
+          },
+        ),
+        overrides: _controlledConnection(),
+      );
+      final control = container.read(_connectionStateControlProvider.notifier);
+      control.set(AppConnectionState.offline);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_slotHeight(tester), greaterThan(0));
+      expect(_slotHeight(tester), lessThan(80));
+
+      container
+          .read(motionPreferenceProvider.notifier)
+          .select(PircMotionPreference.off);
+      await tester.pump();
+      final full = tester.getSize(find.byType(ConnectionBanner)).height;
+      expect(_slotHeight(tester), closeTo(full, 0.01));
+      expect(_bannerOpacity(tester), 1);
+      expect(
+        find.text('Offline. What you see may be out of date.'),
+        findsOneWidget,
+      );
+
+      control.set(AppConnectionState.online);
+      await tester.pump();
+      expect(_slotHeight(tester), 0);
+      expect(find.byType(ConnectionBanner), findsNothing);
+    });
+
+    appTest('cold start blocks with no buttons and reduced motion is static', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final hold = Completer<void>();
+      fixture.gateway.holdCapabilities = hold;
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+        settle: false,
+      );
+      await tester.pump();
+      expect(find.byType(LoadingOverlay), findsOneWidget);
+      expect(
+        find.text('Reconnecting and fetching the latest state…'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('No buttons are shown until the state is known.'),
+        findsOneWidget,
+      );
+      expect(find.byType(ConnectionBanner), findsNothing);
+      expect(find.byType(IconButton), findsNothing);
+      expect(find.byType(TextButton), findsNothing);
+      expect(find.byType(FilledButton), findsNothing);
+      expect(find.byType(OutlinedButton), findsNothing);
+      expect(
+        find.byType(Scaffold),
+        findsNothing,
+        reason: 'the router is not mounted while first loading',
+      );
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.connecting,
+      );
+      expect(container.read(connectionProvider).connection, isNull);
+
+      fixture.gateway.holdCapabilities = null;
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(LoadingOverlay), findsNothing);
+      expect(find.byKey(const Key('composer-field')), findsOneWidget);
+    });
+
+    appTest('reduced-motion cold start uses a static indicator', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final hold = Completer<void>();
+      fixture.gateway.holdCapabilities = hold;
+      await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+        settle: false,
+        reduceMotion: true,
+        saved: Saved(
+          prefs: {
+            PrefKeys.gatewayUrl: 'https://gateway.test/',
+            PrefKeys.motion: 'full',
+          },
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(LoadingOverlay), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byIcon(Icons.sync), findsOneWidget);
+      fixture.gateway.holdCapabilities = null;
+      hold.complete();
+      await tester.pumpAndSettle();
+    });
+
+    appTest('a fatal gate clears the hint slot without an ordinary banner', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+      );
+      expect(find.byKey(const Key('composer-field')), findsOneWidget);
+      fixture.gateway.socket('/api/hints')!.serverClose(4401);
+      await tester.pumpAndSettle();
+      expect(find.text('Pair this device'), findsOneWidget);
+      expect(find.byType(ConnectionBanner), findsNothing);
+      expect(find.byType(LoadingOverlay), findsNothing);
+      expect(_slotHeight(tester), 0);
+      expect(container.read(connectionProvider).connection, isNull);
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.unpaired,
+      );
+    });
+
+    appTest('two rounds of reconnecting and offline keep work state', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+        overrides: _controlledConnection(),
+      );
+      final anchorTop = await _prepareWork(tester);
+      final control = container.read(_connectionStateControlProvider.notifier);
+      const offline = 'Offline. What you see may be out of date.';
+      const reconnecting = 'Reconnecting…';
+      final writesBefore = fixture.commandWrites;
+      final requestsBefore = fixture.gateway.requests.length;
+      final snapshotsBefore = fixture
+          .sent('GET', '/api/sessions/s2/snapshot')
+          .length;
+
+      for (var round = 0; round < 2; round++) {
+        control.set(AppConnectionState.reconnecting);
+        await tester.pump();
+        expect(find.byType(ConnectionBanner), findsOneWidget);
+        expect(_bannerInSlotText(reconnecting), findsOneWidget);
+        await tester.pump(PircMotion.standard);
+        expect(_slotHeight(tester), greaterThan(0));
+        expect(find.text('Thinking'), findsOneWidget);
+        _expectDraftKept(tester);
+        expect(tester.getTopLeft(_historyFinder()), anchorTop);
+
+        control.set(AppConnectionState.offline);
+        await tester.pump();
+        final full = tester.getSize(find.byType(ConnectionBanner)).height;
+        expect(_slotHeight(tester), closeTo(full, 0.01));
+        expect(_bannerInSlotText(offline), findsOneWidget);
+        await tester.pump(PircMotion.standard);
+        expect(_slotHeight(tester), closeTo(full, 0.01));
+        expect(find.text('Thinking'), findsOneWidget);
+        _expectDraftKept(tester);
+        expect(tester.getTopLeft(_historyFinder()), anchorTop);
+
+        control.set(AppConnectionState.online);
+        await tester.pump();
+        expect(_bannerInSlotText(offline), findsOneWidget);
+        await tester.pump(PircMotion.standard ~/ 2);
+        expect(_slotHeight(tester), greaterThan(0));
+        await tester.pump(PircMotion.standard);
+        expect(find.byType(ConnectionBanner), findsNothing);
+        expect(_slotHeight(tester), 0);
+        expect(find.text('Thinking'), findsOneWidget);
+        _expectDraftKept(tester);
+        expect(tester.getTopLeft(_historyFinder()), anchorTop);
+        expect(fixture.commandWrites, writesBefore);
+        expect(fixture.gateway.requests.length, requestsBefore);
+        expect(
+          fixture.sent('GET', '/api/sessions/s2/snapshot').length,
+          snapshotsBefore,
+        );
+      }
+    });
+
+    appTest(
+      'a real hint socket reconnect keeps work state and writes nothing',
+      (tester) async {
+        final fixture = _WorkFixture();
+        await pumpApp(
+          tester,
+          gateway: fixture.gateway,
+          location: '/work?open=s2',
+        );
+        final anchorTop = await _prepareWork(tester);
+        final writesBefore = fixture.commandWrites;
+        final snapshotsBefore = fixture
+            .sent('GET', '/api/sessions/s2/snapshot')
+            .length;
+        int hintSockets() => fixture.gateway.sockets
+            .where((socket) => socket.target.path == '/api/hints')
+            .length;
+        expect(hintSockets(), 1);
+
+        fixture.gateway.socket('/api/hints')!.serverClose(4400);
+        await tester.pump();
+        await tester.pump();
+        expect(find.byType(ConnectionBanner), findsOneWidget);
+        expect(_bannerInSlotText('Reconnecting…'), findsOneWidget);
+        await tester.pump(PircMotion.standard);
+        expect(_slotHeight(tester), greaterThan(0));
+        expect(find.text('Thinking'), findsOneWidget);
+        _expectDraftKept(tester);
+        expect(tester.getTopLeft(_historyFinder()), anchorTop);
+
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump();
+        await tester.pump(PircMotion.standard);
+        await tester.pumpAndSettle();
+        expect(hintSockets(), 2);
+        expect(find.byType(ConnectionBanner), findsNothing);
+        expect(_slotHeight(tester), 0);
+        expect(find.text('Thinking'), findsOneWidget);
+        _expectDraftKept(tester);
+        expect(tester.getTopLeft(_historyFinder()), anchorTop);
+        expect(fixture.commandWrites, writesBefore);
+        expect(
+          fixture.sent('GET', '/api/sessions/s2/snapshot').length,
+          snapshotsBefore,
+        );
+      },
+    );
+
+    appTest('a focused composer keeps focus across a hint cycle', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+        overrides: _controlledConnection(),
+      );
+      final field = find.byKey(const Key('composer-field'));
+      await tester.tap(field);
+      await tester.enterText(field, 'Keep typing');
+      await tester.pump();
+      tester.widget<TextField>(field).controller!.selection =
+          const TextSelection(baseOffset: 5, extentOffset: 9);
+      await tester.pump();
+      expect(_focusInComposer(), isTrue);
+      final control = container.read(_connectionStateControlProvider.notifier);
+      for (final state in [
+        AppConnectionState.reconnecting,
+        AppConnectionState.offline,
+        AppConnectionState.online,
+      ]) {
+        control.set(state);
+        await tester.pump();
+        if (state != AppConnectionState.online) {
+          await tester.pump(PircMotion.standard);
+        } else {
+          await tester.pump(PircMotion.standard ~/ 2);
+          await tester.pump(PircMotion.standard);
+        }
+      }
+      await tester.pump();
+      expect(_focusInComposer(), isTrue);
+      final widget = tester.widget<TextField>(field);
+      expect(widget.controller!.text, 'Keep typing');
+      expect(
+        widget.controller!.selection,
+        const TextSelection(baseOffset: 5, extentOffset: 9),
+      );
+    });
+
+    appTest('switching account is a blocking load, not a banner', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+      );
+      expect(container.read(connectionProvider).connection?.account, 'ana');
+      final hold = Completer<void>();
+      fixture.gateway.holdCapabilities = hold;
+      fixture.gateway.capabilities = {
+        ...capabilitiesJson(),
+        'account': {'user': 'bob'},
+      };
+      final pairing = container
+          .read(connectionProvider.notifier)
+          .savePairing(Uri.parse('https://gateway.test/'), 'new-token');
+      await tester.pump();
+      await tester.pump();
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.connecting,
+      );
+      expect(container.read(connectionProvider).connection, isNull);
+      expect(find.byType(LoadingOverlay), findsOneWidget);
+      expect(find.byType(ConnectionBanner), findsNothing);
+      expect(find.byType(Scaffold), findsNothing);
+
+      fixture.gateway.holdCapabilities = null;
+      hold.complete();
+      await pairing;
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      expect(container.read(connectionProvider).connection?.account, 'bob');
+      expect(find.byType(ConnectionBanner), findsNothing);
+    });
+
+    appTest('a retry with an existing session keeps the tree blocked', (
+      tester,
+    ) async {
+      final fixture = _WorkFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.gateway,
+        location: '/work?open=s2',
+      );
+      await _prepareWork(tester);
+      final writesBefore = fixture.commandWrites;
+
+      // Put the existing session offline: the old transport is closed and
+      // no stale connection or account stays in the status.
+      fixture.gateway.sendError = const TransportException('down');
+      await container.read(connectionProvider.notifier).start();
+      await tester.pump();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
+      expect(container.read(connectionProvider).connection, isNull);
+      expect(find.byType(ConnectionBanner), findsOneWidget);
+      await tester.pump(PircMotion.standard);
+      expect(
+        _bannerInSlotText('Offline. What you see may be out of date.'),
+        findsOneWidget,
+      );
+      expect(find.text('Thinking'), findsOneWidget);
+
+      // Retry: connecting without a connection must not replace the tree with
+      // the cold loading page; the original route and open sheet stay, with
+      // interaction blocked.
+      fixture.gateway.sendError = null;
+      final hold = Completer<void>();
+      fixture.gateway.holdCapabilities = hold;
+      container.read(connectionProvider.notifier).retryNow();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.connecting,
+      );
+      expect(container.read(connectionProvider).connection, isNull);
+      expect(find.byType(LoadingOverlay), findsNothing);
+      expect(find.byType(ConnectionBanner), findsOneWidget);
+      expect(_bannerInSlotText('Reconnecting…'), findsOneWidget);
+      await tester.pump(PircMotion.standard);
+      expect(find.text('Thinking'), findsOneWidget);
+      final requestsWhileBlocked = fixture.gateway.requests.length;
+      await tester.tap(find.text('Thinking'), warnIfMissed: false);
+      await tester.pump();
+      expect(find.text('Low'), findsNothing, reason: 'interaction is blocked');
+      expect(fixture.gateway.requests.length, requestsWhileBlocked);
+      expect(fixture.commandWrites, writesBefore);
+
+      fixture.gateway.holdCapabilities = null;
+      hold.complete();
+      await tester.pump();
+      await tester.pump(PircMotion.standard);
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      expect(container.read(connectionProvider).connection?.account, 'ana');
+      expect(find.byType(ConnectionBanner), findsNothing);
+      expect(find.text('Thinking'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('composer-field')))
+            .controller!
+            .text,
+        'Keep this draft',
+      );
+      expect(
+        find.textContaining('History item 29', findRichText: true),
+        findsOneWidget,
+      );
+      expect(fixture.commandWrites, writesBefore);
+      // The sheet is usable again after the retry.
+      await tester.tap(find.text('Thinking'));
+      await tester.pump();
+      expect(find.text('Low'), findsOneWidget);
+      expect(fixture.commandWrites, writesBefore);
+    });
+  });
 }
 
 /// Refuses every request except the hint socket.

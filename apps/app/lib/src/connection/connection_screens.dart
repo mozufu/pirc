@@ -597,41 +597,257 @@ class SignedOutScreen extends StatelessWidget {
   }
 }
 
-/// Wraps every page: the offline or reconnecting bar on top, and the loading
-/// page (no buttons) until the first connection is known.
-class ConnectionFrame extends ConsumerWidget {
+/// One hint shown in the frame's always-present slot.
+@immutable
+class _HintText {
+  const _HintText(this.text, {this.reconnecting = false});
+  final String text;
+  final bool reconnecting;
+}
+
+/// Wraps every page: the offline or reconnecting bar in an always-present
+/// slot on top, and the loading page (no buttons) for first loading or an
+/// account switch.
+///
+/// In the normal connection states the structure stays `Column -> hint slot +
+/// Expanded -> router`, so a banner opening or closing never remounts the open
+/// page, draft, scroll, sheet or transport-backed state. A retry with an
+/// existing session keeps the router tree and blocks interaction instead of
+/// replacing it with the loading page.
+class ConnectionFrame extends ConsumerStatefulWidget {
   const ConnectionFrame({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ConnectionFrame> createState() => _ConnectionFrameState();
+}
+
+class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _hint = AnimationController(
+    vsync: this,
+    duration: PircMotion.standard,
+    // The policy already supplies the 150 ms linear reduced fade. Preserve
+    // it under the system's disableAnimations flag instead of letting the
+    // framework shorten it to 5%.
+    animationBehavior: AnimationBehavior.preserve,
+  );
+
+  _HintText? _lastHint;
+
+  double? _appliedTarget;
+  PircMotionLevel? _appliedLevel;
+
+  AppConnectionState? _lastState;
+  FocusNode? _focusBeforeOutage;
+
+  @override
+  void dispose() {
+    _hint.dispose();
+    super.dispose();
+  }
+
+  /// Starts or retargets the hint transition during build, because the
+  /// ticker then takes this frame's timestamp as its start. An immediate or
+  /// off reset is applied after the frame; the builder already shows that end
+  /// state in the meantime.
+  void _applyHintSync(
+    double target,
+    PircMotionPolicy policy, {
+    required bool immediate,
+  }) {
+    if (immediate || policy.isOff) {
+      final reset = immediate ? 0.0 : target;
+      if (_hint.value == reset && !_hint.isAnimating) {
+        _appliedTarget = reset;
+        _appliedLevel = policy.level;
+        return;
+      }
+      _appliedTarget = reset;
+      _appliedLevel = policy.level;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _hint.stop();
+        if (_hint.value != reset) _hint.value = reset;
+      });
+      return;
+    }
+    if (_appliedTarget == target &&
+        _appliedLevel == policy.level &&
+        (_hint.isAnimating || _hint.value == target)) {
+      return;
+    }
+    if (_hint.value == target && !_hint.isAnimating) {
+      _appliedTarget = target;
+      _appliedLevel = policy.level;
+      return;
+    }
+    _appliedTarget = target;
+    _appliedLevel = policy.level;
+    final duration = policy.moves
+        ? PircMotion.standard
+        : policy.transition(PircMotion.standard);
+    final curve = policy.moves
+        ? PircMotion.standardCurve
+        : policy.transitionCurve(PircMotion.standardCurve);
+    _hint.animateTo(target, duration: duration, curve: curve);
+  }
+
+  void _rememberFocus(AppConnectionState state) {
+    final previous = _lastState;
+    if (state == AppConnectionState.online &&
+        previous != AppConnectionState.online) {
+      final focus = _focusBeforeOutage;
+      _focusBeforeOutage = null;
+      if (focus != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final context = focus.context;
+          if (context == null || !context.mounted) return;
+          final current = FocusManager.instance.primaryFocus;
+          if (current == focus) return;
+          final currentEditable =
+              current?.context?.findAncestorWidgetOfExactType<EditableText>() !=
+              null;
+          if (!currentEditable) focus.requestFocus();
+        });
+      }
+    } else if (previous == AppConnectionState.online &&
+        state != AppConnectionState.online) {
+      final focus = FocusManager.instance.primaryFocus;
+      if (focus != null &&
+          focus is! FocusScopeNode &&
+          focus.context?.findAncestorWidgetOfExactType<EditableText>() !=
+              null) {
+        _focusBeforeOutage = focus;
+      }
+    }
+    _lastState = state;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final state = ref.watch(appConnectionStateProvider);
-    final hadConnection = ref.watch(
-      connectionProvider.select((status) => status.connection != null),
-    );
-    if (state == AppConnectionState.connecting && !hadConnection) {
+    _rememberFocus(state);
+    final connection = ref.watch(connectionProvider);
+    final hadConnection = connection.connection != null;
+    final restoringSession =
+        connection.restoringSession &&
+        connection.phase == ConnectionPhase.connecting;
+    final policy = PircMotionPolicy.of(context);
+
+    final fatal = switch (state) {
+      AppConnectionState.unpaired ||
+      AppConnectionState.upgradeRequired ||
+      AppConnectionState.signedOut => true,
+      _ => false,
+    };
+
+    // No connection and no existing session: first loading or an account
+    // switch. It shows the blocking page, never an ordinary banner.
+    final freshConnecting =
+        state == AppConnectionState.connecting &&
+        !hadConnection &&
+        !restoringSession;
+    if (freshConnecting) {
       return LoadingOverlay(title: l10n.loadingTitle, note: l10n.loadingNote);
     }
-    final banner = switch (state) {
-      AppConnectionState.offline => ConnectionBanner(text: l10n.offlineBanner),
-      AppConnectionState.reconnecting || AppConnectionState.connecting =>
-        ConnectionBanner(text: l10n.reconnecting, reconnecting: true),
-      _ => null,
-    };
-    if (banner == null) return child;
-    return Column(
-      children: [
-        banner,
-        Expanded(
-          child: MediaQuery.removePadding(
-            context: context,
-            removeTop: true,
-            child: child,
-          ),
+
+    // A retry after a real session exists may pass through connecting with
+    // no connection. Keep the original router tree and block interaction
+    // instead of replacing it with the loading page.
+    final retryWithSession =
+        state == AppConnectionState.connecting &&
+        !hadConnection &&
+        restoringSession;
+
+    _HintText? desired;
+    if (!fatal) {
+      desired = switch (state) {
+        AppConnectionState.offline => _HintText(l10n.offlineBanner),
+        AppConnectionState.reconnecting => _HintText(
+          l10n.reconnecting,
+          reconnecting: true,
         ),
-      ],
+        AppConnectionState.connecting => _HintText(
+          l10n.reconnecting,
+          reconnecting: true,
+        ),
+        _ => null,
+      };
+    }
+    if (desired != null) _lastHint = desired;
+    final immediate = fatal;
+    final target = desired != null ? 1.0 : 0.0;
+    _applyHintSync(target, policy, immediate: immediate);
+
+    final topInset = MediaQuery.paddingOf(context).top;
+    final blockRouter = retryWithSession;
+
+    return AnimatedBuilder(
+      animation: _hint,
+      child: AbsorbPointer(
+        absorbing: blockRouter,
+        child: ExcludeSemantics(excluding: blockRouter, child: widget.child),
+      ),
+      builder: (context, child) {
+        final rawProgress = immediate
+            ? target
+            : (policy.isOff ? target : _hint.value);
+        final showing = desired != null || (rawProgress > 0 && !fatal);
+        final hint = showing ? (desired ?? _lastHint) : null;
+
+        double factor;
+        final double opacity;
+        if (policy.moves) {
+          factor = rawProgress.clamp(0.0, 1.0);
+          opacity = 1;
+        } else if (policy.isOff) {
+          factor = target;
+          opacity = 1;
+        } else {
+          // Reduced motion: change the layout directly and keep only the
+          // 150 ms linear fade. On exit the slot stays measured while the
+          // last text fades, then closes.
+          factor = target == 1 ? 1 : (rawProgress > 0 ? 1 : 0);
+          opacity = rawProgress.clamp(0.0, 1.0);
+          if (!showing) factor = 0;
+        }
+
+        final slot = ClipRect(
+          key: const Key('connection-hint-slot'),
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: factor,
+            child: hint == null
+                ? const SizedBox(width: double.infinity, height: 0)
+                : Opacity(
+                    opacity: opacity,
+                    child: ConnectionBanner(
+                      text: hint.text,
+                      reconnecting: hint.reconnecting,
+                      topInset: topInset,
+                    ),
+                  ),
+          ),
+        );
+
+        final media = MediaQuery.of(context);
+        final router = MediaQuery(
+          data: media.copyWith(
+            padding: media.padding.copyWith(top: topInset * (1 - factor)),
+          ),
+          child: child!,
+        );
+        return Column(
+          children: [
+            slot,
+            Expanded(child: router),
+          ],
+        );
+      },
     );
   }
 }
