@@ -12,6 +12,15 @@ import 'support/gallery.dart';
 /// gutter.
 const _fullWidth = {'ChatRow', 'LogRow', 'PovBar', 'ProfileHeader', 'Stats'};
 
+/// The select controls have their own focused golden runner
+/// (`select_gallery_golden_test.dart`).
+const _selectSections = {
+  'PircSelectField',
+  'PircOptionRow',
+  'PircActionMenu',
+  'PircSelectSheet',
+};
+
 void main() {
   setUpAll(loadGoldenFonts);
 
@@ -38,18 +47,21 @@ void main() {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       for (final (name, widget) in Samples.sections(context))
-                        RepaintBoundary(
-                          key: ValueKey(name),
-                          child: ColoredBox(
-                            color: PircColorTokens.of(context)['surface.page'],
-                            child: Padding(
-                              padding: _fullWidth.contains(name)
-                                  ? const EdgeInsets.symmetric(vertical: 16)
-                                  : const EdgeInsets.all(16),
-                              child: widget,
+                        if (!_selectSections.contains(name))
+                          RepaintBoundary(
+                            key: ValueKey(name),
+                            child: ColoredBox(
+                              color: PircColorTokens.of(
+                                context,
+                              )['surface.page'],
+                              child: Padding(
+                                padding: _fullWidth.contains(name)
+                                    ? const EdgeInsets.symmetric(vertical: 16)
+                                    : const EdgeInsets.all(16),
+                                child: widget,
+                              ),
                             ),
                           ),
-                        ),
                     ],
                   ),
                 ),
@@ -62,6 +74,7 @@ void main() {
       for (final (name, _) in Samples.sections(
         tester.element(find.byType(Scaffold)),
       )) {
+        if (_selectSections.contains(name)) continue;
         await tester.ensureVisible(find.byKey(ValueKey(name)));
         await tester.pumpAndSettle();
         await expectLater(

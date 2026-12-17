@@ -469,7 +469,7 @@ abstract final class Samples {
         ),
       ),
       (
-        'Form controls',
+        'FormControls',
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 12,
@@ -481,11 +481,14 @@ abstract final class Samples {
                 errorText: 'Required',
               ),
             ),
-            ListTile(
-              title: const Text('List row'),
-              subtitle: const Text('Supporting text'),
-              leading: const Icon(LucideIcons.user),
-              onTap: () {},
+            Material(
+              color: Colors.transparent,
+              child: ListTile(
+                title: const Text('List row'),
+                subtitle: const Text('Supporting text'),
+                leading: const Icon(LucideIcons.user),
+                onTap: () {},
+              ),
             ),
             Row(
               spacing: 12,
@@ -508,6 +511,10 @@ abstract final class Samples {
             ),
             ExpansionTile(
               title: const Text('Details'),
+              trailing: const Icon(
+                LucideIcons.chevronDown,
+                size: PircSize.iconRow,
+              ),
               children: const [Text('Expanded detail')],
             ),
             SegmentedButton<bool>(
