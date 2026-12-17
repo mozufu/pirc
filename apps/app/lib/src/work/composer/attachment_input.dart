@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../platform/files.dart';
@@ -93,8 +94,10 @@ Widget composerContextMenu(
   required void Function(FilePick pick) onPick,
 }) {
   if (files == null) {
-    return AdaptiveTextSelectionToolbar.editableText(
-      editableTextState: editable,
+    return PircTextSelectionToolbar(
+      anchors: editable.contextMenuAnchors,
+      buttonItems: editable.contextMenuButtonItems,
+      onDismiss: () => editable.hideToolbar(),
     );
   }
   void paste() {
@@ -122,9 +125,10 @@ Widget composerContextMenu(
       ),
     );
   }
-  return AdaptiveTextSelectionToolbar.buttonItems(
+  return PircTextSelectionToolbar(
     anchors: editable.contextMenuAnchors,
     buttonItems: items,
+    onDismiss: () => editable.hideToolbar(),
   );
 }
 
