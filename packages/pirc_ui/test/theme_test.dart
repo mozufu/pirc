@@ -3,6 +3,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import 'package:pirc_ui/src/components/progress.dart';
+
 Future<void> _pump(
   WidgetTester tester,
   Widget child, {
@@ -527,7 +529,7 @@ void main() {
         expect(input.fillColor, colors['surface.subtle']);
         final enabled = input.enabledBorder! as OutlineInputBorder;
         expect(enabled.borderSide, BorderSide.none);
-        expect((enabled.borderRadius as BorderRadius).topLeft.x, PircRadius.md);
+        expect(enabled.borderRadius.topLeft.x, PircRadius.md);
         final focused = input.focusedBorder! as OutlineInputBorder;
         expect(focused.borderSide.color, colors['accent.default']);
         expect(focused.borderSide.width, 1.5);
@@ -618,20 +620,17 @@ void main() {
                       value: true,
                       onChanged: null,
                     ),
-                    Radio<String>(
-                      value: 'a',
+                    RadioGroup<String>(
                       groupValue: radioValue,
-                      onChanged: (value) => setState(() => radioValue = value),
-                    ),
-                    Radio<String>(
-                      value: 'b',
-                      groupValue: radioValue,
-                      onChanged: (value) => setState(() => radioValue = value),
-                    ),
-                    const Radio<String>(
-                      value: 'c',
-                      groupValue: null,
-                      onChanged: null,
+                      onChanged: (value) =>
+                          setState(() => radioValue = value ?? radioValue),
+                      child: const Column(
+                        children: [
+                          Radio<String>(value: 'a'),
+                          Radio<String>(value: 'b'),
+                          Radio<String>(value: 'c', enabled: false),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -691,13 +690,10 @@ void main() {
         );
         await tester.tap(find.byType(Radio<String>).at(1));
         await tester.pump();
-        expect(
-          tester
-              .widget<Radio<String>>(find.byType(Radio<String>).at(1))
-              .groupValue,
-          'b',
-        );
+        expect(radioValue, 'b');
         await tester.tap(find.byType(Radio<String>).at(2));
+        await tester.pump();
+        expect(radioValue, 'b');
         expect(tester.takeException(), isNull);
       });
     }
@@ -772,6 +768,506 @@ void main() {
       final bar = tester.widget<AppBar>(find.byType(AppBar));
       expect(bar.backgroundColor, colors['terminal.bg']);
       expect(find.text('Terminal'), findsOneWidget);
+    });
+  });
+  group('controls', () {
+    for (final brightness in Brightness.values) {
+      test('$brightness shared control tokens', () {
+        final theme = PircTheme.of(brightness);
+        final colors = PircTheme.colors(brightness);
+        final switchTheme = theme.switchTheme;
+        expect(switchTheme.trackColor!.resolve({}), colors['line.strong']);
+        expect(
+          switchTheme.trackColor!.resolve({WidgetState.selected}),
+          colors['accent.default'],
+        );
+        expect(
+          switchTheme.overlayColor!.resolve({WidgetState.hovered}),
+          colors['fill.hover'],
+        );
+        expect(
+          switchTheme.overlayColor!.resolve({WidgetState.disabled}),
+          Colors.transparent,
+        );
+        final segmented = theme.segmentedButtonTheme.style!;
+        expect(
+          segmented.backgroundColor!.resolve({WidgetState.selected}),
+          colors['surface.layer'],
+        );
+        expect(segmented.backgroundColor!.resolve({}), colors['fill.hover']);
+        expect(
+          segmented.foregroundColor!.resolve({WidgetState.selected}),
+          colors['text.primary'],
+        );
+        expect(segmented.textStyle!.resolve({})!.fontSize, 13.5);
+        expect(segmented.minimumSize!.resolve({}), const Size(0, 36));
+        expect(
+          segmented.overlayColor!.resolve({WidgetState.disabled}),
+          Colors.transparent,
+        );
+        final slider = theme.sliderTheme;
+        expect(slider.trackHeight, 4);
+        expect(slider.activeTrackColor, colors['action.primary']);
+        expect(slider.inactiveTrackColor, colors['line.strong']);
+        expect(slider.overlayColor, colors['fill.hoverStrong']);
+        expect(
+          slider.thumbColor,
+          brightness == Brightness.dark
+              ? colors['text.primary']
+              : colors['surface.page'],
+        );
+        final expansion = theme.expansionTileTheme;
+        expect(expansion.textColor, colors['text.primary']);
+        expect(expansion.collapsedIconColor, colors['text.secondary']);
+        expect(expansion.expansionAnimationStyle!.duration, PircMotion.enter);
+        expect(
+          expansion.expansionAnimationStyle!.reverseDuration,
+          PircMotion.exit,
+        );
+        final scrollbar = theme.scrollbarTheme;
+        expect(scrollbar.thickness!.resolve({}), 6);
+        expect(scrollbar.thickness!.resolve({WidgetState.hovered}), 8);
+        expect(scrollbar.thumbColor!.resolve({}), colors['line.strong']);
+        expect(scrollbar.radius, Radius.circular(PircRadius.pill));
+        expect(scrollbar.trackVisibility!.resolve({}), isFalse);
+        final tabs = theme.tabBarTheme;
+        final indicator = tabs.indicator! as BoxDecoration;
+        expect(indicator.color, colors['fill.hoverStrong']);
+        expect(tabs.dividerColor, colors['line.hairline']);
+        expect(tabs.labelColor, colors['text.primary']);
+        expect(tabs.unselectedLabelColor, colors['text.muted']);
+        expect(tabs.splashFactory, NoSplash.splashFactory);
+        expect(
+          tabs.overlayColor!.resolve({WidgetState.hovered}),
+          colors['fill.hover'],
+        );
+        final progress = theme.progressIndicatorTheme;
+        expect(progress.color, colors['accent.default']);
+        expect(progress.strokeWidth, PircSize.progressStrokeWidth);
+        expect(progress.linearTrackColor, colors['surface.subtle']);
+        expect(progress.linearMinHeight, 4);
+        final bar = theme.navigationBarTheme;
+        expect(bar.backgroundColor, colors['surface.page']);
+        expect(bar.surfaceTintColor, Colors.transparent);
+        expect(bar.indicatorColor, colors['accent.soft']);
+        expect(bar.height, PircSize.tabBarHeight);
+        expect(
+          bar.labelTextStyle!.resolve({WidgetState.selected})!.color,
+          colors['accent.pressed'],
+        );
+        expect(bar.labelTextStyle!.resolve({})!.color, colors['text.muted']);
+        expect(
+          bar.iconTheme!.resolve({WidgetState.selected})!.color,
+          colors['accent.default'],
+        );
+        expect(
+          bar.overlayColor!.resolve({WidgetState.disabled}),
+          Colors.transparent,
+        );
+        final rail = theme.navigationRailTheme;
+        expect(rail.backgroundColor, colors['surface.sidebar']);
+        expect(rail.indicatorColor, colors['accent.soft']);
+        expect(rail.selectedIconTheme!.color, colors['accent.default']);
+        expect(rail.unselectedIconTheme!.color, colors['text.muted']);
+      });
+
+      testWidgets(
+        '$brightness switches, segments, slider, expansion and tabs',
+        (tester) async {
+          var on = false;
+          var segment = false;
+          var slider = 0.2;
+          await _pump(
+            tester,
+            Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) => SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Switch(
+                        key: const Key('switch'),
+                        value: on,
+                        onChanged: (value) => setState(() => on = value),
+                      ),
+                      const Switch(
+                        key: Key('switch-disabled'),
+                        value: true,
+                        onChanged: null,
+                      ),
+                      SegmentedButton<bool>(
+                        key: const Key('segments'),
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(value: false, label: Text('Off')),
+                          ButtonSegment(value: true, label: Text('On')),
+                        ],
+                        selected: {segment},
+                        onSelectionChanged: (values) =>
+                            setState(() => segment = values.contains(true)),
+                      ),
+                      SegmentedButton<bool>(
+                        key: const Key('segments-disabled'),
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(
+                            value: false,
+                            label: Text('Locked off'),
+                          ),
+                          ButtonSegment(value: true, label: Text('Locked on')),
+                        ],
+                        selected: const {false},
+                        onSelectionChanged: null,
+                      ),
+                      Slider(
+                        key: const Key('slider'),
+                        value: slider,
+                        onChanged: (value) => setState(() => slider = value),
+                      ),
+                      const Slider(
+                        key: Key('slider-disabled'),
+                        value: 0.4,
+                        onChanged: null,
+                      ),
+                      ExpansionTile(
+                        key: const Key('expansion'),
+                        title: const Text('Details'),
+                        children: const [Text('Expanded content')],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            brightness: brightness,
+          );
+          await tester.tap(find.byKey(const Key('switch')));
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<Switch>(find.byKey(const Key('switch'))).value,
+            isTrue,
+          );
+          await tester.tap(find.byKey(const Key('switch-disabled')));
+          await tester.pump();
+          expect(
+            tester
+                .widget<Switch>(find.byKey(const Key('switch-disabled')))
+                .value,
+            isTrue,
+          );
+
+          await tester.tap(find.text('On'));
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .widget<SegmentedButton<bool>>(
+                  find.byKey(const Key('segments')),
+                )
+                .selected,
+            {true},
+          );
+          await tester.tap(find.text('Locked on'));
+          await tester.pump();
+          expect(
+            tester
+                .widget<SegmentedButton<bool>>(
+                  find.byKey(const Key('segments-disabled')),
+                )
+                .selected,
+            {false},
+          );
+
+          await tester.drag(
+            find.byKey(const Key('slider')),
+            const Offset(80, 0),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<Slider>(find.byKey(const Key('slider'))).value,
+            greaterThan(0.2),
+          );
+          final disabledSlider = tester
+              .widget<Slider>(find.byKey(const Key('slider-disabled')))
+              .value;
+          await tester.drag(
+            find.byKey(const Key('slider-disabled')),
+            const Offset(80, 0),
+          );
+          await tester.pump();
+          expect(
+            tester
+                .widget<Slider>(find.byKey(const Key('slider-disabled')))
+                .value,
+            disabledSlider,
+          );
+
+          expect(find.text('Expanded content'), findsNothing);
+          await tester.tap(find.text('Details'));
+          await tester.pumpAndSettle();
+          expect(find.text('Expanded content'), findsOneWidget);
+          await tester.tap(find.text('Details'));
+          await tester.pumpAndSettle();
+          expect(find.text('Expanded content'), findsNothing);
+
+          // Tabs and scrollbar.
+          await _pump(
+            tester,
+            DefaultTabController(
+              length: 2,
+              child: Scaffold(
+                body: Column(
+                  children: [
+                    const TabBar(
+                      key: Key('tabs'),
+                      tabs: [
+                        Tab(text: 'Tab one'),
+                        Tab(text: 'Tab two'),
+                      ],
+                    ),
+                    Expanded(
+                      child: TabBarView(
+                        children: [
+                          const Text('Page one'),
+                          Scrollbar(
+                            child: ListView(
+                              children: [
+                                for (var i = 0; i < 30; i++)
+                                  SizedBox(height: 40, child: Text('Line $i')),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            brightness: brightness,
+          );
+          await tester.tap(find.text('Tab two'));
+          await tester.pumpAndSettle();
+          expect(find.text('Page one'), findsNothing);
+          expect(find.text('Line 0'), findsOneWidget);
+          expect(find.byType(Scrollbar), findsOneWidget);
+        },
+      );
+
+      testWidgets('$brightness bottom bar and rail select destinations', (
+        tester,
+      ) async {
+        var barIndex = 0;
+        var railIndex = 0;
+        await _pump(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => Scaffold(
+              body: SizedBox(
+                height: 260,
+                child: Row(
+                  children: [
+                    NavigationRail(
+                      selectedIndex: railIndex,
+                      onDestinationSelected: (index) =>
+                          setState(() => railIndex = index),
+                      destinations: const [
+                        NavigationRailDestination(
+                          icon: Icon(Icons.chat),
+                          label: Text('Rail chat'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.calendar_today),
+                          label: Text('Cal'),
+                        ),
+                      ],
+                    ),
+                    const Expanded(child: SizedBox()),
+                  ],
+                ),
+              ),
+              bottomNavigationBar: NavigationBar(
+                selectedIndex: barIndex,
+                onDestinationSelected: (index) =>
+                    setState(() => barIndex = index),
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.chat_bubble_outline),
+                    selectedIcon: Icon(Icons.chat_bubble),
+                    label: 'Chat',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.calendar_today_outlined),
+                    selectedIcon: Icon(Icons.calendar_today),
+                    label: 'Calendar',
+                  ),
+                ],
+              ),
+            ),
+          ),
+          brightness: brightness,
+        );
+        await tester.tap(find.text('Calendar'));
+        await tester.pumpAndSettle();
+        expect(barIndex, 1);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NavigationRail),
+            matching: find.byIcon(Icons.calendar_today),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(railIndex, 1);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
+  group('progress', () {
+    test('the generated size tokens map to the three steps', () {
+      expect(PircProgressSize.compact.dimension, PircSize.progressCompact);
+      expect(PircProgressSize.inline.dimension, PircSize.progressInline);
+      expect(PircProgressSize.block.dimension, PircSize.progressBlock);
+      expect(PircProgressSize.inline.strokeWidth, PircSize.progressStrokeWidth);
+      expect(PircProgressSize.compact.dimension, 12);
+      expect(PircProgressSize.inline.dimension, 16);
+      expect(PircProgressSize.block.dimension, 20);
+    });
+
+    for (final brightness in Brightness.values) {
+      testWidgets('$brightness draws 12, 16 and 20 at the token stroke', (
+        tester,
+      ) async {
+        final colors = PircTheme.colors(brightness);
+        await _pump(
+          tester,
+          PircMotionScope(
+            preference: PircMotionPreference.reduced,
+            child: Column(
+              children: [
+                for (final size in PircProgressSize.values)
+                  PircProgress(
+                    key: ValueKey(size),
+                    size: size,
+                    semanticLabel: 'Loading ${size.name}',
+                  ),
+              ],
+            ),
+          ),
+          brightness: brightness,
+        );
+        for (final size in PircProgressSize.values) {
+          final finder = find.byKey(ValueKey(size));
+          expect(tester.getSize(finder), Size.square(size.dimension));
+          final paint = tester.widget<CustomPaint>(
+            find.descendant(of: finder, matching: find.byType(CustomPaint)),
+          );
+          final painter = paint.painter! as PircProgressPainter;
+          expect(painter.color, colors['accent.default']);
+          expect(painter.strokeWidth, PircSize.progressStrokeWidth);
+          expect(painter.turn, 0);
+          expect(find.bySemanticsLabel('Loading ${size.name}'), findsOneWidget);
+        }
+        final before =
+            tester
+                    .widget<CustomPaint>(
+                      find.descendant(
+                        of: find.byKey(const ValueKey(PircProgressSize.inline)),
+                        matching: find.byType(CustomPaint),
+                      ),
+                    )
+                    .painter!
+                as PircProgressPainter;
+        await tester.pump(PircMotion.ringLap);
+        final after =
+            tester
+                    .widget<CustomPaint>(
+                      find.descendant(
+                        of: find.byKey(const ValueKey(PircProgressSize.inline)),
+                        matching: find.byType(CustomPaint),
+                      ),
+                    )
+                    .painter!
+                as PircProgressPainter;
+        expect(after.turn, before.turn);
+      });
+    }
+
+    testWidgets('an outer SizedBox limits the drawn size', (tester) async {
+      await _pump(
+        tester,
+        const Center(
+          child: SizedBox(
+            width: 12,
+            height: 12,
+            child: PircProgress(
+              key: Key('limited'),
+              size: PircProgressSize.block,
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('limited'))),
+        const Size(12, 12),
+      );
+    });
+
+    testWidgets('loops only while the motion policy allows loops', (
+      tester,
+    ) async {
+      Widget app(PircMotionPreference preference, {bool system = false}) =>
+          MaterialApp(
+            theme: PircTheme.of(Brightness.light),
+            home: MediaQuery(
+              data: MediaQueryData(disableAnimations: system),
+              child: PircMotionScope(
+                preference: preference,
+                child: const Center(child: PircProgress(key: Key('spinner'))),
+              ),
+            ),
+          );
+      double turn() {
+        final paint = tester.widget<CustomPaint>(
+          find.descendant(
+            of: find.byKey(const Key('spinner')),
+            matching: find.byType(CustomPaint),
+          ),
+        );
+        return (paint.painter! as PircProgressPainter).turn;
+      }
+
+      await tester.pumpWidget(app(PircMotionPreference.full));
+      await tester.pump();
+      expect(turn(), 0);
+      await tester.pump(PircMotion.ringLap ~/ 2);
+      expect(turn(), closeTo(0.5, 0.02));
+
+      await tester.pumpWidget(app(PircMotionPreference.reduced));
+      await tester.pump();
+      expect(turn(), 0);
+      await tester.pump(PircMotion.ringLap);
+      expect(turn(), 0);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      await tester.pumpWidget(app(PircMotionPreference.off));
+      await tester.pump();
+      expect(turn(), 0);
+      await tester.pump(PircMotion.ringLap);
+      expect(turn(), 0);
+
+      await tester.pumpWidget(app(PircMotionPreference.full, system: true));
+      await tester.pump();
+      expect(turn(), 0);
+      await tester.pump(PircMotion.ringLap ~/ 2);
+      expect(turn(), 0);
+
+      await tester.pumpWidget(app(PircMotionPreference.full));
+      await tester.pump();
+      await tester.pump(PircMotion.ringLap ~/ 4);
+      expect(turn(), closeTo(0.25, 0.02));
+
+      await tester.pumpWidget(const SizedBox());
     });
   });
 }

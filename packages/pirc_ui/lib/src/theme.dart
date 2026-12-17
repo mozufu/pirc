@@ -168,7 +168,6 @@ abstract final class PircTheme {
           minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
           padding: const WidgetStatePropertyAll(EdgeInsets.zero),
           iconSize: const WidgetStatePropertyAll(PircSize.iconBar),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           animationDuration: PircMotion.standard,
         ),
       ),
@@ -375,10 +374,208 @@ abstract final class PircTheme {
         ),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          final knob = dark ? colors['text.primary'] : colors['surface.page'];
+          return states.contains(WidgetState.disabled)
+              ? knob.withValues(alpha: knob.a * 0.5)
+              : knob;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          if (states.contains(WidgetState.disabled)) {
+            final base = selected
+                ? colors['accent.default']
+                : colors['line.strong'];
+            return base.withValues(alpha: base.a * 0.5);
+          }
+          return selected ? colors['accent.default'] : colors['line.strong'];
+        }),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+        trackOutlineWidth: const WidgetStatePropertyAll(0),
+        overlayColor: pircButtonOverlay(colors),
+        materialTapTargetSize: MaterialTapTargetSize.padded,
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return colors['surface.subtle'];
+            }
+            return states.contains(WidgetState.selected)
+                ? colors['surface.layer']
+                : colors['fill.hover'];
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return colors['text.faint'];
+            }
+            return states.contains(WidgetState.selected)
+                ? colors['text.primary']
+                : colors['text.muted'];
+          }),
+          iconColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return colors['text.faint'];
+            }
+            return states.contains(WidgetState.selected)
+                ? colors['text.primary']
+                : colors['text.muted'];
+          }),
+          overlayColor: pircButtonOverlay(colors),
+          side: WidgetStateProperty.resolveWith(
+            (states) => BorderSide(color: colors['line.hairline'], width: 1),
+          ),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(PircRadius.md),
+            ),
+          ),
+          textStyle: WidgetStatePropertyAll(
+            textTheme.labelLarge?.copyWith(
+              fontSize: 13.5,
+              height: 18 / 13.5,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          minimumSize: const WidgetStatePropertyAll(Size(0, 36)),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 12),
+          ),
+          iconSize: const WidgetStatePropertyAll(18),
+          tapTargetSize: MaterialTapTargetSize.padded,
+          animationDuration: PircMotion.standard,
+        ),
+      ),
+      sliderTheme: SliderThemeData(
+        trackHeight: 4,
+        activeTrackColor: colors['action.primary'],
+        inactiveTrackColor: colors['line.strong'],
+        secondaryActiveTrackColor: colors['action.primary'],
+        disabledActiveTrackColor: colors['text.faint'],
+        disabledInactiveTrackColor: colors['line.default'],
+        disabledSecondaryActiveTrackColor: colors['text.faint'],
+        activeTickMarkColor: colors['surface.page'],
+        inactiveTickMarkColor: colors['line.strong'],
+        disabledActiveTickMarkColor: colors['line.default'],
+        disabledInactiveTickMarkColor: colors['line.default'],
+        thumbColor: dark ? colors['text.primary'] : colors['surface.page'],
+        disabledThumbColor: colors['text.faint'],
+        overlayColor: colors['fill.hoverStrong'],
+        valueIndicatorColor: colors['action.primary'],
+        valueIndicatorTextStyle: textTheme.bodySmall?.copyWith(
+          color: colors['surface.page'],
+        ),
+        trackShape: const RoundedRectSliderTrackShape(),
+        thumbShape: const RoundSliderThumbShape(
+          enabledThumbRadius: 12,
+          disabledThumbRadius: 12,
+        ),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 22),
+        tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 2),
+        showValueIndicator: ShowValueIndicator.onlyForDiscrete,
+        trackGap: 0,
+      ),
+      expansionTileTheme: ExpansionTileThemeData(
+        backgroundColor: Colors.transparent,
+        collapsedBackgroundColor: Colors.transparent,
+        textColor: colors['text.primary'],
+        collapsedTextColor: colors['text.primary'],
+        iconColor: colors['text.secondary'],
+        collapsedIconColor: colors['text.secondary'],
+        tilePadding: const EdgeInsets.symmetric(
+          horizontal: PircSpacing.gutterPhone,
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(
+          PircSpacing.gutterPhone,
+          0,
+          PircSpacing.gutterPhone,
+          PircSpacing.stackMd,
+        ),
+        expandedAlignment: Alignment.centerLeft,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(PircRadius.md),
+        ),
+        collapsedShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(PircRadius.md),
+        ),
+        expansionAnimationStyle: const AnimationStyle(
+          duration: PircMotion.enter,
+          reverseDuration: PircMotion.exit,
+        ),
+      ),
+      scrollbarTheme: ScrollbarThemeData(
+        thickness: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.hovered) ||
+                  states.contains(WidgetState.dragged)
+              ? 8
+              : 6,
+        ),
+        radius: const Radius.circular(PircRadius.pill),
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.dragged)) {
+            return colors['text.muted'];
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return colors['text.secondary'];
+          }
+          return colors['line.strong'];
+        }),
+        trackColor: const WidgetStatePropertyAll(Colors.transparent),
+        trackBorderColor: const WidgetStatePropertyAll(Colors.transparent),
+        trackVisibility: const WidgetStatePropertyAll(false),
+        crossAxisMargin: 4,
+        mainAxisMargin: 4,
+        minThumbLength: 32,
+        interactive: true,
+      ),
+      tabBarTheme: TabBarThemeData(
+        indicator: BoxDecoration(
+          color: colors['fill.hoverStrong'],
+          borderRadius: BorderRadius.circular(PircRadius.pill),
+        ),
+        indicatorColor: colors['fill.hoverStrong'],
+        indicatorSize: TabBarIndicatorSize.tab,
+        dividerColor: colors['line.hairline'],
+        dividerHeight: 1,
+        labelColor: colors['text.primary'],
+        unselectedLabelColor: colors['text.muted'],
+        labelStyle: textTheme.bodyMedium?.copyWith(
+          fontSize: 14,
+          height: 20 / 14,
+          fontWeight: FontWeight.w500,
+        ),
+        unselectedLabelStyle: textTheme.bodyMedium?.copyWith(
+          fontSize: 14,
+          height: 20 / 14,
+          fontWeight: FontWeight.w400,
+        ),
+        labelPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        overlayColor: pircButtonOverlay(colors),
+        splashFactory: NoSplash.splashFactory,
+        splashBorderRadius: BorderRadius.circular(PircRadius.pill),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: colors['accent.default'],
+        linearTrackColor: colors['surface.subtle'],
+        linearMinHeight: 4,
+        circularTrackColor: Colors.transparent,
+        refreshBackgroundColor: colors['surface.page'],
+        strokeWidth: PircSize.progressStrokeWidth,
+        strokeCap: StrokeCap.round,
+        borderRadius: BorderRadius.circular(PircRadius.pill),
+      ),
       navigationBarTheme: NavigationBarThemeData(
         height: PircSize.tabBarHeight,
         backgroundColor: colors['surface.page'],
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shadowColor: Colors.transparent,
         indicatorColor: colors['accent.soft'],
+        indicatorShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(PircRadius.tabIndicator),
+        ),
         // `e-tab`: 11.5/14, 500; muted until chosen, then accent.
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => TextStyle(
@@ -390,10 +587,41 @@ abstract final class PircTheme {
                 : colors['text.muted'],
           ),
         ),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            size: PircSize.iconBar,
+            color: states.contains(WidgetState.selected)
+                ? colors['accent.default']
+                : colors['text.muted'],
+          ),
+        ),
+        overlayColor: pircButtonOverlay(colors),
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       ),
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: colors['surface.sidebar'],
+        elevation: 0,
+        useIndicator: true,
         indicatorColor: colors['accent.soft'],
+        indicatorShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(PircRadius.tabIndicator),
+        ),
+        selectedIconTheme: IconThemeData(
+          color: colors['accent.default'],
+          size: PircSize.iconBar,
+        ),
+        unselectedIconTheme: IconThemeData(
+          color: colors['text.muted'],
+          size: PircSize.iconBar,
+        ),
+        selectedLabelTextStyle: textTheme.labelSmall?.copyWith(
+          fontWeight: FontWeight.w500,
+          color: colors['accent.pressed'],
+        ),
+        unselectedLabelTextStyle: textTheme.labelSmall?.copyWith(
+          fontWeight: FontWeight.w500,
+          color: colors['text.muted'],
+        ),
       ),
     );
     return theme.copyWith(
