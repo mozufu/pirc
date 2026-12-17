@@ -158,6 +158,54 @@ void main() {
     expect(after.position.pixels, offset);
   });
 
+  testWidgets('rail selected and unselected colors follow the theme tokens', (
+    tester,
+  ) async {
+    await _size(tester, 1300);
+    for (final brightness in Brightness.values) {
+      final theme = PircTheme.of(brightness);
+      final colors = PircColorTokens(PircTheme.colors(brightness));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: AdaptiveScaffold(
+            destinations: _destinations,
+            selectedIndex: 0,
+            onDestinationSelected: (_) {},
+            list: const SizedBox(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final selectedIcon = tester.element(
+        find.byIcon(Icons.chat_bubble_outline).first,
+      );
+      expect(
+        IconTheme.of(selectedIcon).color,
+        colors['accent.onSoft'],
+        reason: '$brightness selected icon',
+      );
+      expect(
+        tester.widget<Text>(find.text('Chat')).style?.color,
+        colors['accent.onSoft'],
+        reason: '$brightness selected label',
+      );
+      final unselectedIcon = tester.element(
+        find.byIcon(Icons.work_outline).first,
+      );
+      expect(
+        IconTheme.of(unselectedIcon).color,
+        colors['text.muted'],
+        reason: '$brightness unselected icon',
+      );
+      expect(
+        tester.widget<Text>(find.text('Work')).style?.color,
+        colors['text.muted'],
+        reason: '$brightness unselected label',
+      );
+    }
+  });
+
   testWidgets('dark theme builds the frame', (tester) async {
     await _size(tester, 1000);
     await tester.pumpWidget(

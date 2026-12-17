@@ -352,8 +352,8 @@ class _Rail extends StatelessWidget {
                             data: IconThemeData(
                               size: PircSize.iconBar,
                               color: index == selectedIndex
-                                  ? colors['accent.default']
-                                  : colors['text.secondary'],
+                                  ? colors['accent.onSoft']
+                                  : colors['text.muted'],
                             ),
                             child: badged(
                               destination,
@@ -370,8 +370,8 @@ class _Rail extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: label?.copyWith(
                             color: index == selectedIndex
-                                ? colors['text.primary']
-                                : colors['text.secondary'],
+                                ? colors['accent.onSoft']
+                                : colors['text.muted'],
                           ),
                         ),
                       ],
