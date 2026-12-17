@@ -509,12 +509,9 @@ abstract final class Samples {
                 const Expanded(child: Slider(value: 0.4, onChanged: null)),
               ],
             ),
-            ExpansionTile(
+            PircExpansionTile(
+              key: const ValueKey('gallery-expansion'),
               title: const Text('Details'),
-              trailing: const Icon(
-                LucideIcons.chevronDown,
-                size: PircSize.iconRow,
-              ),
               children: const [Text('Expanded detail')],
             ),
             SegmentedButton<bool>(

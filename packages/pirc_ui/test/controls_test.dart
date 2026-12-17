@@ -224,7 +224,7 @@ void main() {
                         value: 0.4,
                         onChanged: null,
                       ),
-                      ExpansionTile(
+                      PircExpansionTile(
                         key: const Key('expansion'),
                         title: const Text('Details'),
                         children: const [Text('Expanded content')],
