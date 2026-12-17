@@ -33,17 +33,20 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
 ## P0-2c Overlays: dialog, sheet, snackbar, popup menu
 
 - **Symbols/tokens:** `DialogThemeData`, `BottomSheetThemeData`, `SnackBarThemeData`, `PopupMenuThemeData` in `PircTheme.of`; app `withResponsiveAppBar`.
-  Dialog `surface.layer`, `titleLarge` 20/600, `PircRadius.xl`, overlay elevation, `scrim`, `PircSpacing.stackLg`; sheet `surface.layer`, top radius
+  Dialog `surface.layer`, `titleLarge` 20/600, `PircRadius.xl`, overlay elevation, width min 280 / capped at `PircSize.readingMaxWidth` (680; explicit
+  constraints still win), `scrim`, `PircSpacing.stackLg`; sheet `surface.layer`, top radius
   `PircRadius.panel`, handle `line.strong` 36×5, `showDragHandle: true`; snackbar floating, width `PircSize.snackbarWidth` capped by phone gutters,
   `text.primary`/`surface.page`, pill; menu `surface.layer`, `PircRadius.lg`, `stackXs`.
 - **Close/focus/keyboard/type:** barrier/Back/dismiss stay caller-owned; sheet content owns keyboard inset/scrolling (golden scene lifts above 280 px
   inset, caps height 80%). Buttons inherit P0-2b focus rings; desktop focus is in goldens. Long dialog/snackbar text wraps at 280; narrow snackbar keeps
   gutters.
 - **Difference:** nearest E25/E26, C1b, C11/C30. Material overlays are fully re-themed; grouped sheet content stays on `surface.grouped` over
-  `surface.layer`; existing `SnackBar` call sites use the interim ink pill.
-- **Code/tests:** `lib/src/theme.dart`, `test/theme_test.dart`, `test/theme_overlay_golden_test.dart`,
-  `test/goldens/overlay_{dialog,sheet,snackbar}_*.png`; app `apps/app/test/theme_test.dart`, `screens_golden_test.dart`, `goldens/approval_*.png`,
-  `notifications_*.png`.
+  `surface.layer`; existing `SnackBar` call sites use the interim ink pill. Only the new shared time picker, selection toolbar and select/action menu
+  use `PircElevationTokens.overlayFloat` and `PircSelectSheet` uses `PircElevationTokens.overlayPop`; light keeps `float`/`pop` shadows, while dark is
+  flat by fill because `depth.overlay.dark == 0` (`PircElevation.overlayDark`).
+- **Code/tests:** `lib/src/theme.dart`, `test/theme_test.dart`, `test/overlay_elevation_test.dart`, `test/theme_overlay_golden_test.dart`,
+  `test/goldens/overlay_{dialog,sheet,snackbar}_*.png`; app `apps/app/test/theme_test.dart`, `trust_test.dart`, `screens_golden_test.dart`,
+  `goldens/approval_*.png`, `notifications_*.png`.
 
 ## P0-2d Fields and rows
 
@@ -138,7 +141,7 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
   adjust, Enter/Space activate, and tests confirm focus returns to trigger. Numeric 2-digit inputs show a live error; content lifts with view insets and
   scrolls within safe area (240 dial, max width 360); dial labels honor `MediaQuery.textScalerOf`; semantics expose values and increase/decrease; route
   fade follows `PircMotionPolicy`.
-- **Tokens/difference:** `surface.layer`, `PircRadius.xl`/`md`/`pill`, `PircElevationTokens.float`, `PircSpacing`, `PircSize.iconBar`/`touchTarget*`/
+- **Tokens/difference:** `surface.layer`, `PircRadius.xl`/`md`/`pill`, `PircElevationTokens.overlayFloat`, `PircSpacing`, `PircSize.iconBar`/`touchTarget*`/
   `strokeFocus`, `PircMotionPolicy`, colors `accent.default`/`onSoft`/`soft`, `fill.hover`, `text.*`, `status.danger`, `scrim`. Nearest C11/C30
   notification settings plus pirc dialog/field/button language; no dedicated mock. Replaces framework `showTimePicker` with pirc dial, mode/period
   controls, validation and localizations.
@@ -157,7 +160,7 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
   styling and semantics. Escape invokes `onDismiss`; `autofocusFirst` defaults false so pointer selections keep field focus; Tab traverses and Enter/Space
   activate. Callers hide through item/`onDismiss` callbacks. Wired by `composerContextMenu` (`apps/app/lib/src/work/composer/attachment_input.dart`),
   including custom Paste that attaches clipboard images once before pasting text, for `work/composer/composer.dart` and `new_conversation_screen.dart`.
-- **Tokens/difference:** `surface.layer`, `PircRadius.lg` surface, `PircRadius.sm` buttons, `PircElevationTokens.float`, `fill.hover`/`fill.hoverStrong`,
+- **Tokens/difference:** `surface.layer`, `PircRadius.lg` surface, `PircRadius.sm` buttons, `PircElevationTokens.overlayFloat`, `fill.hover`/`fill.hoverStrong`,
   `accent.default`, `text.primary`/`text.faint`, `labelLarge` 15/500, 44 target, 8 px margins. Nearest pirc sheet/button/type language and composer field;
   no separate mock. Replaces framework `AdaptiveTextSelectionToolbar` appearance while preserving platform items, labels, order and actions.
 - **Code/tests:** `lib/src/components/selection_toolbar.dart`, app `attachment_input.dart`; gallery helper `test/support/selection_toolbar_gallery.dart`
@@ -177,7 +180,9 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
   `back_preview_test.dart`, `predictive_back_test.dart` (channel/progress/cancel/commit, stale commit, sheet precedence, previews),
   `work_swipe_test.dart` (375/700: slow 30% edge drag cancels keeping draft/selection/focus/scroll anchor and zero command/submission writes;
   over 40% returns to project once; vertical scroll/attachment chip/selection/keyboard/model sheet take precedence; reconnect+rotation mid-drag commit no
-  stale back), `detail_headers_test.dart`; UI package `packages/pirc_ui/test/pane_edge_back_test.dart`, `pane_transition_test.dart`, `adaptive_scaffold_test.dart`.
+  stale back), `detail_headers_test.dart`, `pane_anchor_test.dart` (375/700/1300: `PircPaneAnchorRole.list/header/profile/appearance` match the same pot's
+  visible widgets, compact profile hides the header, missing/stale/group IDs return null; cancelled back restores anchors at 375/700); UI package
+  `packages/pirc_ui/test/pane_edge_back_test.dart`, `pane_transition_test.dart`, `adaptive_scaffold_test.dart`.
 - **Device confirmation still required:** G1 needs a real Android phone (gesture navigation) and a portrait Android tablet (600-899; iPad Web optional)
   for open conversation, draft, attachment-row swipe, slow-drag cancel, fast-fling back, system Back cancel/commit, return from a project, sheet + Back,
   rotation and reduced motion. Widget/golden tests do not substitute. No device result or recording is claimed here, and this legend is not an

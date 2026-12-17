@@ -415,7 +415,9 @@ trailing values, E34 member option rows (`.c-opt`), E17 picker lists and the
 C/F bottom sheet (`.c-sheet`, `.c-grab`). The closest existing components are
 `GroupedRow`, `MentionPopover` and `PanelTabs`; the shared implementation
 replaces framework `DropdownButton`, `DropdownButtonFormField`,
-`PopupMenuButton`, `CheckedPopupMenuItem` and selection sheets.
+`PopupMenuButton`, `CheckedPopupMenuItem` and selection sheets. Anchored menus
+and the select sheet use `overlayFloat`/`overlayPop` shadows in light only; dark
+separates by fill (see [controls.md](controls.md) P0-2c).
 
 ### PircSelectField
 
@@ -452,7 +454,7 @@ replaces framework `DropdownButton`, `DropdownButtonFormField`,
 ### PircSelectSheet
 
 - Long-list single selection on `surface.layer` with `panel` top radius,
-  `pop` shadow, 36×5 handle, 20/600 title, close button, wrapping option rows
+  `overlayPop` shadow, 36×5 handle, 20/600 title, close button, wrapping option rows
   and a Lucide check. Scrim uses `scrim`; safe area and keyboard inset lift
   and cap the sheet at 86 % of available height. Opens with the current option
   in view and keeps it visible when the viewport shrinks or resizes.
