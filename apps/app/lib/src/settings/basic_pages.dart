@@ -204,21 +204,13 @@ class _SwitchRow extends StatefulWidget {
 }
 
 class _SwitchRowState extends State<_SwitchRow> {
-  final FocusNode _focusNode = FocusNode(debugLabel: 'settings switch row');
   bool _focused = false;
-
-  @override
-  void dispose() {
-    _focusNode.dispose();
-    super.dispose();
-  }
 
   void _toggle() => widget.onChanged(!widget.value);
 
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    final text = Theme.of(context).textTheme;
     return Semantics(
       key: widget.rowKey,
       container: true,
@@ -231,7 +223,6 @@ class _SwitchRowState extends State<_SwitchRow> {
       onTap: _toggle,
       excludeSemantics: true,
       child: InkWell(
-        focusNode: _focusNode,
         onFocusChange: (focused) => setState(() => _focused = focused),
         onTap: _toggle,
         excludeFromSemantics: true,
@@ -239,45 +230,30 @@ class _SwitchRowState extends State<_SwitchRow> {
         highlightColor: colors['fill.hoverStrong'],
         focusColor: Colors.transparent,
         splashFactory: NoSplash.splashFactory,
-        child: Container(
-          width: double.infinity,
-          constraints: const BoxConstraints(minHeight: 56),
-          padding: const EdgeInsets.symmetric(
-            horizontal: PircSpacing.gutterPhone,
-            vertical: PircSpacing.stackSm,
-          ),
-          foregroundDecoration: BoxDecoration(
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
             border: Border.all(
               color: _focused ? colors['accent.default'] : Colors.transparent,
               width: 1.5,
             ),
             borderRadius: BorderRadius.circular(PircRadius.md),
           ),
-          child: Row(
-            spacing: PircSpacing.stackMd,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 2,
-                  children: [
-                    Text(widget.label, style: text.bodyMedium),
-                    if (widget.detail.isNotEmpty)
-                      Text(widget.detail, style: text.bodySmall),
-                  ],
+          child: GroupedRow(
+            titleWidget: Text(
+              widget.label,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            subtitle: widget.detail,
+            wrapSubtitle: true,
+            trailing: IgnorePointer(
+              child: ExcludeSemantics(
+                child: PircSwitch(
+                  value: widget.value,
+                  onChanged: widget.onChanged,
                 ),
               ),
-              IgnorePointer(
-                child: ExcludeSemantics(
-                  child: PircSwitch(
-                    value: widget.value,
-                    // Visual only: the whole row owns the single toggle.
-                    onChanged: (_) {},
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

@@ -26,22 +26,19 @@ Finder _switchIn(String rowKey) => find.descendant(
   matching: find.byType(PircSwitch),
 );
 
-Finder _rowInkIn(String rowKey) => find.descendant(
-  of: find.byKey(ValueKey(rowKey)),
-  matching: find.byType(InkWell),
-);
-
 Color _rowFocusColor(WidgetTester tester, String rowKey) {
-  final container = tester.widget<Container>(
+  final decorationBox = tester.widget<DecoratedBox>(
     find.descendant(
       of: find.byKey(ValueKey(rowKey)),
       matching: find.byWidgetPredicate(
         (widget) =>
-            widget is Container && widget.foregroundDecoration is BoxDecoration,
+            widget is DecoratedBox &&
+            widget.position == DecorationPosition.foreground &&
+            widget.decoration is BoxDecoration,
       ),
     ),
   );
-  final decoration = container.foregroundDecoration! as BoxDecoration;
+  final decoration = decorationBox.decoration as BoxDecoration;
   return (decoration.border! as Border).top.color;
 }
 
@@ -408,8 +405,7 @@ void main() {
       location: '/settings/general',
     );
     await _scrollTo(tester, find.byKey(const ValueKey('avatar-movement')));
-    final avatarInk = tester.widget<InkWell>(_rowInkIn('avatar-movement'));
-    final focus = avatarInk.focusNode!;
+    final focus = Focus.of(tester.element(find.text('Avatar movement')));
     expect(focus.canRequestFocus, isTrue);
     final accent = PircTheme.colors(Brightness.light)['accent.default'];
     expect(_rowFocusColor(tester, 'avatar-movement'), Colors.transparent);
@@ -429,9 +425,9 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pumpAndSettle();
-    final nextFocus = tester
-        .widget<InkWell>(_rowInkIn('idle-motion'))
-        .focusNode!;
+    final nextFocus = Focus.of(
+      tester.element(find.text('Natural idle motion')),
+    );
     expect(nextFocus.hasFocus, isTrue);
     expect(_rowFocusColor(tester, 'idle-motion'), accent);
     expect(_rowFocusColor(tester, 'avatar-movement'), Colors.transparent);
