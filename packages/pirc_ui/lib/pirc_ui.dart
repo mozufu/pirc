@@ -7,6 +7,7 @@ export 'src/components/avatar.dart';
 export 'src/components/bubble.dart';
 export 'src/components/buttons.dart';
 export 'src/components/pirc_action_menu.dart';
+export 'src/components/pirc_expansion_tile.dart';
 export 'src/components/pirc_select_field.dart';
 export 'src/components/pirc_select_sheet.dart';
 export 'src/components/select_option_row.dart';
