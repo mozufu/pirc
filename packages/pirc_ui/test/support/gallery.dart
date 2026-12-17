@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
+import 'package:pirc_ui/src/components/progress.dart';
 
 /// Sample data for the component tests and goldens (English, so the golden
 /// fonts cover every glyph).
@@ -420,6 +421,115 @@ abstract final class Samples {
               const SizedBox(height: 4),
             ],
           ),
+        ),
+      ),
+      (
+        'Buttons',
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FilledButton(onPressed: () {}, child: const Text('Primary')),
+            FilledButton.icon(
+              onPressed: () {},
+              icon: const Icon(LucideIcons.check, size: 18),
+              label: const Text('Confirm'),
+            ),
+            FilledButton.tonal(
+              onPressed: () {},
+              child: const Text('Secondary'),
+            ),
+            FilledButton(
+              style: dangerButtonStyle(context),
+              onPressed: () {},
+              child: const Text('Delete'),
+            ),
+            OutlinedButton(onPressed: () {}, child: const Text('Ghost')),
+            OutlinedButton.icon(
+              onPressed: () {},
+              icon: const Icon(LucideIcons.share, size: 18),
+              label: const Text('Share'),
+            ),
+            TextButton(onPressed: () {}, child: const Text('Text action')),
+            const FilledButton(onPressed: null, child: Text('Disabled')),
+          ],
+        ),
+      ),
+      (
+        'Progress',
+        PircMotionScope(
+          preference: PircMotionPreference.reduced,
+          child: Row(
+            spacing: 16,
+            children: [
+              for (final size in PircProgressSize.values)
+                PircProgress(size: size, semanticLabel: 'Loading ${size.name}'),
+            ],
+          ),
+        ),
+      ),
+      (
+        'Form controls',
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            const TextField(
+              decoration: InputDecoration(
+                labelText: 'Name',
+                hintText: 'Type here',
+                errorText: 'Required',
+              ),
+            ),
+            ListTile(
+              title: const Text('List row'),
+              subtitle: const Text('Supporting text'),
+              leading: const Icon(LucideIcons.user),
+              onTap: () {},
+            ),
+            Row(
+              spacing: 12,
+              children: [
+                Checkbox(value: true, onChanged: (_) {}),
+                const Checkbox(value: true, onChanged: null),
+                RadioGroup<String>(
+                  groupValue: 'a',
+                  onChanged: (_) {},
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Radio<String>(value: 'a'),
+                      Radio<String>(value: 'b'),
+                    ],
+                  ),
+                ),
+                const Expanded(child: Slider(value: 0.4, onChanged: null)),
+              ],
+            ),
+            ExpansionTile(
+              title: const Text('Details'),
+              children: const [Text('Expanded detail')],
+            ),
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: false, label: Text('Off')),
+                ButtonSegment(value: true, label: Text('On')),
+              ],
+              selected: const {true},
+              onSelectionChanged: (_) {},
+            ),
+            DefaultTabController(
+              length: 2,
+              child: TabBar(
+                tabs: const [
+                  Tab(text: 'Tab one'),
+                  Tab(text: 'Tab two'),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     ];
