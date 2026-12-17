@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show SemanticsHitTestBehavior;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -9,6 +10,9 @@ import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
 import 'buttons.dart';
+
+part 'time_picker_controls.dart';
+part 'time_picker_dial.dart';
 
 /// Opens a pirc-styled time picker dialog and resolves to the chosen time, or
 /// `null` when it is cancelled, dismissed or closed with Back / Escape.
@@ -147,15 +151,9 @@ class _PircTimePickerDialogState extends State<PircTimePickerDialog> {
   void initState() {
     super.initState();
     _selected = widget.initialTime;
-    _entryMode = switch (widget.initialEntryMode) {
-      TimePickerEntryMode.dialOnly => TimePickerEntryMode.dialOnly,
-      TimePickerEntryMode.inputOnly => TimePickerEntryMode.inputOnly,
-      TimePickerEntryMode.input => TimePickerEntryMode.input,
-      TimePickerEntryMode.dial => TimePickerEntryMode.dial,
-    };
-    final use24 = widget.alwaysUse24HourFormat ?? false;
+    _entryMode = widget.initialEntryMode;
     _hourController = TextEditingController(
-      text: _formatHour(_selected, use24),
+      text: _formatHour(_selected, false),
     );
     _minuteController = TextEditingController(text: _formatMinute(_selected));
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -170,7 +168,7 @@ class _PircTimePickerDialogState extends State<PircTimePickerDialog> {
     final use24 = _use24(context);
     if (_lastUse24 != use24) {
       _lastUse24 = use24;
-      if (!_isInput) _syncControllers(use24);
+      _syncControllers(use24);
     }
   }
 
@@ -782,7 +780,15 @@ class _PircTimePickerRoute extends RawDialogRoute<TimeOfDay> {
     super.settings,
   });
 
+  /// The policy when the route was pushed; later changes are picked up from
+  /// the route's build context so mid-flight preference and system changes
+  /// take effect.
   final PircMotionPolicy motion;
+  AnimationController? _transitionController;
+  PircMotionPolicy? _appliedMotion;
+  PircMotionPolicy? _pendingMotion;
+  bool _motionUpdateScheduled = false;
+  bool _disposed = false;
 
   @override
   Duration get transitionDuration => motion.transition(PircMotion.enter);
@@ -791,8 +797,80 @@ class _PircTimePickerRoute extends RawDialogRoute<TimeOfDay> {
   Duration get reverseTransitionDuration => motion.transition(PircMotion.exit);
 
   @override
-  Curve get barrierCurve =>
-      motion.isFull ? PircMotion.ease : PircMotion.linearCurve;
+  Curve get barrierCurve => (_appliedMotion ?? motion).isFull
+      ? PircMotion.ease
+      : PircMotion.linearCurve;
+
+  @override
+  AnimationController createAnimationController() {
+    final controller = AnimationController(
+      duration: transitionDuration,
+      reverseDuration: reverseTransitionDuration,
+      debugLabel: 'PircTimePickerRoute',
+      vsync: navigator!,
+      // Reduced motion is our own 150 ms linear fade, not the framework's
+      // shortened controller duration.
+      animationBehavior: AnimationBehavior.preserve,
+    );
+    _transitionController = controller;
+    _appliedMotion = motion;
+    return controller;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void _scheduleMotionUpdate(PircMotionPolicy policy) {
+    if (policy == (_appliedMotion ?? motion)) return;
+    _pendingMotion = policy;
+    if (_motionUpdateScheduled) return;
+    _motionUpdateScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _motionUpdateScheduled = false;
+      final next = _pendingMotion;
+      _pendingMotion = null;
+      if (_disposed || next == null) return;
+      _applyMotion(next);
+    });
+  }
+
+  void _applyMotion(PircMotionPolicy policy) {
+    final controller = _transitionController;
+    if (controller == null || _appliedMotion == policy) return;
+    _appliedMotion = policy;
+    final forward = policy.transition(PircMotion.enter);
+    final reverse = policy.transition(PircMotion.exit);
+    final animating =
+        controller.isAnimating ||
+        controller.status == AnimationStatus.forward ||
+        controller.status == AnimationStatus.reverse;
+    if (!animating) {
+      controller.duration = forward;
+      controller.reverseDuration = reverse;
+      return;
+    }
+    final reversing = controller.status == AnimationStatus.reverse;
+    final target = reversing ? 0.0 : 1.0;
+    final distance = (target - controller.value).abs();
+    controller.duration = forward;
+    controller.reverseDuration = reverse;
+    if (policy.isOff || distance == 0) {
+      controller.stop();
+      controller.value = target;
+      return;
+    }
+    final source = reversing ? reverse : forward;
+    final remaining = source * distance;
+    if (remaining <= Duration.zero) {
+      controller.stop();
+      controller.value = target;
+    } else {
+      controller.animateTo(target, duration: remaining, curve: Curves.linear);
+    }
+  }
 
   @override
   Widget buildTransitions(
@@ -801,710 +879,23 @@ class _PircTimePickerRoute extends RawDialogRoute<TimeOfDay> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final curve = motion.isFull
-        ? (animation.status == AnimationStatus.reverse
-              ? PircMotion.exitCurve
-              : PircMotion.enterCurve)
+    final policy = PircMotionPolicy.of(context);
+    _scheduleMotionUpdate(policy);
+    final reverse = animation.status == AnimationStatus.reverse;
+    if (policy.isOff) {
+      return FadeTransition(
+        key: const Key('time-picker-fade'),
+        opacity: AlwaysStoppedAnimation(reverse ? 0.0 : 1.0),
+        child: child,
+      );
+    }
+    final curve = policy.isFull
+        ? (reverse ? PircMotion.exitCurve : PircMotion.enterCurve)
         : PircMotion.linearCurve;
     return FadeTransition(
+      key: const Key('time-picker-fade'),
       opacity: animation.drive(CurveTween(curve: curve)),
       child: child,
-    );
-  }
-}
-
-class _PeriodToggle extends StatelessWidget {
-  const _PeriodToggle({
-    required this.selected,
-    required this.onSelected,
-    required this.labels,
-  });
-
-  final DayPeriod selected;
-  final ValueChanged<DayPeriod> onSelected;
-  final (String, String) labels;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    final style = Theme.of(context).textTheme.labelLarge?.copyWith(
-      fontSize: 13.5,
-      fontWeight: FontWeight.w500,
-    );
-    Widget item(DayPeriod period, String label, Key key) {
-      final isSelected = selected == period;
-      return _PircPressable(
-        key: key,
-        onTap: () => onSelected(period),
-        semanticLabel: label,
-        excludeSemantics: true,
-        button: true,
-        checked: isSelected,
-        inMutuallyExclusiveGroup: true,
-        borderRadius: BorderRadius.circular(PircRadius.sm),
-        selectedBackground: colors['accent.soft'],
-        constraints: const BoxConstraints(minWidth: 56, minHeight: 44),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Text(
-          label,
-          style: style?.copyWith(
-            color: colors[isSelected ? 'accent.onSoft' : 'text.muted'],
-          ),
-        ),
-      );
-    }
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors['fill.hover'],
-        borderRadius: BorderRadius.circular(PircRadius.md),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(3),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 2,
-          children: [
-            item(DayPeriod.am, labels.$1, const Key('time-picker-period-am')),
-            item(DayPeriod.pm, labels.$2, const Key('time-picker-period-pm')),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TimeInputField extends StatelessWidget {
-  const _TimeInputField({
-    required this.fieldKey,
-    required this.label,
-    required this.controller,
-    required this.focusNode,
-    required this.hasError,
-    required this.textInputAction,
-    required this.onChanged,
-    required this.onSubmitted,
-    required this.onTap,
-    required this.textTheme,
-    required this.colors,
-  });
-
-  final Key fieldKey;
-  final String label;
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final bool hasError;
-  final TextInputAction textInputAction;
-  final ValueChanged<String> onChanged;
-  final ValueChanged<String> onSubmitted;
-  final VoidCallback onTap;
-  final TextTheme textTheme;
-  final PircColorTokens colors;
-
-  @override
-  Widget build(BuildContext context) {
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(PircRadius.md),
-      borderSide: BorderSide.none,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.only(
-            start: PircSpacing.stackXs,
-            bottom: PircSpacing.stackXs,
-          ),
-          child: Text(
-            label,
-            style: textTheme.labelSmall?.copyWith(color: colors['text.muted']),
-          ),
-        ),
-        TextField(
-          key: fieldKey,
-          controller: controller,
-          focusNode: focusNode,
-          keyboardType: TextInputType.number,
-          textInputAction: textInputAction,
-          textAlign: TextAlign.center,
-          maxLength: 2,
-          inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(2),
-          ],
-          style: textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w600,
-            color: colors['text.primary'],
-          ),
-          cursorColor: colors['accent.default'],
-          onChanged: onChanged,
-          onSubmitted: onSubmitted,
-          onTap: onTap,
-          decoration: InputDecoration(
-            counterText: '',
-            filled: true,
-            fillColor: colors['surface.subtle'],
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: PircSpacing.stackSm,
-              vertical: PircSpacing.stackMd,
-            ),
-            border: border,
-            enabledBorder: hasError
-                ? border.copyWith(
-                    borderSide: BorderSide(
-                      color: colors['status.danger'],
-                      width: 1.5,
-                    ),
-                  )
-                : border,
-            focusedBorder: border.copyWith(
-              borderSide: BorderSide(
-                color: colors[hasError ? 'status.danger' : 'accent.default'],
-                width: 1.5,
-              ),
-            ),
-            errorBorder: border.copyWith(
-              borderSide: BorderSide(
-                color: colors['status.danger'],
-                width: 1.5,
-              ),
-            ),
-            focusedErrorBorder: border.copyWith(
-              borderSide: BorderSide(
-                color: colors['status.danger'],
-                width: 1.5,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-@immutable
-class _DialGeometry {
-  const _DialGeometry(this.theta, this.ring);
-
-  /// Clockwise angle from the top, in radians.
-  final double theta;
-
-  /// 1 on the outer ring, 0 on the inner 24-hour ring.
-  final double ring;
-
-  static _DialGeometry lerp(_DialGeometry a, _DialGeometry b, double t) =>
-      _DialGeometry(
-        a.theta + (b.theta - a.theta) * t,
-        a.ring + (b.ring - a.ring) * t,
-      );
-}
-
-class _DialGeometryTween extends Tween<_DialGeometry> {
-  _DialGeometryTween({super.begin, super.end});
-
-  @override
-  _DialGeometry lerp(double t) =>
-      _DialGeometry.lerp(begin ?? end!, end ?? begin!, t);
-}
-
-class _DialLabel {
-  const _DialLabel({
-    required this.value,
-    required this.text,
-    required this.fraction,
-    required this.inner,
-  });
-
-  final int value;
-  final String text;
-  final double fraction;
-  final bool inner;
-}
-
-class _PircDial extends StatefulWidget {
-  const _PircDial({
-    super.key,
-    required this.dimension,
-    required this.selectedTime,
-    required this.selectingHour,
-    required this.use24,
-    required this.localizations,
-    required this.focusNode,
-    required this.semanticLabel,
-    required this.semanticValue,
-    required this.increasedValue,
-    required this.decreasedValue,
-    required this.onIncrease,
-    required this.onDecrease,
-    required this.onChanged,
-    required this.onHourSelected,
-    required this.textStyle,
-  });
-
-  final double dimension;
-  final TimeOfDay selectedTime;
-  final bool selectingHour;
-  final bool use24;
-  final MaterialLocalizations localizations;
-  final FocusNode focusNode;
-  final String semanticLabel;
-  final String semanticValue;
-  final String increasedValue;
-  final String decreasedValue;
-  final VoidCallback onIncrease;
-  final VoidCallback onDecrease;
-  final ValueChanged<TimeOfDay> onChanged;
-  final VoidCallback onHourSelected;
-  final TextStyle textStyle;
-
-  @override
-  State<_PircDial> createState() => _PircDialState();
-}
-
-class _PircDialState extends State<_PircDial> {
-  bool _dragging = false;
-  bool _focused = false;
-
-  _DialGeometry _geometryFor(TimeOfDay time) {
-    if (widget.selectingHour) {
-      if (widget.use24) {
-        final fraction = (time.hour % 12) / 12;
-        return _DialGeometry(fraction * 2 * math.pi, time.hour >= 12 ? 0 : 1);
-      }
-      final hourOfPeriod = time.hourOfPeriod;
-      final fraction = (hourOfPeriod % 12) / 12;
-      return _DialGeometry(fraction * 2 * math.pi, 1);
-    }
-    final fraction = time.minute / TimeOfDay.minutesPerHour;
-    return _DialGeometry(fraction * 2 * math.pi, 1);
-  }
-
-  TimeOfDay _timeForPosition(Offset position, {required bool roundMinutes}) {
-    final size = widget.dimension;
-    final scale = size / 240;
-    final center = Offset(size / 2, size / 2);
-    final outerRadius = 94 * scale;
-    final innerRadius = 66 * scale;
-    final offset = position - center;
-    final distance = offset.distance;
-    final angle = math.atan2(offset.dx, -offset.dy);
-    final fraction = ((angle / (2 * math.pi)) % 1 + 1) % 1;
-    if (widget.selectingHour) {
-      if (widget.use24) {
-        final hour12 = (fraction * 12).round() % 12;
-        final inner = distance < (outerRadius + innerRadius) / 2;
-        return widget.selectedTime.replacing(
-          hour: inner ? hour12 + 12 : hour12,
-        );
-      }
-      final hour12 = (fraction * 12).round() % 12;
-      final hourOfPeriod = hour12 == 0 ? 12 : hour12;
-      final isPm = widget.selectedTime.period == DayPeriod.pm;
-      final hour = hourOfPeriod == 12
-          ? (isPm ? 12 : 0)
-          : hourOfPeriod + (isPm ? TimeOfDay.hoursPerPeriod : 0);
-      return widget.selectedTime.replacing(hour: hour);
-    }
-    var minute = (fraction * 60).round() % 60;
-    if (roundMinutes) minute = ((minute + 2) ~/ 5) * 5 % 60;
-    return widget.selectedTime.replacing(minute: minute);
-  }
-
-  void _notifyFromPosition(Offset position, {required bool roundMinutes}) {
-    final next = _timeForPosition(position, roundMinutes: roundMinutes);
-    if (next != widget.selectedTime) widget.onChanged(next);
-  }
-
-  void _handleTapUp(TapUpDetails details) {
-    _notifyFromPosition(details.localPosition, roundMinutes: true);
-    if (widget.selectingHour) widget.onHourSelected();
-  }
-
-  void _handlePanStart(DragStartDetails details) {
-    setState(() => _dragging = true);
-    _notifyFromPosition(details.localPosition, roundMinutes: false);
-  }
-
-  void _handlePanUpdate(DragUpdateDetails details) {
-    _notifyFromPosition(details.localPosition, roundMinutes: false);
-  }
-
-  void _handlePanEnd(DragEndDetails details) {
-    setState(() => _dragging = false);
-    if (widget.selectingHour) widget.onHourSelected();
-  }
-
-  void _handlePanCancel() {
-    if (!_dragging) return;
-    setState(() => _dragging = false);
-  }
-
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-      return KeyEventResult.ignored;
-    }
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.arrowRight ||
-        key == LogicalKeyboardKey.arrowUp) {
-      widget.onIncrease();
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.arrowLeft ||
-        key == LogicalKeyboardKey.arrowDown) {
-      widget.onDecrease();
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
-
-  List<_DialLabel> _labels() {
-    final l10n = widget.localizations;
-    final labels = <_DialLabel>[];
-    if (widget.selectingHour && widget.use24) {
-      for (var hour = 0; hour < 24; hour++) {
-        labels.add(
-          _DialLabel(
-            value: hour,
-            text: l10n.formatHour(
-              TimeOfDay(hour: hour, minute: 0),
-              alwaysUse24HourFormat: true,
-            ),
-            fraction: (hour % 12) / 12,
-            inner: hour >= 12,
-          ),
-        );
-      }
-    } else if (widget.selectingHour) {
-      for (var hour = 1; hour <= 12; hour++) {
-        final sample = TimeOfDay(hour: hour == 12 ? 12 : hour, minute: 0);
-        labels.add(
-          _DialLabel(
-            value: hour == 12 ? 12 : sample.hourOfPeriod,
-            text: l10n.formatHour(sample, alwaysUse24HourFormat: false),
-            fraction: (hour % 12) / 12,
-            inner: false,
-          ),
-        );
-      }
-    } else {
-      for (var i = 0; i < 12; i++) {
-        final minute = i * 5;
-        labels.add(
-          _DialLabel(
-            value: minute,
-            text: l10n.formatMinute(TimeOfDay(hour: 0, minute: minute)),
-            fraction: i / 12,
-            inner: false,
-          ),
-        );
-      }
-    }
-    return labels;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    final policy = PircMotionPolicy.of(context);
-    final target = _geometryFor(widget.selectedTime);
-    final selectedValue = widget.selectingHour
-        ? (widget.use24
-              ? widget.selectedTime.hour
-              : widget.selectedTime.hourOfPeriod)
-        : widget.selectedTime.minute;
-    final selectedInner =
-        widget.selectingHour && widget.use24 && widget.selectedTime.hour >= 12;
-    final labels = _labels();
-    final duration = _dragging ? Duration.zero : policy.snap(PircMotion.fast);
-    final curve = policy.snapCurve(PircMotion.ease);
-    final content = TweenAnimationBuilder<_DialGeometry>(
-      tween: _DialGeometryTween(begin: target, end: target),
-      duration: duration,
-      curve: curve,
-      builder: (context, geometry, _) => CustomPaint(
-        size: Size.square(widget.dimension),
-        painter: _PircDialPainter(
-          labels: labels,
-          selectedValue: selectedValue,
-          selectedInner: selectedInner,
-          geometry: geometry,
-          discColor: colors['surface.subtle'],
-          handColor: colors['accent.default'],
-          selectedTextColor: colors['accent.on'],
-          unselectedTextColor: colors['text.secondary'],
-          focusColor: colors['accent.default'],
-          focused: _focused,
-          textStyle: widget.textStyle,
-          textScaler: MediaQuery.textScalerOf(
-            context,
-          ).clamp(maxScaleFactor: 1.2),
-        ),
-      ),
-    );
-
-    return Semantics(
-      container: true,
-      slider: true,
-      focusable: true,
-      focused: _focused,
-      label: widget.semanticLabel,
-      value: widget.semanticValue,
-      increasedValue: widget.increasedValue,
-      decreasedValue: widget.decreasedValue,
-      onIncrease: widget.onIncrease,
-      onDecrease: widget.onDecrease,
-      child: Focus(
-        focusNode: widget.focusNode,
-        onFocusChange: (value) {
-          if (mounted) setState(() => _focused = value);
-        },
-        onKeyEvent: _handleKeyEvent,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTapUp: _handleTapUp,
-          onPanStart: _handlePanStart,
-          onPanUpdate: _handlePanUpdate,
-          onPanEnd: _handlePanEnd,
-          onPanCancel: _handlePanCancel,
-          child: SizedBox.square(dimension: widget.dimension, child: content),
-        ),
-      ),
-    );
-  }
-}
-
-class _PircDialPainter extends CustomPainter {
-  const _PircDialPainter({
-    required this.labels,
-    required this.selectedValue,
-    required this.selectedInner,
-    required this.geometry,
-    required this.discColor,
-    required this.handColor,
-    required this.selectedTextColor,
-    required this.unselectedTextColor,
-    required this.focusColor,
-    required this.focused,
-    required this.textStyle,
-    required this.textScaler,
-  });
-
-  final List<_DialLabel> labels;
-  final int selectedValue;
-  final bool selectedInner;
-  final _DialGeometry geometry;
-  final Color discColor;
-  final Color handColor;
-  final Color selectedTextColor;
-  final Color unselectedTextColor;
-  final Color focusColor;
-  final bool focused;
-  final TextStyle textStyle;
-  final TextScaler textScaler;
-
-  Offset _point(Offset center, double radius, double fraction) {
-    final theta = fraction * 2 * math.pi;
-    return center + Offset(math.sin(theta), -math.cos(theta)) * radius;
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final shortest = size.shortestSide;
-    final scale = shortest / 240;
-    final center = size.center(Offset.zero);
-    final discRadius = 116 * scale;
-    final outerRadius = 94 * scale;
-    final innerRadius = 66 * scale;
-
-    canvas.drawCircle(center, discRadius, Paint()..color = discColor);
-    if (focused) {
-      canvas.drawCircle(
-        center,
-        discRadius,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..color = focusColor,
-      );
-    }
-
-    final handAngle = geometry.theta;
-    final selectedRadius =
-        innerRadius + (outerRadius - innerRadius) * geometry.ring;
-    final selectedPoint =
-        center +
-        Offset(math.sin(handAngle), -math.cos(handAngle)) * selectedRadius;
-    canvas.drawLine(
-      center,
-      selectedPoint,
-      Paint()
-        ..color = handColor
-        ..strokeWidth = 2 * scale
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawCircle(
-      center,
-      (3.5 * scale).clamp(2.0, 5.0),
-      Paint()..color = handColor,
-    );
-    canvas.drawCircle(selectedPoint, 18 * scale, Paint()..color = handColor);
-
-    for (final label in labels) {
-      final isSelected =
-          label.value == selectedValue && label.inner == selectedInner;
-      final radius = label.inner ? innerRadius : outerRadius;
-      final point = _point(center, radius, label.fraction);
-      final style = textStyle.copyWith(
-        color: isSelected ? selectedTextColor : unselectedTextColor,
-        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-      );
-      final painter = TextPainter(
-        text: TextSpan(text: label.text, style: style),
-        textDirection: TextDirection.ltr,
-        textScaler: textScaler,
-      )..layout();
-      painter.paint(
-        canvas,
-        point - Offset(painter.width / 2, painter.height / 2),
-      );
-      painter.dispose();
-    }
-  }
-
-  @override
-  bool shouldRepaint(_PircDialPainter oldDelegate) => true;
-}
-
-/// A pressable surface with hover, press, focus ring and semantics states in
-/// the pirc vocabulary. Used by the time picker controls.
-class _PircPressable extends StatefulWidget {
-  const _PircPressable({
-    super.key,
-    required this.child,
-    this.onTap,
-    this.focusNode,
-    this.selected = false,
-    this.semanticLabel,
-    this.excludeSemantics = false,
-    this.button = true,
-    this.checked,
-    this.inMutuallyExclusiveGroup = false,
-    this.borderRadius,
-    this.selectedBackground,
-    this.constraints,
-    this.padding = EdgeInsets.zero,
-  });
-
-  final Widget child;
-  final VoidCallback? onTap;
-  final FocusNode? focusNode;
-  final bool selected;
-  final String? semanticLabel;
-  final bool excludeSemantics;
-  final bool button;
-  final bool? checked;
-  final bool inMutuallyExclusiveGroup;
-  final BorderRadiusGeometry? borderRadius;
-  final Color? selectedBackground;
-  final BoxConstraints? constraints;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  State<_PircPressable> createState() => _PircPressableState();
-}
-
-class _PircPressableState extends State<_PircPressable> {
-  bool _focused = false;
-  bool _hovered = false;
-  bool _pressed = false;
-
-  void _activate() {
-    if (widget.onTap == null) return;
-    widget.onTap!();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    final radius = widget.borderRadius ?? BorderRadius.circular(PircRadius.md);
-    final background = widget.selected
-        ? (widget.selectedBackground ?? colors['accent.soft'])
-        : _pressed
-        ? colors['fill.hoverStrong']
-        : _hovered
-        ? colors['fill.hover']
-        : Colors.transparent;
-    final body = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap != null ? _activate : null,
-      onTapDown: widget.onTap != null
-          ? (_) => setState(() => _pressed = true)
-          : null,
-      onTapUp: widget.onTap != null
-          ? (_) => setState(() => _pressed = false)
-          : null,
-      onTapCancel: widget.onTap != null
-          ? () => setState(() => _pressed = false)
-          : null,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: radius,
-          border: _focused
-              ? Border.all(color: colors['accent.default'], width: 1.5)
-              : null,
-        ),
-        child: ConstrainedBox(
-          constraints:
-              widget.constraints ??
-              const BoxConstraints(
-                minWidth: PircSize.touchTargetMin,
-                minHeight: PircSize.touchTargetMin,
-              ),
-          child: Padding(
-            padding: widget.padding,
-            child: Center(widthFactor: 1, heightFactor: 1, child: widget.child),
-          ),
-        ),
-      ),
-    );
-    final focusable = FocusableActionDetector(
-      focusNode: widget.focusNode,
-      enabled: widget.onTap != null,
-      shortcuts: const {
-        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-      },
-      actions: {
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            _activate();
-            return null;
-          },
-        ),
-      },
-      onFocusChange: (value) {
-        if (mounted) setState(() => _focused = value);
-      },
-      onShowHoverHighlight: (value) {
-        if (mounted) setState(() => _hovered = value);
-      },
-      child: body,
-    );
-    return Semantics(
-      container: true,
-      button: widget.button,
-      enabled: widget.onTap != null,
-      selected: widget.button && widget.checked == null
-          ? widget.selected
-          : null,
-      checked: widget.checked,
-      inMutuallyExclusiveGroup: widget.inMutuallyExclusiveGroup,
-      label: widget.semanticLabel,
-      excludeSemantics: widget.excludeSemantics,
-      child: focusable,
     );
   }
 }

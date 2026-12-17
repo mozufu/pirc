@@ -8,7 +8,9 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 class _PickerHost extends StatefulWidget {
   const _PickerHost({
+    super.key,
     required this.initialTime,
+    this.initialEntryMode = TimePickerEntryMode.dial,
     this.alwaysUse24HourFormat,
     this.cancelText,
     this.confirmText,
@@ -21,6 +23,7 @@ class _PickerHost extends StatefulWidget {
   });
 
   final TimeOfDay initialTime;
+  final TimePickerEntryMode initialEntryMode;
   final bool? alwaysUse24HourFormat;
   final String? cancelText;
   final String? confirmText;
@@ -42,6 +45,7 @@ class _PickerHostState extends State<_PickerHost> {
     final picked = await showPircTimePicker(
       context: context,
       initialTime: widget.initialTime,
+      initialEntryMode: widget.initialEntryMode,
       alwaysUse24HourFormat: widget.alwaysUse24HourFormat,
       cancelText: widget.cancelText,
       confirmText: widget.confirmText,
@@ -262,6 +266,63 @@ void main() {
       expect(modes, [TimePickerEntryMode.input, TimePickerEntryMode.dial]);
     });
 
+    testWidgets('initial input mode reads ambient 24-hour and midnight', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const _PickerHost(
+          initialTime: TimeOfDay(hour: 18, minute: 30),
+          initialEntryMode: TimePickerEntryMode.input,
+        ),
+        alwaysUse24HourFormat: true,
+      );
+      await _openPicker(tester);
+      expect(find.byKey(const Key('time-picker-input')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('time-picker-hour-input')))
+            .controller!
+            .text,
+        '18',
+      );
+      await tester.tap(find.byKey(const Key('time-picker-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('result: 18:30 returns 1'), findsOneWidget);
+
+      await _pump(
+        tester,
+        const _PickerHost(
+          key: ValueKey('midnight'),
+          initialTime: TimeOfDay(hour: 0, minute: 15),
+          initialEntryMode: TimePickerEntryMode.inputOnly,
+        ),
+        alwaysUse24HourFormat: true,
+      );
+      await _openPicker(tester);
+      expect(find.byKey(const Key('time-picker-input')), findsOneWidget);
+      expect(find.byKey(const Key('time-picker-mode-toggle')), findsNothing);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('time-picker-hour-input')))
+            .controller!
+            .text,
+        '00',
+      );
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const Key('time-picker-minute-input')),
+            )
+            .controller!
+            .text,
+        '15',
+      );
+      await tester.tap(find.byKey(const Key('time-picker-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('result: 0:15 returns 1'), findsOneWidget);
+    });
+
     testWidgets('12-hour period and 24-hour labels follow the setting', (
       tester,
     ) async {
@@ -274,6 +335,23 @@ void main() {
       expect(find.byKey(const Key('time-picker-period-pm')), findsOneWidget);
       expect(find.text('9'), findsOneWidget);
       expect(find.text('05'), findsOneWidget);
+      for (final key in ['time-picker-period-am', 'time-picker-period-pm']) {
+        final size = tester.getSize(find.byKey(Key(key)));
+        expect(size.width, greaterThanOrEqualTo(44));
+        expect(size.height, greaterThanOrEqualTo(44));
+      }
+      final selected = tester.widget<DecoratedBox>(
+        find
+            .descendant(
+              of: find.byKey(const Key('time-picker-period-pm')),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+      expect(
+        (selected.decoration as BoxDecoration).color,
+        PircTheme.colors(Brightness.light)['accent.default'],
+      );
       await tester.tap(find.byKey(const Key('time-picker-period-am')));
       await tester.pumpAndSettle();
       final am = tester.getSemantics(
@@ -393,6 +471,184 @@ void main() {
       expect(content.duration, Duration.zero);
       await tester.tap(find.byKey(const Key('time-picker-cancel')));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+      'system reduced motion uses a preserve-backed 150ms linear fade',
+      (tester) async {
+        final preference = ValueNotifier(PircMotionPreference.full);
+        final reduced = ValueNotifier(true);
+        addTearDown(preference.dispose);
+        addTearDown(reduced.dispose);
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(375, 900);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          ValueListenableBuilder<PircMotionPreference>(
+            valueListenable: preference,
+            builder: (context, pref, _) => ValueListenableBuilder<bool>(
+              valueListenable: reduced,
+              builder: (context, systemReduced, _) => MediaQuery(
+                data: MediaQueryData(
+                  size: const Size(375, 900),
+                  disableAnimations: systemReduced,
+                ),
+                child: PircMotionScope(
+                  preference: pref,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: PircTheme.of(Brightness.light),
+                    home: const _PickerHost(
+                      initialTime: TimeOfDay(hour: 18, minute: 30),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        FadeTransition fade() => tester.widget<FadeTransition>(
+          find.byKey(const Key('time-picker-fade')),
+        );
+
+        await tester.tap(find.byKey(const Key('open')));
+        await tester.pump();
+        expect(fade().opacity.value, closeTo(0, 0.001));
+        await tester.pump(const Duration(milliseconds: 75));
+        expect(fade().opacity.value, closeTo(0.5, 0.02));
+        await tester.pump(const Duration(milliseconds: 75));
+        expect(fade().opacity.value, closeTo(1, 0.001));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('time-picker-cancel')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 70));
+        expect(find.byType(PircTimePickerDialog), findsOneWidget);
+        expect(fade().opacity.value, closeTo(80 / 150, 0.03));
+        await tester.pump(const Duration(milliseconds: 90));
+        await tester.pump();
+        expect(find.byType(PircTimePickerDialog), findsNothing);
+        expect(find.text('result: null:null returns 1'), findsOneWidget);
+      },
+    );
+
+    testWidgets('mid-flight preference and system switch converge live', (
+      tester,
+    ) async {
+      final preference = ValueNotifier(PircMotionPreference.full);
+      final reduced = ValueNotifier(false);
+      addTearDown(preference.dispose);
+      addTearDown(reduced.dispose);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 900);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ValueListenableBuilder<PircMotionPreference>(
+          valueListenable: preference,
+          builder: (context, pref, _) => ValueListenableBuilder<bool>(
+            valueListenable: reduced,
+            builder: (context, systemReduced, _) => MediaQuery(
+              data: MediaQueryData(
+                size: const Size(375, 900),
+                disableAnimations: systemReduced,
+              ),
+              child: PircMotionScope(
+                preference: pref,
+                child: MaterialApp(
+                  debugShowCheckedModeBanner: false,
+                  theme: PircTheme.of(Brightness.light),
+                  home: const _PickerHost(
+                    initialTime: TimeOfDay(hour: 18, minute: 30),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      FadeTransition fade() => tester.widget<FadeTransition>(
+        find.byKey(const Key('time-picker-fade')),
+      );
+
+      await tester.tap(find.byKey(const Key('open')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(
+        fade().opacity.value,
+        closeTo(PircMotion.enterCurve.transform(0.5), 0.02),
+      );
+
+      // Preference switch to reduced mid-flight: linear fade continues from
+      // the current value.
+      preference.value = PircMotionPreference.reduced;
+      await tester.pump();
+      expect(fade().opacity.value, closeTo(0.5, 0.03));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 38));
+      expect(fade().opacity.value, closeTo(0.75, 0.04));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(fade().opacity.value, closeTo(1, 0.001));
+      await tester.pumpAndSettle();
+
+      // Off dismisses immediately at the next frame, once.
+      preference.value = PircMotionPreference.off;
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('time-picker-cancel')));
+      await tester.pump();
+      expect(find.byType(PircTimePickerDialog), findsNothing);
+      expect(find.text('result: null:null returns 1'), findsOneWidget);
+
+      // Opening with full motion and changing to off mid-flight snaps the
+      // dialog to full opacity instantly.
+      preference.value = PircMotionPreference.full;
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('open')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(fade().opacity.value, inExclusiveRange(0, 1));
+      preference.value = PircMotionPreference.off;
+      await tester.pump();
+      expect(fade().opacity.value, 1);
+      await tester.tap(find.byKey(const Key('time-picker-cancel')));
+      await tester.pump();
+      expect(find.byType(PircTimePickerDialog), findsNothing);
+      expect(find.text('result: null:null returns 2'), findsOneWidget);
+
+      // System reduced-motion toggle mid-flight also switches to the live
+      // linear fade.
+      preference.value = PircMotionPreference.full;
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('open')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(
+        fade().opacity.value,
+        closeTo(PircMotion.enterCurve.transform(0.5), 0.02),
+      );
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      reduced.value = true;
+      await tester.pump();
+      expect(fade().opacity.value, closeTo(0.5, 0.03));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 38));
+      expect(fade().opacity.value, closeTo(0.75, 0.04));
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.pumpAndSettle();
+      expect(fade().opacity.value, closeTo(1, 0.001));
+      await tester.tap(find.byKey(const Key('time-picker-cancel')));
+      await tester.pumpAndSettle();
+      expect(find.text('result: null:null returns 3'), findsOneWidget);
     });
 
     testWidgets('label overrides and midpoint hour input switch units', (
