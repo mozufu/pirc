@@ -646,7 +646,7 @@ abstract final class PircTheme {
         indicatorShape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(PircRadius.tabIndicator),
         ),
-        // `e-tab`: navigation label, muted until chosen, then accent.
+        // `e-tab`/F tab: muted until chosen, then accent ink on the soft pill.
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => resolvedTextTheme.labelSmall!.copyWith(
             fontSize: PircType.navigationLabel.size,
@@ -656,7 +656,7 @@ abstract final class PircTheme {
             fontWeight: pircFontWeight(PircType.navigationLabel.weight),
             letterSpacing: PircType.navigationLabel.letterSpacing,
             color: states.contains(WidgetState.selected)
-                ? colors['accent.pressed']
+                ? colors['accent.onSoft']
                 : colors['text.muted'],
           ),
         ),
@@ -664,7 +664,7 @@ abstract final class PircTheme {
           (states) => IconThemeData(
             size: PircSize.iconBar,
             color: states.contains(WidgetState.selected)
-                ? colors['accent.default']
+                ? colors['accent.onSoft']
                 : colors['text.muted'],
           ),
         ),
@@ -680,7 +680,7 @@ abstract final class PircTheme {
           borderRadius: BorderRadius.circular(PircRadius.tabIndicator),
         ),
         selectedIconTheme: IconThemeData(
-          color: colors['accent.default'],
+          color: colors['accent.onSoft'],
           size: PircSize.iconBar,
         ),
         unselectedIconTheme: IconThemeData(
@@ -694,7 +694,7 @@ abstract final class PircTheme {
               PircType.navigationLabel.size,
           fontWeight: pircFontWeight(PircType.navigationLabel.weight),
           letterSpacing: PircType.navigationLabel.letterSpacing,
-          color: colors['accent.pressed'],
+          color: colors['accent.onSoft'],
         ),
         unselectedLabelTextStyle: resolvedTextTheme.labelSmall?.copyWith(
           fontSize: PircType.navigationLabel.size,

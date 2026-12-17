@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -119,7 +120,7 @@ void main() {
         expect(bar.height, PircSize.tabBarHeight);
         expect(
           bar.labelTextStyle!.resolve({WidgetState.selected})!.color,
-          colors['accent.pressed'],
+          colors['accent.onSoft'],
         );
         expect(
           bar.labelTextStyle!.resolve({WidgetState.selected})!.fontSize,
@@ -132,8 +133,9 @@ void main() {
         expect(bar.labelTextStyle!.resolve({})!.color, colors['text.muted']);
         expect(
           bar.iconTheme!.resolve({WidgetState.selected})!.color,
-          colors['accent.default'],
+          colors['accent.onSoft'],
         );
+        expect(bar.iconTheme!.resolve({})!.color, colors['text.muted']);
         expect(
           bar.overlayColor!.resolve({WidgetState.disabled}),
           Colors.transparent,
@@ -141,8 +143,10 @@ void main() {
         final rail = theme.navigationRailTheme;
         expect(rail.backgroundColor, colors['surface.sidebar']);
         expect(rail.indicatorColor, colors['accent.soft']);
-        expect(rail.selectedIconTheme!.color, colors['accent.default']);
+        expect(rail.selectedIconTheme!.color, colors['accent.onSoft']);
         expect(rail.unselectedIconTheme!.color, colors['text.muted']);
+        expect(rail.selectedLabelTextStyle?.color, colors['accent.onSoft']);
+        expect(rail.unselectedLabelTextStyle?.color, colors['text.muted']);
         expect(
           rail.selectedLabelTextStyle?.fontSize,
           PircType.navigationLabel.size,
@@ -358,7 +362,9 @@ void main() {
                 child: Row(
                   children: [
                     NavigationRail(
+                      key: const Key('rail'),
                       selectedIndex: railIndex,
+                      labelType: NavigationRailLabelType.all,
                       onDestinationSelected: (index) =>
                           setState(() => railIndex = index),
                       destinations: const [
@@ -377,6 +383,7 @@ void main() {
                 ),
               ),
               bottomNavigationBar: NavigationBar(
+                key: const Key('bar'),
                 selectedIndex: barIndex,
                 onDestinationSelected: (index) =>
                     setState(() => barIndex = index),
@@ -397,17 +404,61 @@ void main() {
           ),
           brightness: brightness,
         );
+        await tester.pumpAndSettle();
+        Color? textColor(Finder finder) =>
+            tester.renderObject<RenderParagraph>(finder).text.style?.color;
+        Color? iconColor(Finder finder) => tester
+            .renderObject<RenderParagraph>(
+              find.descendant(of: finder, matching: find.byType(RichText)),
+            )
+            .text
+            .style
+            ?.color;
+        Finder barIcon(IconData icon) => find.descendant(
+          of: find.byKey(const Key('bar')),
+          matching: find.byIcon(icon),
+        );
+        Finder railIcon(IconData icon) => find.descendant(
+          of: find.byKey(const Key('rail')),
+          matching: find.byIcon(icon),
+        );
+
+        final colors = PircTheme.colors(brightness);
+        expect(textColor(find.text('Chat')), colors['accent.onSoft']);
+        expect(textColor(find.text('Calendar')), colors['text.muted']);
+        expect(iconColor(barIcon(Icons.chat_bubble)), colors['accent.onSoft']);
+        expect(
+          iconColor(barIcon(Icons.calendar_today_outlined)),
+          colors['text.muted'],
+        );
+        expect(textColor(find.text('Rail chat')), colors['accent.onSoft']);
+        expect(textColor(find.text('Cal')), colors['text.muted']);
+        expect(iconColor(railIcon(Icons.chat)), colors['accent.onSoft']);
+        expect(iconColor(railIcon(Icons.calendar_today)), colors['text.muted']);
+
         await tester.tap(find.text('Calendar'));
         await tester.pumpAndSettle();
         expect(barIndex, 1);
-        await tester.tap(
-          find.descendant(
-            of: find.byType(NavigationRail),
-            matching: find.byIcon(Icons.calendar_today),
-          ),
+        expect(textColor(find.text('Calendar')), colors['accent.onSoft']);
+        expect(textColor(find.text('Chat')), colors['text.muted']);
+        expect(
+          iconColor(barIcon(Icons.calendar_today)),
+          colors['accent.onSoft'],
         );
+        expect(
+          iconColor(barIcon(Icons.chat_bubble_outline)),
+          colors['text.muted'],
+        );
+        await tester.tap(railIcon(Icons.calendar_today));
         await tester.pumpAndSettle();
         expect(railIndex, 1);
+        expect(textColor(find.text('Cal')), colors['accent.onSoft']);
+        expect(textColor(find.text('Rail chat')), colors['text.muted']);
+        expect(
+          iconColor(railIcon(Icons.calendar_today)),
+          colors['accent.onSoft'],
+        );
+        expect(iconColor(railIcon(Icons.chat)), colors['text.muted']);
         expect(tester.takeException(), isNull);
       });
     }
