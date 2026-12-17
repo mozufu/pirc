@@ -370,32 +370,54 @@ void main() {
     });
   }
 
-  testWidgets('opened select menu narrow long text light', (tester) async {
-    await _pumpGolden(
-      tester,
-      size: const Size(320, 640),
-      brightness: Brightness.light,
-      home: Align(
-        alignment: Alignment.bottomCenter,
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 32),
-          child: SelectHost<String>(
-            fieldKey: const Key('narrow-field'),
-            label: 'Color',
-            options: colorOptions(withLong: true),
-            initialValue: 'blue',
+  for (final brightness in Brightness.values) {
+    final mode = brightness.name;
+
+    testWidgets('opened select menu narrow long text $mode', (tester) async {
+      await _pumpGolden(
+        tester,
+        size: const Size(320, 640),
+        brightness: brightness,
+        home: Align(
+          alignment: Alignment.bottomCenter,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 32),
+            child: SelectHost<String>(
+              fieldKey: const Key('narrow-field'),
+              label: 'Color',
+              options: colorOptions(withLong: true),
+              initialValue: 'blue',
+            ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.byKey(const Key('narrow-field')));
-    await tester.pumpAndSettle();
-    final menu = tester.getRect(find.byKey(menuKey));
-    final field = tester.getRect(find.byKey(const Key('narrow-field')));
-    expect(menu.bottom, lessThanOrEqualTo(field.top));
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/select_menu_narrow_light.png'),
-    );
-  });
+      );
+      await tester.tap(find.byKey(const Key('narrow-field')));
+      await tester.pumpAndSettle();
+      final menu = tester.getRect(find.byKey(menuKey));
+      final field = tester.getRect(find.byKey(const Key('narrow-field')));
+      expect(menu.left, greaterThanOrEqualTo(8));
+      expect(menu.right, lessThanOrEqualTo(320 - 8));
+      expect(menu.top, greaterThanOrEqualTo(8));
+      expect(menu.bottom, lessThanOrEqualTo(field.top));
+      final selectedRow = find.ancestor(
+        of: find.textContaining('Blue with a much longer label').last,
+        matching: find.byType(PircOptionRow),
+      );
+      final rowRect = tester.getRect(selectedRow);
+      expect(rowRect.height, greaterThanOrEqualTo(48));
+      expect(rowRect.left, greaterThanOrEqualTo(menu.left));
+      expect(rowRect.right, lessThanOrEqualTo(menu.right));
+      expect(
+        find.descendant(
+          of: selectedRow,
+          matching: find.byIcon(LucideIcons.check),
+        ),
+        findsOneWidget,
+      );
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/select_menu_narrow_$mode.png'),
+      );
+    });
+  }
 }
