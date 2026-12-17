@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
 
@@ -202,7 +203,7 @@ class PircSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    final reduce = MediaQuery.disableAnimationsOf(context);
+    final policy = PircMotionPolicy.of(context);
     final enabled = onChanged != null;
     Widget body = SizedBox(
       width: 52,
@@ -215,7 +216,9 @@ class PircSwitch extends StatelessWidget {
         child: Stack(
           children: [
             AnimatedPositioned(
-              duration: reduce ? Duration.zero : PircMotion.fast,
+              // Moving the knob is displacement: reduced motion and off jump
+              // straight to the new side.
+              duration: policy.moves ? PircMotion.fast : Duration.zero,
               left: value ? 24 : 4,
               top: 4,
               child: Container(

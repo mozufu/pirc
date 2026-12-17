@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../motion.dart';
 import '../theme.dart';
+import '../tokens.g.dart';
 
 /// The four avatar sizes of `e-av` (E spec § 10): 28, 36, 48 and 88.
 enum AvatarSize {
@@ -187,7 +188,8 @@ class _OffDot extends StatelessWidget {
 }
 
 /// `.st.work`: a green capsule (16 high, 14 on small avatars) with three
-/// dots pulsing 0.45 → 1 → 0.45 over 1.2 s, each 0.15 s after the last.
+/// dots pulsing 0.45 → 1 → 0.45 over [PircMotion.avatarPulse], each
+/// [PircMotion.typingDotStagger] after the last.
 class _WorkingPill extends StatefulWidget {
   const _WorkingPill({required this.small, required this.ring});
   final bool small;
@@ -201,7 +203,7 @@ class _WorkingPillState extends State<_WorkingPill>
     with SingleTickerProviderStateMixin {
   late final _pulse = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1200),
+    duration: PircMotion.avatarPulse,
   );
 
   @override
@@ -234,6 +236,9 @@ class _WorkingPillState extends State<_WorkingPill>
     final still = !PircMotionPolicy.of(context).allowsLoops;
     final small = widget.small;
     final dot = small ? 3.5 : 4.0;
+    final stagger =
+        PircMotion.typingDotStagger.inMicroseconds /
+        PircMotion.avatarPulse.inMicroseconds;
     return Container(
       height: small ? 14 : 16,
       padding: EdgeInsets.symmetric(horizontal: small ? 3.5 : 4),
@@ -250,7 +255,9 @@ class _WorkingPillState extends State<_WorkingPill>
           children: [
             for (var i = 0; i < 3; i++)
               Opacity(
-                opacity: still ? 1 : _opacity((_pulse.value - i * 0.125) % 1.0),
+                opacity: still
+                    ? 1
+                    : _opacity((_pulse.value - i * stagger) % 1.0),
                 child: Container(
                   width: dot,
                   height: dot,

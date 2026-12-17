@@ -108,12 +108,13 @@ class PircMotionPolicy {
 
   /// Reads the nearest [PircMotionScope] and the current [MediaQuery].
   ///
-  /// The caller rebuilds when either the app preference or the system's
-  /// reduced-motion setting changes.
+  /// Only the `disableAnimations` aspect is subscribed, so unrelated keyboard
+  /// or window-size changes do not rebuild every caller. The caller rebuilds
+  /// when either the app preference or the system's reduced-motion setting
+  /// changes.
   factory PircMotionPolicy.of(BuildContext context) {
     final preference = PircMotionScope.preferenceOf(context);
-    final systemReduced =
-        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final systemReduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return PircMotionPolicy.resolve(
       preference: preference,
       systemReduced: systemReduced,

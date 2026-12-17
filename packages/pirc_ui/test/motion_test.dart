@@ -122,6 +122,44 @@ double _slideY(WidgetTester tester) => tester
     .translation
     .dy;
 
+class _PolicyProbe extends StatefulWidget {
+  const _PolicyProbe({required this.onBuild});
+
+  final ValueChanged<PircMotionPolicy> onBuild;
+
+  @override
+  State<_PolicyProbe> createState() => _PolicyProbeState();
+}
+
+class _PolicyProbeState extends State<_PolicyProbe> {
+  @override
+  Widget build(BuildContext context) {
+    widget.onBuild(PircMotionPolicy.of(context));
+    return const SizedBox.shrink();
+  }
+}
+
+class _SwitchDemo extends StatefulWidget {
+  const _SwitchDemo();
+
+  @override
+  State<_SwitchDemo> createState() => _SwitchDemoState();
+}
+
+class _SwitchDemoState extends State<_SwitchDemo> {
+  bool value = false;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: PircSwitch(
+      key: const Key('switch'),
+      value: value,
+      semanticLabel: 'Test switch',
+      onChanged: (next) => setState(() => value = next),
+    ),
+  );
+}
+
 void main() {
   group('PircMotionPolicy resolves the effective level', () {
     for (final (preference, systemReduced, expected) in [
@@ -291,6 +329,48 @@ void main() {
       expect(policy.value.level, PircMotionLevel.reduced);
       policy.dispose();
     });
+
+    testWidgets(
+      'only the disableAnimations MediaQuery aspect rebuilds callers',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(375, 900);
+        addTearDown(tester.view.reset);
+        var builds = 0;
+        PircMotionLevel? level;
+        await tester.pumpWidget(
+          MediaQuery.fromView(
+            view: tester.view,
+            child: PircMotionScope(
+              preference: PircMotionPreference.system,
+              child: _PolicyProbe(
+                onBuild: (policy) {
+                  builds++;
+                  level = policy.level;
+                },
+              ),
+            ),
+          ),
+        );
+        expect(builds, 1);
+        expect(level, PircMotionLevel.full);
+
+        // Keyboard, size and padding changes do not affect the motion policy.
+        tester.view.physicalSize = const Size(400, 900);
+        await tester.pump();
+        expect(builds, 1);
+        expect(level, PircMotionLevel.full);
+
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        await tester.pump();
+        expect(builds, 2);
+        expect(level, PircMotionLevel.reduced);
+      },
+    );
   });
 
   group('policy-driven transitions', () {
@@ -413,6 +493,66 @@ void main() {
     });
   });
 
+  group('PircSwitch follows the motion policy', () {
+    Widget host(
+      PircMotionPreference preference, {
+      bool systemReduced = false,
+    }) => _MotionHost(
+      preference: preference,
+      systemReduced: systemReduced,
+      child: MaterialApp(
+        theme: PircTheme.of(Brightness.light),
+        home: const Scaffold(body: _SwitchDemo()),
+      ),
+    );
+
+    double knobLeft(WidgetTester tester) {
+      final switchRect = tester.getRect(find.byKey(const Key('switch')));
+      final knob = find.descendant(
+        of: find.byKey(const Key('switch')),
+        matching: find.byType(Container),
+      );
+      return tester.getTopLeft(knob).dx - switchRect.left;
+    }
+
+    testWidgets('full animates the knob; reduced and off jump to the end', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host(PircMotionPreference.full));
+      expect(knobLeft(tester), 4);
+
+      await tester.tap(find.byKey(const Key('switch')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(knobLeft(tester), greaterThan(4));
+      expect(knobLeft(tester), lessThan(24));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(knobLeft(tester), 24);
+
+      await tester.pumpWidget(host(PircMotionPreference.reduced));
+      await tester.tap(find.byKey(const Key('switch')));
+      await tester.pump();
+      expect(knobLeft(tester), 4);
+
+      await tester.pumpWidget(host(PircMotionPreference.off));
+      await tester.tap(find.byKey(const Key('switch')));
+      await tester.pump();
+      expect(knobLeft(tester), 24);
+    });
+
+    testWidgets('system reduced motion stops the knob animation', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        host(PircMotionPreference.full, systemReduced: true),
+      );
+      expect(knobLeft(tester), 4);
+      await tester.tap(find.byKey(const Key('switch')));
+      await tester.pump();
+      expect(knobLeft(tester), 24);
+    });
+  });
+
   group('avatar working pulse uses the motion policy', () {
     Widget host(
       PircMotionPreference preference, {
@@ -468,6 +608,23 @@ void main() {
       final first = opacities(tester);
       await tester.pump(const Duration(milliseconds: 300));
       expect(opacities(tester), isNot(first));
+    });
+
+    testWidgets('duration and stagger follow the motion tokens', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host(PircMotionPreference.full));
+      expect(opacities(tester), [0.45, 0.45, 0.45]);
+
+      await tester.pump(PircMotion.typingDotStagger);
+      final staggered = opacities(tester);
+      expect(staggered[0], greaterThan(staggered[1]));
+      expect(staggered[1], closeTo(staggered[2], 1e-9));
+
+      await tester.pump(PircMotion.avatarPulse - PircMotion.typingDotStagger);
+      for (final opacity in opacities(tester)) {
+        expect(opacity, closeTo(0.45, 1e-6));
+      }
     });
   });
 }
