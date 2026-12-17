@@ -546,6 +546,19 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
   Duration get reverseTransitionDuration =>
       _level == PircMotionLevel.off ? Duration.zero : PircMotion.fast;
 
+  @override
+  AnimationController createAnimationController() {
+    return AnimationController(
+      duration: transitionDuration,
+      reverseDuration: reverseTransitionDuration,
+      debugLabel: 'PircAnchoredMenuRoute',
+      vsync: navigator!,
+      // Reduced motion is our own 150 ms linear fade, not the framework's
+      // shortened controller duration for platform disableAnimations.
+      animationBehavior: AnimationBehavior.preserve,
+    );
+  }
+
   void _syncMotion(PircMotionLevel level) {
     if (level == _level) return;
     _level = level;

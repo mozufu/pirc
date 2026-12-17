@@ -427,6 +427,19 @@ class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>> {
     PircMotionLevel.off => Duration.zero,
   };
 
+  @override
+  AnimationController createAnimationController() {
+    return AnimationController(
+      duration: transitionDuration,
+      reverseDuration: reverseTransitionDuration,
+      debugLabel: 'PircSelectSheetRoute',
+      vsync: navigator!,
+      // Reduced motion is our own 150 ms linear fade, not the framework's
+      // shortened controller duration for platform disableAnimations.
+      animationBehavior: AnimationBehavior.preserve,
+    );
+  }
+
   void _syncMotion(PircMotionLevel level) {
     if (level == _level) return;
     _level = level;
