@@ -16,11 +16,24 @@ const _apis = <String, _Kind>{
   'DropdownMenu': _Kind.dropdown,
   'PopupMenuButton': _Kind.menu,
   'MenuAnchor': _Kind.menu,
+  'RawMenuAnchor': _Kind.menu,
+  'RawMenuAnchorGroup': _Kind.menu,
   'MenuBar': _Kind.menu,
   'SubmenuButton': _Kind.menu,
   'MenuItemButton': _Kind.menu,
+  'CheckboxMenuButton': _Kind.menu,
+  'RadioMenuButton': _Kind.menu,
+  'CupertinoMenuAnchor': _Kind.menu,
   'showMenu': _Kind.menu,
   'AdaptiveTextSelectionToolbar': _Kind.menu,
+  'TextSelectionToolbar': _Kind.menu,
+  'CupertinoTextSelectionToolbar': _Kind.menu,
+  'CupertinoAdaptiveTextSelectionToolbar': _Kind.menu,
+  'DesktopTextSelectionToolbar': _Kind.menu,
+  'CupertinoDesktopTextSelectionToolbar': _Kind.menu,
+  'TextSelectionToolbarLayoutDelegate': _Kind.menu,
+  'SpellCheckSuggestionsToolbar': _Kind.menu,
+  'CupertinoSpellCheckSuggestionsToolbar': _Kind.menu,
   'SearchAnchor': _Kind.menu,
   'showDatePicker': _Kind.picker,
   'showDateRangePicker': _Kind.picker,
@@ -34,8 +47,17 @@ const _apis = <String, _Kind>{
   'CupertinoPicker': _Kind.picker,
   'CupertinoDatePicker': _Kind.picker,
   'CupertinoTimerPicker': _Kind.picker,
+  'PopupRoute': _Kind.overlay,
+  'RawDialogRoute': _Kind.overlay,
+  'DialogRoute': _Kind.overlay,
+  'ModalBottomSheetRoute': _Kind.overlay,
+  'CupertinoDialogRoute': _Kind.overlay,
+  'CupertinoModalPopupRoute': _Kind.overlay,
+  'CupertinoSheetRoute': _Kind.overlay,
   'showDialog': _Kind.overlay,
+  'showRawDialog': _Kind.overlay,
   'showModalBottomSheet': _Kind.overlay,
+  'showCupertinoSheet': _Kind.overlay,
   'showGeneralDialog': _Kind.overlay,
   'showBottomSheet': _Kind.overlay,
   'showAdaptiveDialog': _Kind.overlay,
@@ -43,8 +65,11 @@ const _apis = <String, _Kind>{
   'showCupertinoModalPopup': _Kind.overlay,
   'showLicensePage': _Kind.overlay,
   'showAboutDialog': _Kind.overlay,
+  'showAdaptiveAboutDialog': _Kind.overlay,
   'showSearch': _Kind.overlay,
   'showSnackBar': _Kind.overlay,
+  'showMaterialBanner': _Kind.overlay,
+  'Overlay': _Kind.overlay,
   'OverlayEntry': _Kind.overlay,
   'OverlayPortal': _Kind.overlay,
 };
@@ -99,6 +124,19 @@ class _CallCollector extends RecursiveAstVisitor<void> {
     _add(token.lexeme, token.offset);
     super.visitInstanceCreationExpression(node);
   }
+
+  @override
+  void visitClassDeclaration(ClassDeclaration node) {
+    final superclass = node.extendsClause?.superclass;
+    if (superclass != null) {
+      final prefix = superclass.importPrefix;
+      final usePrefix =
+          prefix != null && !importPrefixes.contains(prefix.name.lexeme);
+      final token = usePrefix ? prefix.name : superclass.name;
+      _add(token.lexeme, token.offset);
+    }
+    super.visitClassDeclaration(node);
+  }
 }
 
 List<_Call> _scanSource(String source, {String path = ''}) {
@@ -119,8 +157,16 @@ List<_Call> _scanSource(String source, {String path = ''}) {
   return visitor.calls;
 }
 
-List<_Call> _scanRepository(Directory root) {
+class _RepoScan {
+  _RepoScan(this.calls, this.files);
+
+  final List<_Call> calls;
+  final Map<String, int> files;
+}
+
+_RepoScan _scanRepository(Directory root) {
   final calls = <_Call>[];
+  final counts = <String, int>{};
   final prefix = '${root.absolute.path}${Platform.pathSeparator}';
   for (final tree in ['apps/app/lib', 'packages/pirc_ui/lib']) {
     final directory = Directory('${root.path}/$tree');
@@ -132,6 +178,7 @@ List<_Call> _scanRepository(Directory root) {
             .where((file) => file.path.endsWith('.dart'))
             .toList()
           ..sort((a, b) => a.path.compareTo(b.path));
+    counts[tree] = 0;
     for (final file in files) {
       final absolute = file.absolute.path;
       if (!absolute.startsWith(prefix)) {
@@ -141,9 +188,10 @@ List<_Call> _scanRepository(Directory root) {
           .substring(prefix.length)
           .replaceAll(Platform.pathSeparator, '/');
       calls.addAll(_scanSource(file.readAsStringSync(), path: path));
+      counts[tree] = counts[tree]! + 1;
     }
   }
-  return calls;
+  return _RepoScan(calls, counts);
 }
 
 class _Wrapper {
@@ -167,7 +215,40 @@ class _Wrapper {
 /// Shared pirc_ui wrappers allowed to call framework APIs directly. Evidence
 /// may live in standalone test or documentation files; no fixed file or
 /// heading is required, but every listed file must mention the component.
-const _sharedWrappers = <_Wrapper>[];
+const _sharedWrappers = <_Wrapper>[
+  _Wrapper(
+    path: 'packages/pirc_ui/lib/src/components/pirc_select_sheet.dart',
+    calls: {'PopupRoute': 1},
+    component: 'PircSelectSheet',
+    legend: ['docs/design/components.md'],
+    gallery: ['packages/pirc_ui/test/support/gallery.dart'],
+    tests: ['packages/pirc_ui/test/select_sheet_test.dart'],
+  ),
+  _Wrapper(
+    path: 'packages/pirc_ui/lib/src/components/select_menu_overlay.dart',
+    calls: {'PopupRoute': 1},
+    component: 'PircActionMenu',
+    legend: ['docs/design/components.md'],
+    gallery: ['packages/pirc_ui/test/support/gallery.dart'],
+    tests: ['packages/pirc_ui/test/action_menu_test.dart'],
+  ),
+  _Wrapper(
+    path: 'packages/pirc_ui/lib/src/components/time_picker.dart',
+    calls: {'RawDialogRoute': 1},
+    component: 'PircTimePicker',
+    legend: ['docs/design/controls.md'],
+    gallery: ['packages/pirc_ui/test/support/time_picker_gallery.dart'],
+    tests: ['packages/pirc_ui/test/time_picker_test.dart'],
+  ),
+  _Wrapper(
+    path: 'packages/pirc_ui/lib/src/components/selection_toolbar.dart',
+    calls: {'TextSelectionToolbarLayoutDelegate': 1},
+    component: 'PircTextSelectionToolbar',
+    legend: ['docs/design/controls.md'],
+    gallery: ['packages/pirc_ui/test/support/selection_toolbar_gallery.dart'],
+    tests: ['packages/pirc_ui/test/selection_toolbar_test.dart'],
+  ),
+];
 
 List<String> _baselineProblems(Map<String, Map<String, int>> baseline) => [
   for (final entry in baseline.entries)
@@ -327,8 +408,11 @@ Directory _repoRoot() {
 void main() {
   final root = _repoRoot();
 
-  test('UI gate baseline is exact per-file kinds only', () {
+  test('UI gate baseline is exact per-file overlay-only allowances', () {
     expect(_baselineProblems(uiGateBaseline), isEmpty);
+    expect(uiGateBaseline.values.expand((kinds) => kinds.keys).toSet(), {
+      'overlay',
+    });
     expect(
       _baselineProblems({
         'apps/app/lib': {'overlay': 1},
@@ -344,13 +428,14 @@ void main() {
   });
 
   test('no new direct dropdown, menu, picker or overlay calls', () {
-    final calls = _scanRepository(root);
-    expect(calls.any((call) => call.path.startsWith('apps/app/lib/')), isTrue);
-    expect(
-      calls.any((call) => call.path.startsWith('packages/pirc_ui/lib/')),
-      isTrue,
+    final scan = _scanRepository(root);
+    expect(scan.files['apps/app/lib'], greaterThan(0));
+    expect(scan.files['packages/pirc_ui/lib'], greaterThan(0));
+    final failures = _findViolations(
+      scan.calls,
+      uiGateBaseline,
+      _sharedWrappers,
     );
-    final failures = _findViolations(calls, uiGateBaseline, _sharedWrappers);
     expect(failures, isEmpty, reason: failures.join('\n'));
   });
 
@@ -454,6 +539,38 @@ class Panel {
           ');\n';
       final call = _scanSource(source).single;
       expect((call.api, call.line, call.column), ('showDialog', 2, 11));
+    });
+
+    test('tracks new Flutter entry points and route subclasses', () {
+      const source = '''
+import 'package:flutter/material.dart' as m;
+class MenuRoute extends PopupRoute<void> {}
+class AliasedRoute extends m.ModalBottomSheetRoute<void> {}
+class DialogHost extends RawDialogRoute<void> {}
+class OtherWidget extends StatelessWidget {}
+final a = showRawDialog<void>(context: context, builder: null);
+final b = showAdaptiveAboutDialog(context: context);
+final c = showCupertinoSheet<void>(context: context, pageBuilder: null);
+final d = showMaterialBanner(const MaterialBanner(content: Text('x')));
+final e = CupertinoMenuAnchor(menuChildren: const []);
+final f = TextSelectionToolbar.editableText(editableTextState: state);
+final g = RawMenuAnchor(menuChildren: const []);
+final h = TextSelectionToolbarLayoutDelegate(anchorAbove: offset);
+''';
+      final calls = _scanSource(source);
+      expect(calls.map((call) => '${call.kind.name}:${call.api}'), [
+        'overlay:PopupRoute',
+        'overlay:ModalBottomSheetRoute',
+        'overlay:RawDialogRoute',
+        'overlay:showRawDialog',
+        'overlay:showAdaptiveAboutDialog',
+        'overlay:showCupertinoSheet',
+        'overlay:showMaterialBanner',
+        'menu:CupertinoMenuAnchor',
+        'menu:TextSelectionToolbar',
+        'menu:RawMenuAnchor',
+        'menu:TextSelectionToolbarLayoutDelegate',
+      ]);
     });
   });
 
