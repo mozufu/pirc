@@ -58,6 +58,13 @@ final routerProvider = Provider<GoRouter>((ref) {
     connectionProvider.select((status) => status.phase),
     (_, next) => phase.value = next,
   );
+  final branchObservers = <int, NavigatorObserver>{
+    for (final tab in AppTab.values)
+      tab.index: _BranchBackObserver(tab.index, (index, canPop) {
+        if (!ref.mounted) return;
+        ref.read(shellBranchCanPopProvider.notifier).set(index, canPop);
+      }),
+  };
   final router = GoRouter(
     initialLocation: ref.watch(initialLocationProvider),
     refreshListenable: phase,
@@ -82,11 +89,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state, shell) => pircRoutePage(
           context: context,
           state: state,
-          child: _ShellBackScope(child: shell),
+          child: _ShellBackScope(
+            currentIndex: shell.currentIndex,
+            child: shell,
+          ),
         ),
         branches: [
           for (final tab in AppTab.values)
             StatefulShellBranch(
+              observers: [branchObservers[tab.index]!],
               routes: [
                 GoRoute(
                   path: tab.path,
@@ -199,20 +210,64 @@ final routerProvider = Provider<GoRouter>((ref) {
 /// stops the still-mounted inactive branch navigators from overwriting it.
 ///
 /// Flutter's root Navigator history notifications only see the root route's
-/// own pop disposition. Keeping this shell route's [PopScope] in sync lets a
-/// root push, pop or sheet close restore framework Back registration while an
-/// open tab still owns Back; inactive branches cannot dispatch stale signals.
+/// own pop disposition. Keeping this shell route's [PopScope] in sync with
+/// the active page's Back ownership and local Navigator route stack lets a
+/// root push, pop, local sheet or branch reactivation restore framework Back
+/// registration; inactive branches cannot dispatch stale signals.
 class _ShellBackScope extends ConsumerWidget {
-  const _ShellBackScope({required this.child});
+  const _ShellBackScope({required this.currentIndex, required this.child});
 
+  final int currentIndex;
   final Widget child;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final blocks = ref.watch(shellBackBlocksPopProvider);
+    final pageBlocks = ref.watch(shellBackBlocksPopProvider);
+    final branchCanPop =
+        ref.watch(shellBranchCanPopProvider)[currentIndex] ?? false;
+    final blocks = pageBlocks || branchCanPop;
     return NotificationListener<NavigationNotification>(
       onNotification: (_) => true,
       child: PopScope(canPop: !blocks, child: child),
     );
   }
+}
+
+/// Reports the branch Navigator's actual route stack so local modal routes
+/// such as a list row's actions sheet count toward active branch Back
+/// ownership without relying on nested NavigationNotification events.
+class _BranchBackObserver extends NavigatorObserver {
+  _BranchBackObserver(this.tabIndex, this.onChanged);
+
+  final int tabIndex;
+  final void Function(int tabIndex, bool canPop) onChanged;
+
+  void _scheduleReport() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final state = navigator;
+      onChanged(tabIndex, state != null && state.mounted && state.canPop());
+    });
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _scheduleReport();
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _scheduleReport();
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _scheduleReport();
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
+      _scheduleReport();
+
+  @override
+  void didChangeTop(
+    Route<dynamic> topRoute,
+    Route<dynamic>? previousTopRoute,
+  ) => _scheduleReport();
 }

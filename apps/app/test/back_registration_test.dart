@@ -319,6 +319,63 @@ void main() {
     );
 
     androidAppTest(
+      '$width $layout: local work actions sheet registers and dismisses once',
+      (tester) async {
+        final calls = _captureRegistration(tester);
+        final container = await _pump(tester, width: width, location: '/work');
+        expect(_location(container).toString(), '/work');
+        expect(calls.last, isFalse, reason: 'calls=$calls');
+
+        await tester.longPress(
+          find.textContaining('Registration work', findRichText: true),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Rename'), findsOneWidget);
+        expect(calls.last, isTrue, reason: 'calls=$calls');
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Rename'), findsNothing);
+        expect(_location(container).toString(), '/work');
+        expect(find.byType(WorkConversation), findsNothing);
+        expect(calls.last, isFalse, reason: 'calls=$calls');
+      },
+    );
+
+    androidAppTest(
+      '$width $layout: reactivating a branch keeps its local sheet registered',
+      (tester) async {
+        final calls = _captureRegistration(tester);
+        final container = await _pump(tester, width: width, location: '/work');
+        expect(calls.last, isFalse, reason: 'calls=$calls');
+
+        await tester.longPress(
+          find.textContaining('Registration work', findRichText: true),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Rename'), findsOneWidget);
+        expect(calls.last, isTrue, reason: 'calls=$calls');
+
+        container.read(routerProvider).go('/chat');
+        await tester.pumpAndSettle();
+        expect(_location(container).toString(), '/chat');
+        expect(calls.last, isFalse, reason: 'calls=$calls');
+
+        container.read(routerProvider).go('/work');
+        await tester.pumpAndSettle();
+        expect(_location(container).toString(), '/work');
+        expect(find.text('Rename'), findsOneWidget);
+        expect(calls.last, isTrue, reason: 'calls=$calls');
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Rename'), findsNothing);
+        expect(_location(container).toString(), '/work');
+        expect(calls.last, isFalse, reason: 'calls=$calls');
+      },
+    );
+
+    androidAppTest(
       '$width $layout: root settings push and pop over open Work restores registration',
       (tester) async {
         final calls = _captureRegistration(tester);

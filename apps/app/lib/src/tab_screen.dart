@@ -56,6 +56,21 @@ class ShellBackBlocksPop extends Notifier<bool> {
   }
 }
 
+/// Whether each shell branch's local [Navigator] can pop a route above its
+/// tab page, such as a bottom sheet opened from the list.
+final shellBranchCanPopProvider =
+    NotifierProvider<ShellBranchCanPop, Map<int, bool>>(ShellBranchCanPop.new);
+
+class ShellBranchCanPop extends Notifier<Map<int, bool>> {
+  @override
+  Map<int, bool> build() => const {};
+
+  void set(int tabIndex, bool canPop) {
+    if ((state[tabIndex] ?? false) == canPop) return;
+    state = Map.unmodifiable({...state, tabIndex: canPop});
+  }
+}
+
 /// One tab in the adaptive frame: the Chat, Work, Activity and Calendar
 /// lists and their open items.
 class TabScreen extends ConsumerStatefulWidget {
