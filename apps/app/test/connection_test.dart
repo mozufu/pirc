@@ -1036,8 +1036,11 @@ void main() {
         gateway: fixture.gateway,
         location: '/work?open=s2',
       );
-      await _prepareWork(tester);
+      final anchorTop = await _prepareWork(tester);
       final writesBefore = fixture.commandWrites;
+      final snapshotsBefore = fixture
+          .sent('GET', '/api/sessions/s2/snapshot')
+          .length;
 
       // Put the existing session offline: the old transport is closed and
       // no stale connection or account stays in the status.
@@ -1053,10 +1056,12 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Thinking'), findsOneWidget);
+      expect(tester.getTopLeft(_historyFinder()), anchorTop);
+      _expectDraftKept(tester);
 
       // Retry: connecting without a connection must not replace the tree with
-      // the cold loading page; the original route and open sheet stay, with
-      // interaction blocked.
+      // the cold loading page; the original route, open sheet, reading anchor
+      // and draft selection stay, with interaction blocked.
       fixture.gateway.sendError = null;
       final hold = Completer<void>();
       fixture.gateway.holdCapabilities = hold;
@@ -1073,6 +1078,8 @@ void main() {
       expect(_bannerInSlotText('Reconnecting…'), findsOneWidget);
       await tester.pump(PircMotion.standard);
       expect(find.text('Thinking'), findsOneWidget);
+      expect(tester.getTopLeft(_historyFinder()), anchorTop);
+      _expectDraftKept(tester);
       final requestsWhileBlocked = fixture.gateway.requests.length;
       await tester.tap(find.text('Thinking'), warnIfMissed: false);
       await tester.pump();
@@ -1080,6 +1087,13 @@ void main() {
       expect(fixture.gateway.requests.length, requestsWhileBlocked);
       expect(fixture.commandWrites, writesBefore);
 
+      // The retry loads a new snapshot: append a message so the snapshot is
+      // visibly different from the cached one.
+      (fixture.session.snapshot['history']! as List).add({
+        'role': 'user',
+        'content': 'After reconnect',
+        'timestamp': 2000,
+      });
       fixture.gateway.holdCapabilities = null;
       hold.complete();
       await tester.pump();
@@ -1087,19 +1101,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(connectionProvider).phase, ConnectionPhase.online);
       expect(container.read(connectionProvider).connection?.account, 'ana');
+      expect(
+        fixture.sent('GET', '/api/sessions/s2/snapshot').length,
+        greaterThan(snapshotsBefore),
+      );
       expect(find.byType(ConnectionBanner), findsNothing);
       expect(find.text('Thinking'), findsOneWidget);
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('composer-field')))
-            .controller!
-            .text,
-        'Keep this draft',
-      );
-      expect(
-        find.textContaining('History item 29', findRichText: true),
-        findsOneWidget,
-      );
+      // The old snapshot stayed mounted while the new one was fetched, so the
+      // visible anchor and selection did not reset.
+      expect(tester.getTopLeft(_historyFinder()), anchorTop);
+      _expectDraftKept(tester);
       expect(fixture.commandWrites, writesBefore);
       // The sheet is usable again after the retry.
       await tester.tap(find.text('Thinking'));

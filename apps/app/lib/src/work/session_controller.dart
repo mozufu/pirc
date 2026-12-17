@@ -118,6 +118,18 @@ class SessionController extends Notifier<SessionView> {
   bool _reloading = false;
   bool _disposed = false;
 
+  /// The last view emitted by [build] or the controllers, kept across a
+  /// same-identity transport replacement so the reading position and composer
+  /// selection survive while the new snapshot loads.
+  SessionView _view = const SessionView();
+
+  /// The account and Gateway of the snapshot currently shown. A retry may
+  /// keep the view only for this same identity; an account switch or a fatal
+  /// gate clears it before any request for the new identity is shown.
+  Uri? _identityGateway;
+  String? _identityAccount;
+  int _generation = 0;
+
   ApiClient get _api => _connection!.api;
   ControlLeaseClient get _leases => ControlLeaseClient(_api);
   String get _clientId => ref.read(clientIdProvider);
@@ -127,27 +139,77 @@ class SessionController extends Notifier<SessionView> {
   String? get _clientName =>
       ref.read(isWebProvider) ? ref.read(webClientNameProvider) : null;
 
+  static bool _fatalPhase(ConnectionPhase phase) => switch (phase) {
+    ConnectionPhase.unpaired ||
+    ConnectionPhase.upgradeRequired ||
+    ConnectionPhase.signedOut => true,
+    _ => false,
+  };
+
+  void _emit(SessionView next) {
+    _view = next;
+    state = next;
+  }
+
   @override
   SessionView build() {
-    _connection = ref.watch(
-      connectionProvider.select((status) => status.connection),
-    );
+    final status = ref.watch(connectionProvider);
+    final connection = status.connection;
     _disposed = false;
     ref.listen(
       webClientNameProvider,
       (_, name) => _heartbeat?.clientName = name,
     );
+    final generation = ++_generation;
     ref.onDispose(_close);
-    if (_connection != null) scheduleMicrotask(_open);
-    return const SessionView();
+    final sameIdentity =
+        connection != null &&
+        _identityGateway != null &&
+        connection.gateway == _identityGateway &&
+        connection.account == _identityAccount;
+    final preserving =
+        !_fatalPhase(status.phase) &&
+        (connection == null
+            ? status.restoringSession && _identityGateway != null
+            : sameIdentity);
+    if (!preserving) {
+      _connection = connection;
+      _identityGateway = connection?.gateway;
+      _identityAccount = connection?.account;
+      _view = const SessionView();
+      if (connection != null) {
+        scheduleMicrotask(() => _open(generation, connection));
+      }
+      return _view;
+    }
+
+    // Keep the reading snapshot while the same session gets a new transport,
+    // but never keep authorization that belonged to the old transport.
+    final resetAuth = !identical(connection, _connection);
+    final next = resetAuth
+        ? _view.copyWith(
+            control: ControlState.unknown,
+            clearLease: true,
+            clearContinuedOn: true,
+            events: EventConnectionState.idle,
+            panels: const {},
+            partialOutputLost: false,
+          )
+        : _view;
+    _connection = connection;
+    _view = next;
+    if (connection != null) {
+      scheduleMicrotask(() => _open(generation, connection));
+    }
+    return next;
   }
 
-  Future<void> _open() async {
-    if (_disposed) return;
-    final snapshot = await _snapshot();
-    if (snapshot == null || _disposed) return;
+  Future<void> _open(int generation, Connection connection) async {
+    if (_disposed || generation != _generation) return;
+    final snapshot = await _snapshot(connection, generation: generation);
+    if (snapshot == null || _disposed || generation != _generation) return;
     final stream = SessionEventStream(
-      transport: _connection!.transport,
+      transport: connection.transport,
       sessionId: sessionId,
       cursor: snapshot.watermark,
     );
@@ -162,25 +224,34 @@ class SessionController extends Notifier<SessionView> {
   }
 
   /// Reads a snapshot into the state; null when it failed.
-  Future<SessionSnapshot?> _snapshot() async {
+  Future<SessionSnapshot?> _snapshot(
+    Connection connection, {
+    int? generation,
+  }) async {
     try {
-      final raw = await _api.get(
+      final raw = await connection.api.get(
         '/api/sessions/${Uri.encodeComponent(sessionId)}/snapshot',
       );
-      if (_disposed) return null;
+      if (_disposed || (generation != null && generation != _generation)) {
+        return null;
+      }
       final snapshot = SessionSnapshot.fromJson(raw);
-      state = state.copyWith(
-        state: snapshotState(raw),
-        partialOutputLost: snapshot.partialOutputLost,
+      _emit(
+        _view.copyWith(
+          state: snapshotState(raw),
+          partialOutputLost: snapshot.partialOutputLost,
+        ),
       );
       return snapshot;
     } on PircException catch (error) {
-      if (_disposed) return null;
+      if (_disposed || (generation != null && generation != _generation)) {
+        return null;
+      }
       if (ref.read(connectionProvider.notifier).report(error)) return null;
       if (error is ApiError && error.status == 404) {
-        state = state.copyWith(deleted: true);
-      } else if (state.state == null) {
-        state = state.copyWith(error: error);
+        _emit(_view.copyWith(deleted: true));
+      } else if (_view.state == null) {
+        _emit(_view.copyWith(error: error));
       }
       return null;
     }
@@ -190,10 +261,12 @@ class SessionController extends Notifier<SessionView> {
   /// the session when its first snapshot had failed.
   Future<void> reload() async {
     if (_reloading || _disposed) return;
+    final connection = _connection;
+    if (connection == null) return;
     if (_stream == null) {
       _reloading = true;
       try {
-        await _open();
+        await _open(_generation, connection);
       } finally {
         _reloading = false;
       }
@@ -201,7 +274,7 @@ class SessionController extends Notifier<SessionView> {
     }
     _reloading = true;
     try {
-      final snapshot = await _snapshot();
+      final snapshot = await _snapshot(connection);
       if (snapshot != null) _stream?.resumeFrom(snapshot.watermark);
     } finally {
       _reloading = false;
@@ -224,7 +297,7 @@ class SessionController extends Notifier<SessionView> {
         final envelope = normalizeEvent(event.raw);
         switch (envelope.event) {
           case SessionDeleted():
-            state = state.copyWith(deleted: true);
+            _emit(state.copyWith(deleted: true));
             return;
           case PanelChanged(:final sections):
             _bumpPanels([...sections, anyPanelChange]);
@@ -241,12 +314,12 @@ class SessionController extends Notifier<SessionView> {
             }
         }
         final next = reduceEvent(current, envelope);
-        state = state.copyWith(state: next);
+        _emit(state.copyWith(state: next));
         if (next.needsSnapshot) unawaited(reload());
       case SnapshotNeeded():
         unawaited(reload());
       case ConnectionChanged(state: final events):
-        state = state.copyWith(events: events);
+        _emit(state.copyWith(events: events));
         // After a reconnect the lease may have moved on.
         if (events == EventConnectionState.connected &&
             state.control != ControlState.unknown) {
@@ -259,11 +332,14 @@ class SessionController extends Notifier<SessionView> {
     }
   }
 
-  void _bumpPanels(List<String> sections) => state = state.copyWith(
-    panels: {
-      ...state.panels,
-      for (final section in sections) section: (state.panels[section] ?? 0) + 1,
-    },
+  void _bumpPanels(List<String> sections) => _emit(
+    state.copyWith(
+      panels: {
+        ...state.panels,
+        for (final section in sections)
+          section: (state.panels[section] ?? 0) + 1,
+      },
+    ),
   );
 
   /// `control_changed` names the new holder, or nobody on release. Another
@@ -273,10 +349,12 @@ class SessionController extends Notifier<SessionView> {
     final clientId = raw['clientId'];
     if (clientId == null) {
       _heartbeat?.stop();
-      state = state.copyWith(
-        control: ControlState.unknown,
-        clearLease: true,
-        clearContinuedOn: true,
+      _emit(
+        state.copyWith(
+          control: ControlState.unknown,
+          clearLease: true,
+          clearContinuedOn: true,
+        ),
       );
       return;
     }
@@ -291,11 +369,13 @@ class SessionController extends Notifier<SessionView> {
         ? current.copyWith(holder: holder)
         : ControlLease(clientId: clientId, generation: 0, holder: holder);
     final notice = mine || (holder?.name.isEmpty ?? true) ? null : holder!.name;
-    state = state.copyWith(
-      control: mine ? ControlState.mine : ControlState.other,
-      lease: lease,
-      continuedOn: notice,
-      clearContinuedOn: notice == null,
+    _emit(
+      state.copyWith(
+        control: mine ? ControlState.mine : ControlState.other,
+        lease: lease,
+        continuedOn: notice,
+        clearContinuedOn: notice == null,
+      ),
     );
     if (!mine && notice == null) _resolveHolder(lease, forNotice: true);
   }
@@ -342,7 +422,7 @@ class SessionController extends Notifier<SessionView> {
       unawaited(reload());
       return;
     }
-    state = state.copyWith(state: current.copyWith(interactions: interactions));
+    _emit(state.copyWith(state: current.copyWith(interactions: interactions)));
   }
 
   /// Reads the name of a holder this Gateway did not name itself.
@@ -364,11 +444,13 @@ class SessionController extends Notifier<SessionView> {
           kind: client.kind,
           lastActionAt: current.holder?.lastActionAt,
         );
-        state = state.copyWith(
-          lease: current.copyWith(holder: holder),
-          continuedOn: forNotice && state.control == ControlState.other
-              ? client.name
-              : null,
+        _emit(
+          state.copyWith(
+            lease: current.copyWith(holder: holder),
+            continuedOn: forNotice && state.control == ControlState.other
+                ? client.name
+                : null,
+          ),
         );
       }),
     );
@@ -383,7 +465,7 @@ class SessionController extends Notifier<SessionView> {
           generation: lease?.clientId == _clientId ? lease?.generation : null,
         );
       } else {
-        state = state.copyWith(control: ControlState.other, lease: lease);
+        _emit(state.copyWith(control: ControlState.other, lease: lease));
         _resolveHolder(lease);
       }
     } on PircException catch (error) {
@@ -417,10 +499,12 @@ class SessionController extends Notifier<SessionView> {
         onLost: (_) => unawaited(readControl()),
         clientName: _clientName,
       )..start();
-      state = state.copyWith(
-        control: ControlState.mine,
-        lease: lease,
-        clearContinuedOn: true,
+      _emit(
+        state.copyWith(
+          control: ControlState.mine,
+          lease: lease,
+          clearContinuedOn: true,
+        ),
       );
       return lease;
     } on LostControl {
@@ -458,9 +542,11 @@ class SessionController extends Notifier<SessionView> {
             );
           }
         }
-        state = state.copyWith(
-          control: ControlState.other,
-          lease: lease.copyWith(holder: holder),
+        _emit(
+          state.copyWith(
+            control: ControlState.other,
+            lease: lease.copyWith(holder: holder),
+          ),
         );
         final last = holder?.lastActionAt;
         final recent =
@@ -491,15 +577,17 @@ class SessionController extends Notifier<SessionView> {
       final mine =
           lease != null && !lease.expired && lease.clientId == _clientId;
       if (!mine) _heartbeat?.stop();
-      state = state.copyWith(
-        control: mine
-            ? ControlState.mine
-            : lease == null || lease.expired
-            ? ControlState.unknown
-            : ControlState.other,
-        lease: lease,
-        clearLease: lease == null,
-        clearContinuedOn: mine,
+      _emit(
+        state.copyWith(
+          control: mine
+              ? ControlState.mine
+              : lease == null || lease.expired
+              ? ControlState.unknown
+              : ControlState.other,
+          lease: lease,
+          clearLease: lease == null,
+          clearContinuedOn: mine,
+        ),
       );
       _resolveHolder(lease);
       if (retake && (lease == null || lease.expired)) await takeControl();
