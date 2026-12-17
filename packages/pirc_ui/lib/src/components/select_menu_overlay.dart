@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -8,39 +9,53 @@ import '../theme.dart';
 import '../tokens.g.dart';
 import 'select_option_row.dart';
 
-/// Returns the trigger's current rectangle in global (overlay) coordinates.
+/// Returns the trigger's current rectangle in the nearest navigator
+/// overlay's coordinates.
 typedef PircAnchorRect = Rect Function();
 
-/// A pirc-styled tooltip using semantic tokens instead of the framework
-/// default bubble.
-class PircOverlayTooltip extends StatelessWidget {
-  const PircOverlayTooltip({
-    super.key,
-    required this.message,
-    required this.child,
-  });
+/// Whether a list should use the selection sheet on a narrow window.
+bool pircShouldUseSelectionSheet(
+  BuildContext context, {
+  required int count,
+  required bool longListAsSheet,
+  required int narrowLongListThreshold,
+}) {
+  if (!longListAsSheet) return false;
+  final width = MediaQuery.sizeOf(context).width;
+  return width < PircBreakpoints.portrait && count > narrowLongListThreshold;
+}
 
-  final String message;
-  final Widget child;
+/// The ambient [MaterialLocalizations], or null if there is no Material app
+/// above [context]. Used for framework labels such as close and dismiss.
+MaterialLocalizations? pircMaterialLocalizations(BuildContext context) =>
+    Localizations.of<MaterialLocalizations>(context, MaterialLocalizations);
 
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    final text = Theme.of(context).textTheme;
-    return Tooltip(
-      message: message,
-      padding: const EdgeInsets.symmetric(
-        horizontal: PircSpacing.stackSm,
-        vertical: 6,
-      ),
-      decoration: BoxDecoration(
-        color: colors['text.primary'],
-        borderRadius: BorderRadius.circular(PircRadius.sm),
-      ),
-      textStyle: text.labelSmall?.copyWith(color: colors['surface.page']),
-      child: child,
-    );
+/// Returns [anchorKey]'s trigger rectangle in the nearest navigator
+/// overlay's coordinates, or null when it is not laid out.
+///
+/// The overlay's origin can be offset from the window (for example under a
+/// connection banner or inside a nested navigator), so this is not a raw
+/// `localToGlobal` rectangle.
+Rect? pircAnchorRectInOverlay(BuildContext context, GlobalKey anchorKey) {
+  final render = anchorKey.currentContext?.findRenderObject();
+  if (render is! RenderBox || !render.hasSize) return null;
+  final overlay = Navigator.maybeOf(
+    context,
+  )?.overlay?.context.findRenderObject();
+  if (overlay is RenderBox && overlay.hasSize) {
+    return render.localToGlobal(Offset.zero, ancestor: overlay) & render.size;
   }
+  return render.localToGlobal(Offset.zero) & render.size;
+}
+
+/// Converts a global rectangle (for example a gesture position) into the
+/// nearest navigator overlay's coordinates.
+Rect pircGlobalRectToOverlay(BuildContext context, Rect globalRect) {
+  final overlay = Navigator.maybeOf(
+    context,
+  )?.overlay?.context.findRenderObject();
+  if (overlay is! RenderBox || !overlay.hasSize) return globalRect;
+  return globalRect.shift(-overlay.localToGlobal(Offset.zero));
 }
 
 /// Shared option list for the anchored menu and the selection sheet.
@@ -417,25 +432,29 @@ Future<PircSelectResult<T>> showPircAnchoredMenu<T>(
   double maxHeight = 336,
   double gap = PircSpacing.stackXs,
   bool selectionGroup = true,
-}) async {
+  bool Function(T value)? canSelect,
+}) {
   final policy = PircMotionPolicy.of(context);
-  final result = await Navigator.of(context).push<PircSelectResult<T>>(
-    _PircAnchoredMenuRoute<T>(
-      options: options,
-      value: value,
-      anchorRect: anchorRect,
-      semanticLabel: semanticLabel,
-      dismissLabel: barrierLabel ?? 'Dismiss',
-      matchAnchorWidth: matchAnchorWidth,
-      minWidth: minWidth,
-      maxWidth: maxWidth,
-      maxHeight: maxHeight,
-      gap: gap,
-      selectionGroup: selectionGroup,
-      policy: policy,
-    ),
+  final localizations = pircMaterialLocalizations(context);
+  final dismissLabel =
+      barrierLabel ?? localizations?.modalBarrierDismissLabel ?? '';
+  final route = _PircAnchoredMenuRoute<T>(
+    options: options,
+    value: value,
+    anchorRect: anchorRect,
+    semanticLabel: semanticLabel,
+    dismissLabel: dismissLabel,
+    matchAnchorWidth: matchAnchorWidth,
+    minWidth: minWidth,
+    maxWidth: maxWidth,
+    maxHeight: maxHeight,
+    gap: gap,
+    selectionGroup: selectionGroup,
+    canSelect: canSelect,
+    policy: policy,
   );
-  return result ?? PircCancelled<T>();
+  unawaited(Navigator.of(context).push<PircSelectResult<T>>(route));
+  return route.result;
 }
 
 class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
@@ -451,6 +470,7 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
     required this.maxHeight,
     required this.gap,
     required this.selectionGroup,
+    required this.canSelect,
     required PircMotionPolicy policy,
   }) : _level = policy.level;
 
@@ -465,7 +485,40 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
   final double maxHeight;
   final double gap;
   final bool selectionGroup;
+  final bool Function(T value)? canSelect;
   PircMotionLevel _level;
+  final Completer<PircSelectResult<T>> _result =
+      Completer<PircSelectResult<T>>();
+  bool _finishing = false;
+  bool _popped = false;
+
+  Future<PircSelectResult<T>> get result => _result.future;
+
+  void _complete(PircSelectResult<T> result) {
+    if (!_result.isCompleted) _result.complete(result);
+  }
+
+  void _finish(PircSelectResult<T> result) {
+    if (_finishing || _popped) return;
+    _finishing = true;
+    _complete(result);
+    navigator?.pop(result);
+  }
+
+  @override
+  bool didPop(PircSelectResult<T>? result) {
+    if (_popped) return false;
+    _popped = true;
+    _finishing = true;
+    _complete(result ?? PircCancelled<T>());
+    return super.didPop(result);
+  }
+
+  @override
+  void dispose() {
+    _complete(PircCancelled<T>());
+    super.dispose();
+  }
 
   @override
   Color? get barrierColor => Colors.transparent;
@@ -539,9 +592,11 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
                 options: options,
                 value: value,
                 selectionGroup: selectionGroup,
-                onSelected: (picked) =>
-                    Navigator.of(context).pop(PircSelected<T>(picked)),
-                onCancel: () => Navigator.of(context).pop(PircCancelled<T>()),
+                onSelected: (picked) {
+                  if (canSelect?.call(picked) == false) return;
+                  _finish(PircSelected<T>(picked));
+                },
+                onCancel: () => _finish(PircCancelled<T>()),
               ),
             ),
           ),
@@ -624,7 +679,7 @@ class _PircMenuLayoutDelegate extends SingleChildLayoutDelegate {
     final available = math.max(0.0, bounds.width);
     final wanted = matchAnchorWidth
         ? anchorRect.width.clamp(minWidth, maxWidth)
-        : maxWidth;
+        : minWidth.clamp(minWidth, maxWidth);
     return math.min(wanted, available);
   }
 

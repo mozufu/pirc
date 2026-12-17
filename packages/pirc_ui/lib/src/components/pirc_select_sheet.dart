@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -28,8 +30,9 @@ class PircSelectSheet<T> extends StatelessWidget {
     required this.onSelected,
     this.onCancel,
     this.title,
-    this.closeLabel = 'Close',
+    this.closeLabel,
     this.semanticLabel,
+    this.showHandle = true,
   });
 
   final List<PircSelectOption<T>> options;
@@ -40,17 +43,35 @@ class PircSelectSheet<T> extends StatelessWidget {
   final ValueChanged<T> onSelected;
   final VoidCallback? onCancel;
   final String? title;
-  final String closeLabel;
+
+  /// Close button tooltip/semantics label. Null derives the localized
+  /// [MaterialLocalizations.closeButtonTooltip].
+  final String? closeLabel;
   final String? semanticLabel;
+
+  /// Draws the shared handle. When embedded in a Material [BottomSheet]
+  /// whose theme/config already shows its drag handle, the duplicate is
+  /// suppressed automatically.
+  final bool showHandle;
 
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
     final elevation = Theme.of(context).extension<PircElevationTokens>()!;
+    final localizations = pircMaterialLocalizations(context);
+    final resolvedCloseLabel =
+        closeLabel ?? localizations?.closeButtonTooltip ?? '';
     final radius = BorderRadius.vertical(
       top: Radius.circular(PircRadius.panel),
     );
+    final hostSheet = context.findAncestorWidgetOfExactType<BottomSheet>();
+    final hostHasHandle =
+        hostSheet != null &&
+        (hostSheet.showDragHandle ??
+            Theme.of(context).bottomSheetTheme.showDragHandle ??
+            false);
+    final drawHandle = showHandle && !hostHasHandle;
     Widget body = LayoutBuilder(
       builder: (context, constraints) {
         final list = PircOptionList<T>(
@@ -66,17 +87,26 @@ class PircSelectSheet<T> extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 5,
-                  margin: const EdgeInsets.only(top: 8, bottom: 2),
-                  decoration: BoxDecoration(
-                    color: colors['line.strong'],
-                    borderRadius: BorderRadius.circular(3),
+              if (drawHandle)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.only(
+                      top: PircSpacing.stackSm,
+                      bottom: PircSpacing.stackXs / 2,
+                    ),
+                    child: Container(
+                      key: const ValueKey<String>('pirc-select-sheet-handle'),
+                      width: PircSize.sheetHandleWidth,
+                      height: PircSize.sheetHandleHeight,
+                      decoration: BoxDecoration(
+                        color: colors['line.strong'],
+                        borderRadius: BorderRadius.circular(
+                          PircSize.sheetHandleHeight / 2,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 4, 8, 4),
                 child: Row(
@@ -96,7 +126,10 @@ class PircSelectSheet<T> extends StatelessWidget {
                               ),
                             ),
                     ),
-                    _SheetCloseButton(tooltip: closeLabel, onTap: onCancel),
+                    _SheetCloseButton(
+                      tooltip: resolvedCloseLabel,
+                      onTap: onCancel,
+                    ),
                   ],
                 ),
               ),
@@ -163,6 +196,9 @@ class _SheetCloseButtonState extends State<_SheetCloseButton> {
   bool _hover = false;
   bool _focus = false;
 
+  static const double _visualSize =
+      PircSize.touchTargetMin - PircSpacing.stackSm;
+
   @override
   void dispose() {
     _focusNode.dispose();
@@ -178,6 +214,7 @@ class _SheetCloseButtonState extends State<_SheetCloseButton> {
     final colors = PircColorTokens.of(context);
     final policy = PircMotionPolicy.of(context);
     final enabled = widget.onTap != null;
+    final label = widget.tooltip.isEmpty ? null : widget.tooltip;
     final button = FocusableActionDetector(
       enabled: enabled,
       focusNode: _focusNode,
@@ -208,7 +245,7 @@ class _SheetCloseButtonState extends State<_SheetCloseButton> {
       child: Semantics(
         button: true,
         enabled: enabled,
-        label: widget.tooltip,
+        label: label,
         onTap: enabled ? _activate : null,
         excludeSemantics: true,
         child: GestureDetector(
@@ -223,8 +260,8 @@ class _SheetCloseButtonState extends State<_SheetCloseButton> {
               child: AnimatedContainer(
                 duration: policy.fadeDuration,
                 curve: policy.fadeCurve,
-                width: 36,
-                height: 36,
+                width: _visualSize,
+                height: _visualSize,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: _pressed
@@ -239,7 +276,7 @@ class _SheetCloseButtonState extends State<_SheetCloseButton> {
                     color: _focus
                         ? colors['accent.default']
                         : Colors.transparent,
-                    width: 1.5,
+                    width: PircSize.strokeFocus,
                   ),
                 ),
                 child: Icon(
@@ -253,7 +290,8 @@ class _SheetCloseButtonState extends State<_SheetCloseButton> {
         ),
       ),
     );
-    return PircOverlayTooltip(message: widget.tooltip, child: button);
+    if (label == null) return button;
+    return Tooltip(message: label, child: button);
   }
 }
 
@@ -262,32 +300,42 @@ class _SheetCloseButtonState extends State<_SheetCloseButton> {
 /// The scrim uses the `scrim` token, safe areas are respected and the
 /// keyboard inset lifts and caps the sheet. The returned future is always a
 /// [PircSelectResult]: [PircSelected] when an option (including null) was
-/// chosen, [PircCancelled] when dismissed by close, scrim, Esc or Back.
+/// chosen, [PircCancelled] when dismissed by close, scrim, Esc or Back. It
+/// completes as soon as the choice is committed, before the exit animation
+/// finishes, so callers never wait on motion to dispatch work.
 Future<PircSelectResult<T>> showPircSelectSheet<T>(
   BuildContext context, {
   required List<PircSelectOption<T>> options,
   required T? value,
   String? title,
-  String closeLabel = 'Close',
+  String? closeLabel,
+  String? barrierLabel,
   String? semanticLabel,
   bool barrierDismissible = true,
-}) async {
+  bool showHandle = true,
+  bool Function(T value)? canSelect,
+}) {
   final colors = PircColorTokens.of(context);
   final policy = PircMotionPolicy.of(context);
-  final result = await Navigator.of(context).push<PircSelectResult<T>>(
-    _PircSelectSheetRoute<T>(
-      options: options,
-      value: value,
-      title: title,
-      closeLabel: closeLabel,
-      semanticLabel: semanticLabel,
-      scrimColor: colors['scrim'],
-      dismissible: barrierDismissible,
-      dismissLabel: closeLabel,
-      policy: policy,
-    ),
+  final localizations = pircMaterialLocalizations(context);
+  final resolvedLabel = closeLabel ?? localizations?.closeButtonTooltip ?? '';
+  final resolvedBarrier =
+      barrierLabel ?? localizations?.modalBarrierDismissLabel ?? resolvedLabel;
+  final route = _PircSelectSheetRoute<T>(
+    options: options,
+    value: value,
+    title: title,
+    closeLabel: resolvedLabel,
+    semanticLabel: semanticLabel,
+    scrimColor: colors['scrim'],
+    dismissible: barrierDismissible,
+    dismissLabel: resolvedBarrier,
+    showHandle: showHandle,
+    canSelect: canSelect,
+    policy: policy,
   );
-  return result ?? PircCancelled<T>();
+  unawaited(Navigator.of(context).push<PircSelectResult<T>>(route));
+  return route.result;
 }
 
 class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>> {
@@ -300,6 +348,8 @@ class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>> {
     required this.scrimColor,
     required this.dismissible,
     required this.dismissLabel,
+    required this.showHandle,
+    required this.canSelect,
     required PircMotionPolicy policy,
   }) : _level = policy.level;
 
@@ -311,7 +361,41 @@ class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>> {
   final Color scrimColor;
   final bool dismissible;
   final String dismissLabel;
+  final bool showHandle;
+  final bool Function(T value)? canSelect;
   PircMotionLevel _level;
+  final Completer<PircSelectResult<T>> _result =
+      Completer<PircSelectResult<T>>();
+  bool _finishing = false;
+  bool _popped = false;
+
+  Future<PircSelectResult<T>> get result => _result.future;
+
+  void _complete(PircSelectResult<T> result) {
+    if (!_result.isCompleted) _result.complete(result);
+  }
+
+  void _finish(PircSelectResult<T> result) {
+    if (_finishing || _popped) return;
+    _finishing = true;
+    _complete(result);
+    navigator?.pop(result);
+  }
+
+  @override
+  bool didPop(PircSelectResult<T>? result) {
+    if (_popped) return false;
+    _popped = true;
+    _finishing = true;
+    _complete(result ?? PircCancelled<T>());
+    return super.didPop(result);
+  }
+
+  @override
+  void dispose() {
+    _complete(PircCancelled<T>());
+    super.dispose();
+  }
 
   @override
   bool get opaque => false;
@@ -385,9 +469,12 @@ class _PircSelectSheetRoute<T> extends PopupRoute<PircSelectResult<T>> {
           title: title,
           closeLabel: closeLabel,
           semanticLabel: semanticLabel,
-          onSelected: (picked) =>
-              Navigator.of(context).pop(PircSelected<T>(picked)),
-          onCancel: () => Navigator.of(context).pop(PircCancelled<T>()),
+          showHandle: showHandle,
+          onSelected: (picked) {
+            if (canSelect?.call(picked) == false) return;
+            _finish(PircSelected<T>(picked));
+          },
+          onCancel: () => _finish(PircCancelled<T>()),
         );
         return Padding(
           padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),

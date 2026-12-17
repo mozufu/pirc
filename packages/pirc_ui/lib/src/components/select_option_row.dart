@@ -95,7 +95,7 @@ class PircMenuDivider extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: PircSpacing.stackXs),
       child: SizedBox(
-        height: 1,
+        height: PircSize.strokeBorder,
         child: ColoredBox(color: colors['line.hairline']),
       ),
     );
@@ -110,7 +110,7 @@ class PircMenuDivider extends StatelessWidget {
 /// - an inset, rounded hover/press fill (never a full-width Material ripple);
 /// - a 1.5 px inner accent focus ring for keyboard focus;
 /// - a Lucide check on the right when [selected];
-/// - [danger] text in `status.danger` and a 45 % disabled state;
+/// - [danger] text in `status.danger` and the shared disabled opacity;
 /// - button/selected/enabled/group semantics.
 ///
 /// Keyboard activation (Enter/Space) invokes [onTap] once. Arrow-key
@@ -285,13 +285,15 @@ class _PircOptionRowState extends State<PircOptionRow> {
         borderRadius: BorderRadius.circular(PircRadius.md),
         border: Border.all(
           color: focusRing ? colors['accent.default'] : Colors.transparent,
-          width: 1.5,
+          width: PircSize.strokeFocus,
         ),
       ),
       child: content,
     );
 
-    if (!enabled) row = Opacity(opacity: 0.45, child: row);
+    if (!enabled) {
+      row = Opacity(opacity: PircGeometry.disabledOpacity, child: row);
+    }
 
     row = FocusableActionDetector(
       enabled: enabled,

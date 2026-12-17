@@ -5,16 +5,23 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
+import 'pirc_select_sheet.dart';
 import 'select_menu_overlay.dart';
 import 'select_option_row.dart';
 
 /// Opens the shared anchored action menu near [anchorRect] or [anchorPoint].
 ///
-/// Items are [PircSelectOption]s: they can be disabled, danger-coloured,
-/// separated by a hairline ([PircSelectOption.dividerBefore]), carry a
-/// Lucide icon, and show the selected check when their value equals [value].
-/// The returned future is [PircSelected] on selection (including a null
-/// value when `T` is nullable) and [PircCancelled] on dismissal.
+/// [anchorRect] and [anchorPoint] are window/global coordinates; they are
+/// converted into the nearest navigator overlay's coordinates before the
+/// menu is placed (so an offset navigator or a top banner does not shift
+/// it). Items are [PircSelectOption]s: disabled, danger-coloured, separated
+/// by a hairline ([PircSelectOption.dividerBefore]), with a Lucide icon and
+/// the selected check when their value equals [value]. On a narrow window a
+/// long list ([narrowLongListThreshold] exceeded) uses [PircSelectSheet]
+/// instead. The returned future is [PircSelected] on selection (including a
+/// null value when `T` is nullable) and [PircCancelled] on dismissal; it
+/// completes as soon as the choice is committed, before the exit animation
+/// finishes.
 Future<PircSelectResult<T>> showPircActionMenu<T>(
   BuildContext context, {
   required List<PircSelectOption<T>> items,
@@ -28,17 +35,42 @@ Future<PircSelectResult<T>> showPircActionMenu<T>(
   double maxWidth = 360,
   double maxHeight = 336,
   bool selectionGroup = false,
+  bool longListAsSheet = true,
+  int narrowLongListThreshold = 8,
+  String? sheetTitle,
+  String? closeLabel,
+  bool showHandle = true,
+  bool Function(T value)? canSelect,
 }) {
-  final Rect rect;
+  final Rect globalRect;
   if (anchorRect != null) {
-    rect = anchorRect;
+    globalRect = anchorRect;
   } else if (anchorPoint != null) {
-    rect = Rect.fromLTWH(anchorPoint.dx, anchorPoint.dy, 0, 0);
+    globalRect = Rect.fromLTWH(anchorPoint.dx, anchorPoint.dy, 0, 0);
   } else {
     throw ArgumentError(
       'showPircActionMenu needs an anchorRect or anchorPoint.',
     );
   }
+  if (pircShouldUseSelectionSheet(
+    context,
+    count: items.length,
+    longListAsSheet: longListAsSheet,
+    narrowLongListThreshold: narrowLongListThreshold,
+  )) {
+    return showPircSelectSheet<T>(
+      context,
+      options: items,
+      value: value,
+      title: sheetTitle ?? semanticLabel,
+      closeLabel: closeLabel,
+      barrierLabel: barrierLabel,
+      semanticLabel: semanticLabel,
+      showHandle: showHandle,
+      canSelect: canSelect,
+    );
+  }
+  final rect = pircGlobalRectToOverlay(context, globalRect);
   return showPircAnchoredMenu<T>(
     context,
     options: items,
@@ -51,6 +83,7 @@ Future<PircSelectResult<T>> showPircActionMenu<T>(
     maxWidth: maxWidth,
     maxHeight: maxHeight,
     selectionGroup: selectionGroup,
+    canSelect: canSelect,
   );
 }
 
@@ -59,10 +92,12 @@ Future<PircSelectResult<T>> showPircActionMenu<T>(
 /// It replaces framework popup menus: an [icon] trigger is a 44 px circular
 /// surface, a [child] trigger keeps the caller's layout (for example a
 /// panel tab) inside a focusable 44 px minimum target. The trigger has
-/// token hover/pressed/focus states, a token-styled [tooltip], keyboard
-/// activation (Enter/Space/Arrow keys), and restores focus after closing.
-/// The opened list is the anchored menu with danger, divider, icon and
-/// selected check styles shared with [PircSelectOption]/[PircOptionRow].
+/// token hover/pressed/focus states, a [tooltip] (styled by the pirc
+/// [TooltipThemeData]), keyboard activation (Enter/Space/Arrow keys), and
+/// restores focus after closing. The opened list is the anchored menu with
+/// danger, divider, icon and selected check styles shared with
+/// [PircSelectOption]/[PircOptionRow]; on a narrow window with a long list
+/// it reuses [PircSelectSheet] instead.
 class PircActionMenu<T> extends StatefulWidget {
   const PircActionMenu({
     super.key,
@@ -74,6 +109,7 @@ class PircActionMenu<T> extends StatefulWidget {
     this.tooltip,
     this.semanticLabel,
     this.semanticValue,
+    this.barrierLabel,
     this.enabled = true,
     this.focusNode,
     this.autofocus = false,
@@ -82,6 +118,11 @@ class PircActionMenu<T> extends StatefulWidget {
     this.minMenuWidth = 200,
     this.maxMenuWidth = 360,
     this.menuMaxHeight = 336,
+    this.longListAsSheet = true,
+    this.narrowLongListThreshold = 8,
+    this.sheetTitle,
+    this.closeLabel,
+    this.showHandle = true,
   });
 
   final List<PircSelectOption<T>> items;
@@ -94,6 +135,10 @@ class PircActionMenu<T> extends StatefulWidget {
   final String? tooltip;
   final String? semanticLabel;
   final String? semanticValue;
+
+  /// Screen-reader label for dismissing and the sheet barrier; null derives
+  /// the localized [MaterialLocalizations.modalBarrierDismissLabel].
+  final String? barrierLabel;
   final bool enabled;
   final FocusNode? focusNode;
   final bool autofocus;
@@ -102,6 +147,17 @@ class PircActionMenu<T> extends StatefulWidget {
   final double minMenuWidth;
   final double maxMenuWidth;
   final double menuMaxHeight;
+
+  /// Reuses [PircSelectSheet] when the window is narrow and there are more
+  /// than [narrowLongListThreshold] items.
+  final bool longListAsSheet;
+  final int narrowLongListThreshold;
+  final String? sheetTitle;
+
+  /// Sheet close button label; null derives the localized
+  /// [MaterialLocalizations.closeButtonTooltip].
+  final String? closeLabel;
+  final bool showHandle;
 
   @override
   State<PircActionMenu<T>> createState() => _PircActionMenuState<T>();
@@ -130,36 +186,60 @@ class _PircActionMenuState<T> extends State<PircActionMenu<T>> {
   }
 
   Rect _currentAnchor() {
-    final render = _anchorKey.currentContext?.findRenderObject();
-    if (render is RenderBox && render.hasSize) {
-      return _lastAnchor = render.localToGlobal(Offset.zero) & render.size;
-    }
+    if (!mounted) return _lastAnchor ?? Rect.zero;
+    final current = pircAnchorRectInOverlay(context, _anchorKey);
+    if (current != null) return _lastAnchor = current;
     return _lastAnchor ?? Rect.zero;
+  }
+
+  bool _canSelect(T value) {
+    if (!mounted || !_enabled) return false;
+    final option = widget.items
+        .where((item) => item.value == value)
+        .firstOrNull;
+    return option != null && option.enabled;
   }
 
   Future<void> _open() async {
     if (!_enabled || _opening) return;
     setState(() => _opening = true);
-    final result = await showPircAnchoredMenu<T>(
+    final useSheet = pircShouldUseSelectionSheet(
       context,
-      options: widget.items,
-      value: widget.value,
-      anchorRect: _currentAnchor,
-      semanticLabel: widget.semanticLabel ?? widget.tooltip,
-      matchAnchorWidth: widget.matchAnchorWidth,
-      minWidth: widget.minMenuWidth,
-      maxWidth: widget.maxMenuWidth,
-      maxHeight: widget.menuMaxHeight,
-      selectionGroup: widget.selectionGroup,
+      count: widget.items.length,
+      longListAsSheet: widget.longListAsSheet,
+      narrowLongListThreshold: widget.narrowLongListThreshold,
     );
+    final result = useSheet
+        ? await showPircSelectSheet<T>(
+            context,
+            options: widget.items,
+            value: widget.value,
+            title: widget.sheetTitle ?? widget.tooltip,
+            closeLabel: widget.closeLabel,
+            barrierLabel: widget.barrierLabel,
+            semanticLabel: widget.semanticLabel ?? widget.tooltip,
+            showHandle: widget.showHandle,
+            canSelect: _canSelect,
+          )
+        : await showPircAnchoredMenu<T>(
+            context,
+            options: widget.items,
+            value: widget.value,
+            anchorRect: _currentAnchor,
+            semanticLabel: widget.semanticLabel ?? widget.tooltip,
+            barrierLabel: widget.barrierLabel,
+            matchAnchorWidth: widget.matchAnchorWidth,
+            minWidth: widget.minMenuWidth,
+            maxWidth: widget.maxMenuWidth,
+            maxHeight: widget.menuMaxHeight,
+            selectionGroup: widget.selectionGroup,
+            canSelect: _canSelect,
+          );
     if (!mounted) return;
     setState(() => _opening = false);
-    final route = ModalRoute.of(context);
-    if ((route == null || route.isCurrent) && _enabled) {
-      _focusNode.requestFocus();
-    }
+    if (_enabled) _focusNode.requestFocus();
     if (result case PircSelected<T>(:final value)) {
-      widget.onSelected?.call(value);
+      if (_canSelect(value)) widget.onSelected?.call(value);
     }
   }
 
@@ -190,7 +270,7 @@ class _PircActionMenuState<T> extends State<PircActionMenu<T>> {
         ),
         foregroundDecoration: BoxDecoration(
           borderRadius: BorderRadius.circular(PircRadius.md),
-          border: Border.all(color: borderColor, width: 1.5),
+          border: Border.all(color: borderColor, width: PircSize.strokeFocus),
         ),
         child: Align(
           alignment: Alignment.center,
@@ -212,7 +292,7 @@ class _PircActionMenuState<T> extends State<PircActionMenu<T>> {
         decoration: BoxDecoration(color: background, shape: BoxShape.circle),
         foregroundDecoration: BoxDecoration(
           shape: BoxShape.circle,
-          border: Border.all(color: borderColor, width: 1.5),
+          border: Border.all(color: borderColor, width: PircSize.strokeFocus),
         ),
         child: Center(
           child: Icon(
@@ -278,9 +358,9 @@ class _PircActionMenuState<T> extends State<PircActionMenu<T>> {
     );
     Widget result = _enabled
         ? interactive
-        : Opacity(opacity: 0.45, child: interactive);
-    if (widget.tooltip != null) {
-      result = PircOverlayTooltip(message: widget.tooltip!, child: result);
+        : Opacity(opacity: PircGeometry.disabledOpacity, child: interactive);
+    if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
+      result = Tooltip(message: widget.tooltip!, child: result);
     }
     return result;
   }

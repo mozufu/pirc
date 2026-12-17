@@ -53,7 +53,7 @@ class PircSelectField<T> extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.label,
-    this.hint = 'Select',
+    this.hint = '',
     this.variant = PircSelectFieldVariant.form,
     this.presentation = PircSelectPresentation.auto,
     this.enabled = true,
@@ -61,7 +61,8 @@ class PircSelectField<T> extends StatefulWidget {
     this.focusNode,
     this.autofocus = false,
     this.title,
-    this.closeLabel = 'Close',
+    this.closeLabel,
+    this.barrierLabel,
     this.helperText,
     this.errorText,
     this.narrowLongListThreshold = 8,
@@ -76,6 +77,9 @@ class PircSelectField<T> extends StatefulWidget {
   /// Called only when an option is selected, including a null/empty option.
   final ValueChanged<T>? onChanged;
   final String? label;
+
+  /// Placeholder shown when no option matches [value]. It is supplied by the
+  /// app (localized); there is no framework default string.
   final String hint;
   final PircSelectFieldVariant variant;
   final PircSelectPresentation presentation;
@@ -88,7 +92,14 @@ class PircSelectField<T> extends StatefulWidget {
 
   /// Sheet title; defaults to [label].
   final String? title;
-  final String closeLabel;
+
+  /// Close button label; null derives the localized
+  /// [MaterialLocalizations.closeButtonTooltip].
+  final String? closeLabel;
+
+  /// Screen-reader label for dismissing the anchored menu; defaults to the
+  /// shared fallback.
+  final String? barrierLabel;
 
   /// Helper/error text below a form-variant trigger.
   final String? helperText;
@@ -103,6 +114,8 @@ class PircSelectField<T> extends StatefulWidget {
 }
 
 class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
+  static const double _pillHeight =
+      PircSize.touchTargetMin - PircSpacing.stackSm;
   FocusNode? _internalFocus;
   final _anchorKey = GlobalKey();
   Rect? _lastAnchor;
@@ -132,24 +145,30 @@ class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
   }
 
   Rect _currentAnchor() {
-    final render = _anchorKey.currentContext?.findRenderObject();
-    if (render is RenderBox && render.hasSize) {
-      return _lastAnchor = render.localToGlobal(Offset.zero) & render.size;
-    }
+    if (!mounted) return _lastAnchor ?? Rect.zero;
+    final current = pircAnchorRectInOverlay(context, _anchorKey);
+    if (current != null) return _lastAnchor = current;
     return _lastAnchor ?? Rect.zero;
+  }
+
+  bool _canSelect(T value) {
+    if (!mounted || !_enabled) return false;
+    final option = widget.options.where((o) => o.value == value).firstOrNull;
+    return option != null && option.enabled;
   }
 
   Future<void> _open() async {
     if (!_enabled || _opening) return;
     setState(() => _opening = true);
-    final width = MediaQuery.sizeOf(context).width;
-    final narrow = width < PircBreakpoints.portrait;
-    final longList = widget.options.length > widget.narrowLongListThreshold;
     final useSheet =
         widget.presentation == PircSelectPresentation.sheet ||
         (widget.presentation == PircSelectPresentation.auto &&
-            narrow &&
-            longList);
+            pircShouldUseSelectionSheet(
+              context,
+              count: widget.options.length,
+              longListAsSheet: true,
+              narrowLongListThreshold: widget.narrowLongListThreshold,
+            ));
     final result = useSheet
         ? await showPircSelectSheet<T>(
             context,
@@ -157,7 +176,9 @@ class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
             value: widget.value,
             title: widget.title ?? widget.label,
             closeLabel: widget.closeLabel,
+            barrierLabel: widget.barrierLabel,
             semanticLabel: widget.semanticLabel,
+            canSelect: _canSelect,
           )
         : await showPircAnchoredMenu<T>(
             context,
@@ -165,20 +186,19 @@ class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
             value: widget.value,
             anchorRect: _currentAnchor,
             semanticLabel: widget.semanticLabel,
+            barrierLabel: widget.barrierLabel,
             matchAnchorWidth: true,
             minWidth: widget.minMenuWidth,
             maxWidth: widget.maxMenuWidth,
             maxHeight: widget.menuMaxHeight,
             selectionGroup: true,
+            canSelect: _canSelect,
           );
     if (!mounted) return;
     setState(() => _opening = false);
-    final route = ModalRoute.of(context);
-    if ((route == null || route.isCurrent) && _enabled) {
-      _focusNode.requestFocus();
-    }
+    if (_enabled) _focusNode.requestFocus();
     if (result case PircSelected<T>(:final value)) {
-      widget.onChanged?.call(value);
+      if (_canSelect(value)) widget.onChanged?.call(value);
     }
   }
 
@@ -195,7 +215,8 @@ class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
     final display = selected?.label ?? widget.hint;
     final hasValue = selected != null;
     final error = widget.errorText;
-    final hasError = error != null && error.isNotEmpty;
+    final hasError = error != null;
+    final showError = hasError && error.isNotEmpty;
     final active = _opening || _focusHighlight;
     final focusColor = colors['accent.default'];
     final errorColor = colors['status.danger'];
@@ -226,10 +247,9 @@ class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
             ? _blend(base, colors['fill.hover'])
             : base;
         visual = Container(
-          constraints: const BoxConstraints(minHeight: 52),
           padding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: PircSpacing.stackSm,
+            horizontal: PircSpacing.fieldPaddingInline,
+            vertical: PircSpacing.fieldPaddingBlock,
           ),
           decoration: BoxDecoration(
             color: background,
@@ -237,7 +257,7 @@ class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
           ),
           foregroundDecoration: BoxDecoration(
             borderRadius: BorderRadius.circular(PircRadius.md),
-            border: Border.all(color: borderColor, width: 1.5),
+            border: Border.all(color: borderColor, width: PircSize.strokeFocus),
           ),
           child: Row(
             spacing: PircSpacing.stackSm,
@@ -297,7 +317,7 @@ class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
           ),
           foregroundDecoration: BoxDecoration(
             borderRadius: BorderRadius.circular(PircRadius.md),
-            border: Border.all(color: borderColor, width: 1.5),
+            border: Border.all(color: borderColor, width: PircSize.strokeFocus),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -351,7 +371,7 @@ class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
             child: AnimatedContainer(
               duration: policy.fadeDuration,
               curve: policy.fadeCurve,
-              height: 36,
+              height: _pillHeight,
               padding: const EdgeInsets.only(left: 12, right: 10),
               decoration: BoxDecoration(
                 color: background,
@@ -359,7 +379,10 @@ class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
               ),
               foregroundDecoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(PircRadius.pill),
-                border: Border.all(color: borderColor, width: 1.5),
+                border: Border.all(
+                  color: borderColor,
+                  width: PircSize.strokeFocus,
+                ),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -432,8 +455,14 @@ class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
       child: Semantics(
         button: true,
         enabled: _enabled,
-        label: widget.semanticLabel ?? widget.label ?? display,
-        value: (widget.semanticLabel ?? widget.label) != null ? display : null,
+        label:
+            widget.semanticLabel ??
+            widget.label ??
+            (display.isEmpty ? null : display),
+        value:
+            (widget.semanticLabel ?? widget.label) != null && display.isNotEmpty
+            ? display
+            : null,
         onTap: _enabled ? _open : null,
         excludeSemantics: true,
         child: GestureDetector(
@@ -448,9 +477,10 @@ class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
     );
 
     final helper = widget.helperText;
+    final showHelper = !hasError && helper != null && helper.isNotEmpty;
     Widget result = interactive;
     if (widget.variant == PircSelectFieldVariant.form &&
-        (hasError || (helper != null && helper.isNotEmpty))) {
+        (showError || showHelper)) {
       result = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -461,7 +491,7 @@ class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
             child: Semantics(
               liveRegion: hasError,
               child: Text(
-                hasError ? error : helper!,
+                showError ? error : helper!,
                 softWrap: true,
                 style: text.labelSmall?.copyWith(
                   color: hasError
@@ -474,7 +504,9 @@ class _PircSelectFieldState<T> extends State<PircSelectField<T>> {
         ],
       );
     }
-    if (!_enabled) result = Opacity(opacity: 0.45, child: result);
+    if (!_enabled) {
+      result = Opacity(opacity: PircGeometry.disabledOpacity, child: result);
+    }
     return result;
   }
 
@@ -497,21 +529,22 @@ class PircSelectFormField<T> extends StatelessWidget {
     this.initialValue,
     required this.onChanged,
     this.label,
-    this.hint = 'Select',
+    this.hint = '',
     this.validator,
     this.autovalidateMode = AutovalidateMode.disabled,
     this.forceErrorText,
     this.helperText,
     this.isRequired = false,
-    this.requiredMessage = 'Required',
-    this.requiredHint = 'Required',
+    this.requiredMessage,
+    this.requiredHint,
     this.enabled = true,
     this.focusNode,
     this.autofocus = false,
     this.variant = PircSelectFieldVariant.form,
     this.presentation = PircSelectPresentation.auto,
     this.title,
-    this.closeLabel = 'Close',
+    this.closeLabel,
+    this.barrierLabel,
     this.semanticLabel,
     this.narrowLongListThreshold = 8,
     this.minMenuWidth = 200,
@@ -529,15 +562,22 @@ class PircSelectFormField<T> extends StatelessWidget {
   final String? forceErrorText;
   final String? helperText;
   final bool isRequired;
-  final String requiredMessage;
-  final String requiredHint;
+
+  /// Localized validation message for the built-in required check. No
+  /// English fallback is used; supply it (or [requiredHint]) from the app.
+  final String? requiredMessage;
+
+  /// Localized helper hint shown while [isRequired] is true and there is no
+  /// error.
+  final String? requiredHint;
   final bool enabled;
   final FocusNode? focusNode;
   final bool autofocus;
   final PircSelectFieldVariant variant;
   final PircSelectPresentation presentation;
   final String? title;
-  final String closeLabel;
+  final String? closeLabel;
+  final String? barrierLabel;
   final String? semanticLabel;
   final int narrowLongListThreshold;
   final double minMenuWidth;
@@ -547,11 +587,10 @@ class PircSelectFormField<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final effectiveEnabled = enabled && onChanged != null;
+    final requiredText = requiredMessage ?? requiredHint ?? '';
     final effectiveValidator =
         validator ??
-        (isRequired
-            ? (T? value) => value == null ? requiredMessage : null
-            : null);
+        (isRequired ? (T? value) => value == null ? requiredText : null : null);
     return FormField<T>(
       initialValue: initialValue,
       validator: effectiveValidator,
@@ -582,6 +621,7 @@ class PircSelectFormField<T> extends StatelessWidget {
           autofocus: autofocus,
           title: title,
           closeLabel: closeLabel,
+          barrierLabel: barrierLabel,
           helperText: helper,
           errorText: error,
           narrowLongListThreshold: narrowLongListThreshold,
