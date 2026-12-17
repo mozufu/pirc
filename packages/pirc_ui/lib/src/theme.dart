@@ -217,6 +217,12 @@ abstract final class PircTheme {
         ),
         titleTextStyle: resolvedTextTheme.titleLarge,
         contentTextStyle: resolvedTextTheme.bodyMedium,
+        // Keep Material's 280 minimum at compact widths and cap wide dialogs
+        // at the reading measure; explicit dialog constraints still win.
+        constraints: const BoxConstraints(
+          minWidth: 280,
+          maxWidth: PircSize.readingMaxWidth,
+        ),
         actionsPadding: const EdgeInsets.fromLTRB(
           PircSpacing.stackLg,
           0,

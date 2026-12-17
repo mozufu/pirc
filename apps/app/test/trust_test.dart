@@ -1231,6 +1231,77 @@ void main() {
       );
     });
 
+    appTest('reset trust dialog centers complete long text at every width', (
+      tester,
+    ) async {
+      for (final width in const [375.0, 700.0, 1000.0, 1300.0]) {
+        final fixture = PotProfileFixture();
+        fixture.pot['contextTrust'] = 'external';
+        fixture.pot['contextExternalSince'] = at(9, 30);
+        await pumpApp(
+          tester,
+          gateway: fixture.install(),
+          width: width,
+          height: 2400,
+          location: settings,
+          reduceMotion: true,
+          overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        );
+        await _tapKey(tester, 'settings-reset-trust');
+        final dialog = find.byKey(const ValueKey('reset-trust-dialog'));
+        expect(dialog, findsOneWidget);
+        expect(find.text("Reset Butler's trust?"), findsOneWidget);
+        expect(
+          find.textContaining('will not remember this one'),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .getSize(find.textContaining('will not remember this one'))
+              .height,
+          greaterThan(44),
+          reason: 'long body wraps at width $width',
+        );
+        final rect = tester.getRect(
+          find.descendant(of: dialog, matching: find.byType(Material)).first,
+        );
+        final availableWidth = width - 2 * PircSpacing.stackXl;
+        final expectedWidth = availableWidth > PircSize.readingMaxWidth
+            ? PircSize.readingMaxWidth
+            : availableWidth;
+        expect(rect.width, closeTo(expectedWidth, 0.5), reason: 'width $width');
+        expect(rect.center.dx, closeTo(width / 2, 1));
+        expect(rect.left, greaterThanOrEqualTo(PircSpacing.stackXl));
+        expect(rect.right, lessThanOrEqualTo(width - PircSpacing.stackXl));
+        expect(rect.top, greaterThanOrEqualTo(PircSpacing.stackXl));
+        expect(rect.bottom, lessThanOrEqualTo(2400 - PircSpacing.stackXl));
+        final cancel = find.descendant(
+          of: dialog,
+          matching: find.widgetWithText(TextButton, 'Cancel'),
+        );
+        final confirm = find.byKey(const ValueKey('confirm-reset-trust'));
+        expect(cancel, findsOneWidget);
+        expect(confirm, findsOneWidget);
+        for (final action in [cancel, confirm]) {
+          final actionRect = tester.getRect(action);
+          expect(actionRect.left, greaterThanOrEqualTo(rect.left));
+          expect(actionRect.right, lessThanOrEqualTo(rect.right));
+          expect(actionRect.top, greaterThanOrEqualTo(rect.top));
+          expect(actionRect.bottom, lessThanOrEqualTo(rect.bottom));
+          expect(
+            actionRect.height,
+            greaterThanOrEqualTo(PircSize.touchTargetMin),
+          );
+        }
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+        expect(tester.takeException(), isNull);
+        await tester.tap(cancel);
+        await tester.pumpAndSettle();
+        expect(dialog, findsNothing);
+        await disposeApp(tester);
+      }
+    });
+
     appTest('Reset trust confirms what it does, then posts the revision', (
       tester,
     ) async {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -460,6 +461,13 @@ void main() {
         expect(theme.dialogTheme.titleTextStyle?.fontSize, 20);
         expect(theme.dialogTheme.titleTextStyle?.fontWeight, FontWeight.w600);
         expect(theme.dialogTheme.barrierColor, colors['scrim']);
+        expect(
+          theme.dialogTheme.constraints,
+          const BoxConstraints(
+            minWidth: 280,
+            maxWidth: PircSize.readingMaxWidth,
+          ),
+        );
         final dialogShape = theme.dialogTheme.shape! as RoundedRectangleBorder;
         expect(
           (dialogShape.borderRadius as BorderRadius).topLeft.x,
@@ -735,6 +743,171 @@ void main() {
           tester.element(find.byType(Scaffold)),
         ).hideCurrentSnackBar();
         await tester.pumpAndSettle();
+      });
+    }
+
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        '$brightness caps long dialog text at the reading width and keeps actions reachable',
+        (tester) async {
+          const title =
+              'Reset this very long named pot and keep every saved '
+              'conversation readable?';
+          const body =
+              'This explanation intentionally wraps over several lines at '
+              'every window width so the actions stay visible and reachable '
+              'without clipping any of the text or controls. It also confirms '
+              'that a wide desktop window does not stretch the dialog into one '
+              'long single line across the whole screen.';
+          for (final width in const [375.0, 700.0, 1000.0, 1300.0]) {
+            await pumpTheme(
+              tester,
+              Scaffold(
+                body: Builder(
+                  builder: (context) =>
+                      TextButton(onPressed: () {}, child: const Text('Open')),
+                ),
+              ),
+              brightness: brightness,
+              size: Size(width, 800),
+            );
+            final context = tester.element(find.byType(Scaffold));
+            bool? result;
+            unawaited(
+              showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text(title),
+                  content: const Text(body),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Reset pot'),
+                    ),
+                  ],
+                ),
+              ).then((value) => result = value),
+            );
+            await tester.pumpAndSettle();
+            expect(find.byType(AlertDialog), findsOneWidget);
+            expect(find.bySemanticsLabel('Reset pot'), findsOneWidget);
+            final dialogRect = tester.getRect(
+              find
+                  .descendant(
+                    of: find.byType(AlertDialog),
+                    matching: find.byType(Material),
+                  )
+                  .first,
+            );
+            final availableWidth = width - 2 * PircSpacing.stackXl;
+            final expectedWidth = math.min(
+              PircSize.readingMaxWidth,
+              availableWidth,
+            );
+            expect(
+              dialogRect.width,
+              closeTo(expectedWidth, 0.5),
+              reason: 'width $width',
+            );
+            expect(
+              dialogRect.center.dx,
+              closeTo(width / 2, 1),
+              reason: 'width $width centered',
+            );
+            expect(dialogRect.left, greaterThanOrEqualTo(PircSpacing.stackXl));
+            expect(
+              dialogRect.right,
+              lessThanOrEqualTo(width - PircSpacing.stackXl),
+            );
+            expect(dialogRect.top, greaterThanOrEqualTo(PircSpacing.stackXl));
+            expect(
+              dialogRect.bottom,
+              lessThanOrEqualTo(800 - PircSpacing.stackXl),
+            );
+            expect(
+              tester.getSize(find.text(body)).height,
+              greaterThan(44),
+              reason: 'long text wraps at width $width',
+            );
+            for (final label in const ['Cancel', 'Reset pot']) {
+              final rect = tester.getRect(find.text(label));
+              expect(rect.left, greaterThanOrEqualTo(dialogRect.left));
+              expect(rect.right, lessThanOrEqualTo(dialogRect.right));
+              expect(rect.top, greaterThanOrEqualTo(dialogRect.top));
+              expect(rect.bottom, lessThanOrEqualTo(dialogRect.bottom));
+            }
+            final resetButton = tester.widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Reset pot'),
+            );
+            expect(resetButton.onPressed, isNotNull);
+            expect(
+              tester
+                  .getSize(find.widgetWithText(FilledButton, 'Reset pot'))
+                  .height,
+              greaterThanOrEqualTo(PircSize.touchTargetMin),
+            );
+            expect(tester.takeException(), isNull);
+            await tester.tap(find.text('Reset pot'));
+            await tester.pumpAndSettle();
+            expect(result, isTrue);
+            expect(find.byType(AlertDialog), findsNothing);
+          }
+        },
+      );
+
+      testWidgets('$brightness keeps explicit wider dialog constraints', (
+        tester,
+      ) async {
+        await pumpTheme(
+          tester,
+          Scaffold(
+            body: Builder(
+              builder: (context) =>
+                  TextButton(onPressed: () {}, child: const Text('Open')),
+            ),
+          ),
+          brightness: brightness,
+          size: const Size(1300, 800),
+        );
+        final context = tester.element(find.byType(Scaffold));
+        unawaited(
+          showDialog<void>(
+            context: context,
+            builder: (context) => AlertDialog(
+              constraints: const BoxConstraints(minWidth: 280, maxWidth: 900),
+              title: const Text('Editor dialog'),
+              content: const Text(
+                'A deliberately wider dedicated editor keeps its own '
+                'constraints instead of the reading cap.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final dialogRect = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(AlertDialog),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(dialogRect.width, closeTo(900, 0.5));
+        expect(dialogRect.center.dx, closeTo(650, 1));
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
       });
     }
 
