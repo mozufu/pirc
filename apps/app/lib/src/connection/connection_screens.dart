@@ -641,6 +641,8 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
 
   AppConnectionState? _lastState;
   FocusNode? _focusBeforeOutage;
+  String? _routerIdentity;
+  bool _resettingRouter = false;
 
   @override
   void dispose() {
@@ -763,6 +765,29 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
       AppConnectionState.signedOut => true,
       _ => false,
     };
+    final active = connection.connection;
+    if (fatal) {
+      _routerIdentity = null;
+    } else if (active != null) {
+      final identity = '${active.gateway}|${active.account}';
+      if (_routerIdentity == null) {
+        _routerIdentity = identity;
+      } else if (_routerIdentity != identity) {
+        // A new account must not keep transient routes (sheets, dialogs),
+        // draft or focus from the previous one. Unmount the router for one
+        // frame so the new account starts from a clean tree.
+        _routerIdentity = identity;
+        _resettingRouter = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _resettingRouter) {
+            setState(() => _resettingRouter = false);
+          }
+        });
+      }
+    }
+    if (_resettingRouter) {
+      return LoadingOverlay(title: l10n.loadingTitle, note: l10n.loadingNote);
+    }
 
     // No connection and no existing session: first loading or an account
     // switch. It shows the blocking page, never an ordinary banner.
