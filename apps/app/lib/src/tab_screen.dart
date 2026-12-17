@@ -8,6 +8,7 @@ import '../l10n/app_localizations.dart';
 import 'activity/activity_data.dart';
 import 'activity/activity_screen.dart';
 import 'activity/pov_screen.dart';
+import 'back_resolver.dart';
 import 'calendar/calendar_detail.dart';
 import 'calendar/calendar_screen.dart';
 import 'chat/chat_data.dart';
@@ -16,7 +17,6 @@ import 'chat/decision_sheet.dart';
 import 'chat/effect_sheet.dart';
 import 'chat/group_conversation_screen.dart';
 import 'chat/group_info_screen.dart';
-import 'chat/handover_data.dart';
 import 'chat/handover_screen.dart';
 import 'chat/new_group_screen.dart';
 import 'chat/new_pot_screen.dart';
@@ -25,6 +25,7 @@ import 'chat/pot_profile_screen.dart';
 import 'chat/pot_settings_screen.dart';
 import 'chat/retire_screen.dart';
 import 'chat/thread_data.dart';
+import 'connection/connection.dart';
 import 'router.dart';
 import 'shell/app_drawer.dart';
 import 'work/new_conversation/new_conversation_screen.dart';
@@ -67,47 +68,20 @@ class TabScreen extends ConsumerWidget {
     final open = openItem;
     final here = location ?? Uri(path: tab.path);
     final content = open == null ? null : _content(context, open, desktop);
-    final page = PopScope(
-      // Back closes the open item first (one-pane layouts show it alone).
-      canPop: content == null,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && open != null) {
-          context.go(switch (tab) {
-            // A panel or result closes first, back to its conversation.
-            AppTab.work when side != null => workLocation(
-              open,
-              context: context,
-            ),
-            AppTab.work => workBackLocation(context),
-            // The profile closes first, back to its conversation.
-            AppTab.chat when side != null => chatLocation(open),
-            // A pot's settings go back to its profile.
-            AppTab.chat when open.startsWith('settings:') => potProfileLocation(
-              open.substring('settings:'.length),
-            ),
-            // Starting a handover goes back to the pot's profile, archive
-            // or delete to its settings.
-            AppTab.chat when open.startsWith('handover-new:') =>
-              potProfileLocation(open.substring('handover-new:'.length)),
-            // A handover shown from its card goes back to the pot's profile,
-            // like one started there.
-            AppTab.chat when open.startsWith('handover:') =>
-              handoverBackLocation(
-                ref
-                    .read(handoverProvider(open.substring('handover:'.length)))
-                    .value
-                    ?.fromPotId,
-              ),
-            AppTab.chat when open.startsWith('retire:') => potSettingsLocation(
-              open.substring('retire:'.length),
-            ),
-            // A point of view's thread or work goes back to the point of
-            // view, the point of view to the list filtered to its pot.
-            AppTab.activity => activityBackLocation(here),
-            _ => tab.path,
-          });
-        }
-      },
+    final back = open == null
+        ? null
+        : resolveBackLocation(
+            tab: tab,
+            location: here,
+            handoverFromPot: (id) =>
+                ref.read(handoverProvider(id)).value?.fromPotId,
+          );
+    final canGoBack = content != null && back != null;
+    final page = _BackPopScope(
+      canGoBack: canGoBack,
+      onBack: back == null ? null : () => context.go(back),
+      drawerOpen: ref.watch(drawerOpenProvider),
+      blocked: ref.watch(connectionProvider.select(isBackInputBlocked)),
       child: PushDrawer(
         open: ref.watch(drawerOpenProvider),
         onClose: ref.read(drawerOpenProvider.notifier).close,
@@ -287,6 +261,73 @@ class TabScreen extends ConsumerWidget {
       },
       _ => null,
     };
+  }
+}
+
+/// Intercepts system Back for this tab without stealing it from the
+/// keyboard, an open drawer, a higher route or a blocked connection restore.
+///
+/// [canGoBack] and [onBack] are the only Back decision the page needs;
+/// [resolveBackLocation] computes them.
+class _BackPopScope extends StatefulWidget {
+  const _BackPopScope({
+    required this.canGoBack,
+    required this.onBack,
+    required this.drawerOpen,
+    required this.blocked,
+    required this.child,
+  });
+
+  final bool canGoBack;
+  final VoidCallback? onBack;
+  final bool drawerOpen;
+  final bool blocked;
+  final Widget child;
+
+  @override
+  State<_BackPopScope> createState() => _BackPopScopeState();
+}
+
+class _BackPopScopeState extends State<_BackPopScope> {
+  late bool _editing;
+
+  @override
+  void initState() {
+    super.initState();
+    _editing = hasEditableFocus();
+    FocusManager.instance.addListener(_onFocusChanged);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_onFocusChanged);
+    super.dispose();
+  }
+
+  void _onFocusChanged() {
+    final editing = hasEditableFocus();
+    if (editing != _editing && mounted) {
+      setState(() => _editing = editing);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Keep the route from popping while this page owns Back: an open item,
+    // an editable field (the keyboard closes first) or a blocked restore.
+    final canPop = !widget.blocked && !_editing && !widget.canGoBack;
+    return PopScope(
+      canPop: canPop,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || widget.blocked) return;
+        // PushDrawer has its own PopScope and closes itself; this page must
+        // not also close the item or panel under it.
+        if (widget.drawerOpen) return;
+        if (dismissEditableFocus()) return;
+        if (widget.canGoBack) widget.onBack?.call();
+      },
+      child: widget.child,
+    );
   }
 }
 

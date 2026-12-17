@@ -6,6 +6,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../back_resolver.dart';
+import '../../connection/connection.dart';
+import '../../shell/app_drawer.dart';
 import 'panel_common.dart';
 import '../session_controller.dart';
 
@@ -46,8 +49,16 @@ class _FilesPanelState extends ConsumerState<FilesPanel> {
     ];
     // System Back leaves an open file for its folder, then goes up one
     // folder at a time; at the root it closes the panel (tab_screen.dart).
+    // A hidden branch or a higher layer keeps Back for itself; the child
+    // dispatcher below would otherwise take priority over the router.
+    final body = _body(context, l10n, key, value, parts);
+    if (!isBackRouteTopmost(context)) return body;
     return BackButtonListener(
       onBackButtonPressed: () async {
+        if (!isBackRouteTopmost(context)) return false;
+        if (ref.read(drawerOpenProvider)) return false;
+        if (isBackInputBlocked(ref.read(connectionProvider))) return false;
+        if (hasEditableFocus()) return false;
         if (_file == null && _dir.isEmpty) return false;
         setState(() {
           if (_file != null) {
@@ -59,7 +70,7 @@ class _FilesPanelState extends ConsumerState<FilesPanel> {
         });
         return true;
       },
-      child: _body(context, l10n, key, value, parts),
+      child: body,
     );
   }
 
