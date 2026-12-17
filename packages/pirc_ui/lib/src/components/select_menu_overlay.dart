@@ -438,10 +438,14 @@ Future<PircSelectResult<T>> showPircAnchoredMenu<T>(
   final localizations = pircMaterialLocalizations(context);
   final dismissLabel =
       barrierLabel ?? localizations?.modalBarrierDismissLabel ?? '';
+  // A menu opened from a dialog, sheet or another popup sits on that popup's
+  // surface; remember the trigger's route before pushing the menu route.
+  final nested = ModalRoute.of(context) is PopupRoute;
   final route = _PircAnchoredMenuRoute<T>(
     options: options,
     value: value,
     anchorRect: anchorRect,
+    nested: nested,
     semanticLabel: semanticLabel,
     dismissLabel: dismissLabel,
     matchAnchorWidth: matchAnchorWidth,
@@ -462,6 +466,7 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
     required this.options,
     required this.value,
     required this.anchorRect,
+    required this.nested,
     required this.semanticLabel,
     required this.dismissLabel,
     required this.matchAnchorWidth,
@@ -477,6 +482,7 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
   final List<PircSelectOption<T>> options;
   final T? value;
   final PircAnchorRect anchorRect;
+  final bool nested;
   final String? semanticLabel;
   final String dismissLabel;
   final bool matchAnchorWidth;
@@ -577,10 +583,14 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
         final mq = MediaQuery.of(context);
         final colors = PircColorTokens.of(context);
         final elevation = Theme.of(context).extension<PircElevationTokens>()!;
+        final surface =
+            nested && Theme.of(context).brightness == Brightness.dark
+            ? colors['surface.subtle']
+            : colors['surface.layer'];
         final menu = DecoratedBox(
           key: const ValueKey<String>('pirc-select-menu'),
           decoration: BoxDecoration(
-            color: colors['surface.layer'],
+            color: surface,
             borderRadius: BorderRadius.circular(PircRadius.lg),
             boxShadow: elevation.overlayFloat,
           ),

@@ -98,6 +98,106 @@ void main() {
       _expectOverlayShadow(tester, find.byKey(menuKey), brightness);
     });
 
+    testWidgets('nested dialog menu uses subtle surface in dark, $mode', (
+      tester,
+    ) async {
+      await pumpPirc(
+        tester,
+        Builder(
+          builder: (context) => Center(
+            child: FilledButton(
+              key: const Key('open-dialog'),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: const Text('New project'),
+                  content: SelectHost<String>(
+                    fieldKey: const Key('dialog-field'),
+                    options: colorOptions(),
+                    initialValue: 'blue',
+                  ),
+                ),
+              ),
+              child: const Text('Open dialog'),
+            ),
+          ),
+        ),
+        brightness: brightness,
+        preference: PircMotionPreference.reduced,
+        disableAnimations: true,
+      );
+      await tester.tap(find.byKey(const Key('open-dialog')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dialog-field')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(menuKey), findsOneWidget);
+      final colors = PircTheme.colors(brightness);
+      final decoration = _surfaceDecoration(tester, find.byKey(menuKey));
+      expect(
+        decoration.color,
+        brightness == Brightness.dark
+            ? colors['surface.subtle']
+            : colors['surface.layer'],
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(menuKey), findsNothing);
+    });
+
+    testWidgets('nested sheet action menu uses subtle surface in dark, $mode', (
+      tester,
+    ) async {
+      await pumpPirc(
+        tester,
+        Builder(
+          builder: (context) => Center(
+            child: FilledButton(
+              key: const Key('open-bottom-sheet'),
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                builder: (sheetContext) => SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: PircActionMenu<String>(
+                      key: const Key('sheet-actions'),
+                      tooltip: 'More actions',
+                      icon: LucideIcons.ellipsis,
+                      items: const [
+                        PircSelectOption(value: 'copy', label: 'Copy'),
+                        PircSelectOption(
+                          value: 'remove',
+                          label: 'Remove',
+                          danger: true,
+                        ),
+                      ],
+                      onSelected: (_) {},
+                    ),
+                  ),
+                ),
+              ),
+              child: const Text('Open sheet'),
+            ),
+          ),
+        ),
+        brightness: brightness,
+        preference: PircMotionPreference.reduced,
+        disableAnimations: true,
+      );
+      await tester.tap(find.byKey(const Key('open-bottom-sheet')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sheet-actions')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(menuKey), findsOneWidget);
+      final colors = PircTheme.colors(brightness);
+      final decoration = _surfaceDecoration(tester, find.byKey(menuKey));
+      expect(
+        decoration.color,
+        brightness == Brightness.dark
+            ? colors['surface.subtle']
+            : colors['surface.layer'],
+      );
+    });
+
     testWidgets('select sheet shadow, $mode', (tester) async {
       await pumpPirc(
         tester,
