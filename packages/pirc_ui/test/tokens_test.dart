@@ -127,6 +127,10 @@ void main() {
     expect(PircSize.tabContentShift, 16);
     expect(PircSize.streamCursorWidth, 2);
     expect(PircSize.streamCursorHeight, 15);
+    expect(PircSize.progressCompact, 12);
+    expect(PircSize.progressInline, 16);
+    expect(PircSize.progressBlock, 20);
+    expect(PircSize.progressStrokeWidth, 2);
     expect(PircRadius.sm, 8);
     expect(PircRadius.bubble, 18);
     expect(PircRadius.bubbleTail, 6);

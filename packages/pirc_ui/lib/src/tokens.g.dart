@@ -241,6 +241,10 @@ abstract final class PircSize {
   static const double tabContentShift = 16;
   static const double streamCursorWidth = 2;
   static const double streamCursorHeight = 15;
+  static const double progressCompact = 12;
+  static const double progressInline = 16;
+  static const double progressBlock = 20;
+  static const double progressStrokeWidth = 2;
 }
 
 /// Shadows; an empty list means the surface relies on its fill.
