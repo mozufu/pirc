@@ -93,16 +93,16 @@ class CalendarScreen extends ConsumerWidget {
           ],
         ),
         actions: [
-          PopupMenuButton<String>(
+          PircActionMenu<String>(
             tooltip: l10n.calendarNew,
-            icon: const Icon(LucideIcons.plus),
+            icon: LucideIcons.plus,
+            items: [
+              PircSelectOption(value: 'event', label: l10n.eventNew),
+              PircSelectOption(value: 'task', label: l10n.taskNew),
+            ],
             onSelected: (what) => what == 'event'
                 ? newEvent(context, ref, position.anchor)
                 : newTask(context, ref),
-            itemBuilder: (_) => [
-              PopupMenuItem(value: 'event', child: Text(l10n.eventNew)),
-              PopupMenuItem(value: 'task', child: Text(l10n.taskNew)),
-            ],
           ),
         ],
       ),

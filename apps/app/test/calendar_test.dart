@@ -1,13 +1,17 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/calendar/calendar_data.dart';
 import 'package:pirc_app/src/calendar/calendar_screen.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
+
+const _menuKey = ValueKey<String>('pirc-select-menu');
 
 /// Wednesday 25 November 2026, 11:00 local.
 final _now = DateTime(2026, 11, 25, 11);
@@ -435,19 +439,209 @@ void main() {
     expect(patch['status'], 'active');
   });
 
-  appTest('a new agent task', (tester) async {
+  appTest('a new agent task target select cancels without a value and '
+      'selects once', (tester) async {
     final g = await _calendar(tester);
+    final semantics = tester.ensureSemantics();
     await _tap(tester, find.byTooltip('New'));
-    await _tap(tester, find.text('New agent task'));
+    expect(find.byKey(_menuKey), findsOneWidget);
+    expect(find.widgetWithText(PircOptionRow, 'New event'), findsOneWidget);
+    expect(
+      find.widgetWithText(PircOptionRow, 'New agent task'),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircActionMenu<String>>(),
+      isNotNull,
+    );
+
+    await _tap(tester, find.byTooltip('New'));
+    await _tap(tester, find.widgetWithText(PircOptionRow, 'New agent task'));
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('New agent task'), findsOneWidget);
+    expect(g.sent('POST', '/api/schedules'), isEmpty);
+    final field = find.byKey(const Key('task-target'));
+    expect(find.bySemanticsLabel('Choose a project'), findsOneWidget);
+    expect(
+      tester.getSemantics(field),
+      isSemantics(
+        label: 'Choose a project',
+        value: 'Choose a project',
+        isButton: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+    final save = find.byKey(const Key('task-save'));
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    await _tap(tester, field);
+    expect(find.byKey(_menuKey), findsOneWidget);
+    expect(find.widgetWithText(PircOptionRow, 'pirc · laptop'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(find.bySemanticsLabel('Choose a project'), findsOneWidget);
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircSelectField<String>>(),
+      isNotNull,
+    );
+
     await tester.enterText(find.byKey(const Key('task-prompt')), 'Run tests');
     await tester.pump();
-    await _tap(tester, find.byKey(const Key('task-target')));
-    await _tap(tester, find.text('pirc · laptop').last);
-    await _tap(tester, find.byKey(const Key('task-save')));
+    await _tap(tester, field);
+    await _tap(tester, find.widgetWithText(PircOptionRow, 'pirc · laptop'));
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(find.text('pirc · laptop'), findsOneWidget);
+    expect(
+      tester.getSemantics(field),
+      isSemantics(
+        label: 'Choose a project',
+        value: 'pirc · laptop',
+        isButton: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircSelectField<String>>(),
+      isNotNull,
+    );
+    await _tap(tester, save);
     final create = g.sent('POST', '/api/schedules').single.json! as Map;
     expect(create['workspaceId'], 'laptop:pirc');
     expect(create['cron'], '0 9 * * *');
     expect(create['prompt'], 'Run tests');
+    expect(g.sent('POST', '/api/schedules'), hasLength(1));
+    semantics.dispose();
+  });
+
+  appTest('event repeat select cancels with focus, saves a choice once', (
+    tester,
+  ) async {
+    final g = await _calendar(tester);
+    final semantics = tester.ensureSemantics();
+    await tester.longPress(find.byKey(const Key('day-2026-11-27')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('event-repeat'));
+    expect(find.bySemanticsLabel('Repeat'), findsOneWidget);
+    expect(
+      tester.getSemantics(field),
+      isSemantics(
+        label: 'Repeat',
+        value: 'Does not repeat',
+        isButton: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsOneWidget);
+    expect(
+      tester.getSemantics(
+        find.widgetWithText(PircOptionRow, 'Does not repeat'),
+      ),
+      isSemantics(
+        label: 'Does not repeat',
+        isButton: true,
+        isEnabled: true,
+        isSelected: true,
+        isInMutuallyExclusiveGroup: true,
+        hasTapAction: true,
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(find.text('Does not repeat'), findsOneWidget);
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircSelectField<String>>(),
+      isNotNull,
+    );
+
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PircOptionRow, 'Every day'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(find.text('Every day'), findsOneWidget);
+    expect(
+      tester.getSemantics(field),
+      isSemantics(
+        label: 'Repeat',
+        value: 'Every day',
+        isButton: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircSelectField<String>>(),
+      isNotNull,
+    );
+    await tester.enterText(find.byKey(const Key('event-title')), 'Lunch');
+    await _tap(tester, find.text('Save'));
+    final create = g.sent('POST', '/api/calendar/events').single.json! as Map;
+    expect((create['event']! as Map)['recurrence'], {'frequency': 'daily'});
+    expect(g.sent('POST', '/api/calendar/events'), hasLength(1));
+    semantics.dispose();
+  });
+
+  appTest('clearing a repeat is not a cancel and clears the series', (
+    tester,
+  ) async {
+    final g = await _calendar(
+      tester,
+      items: [_event(recurring: true)],
+      location: '/calendar?open=event:e1:2026-11-25T14:00',
+    );
+    final semantics = tester.ensureSemantics();
+    await _tap(tester, find.text('Edit'));
+    final field = find.byKey(const Key('event-repeat'));
+    expect(
+      tester.getSemantics(field),
+      isSemantics(label: 'Repeat', value: 'Every week'),
+    );
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(
+      tester.getSemantics(field),
+      isSemantics(label: 'Repeat', value: 'Every week'),
+    );
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircSelectField<String>>(),
+      isNotNull,
+    );
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PircOptionRow, 'Does not repeat'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(field),
+      isSemantics(label: 'Repeat', value: 'Does not repeat'),
+    );
+    await _tap(tester, find.text('Save'));
+    await _tap(tester, find.text('The whole series'));
+    final patch =
+        g.sent('PATCH', '/api/calendar/events/e1').single.json! as Map;
+    expect((patch['event']! as Map)['recurrence'], isNull);
+    expect(g.sent('PATCH', '/api/calendar/events/e1'), hasLength(1));
+    semantics.dispose();
   });
 
   appTest("an agent's calendar proposal is a question with the before and "

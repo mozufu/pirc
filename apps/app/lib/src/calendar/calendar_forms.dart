@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
@@ -165,11 +166,11 @@ class _EventFormState extends State<EventForm> {
                   ],
                 ],
               ),
-              DropdownButtonFormField<String>(
+              PircSelectFormField<String>(
                 key: const Key('event-repeat'),
                 initialValue: _repeat,
-                decoration: InputDecoration(labelText: l10n.eventRepeat),
-                items: [
+                label: l10n.eventRepeat,
+                options: [
                   for (final (value, label) in [
                     ('none', l10n.repeatNone),
                     ('daily', l10n.repeatDaily),
@@ -177,9 +178,9 @@ class _EventFormState extends State<EventForm> {
                     ('monthly', l10n.repeatMonthly),
                     ('yearly', l10n.repeatYearly),
                   ])
-                    DropdownMenuItem(value: value, child: Text(label)),
+                    PircSelectOption(value: value, label: label),
                 ],
-                onChanged: (v) => setState(() => _repeat = v ?? 'none'),
+                onChanged: (v) => setState(() => _repeat = v),
               ),
               TextField(
                 controller: _location,
@@ -286,16 +287,16 @@ class _TaskFormState extends ConsumerState<TaskForm> {
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(labelText: l10n.taskPrompt),
               ),
-              DropdownButtonFormField<String>(
+              PircSelectFormField<String>(
                 key: const Key('task-target'),
                 initialValue: _workspace,
-                hint: Text(l10n.taskPickTarget),
-                isExpanded: true,
-                items: [
+                hint: l10n.taskPickTarget,
+                semanticLabel: l10n.taskPickTarget,
+                options: [
                   for (final w in workspaces)
-                    DropdownMenuItem(
+                    PircSelectOption(
                       value: w.id,
-                      child: Text('${w.displayName} · ${w.nodeId}'),
+                      label: '${w.displayName} · ${w.nodeId}',
                     ),
                 ],
                 onChanged: (v) => setState(() => _workspace = v),
