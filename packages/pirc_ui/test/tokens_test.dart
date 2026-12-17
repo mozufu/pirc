@@ -131,10 +131,58 @@ void main() {
     expect(PircSize.progressInline, 16);
     expect(PircSize.progressBlock, 20);
     expect(PircSize.progressStrokeWidth, 2);
+    expect(PircSize.progressLinearMinHeight, 4);
+    expect(PircSize.listTileMinHeight, 56);
+    expect(PircSize.sheetHandleWidth, 36);
+    expect(PircSize.sheetHandleHeight, 5);
+    expect(PircSize.snackbarWidth, 420);
+    expect(PircSize.segmentHeight, 36);
+    expect(PircSize.badgeHeight, 16);
+    expect(PircSize.strokeFocus, 1.5);
+    expect(PircSize.strokeControl, 1.5);
+    expect(PircSize.strokeBorder, 1);
+    expect(PircSize.sliderTrackHeight, 4);
+    expect(PircSize.sliderThumbRadius, 12);
+    expect(PircSize.sliderOverlayRadius, 22);
+    expect(PircSize.sliderTickRadius, 2);
+    expect(PircSize.scrollbarThickness, 6);
+    expect(PircSize.scrollbarThicknessHover, 8);
+    expect(PircSize.scrollbarMargin, 4);
+    expect(PircSize.scrollbarMinThumbLength, 32);
     expect(PircRadius.sm, 8);
     expect(PircRadius.bubble, 18);
     expect(PircRadius.bubbleTail, 6);
     expect(PircRadius.tabIndicator, 16);
+  });
+
+  test('shared control typography, spacing and depth tokens exist', () {
+    expect(PircType.tabLabel.size, 14);
+    expect(PircType.tabLabel.lineHeight, 20);
+    expect(PircType.tabLabel.weight, 500);
+    expect(PircType.tabUnselected.size, 14);
+    expect(PircType.tabUnselected.lineHeight, 20);
+    expect(PircType.tabUnselected.weight, 400);
+    expect(PircType.segment.size, 13.5);
+    expect(PircType.segment.lineHeight, 18);
+    expect(PircType.segment.weight, 500);
+    expect(PircType.navigationLabel.size, 11.5);
+    expect(PircType.navigationLabel.lineHeight, 14);
+    expect(PircType.navigationLabel.weight, 500);
+    expect(PircType.snackbar.size, 14);
+    expect(PircType.snackbar.lineHeight, 20);
+    expect(PircType.snackbar.weight, 400);
+    expect(PircType.badge.size, 10);
+    expect(PircType.badge.lineHeight, 10);
+    expect(PircType.badge.weight, 700);
+    expect(PircType.badge.letterSpacing, 0);
+    expect(PircType.button.letterSpacing, 0);
+    expect(PircSpacing.buttonPaddingInline, 18);
+    expect(PircSpacing.fieldPaddingInline, 14);
+    expect(PircSpacing.fieldPaddingBlock, 15);
+    expect(PircSpacing.tooltipPaddingInline, 10);
+    expect(PircSpacing.tooltipPaddingBlock, 6);
+    expect(PircElevation.overlayLight, 6);
+    expect(PircElevation.overlayDark, 0);
   });
 
   test('pot tokens carry badge, contrast and random-shape values', () {
@@ -199,6 +247,7 @@ void main() {
     expect(PircGeometry.sendStopInScale, 0.5);
     expect(PircGeometry.typingDotRestOpacity, 0.45);
     expect(PircGeometry.typingDotPeakOpacity, 1.0);
+    expect(PircGeometry.disabledOpacity, 0.5);
   });
 
   test('tokens and geometry carry the same shared pot values', () {
@@ -242,6 +291,13 @@ void main() {
     invalidCurve['motion']['curve']['standard'] = [0.4, 0, 1];
     expect(
       () => generateTokens(jsonEncode(invalidCurve)),
+      throwsA(isA<FormatException>()),
+    );
+
+    final invalidDepth = _tokens();
+    invalidDepth['depth']['overlay']['light'] = -1;
+    expect(
+      () => generateTokens(jsonEncode(invalidDepth)),
       throwsA(isA<FormatException>()),
     );
 

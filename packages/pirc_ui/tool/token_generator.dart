@@ -119,6 +119,23 @@ String generateTokens(String source) {
       out.writeln('  ];');
     }
   }
+  final depth = _map(tokens['depth'], 'depth');
+  if (depth.isEmpty) {
+    throw const FormatException('depth must define at least one level');
+  }
+  out.writeln('  // Material elevation levels for overlay surfaces.');
+  for (final MapEntry(:key, :value) in _values(depth)) {
+    final modes = _map(value, 'depth.$key');
+    for (final mode in ['light', 'dark']) {
+      final level = _number(modes[mode], 'depth.$key.$mode');
+      if (level < 0) {
+        throw FormatException('depth.$key.$mode must not be negative');
+      }
+      final name = _identifier('$key.$mode');
+      _checkName(elevationNames, name, 'PircElevation');
+      out.writeln('  static const double $name = ${_num(level)};');
+    }
+  }
   out.writeln('}');
   out.writeln();
 

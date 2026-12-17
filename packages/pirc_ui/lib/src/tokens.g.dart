@@ -155,7 +155,43 @@ abstract final class PircType {
     weight: 400,
   );
   static const row = PircTypeSpec(size: 15.0, lineHeight: 22.0, weight: 400);
-  static const button = PircTypeSpec(size: 15.0, lineHeight: 20.0, weight: 500);
+  static const button = PircTypeSpec(
+    size: 15.0,
+    lineHeight: 20.0,
+    weight: 500,
+    letterSpacing: 0.0,
+  );
+  static const tabLabel = PircTypeSpec(
+    size: 14.0,
+    lineHeight: 20.0,
+    weight: 500,
+  );
+  static const tabUnselected = PircTypeSpec(
+    size: 14.0,
+    lineHeight: 20.0,
+    weight: 400,
+  );
+  static const segment = PircTypeSpec(
+    size: 13.5,
+    lineHeight: 18.0,
+    weight: 500,
+  );
+  static const navigationLabel = PircTypeSpec(
+    size: 11.5,
+    lineHeight: 14.0,
+    weight: 500,
+  );
+  static const snackbar = PircTypeSpec(
+    size: 14.0,
+    lineHeight: 20.0,
+    weight: 400,
+  );
+  static const badge = PircTypeSpec(
+    size: 10.0,
+    lineHeight: 10.0,
+    weight: 700,
+    letterSpacing: 0.0,
+  );
   static const secondary = PircTypeSpec(
     size: 13.0,
     lineHeight: 18.0,
@@ -202,6 +238,11 @@ abstract final class PircSpacing {
   static const double stackMd = 12;
   static const double stackLg = 16;
   static const double stackXl = 24;
+  static const double buttonPaddingInline = 18;
+  static const double fieldPaddingInline = 14;
+  static const double fieldPaddingBlock = 15;
+  static const double tooltipPaddingInline = 10;
+  static const double tooltipPaddingBlock = 6;
 }
 
 abstract final class PircSize {
@@ -245,6 +286,24 @@ abstract final class PircSize {
   static const double progressInline = 16;
   static const double progressBlock = 20;
   static const double progressStrokeWidth = 2;
+  static const double progressLinearMinHeight = 4;
+  static const double listTileMinHeight = 56;
+  static const double sheetHandleWidth = 36;
+  static const double sheetHandleHeight = 5;
+  static const double snackbarWidth = 420;
+  static const double segmentHeight = 36;
+  static const double badgeHeight = 16;
+  static const double strokeFocus = 1.5;
+  static const double strokeControl = 1.5;
+  static const double strokeBorder = 1;
+  static const double sliderTrackHeight = 4;
+  static const double sliderThumbRadius = 12;
+  static const double sliderOverlayRadius = 22;
+  static const double sliderTickRadius = 2;
+  static const double scrollbarThickness = 6;
+  static const double scrollbarThicknessHover = 8;
+  static const double scrollbarMargin = 4;
+  static const double scrollbarMinThumbLength = 32;
 }
 
 /// Shadows; an empty list means the surface relies on its fill.
@@ -275,6 +334,9 @@ abstract final class PircElevation {
   static const popDark = <BoxShadow>[
     BoxShadow(offset: Offset(0, -8), blurRadius: 32, color: Color(0x80000000)),
   ];
+  // Material elevation levels for overlay surfaces.
+  static const double overlayLight = 6.0;
+  static const double overlayDark = 0.0;
 }
 
 /// Smallest window width of each layout.
@@ -420,4 +482,5 @@ abstract final class PircGeometry {
   static const double sendStopInScale = 0.5;
   static const double typingDotRestOpacity = 0.45;
   static const double typingDotPeakOpacity = 1.0;
+  static const double disabledOpacity = 0.5;
 }
