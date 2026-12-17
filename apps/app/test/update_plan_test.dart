@@ -2,10 +2,13 @@
 // consent sheet with its browser approval bound to the plan's digest, and
 // the banner while the Gateway drains.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/settings/management_access.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
 import 'support/updates_fixture.dart';
@@ -141,6 +144,21 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
   await tester.pumpAndSettle();
 }
+
+const _menuKey = ValueKey<String>('pirc-select-menu');
+
+List<String> _barrierLabels(WidgetTester tester) => tester
+    .widgetList<ModalBarrier>(find.byType(ModalBarrier))
+    .map((barrier) => barrier.semanticsLabel)
+    .whereType<String>()
+    .toList();
+
+Saved _chinese() => Saved(
+  prefs: {
+    PrefKeys.gatewayUrl: 'https://gateway.test/',
+    PrefKeys.language: 'zh-TW',
+  },
+);
 
 void main() {
   group('the update plan', () {
@@ -446,5 +464,314 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('update-draining-banner')), findsOneWidget);
     });
+
+    appTest(
+      'deadline and extra selects cancel without writing and approve once',
+      (tester) async {
+        final plan = _gateway(
+          active: _view('ready', waitingUntil: '2026-12-20T07:40:00Z'),
+        );
+        await pumpApp(
+          tester,
+          gateway: plan.gateway,
+          location: '/settings/about',
+          overrides: [_clock, _poll],
+        );
+        await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+        await _tapVisible(tester, find.byKey(const Key('update-choice-idle')));
+        expect(find.byType(DropdownButtonFormField<int>), findsNothing);
+
+        final deadline = find.byKey(const Key('update-deadline'));
+        expect(deadline, findsOneWidget);
+        expect(find.text('Give up after'), findsOneWidget);
+        expect(
+          find.descendant(of: deadline, matching: find.text('24 hours')),
+          findsOneWidget,
+        );
+        Future<void> openDeadline() async {
+          await tester.ensureVisible(deadline);
+          await tester.pumpAndSettle();
+          await tester.tap(deadline);
+          await tester.pumpAndSettle();
+          expect(find.byKey(_menuKey), findsOneWidget);
+          expect(find.byType(PircOptionRow), findsNWidgets(4));
+        }
+
+        await openDeadline();
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsNothing);
+        expect(find.byKey(const Key('update-sheet')), findsOneWidget);
+        expect(
+          find.descendant(of: deadline, matching: find.text('24 hours')),
+          findsOneWidget,
+        );
+
+        await openDeadline();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsNothing);
+        expect(
+          find.descendant(of: deadline, matching: find.text('24 hours')),
+          findsOneWidget,
+        );
+
+        await openDeadline();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsNothing);
+        expect(find.byKey(const Key('update-sheet')), findsOneWidget);
+        expect(
+          find.descendant(of: deadline, matching: find.text('24 hours')),
+          findsOneWidget,
+        );
+        expect(
+          plan.gateway.sent('POST', '/api/updates/plan/approval'),
+          isEmpty,
+        );
+        expect(plan.gateway.sent('POST', '/api/updates/plan/consent'), isEmpty);
+
+        await openDeadline();
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(_menuKey),
+            matching: find.text('72 hours'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsNothing);
+        expect(
+          find.descendant(of: deadline, matching: find.text('72 hours')),
+          findsOneWidget,
+        );
+
+        await _tapVisible(tester, find.byKey(const Key('update-overrun-wait')));
+        final extra = find.byKey(const Key('update-extra'));
+        expect(extra, findsOneWidget);
+        expect(find.text('Wait at most'), findsOneWidget);
+        expect(
+          find.descendant(of: extra, matching: find.text('30 minutes')),
+          findsOneWidget,
+        );
+
+        await tester.ensureVisible(extra);
+        await tester.pumpAndSettle();
+        await tester.tap(extra);
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsNothing);
+        expect(
+          find.descendant(of: extra, matching: find.text('30 minutes')),
+          findsOneWidget,
+        );
+
+        await tester.tap(extra);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(_menuKey),
+            matching: find.text('60 minutes'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsNothing);
+        expect(
+          find.descendant(of: extra, matching: find.text('60 minutes')),
+          findsOneWidget,
+        );
+
+        await _tapVisible(tester, find.byKey(const Key('update-approve')));
+        expect(find.byKey(const Key('update-confirm')), findsNothing);
+        plan.requestStatus = 'approved';
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pumpAndSettle();
+        expect(
+          plan.gateway.sent('POST', '/api/updates/plan/approval'),
+          hasLength(1),
+        );
+        expect(
+          plan.gateway.sent('POST', '/api/updates/plan/consent'),
+          hasLength(1),
+        );
+        expect(plan.body('POST', '/api/updates/plan/consent'), {
+          'planId': _id,
+          'digest': _digest,
+          'grant': 'pirc_mgmt_bound',
+          'choice': 'when_idle',
+          'deadline': '2026-12-23T12:00:00Z',
+          'overrun': {'kind': 'wait', 'extraMinutes': 60},
+        });
+      },
+    );
+
+    appTest(
+      'update selects and radios are localized and wrap on a narrow window',
+      (tester) async {
+        final plan = _gateway(
+          active: _view('ready', waitingUntil: '2026-12-20T07:40:00Z'),
+        );
+        await pumpApp(
+          tester,
+          gateway: plan.gateway,
+          width: 375,
+          height: 812,
+          location: '/settings/about',
+          saved: _chinese(),
+          overrides: [_clock, _poll],
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('update-plan-review')),
+          200,
+        );
+        await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+        expect(find.text('更新到 0.12.2'), findsOneWidget);
+        final nowTile = find.byKey(const Key('update-choice-now'));
+        expect(nowTile, findsOneWidget);
+        final context = tester.element(nowTile);
+        final theme = Theme.of(context);
+        final colors = PircTheme.colors(Brightness.light);
+        expect(
+          theme.radioTheme.fillColor!.resolve({WidgetState.selected}),
+          colors['accent.default'],
+        );
+        expect(theme.radioTheme.fillColor!.resolve({}), colors['text.muted']);
+        expect(
+          theme.radioTheme.fillColor!.resolve({WidgetState.disabled}),
+          colors['text.faint'],
+        );
+        expect(tester.getRect(nowTile).right, lessThanOrEqualTo(375));
+        expect(find.text('Give up after'), findsNothing);
+        expect(find.text('Wait at most'), findsNothing);
+
+        await _tapVisible(tester, find.byKey(const Key('update-choice-idle')));
+        final deadline = find.byKey(const Key('update-deadline'));
+        await tester.ensureVisible(deadline);
+        await tester.pumpAndSettle();
+        final deadlineField = tester.widget<PircSelectFormField<int>>(deadline);
+        expect(deadlineField.hint, '最多等待');
+        expect(deadlineField.title, '最多等待');
+        expect(deadlineField.closeLabel, '關閉');
+        expect(deadlineField.barrierLabel, '關閉');
+        expect(find.text('最多等待'), findsOneWidget);
+        expect(
+          find.descendant(of: deadline, matching: find.text('24 小時')),
+          findsOneWidget,
+        );
+        await tester.tap(deadline);
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(_menuKey),
+            matching: find.text('72 小時'),
+          ),
+          findsOneWidget,
+        );
+        var barriers = _barrierLabels(tester);
+        expect(barriers, contains('關閉'));
+        expect(barriers, isNot(contains('Dismiss')));
+        expect(find.text('Dismiss'), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsNothing);
+        expect(
+          find.descendant(of: deadline, matching: find.text('24 小時')),
+          findsOneWidget,
+        );
+
+        await _tapVisible(tester, find.byKey(const Key('update-overrun-wait')));
+        final extra = find.byKey(const Key('update-extra'));
+        await tester.ensureVisible(extra);
+        await tester.pumpAndSettle();
+        final extraField = tester.widget<PircSelectFormField<int>>(extra);
+        expect(extraField.hint, '最多再等');
+        expect(extraField.title, '最多再等');
+        expect(extraField.closeLabel, '關閉');
+        expect(extraField.barrierLabel, '關閉');
+        expect(find.text('最多再等'), findsOneWidget);
+        expect(
+          find.descendant(of: extra, matching: find.text('30 分鐘')),
+          findsOneWidget,
+        );
+        await tester.tap(extra);
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(_menuKey),
+            matching: find.text('60 分鐘'),
+          ),
+          findsOneWidget,
+        );
+        barriers = _barrierLabels(tester);
+        expect(barriers, contains('關閉'));
+        expect(barriers, isNot(contains('Dismiss')));
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsNothing);
+        expect(find.byKey(const Key('update-sheet')), findsOneWidget);
+        expect(
+          find.descendant(of: extra, matching: find.text('30 分鐘')),
+          findsOneWidget,
+        );
+        expect(
+          plan.gateway.sent('POST', '/api/updates/plan/approval'),
+          isEmpty,
+        );
+        expect(plan.gateway.sent('POST', '/api/updates/plan/consent'), isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    appTest(
+      'a failed update approval keeps the selects usable without consent',
+      (tester) async {
+        final plan = _gateway(
+          active: _view('ready', waitingUntil: '2026-12-20T07:40:00Z'),
+        );
+        plan.gateway.json['POST /api/updates/plan/approval'] = (_) =>
+            apiError(500, 'internal');
+        await pumpApp(
+          tester,
+          gateway: plan.gateway,
+          location: '/settings/about',
+          overrides: [_clock, _poll],
+        );
+        await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+        await _tapVisible(tester, find.byKey(const Key('update-choice-idle')));
+        final deadline = find.byKey(const Key('update-deadline'));
+        await tester.ensureVisible(deadline);
+        await tester.pumpAndSettle();
+        await tester.tap(deadline);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(_menuKey),
+            matching: find.text('72 hours'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _tapVisible(tester, find.byKey(const Key('update-approve')));
+        expect(find.byKey(const Key('update-sheet-failed')), findsOneWidget);
+        expect(plan.gateway.sent('POST', '/api/updates/plan/consent'), isEmpty);
+
+        await tester.ensureVisible(deadline);
+        await tester.pumpAndSettle();
+        await tester.tap(deadline);
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(_menuKey), findsNothing);
+        expect(
+          find.descendant(of: deadline, matching: find.text('72 hours')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('update-sheet')), findsOneWidget);
+        expect(plan.gateway.sent('POST', '/api/updates/plan/consent'), isEmpty);
+      },
+    );
   });
 }

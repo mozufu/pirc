@@ -457,20 +457,24 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
           ),
         ),
         if (_choice == UpdateChoice.whenIdle)
-          DropdownButtonFormField<int>(
+          PircSelectFormField<int>(
             key: const Key('update-deadline'),
             initialValue: _deadline,
-            decoration: InputDecoration(labelText: l10n.updateSheetDeadline),
-            items: [
+            label: l10n.updateSheetDeadline,
+            hint: l10n.updateSheetDeadline,
+            title: l10n.updateSheetDeadline,
+            closeLabel: l10n.close,
+            barrierLabel: l10n.close,
+            options: [
               for (final hours in _deadlineHours)
-                DropdownMenuItem(
+                PircSelectOption(
                   value: hours,
-                  child: Text(l10n.updateSheetHours(hours)),
+                  label: l10n.updateSheetHours(hours),
                 ),
             ],
             onChanged: busy
                 ? null
-                : (value) => setState(() => _deadline = value ?? 24),
+                : (value) => setState(() => _deadline = value),
           ),
         Text(l10n.updateSheetOverrun, style: text.titleSmall),
         RadioGroup<_OverrunKind>(
@@ -500,20 +504,22 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
           ),
         ),
         if (_overrun == _OverrunKind.wait)
-          DropdownButtonFormField<int>(
+          PircSelectFormField<int>(
             key: const Key('update-extra'),
             initialValue: _extra,
-            decoration: InputDecoration(labelText: l10n.updateSheetExtra),
-            items: [
+            label: l10n.updateSheetExtra,
+            hint: l10n.updateSheetExtra,
+            title: l10n.updateSheetExtra,
+            closeLabel: l10n.close,
+            barrierLabel: l10n.close,
+            options: [
               for (final minutes in _extraMinutes)
-                DropdownMenuItem(
+                PircSelectOption(
                   value: minutes,
-                  child: Text(l10n.updateSheetMinutes(minutes)),
+                  label: l10n.updateSheetMinutes(minutes),
                 ),
             ],
-            onChanged: busy
-                ? null
-                : (value) => setState(() => _extra = value ?? 30),
+            onChanged: busy ? null : (value) => setState(() => _extra = value),
           ),
         ..._approvalState(context, approval, view),
         if (web) ...[
