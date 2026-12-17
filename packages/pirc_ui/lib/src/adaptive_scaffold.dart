@@ -209,7 +209,6 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
   PircLayout _currentLayout = PircLayout.compact;
 
   bool _backCommitted = false;
-  bool _gestureDriven = false;
   bool _staleBackGesture = false;
   FocusNode? _gestureFocus;
   double? _gesturePaneWidth;
@@ -356,7 +355,6 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       _active = null;
       _preview = null;
       _backCommitted = false;
-      _gestureDriven = true;
       _staleBackGesture = false;
       _gesturePaneWidth = _lastPaneWidth;
       _gestureLayout = _currentLayout;
@@ -378,7 +376,6 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       final topFraction = 1 - _progress.clamp(0.0, 1.0);
       _anim.stop();
       _backCommitted = false;
-      _gestureDriven = true;
       _staleBackGesture = false;
       _gesturePaneWidth = _lastPaneWidth;
       _gestureLayout = _currentLayout;
@@ -455,7 +452,6 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     _anim.value = 1;
     _animationTarget = null;
     _backCommitted = false;
-    _gestureDriven = false;
     _staleBackGesture = false;
     _gesturePaneWidth = null;
     _gestureLayout = null;
@@ -669,7 +665,6 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       _progress = 1;
     }
     _backCommitted = false;
-    _gestureDriven = false;
     _staleBackGesture = false;
     _gesturePaneWidth = null;
     _gestureLayout = null;
@@ -752,7 +747,6 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       _phase = PircPanePhase.back;
       _progress = 0;
       _backCommitted = false;
-      _gestureDriven = false;
       _anim.stop();
       _anim.value = 0;
       _publish();
@@ -776,7 +770,6 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     _phase = PircPanePhase.forward;
     _progress = 0;
     _backCommitted = false;
-    _gestureDriven = false;
     _anim.stop();
     _anim.value = 0;
     _publish();

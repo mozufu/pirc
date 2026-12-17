@@ -164,7 +164,9 @@ extension _PanePresentation on _AdaptiveScaffoldState {
     }
     final retreat = (1 - topFraction).clamp(0.0, 1.0);
 
-    if (policy.isFull || _phase == PircPanePhase.idle || _gestureDriven) {
+    if (policy.isFull ||
+        _phase == PircPanePhase.idle ||
+        _phase == PircPanePhase.dragging) {
       final bool listHidden;
       if (_phase == PircPanePhase.idle) {
         listHidden = _active != null;

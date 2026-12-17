@@ -860,6 +860,99 @@ void main() {
     },
   );
 
+  testWidgets('off: finger drag moves, release reaches the end state at once', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final stats = _Stats();
+    final controller = PircPaneController();
+    final key = GlobalKey<_EdgeHostState>();
+    await tester.pumpWidget(
+      _host(
+        key,
+        stats,
+        controller: controller,
+        backTo: null,
+        preference: PircMotionPreference.off,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final cancel = await tester.startGesture(const Offset(5, 300));
+    await cancel.moveBy(const Offset(112.5, 0));
+    await tester.pump();
+    expect(_dx(tester, const Key('draft-A')), closeTo(112.5, 0.5));
+    await tester.pump(const Duration(milliseconds: 300));
+    await cancel.up();
+    await tester.pump();
+    expect(stats.back, 0);
+    expect(controller.phase, PircPanePhase.idle);
+    expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    await tester.pumpAndSettle();
+
+    final commit = await tester.startGesture(const Offset(5, 300));
+    await commit.moveBy(const Offset(200, 0));
+    await tester.pump();
+    expect(_dx(tester, const Key('draft-A')), closeTo(200, 0.5));
+    await tester.pump(const Duration(milliseconds: 300));
+    await commit.up();
+    await tester.pump();
+    expect(stats.back, 1);
+    expect(find.byKey(const Key('draft-A')), findsNothing);
+    expect(find.byKey(const Key('list')), findsOneWidget);
+    expect(_dx(tester, const Key('list')), closeTo(0, 0.01));
+    await tester.pumpAndSettle();
+    expect(controller.phase, PircPanePhase.idle);
+    controller.dispose();
+  });
+
+  testWidgets('reduced: finger drag moves, release fades without sliding', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final stats = _Stats();
+    final controller = PircPaneController();
+    final key = GlobalKey<_EdgeHostState>();
+    await tester.pumpWidget(
+      _host(
+        key,
+        stats,
+        controller: controller,
+        backTo: null,
+        preference: PircMotionPreference.reduced,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final cancel = await tester.startGesture(const Offset(5, 300));
+    await cancel.moveBy(const Offset(112.5, 0));
+    await tester.pump();
+    expect(_dx(tester, const Key('draft-A')), closeTo(112.5, 0.5));
+    await tester.pump(const Duration(milliseconds: 300));
+    await cancel.up();
+    await tester.pump();
+    expect(controller.phase, PircPanePhase.cancelling);
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    await tester.pumpAndSettle();
+    expect(stats.back, 0);
+    expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+
+    final commit = await tester.startGesture(const Offset(5, 300));
+    await commit.moveBy(const Offset(200, 0));
+    await tester.pump();
+    expect(_dx(tester, const Key('draft-A')), closeTo(200, 0.5));
+    await tester.pump(const Duration(milliseconds: 300));
+    await commit.up();
+    await tester.pump();
+    expect(stats.back, 1);
+    if (find.byKey(const Key('draft-A')).evaluate().isNotEmpty) {
+      expect(_dx(tester, const Key('draft-A')), closeTo(0, 0.01));
+    }
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('draft-A')), findsNothing);
+    expect(find.byKey(const Key('list')), findsOneWidget);
+    controller.dispose();
+  });
+
   testWidgets('reduced and off motion still allow edge commit and cancel', (
     tester,
   ) async {
