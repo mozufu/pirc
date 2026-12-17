@@ -726,30 +726,79 @@ class _StatusCard extends ConsumerWidget {
         borderRadius: BorderRadius.circular(PircRadius.lg),
         child: Padding(
           padding: const EdgeInsets.all(PircSpacing.stackLg),
-          child: Row(
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: PircSpacing.stackMd),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: text.titleMedium),
-                    Text(detail, style: text.bodySmall),
-                  ],
-                ),
-              ),
-              const SizedBox(width: PircSpacing.stackSm),
-              FilledButton.tonal(
+          child: Builder(
+            builder: (context) {
+              final dotAndText = Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: dot,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: PircSpacing.stackMd),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, style: text.titleMedium),
+                        Text(detail, style: text.bodySmall),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+              final action = FilledButton.tonal(
                 key: const Key('send-test'),
                 onPressed: onSendTest,
                 child: Text(l10n.pushSendTest),
-              ),
-            ],
+              );
+              // Larger text keeps the action whole on its own line rather
+              // than squeezing the status text or pushing the button out.
+              if (MediaQuery.textScalerOf(context).scale(1) > 1) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    dotAndText,
+                    const SizedBox(height: PircSpacing.stackMd),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: action,
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: dot,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: PircSpacing.stackMd),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, style: text.titleMedium),
+                        Text(detail, style: text.bodySmall),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: PircSpacing.stackSm),
+                  action,
+                ],
+              );
+            },
           ),
         ),
       ),
