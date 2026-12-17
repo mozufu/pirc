@@ -8,6 +8,7 @@ import 'me/me_screen.dart';
 import 'notifications/notification_check.dart';
 import 'notifications/notification_open.dart';
 import 'preferences.dart';
+import 'route_transition.dart';
 import 'settings/basic_pages.dart';
 import 'settings/device_page.dart';
 import 'settings/devices_page.dart';
@@ -78,7 +79,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       StatefulShellRoute.indexedStack(
-        builder: (context, state, shell) => shell,
+        pageBuilder: (context, state, shell) =>
+            pircRoutePage(context: context, state: state, child: shell),
         branches: [
           for (final tab in AppTab.values)
             StatefulShellBranch(
@@ -101,12 +103,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/settings',
-        builder: (context, state) => const SettingsScreen(),
+        pageBuilder: (context, state) => pircRoutePage(
+          context: context,
+          state: state,
+          child: const SettingsScreen(),
+        ),
       ),
       GoRoute(
         path: meLocation,
-        builder: (context, state) =>
-            MeScreen(chart: state.uri.queryParameters['chart']),
+        pageBuilder: (context, state) => pircRoutePage(
+          context: context,
+          state: state,
+          child: MeScreen(chart: state.uri.queryParameters['chart']),
+        ),
       ),
       GoRoute(
         path: '/pair',
@@ -163,7 +172,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         ('calendar', const CalendarAccessPage()),
         ('modes', const ModesPage()),
       ])
-        GoRoute(path: '/settings/$path', builder: (context, state) => page),
+        GoRoute(
+          path: '/settings/$path',
+          pageBuilder: (context, state) =>
+              pircRoutePage(context: context, state: state, child: page),
+        ),
       GoRoute(
         path: '/upgrade',
         builder: (context, state) => const UpgradeScreen(),
