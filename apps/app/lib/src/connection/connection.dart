@@ -181,11 +181,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     final saved = await _saved();
     if (generation != _generation) return;
     if (saved == null) {
-      if (_session != null) {
-        _session = null;
-        await _clearLocalSessionData();
-        if (generation != _generation) return;
-      }
+      _session = null;
       state = const ConnectionStatus(ConnectionPhase.unpaired);
       return;
     }
@@ -195,13 +191,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
         previous != null &&
         previous.gateway == gateway &&
         previous.account != null;
-    if (!restoring) {
-      _session = null;
-      if (previous != null) {
-        await _clearLocalSessionData();
-        if (generation != _generation) return;
-      }
-    }
+    if (!restoring) _session = null;
     _transport?.close();
     final transport = ref.read(transportFactoryProvider)(
       TransportConfig(
@@ -242,15 +232,6 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       if (generation != _generation) return;
       _attempts = 0;
       _account = capabilities.accountUser;
-      final previous = _session;
-      final identityChanged =
-          previous != null &&
-          (previous.gateway != gateway ||
-              previous.account != capabilities.accountUser);
-      if (identityChanged) {
-        await _clearLocalSessionData();
-        if (generation != _generation) return;
-      }
       _session = (gateway: gateway, account: capabilities.accountUser);
       state = ConnectionStatus(
         ConnectionPhase.online,
@@ -346,16 +327,6 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     _set(ConnectionPhase.unpaired, error, pairingExpired: true);
   }
 
-  Future<void> _clearLocalSessionData() async {
-    final prefs = ref.read(sharedPreferencesProvider);
-    for (final key in prefs.getKeys().toList()) {
-      if (key == PrefKeys.firstSendJournal ||
-          key.startsWith(PrefKeys.draftPrefix)) {
-        await prefs.remove(key);
-      }
-    }
-  }
-
   void _set(
     ConnectionPhase phase,
     Object error, {
@@ -442,10 +413,8 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   /// Saves a checked pairing and connects with it. A pairing change is a
   /// fresh session, not a retry of the previous account's router tree.
   Future<void> savePairing(Uri gateway, String token) async {
-    final hadSession = _session != null;
     _session = null;
     await _closeMedia();
-    if (hadSession) await _clearLocalSessionData();
     await ref.read(secretStoreProvider).write(deviceTokenKey, token);
     await ref
         .read(sharedPreferencesProvider)
