@@ -1600,7 +1600,10 @@ Steps and details: [polish.md](polish.md). The last milestone before the release
    them.
 2. Export on the M10 bundle format; pots without memory; import later (P32, P33).
 3. Owner trial and polish: items the owner reports while trying the release
-   candidate.
+   candidate. P72: apply the [UI gate](app-ui-consistency.md#ui-gate) throughout.
+   Follow the [combined F sequence](app-ui-f.md): shared styles and motion →
+   real-device Back gate → panes → pot appearance and reply contracts → chat,
+   work and input interactions → visual and performance acceptance.
 4. Reliability items carried from the M9 review ([polish.md](polish.md)).
 
 ## M14 Release

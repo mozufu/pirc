@@ -225,8 +225,14 @@ Marked **done** below; the rest stays for M11.
 
 ## Design system and layouts
 
+- **Required for every screen and change (P72)**: follow the [UI acceptance rules](app-ui-consistency.md#ui-gate)
+  and [F plan](app-ui-f.md), including when the design shows only part of a flow.
+  Reuse a styled pirc component or extend the design system first. Never ship stock
+  framework styling. Open each menu, dropdown, picker and nested overlay in tests;
+  checking the closed field or the global theme alone is insufficient.
 - Tokens from `docs/design/tokens.json` (C, D and E): colors (primary #4B6BA6, ink send
   button, avatar colors, working-status color), type scale, radii, shadows, sizes.
+  F adds motion and pot geometry in stage 0 of the linked plan.
 - One separation per surface: raised = shadow, grouped = fill, hairlines only in lists
   and tables. Dark mode by lightness steps. Lucide line icons. Touch targets ≥ 44–48.
 - Layouts by available width (design decisions):

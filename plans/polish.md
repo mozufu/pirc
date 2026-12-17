@@ -156,10 +156,19 @@ go to the owner first.
 
 ### 3.1 — Flutter interaction and visual consistency
 
-[Implementation plan and baseline](app-ui-consistency.md) (P0–P3). Start with motion
-tokens, Material defaults and the connection frame. After P1-1, verify Back on an
+[Implementation plan and baseline](app-ui-consistency.md) (P0–P3). Apply the
+[styling gate](app-ui-consistency.md#ui-gate) to **all** UI work, even where there
+is no mockup. Start with F sources, motion tokens, styled controls and the connection frame.
+After P1-1, verify Back on an
 Android phone and a portrait tablet before continuing with the side pane and drawer.
 The baseline checks are not acceptance of the proposed changes.
+
+### 3.2 — Pot appearance, chat motion and interaction details (P72)
+
+[F implementation plan](app-ui-f.md) owns the combined order for 3.1 and 3.2,
+including Gateway/client dependencies, long-message folding, per-reply stop,
+four layouts, real-device evidence and design references. Use the owner overrides
+there before applying any handoff defaults. Keep the G1 stop in 3.1.
 
 ## Step 4 — Reliability items from M9
 
