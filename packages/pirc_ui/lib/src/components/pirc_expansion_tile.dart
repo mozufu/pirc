@@ -98,6 +98,15 @@ class _PircExpansionTileState extends State<PircExpansionTile>
   Curve _fullCurve = Curves.easeIn;
   Curve? _fullReverseCurve;
 
+  bool _presenceInitialized = false;
+  bool _presenceReversing = false;
+  double _presenceAnchorRaw = 0;
+  double _presenceAnchor = 0;
+  double _presenceLastRaw = 0;
+  double _presenceLast = 0;
+  Curve? _presenceForwardCurve;
+  Curve? _presenceReverseCurve;
+
   @override
   void initState() {
     super.initState();
@@ -231,6 +240,12 @@ class _PircExpansionTileState extends State<PircExpansionTile>
       if (distance == 0 || remaining <= Duration.zero) {
         _controller.stop();
         _controller.value = target;
+      } else if (target == 0.0) {
+        _controller.animateBack(
+          target,
+          duration: remaining,
+          curve: Curves.linear,
+        );
       } else {
         _controller.animateTo(
           target,
@@ -239,6 +254,57 @@ class _PircExpansionTileState extends State<PircExpansionTile>
         );
       }
     }
+  }
+
+  void _resetPresence() {
+    _presenceInitialized = false;
+    _presenceForwardCurve = null;
+    _presenceReverseCurve = null;
+  }
+
+  /// Maps the raw controller value to the body's presence (0 collapsed, 1
+  /// expanded). Normal expansion follows the forward curve over elapsed time;
+  /// normal collapse follows the reverse curve over elapsed time, so the exit
+  /// starts slowly and reaches zero when dismissed. A direction change midway
+  /// anchors at the last painted value so the body does not jump.
+  double _fullPresence(Curve forward, Curve reverse) {
+    final status = _controller.status;
+    final reversing =
+        status == AnimationStatus.reverse ||
+        status == AnimationStatus.dismissed;
+    if (!_presenceInitialized ||
+        _presenceForwardCurve != forward ||
+        _presenceReverseCurve != reverse) {
+      _presenceInitialized = true;
+      _presenceForwardCurve = forward;
+      _presenceReverseCurve = reverse;
+      _presenceReversing = reversing;
+      _presenceAnchorRaw = reversing ? 1.0 : 0.0;
+      _presenceAnchor = reversing ? 1.0 : 0.0;
+    } else if (reversing != _presenceReversing) {
+      _presenceAnchorRaw = _presenceLastRaw;
+      _presenceAnchor = _presenceLast;
+      _presenceReversing = reversing;
+    }
+    final raw = _controller.value.clamp(0.0, 1.0);
+    final double presence;
+    if (_presenceReversing) {
+      final span = _presenceAnchorRaw;
+      final elapsed = span <= 0
+          ? 1.0
+          : ((_presenceAnchorRaw - raw) / span).clamp(0.0, 1.0);
+      presence = _presenceAnchor * (1 - reverse.transform(elapsed));
+    } else {
+      final span = 1 - _presenceAnchorRaw;
+      final elapsed = span <= 0
+          ? 1.0
+          : ((raw - _presenceAnchorRaw) / span).clamp(0.0, 1.0);
+      presence =
+          _presenceAnchor + (1 - _presenceAnchor) * forward.transform(elapsed);
+    }
+    _presenceLastRaw = raw;
+    _presenceLast = presence.clamp(0.0, 1.0);
+    return _presenceLast;
   }
 
   @override
@@ -398,39 +464,47 @@ class _PircExpansionTileState extends State<PircExpansionTile>
         final collapsed = !_expanded;
         final atRest = policy.isOff || _controller.isDismissed;
         final closed = collapsed && atRest;
-        if (closed && !widget.maintainState) {
-          return const SizedBox.shrink();
-        }
         final double factor;
         final double opacity;
         if (policy.isOff) {
+          _resetPresence();
           factor = _expanded ? 1.0 : 0.0;
           opacity = _expanded ? 1.0 : 0.0;
         } else if (policy.isReduced) {
+          _resetPresence();
           factor = closed ? 0.0 : 1.0;
           opacity = _controller.value.clamp(0.0, 1.0);
         } else {
           final timing = _timing(policy);
-          final reverse = _controller.status == AnimationStatus.reverse;
-          final curve = reverse ? timing.reverseCurve : timing.curve;
-          final value = curve.transform(_controller.value.clamp(0.0, 1.0));
-          factor = value;
-          opacity = value;
+          final presence = _fullPresence(timing.curve, timing.reverseCurve);
+          factor = presence;
+          opacity = presence;
         }
-        Widget content = ClipRect(
-          child: Align(
-            heightFactor: factor,
-            child: Opacity(opacity: opacity, child: bodyChild),
+        final showBody = !(closed && !widget.maintainState);
+        final Widget content = showBody
+            ? ClipRect(
+                child: Align(
+                  heightFactor: factor,
+                  child: Opacity(opacity: opacity, child: bodyChild),
+                ),
+              )
+            : const SizedBox.shrink();
+        // Keep the wrapper tree stable while opening, closing and when the
+        // policy changes. Hidden or closing content cannot take focus or
+        // hits, is not announced, and stops tickers when closed.
+        return Offstage(
+          offstage: closed,
+          child: TickerMode(
+            enabled: !closed,
+            child: ExcludeFocus(
+              excluding: !_expanded,
+              child: IgnorePointer(
+                ignoring: !_expanded,
+                child: ExcludeSemantics(excluding: !_expanded, child: content),
+              ),
+            ),
           ),
         );
-        content = IgnorePointer(
-          ignoring: !_expanded,
-          child: ExcludeSemantics(excluding: !_expanded, child: content),
-        );
-        if (closed && widget.maintainState) {
-          return Offstage(offstage: true, child: content);
-        }
-        return content;
       },
     );
   }

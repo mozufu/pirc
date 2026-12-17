@@ -17,13 +17,22 @@ Future<void> _pumpMotion(
   Brightness brightness = Brightness.light,
   bool systemReduced = false,
   Size size = const Size(375, 800),
+  AnimationStyle? expansionAnimationStyle,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
+  final baseTheme = PircTheme.of(brightness);
+  final theme = expansionAnimationStyle == null
+      ? baseTheme
+      : baseTheme.copyWith(
+          expansionTileTheme: baseTheme.expansionTileTheme.copyWith(
+            expansionAnimationStyle: expansionAnimationStyle,
+          ),
+        );
   await tester.pumpWidget(
     MaterialApp(
-      theme: PircTheme.of(brightness),
+      theme: theme,
       builder: (context, appChild) => MediaQuery(
         data: MediaQuery.of(context).copyWith(disableAnimations: systemReduced),
         child: appChild!,
@@ -43,12 +52,14 @@ Widget _tile({
   Key key = _tileKey,
   ValueChanged<bool>? onExpansionChanged,
   bool initiallyExpanded = false,
+  bool maintainState = false,
   List<Widget>? children,
   Widget? title,
   Widget? subtitle,
 }) => PircExpansionTile(
   key: key,
   initiallyExpanded: initiallyExpanded,
+  maintainState: maintainState,
   onExpansionChanged: onExpansionChanged,
   title: title ?? const Text('Details'),
   subtitle: subtitle,
@@ -77,6 +88,39 @@ bool _focusInsideTile(WidgetTester tester, [Key key = _tileKey]) {
     return true;
   });
   return inside;
+}
+
+class _StatefulProbe extends StatefulWidget {
+  const _StatefulProbe({
+    super.key,
+    required this.fieldKey,
+    required this.controller,
+    required this.focusNode,
+    required this.onInit,
+  });
+
+  final Key fieldKey;
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final VoidCallback onInit;
+
+  @override
+  State<_StatefulProbe> createState() => _StatefulProbeState();
+}
+
+class _StatefulProbeState extends State<_StatefulProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    key: widget.fieldKey,
+    controller: widget.controller,
+    focusNode: widget.focusNode,
+  );
 }
 
 void main() {
@@ -480,6 +524,204 @@ void main() {
     expect(data.hint, isNotEmpty);
     expect(changes, [true]);
   });
+
+  testWidgets('full to reduced mid-collapse dismisses and unmounts the body', (
+    tester,
+  ) async {
+    final preference = ValueNotifier(PircMotionPreference.full);
+    addTearDown(preference.dispose);
+    await _pumpMotion(tester, preference, _tile());
+    final collapsedHeight = _tileHeight(tester);
+    await tester.tap(find.byKey(_tileKey));
+    await tester.pumpAndSettle();
+    final expandedHeight = _tileHeight(tester);
+    expect(expandedHeight, greaterThan(collapsedHeight));
+
+    await tester.tap(find.byKey(_tileKey));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text(_bodyText), findsOneWidget);
+    expect(_bodyOpacity(tester), greaterThan(0));
+    expect(_bodyOpacity(tester), lessThan(1));
+
+    preference.value = PircMotionPreference.reduced;
+    await tester.pump();
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.text(_bodyText), findsNothing);
+    expect(find.text(_bodyText, skipOffstage: false), findsNothing);
+    expect(find.byType(Opacity, skipOffstage: false), findsNothing);
+    expect(_tileHeight(tester), closeTo(collapsedHeight, 0.01));
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  testWidgets(
+    'maintainState keeps state across stable wrappers and protects hidden focus',
+    (tester) async {
+      final preference = ValueNotifier(PircMotionPreference.full);
+      addTearDown(preference.dispose);
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      var initCount = 0;
+      const fieldKey = Key('stateful-body-field');
+      const bodyKey = Key('stateful-body');
+      await _pumpMotion(
+        tester,
+        preference,
+        _tile(
+          initiallyExpanded: true,
+          maintainState: true,
+          children: [
+            const Text(_bodyText),
+            _StatefulProbe(
+              key: bodyKey,
+              fieldKey: fieldKey,
+              controller: controller,
+              focusNode: focusNode,
+              onInit: () => initCount++,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(initCount, 1);
+      final field = find.byKey(fieldKey);
+      final fieldAny = find.byKey(fieldKey, skipOffstage: false);
+      expect(field, findsOneWidget);
+      focusNode.requestFocus();
+      await tester.pump();
+      expect(focusNode.hasFocus, isTrue);
+      controller.text = 'kept';
+      await tester.pump();
+
+      TickerMode bodyTicker() => tester.widget<TickerMode>(
+        find
+            .ancestor(
+              of: fieldAny,
+              matching: find.byType(TickerMode, skipOffstage: false),
+            )
+            .first,
+      );
+      ExcludeFocus bodyFocus() => tester.widget<ExcludeFocus>(
+        find
+            .ancestor(
+              of: fieldAny,
+              matching: find.byType(ExcludeFocus, skipOffstage: false),
+            )
+            .first,
+      );
+      expect(bodyTicker().enabled, isTrue);
+      expect(bodyFocus().excluding, isFalse);
+
+      // Start closing: the still-visible body must already reject focus.
+      await tester.tap(find.text('Details'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(fieldAny, findsOneWidget);
+      expect(bodyFocus().excluding, isTrue);
+      focusNode.requestFocus();
+      await tester.pump();
+      expect(focusNode.hasFocus, isFalse);
+
+      await tester.pumpAndSettle();
+      expect(find.byKey(fieldKey), findsNothing);
+      expect(fieldAny, findsOneWidget);
+      expect(bodyTicker().enabled, isFalse);
+      expect(bodyFocus().excluding, isTrue);
+      focusNode.requestFocus();
+      await tester.pump();
+      expect(focusNode.hasFocus, isFalse);
+      expect(initCount, 1);
+      expect(controller.text, 'kept');
+      expect(_tileHeight(tester), lessThan(80));
+
+      // Reopening keeps the same element, state, draft and focusability.
+      await tester.tap(find.text('Details'));
+      await tester.pumpAndSettle();
+      expect(initCount, 1);
+      expect(find.byKey(fieldKey), findsOneWidget);
+      expect(controller.text, 'kept');
+      expect(bodyTicker().enabled, isTrue);
+      expect(bodyFocus().excluding, isFalse);
+      focusNode.requestFocus();
+      await tester.pump();
+      expect(focusNode.hasFocus, isTrue);
+    },
+  );
+
+  testWidgets(
+    'full collapse follows reverse elapsed time and reverses smoothly midway',
+    (tester) async {
+      final preference = ValueNotifier(PircMotionPreference.full);
+      addTearDown(preference.dispose);
+      const style = AnimationStyle(
+        duration: PircMotion.enter,
+        reverseDuration: PircMotion.exit,
+        curve: Curves.easeIn,
+        reverseCurve: Curves.easeOut,
+      );
+      await _pumpMotion(
+        tester,
+        preference,
+        _tile(),
+        expansionAnimationStyle: style,
+      );
+      final collapsedHeight = _tileHeight(tester);
+      await tester.tap(find.text('Details'));
+      await tester.pumpAndSettle();
+      final expandedHeight = _tileHeight(tester);
+      final bodyHeight = expandedHeight - collapsedHeight;
+      double heightFor(double presence) =>
+          collapsedHeight + bodyHeight * presence;
+
+      await tester.tap(find.text('Details'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final quarter = 1 - Curves.easeOut.transform(0.25);
+      expect(_bodyOpacity(tester), closeTo(quarter, 0.02));
+      expect(_tileHeight(tester), closeTo(heightFor(quarter), 0.5));
+      await tester.pump(const Duration(milliseconds: 50));
+      final half = 1 - Curves.easeOut.transform(0.5);
+      expect(_bodyOpacity(tester), closeTo(half, 0.02));
+      expect(_tileHeight(tester), closeTo(heightFor(half), 0.5));
+      await tester.pumpAndSettle();
+      expect(find.text(_bodyText), findsNothing);
+
+      // Collapsing while still opening stays at the live height and opacity.
+      await tester.tap(find.text('Details'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      final openMidOpacity = _bodyOpacity(tester);
+      final openMidHeight = _tileHeight(tester);
+      expect(openMidOpacity, greaterThan(0));
+      expect(openMidOpacity, lessThan(1));
+      await tester.tap(find.text('Details'));
+      await tester.pump();
+      expect(_bodyOpacity(tester), closeTo(openMidOpacity, 0.02));
+      expect(_tileHeight(tester), closeTo(openMidHeight, 0.5));
+      await tester.pumpAndSettle();
+      expect(find.text(_bodyText), findsNothing);
+
+      // Reopening while still collapsing also stays continuous.
+      await tester.tap(find.text('Details'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Details'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final closeMidOpacity = _bodyOpacity(tester);
+      final closeMidHeight = _tileHeight(tester);
+      await tester.tap(find.text('Details'));
+      await tester.pump();
+      expect(_bodyOpacity(tester), closeTo(closeMidOpacity, 0.02));
+      expect(_tileHeight(tester), closeTo(closeMidHeight, 0.5));
+      await tester.pumpAndSettle();
+      expect(find.text(_bodyText), findsOneWidget);
+      expect(_bodyOpacity(tester), 1);
+    },
+  );
 
   testWidgets('theme colors and padding apply to header and chevron', (
     tester,
