@@ -30,20 +30,22 @@ The delivery source is `../pirc-design-handoff/` (2026-12-17), which sits beside
 
 Each row is a work package that can be split. **Each problem that can be accepted on its own gets one commit.** Shared items are changed at the places named in 3.1. This section lists the dependencies and the added acceptance. Except for confirmed product requirements, the thresholds below are first-round implementation values. Real-device tuning must update tokens, tests and the difference record together.
 
-| Stage | Work and dependencies                                                                    | Completion condition                                                                                                  |
-| ----- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| 0     | Bring in F sources, update rules, P0-1 generator and preference model                    | A clean checkout can rebuild. Value and vector tests pass                                                             |
-| 1     | P0-2a–g shared styles, menus and pickers, P0-3 connection prompt                         | Light and dark expanded states reviewed against the design. Reconnect keeps the draft, panels and reading position    |
-| 2     | P1-1 routing, back and avatar anchor → **stop at G1** → P1-2 right column → P1-3 sidebar | Pass G1 on a real Android phone and a portrait tablet before continuing. Emulators and golden tests do not substitute |
-| 3     | F-01–03, 05 drawing and state resolution, first wired to controllable fake data          | Four layouts, light and dark, small sizes and intermediate frames. Real list / DM / group prototypes reviewed, G2     |
-| 4     | F-04 appearance editing, image and Gateway storage                                       | Two devices read back the same. Cancel, failure and conflict do not overwrite the saved appearance                    |
-| 5     | Reply state, expression, work and handoff association, stop contract                     | Gateway → Dart → fake connection end-to-end scenarios. Empty data, out-of-order, reconnect, refusal and cancel        |
-| 6     | F-06–09 DM, long text, group, avatar movement                                            | Three dots to message, collapse to full text, and a gesture cancel does not interrupt reading. Real-device feel, G3   |
-| 7     | Work cards, handoff, UX-07 complete / failed / cancelled / unknown                       | Works do not interfere with each other. Real results and allowed actions are correct                                  |
-| 8     | UX-01, 02, 04 input, keyboard, haptics, long press / right-click                         | Input method, draft, selection, attachments, focus and feedback counts are correct                                    |
-| 9     | P2-1–4 shared migration, UX-03 search filter, tabs                                       | Audit unadapted controls, duplicate prompts and replays. Acceptance of open states across the whole screen            |
-| 10    | UX-06 work hierarchy, P3 font size / loading / long list / streaming                     | Regression of permission and control semantics. Measure the before/after difference                                   |
-| 11    | UX-05 cross-layout final acceptance, recording comparison, performance and battery, G4   | §10 has evidence for every item. Untested items are listed as pending                                                 |
+| Stage | Work and dependencies                                                                                                                                                                                 | Completion condition                                                                                                                                                                                                                                                                                                                    |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | Bring in F sources, update rules, P0-1 generator and preference model                                                                                                                                 | A clean checkout can rebuild. Value and vector tests pass                                                                                                                                                                                                                                                                               |
+| 1     | P0-2a–g shared styles, menus and pickers, existing pairing surface restyle ([§11.2](#112-stage-split-and-dependencies)), P0-3 connection prompt                                                       | Light and dark expanded states reviewed against the design. Existing pairing surface passes the UI gate and P0-2d (v1 + optional v2 states; no new welcome routing yet). Reconnect keeps the draft, panels and reading position                                                                                                         |
+| 2     | P1-1 routing, back and avatar anchor → **stop at G1** → P1-2 right column → P1-3 sidebar                                                                                                              | Pass G1 on a real Android phone and a portrait tablet before continuing. Emulators and golden tests do not substitute                                                                                                                                                                                                                   |
+| 2b    | First-run onboarding: welcome, first-launch routing, coherent pairing flow, preferences sheet and first-usable Chat empty state (**after G1**, [§11](#11-first-run-onboarding-and-first-usable-chat)) | §11.8 acceptance: welcome only on first native launch, re-pair direct, deep links skip intro, real-status pairing success, empty Chat opens the existing new-pot flow; light/dark/locale/keyboard/resize tests and goldens pass; no protocol/capability/backend-storage change; Web has no native gate. Not accepted until owner review |
+| 3     | F-01–03, 05 drawing and state resolution, first wired to controllable fake data                                                                                                                       | Four layouts, light and dark, small sizes and intermediate frames. Real list / DM / group prototypes reviewed, G2                                                                                                                                                                                                                       |
+| 3b    | First-run F avatar illustration and semantic motion, connected only after stage 3/G2 ([§11.7](#117-f-avatar-illustration-and-motion-after-stage-3))                                                   | Idle blink only (never breathing); thinking/awaiting/success/failed follow real pairing states; reduced/off static; no extra tickers or permission prompts; tests and goldens pass                                                                                                                                                      |
+| 4     | F-04 appearance editing, image and Gateway storage                                                                                                                                                    | Two devices read back the same. Cancel, failure and conflict do not overwrite the saved appearance                                                                                                                                                                                                                                      |
+| 5     | Reply state, expression, work and handoff association, stop contract                                                                                                                                  | Gateway → Dart → fake connection end-to-end scenarios. Empty data, out-of-order, reconnect, refusal and cancel                                                                                                                                                                                                                          |
+| 6     | F-06–09 DM, long text, group, avatar movement                                                                                                                                                         | Three dots to message, collapse to full text, and a gesture cancel does not interrupt reading. Real-device feel, G3                                                                                                                                                                                                                     |
+| 7     | Work cards, handoff, UX-07 complete / failed / cancelled / unknown                                                                                                                                    | Works do not interfere with each other. Real results and allowed actions are correct                                                                                                                                                                                                                                                    |
+| 8     | UX-01, 02, 04 input, keyboard, haptics, long press / right-click                                                                                                                                      | Input method, draft, selection, attachments, focus and feedback counts are correct                                                                                                                                                                                                                                                      |
+| 9     | P2-1–4 shared migration, UX-03 search filter, tabs                                                                                                                                                    | Audit unadapted controls, duplicate prompts and replays. Acceptance of open states across the whole screen                                                                                                                                                                                                                              |
+| 10    | UX-06 work hierarchy, P3 font size / loading / long list / streaming                                                                                                                                  | Regression of permission and control semantics. Measure the before/after difference                                                                                                                                                                                                                                                     |
+| 11    | UX-05 cross-layout final acceptance, recording comparison, performance and battery, G4                                                                                                                | §10 has evidence for every item. Untested items are listed as pending                                                                                                                                                                                                                                                                   |
 
 The UX-05 layout rules apply from stage 0. When a shared control is created, apply the formal style at once. Do not place a default control first and fix it in stage 9. G1 follows the gesture, back, rotation, recording and failure-fix conditions of [3.1 P1-1](app-ui-consistency.md).
 
@@ -219,5 +221,344 @@ Follow [3.1 §7 command and test rules](app-ui-consistency.md) and run only the 
 - [ ] **G4 | Overall**: 375 / 700 / 1000 / 1300, across 599↔600, 899↔900 and 1199↔1200. Light and dark, Traditional Chinese / English, large font, mouse / keyboard / touch, reduced motion and fully off. Re-check the open states of the dropdown, nested menu and time picker in the [UI gate](app-ui-consistency.md#ui-gate). In normal mode, test intermediate frames. For loops, use a controlled `pump`, not `pumpAndSettle`, which waits without limit. After coming to rest, there is no extra scheduling and no off-screen repaint.
 - [ ] **Reference material**: `screenshots/F-手機` 01–17, `F-外觀實驗室`, `F-圖片調整`, `F-動態語言`, plus the E tablet and desktop references. Place the five recordings "Phone - DM flow" (手機-私訊流程), "Phone - group handoff" (手機-群組交接), "Appearance - special shape states and expressions" (外觀-特殊形狀狀態表情), "Appearance - expression switching" (外觀-表情切換) and "Motion language" (動態語言) side by side with the same flows in Flutter, and mark the deliberate differences of P72. Test scenarios may inject expressions directly. The product default is still off.
 - [ ] **Performance and battery**: Android profile mode on a real device. A 50-pot list scrolled continuously, with a 60fps target. Also record idle, many people in a group, long-history streaming, opening and closing the keyboard, and background then resume. Record the refresh rate, UI / raster p95, dropped-frame ratio, repaint and ticker counts, memory, and the battery difference under the same brightness / time of day / network. Rerun with the same data according to 3.1 P3-4, excluding off-screen wake-ups and whole-page re-layout.
+
+## 11. First-run onboarding and first usable chat
+
+**Status: owner-approved proposal for the plan only; not implemented, not verified, not accepted.**
+There is no new P row. This section adds the first-run scope without changing P72,
+E/C/D, the pairing protocols or capability gates. Every acceptance item below stays
+unchecked until implemented and reviewed.
+
+### 11.1 Owner-approved flow and invariants
+
+- **Lightweight welcome, first native launch only.** Show a single welcome screen
+  with a brand visual, short copy and one primary action, **Get started**. No
+  forced carousel, no multi-page tutorial and no artificial delay. An optional
+  **Language & appearance** action opens a styled pirc sheet. Subsequent launches,
+  unpairing and re-pairing go directly to pairing; an expired pairing shows the
+  pairing screen with its notice. The Web build has no native pairing gate and no
+  native welcome.
+- **Optional preferences sheet.** Reuse the E22 grouped settings pattern, selected
+  check and shared switches in a styled pirc sheet. Use the shared P2-1d sheet
+  wrapper; if it has not landed yet, extract that wrapper early rather than calling
+  the framework sheet directly (UI gate and P0-2c sheet styling). It offers
+  language (system / English / Traditional Chinese),
+  appearance (system / light / dark), text size (0.9 / 1.0 / 1.15 / 1.3) and
+  motion effects (follow system / full / reduced / off; default **follow system**).
+  Changes apply immediately through the existing providers (`languageProvider`,
+  `themeModeProvider`, `textScaleProvider`, `motionPreferenceProvider`), survive
+  restart, and closing the sheet keeps them. It adds only those pre-existing local
+  preferences; no Gateway profile, account or protocol storage.
+- **One coherent pairing screen with one primary action per state.** Keep existing
+  v1 link paste, deep-link and QR scanning and the optional v2 browser-approval
+  flow until M11's separate v2-only cutover. Do not change the v1/v2 protocols,
+  `pairingV2EnabledProvider` / `PIRC_PAIRING_V2` gates, capability negotiation or
+  server routes.
+  - Supported mobile with a scanner (`scannerProvider != null`): **Scan QR code**
+    is the primary action. Manual link entry is a secondary action that expands
+    inline on the same screen, smoothly and keyboard-aware, preserving already
+    typed input when it opens, closes, rotates or resizes. While expanded it shows
+    the focus ring/touch target and a single primary **Pair** action for that state.
+  - Desktop or any build without a scanner: manual entry is expanded by default
+    and **Pair** is the primary action; no dead scan button appears. Errors appear
+    inline next to the relevant field, with the entered text preserved for retry.
+  - Deep links (`pirc://pair`, initial or while running) skip the intro even on the
+    first native launch and show the host confirmation before pairing. Never
+    auto-pair, never send a request or save a token before an explicit confirmation,
+    and never echo the token in notices, errors, semantics or logs. The link stays
+    confined to the pairing input/controller.
+  - Re-pair and expired-pairing notices use the pirc notice style; an expired
+    pairing still keeps existing local settings. Existing v1 errors (invalid link,
+    refused token, app too old, unreachable, failed) keep their distinct reasons.
+  - Optional v2 keeps every existing state and reason: address/name validation,
+    creating, waiting for browser approval, approved waiting for the 6-digit code,
+    claiming, wrong code with remaining attempts, denied, expired, failed/rate
+    limits/phone limit, browser failure and retry/start again. The Web approval page
+    in `settings/pairing_approval.dart` keeps its pending/approved/denied/expired
+    states. Present v2 as a secondary mode/panel without competing with the active
+    mode's single primary action; restart/retry clears stale requests cleanly and
+    does not duplicate requests.
+  - **Success only from real status.** Show the success state only after the token
+    has been saved and the connection is actually online/paired; never use a timer
+    or fake success. Failure keeps the editing state and error. On success, return
+    to the normal app honoring `startTabProvider`; do not force Chat, override the
+    configured first tab, clear existing account data/preferences/drafts or reset
+    the first-run marker. Do not request notification, overlay, calendar or other
+    permissions in welcome, pairing or after success; notification permission
+    remains deferred to the relevant interaction (Settings → Notifications or the
+    existing first-question path).
+  - **Help and deployment docs.** A secondary Help action opens a styled pirc sheet
+    with concise pairing prerequisites and links to the deployment documentation
+    (`docs/deploy/reverse-proxy.md#device-tokens`,
+    `docs/deploy/troubleshooting.md`, and the pairing/first-pot references in
+    `docs/deploy/quickstart-linux.md`). Use the existing external-browser pattern
+    with a copy-address fallback, never an unadapted dialog, and never include a
+    token or secret in help text or diagnostics.
+- **First usable chat empty state.** After a real successful load with no pots or
+  entries to show in Chat (not while loading, not on error/offline/stale data, not
+  with an active search or filter), show the first-use empty state with one primary
+  action, **Create first pot** (localized), using the existing new-pot flow
+  `chatLocation(newPotKey)` → `chat/new_pot_screen.dart`. Existing accounts with
+  any pots or groups keep their normal list; loading and failed states keep their
+  existing UI. Do not override existing account data, drafts, preferences or the
+  configured first tab. The action only appears on Chat when the user lands there.
+- **F avatar illustration/animations only after stage 3.** Until stage 3/G2 lands,
+  use a static brand visual/wordmark only. After stage 3/G2, connect the shared F
+  avatar painter and motion policy to the welcome and pairing states without
+  duplicating constants or adding a Gateway pot/appearance record.
+
+### 11.2 Stage split and dependencies
+
+| Part                        | When                                             | Depends on                                                                                     | Scope                                                                                                                                                                                                                                                                                                | Completion                                                                                                                                                         |
+| --------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Stage 1 pairing restyle     | Before G1, inside stage 1                        | Stage 0 tokens and P0-2c/P0-2d shared controls; UI gate                                        | Visual restyle of the existing native pairing surface only: v1 paste/scan/deep link, optional v2 flow and approval page, notices, help sheet, inline keyboard-aware expansion, light/dark/locale/resize. No new welcome route, first-launch marker, preference sheet wiring or empty-state flow yet. | Existing and new pairing tests pass; light/dark goldens reviewed against the UI gate; keyboard/resize and locale verified; P1-1e pairing route exemption unchanged |
+| Stage 2b net-new onboarding | After the owner G1 gate, as its own work package | G1 passed; stage 1 pairing restyle; shared styled sheet/buttons from 3.1; existing preferences | First-launch routing and local marker, lightweight welcome, optional preferences sheet, coherent pairing composition and first-usable Chat empty state; static brand visual only (no F avatar animation yet)                                                                                         | §11.8 checks pass; Web has no native gate; no protocol/capability/backend-storage change; owner review before acceptance                                           |
+| Stage 3b F avatar motion    | After stage 3/G2 only                            | Stage 3 F avatar painter/geometry and motion policy                                            | F avatar illustration and gentle idle blink, thinking/awaiting/success/failed semantics hooked to real states, reduced/off behavior; no breathing                                                                                                                                                    | §11.8 tests/goldens pass; no extra ticker/permission prompt; owner review                                                                                          |
+
+### 11.3 Welcome and preferences details
+
+- Welcome appears only when the build is native (`!kIsWeb`), unpaired, has no saved
+  pairing data, the local first-launch marker is unset, and no pairing deep link is
+  pending. A saved pairing with existing data skips welcome. An incoming deep link
+  takes priority over welcome even if the marker is unset.
+- Layout: safe area, centered content within the existing narrow form width
+  (max 440), pirc tokens/spacing/typography, light and dark themes, large text wraps
+  without pushing out **Get started**. Primary action is ink/`action.primary` per
+  the pirc system; **Language & appearance** is secondary. No carousel indicators
+  or dots.
+- Preferences sheet: bottom sheet with handle, pirc background/radius, grouped rows
+  and selected check or switch; opening/closing obeys the UI gate, Back closes the
+  topmost sheet first, tapping outside cancels without losing already-applied
+  changes, and the sheet reflows with keyboard/resize. Changing language updates
+  all copy and layout direction/Traditional Chinese strings immediately; changing
+  text size updates and wraps; motion default is Follow system and system reduced
+  motion takes priority. No notification or system permission is requested.
+- The first-launch marker is a local boolean in the existing device
+  `SharedPreferences` via `PrefKeys` (`connection/storage.dart`). It is not stored
+  in the Gateway, account, API or SQLite schema. It persists across unpair and
+  re-pair so re-pairing opens the pairing screen directly; uninstall/clearing app
+  data naturally resets it. No reset-onboarding control is included.
+
+### 11.4 Pairing screen states and behavior
+
+- Reuse the existing pairing controllers and security boundaries: `PairingLink`
+  parsing, `pairLinkInboxProvider`, `PairingController`, `PairingV2Controller`,
+  `PairingApprovalScreen`, `gatewayOrigin`, `approveAddressFor` and
+  `ConnectionController.savePairing`. Do not add a pairing protocol, route, token
+  store or capability.
+- Screen composition: pirc top/brand area, concise instruction, active primary
+  action, inline manual form where applicable, inline error/notice, secondary
+  Help and optional v2 entry, loading/checking states disable duplicate actions.
+  Keep stable widget keys used by tests (`pairing-link`, `pairing-scan`,
+  `pairing-submit`, `pairing-expired`, `pairing-v2-*`, `pairing-approval-*`) or
+  update the tests in the same commit when a key changes deliberately.
+- Inline expansion: use an animated size/visibility reveal that follows
+  `PircMotionPolicy` (`standard` in normal motion; reduced only 150 ms fade with no
+  offset/scale; off jumps directly). The scroll view accounts for
+  `MediaQuery.viewInsets` so the field/action remains visible above the keyboard;
+  focus stays in the entered field, entered link/address/name survives collapse,
+  reopen, rotation, breakpoint/resize and sheet close. Do not rebuild the whole
+  pairing state on keyboard changes.
+- Deep links: if the app is launched from or receives `pirc://pair`, take/skip the
+  link as today, bypass welcome, pre-fill only in the pairing flow and show the
+  host confirmation such as "A pairing link for `gateway.test` was opened. Tap Pair
+  to use it." Never submit automatically, never save before the tap, never log or
+  include the token in notices, semantics, help or error strings. A scanned v1 link
+  behaves the same; a scanned v2 Gateway address fills the v2 address field without
+  auto-submitting.
+- Help/deployment docs: a pirc sheet with concise v1/v2 prerequisites and links to
+  deployment docs using the existing browser/copy fallback. When implementation
+  lands, update `docs/deploy/reverse-proxy.md#device-tokens` (phone pairing from
+  Settings → Devices, proxy device-token route and expiry),
+  `docs/deploy/troubleshooting.md` (401/expired pairing) and
+  `docs/deploy/quickstart-linux.md` (first-pot/paired-app notes) so the in-app help
+  and repository docs agree. Do not invent a documentation host URL in code.
+
+### 11.5 First usable chat empty state
+
+- Trigger only on a real successful Chat load: `chatListProvider` has data and the
+  Chat list has no entries/pots to show, with no active search or filter. While
+  loading, failed/`NotConnected`, offline without fresh data, or during a refresh
+  that still has data, keep the existing loading/error/list behavior; never replace
+  cached real rows with the empty state.
+- Copy is localized and explicit, one primary action **Create first pot** (English
+  and Traditional Chinese via `app_en.arb` / `app_zh.arb` + `flutter gen-l10n`).
+  The action calls the existing flow (`context.go(chatLocation(newPotKey))` →
+  `chat/new_pot_screen.dart`), not a new creation path or permission prompt.
+- Preserve existing account data and preferences: no clearing/resetting of
+  conversations, permissions, drafts, language/appearance/text size/motion,
+  `startTabProvider`, or `PrefKeys.gatewayUrl`. The configured first tab is honored
+  after pairing success and on later launches; only a Chat view that is actually
+  shown uses the empty state.
+
+### 11.6 Files to change (implementation map)
+
+- **New:** `apps/app/lib/src/first_run/first_run.dart` — native first-launch gate,
+  local first-launch marker read/write via existing `SharedPreferences`/`PrefKeys`,
+  deep-link bypass decision and routing handoff; no Gateway/account state.
+- **New:** `apps/app/lib/src/first_run/welcome_screen.dart` — lightweight welcome,
+  static brand visual before stage 3, optional **Language & appearance** styled
+  pirc sheet using existing preference providers; stage 3b may add the F avatar
+  illustration through the shared `packages/pirc_ui` painter.
+- **Modify:** `apps/app/lib/src/connection/connection_screens.dart` — restyle
+  `PairingScreen`, `PairingV2Flow`, `_Problem`, `_Notice` and Help sheet, inline
+  expansion, deep-link host confirmation, real-status success transition and
+  expired/re-pair notices; keep protocol behavior.
+- **Modify only if needed for presentation/status:** `apps/app/lib/src/connection/pairing.dart`,
+  `pairing_v2.dart`, `connection.dart` — keep parse/inbox/controllers, validation,
+  optional v2 state machine and capability gates; expose real saved/online status to
+  the success transition; no protocol or storage changes.
+- **Modify:** `apps/app/lib/src/router.dart` — native-only first-run gate/route for
+  unpaired first launch without a pending deep link; keep Web behavior (`isWebProvider`)
+  without welcome/pairing gate; keep `/pair` exempt from P1-1e shared transitions.
+- **Modify:** `apps/app/lib/src/app.dart` only as needed to use existing
+  localization/theme/text-scale/motion providers and the router first-run gate.
+- **Modify:** `apps/app/lib/src/preferences.dart` — reuse existing language,
+  theme mode, text scale and motion providers/defaults (motion default system); no
+  new storage format or synced preference.
+- **Modify:** `apps/app/lib/src/connection/storage.dart` — add the local
+  first-launch marker key to `PrefKeys` (existing `SharedPreferences`, not secret,
+  not Gateway).
+- **Modify:** `apps/app/lib/src/chat/chat_list_screen.dart` — first-use empty state
+  and Create first pot action using existing `newPotKey` flow; preserve loading,
+  error, search/filter and existing data behavior.
+- **Modify:** `apps/app/lib/l10n/app_en.arb`, `apps/app/lib/l10n/app_zh.arb` and
+  generated `apps/app/lib/l10n/app_localizations*.dart` via `flutter gen-l10n` for
+  welcome, preferences sheet, pairing restyle, help and empty-state copy.
+- **Modify only if the restyle includes the Web v2 approval page:**
+  `apps/app/lib/src/settings/pairing_approval.dart` (keep protocol/state unchanged).
+- **Docs when implemented:** `docs/deploy/reverse-proxy.md#device-tokens`,
+  `docs/deploy/troubleshooting.md`, `docs/deploy/quickstart-linux.md`.
+- **Stage 3b only:** import/use the shared F avatar painter and motion policy from
+  `packages/pirc_ui/lib/src/components/avatar.dart` /
+  `packages/pirc_ui/lib/src/components/pot_avatar/` (created in stage 3); do not
+  duplicate constants or edit `packages/pirc_ui` for onboarding before stage 3.
+
+### 11.7 F avatar illustration and motion after stage 3
+
+Connect only after stage 3/G2; before that the welcome uses a static brand visual
+only. The illustration uses the shared F avatar painter with a fixed internal
+appearance (not a Gateway pot record and not a user appearance editor) and existing
+motion tokens/policy.
+
+- **Idle / welcome / manual pairing:** gentle idle blink only. Do **not** use work
+  breathing; breathing is reserved for work. Natural idle motion off stops blink;
+  reduced motion stops loops at the static open-eye look; full off is static.
+- **Thinking:** active local verification/requests (checking a link, creating/claiming
+  a v2 request) use the thinking state without blocking input or faking progress.
+- **Awaiting:** waiting for a browser approval, a 6-digit code, or explicit deep-link
+  confirmation uses the waiting/awaiting look; it never turns into auto-pairing.
+- **Success:** only when real connection status is paired/online; brief done state
+  (crescent) may play once and then resolves to current state. Never timer-driven.
+- **Failed / invalid:** refused/invalid/denied/expired/unreachable/rate-limited/
+  failed states use the existing F failure/error vocabulary (for example the
+  failure-mark `!` prompt and still cannot-work/closed-eye look, with no new F
+  state) plus the existing textual reason and actionable retry; no green/success
+  animation, no color-only meaning and no decorative expression replacing an error.
+- **Reduced / off / visibility:** follow `PircMotionPolicy` and system limits;
+  reduced/off show static distinguishable state shapes with no loops; switching
+  motion preference midway, returning to foreground and returning from off-screen
+  show the latest state with no catch-up replay; stop tickers/timers off-screen and
+  in background; screen readers get the equivalent status text, not decorative
+  animation. No extra permission requests or haptics are added here.
+
+### 11.8 Tests, goldens and acceptance
+
+- **New unit/widget tests:** `apps/app/test/first_run_test.dart`
+  - first native launch unpaired with marker unset shows one lightweight welcome
+    (no carousel); **Get started** marks the local marker and opens pairing;
+    optional **Language & appearance** sheet opens/closes, applies and persists
+    language, light/dark, text scale and motion default system; reopening shows
+    selections; Back closes the topmost sheet first.
+  - second launch, unpair, expired pairing and re-pair skip welcome and go directly
+    to pairing; expired notice still shows; existing paired install with data skips
+    welcome; existing account data and `startTabProvider` are unchanged.
+  - deep link (`FakeAppLinks` initial and stream) on first launch/while unpaired
+    skips intro, shows the host confirmation, emits no pairing request and saves no
+    token until explicit Pair; token does not appear in visible notices/errors/
+    semantics; v1 paste and scanned link still work.
+  - Web (`pumpApp(web: true, saved: Saved.unpaired())`) shows no native welcome and
+    no pairing gate; optional v2 capability/flag behavior remains unchanged.
+- **Extend existing tests:**
+  - `apps/app/test/connection_test.dart`: restyled pairing states, inline manual
+    expansion/keyboard-aware layout preserving input, scanner errors, help sheet
+    browser/copy fallback, v1 errors/retry, real-status success transition, help and
+    pairing copy in both locales; update existing unpaired expectations to seed the
+    first-launch-seen fixture where they test direct pairing.
+  - `apps/app/test/pairing_v2_test.dart` and `pairing_approval_test.dart`: v2 stays
+    optional behind `pairingV2EnabledProvider`; address validation, waiting/approved/
+    claiming, wrong code attempts, denied, expired/timeouts, retry/restart, 429/409,
+    browser failure, approval page states; one primary action per active state and
+    no duplicate requests.
+  - `apps/app/test/chat_test.dart`: real-load empty state with **Create first pot**
+    opens existing new-pot flow; loading, failed/`NotConnected`, offline stale,
+    search/filter and pre-existing pots/groups do not show/replace; start-tab and
+    existing preferences/data remain.
+  - `apps/app/test/app_shell_test.dart`: configured first tab survives onboarding
+    success and normal navigation; `apps/app/test/interaction_preferences_test.dart`:
+    sheet values use existing defaults/providers and motion system priority.
+  - `apps/app/test/locale_test.dart`: zh-TW/en resolution and all new welcome,
+    preferences, pairing, help and empty-state copy through l10n (no hardcoded
+    strings); `apps/app/test/rotation_test.dart` and `settings_test.dart`:
+    expired/unpair/re-pair notices and direct pairing without clearing other data.
+  - `apps/app/test/panels_test.dart` and other unpaired flow tests: seed the marker
+    where they assume direct pairing; verify 401/pairing path still returns to
+    pairing (with expired notice when applicable).
+  - No-extra-permission test using `FakeNotifications`/`FakePush`: pairing success
+    does not call `requestPermission` or open overlay/other permission pages
+    (`asked == 0`, `overlayPages == 0`); existing Settings → Notifications and
+    first-question permission tests still cover the intentional prompt.
+- **Goldens:** add `apps/app/test/first_run_golden_test.dart` using existing
+  `goldenWidths` (375 / 700 / 1000 / 1300) and light/dark for welcome, preferences
+  sheet, pairing with scanner-capable mobile layout, pairing manual/no-scanner
+  layout (including desktop width), and first-use Chat empty state. Add zh-TW
+  snapshots for welcome/pairing at phone width in light and dark. Update affected
+  existing pairing goldens in `apps/app/test/screens_golden_test.dart` and
+  `apps/app/test/m8_golden_test.dart` only after visual comparison and review.
+  Include keyboard/resize widget tests (simulated `viewInsets`/field focus, widths
+  across 599↔600, 899↔900, 1199↔1200 and rotation) proving the inline expansion
+  preserves input and does not obscure the action. Record references/components
+  reused/states added for these new screens in the UI-gate evidence note (no design
+  mock exists for them).
+- **Acceptance (all unchecked until done):**
+  - [ ] Stage 1 pre-G1: existing pairing surface restyled under UI gate/P0-2d;
+        v1 + optional v2 behavior/protocol/gates unchanged; light/dark/locale/keyboard/
+        resize tests and goldens reviewed; P1-1e pairing route exemption unchanged.
+  - [ ] Stage 2b post-G1: first native launch welcome only, subsequent re-pair
+        direct, deep links skip intro and never auto-pair or leak tokens, preferences
+        sheet defaults/applies, one-primary-action pairing and all v1/v2/approval/
+        timeout/retry states, real-status success, no permission cascade, first-usable
+        Chat empty state after real load uses existing new-pot flow and preserves
+        existing data/first tab; Web has no native gate; no protocol/capability/backend
+        storage change. Owner review required; do not mark done beforehand.
+  - [ ] Stage 3b after stage 3/G2: F avatar illustration/motion connected only
+        now; gentle idle blink, no work breathing; thinking/awaiting/success/failed map
+        to real states; reduced/off static; no off-screen/background ticker; tests and
+        goldens pass and reviewed on device.
+
+### 11.9 Open questions and boundaries (surface before deciding)
+
+1. **Help documentation destination.** No hosted app help URL or in-app help page
+   exists in the repository today. The plan uses a styled help sheet with concise
+   copy and repository deployment references (`docs/deploy/reverse-proxy.md#device-tokens`,
+   `docs/deploy/troubleshooting.md`, `docs/deploy/quickstart-linux.md`); confirm
+   whether the app should open a public repository/GitHub documentation URL (a new
+   URL constant) or only show/copy links. Do not invent a new server route or
+   protocol.
+2. **First-launch marker reset policy.** The approved flow implies a device-local
+   marker kept across unpair/re-pair and naturally cleared by uninstall/clear app
+   data; no in-app reset is planned. Confirm if an explicit "show welcome again"
+   control is wanted; that would be a separate UI/storage decision. No Gateway or
+   account-synced storage is introduced without approval.
+3. **Brand visual before stage 3.** Until the stage 3 F avatar painter is available,
+   use a static pirc wordmark/brand visual from existing tokens. Confirm whether a
+   dedicated illustration asset is expected before then; none is specified in the
+   approved proposal.
+4. **M11 v2-only cutover.** Optional v2 and v1 both remain until M11's separate
+   cutover; this plan does not change protocols, capability gates or the v2-only
+   timing. If M11 removes v1 or changes the pairing route earlier, update this
+   section and its tests together.
+
+---
 
 **Follow-up separate topics**: a unified, de-duplicated entry for pending items; a summary of related work activity; quoting a specific message. Define the data, routing and permissions after F's core feel is accepted. Do not add extra persistent explanation rows in this round.

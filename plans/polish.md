@@ -170,6 +170,33 @@ including Gateway/client dependencies, long-message folding, per-reply stop,
 four layouts, real-device evidence and design references. Use the owner overrides
 there before applying any handoff defaults. Keep the G1 stop in 3.1.
 
+### 3.3 — First-run onboarding and first usable chat (owner-approved proposal)
+
+[First-run plan](app-ui-f.md#11-first-run-onboarding-and-first-usable-chat)
+(§11, [stage order](app-ui-f.md#2-merged-execution-order)). **Plan only; not
+implemented, verified or accepted.**
+
+- **Stage 1 before G1:** visual restyle of the existing pairing surface under the
+  UI gate and P0-2d; keep v1 link paste/scan/deep link, optional v2 until M11 and
+  P1-1e's pairing route exemption.
+- **Stage 2b after owner G1 gate:** lightweight welcome only on first native launch
+  (brand visual, short copy, Get started; optional styled preferences sheet),
+  direct re-pair, coherent one-primary-action pairing screen with scanner primary
+  on supported mobile and manual inline keyboard-aware entry on desktop/no scanner,
+  help and deployment docs, deep links skip intro and require explicit confirmation
+  without auto-pairing or leaking tokens, real-status success, no permission
+  cascade, and a first-use Chat empty state that opens the existing new-pot flow
+  without overriding account data or the first tab. Web has no native pairing gate.
+- **Stage 3b after stage 3/G2:** connect F avatar illustration and motion (gentle
+  idle blink, no work breathing; thinking/awaiting/success/failed semantics;
+  reduced/off). Until then use a static brand visual.
+- **Acceptance:** light/dark, locale, keyboard/resize tests and goldens in
+  `apps/app/test/first_run_test.dart`, `first_run_golden_test.dart` and the
+  affected pairing/connection/chat/locale/preferences tests; no protocol,
+  capability or unapproved storage change. Open questions in §11.9 must be
+  resolved before implementation where needed. Do not mark this item done before
+  the stage gates and owner review.
+
 ## Step 4 — Reliability items from M9
 
 Behavior the M9 review checked that is about reliability, not security; each
