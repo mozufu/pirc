@@ -256,11 +256,16 @@ class PotLookForm extends ConsumerStatefulWidget {
     required this.draft,
     required this.onChanged,
     this.issues = const {},
+    this.potId,
   });
 
   final PotDraft draft;
   final ValueChanged<PotDraft> onChanged;
   final Set<PotIssue> issues;
+
+  /// The existing pot being edited; null for a new pot, which has no
+  /// avatar endpoint yet.
+  final String? potId;
 
   @override
   ConsumerState<PotLookForm> createState() => _PotLookFormState();
@@ -297,18 +302,26 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final picture = avatarPicture(ref, _draft.avatarImage, _draft.avatarBytes);
+    final avatar = Avatar(
+      name: _draft.name,
+      color: _draft.avatarColor,
+      size: AvatarSize.lg,
+      image: picture,
+    );
+    final potId = widget.potId;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 12, bottom: 8),
           child: Center(
-            child: Avatar(
-              name: _draft.name,
-              color: _draft.avatarColor,
-              size: AvatarSize.lg,
-              image: picture,
-            ),
+            child: potId == null
+                ? avatar
+                : PircPaneAnchor(
+                    potId: potId,
+                    role: PircPaneAnchorRole.profile,
+                    child: avatar,
+                  ),
           ),
         ),
         AvatarPicker(

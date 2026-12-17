@@ -372,6 +372,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                       draft: draft,
                       onChanged: (d) => _update(step, d),
                       issues: issues(step),
+                      potId: widget.potId,
                     ),
                     PotStep.work => PotWorkForm(
                       key: const ValueKey('pot-step-work'),

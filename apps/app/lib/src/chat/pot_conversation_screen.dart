@@ -246,10 +246,15 @@ class _Header extends ConsumerWidget {
       ?status,
       if (full != null) ?potBudgetLine(l10n, full),
     ].join(' · ');
+    final avatar = summary != null
+        ? PircPaneAnchor(
+            potId: summary.id,
+            role: PircPaneAnchorRole.header,
+            child: PotAvatar(pot: summary, size: AvatarSize.md),
+          )
+        : Avatar(name: name, color: deletedColor ?? 1, size: AvatarSize.md);
     return ThreadHeader(
-      avatar: summary != null
-          ? PotAvatar(pot: summary, size: AvatarSize.md)
-          : Avatar(name: name, color: deletedColor ?? 1, size: AvatarSize.md),
+      avatar: avatar,
       name: name,
       line: line,
       // P42: a neutral label, never a warning; a clean context shows none.

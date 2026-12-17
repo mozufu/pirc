@@ -275,7 +275,11 @@ class ChatEntryRow extends ConsumerWidget {
     }
     final (Widget avatar, String role) = switch (entry) {
       PotChat(:final pot) => (
-        PotAvatar(pot: pot, withStatus: true),
+        PircPaneAnchor(
+          potId: pot.id,
+          role: PircPaneAnchorRole.list,
+          child: PotAvatar(pot: pot, withStatus: true),
+        ),
         [
           if (pot.intro.isNotEmpty) pot.intro,
           if (pot.state == 'paused') l10n.potPaused,

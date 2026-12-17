@@ -204,11 +204,15 @@ class _ProfileBody extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ProfileHeader(
-          avatar: Avatar(
-            name: pot.name,
-            color: pot.profile.avatarColor,
-            size: AvatarSize.lg,
-            image: watchAvatarImage(ref, pot.profile.avatarImage),
+          avatar: PircPaneAnchor(
+            potId: pot.id,
+            role: PircPaneAnchorRole.profile,
+            child: Avatar(
+              name: pot.name,
+              color: pot.profile.avatarColor,
+              size: AvatarSize.lg,
+              image: watchAvatarImage(ref, pot.profile.avatarImage),
+            ),
           ),
           name: pot.name,
           intro: pot.work.intro,
