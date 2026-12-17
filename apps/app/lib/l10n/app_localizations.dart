@@ -2357,7 +2357,7 @@ abstract class AppLocalizations {
   /// No description provided for @avatarMovementDetail.
   ///
   /// In en, this message translates to:
-  /// **'Fly a pot\'s avatar into the conversation header when you open it.'**
+  /// **'Fly the avatar when opening a conversation.'**
   String get avatarMovementDetail;
 
   /// No description provided for @characterReveal.
@@ -2369,7 +2369,7 @@ abstract class AppLocalizations {
   /// No description provided for @characterRevealDetail.
   ///
   /// In en, this message translates to:
-  /// **'Reveal replies that have already arrived, a few characters at a time.'**
+  /// **'Shows received text a few characters at a time.'**
   String get characterRevealDetail;
 
   /// No description provided for @idleMotion.
@@ -2381,7 +2381,7 @@ abstract class AppLocalizations {
   /// No description provided for @idleMotionDetail.
   ///
   /// In en, this message translates to:
-  /// **'Idle blinking and small shape actions.'**
+  /// **'Idle blinking and small actions.'**
   String get idleMotionDetail;
 
   /// No description provided for @hapticFeedback.
@@ -2393,7 +2393,7 @@ abstract class AppLocalizations {
   /// No description provided for @hapticFeedbackDetail.
   ///
   /// In en, this message translates to:
-  /// **'Light feedback for switches and actions.'**
+  /// **'Light feedback for actions.'**
   String get hapticFeedbackDetail;
 
   /// No description provided for @potExpressions.
@@ -2411,7 +2411,7 @@ abstract class AppLocalizations {
   /// No description provided for @proactiveExpressionsDetail.
   ///
   /// In en, this message translates to:
-  /// **'Pots may add a short expression to new replies. Never used for questions, failures or approvals.'**
+  /// **'Adds a short expression to new replies.'**
   String get proactiveExpressionsDetail;
 
   /// No description provided for @settingsThisDevice.

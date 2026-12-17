@@ -1259,25 +1259,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get avatarMovement => '頭像移動';
 
   @override
-  String get avatarMovementDetail => '開啟對話時，讓 pot 的頭像飛到對話標題。';
+  String get avatarMovementDetail => '開啟對話時，頭像飛到標題。';
 
   @override
   String get characterReveal => '逐字顯示回覆';
 
   @override
-  String get characterRevealDetail => '已收到的回覆會逐字顯示。';
+  String get characterRevealDetail => '已收到的文字會逐字出現。';
 
   @override
   String get idleMotion => '自然待命動作';
 
   @override
-  String get idleMotionDetail => '待命時的眨眼與形狀小動作。';
+  String get idleMotionDetail => '待命時的眨眼與小動作。';
 
   @override
   String get hapticFeedback => '觸覺回饋';
 
   @override
-  String get hapticFeedbackDetail => '切換與操作時的輕微回饋。';
+  String get hapticFeedbackDetail => '操作時的輕微回饋。';
 
   @override
   String get potExpressions => 'Pot 表情';
@@ -1286,7 +1286,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get proactiveExpressions => '允許 pot 主動表達';
 
   @override
-  String get proactiveExpressionsDetail => 'Pot 可以在新回覆附上短暫表情；不會用於提問、失敗或核准。';
+  String get proactiveExpressionsDetail => '在新回覆附上短暫表情。';
 
   @override
   String get settingsThisDevice => '這台裝置';

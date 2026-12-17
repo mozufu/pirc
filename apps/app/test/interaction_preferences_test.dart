@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/preferences.dart';
@@ -23,9 +26,28 @@ Finder _switchIn(String rowKey) => find.descendant(
   matching: find.byType(PircSwitch),
 );
 
+Finder _rowInkIn(String rowKey) => find.descendant(
+  of: find.byKey(ValueKey(rowKey)),
+  matching: find.byType(InkWell),
+);
+
+Color _rowFocusColor(WidgetTester tester, String rowKey) {
+  final container = tester.widget<Container>(
+    find.descendant(
+      of: find.byKey(ValueKey(rowKey)),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Container && widget.foregroundDecoration is BoxDecoration,
+      ),
+    ),
+  );
+  final decoration = container.foregroundDecoration! as BoxDecoration;
+  return (decoration.border! as Border).top.color;
+}
+
 Future<void> _toggle(WidgetTester tester, String rowKey) async {
   await _scrollTo(tester, find.byKey(ValueKey(rowKey)));
-  await tester.tap(_switchIn(rowKey));
+  await tester.tapAt(tester.getCenter(_switchIn(rowKey)));
   await tester.pumpAndSettle();
 }
 
@@ -343,29 +365,119 @@ void main() {
     }
   });
 
-  appTest('the settings rows use the shared grouped row and switch', (
+  appTest('new preference rows are one whole tap target and toggle once', (
     tester,
   ) async {
-    await pumpApp(
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      location: '/settings/general',
+    );
+    final row = find.byKey(const ValueKey('avatar-movement'));
+    await _scrollTo(tester, row);
+    final rect = tester.getRect(row);
+    expect(rect.height, greaterThanOrEqualTo(44));
+    expect(rect.width, greaterThan(300));
+    expect(_switchIn('avatar-movement'), findsOneWidget);
+
+    await tester.tap(find.text('Avatar movement'));
+    await tester.pumpAndSettle();
+    expect(container.read(avatarMovementProvider), isFalse);
+
+    // The padding to the left of the text is part of the row target too.
+    await tester.tapAt(Offset(rect.left + 4, rect.center.dy));
+    await tester.pumpAndSettle();
+    expect(container.read(avatarMovementProvider), isTrue);
+
+    // Tapping the visual switch toggles through the row, exactly once.
+    await tester.tapAt(tester.getCenter(_switchIn('avatar-movement')));
+    await tester.pumpAndSettle();
+    expect(container.read(avatarMovementProvider), isFalse);
+    expect(
+      tester.widget<PircSwitch>(_switchIn('avatar-movement')).value,
+      isFalse,
+    );
+  });
+
+  appTest('preference rows focus visibly and activate with Enter and Space', (
+    tester,
+  ) async {
+    final container = await pumpApp(
       tester,
       gateway: FakeGateway(),
       location: '/settings/general',
     );
     await _scrollTo(tester, find.byKey(const ValueKey('avatar-movement')));
-    expect(
-      tester.widget(find.byKey(const ValueKey('avatar-movement'))).runtimeType,
-      GroupedRow,
-    );
-    expect(_switchIn('avatar-movement'), findsOneWidget);
-    expect(
-      tester
-          .widget<GroupedRow>(find.byKey(const ValueKey('avatar-movement')))
-          .wrapSubtitle,
-      isTrue,
-    );
+    final avatarInk = tester.widget<InkWell>(_rowInkIn('avatar-movement'));
+    final focus = avatarInk.focusNode!;
+    expect(focus.canRequestFocus, isTrue);
+    final accent = PircTheme.colors(Brightness.light)['accent.default'];
+    expect(_rowFocusColor(tester, 'avatar-movement'), Colors.transparent);
+
+    focus.requestFocus();
+    await tester.pumpAndSettle();
+    expect(focus.hasFocus, isTrue);
+    expect(_rowFocusColor(tester, 'avatar-movement'), accent);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(container.read(avatarMovementProvider), isFalse);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(container.read(avatarMovementProvider), isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    final nextFocus = tester
+        .widget<InkWell>(_rowInkIn('idle-motion'))
+        .focusNode!;
+    expect(nextFocus.hasFocus, isTrue);
+    expect(_rowFocusColor(tester, 'idle-motion'), accent);
+    expect(_rowFocusColor(tester, 'avatar-movement'), Colors.transparent);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(container.read(idleMotionProvider), isFalse);
   });
 
-  appTest('a switch row toggles once per tap', (tester) async {
+  appTest('a preference row is one labelled toggle semantics node', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      location: '/settings/general',
+    );
+    final semantics = tester.ensureSemantics();
+    try {
+      await _scrollTo(tester, find.byKey(const ValueKey('avatar-movement')));
+      final row = find.byKey(const ValueKey('avatar-movement'));
+      final node = tester.getSemantics(row);
+      expect(node.label, 'Avatar movement');
+      expect(node.hint, 'Fly the avatar when opening a conversation.');
+      expect(
+        node.getSemanticsData().flagsCollection.isToggled,
+        ui.Tristate.isTrue,
+      );
+      expect(node.getSemanticsData().hasAction(ui.SemanticsAction.tap), isTrue);
+      expect(find.bySemanticsLabel('Avatar movement'), findsOneWidget);
+
+      final onTap = tester.widget<Semantics>(row).properties.onTap;
+      expect(onTap, isNotNull);
+      onTap!();
+      await tester.pumpAndSettle();
+      expect(container.read(avatarMovementProvider), isFalse);
+      expect(
+        tester.getSemantics(row).getSemanticsData().flagsCollection.isToggled,
+        ui.Tristate.isFalse,
+      );
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  appTest('a preference row switches once per switch tap', (tester) async {
     final container = await pumpApp(
       tester,
       gateway: FakeGateway(),
@@ -378,12 +490,12 @@ void main() {
     final switchFinder = _switchIn('proactive-expressions');
     expect(tester.widget<PircSwitch>(switchFinder).value, isFalse);
 
-    await tester.tap(switchFinder);
+    await tester.tapAt(tester.getCenter(switchFinder));
     await tester.pumpAndSettle();
     expect(container.read(proactiveExpressionsProvider), isTrue);
     expect(tester.widget<PircSwitch>(switchFinder).value, isTrue);
 
-    await tester.tap(switchFinder);
+    await tester.tapAt(tester.getCenter(switchFinder));
     await tester.pumpAndSettle();
     expect(container.read(proactiveExpressionsProvider), isFalse);
     expect(tester.widget<PircSwitch>(switchFinder).value, isFalse);
@@ -425,5 +537,79 @@ void main() {
         .select(PircMotionPreference.full);
     await tester.pump();
     expect(knobDuration(), PircMotion.fast);
+
+    double knobLeft() {
+      final switchRect = tester.getRect(_switchIn('avatar-movement'));
+      final knob = find.descendant(
+        of: _switchIn('avatar-movement'),
+        matching: find.byType(Container),
+      );
+      return tester.getTopLeft(knob).dx - switchRect.left;
+    }
+
+    expect(knobLeft(), 24);
+    await tester.tapAt(tester.getCenter(_switchIn('avatar-movement')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(knobLeft(), greaterThan(4));
+    expect(knobLeft(), lessThan(24));
+    container
+        .read(motionPreferenceProvider.notifier)
+        .select(PircMotionPreference.off);
+    await tester.pump();
+    expect(knobLeft(), 4);
   });
+
+  for (final (language, title, detail) in [
+    (
+      'en',
+      'Show replies character by character',
+      'Shows received text a few characters at a time.',
+    ),
+    ('zh-TW', '逐字顯示回覆', '已收到的文字會逐字出現。'),
+  ]) {
+    appTest('preference row text wraps at 375 and 200% ($language)', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final container = await pumpApp(
+        tester,
+        gateway: FakeGateway(),
+        width: 375,
+        saved: Saved(
+          prefs: {
+            PrefKeys.gatewayUrl: 'https://gateway.test/',
+            PrefKeys.language: language,
+          },
+        ),
+        location: '/settings/general',
+      );
+      final row = find.byKey(const ValueKey('character-reveal'));
+      await _scrollTo(tester, row);
+      expect(tester.takeException(), isNull);
+
+      final titleFinder = find.descendant(of: row, matching: find.text(title));
+      final detailFinder = find.descendant(
+        of: row,
+        matching: find.text(detail),
+      );
+      expect(tester.widget<Text>(titleFinder).maxLines, isNull);
+      expect(tester.widget<Text>(detailFinder).maxLines, isNull);
+
+      final rowRect = tester.getRect(row);
+      final switchRect = tester.getRect(_switchIn('character-reveal'));
+      final detailRect = tester.getRect(detailFinder);
+      expect(rowRect.height, greaterThan(56));
+      expect(detailRect.height, greaterThan(45));
+      expect(detailRect.left, greaterThanOrEqualTo(rowRect.left + 16 - 0.1));
+      expect(detailRect.right, lessThanOrEqualTo(switchRect.left - 12 + 0.1));
+      expect(detailRect.bottom, lessThanOrEqualTo(rowRect.bottom - 8 + 0.1));
+
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+      expect(container.read(characterRevealProvider), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

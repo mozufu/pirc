@@ -180,8 +180,11 @@ class GeneralPage extends ConsumerWidget {
   }
 }
 
-/// A grouped row whose shared switch toggles a local preference.
-class _SwitchRow extends StatelessWidget {
+/// A grouped preference row whose whole surface toggles the shared switch.
+///
+/// The row is one focusable tap target and one labelled toggle semantics
+/// node; the switch is visual only inside it.
+class _SwitchRow extends StatefulWidget {
   const _SwitchRow({
     required this.rowKey,
     required this.label,
@@ -197,17 +200,89 @@ class _SwitchRow extends StatelessWidget {
   final ValueChanged<bool> onChanged;
 
   @override
-  Widget build(BuildContext context) => GroupedRow(
-    key: rowKey,
-    title: label,
-    subtitle: detail,
-    wrapSubtitle: true,
-    trailing: PircSwitch(
-      value: value,
-      semanticLabel: label,
-      onChanged: onChanged,
-    ),
-  );
+  State<_SwitchRow> createState() => _SwitchRowState();
+}
+
+class _SwitchRowState extends State<_SwitchRow> {
+  final FocusNode _focusNode = FocusNode(debugLabel: 'settings switch row');
+  bool _focused = false;
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _toggle() => widget.onChanged(!widget.value);
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PircColorTokens.of(context);
+    final text = Theme.of(context).textTheme;
+    return Semantics(
+      key: widget.rowKey,
+      container: true,
+      toggled: widget.value,
+      enabled: true,
+      focusable: true,
+      focused: _focused,
+      label: widget.label,
+      hint: widget.detail.isEmpty ? null : widget.detail,
+      onTap: _toggle,
+      excludeSemantics: true,
+      child: InkWell(
+        focusNode: _focusNode,
+        onFocusChange: (focused) => setState(() => _focused = focused),
+        onTap: _toggle,
+        excludeFromSemantics: true,
+        hoverColor: colors['fill.hover'],
+        highlightColor: colors['fill.hoverStrong'],
+        focusColor: Colors.transparent,
+        splashFactory: NoSplash.splashFactory,
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(
+            horizontal: PircSpacing.gutterPhone,
+            vertical: PircSpacing.stackSm,
+          ),
+          foregroundDecoration: BoxDecoration(
+            border: Border.all(
+              color: _focused ? colors['accent.default'] : Colors.transparent,
+              width: 1.5,
+            ),
+            borderRadius: BorderRadius.circular(PircRadius.md),
+          ),
+          child: Row(
+            spacing: PircSpacing.stackMd,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 2,
+                  children: [
+                    Text(widget.label, style: text.bodyMedium),
+                    if (widget.detail.isNotEmpty)
+                      Text(widget.detail, style: text.bodySmall),
+                  ],
+                ),
+              ),
+              IgnorePointer(
+                child: ExcludeSemantics(
+                  child: PircSwitch(
+                    value: widget.value,
+                    // Visual only: the whole row owns the single toggle.
+                    onChanged: (_) {},
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 String _zoneLabel(AppLocalizations l10n, WidgetRef ref, String? offset) =>

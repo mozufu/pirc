@@ -1308,26 +1308,26 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get avatarMovementDetail =>
-      'Fly a pot\'s avatar into the conversation header when you open it.';
+      'Fly the avatar when opening a conversation.';
 
   @override
   String get characterReveal => 'Show replies character by character';
 
   @override
   String get characterRevealDetail =>
-      'Reveal replies that have already arrived, a few characters at a time.';
+      'Shows received text a few characters at a time.';
 
   @override
   String get idleMotion => 'Natural idle motion';
 
   @override
-  String get idleMotionDetail => 'Idle blinking and small shape actions.';
+  String get idleMotionDetail => 'Idle blinking and small actions.';
 
   @override
   String get hapticFeedback => 'Haptic feedback';
 
   @override
-  String get hapticFeedbackDetail => 'Light feedback for switches and actions.';
+  String get hapticFeedbackDetail => 'Light feedback for actions.';
 
   @override
   String get potExpressions => 'Pot expressions';
@@ -1337,7 +1337,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get proactiveExpressionsDetail =>
-      'Pots may add a short expression to new replies. Never used for questions, failures or approvals.';
+      'Adds a short expression to new replies.';
 
   @override
   String get settingsThisDevice => 'This device';
