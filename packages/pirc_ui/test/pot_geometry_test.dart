@@ -264,6 +264,29 @@ void main() {
     expect(PircPotGeometry.paletteMono.first, const Color(0xFF5A6E93));
   });
 
+  test('invalid geometry is rejected before overwriting outputs', () {
+    final dir = Directory.systemTemp.createTempSync('pirc_pot_geometry_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final tokenOutput = File('${dir.path}/tokens.g.dart')
+      ..writeAsStringSync('existing tokens output');
+    final geometryOutput = File('${dir.path}/pot_geometry.g.dart')
+      ..writeAsStringSync('existing geometry output');
+    final bad = _geometry();
+    bad['shapes']['blob']['body'] = 'M 1 2 C 3';
+    expect(
+      () => writeGeneratedOutputs(
+        tokensSource: File(tokensPath).readAsStringSync(),
+        geometrySource: jsonEncode(bad),
+        tokenOutputPath: tokenOutput.path,
+        geometryOutputPath: geometryOutput.path,
+        formatOutputs: false,
+      ),
+      throwsA(isA<FormatException>()),
+    );
+    expect(tokenOutput.readAsStringSync(), 'existing tokens output');
+    expect(geometryOutput.readAsStringSync(), 'existing geometry output');
+  });
+
   test('malformed geometry fails validation', () {
     final source = File(geometryPath).readAsStringSync();
 
