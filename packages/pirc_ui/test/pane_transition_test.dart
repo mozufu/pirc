@@ -357,6 +357,102 @@ void main() {
     }
   });
 
+  testWidgets(
+    'first enter frame paints the list and exposes both start anchors',
+    (tester) async {
+      await _size(tester, 375);
+      final controller = PircPaneController();
+      var listTaps = 0;
+      await tester.pumpWidget(
+        _app(controller: controller, onListTap: () => listTaps++),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.list),
+        tester.getRect(find.byKey(const Key('list-avatar'))),
+      );
+      await tester.pumpWidget(
+        _app(
+          open: 'A',
+          withAnchor: true,
+          controller: controller,
+          onListTap: () => listTaps++,
+        ),
+      );
+      // First frame: nothing is empty; the list remains painted at rest and
+      // the incoming header is at +100%, but both endpoint anchors exist.
+      expect(find.byKey(const Key('list')), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const Key('list'))).height,
+        greaterThan(0),
+      );
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.list),
+        tester.getRect(find.byKey(const Key('list-avatar'))),
+      );
+      final header = tester.getRect(find.byKey(const Key('header-avatar')));
+      expect(header.left, greaterThanOrEqualTo(375));
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.header),
+        header,
+      );
+      // The painted list is inert while the page enters.
+      await tester.tap(
+        find.byKey(const Key('list-item-0')),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(listTaps, 0);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('list')), findsNothing);
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.list),
+        isNull,
+      );
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.header),
+        tester.getRect(find.byKey(const Key('header-avatar'))),
+      );
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'reduced enter paints the list on the first frame and exposes its anchor',
+    (tester) async {
+      await _size(tester, 375);
+      final controller = PircPaneController();
+      await tester.pumpWidget(
+        _app(preference: PircMotionPreference.reduced, controller: controller),
+      );
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _app(
+          open: 'A',
+          withAnchor: true,
+          preference: PircMotionPreference.reduced,
+          controller: controller,
+        ),
+      );
+      expect(find.byKey(const Key('list')), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const Key('list'))).height,
+        greaterThan(0),
+      );
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.list),
+        tester.getRect(find.byKey(const Key('list-avatar'))),
+      );
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.header),
+        tester.getRect(find.byKey(const Key('header-avatar'))),
+      );
+      await tester.pumpAndSettle();
+      controller.dispose();
+    },
+  );
+
   testWidgets('content→null mid-enter reverses to the list', (tester) async {
     await _size(tester, 375);
     await tester.pumpWidget(_app());
@@ -782,6 +878,90 @@ void main() {
         controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.list),
         tester.getRect(find.byKey(const Key('list-avatar'))),
       );
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'compact full-page side overlay makes the covered content inert',
+    (tester) async {
+      await _size(tester, 375);
+      final controller = PircPaneController();
+      const side = Align(
+        alignment: Alignment.topRight,
+        child: PircPaneAnchor(
+          potId: 'p1',
+          role: PircPaneAnchorRole.profile,
+          child: SizedBox(key: Key('profile-avatar'), width: 44, height: 44),
+        ),
+      );
+      await tester.pumpWidget(
+        _app(open: 'A', withAnchor: true, side: side, controller: controller),
+      );
+      await tester.pumpAndSettle();
+      final contentButton = find.byKey(const Key('content-tap-A'));
+      final contentField = find.byKey(const Key('draft-A'));
+      expect(contentButton, findsOneWidget);
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.header),
+        isNull,
+      );
+      expect(
+        tester
+            .widgetList<IgnorePointer>(
+              find.ancestor(
+                of: contentButton,
+                matching: find.byType(IgnorePointer),
+              ),
+            )
+            .any((w) => w.ignoring),
+        isTrue,
+      );
+      expect(
+        tester
+            .widgetList<ExcludeFocus>(
+              find.ancestor(
+                of: contentButton,
+                matching: find.byType(ExcludeFocus),
+              ),
+            )
+            .any((w) => w.excluding),
+        isTrue,
+      );
+      expect(
+        tester
+            .widgetList<ExcludeSemantics>(
+              find.ancestor(
+                of: contentButton,
+                matching: find.byType(ExcludeSemantics),
+              ),
+            )
+            .any((w) => w.excluding),
+        isTrue,
+      );
+      await tester.tapAt(tester.getCenter(contentButton));
+      await tester.pump();
+      expect(find.text('A: 0'), findsOneWidget);
+      await tester.tapAt(tester.getCenter(contentField));
+      await tester.pump();
+      final focused = FocusManager.instance.primaryFocus?.context;
+      expect(
+        focused?.findAncestorWidgetOfExactType<EditableText>(),
+        isNull,
+        reason: 'covered text field cannot be focused',
+      );
+      // Removing the overlay restores the same content state and interaction.
+      await tester.pumpWidget(
+        _app(open: 'A', withAnchor: true, controller: controller),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        controller.anchorRect(potId: 'p1', role: PircPaneAnchorRole.header),
+        tester.getRect(find.byKey(const Key('header-avatar'))),
+      );
+      await tester.tap(find.byKey(const Key('content-tap-A')));
+      await tester.pump();
+      expect(find.text('A: 1'), findsOneWidget);
       controller.dispose();
     },
   );

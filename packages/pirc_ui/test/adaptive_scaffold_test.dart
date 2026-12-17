@@ -72,6 +72,38 @@ void main() {
     expect(_visible(tester, const Key('list')), isTrue);
     expect(find.text('3'), findsOneWidget, reason: 'tab badge');
     await tester.pumpWidget(_frame(open: true));
+    // The list stays painted on the first enter frame while the incoming
+    // content is still at +100%, but it is inert to pointer, focus and
+    // semantics. Once settled it is offstage again.
+    expect(_visible(tester, const Key('list')), isTrue);
+    expect(_visible(tester, const Key('content')), isTrue);
+    final list = find.byKey(const Key('list'));
+    expect(
+      tester
+          .widgetList<IgnorePointer>(
+            find.ancestor(of: list, matching: find.byType(IgnorePointer)),
+          )
+          .any((w) => w.ignoring),
+      isTrue,
+    );
+    expect(
+      tester
+          .widgetList<ExcludeFocus>(
+            find.ancestor(of: list, matching: find.byType(ExcludeFocus)),
+          )
+          .any((w) => w.excluding),
+      isTrue,
+    );
+    expect(
+      tester
+          .widgetList<ExcludeSemantics>(
+            find.ancestor(of: list, matching: find.byType(ExcludeSemantics)),
+          )
+          .any((w) => w.excluding),
+      isTrue,
+    );
+    expect(find.byKey(const Key('list')), findsOneWidget);
+    await tester.pumpAndSettle();
     expect(_visible(tester, const Key('list')), isFalse);
     expect(_visible(tester, const Key('content')), isTrue);
   });

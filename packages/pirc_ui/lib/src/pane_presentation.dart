@@ -171,15 +171,7 @@ extension _PanePresentation on _AdaptiveScaffoldState {
       if (_phase == PircPanePhase.idle) {
         listHidden = _active != null;
       } else if (_phase == PircPanePhase.forward) {
-        if (belowEntry != null) {
-          listHidden = true;
-        } else if (_progress == 0) {
-          // Keep the list offstage on the exact starting frame of an enter so
-          // the old content-presence finder contract holds.
-          listHidden = true;
-        } else {
-          listHidden = false;
-        }
+        listHidden = belowEntry != null;
       } else {
         listHidden = belowEntry != null;
       }
@@ -195,7 +187,7 @@ extension _PanePresentation on _AdaptiveScaffoldState {
             child: _listLayer(
               visible: listVisible,
               interactive: listInteractive,
-              translateFraction: -0.26 * retreat,
+              translateFraction: -PircGeometry.pageRetreatRatio * retreat,
               opacity: 1,
               tickerEnabled: listInteractive,
             ),
@@ -205,7 +197,7 @@ extension _PanePresentation on _AdaptiveScaffoldState {
               child: _contentEntryView(
                 entry: belowEntry,
                 layout: layout,
-                translateFraction: -0.26 * retreat,
+                translateFraction: -PircGeometry.pageRetreatRatio * retreat,
                 opacity: 1,
                 visible: true,
                 interactive: false,
@@ -256,7 +248,6 @@ extension _PanePresentation on _AdaptiveScaffoldState {
         listHidden = true;
       } else {
         listOpacity = 1 - effective;
-        if (_progress == 0) listHidden = true;
       }
     } else {
       topOpacity = 1 - effective;
@@ -465,7 +456,16 @@ extension _PanePresentation on _AdaptiveScaffoldState {
         hasSide && (layout == PircLayout.compact || widget.sideFullPage);
     final slide = _PircPaneVisibility(
       visible: !sideCovers,
-      child: _slideContent(context, layout),
+      child: ExcludeSemantics(
+        excluding: sideCovers,
+        child: ExcludeFocus(
+          excluding: sideCovers,
+          child: IgnorePointer(
+            ignoring: sideCovers,
+            child: _slideContent(context, layout),
+          ),
+        ),
+      ),
     );
     return Stack(
       fit: StackFit.expand,
