@@ -631,7 +631,7 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
 
   AppConnectionState? _lastState;
   FocusNode? _focusBeforeOutage;
-  String? _routerIdentity;
+  ({Uri gateway, String? account})? _routerIdentity;
   bool _resettingRouter = false;
 
   @override
@@ -759,13 +759,13 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
     if (fatal) {
       _routerIdentity = null;
     } else if (active != null) {
-      final identity = '${active.gateway}|${active.account}';
+      final identity = (gateway: active.gateway, account: active.account);
       if (_routerIdentity == null) {
         _routerIdentity = identity;
       } else if (_routerIdentity != identity) {
-        // A new account must not keep transient routes (sheets, dialogs),
-        // draft or focus from the previous one. Unmount the router for one
-        // frame so the new account starts from a clean tree.
+        // A new account or Gateway must not keep transient routes (sheets,
+        // dialogs), snapshot or focus from the previous one. Unmount the
+        // router for one frame so the new identity starts from a clean tree.
         _routerIdentity = identity;
         _resettingRouter = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {

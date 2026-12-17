@@ -187,10 +187,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     }
     final (gateway, tokens, startedWith) = saved;
     final previous = _session;
-    final restoring =
-        previous != null &&
-        previous.gateway == gateway &&
-        previous.account != null;
+    final restoring = previous != null && previous.gateway == gateway;
     if (!restoring) _session = null;
     _transport?.close();
     final transport = ref.read(transportFactoryProvider)(

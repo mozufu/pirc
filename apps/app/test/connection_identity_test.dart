@@ -200,6 +200,82 @@ void main() {
     },
   );
 
+  appTest('a null account keeps its session across a same-Gateway retry', (
+    tester,
+  ) async {
+    final work = _IdentityWork();
+    work.gateway.capabilities = {...capabilitiesJson()}..remove('account');
+    final container = await pumpApp(
+      tester,
+      gateway: work.gateway,
+      location: '/work?open=s2',
+    );
+    expect(container.read(connectionProvider).connection?.account, isNull);
+    expect(container.read(sessionControllerProvider('s2')).state, isNotNull);
+    final field = find.byKey(const Key('composer-field'));
+    await tester.tap(field);
+    await tester.enterText(field, 'Null account draft');
+    await tester.pump();
+    tester.widget<TextField>(field).controller!.selection = const TextSelection(
+      baseOffset: 5,
+      extentOffset: 9,
+    );
+    await tester.pump();
+    expect(_focusInComposer(), isTrue);
+
+    work.gateway.sendError = const TransportException('down');
+    await container.read(connectionProvider.notifier).start();
+    await tester.pump();
+    expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
+    expect(container.read(connectionProvider).restoringSession, isTrue);
+    expect(container.read(sessionControllerProvider('s2')).state, isNotNull);
+
+    work.gateway.sendError = null;
+    final hold = Completer<void>();
+    work.gateway.holdCapabilities = hold;
+    container.read(connectionProvider.notifier).retryNow();
+    await tester.pump();
+    await tester.pump();
+    expect(
+      container.read(connectionProvider).phase,
+      ConnectionPhase.connecting,
+    );
+    expect(container.read(connectionProvider).restoringSession, isTrue);
+    expect(container.read(connectionProvider).connection, isNull);
+    expect(container.read(sessionControllerProvider('s2')).state, isNotNull);
+    expect(find.byKey(const Key('composer-field')), findsOneWidget);
+    expect(find.text('Reconnecting…'), findsOneWidget);
+
+    (work.session.snapshot['history']! as List).add({
+      'role': 'user',
+      'content': 'Null retry fresh',
+      'timestamp': 4000,
+    });
+    work.gateway.holdCapabilities = null;
+    hold.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+    expect(container.read(connectionProvider).connection?.account, isNull);
+    expect(
+      container
+          .read(sessionControllerProvider('s2'))
+          .state!
+          .messages
+          .any((m) => m.content.contains('Null retry fresh')),
+      isTrue,
+    );
+    final widget = tester.widget<TextField>(field);
+    expect(widget.controller!.text, 'Null account draft');
+    expect(
+      widget.controller!.selection,
+      const TextSelection(baseOffset: 5, extentOffset: 9),
+    );
+    expect(_focusInComposer(), isTrue);
+    expect(_sentWrite(work.gateway), isFalse);
+  });
+
   appTest('a changed saved gateway keeps stored drafts and starts fresh', (
     tester,
   ) async {
