@@ -125,6 +125,21 @@ class ComposerController extends Notifier<ComposerState> {
     clearError: true,
   );
 
+  void _settleSent(
+    String submittedDraft,
+    Set<String> submittedAttachmentIds, {
+    UncertainSend? uncertain,
+  }) {
+    if (state.draft == submittedDraft) setDraft('');
+    state = state.copyWith(
+      attachments: [
+        for (final attachment in state.attachments)
+          if (!submittedAttachmentIds.contains(attachment.id)) attachment,
+      ],
+      uncertain: uncertain,
+    );
+  }
+
   @override
   ComposerState build() {
     listenSelf((_, next) => _view = next);
@@ -211,7 +226,8 @@ class ComposerController extends Notifier<ComposerState> {
     required bool runActive,
     Future<bool> Function(String name)? confirmTakeover,
   }) async {
-    final text = state.draft.trim();
+    final submittedDraft = state.draft;
+    final text = submittedDraft.trim();
     if ((text.isEmpty && state.attachments.isEmpty) ||
         state.sending ||
         _preparing ||
@@ -236,9 +252,10 @@ class ComposerController extends Notifier<ComposerState> {
       if (lease == null || !_isCurrent(generation, connection)) return;
       state = state.copyWith(sending: true);
       final uploads = <String>[];
+      final submitted = [...state.attachments];
+      final submittedIds = {for (final attachment in submitted) attachment.id};
       try {
-        final attachments = [...state.attachments];
-        for (final attachment in attachments) {
+        for (final attachment in submitted) {
           final id = await SessionsApi(connection.api).upload(
             sessionId,
             attachment.bytes,
@@ -278,23 +295,24 @@ class ComposerController extends Notifier<ComposerState> {
       if (!_isDispatched(token, identity)) return;
       switch (outcome) {
         case CommandAccepted() || CommandDuplicate():
-          setDraft('');
-          state = state.copyWith(attachments: const []);
+          _settleSent(submittedDraft, submittedIds);
         case CommandUncertain(:final commandId):
-          setDraft('');
-          state = state.copyWith(
-            attachments: const [],
+          _settleSent(
+            submittedDraft,
+            submittedIds,
             uncertain: UncertainSend(commandId, text),
           );
         case CommandRejected() || CommandNotReceived() || null:
           break;
       }
     } finally {
-      final owns = dispatched != null && _dispatchedSend == dispatched;
-      if (owns) _dispatchedSend = null;
-      if (owns || _isCurrent(generation, connection)) {
-        _preparing = false;
-        if (state.sending) state = state.copyWith(sending: false);
+      if (ref.mounted) {
+        final owns = dispatched != null && _dispatchedSend == dispatched;
+        if (owns) _dispatchedSend = null;
+        if (owns || _isCurrent(generation, connection)) {
+          _preparing = false;
+          if (state.sending) state = state.copyWith(sending: false);
+        }
       }
     }
   }
@@ -418,7 +436,8 @@ class ComposerController extends Notifier<ComposerState> {
       return null;
     }
     final live = conn;
-    bool current() => stillCurrent?.call() ?? _isCurrent(guard, live);
+    bool transportCurrent() => _isCurrent(guard, live);
+    bool current() => stillCurrent?.call() ?? transportCurrent();
     try {
       final outcome = await useSender.send(
         sessionId: sessionId,
@@ -430,6 +449,7 @@ class ComposerController extends Notifier<ComposerState> {
       );
       if (!current()) return null;
       if (outcome is CommandRejected) {
+        if (!transportCurrent()) return null;
         state = state.copyWith(
           error: switch (outcome.command?.error) {
             {'code': updateDrainingError} => updateDrainingError,
@@ -441,15 +461,15 @@ class ComposerController extends Notifier<ComposerState> {
       }
       return outcome;
     } on StaleEnvironment {
-      if (!current()) return null;
+      if (!transportCurrent()) return null;
       // The draft stays; a new snapshot brings the current binding.
       unawaited(_session.reload());
       state = state.copyWith(error: 'stale_environment');
     } on LostControl {
-      if (!current()) return null;
+      if (!transportCurrent()) return null;
       _session.lostControl();
     } on PircException catch (error) {
-      if (!current()) return null;
+      if (!transportCurrent()) return null;
       if (error is ApiError && error.code == updateDrainingError) {
         // The Gateway drains for an update: nothing was sent, the draft
         // stays, and the owner sends it again once the update is done.
@@ -460,7 +480,7 @@ class ComposerController extends Notifier<ComposerState> {
         state = state.copyWith(error: error.message);
       }
     } on ArgumentError {
-      if (!current()) return null;
+      if (!transportCurrent()) return null;
       // No binding yet: load it again.
       unawaited(_session.reload());
     }

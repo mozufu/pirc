@@ -93,14 +93,17 @@ class _Work {
       gateway.sent('POST', '/api/sessions/s2/commands').last.json! as Map;
 }
 
-AttachmentPick _photoPick() => AttachmentPick([
-  PendingAttachment(
-    id: 'pending-1',
-    name: 'photo.png',
-    mimeType: 'image/png',
-    bytes: Uint8List.fromList([1, 2, 3]),
-  ),
-]);
+PendingAttachment _pendingFile(String id, String name) => PendingAttachment(
+  id: id,
+  name: name,
+  mimeType: 'image/png',
+  bytes: Uint8List.fromList([1, 2, 3]),
+);
+
+AttachmentPick _pick(String id, String name) =>
+    AttachmentPick([_pendingFile(id, name)]);
+
+AttachmentPick _photoPick() => _pick('pending-1', 'photo.png');
 
 Future<ProviderContainer> _open(
   WidgetTester tester,
@@ -385,6 +388,178 @@ void main() {
     );
   }
 
+  for (final uncertain in [false, true]) {
+    appTest(
+      'edits and attachments added while a prompt is pending survive a late '
+      '${uncertain ? 'uncertain' : 'accepted'} receipt',
+      (tester) async {
+        final work = _Work();
+        final picks = [
+          _pick('submitted-1', 'submitted.png'),
+          _pick('later-2', 'later.png'),
+        ];
+        final container = await _open(
+          tester,
+          work,
+          overrides: [
+            filePickerProvider.overrideWithValue(() async => picks.removeAt(0)),
+          ],
+        );
+        work.gateway.json['POST /api/sessions/s2/uploads'] = (_) => {
+          'upload': {'id': 'uploaded-1'},
+        };
+        final field = find.byKey(const Key('composer-field'));
+        await tester.enterText(field, 'Original prompt');
+        await tester.pump();
+        await tester.tap(find.byTooltip('Attach files'));
+        await tester.pumpAndSettle();
+        expect(find.text('submitted.png'), findsOneWidget);
+        String? postedId;
+        final post = _delayCommandPost(work, onId: (id) => postedId = id);
+        await tester.tap(find.byTooltip('Send'));
+        await _waitForCommandPost(tester, work);
+        expect(postedId, isNotNull);
+        expect(
+          work.gateway.sent('POST', '/api/sessions/s2/uploads'),
+          hasLength(1),
+        );
+
+        await _offlineAndRetry(tester, container, work);
+        var state = container.read(composerProvider('s2'));
+        expect(state.sending, isTrue);
+        expect(state.draft, 'Original prompt');
+        expect(state.attachments.map((a) => a.id), ['submitted-1']);
+
+        await tester.enterText(field, 'Edited after dispatch');
+        await tester.pump();
+        await tester.tap(find.byTooltip('Attach files'));
+        await tester.pump();
+        await tester.pump();
+        state = container.read(composerProvider('s2'));
+        expect(state.draft, 'Edited after dispatch');
+        expect(state.attachments.map((a) => a.id), ['submitted-1', 'later-2']);
+        expect(find.text('later.png'), findsOneWidget);
+        expect(
+          work.gateway.sent('POST', '/api/sessions/s2/commands'),
+          hasLength(1),
+        );
+
+        if (uncertain) {
+          post.completeError(const TransportException('dropped'));
+        } else {
+          post.complete(
+            reply(202, {
+              'command': {
+                'id': postedId,
+                'sessionId': 's2',
+                'status': 'accepted',
+              },
+            }),
+          );
+        }
+        await tester.pumpAndSettle();
+        state = container.read(composerProvider('s2'));
+        expect(state.sending, isFalse);
+        expect(state.draft, 'Edited after dispatch');
+        expect(state.attachments.map((a) => a.id), ['later-2']);
+        if (uncertain) {
+          expect(state.uncertain?.commandId, postedId);
+          expect(state.uncertain?.text, 'Original prompt');
+        } else {
+          expect(state.uncertain, isNull);
+        }
+        expect(
+          container
+              .read(sharedPreferencesProvider)
+              .getString('${PrefKeys.draftPrefix}s2'),
+          'Edited after dispatch',
+        );
+        expect(find.text('later.png'), findsOneWidget);
+        expect(find.text('submitted.png'), findsNothing);
+        expect(
+          work.gateway.sent('POST', '/api/sessions/s2/commands'),
+          hasLength(1),
+        );
+      },
+    );
+  }
+
+  for (final (label, replyForError) in <(String, ApiResponse Function())>[
+    ('fatal 426', () => apiError(426, 'client_upgrade_required', 'old')),
+    ('server error', () => apiError(500, 'internal', 'old error')),
+  ]) {
+    appTest(
+      'a stale $label receipt from the old transport does not affect the new '
+      'connection',
+      (tester) async {
+        final work = _Work();
+        final container = await _open(tester, work);
+        final field = find.byKey(const Key('composer-field'));
+        await tester.enterText(field, 'Prompt before stale error');
+        await tester.pump();
+        String? postedId;
+        final post = _delayCommandPost(work, onId: (id) => postedId = id);
+        await tester.tap(find.byTooltip('Send'));
+        await _waitForCommandPost(tester, work);
+        expect(postedId, isNotNull);
+
+        await _offlineAndRetry(tester, container, work);
+        await tester.enterText(field, 'Draft after reconnect');
+        await tester.pump();
+        expect(container.read(composerProvider('s2')).sending, isTrue);
+
+        post.complete(replyForError());
+        await tester.pumpAndSettle();
+        expect(
+          container.read(connectionProvider).phase,
+          ConnectionPhase.online,
+        );
+        expect(container.read(connectionProvider).connection?.account, 'ana');
+        final state = container.read(composerProvider('s2'));
+        expect(state.sending, isFalse);
+        expect(state.draft, 'Draft after reconnect');
+        expect(state.error, isNull);
+        expect(state.uncertain, isNull);
+        expect(
+          work.gateway.sent('POST', '/api/sessions/s2/commands'),
+          hasLength(1),
+        );
+        expect(
+          work.gateway.sent('GET', '/api/sessions/s2/commands/$postedId'),
+          isEmpty,
+        );
+      },
+    );
+  }
+
+  appTest('a late prompt outcome after composer disposal is ignored safely', (
+    tester,
+  ) async {
+    final work = _Work();
+    final container = await _open(tester, work);
+    final field = find.byKey(const Key('composer-field'));
+    await tester.enterText(field, 'Disposed draft');
+    await tester.pump();
+    String? postedId;
+    final post = _delayCommandPost(work, onId: (id) => postedId = id);
+    await tester.tap(find.byTooltip('Send'));
+    await _waitForCommandPost(tester, work);
+    expect(postedId, isNotNull);
+    final prefs = container.read(sharedPreferencesProvider);
+    expect(prefs.getString('${PrefKeys.draftPrefix}s2'), 'Disposed draft');
+
+    await disposeApp(tester);
+    post.complete(
+      reply(202, {
+        'command': {'id': postedId, 'sessionId': 's2', 'status': 'accepted'},
+      }),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.takeException(), isNull);
+    expect(prefs.getString('${PrefKeys.draftPrefix}s2'), 'Disposed draft');
+  });
+
   appTest(
     'a delayed prompt receipt becomes one uncertain command after a same-gateway retry',
     (tester) async {
@@ -500,9 +675,21 @@ void main() {
     tester,
   ) async {
     final work = _Work(includeAccount: false);
-    final container = await _open(tester, work);
+    final container = await _open(
+      tester,
+      work,
+      overrides: [
+        filePickerProvider.overrideWithValue(() async => _photoPick()),
+      ],
+    );
+    work.gateway.json['POST /api/sessions/s2/uploads'] = (_) => {
+      'upload': {'id': 'uploaded-1'},
+    };
     expect(container.read(connectionProvider).connection?.account, isNull);
     final field = find.byKey(const Key('composer-field'));
+    await tester.tap(find.byTooltip('Attach files'));
+    await tester.pumpAndSettle();
+    expect(find.text('photo.png'), findsOneWidget);
     await tester.enterText(field, 'Delayed success');
     await tester.pump();
     String? postedId;
@@ -510,11 +697,16 @@ void main() {
     await tester.tap(find.byTooltip('Send'));
     await _waitForCommandPost(tester, work);
     expect(postedId, isNotNull);
+    expect(work.gateway.sent('POST', '/api/sessions/s2/uploads'), hasLength(1));
 
     await _offlineAndRetry(tester, container, work);
     expect(container.read(connectionProvider).connection?.account, isNull);
     expect(container.read(composerProvider('s2')).sending, isTrue);
     expect(container.read(composerProvider('s2')).draft, 'Delayed success');
+    expect(
+      container.read(composerProvider('s2')).attachments.map((a) => a.id),
+      ['pending-1'],
+    );
     await tester.tap(find.byTooltip('Send'), warnIfMissed: false);
     await tester.pump();
     expect(
