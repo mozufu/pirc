@@ -357,6 +357,22 @@ fn plans_waiting_for_the_owner_expire() {
     assert_eq!(last.state, State::Expired);
     assert!(last.note.contains("deadline"));
 
+    // The journal orders plans by when their file last changed, and a
+    // file system's clock can give two writes a few milliseconds apart the
+    // same time: the plans so far are set a second back.
+    let earlier = std::time::SystemTime::now() - Duration::from_secs(1);
+    for item in std::fs::read_dir(&scratch.0).unwrap() {
+        let path = item.unwrap().path();
+        if path.extension().is_some_and(|ext| ext == "jsonl") {
+            std::fs::File::options()
+                .append(true)
+                .open(path)
+                .unwrap()
+                .set_modified(earlier)
+                .unwrap();
+        }
+    }
+
     // A plan left while preparing is aborted at start; one run by hand is
     // left to its own run.
     let mut preparing = journal
