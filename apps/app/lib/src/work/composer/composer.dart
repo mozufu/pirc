@@ -238,7 +238,13 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                           ),
                       decoration: InputDecoration(
                         hintText: hint,
+                        filled: false,
                         border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        errorBorder: InputBorder.none,
+                        focusedErrorBorder: InputBorder.none,
                         contentPadding: const EdgeInsets.fromLTRB(
                           20,
                           16,

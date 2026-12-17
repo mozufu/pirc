@@ -268,7 +268,13 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                             ),
                         decoration: InputDecoration(
                           hintText: l10n.composerHint,
+                          filled: false,
                           border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          errorBorder: InputBorder.none,
+                          focusedErrorBorder: InputBorder.none,
                           contentPadding: const EdgeInsets.fromLTRB(
                             20,
                             16,

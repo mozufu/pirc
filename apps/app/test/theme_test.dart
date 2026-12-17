@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/format.dart';
@@ -8,7 +10,33 @@ import 'package:pirc_ui/pirc_ui.dart';
 import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
 import 'support/me_fixtures.dart';
+import 'support/session_fixture.dart';
 import 'support/work_fixtures.dart';
+
+Future<Color> _pixelAt(WidgetTester tester, Finder finder, Offset local) async {
+  final element = tester.element(finder);
+  final fieldBox = element.renderObject! as RenderBox;
+  RenderObject boundary = fieldBox;
+  while (!boundary.isRepaintBoundary) {
+    boundary = boundary.parent!;
+  }
+  final boundaryBox = boundary as RenderBox;
+  final image = await captureImage(element);
+  final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+  final origin = fieldBox.localToGlobal(Offset.zero, ancestor: boundary);
+  final point = origin + local - boundaryBox.paintBounds.topLeft;
+  final x = point.dx.round().clamp(0, image.width - 1);
+  final y = point.dy.round().clamp(0, image.height - 1);
+  final at = (y * image.width + x) * 4;
+  final color = Color.fromARGB(
+    data.getUint8(at + 3),
+    data.getUint8(at),
+    data.getUint8(at + 1),
+    data.getUint8(at + 2),
+  );
+  image.dispose();
+  return color;
+}
 
 void main() {
   test('the app theme keeps the renderer colors and responsive bar', () {
@@ -142,6 +170,104 @@ void main() {
       grouped,
       contains(PircTheme.colors(Brightness.light)['surface.grouped']),
     );
+    expect(tester.takeException(), isNull);
+  });
+  appTest('composer fields opt out of themed fills and focus borders', (
+    tester,
+  ) async {
+    final session = FixtureSession('joined-mid-stream.json');
+    session.snapshot['agent'] = {
+      'model': {'provider': 'local', 'id': 'small'},
+      'thinkingLevel': 'medium',
+    };
+    final gateway = session.install();
+    gateway.json['GET /api/models'] = (_) => {'models': <Object?>[]};
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 375,
+      height: 800,
+      location: '/work?open=s2',
+      reduceMotion: true,
+    );
+    final field = find.byKey(const Key('composer-field'));
+    expect(field, findsOneWidget);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    final decoration = tester.widget<TextField>(field).decoration!;
+    expect(decoration.filled, isFalse);
+    for (final border in [
+      decoration.border,
+      decoration.enabledBorder,
+      decoration.disabledBorder,
+      decoration.focusedBorder,
+      decoration.errorBorder,
+      decoration.focusedErrorBorder,
+    ]) {
+      expect(border, isNotNull);
+      expect(border!.borderSide, BorderSide.none);
+    }
+    expect(
+      tester
+          .widget<EditableText>(
+            find.descendant(of: field, matching: find.byType(EditableText)),
+          )
+          .focusNode
+          .hasFocus,
+      isTrue,
+    );
+    final colors = PircTheme.colors(Brightness.light);
+    final size = tester.getSize(field);
+    final center = (await tester.runAsync(
+      () => _pixelAt(tester, field, Offset(size.width - 24, size.height / 2)),
+    ))!;
+    expect(center, colors['surface.input'], reason: 'only the shell fills');
+    final edge = (await tester.runAsync(
+      () => _pixelAt(tester, field, Offset(1, size.height / 2)),
+    ))!;
+    expect(edge, colors['surface.input'], reason: 'no themed focus border');
+    expect(tester.takeException(), isNull);
+  });
+  appTest('new conversation field opts out of themed fills and focus borders', (
+    tester,
+  ) async {
+    final gateway = WorkFixture().install();
+    gateway.json['GET /api/models'] = (_) => {'models': <Object?>[]};
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 375,
+      height: 800,
+      location: '/work?open=new',
+      reduceMotion: true,
+    );
+    final field = find.byKey(const Key('new-conversation-field'));
+    expect(field, findsOneWidget);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    final decoration = tester.widget<TextField>(field).decoration!;
+    expect(decoration.filled, isFalse);
+    for (final border in [
+      decoration.border,
+      decoration.enabledBorder,
+      decoration.disabledBorder,
+      decoration.focusedBorder,
+      decoration.errorBorder,
+      decoration.focusedErrorBorder,
+    ]) {
+      expect(border, isNotNull);
+      expect(border!.borderSide, BorderSide.none);
+    }
+    final colors = PircTheme.colors(Brightness.light);
+    final size = tester.getSize(field);
+    final center = (await tester.runAsync(
+      () => _pixelAt(tester, field, Offset(size.width - 24, size.height / 2)),
+    ))!;
+    expect(center, colors['surface.input'], reason: 'only the shell fills');
+    final edge = (await tester.runAsync(
+      () => _pixelAt(tester, field, Offset(1, size.height / 2)),
+    ))!;
+    expect(edge, colors['surface.input'], reason: 'no themed focus border');
     expect(tester.takeException(), isNull);
   });
 }
