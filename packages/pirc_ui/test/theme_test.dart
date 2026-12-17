@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1166,6 +1168,31 @@ void main() {
           expect(painter.color, colors['accent.default']);
           expect(painter.strokeWidth, PircSize.progressStrokeWidth);
           expect(painter.turn, 0);
+          expect(painter.fullCircle, isTrue);
+          final radius = (size.dimension - PircSize.progressStrokeWidth) / 2;
+          final expectedRect = Rect.fromCircle(
+            center: Offset(size.dimension / 2, size.dimension / 2),
+            radius: radius,
+          );
+          expect(
+            expectedRect.inflate(PircSize.progressStrokeWidth / 2),
+            Offset.zero & Size.square(size.dimension),
+          );
+          void paintProgress(Canvas canvas) =>
+              painter.paint(canvas, Size.square(size.dimension));
+          expect(
+            paintProgress,
+            paints..arc(
+              rect: expectedRect,
+              startAngle: -math.pi / 2,
+              sweepAngle: math.pi * 2,
+              useCenter: false,
+              color: colors['accent.default'],
+              strokeWidth: PircSize.progressStrokeWidth,
+              style: PaintingStyle.stroke,
+              strokeCap: StrokeCap.round,
+            ),
+          );
           expect(find.bySemanticsLabel('Loading ${size.name}'), findsOneWidget);
         }
         final before =
@@ -1223,49 +1250,65 @@ void main() {
               data: MediaQueryData(disableAnimations: system),
               child: PircMotionScope(
                 preference: preference,
-                child: const Center(child: PircProgress(key: Key('spinner'))),
+                child: const Center(
+                  child: PircProgress(
+                    key: Key('spinner'),
+                    semanticLabel: 'Loading',
+                  ),
+                ),
               ),
             ),
           );
-      double turn() {
+      PircProgressPainter painter() {
         final paint = tester.widget<CustomPaint>(
           find.descendant(
             of: find.byKey(const Key('spinner')),
             matching: find.byType(CustomPaint),
           ),
         );
-        return (paint.painter! as PircProgressPainter).turn;
+        return paint.painter! as PircProgressPainter;
       }
 
       await tester.pumpWidget(app(PircMotionPreference.full));
       await tester.pump();
-      expect(turn(), 0);
+      expect(painter().turn, 0);
+      expect(painter().fullCircle, isFalse);
+      expect(find.bySemanticsLabel('Loading'), findsOneWidget);
       await tester.pump(PircMotion.ringLap ~/ 2);
-      expect(turn(), closeTo(0.5, 0.02));
+      expect(painter().turn, closeTo(0.5, 0.02));
 
       await tester.pumpWidget(app(PircMotionPreference.reduced));
       await tester.pump();
-      expect(turn(), 0);
+      expect(painter().turn, 0);
+      expect(painter().fullCircle, isTrue);
+      expect(find.bySemanticsLabel('Loading'), findsOneWidget);
       await tester.pump(PircMotion.ringLap);
-      expect(turn(), 0);
+      expect(painter().turn, 0);
+      expect(painter().fullCircle, isTrue);
       expect(tester.binding.hasScheduledFrame, isFalse);
 
       await tester.pumpWidget(app(PircMotionPreference.off));
       await tester.pump();
-      expect(turn(), 0);
+      expect(painter().turn, 0);
+      expect(painter().fullCircle, isTrue);
+      expect(find.bySemanticsLabel('Loading'), findsOneWidget);
       await tester.pump(PircMotion.ringLap);
-      expect(turn(), 0);
+      expect(painter().turn, 0);
 
       await tester.pumpWidget(app(PircMotionPreference.full, system: true));
       await tester.pump();
-      expect(turn(), 0);
+      expect(painter().turn, 0);
+      expect(painter().fullCircle, isTrue);
+      expect(find.bySemanticsLabel('Loading'), findsOneWidget);
       await tester.pump(PircMotion.ringLap ~/ 2);
-      expect(turn(), 0);
+      expect(painter().turn, 0);
 
       await tester.pumpWidget(app(PircMotionPreference.full));
       await tester.pump();
+      expect(painter().fullCircle, isFalse);
+      expect(find.bySemanticsLabel('Loading'), findsOneWidget);
       await tester.pump(PircMotion.ringLap ~/ 4);
-      expect(turn(), closeTo(0.25, 0.02));
+      expect(painter().turn, closeTo(0.25, 0.02));
 
       await tester.pumpWidget(const SizedBox());
     });

@@ -19,11 +19,12 @@ enum PircProgressSize {
   double get strokeWidth => PircSize.progressStrokeWidth;
 }
 
-/// The unified spinner: a 270-degree round arc at the selected [size].
+/// The unified spinner at the selected [size].
 ///
-/// It loops while the unified motion policy allows loops and is static at a
-/// fixed arc under reduced motion and when motion is off. The outer
-/// [SizedBox] or constraints can still limit the drawn size.
+/// While the unified motion policy allows loops it draws a rotating
+/// 270-degree arc. Under reduced motion and when motion is off it is a
+/// complete static circle (no rotation). The outer [SizedBox] or constraints
+/// can still limit the drawn size.
 class PircProgress extends StatefulWidget {
   const PircProgress({
     super.key,
@@ -83,6 +84,7 @@ class _PircProgressState extends State<PircProgress>
                 turn: _controller.value,
                 color: color,
                 strokeWidth: widget.size.strokeWidth,
+                fullCircle: !PircMotionPolicy.of(context).allowsLoops,
               ),
             ),
           ),
@@ -92,12 +94,13 @@ class _PircProgressState extends State<PircProgress>
   }
 }
 
-/// Paints the shared spinner arc; exposed so tests can read its state.
+/// Paints the shared progress mark; exposed so tests can read its state.
 class PircProgressPainter extends CustomPainter {
   const PircProgressPainter({
     required this.turn,
     required this.color,
     required this.strokeWidth,
+    this.fullCircle = false,
   });
 
   /// Fraction of one full rotation, 0..1.
@@ -105,26 +108,33 @@ class PircProgressPainter extends CustomPainter {
   final Color color;
   final double strokeWidth;
 
+  /// Draws the complete static circle used under reduced motion and off.
+  final bool fullCircle;
+
   @override
   void paint(Canvas canvas, Size size) {
     final radius = math.max(0.0, (size.shortestSide - strokeWidth) / 2);
     if (radius <= 0) return;
-    final rect =
-        Offset(size.width / 2, size.height / 2) & Size.square(radius * 2);
+    final rect = Rect.fromCircle(
+      center: size.center(Offset.zero),
+      radius: radius,
+    );
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
-    final start = -math.pi / 2 + turn * 2 * math.pi;
-    canvas.drawArc(rect, start, math.pi * 1.5, false, paint);
+    final start = -math.pi / 2 + (fullCircle ? 0 : turn * 2 * math.pi);
+    final sweep = fullCircle ? math.pi * 2 : math.pi * 1.5;
+    canvas.drawArc(rect, start, sweep, false, paint);
   }
 
   @override
   bool shouldRepaint(covariant PircProgressPainter oldDelegate) =>
       oldDelegate.turn != turn ||
       oldDelegate.color != color ||
-      oldDelegate.strokeWidth != strokeWidth;
+      oldDelegate.strokeWidth != strokeWidth ||
+      oldDelegate.fullCircle != fullCircle;
 }
 
 /// Convenience alias for a [PircProgress] spinner.
