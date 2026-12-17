@@ -314,20 +314,17 @@ class _ResultReaderState extends ConsumerState<ResultReader> {
         ),
         actions: [
           if (versions.length > 1)
-            PopupMenuButton<int>(
+            PircActionMenu<int>(
               tooltip: l10n.resultVersions,
-              icon: const Icon(LucideIcons.history),
-              initialValue: selected.version,
+              icon: LucideIcons.history,
+              value: selected.version,
+              selectionGroup: true,
+              items: [
+                for (final a in versions)
+                  PircSelectOption(value: a.version, label: 'v${a.version}'),
+              ],
               onSelected: (v) =>
                   select(versions.firstWhere((a) => a.version == v)),
-              itemBuilder: (_) => [
-                for (final a in versions)
-                  CheckedPopupMenuItem(
-                    value: a.version,
-                    checked: a.version == selected.version,
-                    child: Text('v${a.version}'),
-                  ),
-              ],
             ),
           _CopyShare(artifact: selected),
         ],

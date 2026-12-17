@@ -1,13 +1,17 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/work/artifacts.dart';
 import 'package:pirc_app/src/work/result_reader.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
+
+const _menuKey = ValueKey<String>('pirc-select-menu');
 
 String _block(Map<String, Object?> data) =>
     '```pirc-artifact\n${jsonEncode(data)}\n```';
@@ -209,6 +213,56 @@ void main() {
           .offset,
       scrolled,
     );
+  });
+
+  appTest('version menu cancels without switching and selects with focus', (
+    tester,
+  ) async {
+    await _open(tester, [_report(1), _report(2)]);
+    await _openCard(tester, index: 0);
+    expect(find.text('API report · v2'), findsOneWidget);
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('Versions'), findsOneWidget);
+    await tester.tap(find.byTooltip('Versions'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsOneWidget);
+    expect(find.widgetWithText(PircOptionRow, 'v1'), findsOneWidget);
+    expect(find.widgetWithText(PircOptionRow, 'v2'), findsOneWidget);
+    expect(
+      tester.getSemantics(find.widgetWithText(PircOptionRow, 'v2')),
+      isSemantics(
+        label: 'v2',
+        isButton: true,
+        isEnabled: true,
+        isSelected: true,
+        isInMutuallyExclusiveGroup: true,
+        hasTapAction: true,
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(find.text('API report · v2'), findsOneWidget);
+    expect(find.text('API report · v1'), findsNothing);
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircActionMenu<int>>(),
+      isNotNull,
+    );
+
+    await tester.tap(find.byTooltip('Versions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PircOptionRow, 'v1'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(find.text('API report · v1'), findsOneWidget);
+    expect(find.text('API report · v2'), findsNothing);
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<PircActionMenu<int>>(),
+      isNotNull,
+    );
+    semantics.dispose();
   });
 
   appTest('a failed version: the last good one stays', (tester) async {
