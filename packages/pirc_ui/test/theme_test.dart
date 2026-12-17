@@ -1,24 +1,11 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
-Future<void> _pump(
-  WidgetTester tester,
-  Widget child, {
-  Brightness brightness = Brightness.light,
-  Size size = const Size(375, 800),
-}) async {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = size;
-  addTearDown(tester.view.reset);
-  await tester.pumpWidget(
-    MaterialApp(theme: PircTheme.of(brightness), home: child),
-  );
-}
+import 'support/theme_test_support.dart';
 
 void main() {
   for (final brightness in Brightness.values) {
@@ -43,7 +30,7 @@ void main() {
       ) async {
         final picked = <String>[];
         String? dialogResult;
-        await _pump(
+        await pumpTheme(
           tester,
           Scaffold(
             appBar: AppBar(title: const Text('Surface')),
@@ -244,7 +231,7 @@ void main() {
         (tester) async {
           var taps = 0;
           final colors = PircTheme.colors(brightness);
-          await _pump(
+          await pumpTheme(
             tester,
             Scaffold(
               body: SingleChildScrollView(
@@ -532,7 +519,7 @@ void main() {
       ) async {
         final colors = PircTheme.colors(brightness);
         String? dialogResult;
-        await _pump(
+        await pumpTheme(
           tester,
           Scaffold(
             body: Builder(
@@ -664,7 +651,7 @@ void main() {
       testWidgets('$brightness wraps long dialog and snackbar text at 280', (
         tester,
       ) async {
-        await _pump(
+        await pumpTheme(
           tester,
           Scaffold(
             body: Builder(
@@ -755,7 +742,7 @@ void main() {
       tester,
     ) async {
       for (final width in [320.0, 700.0]) {
-        await _pump(
+        await pumpTheme(
           tester,
           Scaffold(
             body: Builder(
@@ -859,7 +846,7 @@ void main() {
         var taps = 0;
         var selected = false;
         String? radioValue = 'a';
-        await _pump(
+        await pumpTheme(
           tester,
           Scaffold(
             body: StatefulBuilder(
@@ -999,6 +986,105 @@ void main() {
       });
     }
   });
+  group('icon buttons', () {
+    for (final brightness in Brightness.values) {
+      test('$brightness keeps standalone secondary and disabled faint', () {
+        final theme = PircTheme.of(brightness);
+        final colors = PircTheme.colors(brightness);
+        final style = theme.iconButtonTheme.style!;
+        expect(style.foregroundColor!.resolve({}), colors['text.secondary']);
+        expect(
+          style.foregroundColor!.resolve({WidgetState.disabled}),
+          colors['text.faint'],
+        );
+        expect(style.iconColor!.resolve({}), isNull);
+        expect(
+          style.iconColor!.resolve({WidgetState.disabled}),
+          colors['text.faint'],
+        );
+      });
+
+      testWidgets(
+        '$brightness renders ink AppBar icons and secondary standalone icons',
+        (tester) async {
+          final colors = PircTheme.colors(brightness);
+          await pumpTheme(
+            tester,
+            Builder(
+              builder: (context) => Scaffold(
+                appBar: AppBar(
+                  leading: IconButton(
+                    key: const Key('bar-leading'),
+                    onPressed: () {},
+                    icon: const Icon(Icons.menu),
+                  ),
+                  title: const Text('Title'),
+                  actions: [
+                    IconButton(
+                      key: const Key('bar-action'),
+                      onPressed: () {},
+                      icon: const Icon(Icons.add),
+                    ),
+                    IconButton(
+                      key: const Key('bar-disabled'),
+                      onPressed: null,
+                      icon: const Icon(Icons.more_vert),
+                    ),
+                    IconButton(
+                      key: const Key('bar-explicit'),
+                      style: IconButton.styleFrom(
+                        foregroundColor: colors['status.danger'],
+                      ),
+                      onPressed: () {},
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                body: Row(
+                  children: [
+                    IconButton(
+                      key: const Key('standalone'),
+                      onPressed: () {},
+                      icon: const Icon(Icons.edit),
+                    ),
+                    IconButton(
+                      key: const Key('standalone-disabled'),
+                      onPressed: null,
+                      icon: const Icon(Icons.delete),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            brightness: brightness,
+          );
+          await tester.pumpAndSettle();
+          Color? iconColor(Key key) {
+            final icon = find.descendant(
+              of: find.byKey(key),
+              matching: find.byType(Icon),
+            );
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.descendant(of: icon, matching: find.byType(RichText)),
+            );
+            return paragraph.text.style?.color;
+          }
+
+          expect(iconColor(const Key('standalone')), colors['text.secondary']);
+          expect(
+            iconColor(const Key('standalone-disabled')),
+            colors['text.faint'],
+          );
+          expect(iconColor(const Key('bar-leading')), colors['text.primary']);
+          expect(iconColor(const Key('bar-action')), colors['text.primary']);
+          expect(iconColor(const Key('bar-disabled')), colors['text.faint']);
+          expect(iconColor(const Key('bar-explicit')), colors['status.danger']);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  });
+
   group('title bar', () {
     for (final brightness in Brightness.values) {
       test('$brightness AppBar uses titleBar on the page colour', () {
@@ -1019,7 +1105,7 @@ void main() {
         tester,
       ) async {
         final colors = PircTheme.colors(brightness);
-        await _pump(
+        await pumpTheme(
           tester,
           Builder(
             builder: (context) => Scaffold(
@@ -1051,7 +1137,7 @@ void main() {
 
     testWidgets('terminal keeps its own bar background', (tester) async {
       final colors = PircTheme.colors(Brightness.dark);
-      await _pump(
+      await pumpTheme(
         tester,
         Theme(
           data: PircTheme.of(Brightness.dark),
@@ -1069,602 +1155,6 @@ void main() {
       final bar = tester.widget<AppBar>(find.byType(AppBar));
       expect(bar.backgroundColor, colors['terminal.bg']);
       expect(find.text('Terminal'), findsOneWidget);
-    });
-  });
-  group('controls', () {
-    for (final brightness in Brightness.values) {
-      test('$brightness shared control tokens', () {
-        final theme = PircTheme.of(brightness);
-        final colors = PircTheme.colors(brightness);
-        final switchTheme = theme.switchTheme;
-        expect(switchTheme.trackColor!.resolve({}), colors['line.strong']);
-        expect(
-          switchTheme.trackColor!.resolve({WidgetState.selected}),
-          colors['accent.default'],
-        );
-        expect(
-          switchTheme.overlayColor!.resolve({WidgetState.hovered}),
-          colors['fill.hover'],
-        );
-        expect(
-          switchTheme.overlayColor!.resolve({WidgetState.disabled}),
-          Colors.transparent,
-        );
-        final segmented = theme.segmentedButtonTheme.style!;
-        expect(
-          segmented.backgroundColor!.resolve({WidgetState.selected}),
-          colors['surface.layer'],
-        );
-        expect(segmented.backgroundColor!.resolve({}), colors['fill.hover']);
-        expect(
-          segmented.foregroundColor!.resolve({WidgetState.selected}),
-          colors['text.primary'],
-        );
-        expect(
-          segmented.textStyle!.resolve({})!.fontSize,
-          PircType.segment.size,
-        );
-        expect(
-          segmented.textStyle!.resolve({})!.height,
-          PircType.segment.lineHeight! / PircType.segment.size,
-        );
-        expect(
-          segmented.minimumSize!.resolve({}),
-          const Size(0, PircSize.segmentHeight),
-        );
-        expect(segmented.side!.resolve({})!.width, PircSize.strokeBorder);
-        expect(segmented.iconSize!.resolve({}), PircSize.iconRow);
-        expect(
-          segmented.overlayColor!.resolve({WidgetState.disabled}),
-          Colors.transparent,
-        );
-        final slider = theme.sliderTheme;
-        expect(slider.trackHeight, PircSize.sliderTrackHeight);
-        expect(slider.activeTrackColor, colors['action.primary']);
-        expect(slider.inactiveTrackColor, colors['line.strong']);
-        expect(slider.overlayColor, colors['fill.hoverStrong']);
-        expect(
-          slider.thumbColor,
-          brightness == Brightness.dark
-              ? colors['text.primary']
-              : colors['surface.page'],
-        );
-        final thumbShape = slider.thumbShape! as RoundSliderThumbShape;
-        expect(thumbShape.enabledThumbRadius, PircSize.sliderThumbRadius);
-        final overlayShape = slider.overlayShape! as RoundSliderOverlayShape;
-        expect(overlayShape.overlayRadius, PircSize.sliderOverlayRadius);
-        final tickShape = slider.tickMarkShape! as RoundSliderTickMarkShape;
-        expect(tickShape.tickMarkRadius, PircSize.sliderTickRadius);
-        final expansion = theme.expansionTileTheme;
-        expect(expansion.textColor, colors['text.primary']);
-        expect(expansion.collapsedIconColor, colors['text.secondary']);
-        expect(expansion.expansionAnimationStyle!.duration, PircMotion.enter);
-        expect(
-          expansion.expansionAnimationStyle!.reverseDuration,
-          PircMotion.exit,
-        );
-        final scrollbar = theme.scrollbarTheme;
-        expect(scrollbar.thickness!.resolve({}), PircSize.scrollbarThickness);
-        expect(
-          scrollbar.thickness!.resolve({WidgetState.hovered}),
-          PircSize.scrollbarThicknessHover,
-        );
-        expect(scrollbar.thumbColor!.resolve({}), colors['line.strong']);
-        expect(scrollbar.radius, Radius.circular(PircRadius.pill));
-        expect(scrollbar.trackVisibility!.resolve({}), isFalse);
-        expect(scrollbar.crossAxisMargin, PircSize.scrollbarMargin);
-        expect(scrollbar.mainAxisMargin, PircSize.scrollbarMargin);
-        expect(scrollbar.minThumbLength, PircSize.scrollbarMinThumbLength);
-        final tabs = theme.tabBarTheme;
-        final indicator = tabs.indicator! as BoxDecoration;
-        expect(indicator.color, colors['fill.hoverStrong']);
-        expect(tabs.dividerColor, colors['line.hairline']);
-        expect(tabs.dividerHeight, PircSize.strokeBorder);
-        expect(tabs.labelColor, colors['text.primary']);
-        expect(tabs.unselectedLabelColor, colors['text.muted']);
-        expect(tabs.labelStyle?.fontSize, PircType.tabLabel.size);
-        expect(
-          tabs.unselectedLabelStyle?.fontSize,
-          PircType.tabUnselected.size,
-        );
-        expect(tabs.unselectedLabelStyle?.fontWeight, FontWeight.w400);
-        expect(tabs.splashFactory, NoSplash.splashFactory);
-        expect(
-          tabs.overlayColor!.resolve({WidgetState.hovered}),
-          colors['fill.hover'],
-        );
-        final progress = theme.progressIndicatorTheme;
-        expect(progress.color, colors['accent.default']);
-        expect(progress.strokeWidth, PircSize.progressStrokeWidth);
-        expect(progress.linearTrackColor, colors['surface.subtle']);
-        expect(progress.linearMinHeight, PircSize.progressLinearMinHeight);
-        final bar = theme.navigationBarTheme;
-        expect(bar.backgroundColor, colors['surface.page']);
-        expect(bar.surfaceTintColor, Colors.transparent);
-        expect(bar.indicatorColor, colors['accent.soft']);
-        expect(bar.height, PircSize.tabBarHeight);
-        expect(
-          bar.labelTextStyle!.resolve({WidgetState.selected})!.color,
-          colors['accent.pressed'],
-        );
-        expect(
-          bar.labelTextStyle!.resolve({WidgetState.selected})!.fontSize,
-          PircType.navigationLabel.size,
-        );
-        expect(
-          bar.labelTextStyle!.resolve({WidgetState.selected})!.height,
-          PircType.navigationLabel.lineHeight! / PircType.navigationLabel.size,
-        );
-        expect(bar.labelTextStyle!.resolve({})!.color, colors['text.muted']);
-        expect(
-          bar.iconTheme!.resolve({WidgetState.selected})!.color,
-          colors['accent.default'],
-        );
-        expect(
-          bar.overlayColor!.resolve({WidgetState.disabled}),
-          Colors.transparent,
-        );
-        final rail = theme.navigationRailTheme;
-        expect(rail.backgroundColor, colors['surface.sidebar']);
-        expect(rail.indicatorColor, colors['accent.soft']);
-        expect(rail.selectedIconTheme!.color, colors['accent.default']);
-        expect(rail.unselectedIconTheme!.color, colors['text.muted']);
-        expect(
-          rail.selectedLabelTextStyle?.fontSize,
-          PircType.navigationLabel.size,
-        );
-        expect(
-          rail.unselectedLabelTextStyle?.fontSize,
-          PircType.navigationLabel.size,
-        );
-        final badge = theme.badgeTheme;
-        expect(badge.textStyle?.fontSize, PircType.badge.size);
-        expect(
-          badge.textStyle?.height,
-          PircType.badge.lineHeight! / PircType.badge.size,
-        );
-        expect(badge.textStyle?.fontWeight, FontWeight.w700);
-        expect(badge.largeSize, PircSize.badgeHeight);
-      });
-
-      testWidgets(
-        '$brightness switches, segments, slider, expansion and tabs',
-        (tester) async {
-          var on = false;
-          var segment = false;
-          var slider = 0.2;
-          await _pump(
-            tester,
-            Scaffold(
-              body: StatefulBuilder(
-                builder: (context, setState) => SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Switch(
-                        key: const Key('switch'),
-                        value: on,
-                        onChanged: (value) => setState(() => on = value),
-                      ),
-                      const Switch(
-                        key: Key('switch-disabled'),
-                        value: true,
-                        onChanged: null,
-                      ),
-                      SegmentedButton<bool>(
-                        key: const Key('segments'),
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(value: false, label: Text('Off')),
-                          ButtonSegment(value: true, label: Text('On')),
-                        ],
-                        selected: {segment},
-                        onSelectionChanged: (values) =>
-                            setState(() => segment = values.contains(true)),
-                      ),
-                      SegmentedButton<bool>(
-                        key: const Key('segments-disabled'),
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(
-                            value: false,
-                            label: Text('Locked off'),
-                          ),
-                          ButtonSegment(value: true, label: Text('Locked on')),
-                        ],
-                        selected: const {false},
-                        onSelectionChanged: null,
-                      ),
-                      Slider(
-                        key: const Key('slider'),
-                        value: slider,
-                        onChanged: (value) => setState(() => slider = value),
-                      ),
-                      const Slider(
-                        key: Key('slider-disabled'),
-                        value: 0.4,
-                        onChanged: null,
-                      ),
-                      ExpansionTile(
-                        key: const Key('expansion'),
-                        title: const Text('Details'),
-                        children: const [Text('Expanded content')],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            brightness: brightness,
-          );
-          await tester.tap(find.byKey(const Key('switch')));
-          await tester.pumpAndSettle();
-          expect(
-            tester.widget<Switch>(find.byKey(const Key('switch'))).value,
-            isTrue,
-          );
-          await tester.tap(find.byKey(const Key('switch-disabled')));
-          await tester.pump();
-          expect(
-            tester
-                .widget<Switch>(find.byKey(const Key('switch-disabled')))
-                .value,
-            isTrue,
-          );
-
-          await tester.tap(find.text('On'));
-          await tester.pumpAndSettle();
-          expect(
-            tester
-                .widget<SegmentedButton<bool>>(
-                  find.byKey(const Key('segments')),
-                )
-                .selected,
-            {true},
-          );
-          await tester.tap(find.text('Locked on'));
-          await tester.pump();
-          expect(
-            tester
-                .widget<SegmentedButton<bool>>(
-                  find.byKey(const Key('segments-disabled')),
-                )
-                .selected,
-            {false},
-          );
-
-          await tester.drag(
-            find.byKey(const Key('slider')),
-            const Offset(80, 0),
-          );
-          await tester.pumpAndSettle();
-          expect(
-            tester.widget<Slider>(find.byKey(const Key('slider'))).value,
-            greaterThan(0.2),
-          );
-          final disabledSlider = tester
-              .widget<Slider>(find.byKey(const Key('slider-disabled')))
-              .value;
-          await tester.drag(
-            find.byKey(const Key('slider-disabled')),
-            const Offset(80, 0),
-          );
-          await tester.pump();
-          expect(
-            tester
-                .widget<Slider>(find.byKey(const Key('slider-disabled')))
-                .value,
-            disabledSlider,
-          );
-
-          expect(find.text('Expanded content'), findsNothing);
-          await tester.tap(find.text('Details'));
-          await tester.pumpAndSettle();
-          expect(find.text('Expanded content'), findsOneWidget);
-          await tester.tap(find.text('Details'));
-          await tester.pumpAndSettle();
-          expect(find.text('Expanded content'), findsNothing);
-
-          // Tabs and scrollbar.
-          await _pump(
-            tester,
-            DefaultTabController(
-              length: 2,
-              child: Scaffold(
-                body: Column(
-                  children: [
-                    const TabBar(
-                      key: Key('tabs'),
-                      tabs: [
-                        Tab(text: 'Tab one'),
-                        Tab(text: 'Tab two'),
-                      ],
-                    ),
-                    Expanded(
-                      child: TabBarView(
-                        children: [
-                          const Text('Page one'),
-                          Scrollbar(
-                            child: ListView(
-                              children: [
-                                for (var i = 0; i < 30; i++)
-                                  SizedBox(height: 40, child: Text('Line $i')),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            brightness: brightness,
-          );
-          await tester.tap(find.text('Tab two'));
-          await tester.pumpAndSettle();
-          expect(find.text('Page one'), findsNothing);
-          expect(find.text('Line 0'), findsOneWidget);
-          expect(find.byType(Scrollbar), findsOneWidget);
-        },
-      );
-
-      testWidgets('$brightness bottom bar and rail select destinations', (
-        tester,
-      ) async {
-        var barIndex = 0;
-        var railIndex = 0;
-        await _pump(
-          tester,
-          StatefulBuilder(
-            builder: (context, setState) => Scaffold(
-              body: SizedBox(
-                height: 260,
-                child: Row(
-                  children: [
-                    NavigationRail(
-                      selectedIndex: railIndex,
-                      onDestinationSelected: (index) =>
-                          setState(() => railIndex = index),
-                      destinations: const [
-                        NavigationRailDestination(
-                          icon: Icon(Icons.chat),
-                          label: Text('Rail chat'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.calendar_today),
-                          label: Text('Cal'),
-                        ),
-                      ],
-                    ),
-                    const Expanded(child: SizedBox()),
-                  ],
-                ),
-              ),
-              bottomNavigationBar: NavigationBar(
-                selectedIndex: barIndex,
-                onDestinationSelected: (index) =>
-                    setState(() => barIndex = index),
-                destinations: const [
-                  NavigationDestination(
-                    icon: Icon(Icons.chat_bubble_outline),
-                    selectedIcon: Icon(Icons.chat_bubble),
-                    label: 'Chat',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.calendar_today_outlined),
-                    selectedIcon: Icon(Icons.calendar_today),
-                    label: 'Calendar',
-                  ),
-                ],
-              ),
-            ),
-          ),
-          brightness: brightness,
-        );
-        await tester.tap(find.text('Calendar'));
-        await tester.pumpAndSettle();
-        expect(barIndex, 1);
-        await tester.tap(
-          find.descendant(
-            of: find.byType(NavigationRail),
-            matching: find.byIcon(Icons.calendar_today),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(railIndex, 1);
-        expect(tester.takeException(), isNull);
-      });
-    }
-  });
-
-  group('progress', () {
-    test('the generated size tokens map to the three steps', () {
-      expect(PircProgressSize.compact.dimension, PircSize.progressCompact);
-      expect(PircProgressSize.inline.dimension, PircSize.progressInline);
-      expect(PircProgressSize.block.dimension, PircSize.progressBlock);
-      expect(PircProgressSize.inline.strokeWidth, PircSize.progressStrokeWidth);
-      expect(PircProgressSize.compact.dimension, 12);
-      expect(PircProgressSize.inline.dimension, 16);
-      expect(PircProgressSize.block.dimension, 20);
-    });
-
-    for (final brightness in Brightness.values) {
-      testWidgets('$brightness draws 12, 16 and 20 at the token stroke', (
-        tester,
-      ) async {
-        final colors = PircTheme.colors(brightness);
-        await _pump(
-          tester,
-          PircMotionScope(
-            preference: PircMotionPreference.reduced,
-            child: Column(
-              children: [
-                for (final size in PircProgressSize.values)
-                  PircProgress(
-                    key: ValueKey(size),
-                    size: size,
-                    semanticLabel: 'Loading ${size.name}',
-                  ),
-              ],
-            ),
-          ),
-          brightness: brightness,
-        );
-        for (final size in PircProgressSize.values) {
-          final finder = find.byKey(ValueKey(size));
-          expect(tester.getSize(finder), Size.square(size.dimension));
-          final paint = tester.widget<CustomPaint>(
-            find.descendant(of: finder, matching: find.byType(CustomPaint)),
-          );
-          final painter = paint.painter! as PircProgressPainter;
-          expect(painter.color, colors['accent.default']);
-          expect(painter.strokeWidth, PircSize.progressStrokeWidth);
-          expect(painter.turn, 0);
-          expect(painter.fullCircle, isTrue);
-          final radius = (size.dimension - PircSize.progressStrokeWidth) / 2;
-          final expectedRect = Rect.fromCircle(
-            center: Offset(size.dimension / 2, size.dimension / 2),
-            radius: radius,
-          );
-          expect(
-            expectedRect.inflate(PircSize.progressStrokeWidth / 2),
-            Offset.zero & Size.square(size.dimension),
-          );
-          void paintProgress(Canvas canvas) =>
-              painter.paint(canvas, Size.square(size.dimension));
-          expect(
-            paintProgress,
-            paints..arc(
-              rect: expectedRect,
-              startAngle: -math.pi / 2,
-              sweepAngle: math.pi * 2,
-              useCenter: false,
-              color: colors['accent.default'],
-              strokeWidth: PircSize.progressStrokeWidth,
-              style: PaintingStyle.stroke,
-              strokeCap: StrokeCap.round,
-            ),
-          );
-          expect(find.bySemanticsLabel('Loading ${size.name}'), findsOneWidget);
-        }
-        final before =
-            tester
-                    .widget<CustomPaint>(
-                      find.descendant(
-                        of: find.byKey(const ValueKey(PircProgressSize.inline)),
-                        matching: find.byType(CustomPaint),
-                      ),
-                    )
-                    .painter!
-                as PircProgressPainter;
-        await tester.pump(PircMotion.ringLap);
-        final after =
-            tester
-                    .widget<CustomPaint>(
-                      find.descendant(
-                        of: find.byKey(const ValueKey(PircProgressSize.inline)),
-                        matching: find.byType(CustomPaint),
-                      ),
-                    )
-                    .painter!
-                as PircProgressPainter;
-        expect(after.turn, before.turn);
-      });
-    }
-
-    testWidgets('an outer SizedBox limits the drawn size', (tester) async {
-      await _pump(
-        tester,
-        const Center(
-          child: SizedBox(
-            width: 12,
-            height: 12,
-            child: PircProgress(
-              key: Key('limited'),
-              size: PircProgressSize.block,
-            ),
-          ),
-        ),
-      );
-      expect(
-        tester.getSize(find.byKey(const Key('limited'))),
-        const Size(12, 12),
-      );
-    });
-
-    testWidgets('loops only while the motion policy allows loops', (
-      tester,
-    ) async {
-      Widget app(PircMotionPreference preference, {bool system = false}) =>
-          MaterialApp(
-            theme: PircTheme.of(Brightness.light),
-            home: MediaQuery(
-              data: MediaQueryData(disableAnimations: system),
-              child: PircMotionScope(
-                preference: preference,
-                child: const Center(
-                  child: PircProgress(
-                    key: Key('spinner'),
-                    semanticLabel: 'Loading',
-                  ),
-                ),
-              ),
-            ),
-          );
-      PircProgressPainter painter() {
-        final paint = tester.widget<CustomPaint>(
-          find.descendant(
-            of: find.byKey(const Key('spinner')),
-            matching: find.byType(CustomPaint),
-          ),
-        );
-        return paint.painter! as PircProgressPainter;
-      }
-
-      await tester.pumpWidget(app(PircMotionPreference.full));
-      await tester.pump();
-      expect(painter().turn, 0);
-      expect(painter().fullCircle, isFalse);
-      expect(find.bySemanticsLabel('Loading'), findsOneWidget);
-      await tester.pump(PircMotion.ringLap ~/ 2);
-      expect(painter().turn, closeTo(0.5, 0.02));
-
-      await tester.pumpWidget(app(PircMotionPreference.reduced));
-      await tester.pump();
-      expect(painter().turn, 0);
-      expect(painter().fullCircle, isTrue);
-      expect(find.bySemanticsLabel('Loading'), findsOneWidget);
-      await tester.pump(PircMotion.ringLap);
-      expect(painter().turn, 0);
-      expect(painter().fullCircle, isTrue);
-      expect(tester.binding.hasScheduledFrame, isFalse);
-
-      await tester.pumpWidget(app(PircMotionPreference.off));
-      await tester.pump();
-      expect(painter().turn, 0);
-      expect(painter().fullCircle, isTrue);
-      expect(find.bySemanticsLabel('Loading'), findsOneWidget);
-      await tester.pump(PircMotion.ringLap);
-      expect(painter().turn, 0);
-
-      await tester.pumpWidget(app(PircMotionPreference.full, system: true));
-      await tester.pump();
-      expect(painter().turn, 0);
-      expect(painter().fullCircle, isTrue);
-      expect(find.bySemanticsLabel('Loading'), findsOneWidget);
-      await tester.pump(PircMotion.ringLap ~/ 2);
-      expect(painter().turn, 0);
-
-      await tester.pumpWidget(app(PircMotionPreference.full));
-      await tester.pump();
-      expect(painter().fullCircle, isFalse);
-      expect(find.bySemanticsLabel('Loading'), findsOneWidget);
-      await tester.pump(PircMotion.ringLap ~/ 4);
-      expect(painter().turn, closeTo(0.25, 0.02));
-
-      await tester.pumpWidget(const SizedBox());
     });
   });
 }

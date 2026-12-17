@@ -123,6 +123,18 @@ abstract final class PircTheme {
       brightness: brightness,
       textTheme: rawTextTheme,
     ).textTheme;
+    final iconButtonForeground = WidgetStateProperty.resolveWith<Color?>(
+      (states) => states.contains(WidgetState.disabled)
+          ? colors['text.faint']
+          : colors['text.secondary'],
+    );
+    // Material 3 AppBar overrides foregroundColor for leading/actions, but
+    // preserves iconColor. Keep only the disabled token here so enabled AppBar
+    // buttons inherit the bar's ink colour while standalone buttons stay muted.
+    final disabledIconColor = WidgetStateProperty.resolveWith<Color?>(
+      (states) =>
+          states.contains(WidgetState.disabled) ? colors['text.faint'] : null,
+    );
     final theme = ThemeData(
       useMaterial3: true,
       brightness: brightness,
@@ -162,16 +174,8 @@ abstract final class PircTheme {
       ),
       iconButtonTheme: IconButtonThemeData(
         style: ButtonStyle(
-          foregroundColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.disabled)
-                ? colors['text.faint']
-                : colors['text.secondary'],
-          ),
-          iconColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.disabled)
-                ? colors['text.faint']
-                : colors['text.secondary'],
-          ),
+          foregroundColor: iconButtonForeground,
+          iconColor: disabledIconColor,
           backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
           overlayColor: pircButtonOverlay(colors),
           shape: const WidgetStatePropertyAll(CircleBorder()),
