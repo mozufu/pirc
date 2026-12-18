@@ -849,6 +849,83 @@ void main() {
       expect(find.byKey(const Key('pairing-success')), findsNothing);
     });
 
+    appTest('an ordinary offline retry never reports pairing success', (
+      tester,
+    ) async {
+      final gateway = FakeGateway()
+        ..sendError = const TransportException('down');
+      final saved = Saved(
+        prefs: {
+          PrefKeys.firstRunSeen: true,
+          PrefKeys.gatewayUrl: 'https://gateway.test/',
+        },
+      );
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        saved: saved,
+        settle: false,
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
+      expect(container.read(connectionProvider).pairingInProgress, isFalse);
+      expect(_path(container), '/chat');
+
+      gateway.sendError = null;
+      container.read(connectionProvider.notifier).retryNow();
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      expect(container.read(pairingSuccessProvider), isFalse);
+      expect(find.byKey(const Key('pairing-success')), findsNothing);
+      expect(_path(container), '/chat');
+    });
+
+    appTest('a stale pairing connection after unpair is ignored', (
+      tester,
+    ) async {
+      final gateway = _HoldGateway();
+      final hold = Completer<void>();
+      gateway.holds[1] = hold;
+      final saved = Saved.unpaired();
+      final container = await pumpApp(tester, gateway: gateway, saved: saved);
+      expect(_path(container), '/pair');
+      final saving = container
+          .read(connectionProvider.notifier)
+          .savePairing(Uri.parse('https://gateway.test/'), 'new-token');
+      await _pumpUntil(
+        tester,
+        () =>
+            container.read(connectionProvider).phase ==
+            ConnectionPhase.connecting,
+      );
+      expect(container.read(connectionProvider).pairingInProgress, isTrue);
+      expect(saved.secrets.values[deviceTokenKey], 'new-token');
+
+      await container.read(connectionProvider.notifier).unpair();
+      await tester.pump();
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.unpaired,
+      );
+      expect(container.read(connectionProvider).pairingInProgress, isFalse);
+      expect(container.read(pairingSuccessProvider), isFalse);
+
+      hold.complete();
+      await saving;
+      await tester.pumpAndSettle();
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.unpaired,
+      );
+      expect(container.read(connectionProvider).pairingSucceeded, isFalse);
+      expect(container.read(connectionProvider).pairingInProgress, isFalse);
+      expect(container.read(pairingSuccessProvider), isFalse);
+      expect(find.byKey(const Key('pairing-success')), findsNothing);
+      expect(saved.secrets.values, isEmpty);
+      expect(_path(container), '/pair');
+    });
+
     appTest('unpair keeps the marker and a later launch pairs directly', (
       tester,
     ) async {
@@ -995,16 +1072,31 @@ void main() {
       );
       expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
       expect(_path(container), '/pair');
-      expect(find.byKey(const Key('pairing-link')), findsOneWidget);
+      expect(find.byKey(const Key('pairing-status')), findsOneWidget);
+      expect(find.text('The Gateway could not be reached.'), findsOneWidget);
+      final retry = find.byKey(const Key('pairing-retry'));
+      expect(retry, findsOneWidget);
+      expect(tester.widget(retry), isA<FilledButton>());
+      expect(find.byKey(const Key('pairing-submit')), findsNothing);
+      expect(
+        find.byKey(const Key('pairing-link'), skipOffstage: false),
+        findsNothing,
+      );
       expect(container.read(pairingSuccessProvider), isFalse);
       expect(find.byKey(const Key('pairing-success')), findsNothing);
       expect(saved.secrets.values[deviceTokenKey], 'new-token');
+      expect(gateway.calls, 2);
 
       gateway.failConnection = false;
-      await tester.tap(find.byKey(const Key('pairing-submit')));
+      await tester.tap(retry);
       await tester.pumpAndSettle();
+      expect(gateway.calls, 3);
       expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      expect(container.read(pairingSuccessProvider), isTrue);
       expect(_path(container), '/chat');
+      expect(find.byKey(const Key('pairing-success')), findsOneWidget);
+      expect(find.text('Paired and connected'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
       expect(find.byKey(const Key('pairing-success')), findsOneWidget);
     });
   });

@@ -148,8 +148,12 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   int _attempts = 0;
   int _generation = 0;
   ({Uri gateway, String? account})? _session;
+
+  /// A genuinely new pairing saved its token and is waiting for its first
+  /// real online connection, including offline automatic or manual retries.
+  /// Cleared when that connection succeeds, a new start replaces it, or the
+  /// pairing ends. Ordinary saved-credential retries leave it false.
   bool _pairing = false;
-  bool _pairingAttempt = false;
   final _random = Random();
 
   @override
@@ -201,14 +205,12 @@ class ConnectionController extends Notifier<ConnectionStatus> {
 
   Future<void> _start({required bool pairing}) async {
     _pairing = pairing;
-    _pairingAttempt = pairing;
     final generation = ++_generation;
     _retry?.cancel();
     final saved = await _saved();
     if (generation != _generation) return;
     if (saved == null) {
       _pairing = false;
-      _pairingAttempt = false;
       _session = null;
       state = const ConnectionStatus(ConnectionPhase.unpaired);
       return;
@@ -233,7 +235,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     state = ConnectionStatus(
       ConnectionPhase.connecting,
       restoringSession: restoring,
-      pairingInProgress: _pairingAttempt,
+      pairingInProgress: _pairing,
     );
     await _connect(generation, gateway, transport);
   }
@@ -258,7 +260,6 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       if (generation != _generation) return;
       final paired = _pairing;
       _pairing = false;
-      _pairingAttempt = false;
       _attempts = 0;
       _account = capabilities.accountUser;
       _session = (gateway: gateway, account: capabilities.accountUser);
@@ -274,7 +275,9 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       );
     } on PircException catch (error) {
       if (generation != _generation) return;
-      _pairing = false;
+      // Keep the new pairing pending across a reachable retry; only a real
+      // online connection completes it. A fatal refusal or replacement
+      // clears it in _set/_start.
       if (!_handleFatal(error)) {
         _goOffline(error, () => _connect(generation, gateway, transport));
       }
@@ -282,23 +285,24 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   }
 
   void _goOffline(Object error, Future<void> Function() again) {
-    _pairing = false;
     state = ConnectionStatus(
       ConnectionPhase.offline,
       connection: state.connection,
       error: error,
       restoringSession: state.restoringSession,
-      pairingInProgress: _pairingAttempt,
+      pairingInProgress: _pairing,
     );
     final delay = reconnectDelay(_attempts++, _random.nextDouble());
     _retry = Timer(delay, () => unawaited(again()));
   }
 
-  /// Connectivity regained or the app came back: try at once.
+  /// Connectivity regained or the app came back: try at once. A retry from
+  /// the pairing page completes the pending new pairing; an ordinary offline
+  /// saved pairing stays ordinary and never reports pairing success.
   void retryNow() {
     if (state.phase != ConnectionPhase.offline) return;
     _attempts = 0;
-    unawaited(start());
+    unawaited(_start(pairing: _pairing));
   }
 
   /// A screen hit [error]; fatal ones change the phase. Returns whether the
@@ -366,7 +370,6 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     bool pairingExpired = false,
   }) {
     _pairing = false;
-    _pairingAttempt = false;
     _generation++;
     _retry?.cancel();
     ref.read(managementGrantProvider.notifier).set(null);
@@ -449,7 +452,6 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   /// fresh session, not a retry of the previous account's router tree.
   Future<void> savePairing(Uri gateway, String token) async {
     _pairing = false;
-    _pairingAttempt = false;
     _session = null;
     await _closeMedia();
     await ref.read(secretStoreProvider).write(deviceTokenKey, token);
