@@ -8,6 +8,7 @@ import 'tokens.g.dart';
 
 part 'pane_transition.dart';
 part 'pane_edge_gesture.dart';
+part 'pane_side.dart';
 part 'pane_presentation.dart';
 
 /// The base content identity (no open item). Content identities never equal
@@ -190,7 +191,7 @@ class AdaptiveScaffold extends StatefulWidget {
 }
 
 class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
-    with SingleTickerProviderStateMixin
+    with TickerProviderStateMixin
     implements _PircPaneHost {
   final _listKey = GlobalKey(debugLabel: 'list pane');
   final _sideKey = GlobalKey(debugLabel: 'side pane');
@@ -204,6 +205,24 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     // framework compress that duration to 5% under system disableAnimations.
     animationBehavior: AnimationBehavior.preserve,
   );
+
+  late final AnimationController _sideAnim = AnimationController(
+    vsync: this,
+    duration: PircMotion.enter,
+    value: 0,
+    animationBehavior: AnimationBehavior.preserve,
+  );
+  _SidePhase _sidePhase = _SidePhase.hidden;
+  double _sideProgress = 0;
+  double? _sideAnimationTarget;
+  bool _sideCompletionScheduled = false;
+  Widget? _sideWidget;
+  bool _sideDragCommitted = false;
+  bool _sideDragStale = false;
+  PircLayout? _sideGestureLayout;
+  double _sideGestureWidth = 0;
+  FocusNode? _sideGestureFocus;
+  FocusNode? _sideReturnFocus;
 
   PircMotionPolicy? _policy;
   PircPaneDirection _direction = PircPaneDirection.forward;
@@ -245,6 +264,12 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     _anim.value = 1;
     _anim.addListener(_onAnimTick);
     _anim.addStatusListener(_onAnimStatus);
+    _sideWidget = widget.side;
+    _sideProgress = widget.side != null ? 1 : 0;
+    _sidePhase = widget.side != null ? _SidePhase.open : _SidePhase.hidden;
+    _sideAnim.value = _sideProgress;
+    _sideAnim.addListener(_onSideAnimTick);
+    _sideAnim.addStatusListener(_onSideAnimStatus);
     _attachController(widget.paneController);
     _publish();
   }
@@ -257,6 +282,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     _policy = policy;
     if (previous != null && previous != policy) {
       _applyMotionChange(policy);
+      _applySideMotionChange(policy);
     }
   }
 
@@ -268,6 +294,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       _attachController(widget.paneController);
       _publish();
     }
+    _onSideWidgetUpdated(oldWidget.side, widget.side);
     if (_phase == PircPanePhase.dragging &&
         !_backCommitted &&
         (!widget.canGoBack || widget.onBack == null)) {
@@ -299,6 +326,9 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     _anim.removeListener(_onAnimTick);
     _anim.removeStatusListener(_onAnimStatus);
     _anim.dispose();
+    _sideAnim.removeListener(_onSideAnimTick);
+    _sideAnim.removeStatusListener(_onSideAnimStatus);
+    _sideAnim.dispose();
     widget.paneController?._attach(null);
     super.dispose();
   }
@@ -328,6 +358,10 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       phase: _phase,
       progress: _progress,
     );
+  }
+
+  void _sideRebuild() {
+    if (mounted) setState(() {});
   }
 
   // ---------------------------------------------------------------------------
@@ -1078,6 +1112,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       _policy = policy;
       if (previous != null && previous != policy) {
         _applyMotionChange(policy);
+        _applySideMotionChange(policy);
       }
     }
     return _PircPaneAnchorScope(
@@ -1086,22 +1121,20 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
         builder: (context, constraints) {
           final layout = PircLayout.forWidth(constraints.maxWidth);
           _currentLayout = layout;
+          _checkSideGestureLayout(layout);
           final colors = PircColorTokens.of(context);
           final divider = VerticalDivider(
             width: 1,
             thickness: 1,
             color: colors['line.hairline'],
           );
-          final hasSide = widget.side != null;
-          final side = widget.side ?? const SizedBox.shrink();
-
           Widget body;
           switch (layout) {
             case PircLayout.compact:
+              body = _buildSlideBody(context, layout);
             case PircLayout.portrait:
-              body = _buildSlideBody(context, layout, side, hasSide);
+              body = _buildPortraitBody(context, layout, divider);
             case PircLayout.landscape:
-              final areaVisible = !hasSide;
               body = Row(
                 children: [
                   SizedBox(
@@ -1115,58 +1148,11 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
                     ),
                   ),
                   divider,
-                  Expanded(
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Positioned.fill(
-                          child: _visibilityGate(
-                            visible: areaVisible,
-                            child: _crossfadeContent(
-                              context,
-                              layout,
-                              areaVisible: areaVisible,
-                            ),
-                          ),
-                        ),
-                        _paneWithVisibility(_sideKey, side, visible: hasSide),
-                      ],
-                    ),
-                  ),
+                  Expanded(child: _buildLandscapeArea(context, layout)),
                 ],
               );
             case PircLayout.desktop:
-              body = Row(
-                children: [
-                  SizedBox(
-                    width: layout.listWidth,
-                    child: _listLayer(
-                      visible: true,
-                      interactive: true,
-                      translateFraction: 0,
-                      opacity: 1,
-                      tickerEnabled: true,
-                    ),
-                  ),
-                  divider,
-                  Expanded(
-                    child: _crossfadeContent(
-                      context,
-                      layout,
-                      areaVisible: true,
-                    ),
-                  ),
-                  if (hasSide) divider,
-                  SizedBox(
-                    width: hasSide ? layout.sideWidth : 0,
-                    child: _paneWithVisibility(
-                      _sideKey,
-                      side,
-                      visible: hasSide,
-                    ),
-                  ),
-                ],
-              );
+              body = _buildDesktopBody(context, layout, divider);
           }
 
           if (layout == PircLayout.compact) {
@@ -1185,6 +1171,9 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
                 ],
               ),
             );
+          }
+          if (layout == PircLayout.portrait) {
+            return Scaffold(body: SafeArea(child: body));
           }
           return Scaffold(
             body: SafeArea(

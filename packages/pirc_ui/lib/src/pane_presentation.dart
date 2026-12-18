@@ -319,6 +319,7 @@ extension _PanePresentation on _AdaptiveScaffoldState {
     BuildContext context,
     PircLayout layout, {
     required bool areaVisible,
+    double opacity = 1.0,
   }) {
     final policy = _currentPolicy;
     _PaneEntry? sourceEntry;
@@ -356,6 +357,8 @@ extension _PanePresentation on _AdaptiveScaffoldState {
       sourceOpacity = 1 - fade;
       destOpacity = fade;
     }
+    sourceOpacity *= opacity;
+    destOpacity *= opacity;
 
     final children = <Widget>[];
     if (sourceEntry != null || sourceIsBase) {
@@ -399,21 +402,6 @@ extension _PanePresentation on _AdaptiveScaffoldState {
     return Stack(fit: StackFit.expand, children: children);
   }
 
-  Widget _visibilityGate({required bool visible, required Widget child}) =>
-      Offstage(
-        offstage: !visible,
-        child: TickerMode(
-          enabled: visible,
-          child: ExcludeSemantics(
-            excluding: !visible,
-            child: ExcludeFocus(
-              excluding: !visible,
-              child: IgnorePointer(ignoring: !visible, child: child),
-            ),
-          ),
-        ),
-      );
-
   Widget _slideContent(BuildContext context, PircLayout layout) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -445,15 +433,9 @@ extension _PanePresentation on _AdaptiveScaffoldState {
     );
   }
 
-  Widget _buildSlideBody(
-    BuildContext context,
-    PircLayout layout,
-    Widget side,
-    bool hasSide,
-  ) {
-    final colors = PircColorTokens.of(context);
-    final sideCovers =
-        hasSide && (layout == PircLayout.compact || widget.sideFullPage);
+  Widget _buildSlideBody(BuildContext context, PircLayout layout) {
+    final fullPage = _isFullPageSide(layout);
+    final sideCovers = fullPage && widget.side != null;
     final slide = _PircPaneVisibility(
       visible: !sideCovers,
       child: ExcludeSemantics(
@@ -462,7 +444,10 @@ extension _PanePresentation on _AdaptiveScaffoldState {
           excluding: sideCovers,
           child: IgnorePointer(
             ignoring: sideCovers,
-            child: _slideContent(context, layout),
+            child: TickerMode(
+              enabled: !sideCovers,
+              child: _slideContent(context, layout),
+            ),
           ),
         ),
       ),
@@ -471,57 +456,8 @@ extension _PanePresentation on _AdaptiveScaffoldState {
       fit: StackFit.expand,
       children: [
         Positioned.fill(child: slide),
-        if (layout == PircLayout.compact || widget.sideFullPage)
-          _paneWithVisibility(_sideKey, side, visible: hasSide)
-        else ...[
-          if (hasSide && widget.onSideDismiss != null)
-            Positioned.fill(
-              child: GestureDetector(
-                key: const ValueKey('side-barrier'),
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onSideDismiss,
-              ),
-            ),
-          Positioned(
-            top: 0,
-            right: 0,
-            bottom: 0,
-            width: layout.sideWidth,
-            child: _paneWithVisibility(
-              _sideKey,
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors['surface.layer'],
-                  boxShadow:
-                      Theme.of(
-                        context,
-                      ).extension<PircElevationTokens>()?.float ??
-                      const [],
-                ),
-                child: side,
-              ),
-              visible: hasSide,
-            ),
-          ),
-        ],
+        if (fullPage) Positioned.fill(child: _buildFullPageSideLayer(layout)),
       ],
     );
   }
-
-  Widget _paneWithVisibility(
-    GlobalKey key,
-    Widget child, {
-    bool visible = true,
-  }) => _PircPaneVisibility(
-    visible: visible,
-    child: _pane(key, child, visible: visible),
-  );
-
-  Widget _pane(GlobalKey key, Widget child, {bool visible = true}) => Offstage(
-    offstage: !visible,
-    child: TickerMode(
-      enabled: visible,
-      child: KeyedSubtree(key: key, child: child),
-    ),
-  );
 }

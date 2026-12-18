@@ -198,6 +198,7 @@ void main() {
     expect(tester.getSize(find.byKey(const Key('list'))).width, 320);
     expect(_visible(tester, const Key('content')), isTrue);
     await tester.pumpWidget(_frame(open: true, side: true));
+    await tester.pumpAndSettle();
     expect(_visible(tester, const Key('content')), isFalse);
     expect(_visible(tester, const Key('side')), isTrue);
   });
@@ -213,6 +214,7 @@ void main() {
     expect(tester.getSize(find.byKey(const Key('list'))).width, 340);
     expect(tester.getSize(find.byKey(const Key('content'))).width, 760);
     await tester.pumpWidget(_frame(open: true, side: true));
+    await tester.pumpAndSettle();
     expect(tester.getSize(find.byKey(const Key('side'))).width, 400);
     expect(_visible(tester, const Key('side')), isTrue);
     expect(tester.getTopRight(find.byKey(const Key('side'))).dx, 1300);
