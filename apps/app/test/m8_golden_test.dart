@@ -156,6 +156,25 @@ class _Pairing {
   }
 }
 
+Future<void> _showPairingV2(WidgetTester tester) async {
+  if (find.byKey(const Key('pairing-v2-address')).evaluate().isNotEmpty) {
+    return;
+  }
+  final toggle = find.byKey(const Key('pairing-mode-toggle'));
+  expect(toggle, findsOneWidget);
+  if (toggle.hitTestable().evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      toggle,
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(toggle);
+  await tester.pumpAndSettle();
+  expect(find.byKey(const Key('pairing-v2-address')), findsOneWidget);
+}
+
 Future<ProviderContainer> _pumpPairing(
   WidgetTester tester,
   _Pairing pairing,
@@ -178,6 +197,7 @@ Future<ProviderContainer> _pumpPairing(
     ],
   );
   await _theme(tester, container, mode);
+  await _showPairingV2(tester);
   return container;
 }
 
