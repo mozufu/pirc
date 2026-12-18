@@ -398,11 +398,16 @@ class _ThreadComposerState extends State<ThreadComposer> {
       widget.controller ?? (_own ??= TextEditingController());
   bool _sending = false;
   bool _hasText = false;
+  String _lastText = '';
+  TextRange _lastComposing = TextRange.empty;
+  int _textVersion = 0;
 
   @override
   void initState() {
     super.initState();
     final controller = _text;
+    _lastText = controller.text;
+    _lastComposing = controller.value.composing;
     _hasText = controller.text.trim().isNotEmpty;
     controller.addListener(_onTextChanged);
   }
@@ -415,6 +420,9 @@ class _ThreadComposerState extends State<ThreadComposer> {
     if (!identical(previous, next)) {
       previous?.removeListener(_onTextChanged);
       next.addListener(_onTextChanged);
+      _lastText = next.text;
+      _lastComposing = next.value.composing;
+      _textVersion++;
       _hasText = next.text.trim().isNotEmpty;
     }
   }
@@ -427,19 +435,32 @@ class _ThreadComposerState extends State<ThreadComposer> {
   }
 
   void _onTextChanged() {
-    final hasText = _text.text.trim().isNotEmpty;
+    final value = _text.value;
+    final text = value.text;
+    if (text != _lastText || value.composing != _lastComposing) {
+      _lastText = text;
+      _lastComposing = value.composing;
+      _textVersion++;
+    }
+    final hasText = text.trim().isNotEmpty;
     if (hasText != _hasText && mounted) {
       setState(() => _hasText = hasText);
     }
   }
 
   Future<void> _send() async {
-    final body = _text.text.trim();
+    final controller = _text;
+    final version = _textVersion;
+    final body = controller.text.trim();
     if (body.isEmpty || _sending) return;
     setState(() => _sending = true);
     final sent = await widget.onSend(body);
     if (!mounted) return;
-    if (sent) _text.clear();
+    // A delayed success only clears the text it sent, with no later edits
+    // in the same controller; a new draft or composition stays.
+    if (sent && identical(_text, controller) && _textVersion == version) {
+      controller.clear();
+    }
     setState(() {
       _sending = false;
       _hasText = _text.text.trim().isNotEmpty;

@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/l10n/app_localizations.dart';
+import 'package:pirc_app/src/chat/thread_view.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/render_bridge.dart';
 import 'package:pirc_app/src/work/composer/composer.dart';
 
 import 'support/chat_fixtures.dart';
@@ -93,6 +98,14 @@ Future<Map<String, int>> _countBuilds(
   return counts;
 }
 
+Widget _threadApp(Widget child) => MaterialApp(
+  theme: appTheme(Brightness.light),
+  locale: const Locale('zh'),
+  supportedLocales: AppLocalizations.supportedLocales,
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  home: Scaffold(body: child),
+);
+
 void main() {
   appTest('typing in the work composer does not rebuild the composer', (
     tester,
@@ -143,6 +156,105 @@ void main() {
       });
       expect(counts['ThreadComposer'] ?? 0, lessThanOrEqualTo(1));
       expect(tester.widget<TextField>(field).controller!.text, 'Hello');
+    },
+  );
+  testWidgets('a normal thread send still clears the field', (tester) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _threadApp(
+        ThreadComposer(
+          hint: 'Message',
+          onSend: (_) async => true,
+          controller: controller,
+        ),
+      ),
+    );
+    final field = find.byKey(const ValueKey('thread-composer-field'));
+    await tester.enterText(field, 'Hello');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('thread-send')));
+    await tester.pump();
+    await tester.pump();
+    expect(controller.text, isEmpty);
+  });
+
+  testWidgets('a delayed thread send keeps a new Chinese draft', (
+    tester,
+  ) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    final request = Completer<bool>();
+    final sent = <String>[];
+    await tester.pumpWidget(
+      _threadApp(
+        ThreadComposer(
+          hint: 'Message',
+          onSend: (body) {
+            sent.add(body);
+            return request.future;
+          },
+          controller: controller,
+        ),
+      ),
+    );
+    final field = find.byKey(const ValueKey('thread-composer-field'));
+    await tester.tap(field);
+    await tester.pump();
+    await tester.enterText(field, 'First message');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('thread-send')));
+    await tester.pump();
+    expect(sent, ['First message']);
+
+    // The next text is still being composed by a Chinese input method when
+    // the previous send's receipt arrives.
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'ni',
+        selection: TextSelection.collapsed(offset: 2),
+        composing: TextRange(start: 0, end: 2),
+      ),
+    );
+    await tester.pump();
+    expect(controller.text, 'ni');
+    expect(controller.value.composing, const TextRange(start: 0, end: 2));
+
+    request.complete(true);
+    await tester.pump();
+    await tester.pump();
+    expect(controller.text, 'ni');
+    expect(controller.value.composing, const TextRange(start: 0, end: 2));
+  });
+
+  testWidgets(
+    'a delayed thread send keeps a draft edited back to the same text',
+    (tester) async {
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      final request = Completer<bool>();
+      await tester.pumpWidget(
+        _threadApp(
+          ThreadComposer(
+            hint: 'Message',
+            onSend: (_) => request.future,
+            controller: controller,
+          ),
+        ),
+      );
+      final field = find.byKey(const ValueKey('thread-composer-field'));
+      await tester.enterText(field, 'Draft');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('thread-send')));
+      await tester.pump();
+      await tester.enterText(field, 'Draft next');
+      await tester.pump();
+      await tester.enterText(field, 'Draft');
+      await tester.pump();
+      request.complete(true);
+      await tester.pump();
+      await tester.pump();
+      expect(controller.text, 'Draft');
     },
   );
 }
