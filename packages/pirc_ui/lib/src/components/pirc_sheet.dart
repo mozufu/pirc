@@ -312,7 +312,6 @@ Future<T?> showPircSheet<T>(
   EdgeInsetsGeometry? contentPadding,
   RouteSettings? routeSettings,
 }) {
-  final colors = PircColorTokens.of(context);
   final policy = PircMotionPolicy.of(context);
   final localizations = pircMaterialLocalizations(context);
   final resolvedBarrier =
@@ -321,14 +320,12 @@ Future<T?> showPircSheet<T>(
       localizations?.closeButtonTooltip ??
       '';
   final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
-  final captured = InheritedTheme.capture(from: context, to: navigator.context);
   final route = _PircSheetRoute<T>(
     builder: builder,
     title: title,
     titleBuilder: titleBuilder,
     closeLabel: closeLabel,
     semanticLabel: semanticLabel,
-    scrimColor: colors['scrim'],
     dismissible: isDismissible,
     dismissLabel: resolvedBarrier,
     showHandle: showHandle,
@@ -337,7 +334,6 @@ Future<T?> showPircSheet<T>(
     useSafeArea: useSafeArea,
     maxHeightRatio: maxHeightRatio,
     contentPadding: contentPadding,
-    captured: captured,
     policy: policy,
     settings: routeSettings,
   );
@@ -357,7 +353,6 @@ class _PircSheetRoute<T> extends PopupRoute<T> {
     required this.titleBuilder,
     required this.closeLabel,
     required this.semanticLabel,
-    required this.scrimColor,
     required this.dismissible,
     required this.dismissLabel,
     required this.showHandle,
@@ -366,7 +361,6 @@ class _PircSheetRoute<T> extends PopupRoute<T> {
     required this.useSafeArea,
     required this.maxHeightRatio,
     required this.contentPadding,
-    required this.captured,
     required PircMotionPolicy policy,
     super.settings,
   }) : _level = policy.level;
@@ -376,7 +370,6 @@ class _PircSheetRoute<T> extends PopupRoute<T> {
   final String Function(BuildContext)? titleBuilder;
   final String? closeLabel;
   final String? semanticLabel;
-  final Color scrimColor;
   final bool dismissible;
   final String dismissLabel;
   final bool showHandle;
@@ -385,7 +378,6 @@ class _PircSheetRoute<T> extends PopupRoute<T> {
   final bool useSafeArea;
   final double maxHeightRatio;
   final EdgeInsetsGeometry? contentPadding;
-  final CapturedThemes captured;
   PircMotionLevel _level;
 
   @override
@@ -394,8 +386,15 @@ class _PircSheetRoute<T> extends PopupRoute<T> {
   @override
   bool get barrierDismissible => dismissible;
 
+  /// Follows the live theme (light and dark scrim differ) while the sheet is
+  /// open; reading the token from the navigator context also lets Navigator
+  /// call [changedExternalState] when the theme changes.
   @override
-  Color? get barrierColor => scrimColor;
+  Color? get barrierColor {
+    final host = navigator;
+    if (host == null) return null;
+    return PircColorTokens.of(host.context)['scrim'];
+  }
 
   @override
   String? get barrierLabel => dismissLabel;
@@ -495,10 +494,7 @@ class _PircSheetRoute<T> extends PopupRoute<T> {
                 maxWidth: _sheetMaxWidth,
                 maxHeight: usableHeight * maxHeightRatio,
               ),
-              child: SizedBox(
-                width: double.infinity,
-                child: captured.wrap(sheet),
-              ),
+              child: SizedBox(width: double.infinity, child: sheet),
             ),
           ),
         );

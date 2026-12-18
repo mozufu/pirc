@@ -272,6 +272,69 @@ void main() {
       expect(find.text('Title B'), findsOneWidget);
     });
 
+    testWidgets('scrim and sheet theme follow live brightness changes while '
+        'open', (tester) async {
+      final mode = ValueNotifier(ThemeMode.light);
+      addTearDown(mode.dispose);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 812);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ValueListenableBuilder<ThemeMode>(
+          valueListenable: mode,
+          builder: (context, value, _) => MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: PircTheme.of(Brightness.light),
+            darkTheme: PircTheme.of(Brightness.dark),
+            themeMode: value,
+            home: Scaffold(
+              body: Center(
+                child: Builder(
+                  builder: (context) => FilledButton(
+                    key: const Key('open-sheet'),
+                    onPressed: () => showPircSheet<void>(
+                      context,
+                      title: 'Sheet',
+                      builder: (_) => const Text('Body'),
+                    ),
+                    child: const Text('Open sheet'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('open-sheet')));
+      await tester.pumpAndSettle();
+      ModalRoute<dynamic> route() =>
+          ModalRoute.of(tester.element(find.byKey(_sheetKey)))!;
+      Color? barrierColor() {
+        final colors = tester
+            .widgetList<ModalBarrier>(find.byType(ModalBarrier))
+            .map((barrier) => barrier.color)
+            .whereType<Color>()
+            .where((color) => color.a > 0)
+            .toList();
+        expect(colors, hasLength(1));
+        return colors.single;
+      }
+
+      final light = PircTheme.colors(Brightness.light);
+      final dark = PircTheme.colors(Brightness.dark);
+      expect(route().barrierColor, light['scrim']);
+      expect(barrierColor(), light['scrim']);
+
+      mode.value = ThemeMode.dark;
+      await tester.pumpAndSettle();
+      expect(
+        Theme.of(tester.element(find.byKey(_sheetKey))).brightness,
+        Brightness.dark,
+      );
+      expect(route().barrierColor, dark['scrim']);
+      expect(barrierColor(), dark['scrim']);
+    });
+
     testWidgets('keyboard focus starts in the sheet, tabs to close and rows, '
         'and returns after Escape', (tester) async {
       var tapped = 0;
