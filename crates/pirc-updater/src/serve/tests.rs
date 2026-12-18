@@ -361,7 +361,8 @@ fn plans_waiting_for_the_owner_expire() {
     // file system's clock can give two writes a few milliseconds apart the
     // same time: the plans so far are set a second back.
     let earlier = std::time::SystemTime::now() - Duration::from_secs(1);
-    for item in std::fs::read_dir(&scratch.0).unwrap() {
+    let mut moved = 0;
+    for item in std::fs::read_dir(scratch.0.join("journal")).unwrap() {
         let path = item.unwrap().path();
         if path.extension().is_some_and(|ext| ext == "jsonl") {
             std::fs::File::options()
@@ -370,8 +371,10 @@ fn plans_waiting_for_the_owner_expire() {
                 .unwrap()
                 .set_modified(earlier)
                 .unwrap();
+            moved += 1;
         }
     }
+    assert_eq!(moved, 2, "the two expired plans");
 
     // A plan left while preparing is aborted at start; one run by hand is
     // left to its own run.
