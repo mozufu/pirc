@@ -1,13 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/app.dart' show PairingSuccessFeedback;
+import 'package:pirc_app/src/back_resolver.dart';
 import 'package:pirc_app/src/chat/chat_list_screen.dart';
 import 'package:pirc_app/src/chat/group_conversation_screen.dart';
+import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/connection_screens.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/tab_screen.dart';
 import 'package:pirc_app/src/work/work_conversation.dart';
 import 'package:pirc_app/src/work/work_list_screen.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/chat_fixtures.dart';
@@ -147,6 +153,23 @@ Future<void> _expectNoImeRebuilds(
   expect(closed[content], 1);
 }
 
+class _HoldCapabilitiesGateway extends FakeGateway {
+  Completer<ApiResponse>? nextCapabilities;
+
+  @override
+  Future<ApiResponse> answer(ApiRequest request) async {
+    if (request.method == 'GET' &&
+        request.path == '/api/capabilities' &&
+        nextCapabilities != null) {
+      requests.add(request);
+      final pending = nextCapabilities!;
+      nextCapabilities = null;
+      return pending.future;
+    }
+    return super.answer(request);
+  }
+}
+
 void main() {
   appTest('IME rise and reverse do not rebuild open Work per pixel', (
     tester,
@@ -214,5 +237,86 @@ void main() {
       tester.element(find.byType(GroupConversationScreen)),
       same(contentElement),
     );
+  });
+
+  appTest('tab body watches keep badges, connection gating and focus Back '
+      'live', (tester) async {
+    final fixture = GroupFixture();
+    final gateway = _HoldCapabilitiesGateway();
+    fixture.install(gateway);
+    final container = await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 375,
+      height: 2000,
+      location: '/chat?open=t-mobile',
+      reduceMotion: true,
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+    );
+    AdaptiveScaffold scaffold() =>
+        tester.widget<AdaptiveScaffold>(find.byType(AdaptiveScaffold));
+    expect(scaffold().destinations.first.badge, 1);
+
+    // The tab's watched badge provider still follows a Gateway hint.
+    fixture.pots[0]['needsYou'] = 4;
+    gateway.socket('/api/hints')!.push({'type': 'pots_changed'});
+    await tester.pumpAndSettle();
+    expect(scaffold().destinations.first.badge, 4);
+
+    // Editable focus dismisses on Back before the open item closes.
+    final field = find.byKey(const ValueKey('thread-composer-field'));
+    await tester.tap(field);
+    await tester.pump();
+    await tester.enterText(field, 'Keep this draft');
+    await tester.pump();
+    expect(hasEditableFocus(), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(hasEditableFocus(), isFalse);
+    expect(find.byType(GroupConversationScreen), findsOneWidget);
+    expect(tester.widget<TextField>(field).controller!.text, 'Keep this draft');
+
+    // A connection restore still blocks Back until it settles, then Back
+    // closes the open item.
+    final pending = Completer<ApiResponse>();
+    gateway.nextCapabilities = pending;
+    unawaited(container.read(connectionProvider.notifier).start());
+    await tester.pump();
+    await tester.pump();
+    expect(container.read(connectionProvider).restoringSession, isTrue);
+    final before = container
+        .read(routerProvider)
+        .routeInformationProvider
+        .value
+        .uri
+        .toString();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(
+      container
+          .read(routerProvider)
+          .routeInformationProvider
+          .value
+          .uri
+          .toString(),
+      before,
+    );
+    expect(find.byType(GroupConversationScreen), findsOneWidget);
+
+    pending.complete(reply(200, capabilitiesJson()));
+    await tester.pumpAndSettle();
+    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      container
+          .read(routerProvider)
+          .routeInformationProvider
+          .value
+          .uri
+          .toString(),
+      '/chat',
+    );
+    expect(find.byType(GroupConversationScreen), findsNothing);
   });
 }

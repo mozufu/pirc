@@ -90,23 +90,16 @@ bool _keyboardInsetOpen(BuildContext context) =>
 /// widget instance, and dependents are notified only when the open state
 /// changes. Opening or closing the IME therefore rebuilds the tab once
 /// instead of on every inset step.
-class _KeyboardOpenScope extends StatefulWidget {
+class _KeyboardOpenScope extends StatelessWidget {
   const _KeyboardOpenScope({required this.child});
 
   final Widget child;
 
   @override
-  State<_KeyboardOpenScope> createState() => _KeyboardOpenScopeState();
-}
-
-class _KeyboardOpenScopeState extends State<_KeyboardOpenScope> {
-  @override
-  Widget build(BuildContext context) {
-    return _KeyboardOpenScopeInherited(
-      open: MediaQuery.viewInsetsOf(context).bottom > 0,
-      child: widget.child,
-    );
-  }
+  Widget build(BuildContext context) => _KeyboardOpenScopeInherited(
+    open: MediaQuery.viewInsetsOf(context).bottom > 0,
+    child: child,
+  );
 }
 
 class _KeyboardOpenScopeInherited extends InheritedWidget {
@@ -183,13 +176,13 @@ class _TabScreenState extends ConsumerState<TabScreen> {
 
   @override
   Widget build(BuildContext context) => _KeyboardOpenScope(
-    child: Builder(
-      builder: (context) =>
-          _buildPage(context, _KeyboardOpenScopeInherited.openOf(context)),
+    child: Consumer(
+      builder: (context, ref, _) =>
+          _buildPage(context, ref, _KeyboardOpenScopeInherited.openOf(context)),
     ),
   );
 
-  Widget _buildPage(BuildContext context, bool keyboardOpen) {
+  Widget _buildPage(BuildContext context, WidgetRef ref, bool keyboardOpen) {
     final l10n = AppLocalizations.of(context);
     final shell = StatefulNavigationShell.maybeOf(context);
     final tab = widget.tab;
