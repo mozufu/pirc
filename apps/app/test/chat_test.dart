@@ -720,6 +720,76 @@ void main() {
       expect(find.text('No pots or groups yet'), findsOneWidget);
     });
 
+    for (final (language, title, cancel, newPot) in [
+      ('en', 'Your first pot', 'Cancel', 'New pot'),
+      ('zh-TW', '你的第一個 pot', '取消', '新增 pots'),
+    ]) {
+      appTest('Create first pot navigates and returns at 320x568 and 200% '
+          'text ($language)', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final container = await pumpApp(
+          tester,
+          gateway: _emptyChat().install(),
+          width: 320,
+          height: 568,
+          location: '/chat',
+          overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+          reduceMotion: true,
+        );
+        if (language != 'en') {
+          container.read(languageProvider.notifier).select(language);
+          await tester.pumpAndSettle();
+        }
+        expect(find.text(title), findsOneWidget);
+        final create = find.byKey(const ValueKey('first-pot-create'));
+        await tester.ensureVisible(create);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(create).height,
+          greaterThanOrEqualTo(PircSize.touchTargetMin),
+        );
+        await tester.tap(create);
+        await tester.pumpAndSettle();
+        expect(_location(container), '/chat?open=new-pot');
+        expect(find.byType(NewPotScreen), findsOneWidget);
+        final cancelButton = find.byKey(const ValueKey('pot-cancel'));
+        expect(
+          find.descendant(of: cancelButton, matching: find.text(cancel)),
+          findsOneWidget,
+        );
+        final cancelSize = tester.getSize(cancelButton);
+        expect(cancelSize.width, greaterThanOrEqualTo(PircSize.touchTargetMin));
+        expect(
+          cancelSize.height,
+          greaterThanOrEqualTo(PircSize.touchTargetMin),
+        );
+        final cancelRect = tester.getRect(cancelButton);
+        final titleRect = tester.getRect(find.text(newPot));
+        expect(titleRect.left, greaterThanOrEqualTo(cancelRect.right));
+        expect(tester.takeException(), isNull);
+        await tester.tap(cancelButton);
+        await tester.pumpAndSettle();
+        expect(_location(container), '/chat');
+        expect(find.byType(NewPotScreen), findsNothing);
+        expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+
+        await tester.ensureVisible(create);
+        await tester.pumpAndSettle();
+        await tester.tap(create);
+        await tester.pumpAndSettle();
+        expect(_location(container), '/chat?open=new-pot');
+        expect(find.byType(NewPotScreen), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await _back(tester);
+        expect(_location(container), '/chat');
+        expect(find.byType(NewPotScreen), findsNothing);
+        expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+        expect(find.text(title), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     appTest('loading and stale reads keep the first-pot state hidden', (
       tester,
     ) async {
@@ -850,6 +920,7 @@ void main() {
       );
       container.read(themeModeProvider.notifier).select(ThemeMode.dark);
       container.read(languageProvider.notifier).select('zh-TW');
+      container.read(textScaleProvider.notifier).select(1.3);
       container.read(startTabProvider.notifier).select('/chat');
       await tester.pumpAndSettle();
       expect(find.text('你的第一個 pot'), findsOneWidget);
@@ -866,6 +937,7 @@ void main() {
       expect(find.text('你的第一個 pot'), findsOneWidget);
       expect(container.read(themeModeProvider), ThemeMode.dark);
       expect(container.read(languageProvider), 'zh-TW');
+      expect(container.read(textScaleProvider), 1.3);
       expect(container.read(startTabProvider), '/chat');
       final afterPrefs = await SharedPreferences.getInstance();
       final after = {

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -337,15 +339,35 @@ class PotTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final titleStyle = text.titleSmall;
+    final subtitleStyle = text.labelSmall?.copyWith(
+      fontSize: 12,
+      height: 16 / 12,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    double lineHeight(TextStyle? style, String value) {
+      if (value.isEmpty || style == null) return 0;
+      final size = style.fontSize ?? 14;
+      return scaler.scale(size) * (style.height ?? 1);
+    }
+
+    final contentHeight =
+        lineHeight(titleStyle, title) + lineHeight(subtitleStyle, subtitle);
+    final height = math.max(
+      PircSize.topBar,
+      contentHeight + PircSpacing.stackSm,
+    );
     return SizedBox(
-      height: PircSize.topBar,
-      child: Stack(
+      height: height,
+      child: CustomMultiChildLayout(
+        delegate: _PotTopBarLayout(),
         children: [
-          Positioned(
-            left: 100,
-            right: 100,
-            top: 4,
-            height: 48,
+          if (leading != null)
+            LayoutId(id: _PotTopBarSlot.leading, child: leading!),
+          if (trailing != null)
+            LayoutId(id: _PotTopBarSlot.trailing, child: trailing!),
+          LayoutId(
+            id: _PotTopBarSlot.title,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -353,36 +375,77 @@ class PotTopBar extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: text.titleSmall,
+                  style: titleStyle,
                 ),
                 Text(
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: text.labelSmall?.copyWith(
-                    fontSize: 12,
-                    height: 16 / 12,
-                  ),
+                  style: subtitleStyle,
                 ),
               ],
             ),
           ),
-          if (leading != null)
-            Positioned(
-              left: 6,
-              top: 0,
-              bottom: 0,
-              child: Center(child: leading),
-            ),
-          if (trailing != null)
-            Positioned(
-              right: 6,
-              top: 0,
-              bottom: 0,
-              child: Center(child: trailing),
-            ),
         ],
       ),
     );
   }
+}
+
+enum _PotTopBarSlot { leading, trailing, title }
+
+/// Keeps the title centred inside the 56 bar at normal text sizes, while
+/// letting leading/trailing controls keep their tap targets and giving the
+/// title the remaining width when large text pushes a control past the
+/// usual 100 inset.
+class _PotTopBarLayout extends MultiChildLayoutDelegate {
+  _PotTopBarLayout();
+
+  @override
+  void performLayout(Size size) {
+    const edge = 6.0;
+    const gap = PircSpacing.stackSm;
+    const centredInset = 100.0;
+    double? leadingInset;
+    double? trailingInset;
+    if (hasChild(_PotTopBarSlot.leading)) {
+      final child = layoutChild(
+        _PotTopBarSlot.leading,
+        BoxConstraints(maxWidth: size.width, maxHeight: size.height),
+      );
+      positionChild(
+        _PotTopBarSlot.leading,
+        Offset(edge, (size.height - child.height) / 2),
+      );
+      leadingInset = edge + child.width + gap;
+    }
+    if (hasChild(_PotTopBarSlot.trailing)) {
+      final child = layoutChild(
+        _PotTopBarSlot.trailing,
+        BoxConstraints(maxWidth: size.width, maxHeight: size.height),
+      );
+      positionChild(
+        _PotTopBarSlot.trailing,
+        Offset(
+          size.width - edge - child.width,
+          (size.height - child.height) / 2,
+        ),
+      );
+      trailingInset = edge + child.width + gap;
+    }
+    final wide =
+        (leadingInset ?? 0) > centredInset ||
+        (trailingInset ?? 0) > centredInset;
+    final left = wide ? (leadingInset ?? PircSpacing.stackSm) : centredInset;
+    final right = wide ? (trailingInset ?? PircSpacing.stackSm) : centredInset;
+    final width = math.max(0.0, size.width - left - right);
+    layoutChild(
+      _PotTopBarSlot.title,
+      BoxConstraints.tightFor(width: width, height: size.height),
+    );
+    positionChild(_PotTopBarSlot.title, Offset(left, 0));
+  }
+
+  @override
+  bool shouldRelayout(covariant _PotTopBarLayout oldDelegate) => false;
 }
