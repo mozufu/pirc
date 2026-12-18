@@ -309,17 +309,32 @@ class _TabScreenState extends ConsumerState<TabScreen> {
             // chat item slides in from the right at 600–899 (E spec § 9) and
             // closes when the user taps outside it.
             sideFullPage: tab == AppTab.work,
+            canDismissSide:
+                _isSideDismissTarget(tab: tab, open: open, side: side)
+                ? () => _sideDismissAllowed(
+                    ref: ref,
+                    context: context,
+                    tab: tab,
+                    open: open,
+                    side: side,
+                    layout: layout,
+                  )
+                : null,
             onSideDismiss:
-                tab == AppTab.chat &&
-                    open != null &&
-                    side == profileSide &&
-                    open.startsWith('pot:')
-                ? () => context.go(chatLocation(open))
-                : tab == AppTab.chat &&
-                      open != null &&
-                      side == groupInfoSide &&
-                      !open.contains(':')
-                ? () => context.go(chatLocation(open))
+                _isSideDismissTarget(tab: tab, open: open, side: side)
+                ? () {
+                    if (!_sideDismissAllowed(
+                      ref: ref,
+                      context: context,
+                      tab: tab,
+                      open: open,
+                      side: side,
+                      layout: layout,
+                    )) {
+                      return;
+                    }
+                    context.go(chatLocation(open!));
+                  }
                 : null,
             canGoBack: paneBackEnabled,
             onBack: paneBackEnabled ? localBack : null,
@@ -578,4 +593,44 @@ class _Empty extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Whether this chat location shows the portrait 440 information panel that
+/// [AdaptiveScaffold.onSideDismiss] closes.
+bool _isSideDismissTarget({
+  required AppTab tab,
+  required String? open,
+  required String? side,
+}) =>
+    tab == AppTab.chat &&
+    open != null &&
+    ((side == profileSide && open.startsWith('pot:')) ||
+        (side == groupInfoSide && !open.contains(':')));
+
+/// Re-checks the live route and higher layers at dismiss start and at commit
+/// so a stale drag or tap cannot dismiss under a sheet, the drawer, a blocked
+/// restore or a new side target.
+bool _sideDismissAllowed({
+  required WidgetRef ref,
+  required BuildContext context,
+  required AppTab tab,
+  required String? open,
+  required String? side,
+  required PircLayout layout,
+}) {
+  if (!_isSideDismissTarget(tab: tab, open: open, side: side) ||
+      layout != PircLayout.portrait) {
+    return false;
+  }
+  if (ref.read(drawerOpenProvider) ||
+      isBackInputBlocked(ref.read(connectionProvider)) ||
+      MediaQuery.viewInsetsOf(context).bottom > 0 ||
+      !isBackRouteTopmost(context) ||
+      hasEditableFocus()) {
+    return false;
+  }
+  final current = ref.read(routerProvider).routeInformationProvider.value.uri;
+  return current.path == tab.path &&
+      current.queryParameters['open'] == open &&
+      current.queryParameters['side'] == side;
 }
