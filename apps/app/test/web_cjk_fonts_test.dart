@@ -10,6 +10,7 @@ import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/settings/basic_pages.dart';
+import 'package:pirc_app/src/web_browser_language.dart';
 import 'package:pirc_app/src/web_cjk_fonts.dart';
 import 'package:pirc_app/src/web_font_idle_scheduler.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -195,10 +196,12 @@ List<Override> _backgroundOverrides(
     maxAttempts: 2,
   ),
   Duration timeout = const Duration(seconds: 5),
+  bool preloadFullCoverage = true,
 }) => [
   ..._webOverrides(source, timeout: timeout),
   webFontIdleSchedulerProvider.overrideWithValue(scheduler),
   webFontBackgroundConfigProvider.overrideWithValue(config),
+  webFontPreloadsFullCoverageProvider.overrideWithValue(preloadFullCoverage),
 ];
 
 Future<void> _waitFor(
@@ -242,6 +245,34 @@ void main() {
       ['notosanstc/v36/a.114.woff2'],
     );
   });
+
+  test(
+    'browser TC fallback fast path matches exact zh-TW and zh-Hant only',
+    () {
+      for (final language in ['zh-TW', 'zh-Hant']) {
+        expect(
+          browserLanguagePrefersTraditionalChineseFallback(language),
+          isTrue,
+        );
+      }
+      for (final language in [
+        'en-US',
+        'zh',
+        'zh-CN',
+        'zh-Hans',
+        'zh-HK',
+        'zh-MO',
+        'zh-Hant-TW',
+        'zh-tw',
+        null,
+      ]) {
+        expect(
+          browserLanguagePrefersTraditionalChineseFallback(language),
+          isFalse,
+        );
+      }
+    },
+  );
 
   test(
     'failed manifest and slices stay retryable without reloaded hits',
@@ -304,16 +335,94 @@ void main() {
 
   test('background loading stops after the provider is disposed', () async {
     final source = _FakeFontSource(_manifest(extra: ['.0.woff2']));
-    final container = ProviderContainer(overrides: _webOverrides(source));
+    final scheduler = _FakeIdleScheduler();
+    final container = ProviderContainer(
+      overrides: _backgroundOverrides(source, scheduler),
+    );
     final fonts = container.read(webCjkFontsProvider.notifier);
     await fonts.ensureFull();
     expect(container.read(webCjkFontsProvider).uiReady, isTrue);
     expect(source.slices, hasLength(_uiSuffixes.length));
+    await _waitFor(() => scheduler.pending.isNotEmpty);
 
     container.dispose();
-    await Future<void>.delayed(const Duration(milliseconds: 350));
+    expect(scheduler.pending, isEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
     expect(source.slices, hasLength(_uiSuffixes.length));
   });
+
+  test(
+    'browser TC fallback keeps 25 UI slices and leaves the rest lazy',
+    () async {
+      final source = _FakeFontSource(_fullManifest());
+      final scheduler = _FakeIdleScheduler(auto: true);
+      final container = ProviderContainer(
+        overrides: _backgroundOverrides(
+          source,
+          scheduler,
+          preloadFullCoverage: false,
+        ),
+      );
+      addTearDown(container.dispose);
+      final fonts = container.read(webCjkFontsProvider.notifier);
+
+      await fonts.ensureFull();
+      final state = container.read(webCjkFontsProvider);
+      expect(state.uiReady, isTrue);
+      expect(state.labelReady, isTrue);
+      expect(state.fullReady, isFalse);
+      expect(state.families, hasLength(25));
+      expect(source.slices, hasLength(25));
+      expect(source.registered, hasLength(25));
+      expect(scheduler.scheduled, 0);
+
+      await fonts.ensureUi();
+      await fonts.ensureFull();
+      fonts.setFullDemand(false);
+      fonts.setFullDemand(true);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(scheduler.scheduled, 0);
+      expect(container.read(webCjkFontsProvider).fullReady, isFalse);
+      expect(container.read(webCjkFontsProvider).families, hasLength(25));
+      expect(source.registered, hasLength(25));
+    },
+  );
+
+  test(
+    'browser TC fallback keeps UI retry working without background',
+    () async {
+      final source = _FakeFontSource(_fullManifest(), failOnce: {'.102.woff2'});
+      final scheduler = _FakeIdleScheduler(auto: true);
+      final container = ProviderContainer(
+        overrides: _backgroundOverrides(
+          source,
+          scheduler,
+          preloadFullCoverage: false,
+        ),
+      );
+      addTearDown(container.dispose);
+      final fonts = container.read(webCjkFontsProvider.notifier);
+
+      await fonts.ensureFull();
+      var state = container.read(webCjkFontsProvider);
+      expect(state.uiReady, isFalse);
+      expect(state.uiFailed, isTrue);
+      expect(scheduler.scheduled, 0);
+
+      await fonts.ensureFull();
+      state = container.read(webCjkFontsProvider);
+      expect(state.uiReady, isTrue);
+      expect(state.uiFailed, isFalse);
+      expect(state.fullReady, isFalse);
+      expect(state.families, hasLength(25));
+      expect(
+        source.slices.where((suffix) => suffix == '.102.woff2'),
+        hasLength(2),
+      );
+      expect(scheduler.scheduled, 0);
+      expect(source.registered, hasLength(25));
+    },
+  );
 
   test(
     'English label and UI demand stay lazy without full background',

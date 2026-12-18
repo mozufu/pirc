@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import 'web_browser_language.dart';
 import 'web_font_idle_scheduler.dart';
 
 const _fontManifestPath = 'SHA256SUMS';
@@ -154,6 +155,21 @@ final webFontBackgroundConfigProvider = Provider<WebFontBackgroundConfig>(
 /// Queues one background slice per browser idle period.
 final webFontIdleSchedulerProvider = Provider<WebFontIdleScheduler>(
   (ref) => createWebFontIdleScheduler(),
+);
+
+/// Whether the controller should preload the remaining background slices
+/// after the required UI slices are ready.
+///
+/// On Web, exact browser languages `zh-TW` and `zh-Hant` already make
+/// CanvasKit choose Noto Sans TC from the same-origin fallback slices on
+/// demand, so those browsers leave dynamic glyphs to that lazy path instead
+/// of registering the remaining 80 slices in the background. Every other
+/// browser language, including `en-US` with the app switched to Chinese,
+/// keeps the paced background path. Tests override this predicate.
+final webFontPreloadsFullCoverageProvider = Provider<bool>(
+  (ref) => !browserLanguagePrefersTraditionalChineseFallback(
+    readWebBrowserLanguage(),
+  ),
 );
 
 /// Tracks main-thread demand so font registration waits for a quiet window.
@@ -498,7 +514,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
       return Future.value();
     }
     if (_uiReady) {
-      if (_fullDemand && !_fullReady) {
+      if (_fullDemand && !_fullReady && _preloadsFullCoverage()) {
         unawaited(_startBackground());
       }
       return Future.value();
@@ -522,7 +538,9 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     }
     _fullDemand = true;
     if (_uiReady) {
-      if (!_fullReady) unawaited(_startBackground());
+      if (!_fullReady && _preloadsFullCoverage()) {
+        unawaited(_startBackground());
+      }
       return Future.value();
     }
     return ensureUi();
@@ -534,12 +552,16 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     if (!ref.mounted) return;
     if (demanded) {
       _fullDemand = true;
-      if (_uiReady && !_fullReady) unawaited(_startBackground());
+      if (_uiReady && !_fullReady && _preloadsFullCoverage()) {
+        unawaited(_startBackground());
+      }
       return;
     }
     _fullDemand = false;
     _cancelBackground();
   }
+
+  bool _preloadsFullCoverage() => ref.read(webFontPreloadsFullCoverageProvider);
 
   Future<void> _loadUi(Completer<void> completer) async {
     try {
@@ -561,7 +583,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
       if (!complete) _fullReady = true;
       _publish();
       _completeUi(completer);
-      if (complete && _fullDemand && !_fullReady) {
+      if (complete && _fullDemand && !_fullReady && _preloadsFullCoverage()) {
         unawaited(_startBackground());
       }
     } catch (_) {
@@ -765,6 +787,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
 
   Future<void> _startBackground() async {
     if (!ref.mounted || !_uiReady || !_fullDemand || _fullReady) return;
+    if (!_preloadsFullCoverage()) return;
     if (_backgroundRun != null) return;
     final run = _BackgroundRun();
     _backgroundRun = run;
