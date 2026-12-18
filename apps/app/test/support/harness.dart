@@ -8,6 +8,7 @@ import 'package:pirc_app/src/app.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/hints.dart' show appHintKinds;
 import 'package:pirc_app/src/connection/storage.dart';
+import 'package:pirc_app/src/platform/app_icon.dart';
 import 'package:pirc_app/src/platform/files.dart';
 import 'package:pirc_app/src/platform/links.dart';
 import 'package:pirc_app/src/platform/media.dart';
@@ -233,7 +234,9 @@ void appTest(
 /// the scanner and links channels; without them the app has neither, as on
 /// Web and macOS. [push] and [notifications] stand in for the push and
 /// notifications channels (Android), likewise, and [files] for the files
-/// channel (without it the app uses `file_selector` and `share_plus`).
+/// channel (without it the app uses `file_selector` and `share_plus`), and
+/// [appIcon] for the app icon channel (without it the app cannot switch its
+/// icon and Settings does not offer the choice, as on Web).
 Future<ProviderContainer> pumpApp(
   WidgetTester tester, {
   required FakeGateway gateway,
@@ -253,6 +256,7 @@ Future<ProviderContainer> pumpApp(
   PushPlatform? push,
   NotificationsPlatform? notifications,
   FilesPlatform? files,
+  AppIconPlatform? appIcon,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, height);
@@ -281,6 +285,7 @@ Future<ProviderContainer> pumpApp(
       pushPlatformProvider.overrideWithValue(push),
       notificationsPlatformProvider.overrideWithValue(notifications),
       filesPlatformProvider.overrideWithValue(files),
+      appIconPlatformProvider.overrideWithValue(appIcon),
       webOriginProvider.overrideWithValue(
         webOrigin ?? Uri.parse('https://gateway.test/'),
       ),

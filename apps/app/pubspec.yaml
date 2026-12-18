@@ -37,3 +37,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   generate: true
+  assets:
+    # Previews of the two app icons in Settings -> General; tool/generate_icons.py.
+    - assets/app_icon/

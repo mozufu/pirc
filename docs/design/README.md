@@ -33,6 +33,7 @@ pirc; unadapted framework defaults are not allowed.
 | `design-spec-C.md`                 | C (original reference): visuals, layout/back, input/keyboard, Android interactive notifications and quick-reply window, results container, work panels, states                                             |
 | `tokens.json`                      | Semantic design tokens: E avatar colors, working colors, avatar/tab sizes, four layouts; F theme `motion` (times, curves, loops) and `pot` (palette, badge, outline, small-eye, crop/tab/avatar additions) |
 | `data/pot-avatar.json`             | **F geometry data**: 20 shape paths and parts, eye positions, badge anchors, eye types/forms, state/expression mapping, symbols, badge priority                                                            |
+| `brand/`                           | The app icon sources, `app-icon-dark.svg` (the default) and `app-icon-light.svg`; `apps/app/tool/generate_icons.py` renders every platform asset from them                                                |
 | `videos/README.md`                 | Index of the five F reference recordings (MP4s are not committed)                                                                                                                                          |
 | `screenshots/M8-overlay/README.md` | Quick-reply overlay emulator reference and differences from C 13-15/28                                                                                                                                     |
 

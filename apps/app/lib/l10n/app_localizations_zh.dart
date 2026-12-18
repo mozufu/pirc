@@ -279,6 +279,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appearanceDark => '深色';
 
   @override
+  String get appIcon => '應用程式圖示';
+
+  @override
+  String get appIconFollow => '跟隨淺色與深色';
+
+  @override
+  String get appIconFollowDetail => '外觀為淺色時顯示淺色圖示，否則顯示深色圖示。離開應用程式後，圖示才會更換。';
+
+  @override
+  String get appIconDark => '深色';
+
+  @override
+  String get appIconLight => '淺色';
+
+  @override
   String get pairTitle => '配對這台裝置';
 
   @override

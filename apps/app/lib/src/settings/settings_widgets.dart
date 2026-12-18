@@ -100,6 +100,7 @@ class ChoiceRow extends StatelessWidget {
     super.key,
     required this.label,
     this.labelWidget,
+    this.leading,
     this.trailing,
     required this.selected,
     required this.onTap,
@@ -111,6 +112,9 @@ class ChoiceRow extends StatelessWidget {
   /// list tile still owns the G1 row styling and tap target.
   final Widget? labelWidget;
 
+  /// A picture before the title, such as an icon preview.
+  final Widget? leading;
+
   /// A temporary row indicator such as inline progress; the selected check
   /// mark otherwise owns the trailing slot.
   final Widget? trailing;
@@ -119,6 +123,7 @@ class ChoiceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListTile(
+    leading: leading,
     title: labelWidget ?? Text(label),
     selected: selected,
     trailing: trailing ?? (selected ? const Icon(Icons.check) : null),

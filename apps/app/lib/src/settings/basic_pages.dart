@@ -9,12 +9,13 @@ import '../../l10n/app_localizations.dart';
 import '../calendar/calendar_data.dart';
 import '../connection/connection.dart';
 import '../format.dart';
+import '../platform/app_icon.dart';
 import '../preferences.dart';
 import '../web_cjk_fonts.dart';
 import 'settings_widgets.dart';
 import 'traditional_chinese_label.dart';
 
-/// General: language, appearance, text size, time zone and the tab the app
+/// General: language, appearance, the app icon (Android and macOS), text size, time zone and the tab the app
 /// opens on.
 class GeneralPage extends ConsumerStatefulWidget {
   const GeneralPage({super.key});
@@ -68,6 +69,9 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
     final proactiveExpressions = ref.watch(proactiveExpressionsProvider);
     final languages = ref.read(languageProvider.notifier);
     final modes = ref.read(themeModeProvider.notifier);
+    final appIcons = ref.watch(appIconPlatformProvider) != null;
+    final appIconFollow = ref.watch(appIconFollowProvider);
+    final appIconChoice = ref.watch(appIconChoiceProvider);
     return SettingsPage(
       title: l10n.settingsGeneral,
       children: [
@@ -117,6 +121,47 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
               ),
           ],
         ),
+        if (appIcons)
+          SettingsGroup(
+            title: l10n.appIcon,
+            children: [
+              _SwitchRow(
+                rowKey: const Key('app-icon-follow'),
+                label: l10n.appIconFollow,
+                detail: l10n.appIconFollowDetail,
+                value: appIconFollow,
+                onChanged: (follow) {
+                  // Turning it off keeps the icon on screen: the manual choice
+                  // starts as the icon that is showing now.
+                  if (!follow) {
+                    ref
+                        .read(appIconChoiceProvider.notifier)
+                        .select(
+                          effectiveAppIcon(
+                            follow: true,
+                            choice: appIconChoice,
+                            brightness: Theme.of(context).brightness,
+                          ),
+                        );
+                  }
+                  ref.read(appIconFollowProvider.notifier).select(follow);
+                },
+              ),
+              if (!appIconFollow)
+                for (final (value, label) in [
+                  (AppIconVariant.dark, l10n.appIconDark),
+                  (AppIconVariant.light, l10n.appIconLight),
+                ])
+                  ChoiceRow(
+                    key: ValueKey('app-icon-${value.name}'),
+                    leading: _AppIconPreview(value),
+                    label: label,
+                    selected: appIconChoice == value,
+                    onTap: () =>
+                        ref.read(appIconChoiceProvider.notifier).select(value),
+                  ),
+            ],
+          ),
         SettingsGroup(
           title: l10n.textSize,
           children: [
@@ -225,6 +270,36 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// A 32 px picture of an app icon for a choice row, on a hairline outline so
+/// the dark icon stays visible on a dark surface.
+class _AppIconPreview extends StatelessWidget {
+  const _AppIconPreview(this.variant);
+
+  final AppIconVariant variant;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PircColorTokens.of(context);
+    final shape = BorderRadius.circular(PircRadius.sm);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: shape,
+        border: Border.all(color: colors['line.hairline']),
+      ),
+      child: ClipRRect(
+        borderRadius: shape,
+        child: Image.asset(
+          'assets/app_icon/${variant.name}.png',
+          width: 32,
+          height: 32,
+          filterQuality: FilterQuality.medium,
+          excludeFromSemantics: true,
+        ),
+      ),
     );
   }
 }

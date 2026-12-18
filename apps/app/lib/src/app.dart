@@ -11,6 +11,7 @@ import 'connection/pairing.dart';
 import 'connection/rotation.dart';
 import 'document_host.dart' if (dart.library.io) 'document_host_io.dart';
 import 'notifications/notification_open.dart';
+import 'platform/app_icon.dart';
 import 'preferences.dart';
 import 'render_bridge.dart';
 import 'router.dart';
@@ -93,7 +94,9 @@ class PircApp extends ConsumerWidget {
             preference: motionPreference,
             child: Theme(
               data: withResponsiveAppBar(Theme.of(context), media.size.width),
-              child: WebCjkFontsScope(child: ConnectionFrame(child: child!)),
+              child: WebCjkFontsScope(
+                child: AppIconSync(child: ConnectionFrame(child: child!)),
+              ),
             ),
           ),
         );

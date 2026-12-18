@@ -578,6 +578,36 @@ abstract class AppLocalizations {
   /// **'Dark'**
   String get appearanceDark;
 
+  /// No description provided for @appIcon.
+  ///
+  /// In en, this message translates to:
+  /// **'App icon'**
+  String get appIcon;
+
+  /// No description provided for @appIconFollow.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow light and dark'**
+  String get appIconFollow;
+
+  /// No description provided for @appIconFollowDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the light icon while the app looks light and the dark icon otherwise. The icon changes when you leave the app.'**
+  String get appIconFollowDetail;
+
+  /// No description provided for @appIconDark.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark'**
+  String get appIconDark;
+
+  /// No description provided for @appIconLight.
+  ///
+  /// In en, this message translates to:
+  /// **'Light'**
+  String get appIconLight;
+
   /// No description provided for @pairTitle.
   ///
   /// In en, this message translates to:

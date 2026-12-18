@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'connection/storage.dart';
+import 'platform/app_icon.dart';
 
 /// The interface language: null follows the system, otherwise `en` or
 /// `zh-TW`. Language belongs to this client, independently of the Gateway.
@@ -73,6 +74,44 @@ class TextScaleNotifier extends Notifier<double> {
     if (!textScales.contains(scale)) return;
     state = scale;
     ref.read(sharedPreferencesProvider).setDouble(PrefKeys.textScale, scale);
+  }
+}
+
+/// Whether the app icon follows the app's light or dark look. On by default;
+/// a missing or wrong-type value means on. Only used where the platform can
+/// switch its icon (`appIconPlatformProvider`).
+final appIconFollowProvider = NotifierProvider<AppIconFollowNotifier, bool>(
+  AppIconFollowNotifier.new,
+);
+
+class AppIconFollowNotifier extends _BoolPreferenceNotifier {
+  @override
+  String get preferenceKey => PrefKeys.appIconFollow;
+
+  @override
+  bool get defaultValue => true;
+}
+
+/// The icon to keep while [appIconFollowProvider] is off: dark unless the
+/// stored value names light.
+final appIconChoiceProvider =
+    NotifierProvider<AppIconChoiceNotifier, AppIconVariant>(
+      AppIconChoiceNotifier.new,
+    );
+
+class AppIconChoiceNotifier extends Notifier<AppIconVariant> {
+  @override
+  AppIconVariant build() =>
+      AppIconVariant.named(
+        ref.read(sharedPreferencesProvider).get(PrefKeys.appIconChoice),
+      ) ??
+      AppIconVariant.dark;
+
+  void select(AppIconVariant variant) {
+    state = variant;
+    ref
+        .read(sharedPreferencesProvider)
+        .setString(PrefKeys.appIconChoice, variant.name);
   }
 }
 

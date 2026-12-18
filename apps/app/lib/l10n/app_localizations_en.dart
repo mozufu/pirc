@@ -284,6 +284,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceDark => 'Dark';
 
   @override
+  String get appIcon => 'App icon';
+
+  @override
+  String get appIconFollow => 'Follow light and dark';
+
+  @override
+  String get appIconFollowDetail =>
+      'Show the light icon while the app looks light and the dark icon otherwise. The icon changes when you leave the app.';
+
+  @override
+  String get appIconDark => 'Dark';
+
+  @override
+  String get appIconLight => 'Light';
+
+  @override
   String get pairTitle => 'Pair this device';
 
   @override

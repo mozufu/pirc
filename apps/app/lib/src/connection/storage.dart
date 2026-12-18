@@ -49,6 +49,11 @@ abstract final class PrefKeys {
   static const idleMotion = 'idleMotion';
   static const haptics = 'haptics';
 
+  /// The app icon (Android and macOS): whether it follows the app's light or
+  /// dark look, and the icon to keep when it does not. Local to this device.
+  static const appIconFollow = 'appIconFollow';
+  static const appIconChoice = 'appIconChoice';
+
   /// Per-session drafts and the first-send journal use these prefixes.
   static const draftPrefix = 'draft.';
   static const firstSendJournal = 'firstSendJournal';
