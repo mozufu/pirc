@@ -90,10 +90,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
       final gate = gateFor(phase);
       if (gate != null) return here == gate ? null : gate;
-      // A pairing that just saved its token stays on its page while it
-      // connects (and if the Gateway is unreachable); the router returns to
-      // the app only once the connection is really online.
-      if (here == '/pair' &&
+      // Only a genuine new native pairing stays on its page while its first
+      // connection settles (the pairing screen owns offline retry controls).
+      // Web and ordinary saved credentials must never be parked here.
+      if (!web &&
+          status.pairingInProgress &&
+          here == '/pair' &&
           (phase == ConnectionPhase.connecting ||
               phase == ConnectionPhase.offline)) {
         return null;

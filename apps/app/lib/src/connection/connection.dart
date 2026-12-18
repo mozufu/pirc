@@ -88,6 +88,7 @@ class ConnectionStatus {
     this.pairingExpired = false,
     this.restoringSession = false,
     this.pairingSucceeded = false,
+    this.pairingInProgress = false,
   });
 
   final ConnectionPhase phase;
@@ -112,6 +113,12 @@ class ConnectionStatus {
   /// a pairing. It is false while connecting, after a failure, and on an
   /// ordinary start or retry of a saved pairing.
   final bool pairingSucceeded;
+
+  /// A genuinely new pairing saved its token and its first connection is
+  /// still settling (connecting, or offline after that attempt). Used only to
+  /// keep the native pairing page while its controls handle the result; an
+  /// ordinary start, saved credentials or Web never sets it.
+  final bool pairingInProgress;
 }
 
 final connectionProvider =
@@ -142,6 +149,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   int _generation = 0;
   ({Uri gateway, String? account})? _session;
   bool _pairing = false;
+  bool _pairingAttempt = false;
   final _random = Random();
 
   @override
@@ -193,12 +201,14 @@ class ConnectionController extends Notifier<ConnectionStatus> {
 
   Future<void> _start({required bool pairing}) async {
     _pairing = pairing;
+    _pairingAttempt = pairing;
     final generation = ++_generation;
     _retry?.cancel();
     final saved = await _saved();
     if (generation != _generation) return;
     if (saved == null) {
       _pairing = false;
+      _pairingAttempt = false;
       _session = null;
       state = const ConnectionStatus(ConnectionPhase.unpaired);
       return;
@@ -223,6 +233,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     state = ConnectionStatus(
       ConnectionPhase.connecting,
       restoringSession: restoring,
+      pairingInProgress: _pairingAttempt,
     );
     await _connect(generation, gateway, transport);
   }
@@ -247,6 +258,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       if (generation != _generation) return;
       final paired = _pairing;
       _pairing = false;
+      _pairingAttempt = false;
       _attempts = 0;
       _account = capabilities.accountUser;
       _session = (gateway: gateway, account: capabilities.accountUser);
@@ -276,6 +288,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       connection: state.connection,
       error: error,
       restoringSession: state.restoringSession,
+      pairingInProgress: _pairingAttempt,
     );
     final delay = reconnectDelay(_attempts++, _random.nextDouble());
     _retry = Timer(delay, () => unawaited(again()));
@@ -353,6 +366,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     bool pairingExpired = false,
   }) {
     _pairing = false;
+    _pairingAttempt = false;
     _generation++;
     _retry?.cancel();
     ref.read(managementGrantProvider.notifier).set(null);
@@ -435,6 +449,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   /// fresh session, not a retry of the previous account's router tree.
   Future<void> savePairing(Uri gateway, String token) async {
     _pairing = false;
+    _pairingAttempt = false;
     _session = null;
     await _closeMedia();
     await ref.read(secretStoreProvider).write(deviceTokenKey, token);

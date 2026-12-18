@@ -66,6 +66,25 @@ Future<void> _pumpUntil(
   }
 }
 
+/// A Gateway whose capabilities request fails from the second call on, so a
+/// pairing's validation succeeds and its real connection goes offline.
+class _FailSecondCapabilitiesGateway extends FakeGateway {
+  int calls = 0;
+  bool failConnection = true;
+
+  @override
+  Future<ApiResponse> answer(ApiRequest request) async {
+    if (request.method == 'GET' && request.path == '/api/capabilities') {
+      calls++;
+      if (failConnection && calls >= 2) {
+        requests.add(request);
+        throw const TransportException('down');
+      }
+    }
+    return super.answer(request);
+  }
+}
+
 class _FailingStore extends SharedPreferencesStorePlatform {
   _FailingStore({required this.sync});
 
@@ -908,6 +927,85 @@ void main() {
         isEmpty,
       );
       expect(find.text('Allow notifications?'), findsNothing);
+    });
+  });
+
+  group('pairing page route guard', () {
+    appTest('saved credentials are not parked on pairing while offline', (
+      tester,
+    ) async {
+      final gateway = FakeGateway()
+        ..sendError = const TransportException('down');
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        saved: Saved(
+          prefs: {
+            PrefKeys.firstRunSeen: true,
+            PrefKeys.gatewayUrl: 'https://gateway.test/',
+            PrefKeys.startTab: '/calendar',
+          },
+        ),
+        settle: false,
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
+      container.read(routerProvider).go('/pair');
+      await tester.pump();
+      await tester.pump();
+      expect(_path(container), '/calendar');
+      expect(find.byKey(const Key('pairing-submit')), findsNothing);
+    });
+
+    appTest('Web is never parked on pairing while offline', (tester) async {
+      final gateway = FakeGateway()
+        ..sendError = const TransportException('down');
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        saved: Saved.fresh(),
+        web: true,
+        settle: false,
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
+      container.read(routerProvider).go('/pair');
+      await tester.pump();
+      await tester.pump();
+      expect(_path(container), '/chat');
+      expect(find.byKey(const Key('pairing-submit')), findsNothing);
+      expect(find.byType(WelcomeScreen), findsNothing);
+    });
+
+    appTest('a new pairing that goes offline keeps its controls and retries', (
+      tester,
+    ) async {
+      final gateway = _FailSecondCapabilitiesGateway();
+      final saved = Saved.unpaired();
+      final container = await pumpApp(tester, gateway: gateway, saved: saved);
+      expect(_path(container), '/pair');
+      await tester.enterText(find.byKey(const Key('pairing-link')), _link);
+      await tester.tap(find.byKey(const Key('pairing-submit')));
+      await _pumpUntil(
+        tester,
+        () =>
+            container.read(connectionProvider).phase == ConnectionPhase.offline,
+      );
+      expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
+      expect(_path(container), '/pair');
+      expect(find.byKey(const Key('pairing-link')), findsOneWidget);
+      expect(container.read(pairingSuccessProvider), isFalse);
+      expect(find.byKey(const Key('pairing-success')), findsNothing);
+      expect(saved.secrets.values[deviceTokenKey], 'new-token');
+
+      gateway.failConnection = false;
+      await tester.tap(find.byKey(const Key('pairing-submit')));
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      expect(_path(container), '/chat');
+      expect(find.byKey(const Key('pairing-success')), findsOneWidget);
     });
   });
 }
