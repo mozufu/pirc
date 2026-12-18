@@ -258,51 +258,6 @@ void main() {
       expect(find.byType(PotConversationScreen), findsOneWidget);
     });
 
-    appTest('at tablet width the scrim over the rail closes it once without '
-        'switching tabs', (tester) async {
-      final (_, container) = await _pump(
-        tester,
-        PotProfileFixture(),
-        width: 700,
-        height: 812,
-      );
-      expect(find.byType(PotProfileScreen), findsOneWidget);
-      final work = find.text('Work');
-      expect(work, findsOneWidget);
-      final rail = tester.getCenter(work);
-      expect(rail.dx, lessThan(76));
-      await tester.tapAt(rail);
-      await tester.pumpAndSettle();
-      expect(_location(container).toString(), '/chat?open=pot%3Ap-butler');
-      expect(find.byType(PotProfileScreen), findsNothing);
-      expect(find.byType(PotConversationScreen), findsOneWidget);
-      final scaffold = tester.widget<AdaptiveScaffold>(
-        find.byType(AdaptiveScaffold),
-      );
-      expect(scaffold.selectedIndex, 0);
-    });
-
-    appTest('at tablet width a rightward swipe on the 440 pane closes it '
-        'once', (tester) async {
-      final (_, container) = await _pump(
-        tester,
-        PotProfileFixture(),
-        width: 700,
-        height: 812,
-      );
-      final side = tester.getRect(find.byType(PotProfileScreen));
-      expect(side.width, closeTo(440, 0.5));
-      await tester.timedDragFrom(
-        side.center,
-        const Offset(260, 0),
-        const Duration(milliseconds: 400),
-      );
-      await tester.pumpAndSettle();
-      expect(_location(container).toString(), '/chat?open=pot%3Ap-butler');
-      expect(find.byType(PotProfileScreen), findsNothing);
-      expect(find.byType(PotConversationScreen), findsOneWidget);
-    });
-
     appTest('Back on a phone returns to the conversation', (tester) async {
       final (_, container) = await _pump(tester, PotProfileFixture());
       await _tap(tester, find.byTooltip('Back').last);

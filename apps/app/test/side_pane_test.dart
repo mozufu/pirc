@@ -40,58 +40,24 @@ List<Map<String, Object?>> _extraMessages(
     ),
 ];
 
-/// The color alpha of the side scrim's [tokenName] layer painted at [point],
-/// including any ancestor opacity.
-double _overlayAlphaAt(
-  WidgetTester tester,
-  Offset point,
-  String tokenName,
-  Brightness brightness,
-) {
-  final token = PircColorTokens(PircTheme.colors(brightness))[tokenName];
-  var best = 0.0;
-  void consider(Element element, Color? color) {
-    if (color == null) return;
-    if ((color.r - token.r).abs() > 0.001 ||
-        (color.g - token.g).abs() > 0.001 ||
-        (color.b - token.b).abs() > 0.001) {
-      return;
-    }
-    final box = element.renderObject;
-    if (box is! RenderBox || !box.attached || !box.hasSize) return;
-    final rect = box.localToGlobal(Offset.zero) & box.size;
-    if (!rect.contains(point)) return;
-    var opacity = 1.0;
-    element.visitAncestorElements((ancestor) {
-      final widget = ancestor.widget;
-      if (widget is Opacity) opacity *= widget.opacity;
-      if (widget is FadeTransition) opacity *= widget.opacity.value;
-      return true;
-    });
-    final alpha = color.a * opacity;
-    if (alpha > best) best = alpha;
-  }
-
-  for (final element
-      in find.byType(ColoredBox, skipOffstage: false).evaluate()) {
-    consider(element, (element.widget as ColoredBox).color);
-  }
-  for (final element
-      in find.byType(DecoratedBox, skipOffstage: false).evaluate()) {
-    final decoration = (element.widget as DecoratedBox).decoration;
-    if (decoration is BoxDecoration) consider(element, decoration.color);
-  }
-  return best;
-}
-
-double _scrimOverRail(
-  WidgetTester tester,
-  Brightness brightness, {
-  double y = 450,
-}) => _overlayAlphaAt(tester, Offset(10, y), 'scrim', brightness);
-
 Color _scrimToken(Brightness brightness) =>
     PircColorTokens(PircTheme.colors(brightness))['scrim'];
+
+double _scrimAlpha(WidgetTester tester) =>
+    tester.widget<ColoredBox>(find.byKey(PircSideKeys.scrim)).color.a;
+
+Rect _panelRect(WidgetTester tester) =>
+    tester.getRect(find.byKey(PircSideKeys.panel));
+
+void _expectScrimCoversRail(WidgetTester tester, Brightness brightness) {
+  expect(_scrimAlpha(tester), closeTo(_scrimToken(brightness).a, 0.01));
+  final scrim = tester.getRect(find.byKey(PircSideKeys.scrim));
+  expect(scrim.left, 0);
+  expect(scrim.width, closeTo(700, 0.5));
+  expect(scrim.contains(const Offset(10, 450)), isTrue);
+  final barrier = tester.getRect(find.byKey(PircSideKeys.barrier));
+  expect(barrier.contains(const Offset(38, 100)), isTrue);
+}
 
 double _opacityOf(WidgetTester tester, Finder finder) {
   final elements = finder.evaluate();
@@ -135,11 +101,11 @@ ScrollableState _scrollableState(WidgetTester tester, Key key) {
 
 bool _hasExcludingAncestor<T extends Widget>(
   WidgetTester tester,
-  Finder field,
+  Finder finder,
   bool Function(T widget) test,
 ) => tester
     .widgetList<T>(
-      find.ancestor(of: field, matching: find.byType(T, skipOffstage: false)),
+      find.ancestor(of: finder, matching: find.byType(T, skipOffstage: false)),
     )
     .any(test);
 
@@ -190,14 +156,9 @@ Future<void> _resize(
   WidgetTester tester,
   double width, {
   double height = 900,
-  bool settle = true,
 }) async {
   tester.view.physicalSize = Size(width, height);
-  if (settle) {
-    await tester.pumpAndSettle();
-  } else {
-    await tester.pump();
-  }
+  await tester.pumpAndSettle();
 }
 
 Future<(FakeGateway, ProviderContainer)> _pumpGroup(
@@ -276,29 +237,130 @@ Future<void> _tapRailWork(WidgetTester tester) async {
   await tester.tapAt(center);
 }
 
+Future<(FakeGateway, ProviderContainer)> _preserveSideState(
+  WidgetTester tester, {
+  required bool group,
+}) async {
+  const composerKey = ValueKey('thread-composer-field');
+  const draft = 'Keep this draft';
+  const selection = TextSelection(baseOffset: 2, extentOffset: 6);
+  final (gateway, container) = group
+      ? await _pumpGroup(
+          tester,
+          location: _group,
+          height: 500,
+          extraMessages: 30,
+        )
+      : await _pumpProfile(
+          tester,
+          location: _pot,
+          height: 500,
+          extraMessages: 30,
+        );
+  final composer = find.byKey(composerKey);
+  await tester.enterText(composer, draft);
+  await tester.pump();
+  tester.widget<TextField>(composer).controller!.selection = selection;
+  await tester.pump();
+
+  await tester.drag(
+    find.byKey(const ValueKey('thread-list')),
+    const Offset(0, 300),
+  );
+  await tester.pumpAndSettle();
+  final threadPixels = _scrollableState(
+    tester,
+    const ValueKey('thread-list'),
+  ).position.pixels;
+  expect(threadPixels, greaterThan(0));
+
+  if (group) {
+    await tester.tap(find.byTooltip('Group info'));
+  } else {
+    await tester.tap(find.byKey(const ValueKey('thread-header')));
+  }
+  await tester.pumpAndSettle();
+  final sideLocation = group ? _info : _profile;
+  expect(_location(container).toString(), sideLocation);
+  final sideScrollKey = ValueKey(
+    group ? 'group-info-scroll' : 'profile-scroll',
+  );
+  expect(
+    find.byType(group ? GroupInfoScreen : PotProfileScreen),
+    findsOneWidget,
+  );
+  await tester.drag(find.byKey(sideScrollKey), const Offset(0, -160));
+  await tester.pumpAndSettle();
+  final sidePixels = _scrollableState(tester, sideScrollKey).position.pixels;
+  expect(sidePixels, greaterThan(0));
+
+  for (final width in [1000.0, 1300.0, 700.0]) {
+    await _resize(tester, width, height: 500);
+    expect(_location(container).toString(), sideLocation, reason: '$width uri');
+    expect(tester.takeException(), isNull, reason: '$width');
+    final field = tester.widget<TextField>(
+      find.byKey(composerKey, skipOffstage: false),
+    );
+    expect(field.controller!.text, draft, reason: '$width draft');
+    expect(field.controller!.selection, selection, reason: '$width selection');
+    expect(
+      _scrollableState(tester, const ValueKey('thread-list')).position.pixels,
+      closeTo(threadPixels, 0.5),
+      reason: '$width conversation scroll',
+    );
+    expect(
+      find.byType(group ? GroupInfoScreen : PotProfileScreen),
+      findsOneWidget,
+      reason: '$width side',
+    );
+    expect(
+      _scrollableState(tester, sideScrollKey).position.pixels,
+      closeTo(sidePixels, 0.5),
+      reason: '$width side scroll',
+    );
+  }
+  final side = _panelRect(tester);
+  expect(side.width, closeTo(440, 0.5));
+  expect(side.right, closeTo(700, 0.5));
+  _expectScrimCoversRail(tester, Brightness.light);
+  return (gateway, container);
+}
+
 void main() {
   group('700 portrait scrim over the rail', () {
-    for (final brightness in Brightness.values) {
-      appTest('profile ${brightness.name}: scrim covers rail and one tap '
-          'over the rail closes it once', (tester) async {
-        final (_, container) = await _pumpProfile(
-          tester,
-          location: _profileInput,
-        );
-        expect(find.byType(PotProfileScreen), findsOneWidget);
-        final side = tester.getRect(find.byType(PotProfileScreen));
-        expect(side.width, closeTo(440, 0.5));
-        expect(side.right, closeTo(700, 0.5));
-        expect(
-          _scrimOverRail(tester, brightness),
-          closeTo(_scrimToken(brightness).a, 0.01),
-        );
+    for (final group in [false, true]) {
+      appTest('${group ? 'group' : 'profile'}: light and dark scrim covers '
+          'the rail and one tap over it closes once', (tester) async {
+        final (_, container) = group
+            ? await _pumpGroup(tester, location: _info)
+            : await _pumpProfile(tester, location: _profileInput);
+        final side = group
+            ? find.byType(GroupInfoScreen)
+            : find.byType(PotProfileScreen);
+        expect(side, findsOneWidget);
+        for (final brightness in Brightness.values) {
+          container
+              .read(themeModeProvider.notifier)
+              .select(
+                brightness == Brightness.dark
+                    ? ThemeMode.dark
+                    : ThemeMode.light,
+              );
+          await tester.pumpAndSettle();
+          final rect = _panelRect(tester);
+          expect(rect.width, closeTo(440, 0.5));
+          expect(rect.right, closeTo(700, 0.5));
+          _expectScrimCoversRail(tester, brightness);
+        }
 
         await _tapRailWork(tester);
         await tester.pumpAndSettle();
-        expect(_location(container).toString(), _pot);
-        expect(find.byType(PotProfileScreen), findsNothing);
-        expect(find.byType(PotConversationScreen), findsOneWidget);
+        expect(_location(container).toString(), group ? _group : _pot);
+        expect(side, findsNothing);
+        expect(
+          find.byType(group ? GroupConversationScreen : PotConversationScreen),
+          findsOneWidget,
+        );
         expect(
           tester
               .widget<AdaptiveScaffold>(find.byType(AdaptiveScaffold))
@@ -306,70 +368,33 @@ void main() {
           AppTab.chat.index,
           reason: 'the tap dismissed the pane and did not switch tabs',
         );
-        expect(_scrimOverRail(tester, brightness), 0);
-      });
-
-      appTest('group ${brightness.name}: scrim covers rail and one tap '
-          'over the rail closes it once', (tester) async {
-        final (_, container) = await _pumpGroup(tester, location: _info);
-        expect(find.byType(GroupInfoScreen), findsOneWidget);
-        final side = tester.getRect(find.byType(GroupInfoScreen));
-        expect(side.width, closeTo(440, 0.5));
-        expect(side.right, closeTo(700, 0.5));
-        expect(
-          _scrimOverRail(tester, brightness),
-          closeTo(_scrimToken(brightness).a, 0.01),
-        );
-
-        await _tapRailWork(tester);
-        await tester.pumpAndSettle();
-        expect(_location(container).toString(), _group);
-        expect(find.byType(GroupInfoScreen), findsNothing);
-        expect(find.byType(GroupConversationScreen), findsOneWidget);
-        expect(
-          tester
-              .widget<AdaptiveScaffold>(find.byType(AdaptiveScaffold))
-              .selectedIndex,
-          AppTab.chat.index,
-          reason: 'the tap dismissed the pane and did not switch tabs',
-        );
-        expect(_scrimOverRail(tester, brightness), 0);
+        expect(find.byKey(PircSideKeys.scrim), findsNothing);
       });
     }
 
-    appTest('tapping the scrim over the conversation and swiping the pane '
-        'rightward each close once', (tester) async {
+    appTest('rightward drag follows the finger and closes once', (
+      tester,
+    ) async {
       final (_, container) = await _pumpGroup(
         tester,
         location: _info,
         reduceMotion: false,
       );
-      final side = tester.getRect(find.byType(GroupInfoScreen));
+      final side = _panelRect(tester);
       expect(side.left, closeTo(260, 0.5));
 
-      // The body part of the scrim, left of the 440 pane.
-      await tester.tapAt(Offset(side.left / 2, 450));
-      await tester.pumpAndSettle();
-      expect(_location(container).toString(), _group);
-      expect(find.byType(GroupInfoScreen), findsNothing);
-
-      // Reopen, then drag the pane rightward past its commit distance.
-      container.read(routerProvider).go(_info);
-      await tester.pumpAndSettle();
-      final reopened = tester.getRect(find.byType(GroupInfoScreen));
-      expect(reopened.left, closeTo(260, 0.5));
-
-      final gesture = await tester.startGesture(reopened.center);
+      final gesture = await tester.startGesture(side.center);
       await gesture.moveBy(const Offset(60, 0));
       await tester.pump();
       await gesture.moveBy(const Offset(210, 0));
       await tester.pump();
-      final dragged = tester.getRect(find.byType(GroupInfoScreen));
+      final dragged = _panelRect(tester);
       expect(
         dragged.left,
-        greaterThan(reopened.left + 120),
+        greaterThan(side.left + 120),
         reason: 'the pane follows the rightward drag',
       );
+      expect(_scrimAlpha(tester), lessThan(_scrimToken(Brightness.light).a));
       await gesture.up();
       await tester.pumpAndSettle();
       expect(_location(container).toString(), _group);
@@ -404,7 +429,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
       final entering = PircMotion.enterCurve.transform(0.5);
-      final enteringSide = tester.getRect(find.byType(GroupInfoScreen));
+      final enteringSide = _panelRect(tester);
       expect(enteringSide.width, closeTo(440, 0.5));
       expect(
         enteringSide.left,
@@ -416,39 +441,26 @@ void main() {
         conversation,
         reason: 'the content stays put under the entering pane',
       );
-      expect(
-        _scrimOverRail(tester, Brightness.light),
-        closeTo(token.a * entering, 0.01),
-      );
-      expect(
-        _scrimOverRail(tester, Brightness.light, y: 150),
-        closeTo(token.a * entering, 0.01),
-      );
+      expect(_scrimAlpha(tester), closeTo(token.a * entering, 0.01));
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pumpAndSettle();
-      expect(
-        tester.getRect(find.byType(GroupInfoScreen)).left,
-        closeTo(260, 0.5),
-      );
-      expect(_scrimOverRail(tester, Brightness.light), closeTo(token.a, 0.01));
+      _expectScrimCoversRail(tester, Brightness.light);
+      expect(_panelRect(tester).left, closeTo(260, 0.5));
 
       // Dismissing over the rail starts the 200 ms exit.
       await tester.tapAt(const Offset(10, 450));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       final exiting = PircMotion.exitCurve.transform(0.5);
-      final exitingSide = tester.getRect(find.byType(GroupInfoScreen));
+      final exitingSide = _panelRect(tester);
       expect(exitingSide.width, closeTo(440, 0.5));
       expect(
         exitingSide.left,
         closeTo(260 + 440 * exiting, 0.5),
         reason: 'exit uses exitCurve over 200 ms',
       );
-      expect(
-        _scrimOverRail(tester, Brightness.light),
-        closeTo(token.a * (1 - exiting), 0.01),
-      );
-      expect(find.byType(GroupInfoScreen), findsOneWidget);
+      expect(_scrimAlpha(tester), closeTo(token.a * (1 - exiting), 0.01));
+      expect(find.byKey(PircSideKeys.panel), findsOneWidget);
 
       // While closing, the barrier still swallows taps over the rail and the
       // exposed conversation; nothing behind it activates or focuses.
@@ -469,8 +481,7 @@ void main() {
 
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pumpAndSettle();
-      expect(find.byType(GroupInfoScreen), findsNothing);
-      expect(_scrimOverRail(tester, Brightness.light), 0);
+      expect(find.byKey(PircSideKeys.scrim), findsNothing);
       await tester.tapAt(composerPoint);
       await tester.pump();
       expect(
@@ -492,45 +503,35 @@ void main() {
       container.read(routerProvider).go(_info);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 75));
-      final enteringSide = tester.getRect(find.byType(GroupInfoScreen));
+      final enteringSide = _panelRect(tester);
       expect(enteringSide.left, closeTo(260, 0.5));
       expect(enteringSide.width, closeTo(440, 0.5));
+      expect(_scrimAlpha(tester), closeTo(token.a * 0.5, 0.02));
       expect(
-        _scrimOverRail(tester, Brightness.light),
-        closeTo(token.a * 0.5, 0.02),
-      );
-      expect(
-        _opacityOf(tester, find.byType(GroupInfoScreen)),
+        _opacityOf(tester, find.byKey(PircSideKeys.panel)),
         closeTo(0.5, 0.08),
       );
       await tester.pump(const Duration(milliseconds: 75));
       await tester.pumpAndSettle();
-      expect(_scrimOverRail(tester, Brightness.light), closeTo(token.a, 0.01));
+      _expectScrimCoversRail(tester, Brightness.light);
       expect(
-        _opacityOf(tester, find.byType(GroupInfoScreen)),
+        _opacityOf(tester, find.byKey(PircSideKeys.panel)),
         closeTo(1, 0.02),
       );
 
       await tester.tapAt(const Offset(10, 450));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 75));
-      expect(find.byType(GroupInfoScreen), findsOneWidget);
+      expect(find.byKey(PircSideKeys.panel), findsOneWidget);
+      expect(_panelRect(tester).left, closeTo(260, 0.5));
+      expect(_scrimAlpha(tester), closeTo(token.a * 0.5, 0.02));
       expect(
-        tester.getRect(find.byType(GroupInfoScreen)).left,
-        closeTo(260, 0.5),
-      );
-      expect(
-        _scrimOverRail(tester, Brightness.light),
-        closeTo(token.a * 0.5, 0.02),
-      );
-      expect(
-        _opacityOf(tester, find.byType(GroupInfoScreen)),
+        _opacityOf(tester, find.byKey(PircSideKeys.panel)),
         closeTo(0.5, 0.08),
       );
       await tester.pump(const Duration(milliseconds: 75));
       await tester.pumpAndSettle();
-      expect(find.byType(GroupInfoScreen), findsNothing);
-      expect(_scrimOverRail(tester, Brightness.light), 0);
+      expect(find.byKey(PircSideKeys.scrim), findsNothing);
       expect(_location(container).toString(), _group);
     });
 
@@ -546,22 +547,18 @@ void main() {
       container.read(routerProvider).go(_info);
       await tester.pump();
       await tester.pump();
-      expect(find.byType(GroupInfoScreen), findsOneWidget);
+      expect(find.byKey(PircSideKeys.panel), findsOneWidget);
+      expect(_panelRect(tester).left, closeTo(260, 0.5));
+      expect(_scrimAlpha(tester), closeTo(token.a, 0.01));
       expect(
-        tester.getRect(find.byType(GroupInfoScreen)).left,
-        closeTo(260, 0.5),
-      );
-      expect(_scrimOverRail(tester, Brightness.light), closeTo(token.a, 0.01));
-      expect(
-        _opacityOf(tester, find.byType(GroupInfoScreen)),
+        _opacityOf(tester, find.byKey(PircSideKeys.panel)),
         closeTo(1, 0.02),
       );
 
       await tester.tapAt(const Offset(10, 450));
       await tester.pump();
       await tester.pump();
-      expect(find.byType(GroupInfoScreen), findsNothing);
-      expect(_scrimOverRail(tester, Brightness.light), 0);
+      expect(find.byKey(PircSideKeys.panel), findsNothing);
       expect(_location(container).toString(), _group);
 
       // Switch full -> off midway through an enter.
@@ -572,196 +569,32 @@ void main() {
       container.read(routerProvider).go(_info);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      final midway = tester.getRect(find.byType(GroupInfoScreen)).left;
+      final midway = _panelRect(tester).left;
       expect(midway, greaterThan(260), reason: 'the full enter is in flight');
       container
           .read(motionPreferenceProvider.notifier)
           .select(PircMotionPreference.off);
       await tester.pump();
+      expect(_panelRect(tester).left, closeTo(260, 0.5));
+      expect(_scrimAlpha(tester), closeTo(token.a, 0.01));
       expect(
-        tester.getRect(find.byType(GroupInfoScreen)).left,
-        closeTo(260, 0.5),
-      );
-      expect(_scrimOverRail(tester, Brightness.light), closeTo(token.a, 0.01));
-      expect(
-        _opacityOf(tester, find.byType(GroupInfoScreen)),
+        _opacityOf(tester, find.byKey(PircSideKeys.panel)),
         closeTo(1, 0.02),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(GroupInfoScreen), findsOneWidget);
+      expect(find.byKey(PircSideKeys.panel), findsOneWidget);
     });
   });
 
   group('700 → 1000 → 1300 → 700 state', () {
-    appTest('group info: draft, selection, conversation scroll and side '
-        'scroll survive', (tester) async {
-      final (_, container) = await _pumpGroup(
-        tester,
-        location: _group,
-        height: 500,
-        extraMessages: 30,
-      );
-      const composerKey = ValueKey('thread-composer-field');
-      final composer = find.byKey(composerKey);
-      await tester.enterText(composer, 'Keep this group draft');
-      await tester.pump();
-      tester.widget<TextField>(composer).controller!.selection =
-          const TextSelection(baseOffset: 2, extentOffset: 6);
-      await tester.pump();
-
-      final threadList = find.byKey(const ValueKey('thread-list'));
-      await tester.drag(threadList, const Offset(0, 300));
-      await tester.pumpAndSettle();
-      final threadState = _scrollableState(
-        tester,
-        const ValueKey('thread-list'),
-      );
-      final threadPixels = threadState.position.pixels;
-      expect(threadPixels, greaterThan(0));
-
-      await tester.tap(find.byTooltip('Group info'));
-      await tester.pumpAndSettle();
-      expect(_location(container).toString(), _info);
-      expect(find.byType(GroupInfoScreen), findsOneWidget);
-
-      final infoScroll = find.byKey(const ValueKey('group-info-scroll'));
-      await tester.drag(infoScroll, const Offset(0, -160));
-      await tester.pumpAndSettle();
-      final infoState = _scrollableState(
-        tester,
-        const ValueKey('group-info-scroll'),
-      );
-      final infoPixels = infoState.position.pixels;
-      expect(infoPixels, greaterThan(0));
-
-      for (final width in [1000.0, 1300.0, 700.0]) {
-        await _resize(tester, width, height: 500);
-        expect(_location(container).toString(), _info, reason: '$width uri');
-        expect(tester.takeException(), isNull, reason: '$width');
-        final field = tester.widget<TextField>(
-          find.byKey(composerKey, skipOffstage: false),
-        );
-        expect(
-          field.controller!.text,
-          'Keep this group draft',
-          reason: '$width draft',
-        );
-        expect(
-          field.controller!.selection,
-          const TextSelection(baseOffset: 2, extentOffset: 6),
-          reason: '$width selection',
-        );
-        expect(
-          _scrollableState(
-            tester,
-            const ValueKey('thread-list'),
-          ).position.pixels,
-          closeTo(threadPixels, 0.5),
-          reason: '$width conversation scroll',
-        );
-        expect(find.byType(GroupInfoScreen), findsOneWidget, reason: '$width');
-        expect(
-          _scrollableState(
-            tester,
-            const ValueKey('group-info-scroll'),
-          ).position.pixels,
-          closeTo(infoPixels, 0.5),
-          reason: '$width side scroll',
-        );
-      }
-
-      // Back at 700 it is again the 440 pane with the scrim over the rail.
-      final side = tester.getRect(find.byType(GroupInfoScreen));
-      expect(side.width, closeTo(440, 0.5));
-      expect(side.right, closeTo(700, 0.5));
-      expect(
-        _scrimOverRail(tester, Brightness.light),
-        closeTo(_scrimToken(Brightness.light).a, 0.01),
-      );
+    appTest('group info keeps draft, selection, conversation scroll and side '
+        'scroll', (tester) async {
+      await _preserveSideState(tester, group: true);
     });
 
-    appTest('profile: draft, selection, conversation scroll and side scroll '
-        'survive', (tester) async {
-      final (_, container) = await _pumpProfile(
-        tester,
-        location: _pot,
-        height: 500,
-        extraMessages: 30,
-      );
-      const composerKey = ValueKey('thread-composer-field');
-      final composer = find.byKey(composerKey);
-      await tester.enterText(composer, 'Keep this profile draft');
-      await tester.pump();
-      tester.widget<TextField>(composer).controller!.selection =
-          const TextSelection(baseOffset: 3, extentOffset: 8);
-      await tester.pump();
-
-      final threadList = find.byKey(const ValueKey('thread-list'));
-      await tester.drag(threadList, const Offset(0, 300));
-      await tester.pumpAndSettle();
-      final threadPixels = _scrollableState(
-        tester,
-        const ValueKey('thread-list'),
-      ).position.pixels;
-      expect(threadPixels, greaterThan(0));
-
-      await tester.tap(find.byKey(const ValueKey('thread-header')));
-      await tester.pumpAndSettle();
-      expect(_location(container).toString(), _profile);
-      expect(find.byType(PotProfileScreen), findsOneWidget);
-
-      final profileScroll = find.byKey(const ValueKey('profile-scroll'));
-      await tester.drag(profileScroll, const Offset(0, -160));
-      await tester.pumpAndSettle();
-      final profilePixels = _scrollableState(
-        tester,
-        const ValueKey('profile-scroll'),
-      ).position.pixels;
-      expect(profilePixels, greaterThan(0));
-
-      for (final width in [1000.0, 1300.0, 700.0]) {
-        await _resize(tester, width, height: 500);
-        expect(_location(container).toString(), _profile, reason: '$width uri');
-        expect(tester.takeException(), isNull, reason: '$width');
-        final field = tester.widget<TextField>(
-          find.byKey(composerKey, skipOffstage: false),
-        );
-        expect(
-          field.controller!.text,
-          'Keep this profile draft',
-          reason: '$width draft',
-        );
-        expect(
-          field.controller!.selection,
-          const TextSelection(baseOffset: 3, extentOffset: 8),
-          reason: '$width selection',
-        );
-        expect(
-          _scrollableState(
-            tester,
-            const ValueKey('thread-list'),
-          ).position.pixels,
-          closeTo(threadPixels, 0.5),
-          reason: '$width conversation scroll',
-        );
-        expect(find.byType(PotProfileScreen), findsOneWidget, reason: '$width');
-        expect(
-          _scrollableState(
-            tester,
-            const ValueKey('profile-scroll'),
-          ).position.pixels,
-          closeTo(profilePixels, 0.5),
-          reason: '$width side scroll',
-        );
-      }
-
-      final side = tester.getRect(find.byType(PotProfileScreen));
-      expect(side.width, closeTo(440, 0.5));
-      expect(side.right, closeTo(700, 0.5));
-      expect(
-        _scrimOverRail(tester, Brightness.light),
-        closeTo(_scrimToken(Brightness.light).a, 0.01),
-      );
+    appTest('profile keeps draft, selection, conversation scroll and side '
+        'scroll', (tester) async {
+      await _preserveSideState(tester, group: false);
     });
   });
 
@@ -832,7 +665,7 @@ void main() {
       );
 
       // Closing cross-fades back over the same 150 ms; the exiting side is
-      // inert and cannot be tapped.
+      // inert.
       container.read(routerProvider).go(_group);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 75));

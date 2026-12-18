@@ -194,18 +194,15 @@ Future<FixtureSession> _open(
 Uri _panelLocation(ProviderContainer container) =>
     container.read(routerProvider).routeInformationProvider.value.uri;
 
-bool _hasScrimOverlay(WidgetTester tester) {
-  final token = PircColorTokens(PircTheme.colors(Brightness.light))['scrim'];
-  for (final element in find.byType(ColoredBox).evaluate()) {
-    final color = (element.widget as ColoredBox).color;
-    if (color.a == 0) continue;
-    if ((color.r - token.r).abs() < 0.001 &&
-        (color.g - token.g).abs() < 0.001 &&
-        (color.b - token.b).abs() < 0.001) {
-      return true;
-    }
-  }
-  return false;
+bool _workInputFocused(WidgetTester tester) {
+  final field = find.byKey(const Key('composer-field'), skipOffstage: false);
+  final editable = find.descendant(
+    of: field,
+    matching: find.byType(EditableText, skipOffstage: false),
+    skipOffstage: false,
+  );
+  if (editable.evaluate().isEmpty) return false;
+  return tester.widget<EditableText>(editable.first).focusNode.hasFocus;
 }
 
 void _expectHiddenWorkInput(WidgetTester tester) {
@@ -233,14 +230,7 @@ void _expectHiddenWorkInput(WidgetTester tester) {
   );
 }
 
-Future<(FixtureSession, ProviderContainer)> _openFiles(
-  WidgetTester tester, {
-  required double width,
-  required double height,
-  int extraFiles = 40,
-}) async {
-  final s = FixtureSession('joined-mid-stream.json');
-  final gateway = s.install();
+void _installFiles(FakeGateway gateway, int extraFiles) {
   gateway.routes.add((request) {
     if (request.path == '$_base/files') {
       if (request.query['path'] == 'lib') {
@@ -276,6 +266,17 @@ Future<(FixtureSession, ProviderContainer)> _openFiles(
     }
     return null;
   });
+}
+
+Future<(FixtureSession, ProviderContainer)> _openFiles(
+  WidgetTester tester, {
+  required double width,
+  required double height,
+  int extraFiles = 40,
+}) async {
+  final s = FixtureSession('joined-mid-stream.json');
+  final gateway = s.install();
+  _installFiles(gateway, extraFiles);
   final container = await pumpApp(
     tester,
     gateway: gateway,
@@ -284,6 +285,24 @@ Future<(FixtureSession, ProviderContainer)> _openFiles(
     location: '/work?open=s2&side=panel:files',
   );
   return (s, container);
+}
+
+Future<ProviderContainer> _openWork(
+  WidgetTester tester, {
+  required double width,
+  double height = 900,
+  int extraFiles = 4,
+}) async {
+  final s = FixtureSession('joined-mid-stream.json');
+  final gateway = s.install();
+  _installFiles(gateway, extraFiles);
+  return pumpApp(
+    tester,
+    gateway: gateway,
+    width: width,
+    height: height,
+    location: '/work?open=s2',
+  );
 }
 
 void main() {
@@ -320,21 +339,53 @@ void main() {
     for (final (width, bodyWidth) in [(375.0, 375.0), (700.0, 623.0)]) {
       appTest('$width wide: work side stays a full page with no barrier or '
           'scrim over the rail', (tester) async {
-        await _openFiles(tester, width: width, height: 900, extraFiles: 4);
+        final container = await _openWork(tester, width: width, extraFiles: 4);
+        const composerKey = Key('composer-field');
+        final composer = find.byKey(composerKey);
+        await tester.tap(composer);
+        await tester.enterText(composer, 'Hidden work draft');
+        await tester.pump();
+        expect(_workInputFocused(tester), isTrue);
+        await tester.tap(find.byTooltip('Panels'));
+        await tester.pumpAndSettle();
+        expect(_panelLocation(container).queryParameters, {
+          'open': 's2',
+          'side': 'panel:files',
+        });
         expect(find.byType(PanelContainer), findsOneWidget);
         expect(
           tester.getSize(find.byType(PanelContainer)).width,
           closeTo(bodyWidth, 1),
           reason: 'the panel fills the page, not the 440 side width',
         );
-        expect(find.byKey(const ValueKey('side-barrier')), findsNothing);
-        expect(_hasScrimOverlay(tester), isFalse);
+        expect(find.byKey(PircSideKeys.barrier), findsNothing);
+        expect(find.byKey(PircSideKeys.scrim), findsNothing);
         final scaffold = tester.widget<AdaptiveScaffold>(
           find.byType(AdaptiveScaffold),
         );
         expect(scaffold.sideFullPage, isTrue);
         expect(scaffold.onSideDismiss, isNull);
         _expectHiddenWorkInput(tester);
+        expect(
+          _workInputFocused(tester),
+          isFalse,
+          reason: 'the hidden input loses focus',
+        );
+        expect(
+          tester
+              .widget<TextField>(find.byKey(composerKey, skipOffstage: false))
+              .controller!
+              .text,
+          'Hidden work draft',
+        );
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        expect(find.byType(PanelContainer), findsNothing);
+        expect(find.byKey(composerKey), findsOneWidget);
+        expect(
+          tester.widget<TextField>(find.byKey(composerKey)).controller!.text,
+          'Hidden work draft',
+        );
       });
     }
 
