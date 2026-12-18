@@ -4803,7 +4803,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get welcomeTitle => '歡迎使用 pirc';
 
   @override
-  String get welcomeSubtitle => '和你的 pots 對話，需要時讓它們開始工作。';
+  String get welcomeSubtitle => '和你的 pots 聊天，查看工作進度。';
 
   @override
   String get welcomeStart => '開始使用';
@@ -4843,7 +4843,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get firstPotTitle => '你的第一個 pot';
 
   @override
-  String get firstPotSubtitle => 'pots 會和你對話、記住重要的事，而且只會接下你允許的工作。';
+  String get firstPotSubtitle => '為你的 pot 取名，選擇它能做的事。';
 
   @override
   String get firstPotCreate => '建立第一個 pot';

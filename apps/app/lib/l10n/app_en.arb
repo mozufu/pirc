@@ -3378,7 +3378,7 @@
   "appUpdateProblemIncompatible": "This phone cannot install this version. It needs a 64-bit ARM phone with Android 10 or later.",
   "appUpdateProblemFailed": "Android could not install the update.",
   "welcomeTitle": "Welcome to pirc",
-  "welcomeSubtitle": "Chat with your pots, and let them open work when you choose.",
+  "welcomeSubtitle": "Chat with your pots and track their work.",
   "welcomeStart": "Get started",
   "welcomePreferences": "Language & appearance",
   "pairingHelp": "Help",
@@ -3391,6 +3391,6 @@
   "pairingUseLink": "Use a pairing link",
   "pairingSuccess": "Paired and connected",
   "firstPotTitle": "Your first pot",
-  "firstPotSubtitle": "Pots talk with you, remember what matters and only take on work you allow.",
+  "firstPotSubtitle": "Give your pot a name and choose what it can do.",
   "firstPotCreate": "Create first pot"
 }

@@ -5064,8 +5064,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get welcomeTitle => 'Welcome to pirc';
 
   @override
-  String get welcomeSubtitle =>
-      'Chat with your pots, and let them open work when you choose.';
+  String get welcomeSubtitle => 'Chat with your pots and track their work.';
 
   @override
   String get welcomeStart => 'Get started';
@@ -5106,7 +5105,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get firstPotSubtitle =>
-      'Pots talk with you, remember what matters and only take on work you allow.';
+      'Give your pot a name and choose what it can do.';
 
   @override
   String get firstPotCreate => 'Create first pot';

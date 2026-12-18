@@ -8567,7 +8567,7 @@ abstract class AppLocalizations {
   /// No description provided for @welcomeSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Chat with your pots, and let them open work when you choose.'**
+  /// **'Chat with your pots and track their work.'**
   String get welcomeSubtitle;
 
   /// No description provided for @welcomeStart.
@@ -8645,7 +8645,7 @@ abstract class AppLocalizations {
   /// No description provided for @firstPotSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Pots talk with you, remember what matters and only take on work you allow.'**
+  /// **'Give your pot a name and choose what it can do.'**
   String get firstPotSubtitle;
 
   /// No description provided for @firstPotCreate.

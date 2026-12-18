@@ -1410,7 +1410,7 @@
   "appUpdateProblemIncompatible": "這支手機無法安裝這個版本。它需要 Android 10 以上的 64 位元 ARM 手機。",
   "appUpdateProblemFailed": "Android 無法安裝這次更新。",
   "welcomeTitle": "歡迎使用 pirc",
-  "welcomeSubtitle": "和你的 pots 對話，需要時讓它們開始工作。",
+  "welcomeSubtitle": "和你的 pots 聊天，查看工作進度。",
   "welcomeStart": "開始使用",
   "welcomePreferences": "語言與外觀",
   "pairingHelp": "說明",
@@ -1423,6 +1423,6 @@
   "pairingUseLink": "用配對連結",
   "pairingSuccess": "已配對並連線",
   "firstPotTitle": "你的第一個 pot",
-  "firstPotSubtitle": "pots 會和你對話、記住重要的事，而且只會接下你允許的工作。",
+  "firstPotSubtitle": "為你的 pot 取名，選擇它能做的事。",
   "firstPotCreate": "建立第一個 pot"
 }
