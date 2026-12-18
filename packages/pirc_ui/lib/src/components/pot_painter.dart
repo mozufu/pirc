@@ -20,6 +20,12 @@ const double _potMinVisibleContrast = 2.0;
 const double _potMaxBrightnessLift = 0.18;
 const double _potBrightnessLiftStep = 0.02;
 
+/// The only shape whose 1.3 small-eye enlargement comes closer than one
+/// logical pixel to the body edge: `star4` at 20 px leaves 4.14 grid units at
+/// the received pose (270 ms, eye group up 4 and scaled 1.2). This checked cap
+/// leaves 5.43 grid units (1.09 px at 20 px); every other shape keeps 1.3.
+const double _star4SmallEyeFactor = 1.146484375;
+
 /// Resolved display colors for a pot body. [body] may be slightly lightened on
 /// a dark background; [eye] and [letter] follow the automatic contrast rules;
 /// [thinOutlineColor] is only present when even the slight lift is not enough.
@@ -426,8 +432,9 @@ class PotPainter extends CustomPainter {
     PotColorResolution resolved,
     PircColorTokens colors,
   ) {
-    final small = diameter <= PircPot.smallEyeMaxSize;
-    final smallFactor = small ? PircPot.smallEyeFactor : 1.0;
+    final smallFactor = diameter <= PircPot.smallEyeMaxSize
+        ? (shape.id == 'star4' ? _star4SmallEyeFactor : PircPot.smallEyeFactor)
+        : 1.0;
     final leftPoints = _scalePoints(
       pose.leftEyePoints,
       PircPotGeometry.eyeLeftCenter,
