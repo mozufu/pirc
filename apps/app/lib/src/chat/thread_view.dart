@@ -8,7 +8,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../format.dart';
-import '../work/timeline.dart';
+import '../ime_anchor.dart';
 import 'thread_cards.dart';
 import 'thread_data.dart';
 
@@ -139,7 +139,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   @override
   void initState() {
     super.initState();
-    _imeAnchor = ImeAnchorTracker(context, onAdjusted: _onImeAdjusted);
+    _imeAnchor = ImeAnchorTracker(onAdjusted: _onImeAdjusted);
     _scroll = ImeAnchorScrollController(tracker: _imeAnchor);
     _imePhysics = ImeAnchorScrollPhysics(tracker: _imeAnchor);
     _scroll.addListener(_check);
@@ -149,7 +149,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _imeAnchor.initialize();
+    _imeAnchor.initialize(View.of(context));
   }
 
   @override
