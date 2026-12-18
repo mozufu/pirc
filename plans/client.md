@@ -198,6 +198,18 @@ Marked **done** below; the rest stays for M11.
   math fonts 4 MB); the whole bundle is 56 MB, 37 MB of it unused `canvaskit/`
   variants that a later pass can prune. `apps/app/tool/build_web.sh` is the single
   build command.
+- **Done.** Web Traditional Chinese font loading stays lazy: English loads only the
+  three label slices when the Traditional Chinese language row appears, and other
+  glyphs stay lazy. Starting the Chinese UI loads the 25 UI slices first; exact
+  browser languages `zh-TW` and `zh-Hant` leave the remaining 80 slices to
+  CanvasKit's on-demand same-origin fallback requests. Every other browser language
+  (including `zh-Hant-TW`, `zh-HK`, `zh-Hans` and `en-US` with the app switched to
+  Chinese) paces the remaining slices one at a time through quiet browser idle
+  windows, pausing for pointers, scrolling, route transitions and hidden tabs,
+  stopping when Chinese is deselected and resuming later; loaded slices stay cached.
+  Reloading with saved Chinese loads the 25 UI slices first and follows the same
+  browser-language rule (lazy only for exact `zh-TW`/`zh-Hant`, paced otherwise); an
+  English reload loads no CJK slices until the language row or a glyph needs them.
 - **Done.** CSP: the old policy plus `'wasm-unsafe-eval'` in `script-src`, with
   `base-uri 'self'` (Flutter's `<base>`), in `apps/app/web/index.html`; no inline
   scripts (`web/flutter_bootstrap.js` is the external bootstrap configuration);

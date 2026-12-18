@@ -226,6 +226,19 @@ Each row has its own half-frame and reduced-motion widget tests, plus the behavi
    - If there is repeated work, first narrow the provider subscriptions, stabilize the message keys, build the visible items on demand, and update only the changed tail segment and the rows whose state really changed. Only if re-parsing remains, evaluate a bounded cache and its invalidation conditions. List renderer changes as a separate scope. Re-record with the same data. `conversation_test` and `message_documents_test` verify that completed messages are not rebuilt repeatedly as new tokens arrive, and that the content and the anchors are correct.
 5. **Portrait scrim**: Done in one go by P1-2, and closed out with the goldens of the 700 group info and profile pages.
 
+**Progress (2026-12-19): tested performance fixes.** The integrated commits through `93017c84` add Markdown parse-tree reuse, lazy Work/Chat timeline rows, isolated IME and composer rebuilds, reduced-motion new-content jumping, chat-list and long-conversation stress coverage, and paced Traditional Chinese Web font loading with exact `zh-TW`/`zh-Hant` lazy fallback. Independent 390x844 measurements on Work with 3 messages over 12 IME steps at `8bafc6d3` vs `df5afcb1`: completed-Markdown reparses 39→0; across 12 streaming deltas 36→0. On Mac Chrome release 159 at 700x900 with 120 mock Work tasks, a fresh zh-TW run with the same 30-wheel sequence started 600 ms after UI slice fetch had two-run p95 97–108 ms before vs 17.4–17.7 ms integrated at `df5afcb1`. Android emulator and owner-device acceptance for P3-4 remain separate and pending M11; these results do not close P3-4, and G2 remains unchecked and not accepted.
+
+Repro tests:
+
+```sh
+# apps/app/
+(cd apps/app && flutter test test/work_markdown_reparse_test.dart test/timeline_rows_test.dart test/shell_ime_rebuild_test.dart test/keyboard_composer_test.dart test/ime_behavior_test.dart test/chat_stress_test.dart test/web_cjk_fonts_test.dart test/web_shell_test.dart)
+# packages/pirc_render/
+(cd packages/pirc_render && flutter test test/markdown_parse_cache_test.dart)
+# packages/pirc_ui/
+(cd packages/pirc_ui && flutter test test/pane_keyboard_dependency_test.dart)
+```
+
 ## 7. Commands for running and acceptance
 
 Each step runs only the affected packages and tests. The following is the base set; new test files are added with their steps. `--run-skipped -t golden` is a **comparison**. Add `--update-goldens` only when an image is deliberately changed, then compare again after reviewing the diff. G2 full review screenshots stay external per owner; only compact essential baselines are committed.
