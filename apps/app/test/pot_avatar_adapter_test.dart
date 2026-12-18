@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
@@ -11,6 +12,7 @@ import 'package:pirc_app/src/chat/pot_form.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -1005,6 +1007,93 @@ void main() {
       );
     });
 
+    testWidgets('history reads none of the live avatar providers', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            clockProvider.overrideWith(
+              (ref) => throw StateError('clockProvider read on history'),
+            ),
+            idleMotionProvider.overrideWith(_RejectingIdleMotion.new),
+            appConnectionStateProvider.overrideWith(
+              (ref) => throw StateError(
+                'appConnectionStateProvider read on history',
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: PircTheme.of(Brightness.light),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(
+              body: Center(
+                child: PotAvatarView(
+                  potId: 'p-butler',
+                  name: 'Butler',
+                  avatarColor: 1,
+                  surface: PotSurface.history,
+                  diameter: 48,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      final avatar = tester.widget<PircPotAvatar>(find.byType(PircPotAvatar));
+      expect(avatar.surface, PotSurface.history);
+      expect(avatar.presentation.mood, PotMood.idle);
+      expect(avatar.presentation.animate, isFalse);
+      expect(avatar.naturalIdle, isFalse);
+      expect(avatar.statusLabel, isEmpty);
+    });
+
+    testWidgets('live surfaces still read their motion and connection', (
+      tester,
+    ) async {
+      var clockReads = 0;
+      var idleReads = 0;
+      var connectionReads = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            clockProvider.overrideWith((ref) {
+              clockReads++;
+              return () => fixedNow;
+            }),
+            idleMotionProvider.overrideWith(
+              () => _CountingIdleMotion(() => idleReads++),
+            ),
+            appConnectionStateProvider.overrideWith((ref) {
+              connectionReads++;
+              return AppConnectionState.online;
+            }),
+          ],
+          child: MaterialApp(
+            theme: PircTheme.of(Brightness.light),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(
+              body: Center(
+                child: PotAvatarView(
+                  potId: 'p-butler',
+                  name: 'Butler',
+                  avatarColor: 1,
+                  surface: PotSurface.profile,
+                  diameter: 48,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(clockReads, greaterThan(0));
+      expect(idleReads, greaterThan(0));
+      expect(connectionReads, greaterThan(0));
+    });
+
     appTest('ordinary group picker keeps its original swatches', (
       tester,
     ) async {
@@ -1032,4 +1121,21 @@ void main() {
       expect(find.byIcon(LucideIcons.check), findsNothing);
     });
   });
+}
+
+class _RejectingIdleMotion extends IdleMotionNotifier {
+  @override
+  bool build() => throw StateError('idleMotionProvider read on history');
+}
+
+class _CountingIdleMotion extends IdleMotionNotifier {
+  _CountingIdleMotion(this.onBuild);
+
+  final VoidCallback onBuild;
+
+  @override
+  bool build() {
+    onBuild();
+    return true;
+  }
 }

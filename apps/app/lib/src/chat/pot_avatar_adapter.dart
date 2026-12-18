@@ -348,12 +348,17 @@ class PotAvatarView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final clock = ref.watch(clockProvider);
+    final history = surface == PotSurface.history;
+    final clock = history ? null : ref.watch(clockProvider);
     final fake = ref.watch(
       potAvatarFakesProvider.select(
         (fakes) => fakes[PotAvatarSlot(potId, surface)],
       ),
     );
+    final naturalIdle = history ? false : ref.watch(idleMotionProvider);
+    final connected = history
+        ? true
+        : ref.watch(appConnectionStateProvider) == AppConnectionState.online;
     final resolved = resolvePotAvatar(
       potId: potId,
       name: name,
@@ -366,9 +371,9 @@ class PotAvatarView extends ConsumerWidget {
       paletteColor: potPaletteColor(avatarColor),
       solidColor: potSolidPaletteColor(avatarColor),
       statusLabelOf: (mood) => potAvatarStateLabel(l10n, mood),
-      naturalIdle: ref.watch(idleMotionProvider),
+      naturalIdle: naturalIdle,
       events: events,
-      now: now ?? clock(),
+      now: now ?? clock?.call(),
       threadId: threadId,
       workId: workId,
       handoffId: handoffId,
@@ -377,8 +382,7 @@ class PotAvatarView extends ConsumerWidget {
       proactiveExpressions: proactiveExpressions,
       proactiveExpressionsEnabledAt: proactiveExpressionsEnabledAt,
       playedExpressionEventIds: playedExpressionEventIds,
-      connected:
-          ref.watch(appConnectionStateProvider) == AppConnectionState.online,
+      connected: connected,
     );
     return PircPotAvatar(
       name: resolved.name,
