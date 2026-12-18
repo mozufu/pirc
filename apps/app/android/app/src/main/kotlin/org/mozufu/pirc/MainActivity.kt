@@ -51,6 +51,11 @@ class MainActivity : FlutterActivity() {
         channels?.foreground()
     }
 
+    override fun onStop() {
+        channels?.stopped()
+        super.onStop()
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         channels?.detach()
         channels = null

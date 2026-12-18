@@ -38,10 +38,6 @@
             <!-- Links reach Dart through the links channel, not the Flutter router:
                  a pairing link holds a token. -->
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
             <!-- Pairing v1 links (pirc://pair?url=…&token=…); the only link the app registers. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -50,6 +46,32 @@
                 <data android:scheme="pirc" android:host="pair" />
             </intent-filter>
         </activity>
+        <!-- The launcher entries: one alias per icon, both for .MainActivity, which holds no
+             LAUNCHER filter of its own. Dark is enabled and light is not; the app swaps them
+             at run time (appicon channel) and never turns both off. Everything that opens
+             the app from inside (notifications, links) names .MainActivity, not an alias. -->
+        <activity-alias
+            android:name=".IconDark"
+            android:targetActivity=".MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_pirc">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".IconLight"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_pirc_light">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
         <!-- UnifiedPush callbacks. Not exported: the connector's receiver takes the
              distributor's broadcasts and binds this service inside the app. -->
         <service android:name=".push.PircPushService" android:exported="false">

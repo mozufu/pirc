@@ -14,6 +14,7 @@ class PlatformChannelsTest {
     private class Feature(override val name: String) : PlatformFeature {
         var detached = false
         var inFront = true
+        var stops = 0
         var channel: MethodChannel? = null
 
         override fun attached(channel: MethodChannel) {
@@ -32,6 +33,10 @@ class PlatformChannelsTest {
 
         override fun foreground() {
             inFront = true
+        }
+
+        override fun stopped() {
+            stops++
         }
 
         val results = mutableListOf<Int>()
@@ -77,6 +82,8 @@ class PlatformChannelsTest {
         assertTrue(features.none { it.inFront })
         channels.foreground()
         assertTrue(features.all { it.inFront })
+        channels.stopped()
+        assertTrue(features.all { it.stops == 1 })
     }
 
     @Test fun anActivityResultReachesTheFeatureThatStartedIt() {

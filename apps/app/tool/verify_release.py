@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Verify a built pirc Android release APK without using signing secrets.
 
-Checks the production manifest, that native code is arm64-v8a only (P70), the ML Kit
-reflected constructors that R8 must retain, and that every signer certificate matches
-the configured identity. Only
-public values (package name, version and certificate digest) are printed.
+Checks the production manifest (with its two launcher icon aliases), that native code is
+arm64-v8a only (P70), the ML Kit reflected constructors that R8 must retain, and that
+every signer certificate matches the configured identity. Only public values (package
+name, version and certificate digest) are printed.
 """
 from __future__ import annotations
 
@@ -99,6 +99,10 @@ def verify_manifest(aapt2: Path, apk: Path, flavor: str) -> tuple[str, str, str]
         fail("Release manifest contains the debug-only overlay receiver")
     if "com.google.mlkit.vision.DEPENDENCIES" not in manifest or "barcode_ui" not in manifest:
         fail("Release manifest is missing the ML Kit barcode_ui dependency")
+    # The launcher entries are the two icon aliases; the app swaps them at run time.
+    for alias in ("org.mozufu.pirc.IconDark", "org.mozufu.pirc.IconLight"):
+        if f'"{alias}"' not in manifest:
+            fail(f"Release manifest is missing the launcher alias {alias}")
 
     return (
         package.group(1),

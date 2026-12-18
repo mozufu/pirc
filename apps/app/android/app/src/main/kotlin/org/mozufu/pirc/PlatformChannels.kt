@@ -5,6 +5,7 @@ import android.content.Intent
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
+import org.mozufu.pirc.appicon.AppIconChannel
 import org.mozufu.pirc.appupdate.AppUpdateChannel
 import org.mozufu.pirc.credentials.CredentialsChannel
 import org.mozufu.pirc.credentials.KeystoreCredentialStore
@@ -37,6 +38,9 @@ interface PlatformFeature : MethodChannel.MethodCallHandler {
 
     /** The activity is in front again. */
     fun foreground() {}
+
+    /** The activity is no longer visible (not just paused behind a dialog). */
+    fun stopped() {}
 
     /** The running activity received [intent] (a link opened it again). */
     fun newIntent(intent: Intent) {}
@@ -76,6 +80,8 @@ class PlatformChannels(private val features: List<PlatformFeature>) {
 
     fun foreground() = features.forEach { it.foreground() }
 
+    fun stopped() = features.forEach { it.stopped() }
+
     fun newIntent(intent: Intent) = features.forEach { it.newIntent(intent) }
 
     fun permissionResult(requestCode: Int): Boolean = features.any { it.permissionResult(requestCode) }
@@ -111,6 +117,7 @@ class PlatformChannels(private val features: List<PlatformFeature>) {
             FilesChannel.create(activity),
             ScriptsChannel.create(activity),
             AppUpdateChannel.create(activity),
+            AppIconChannel.create(activity),
         )
     }
 }
