@@ -369,7 +369,7 @@ void main() {
     });
 
     test(
-      'list is quiet: expressions stay off and only idle/working animate',
+      'list is quiet: expressions stay off and received only permits one-shot',
       () {
         final expression = _expression(
           expression: 'question',
@@ -409,6 +409,15 @@ void main() {
           ).animate,
           isFalse,
         );
+        // List received stays quiet: no expression or general hop. The
+        // painter owns the shape allowlist for the one-shot reaction.
+        final received = _resolve(
+          surface: PotSurface.list,
+          events: [_typing(stage: PotTypingStage.received)],
+        );
+        expect(received.mood, PotMood.received);
+        expect(received.animate, isTrue);
+        expect(received.expression, isNull);
         expect(
           _resolve(
             surface: PotSurface.list,
@@ -1235,6 +1244,84 @@ void main() {
         isNull,
       );
     });
+
+    test('unscoped status waiting applies to list and profile only', () {
+      const waiting = PotStatusFacts(waiting: true);
+      for (final surface in [PotSurface.list, PotSurface.profile]) {
+        final presentation = _resolve(
+          surface: surface,
+          mode: PotMode.solid,
+          status: waiting,
+        );
+        expect(presentation.mood, PotMood.waiting);
+        expect(presentation.badge, PotBadge.waiting);
+      }
+      expect(
+        _resolve(surface: PotSurface.list, status: waiting).animate,
+        isFalse,
+      );
+      expect(
+        _resolve(
+          surface: PotSurface.list,
+          status: waiting,
+          events: [_typing()],
+        ).mood,
+        PotMood.waiting,
+      );
+      expect(
+        _resolve(
+          surface: PotSurface.list,
+          status: const PotStatusFacts(waiting: true, paused: true),
+        ).mood,
+        PotMood.paused,
+      );
+
+      // DM, group, work and handoff require scoped waiting facts.
+      expect(
+        _resolve(
+          surface: PotSurface.dm,
+          mode: PotMode.solid,
+          threadId: 'thread-1',
+          status: waiting,
+        ).mood,
+        PotMood.idle,
+      );
+      expect(
+        _resolve(
+          surface: PotSurface.dm,
+          mode: PotMode.solid,
+          threadId: 'thread-1',
+          status: waiting,
+        ).badge,
+        isNull,
+      );
+      expect(
+        _resolve(
+          surface: PotSurface.group,
+          threadId: 'group-1',
+          status: waiting,
+        ).mood,
+        PotMood.idle,
+      );
+      expect(
+        _resolve(
+          surface: PotSurface.work,
+          workId: 'work-1',
+          status: waiting,
+        ).mood,
+        PotMood.idle,
+      );
+      expect(
+        _resolve(
+          surface: PotSurface.handoff,
+          potId: 'pot-b',
+          handoffId: 'handoff-1',
+          status: waiting,
+          events: [_handoff(handoffId: 'handoff-1', toPotId: 'pot-b')],
+        ).mood,
+        PotMood.received,
+      );
+    });
   });
 
   group('expressions', () {
@@ -1290,6 +1377,93 @@ void main() {
         'question',
       );
     });
+
+    test(
+      'mandatory question and exclaim stay ahead of proactive events in a block',
+      () {
+        final mandatoryQuestion = _expression(
+          id: 'mandatory-question',
+          expression: 'question',
+          trigger: PotExpressionTrigger.asksYou,
+          at: _at(100),
+        );
+        final mandatoryExclaim = _expression(
+          id: 'mandatory-exclaim',
+          expression: 'exclaim',
+          trigger: PotExpressionTrigger.failedNeedsYou,
+          at: _at(100),
+        );
+        final proactive = _expression(
+          id: 'newer-proactive',
+          expression: 'happy',
+          trigger: PotExpressionTrigger.pots,
+          at: _at(200),
+        );
+
+        String? resolveIn({
+          PotStatusFacts status = const PotStatusFacts(),
+          List<PotEvent> extra = const [],
+          PotSurface surface = PotSurface.dm,
+          String? threadId = 'thread-1',
+          List<PotEvent> mandatory = const [],
+        }) => _resolve(
+          surface: surface,
+          threadId: threadId,
+          now: _at(300),
+          status: status,
+          proactiveExpressions: true,
+          proactiveExpressionsEnabledAt: _t0,
+          events: [...mandatory, proactive, ...extra],
+        ).expression;
+
+        for (final status in [
+          const PotStatusFacts(unavailable: true),
+          const PotStatusFacts(quotaExhausted: true),
+          const PotStatusFacts(paused: true),
+        ]) {
+          expect(
+            resolveIn(status: status, mandatory: [mandatoryQuestion]),
+            'question',
+          );
+          expect(
+            resolveIn(status: status, mandatory: [mandatoryExclaim]),
+            'exclaim',
+          );
+        }
+        // Pending approval / waiting and failure/refusal also block the
+        // proactive overlay while the mandatory mark still plays.
+        expect(
+          resolveIn(
+            mandatory: [mandatoryQuestion],
+            extra: [_waiting(threadId: 'thread-1')],
+          ),
+          'question',
+        );
+        expect(
+          resolveIn(
+            mandatory: [mandatoryExclaim],
+            extra: [_typing(stage: PotTypingStage.failed)],
+          ),
+          'exclaim',
+        );
+        expect(
+          resolveIn(
+            surface: PotSurface.profile,
+            threadId: null,
+            status: const PotStatusFacts(waiting: true),
+            mandatory: [mandatoryQuestion],
+          ),
+          'question',
+        );
+        expect(
+          resolveIn(
+            mandatory: [mandatoryExclaim],
+            extra: [_work(threadId: 'thread-1', state: PotWorkState.failed)],
+          ),
+          'exclaim',
+        );
+      },
+    );
 
     test('mandatory triggers reject mismatches and unknown values', () {
       expect(
@@ -1697,7 +1871,7 @@ void main() {
         expect(resolved.presentation.expression, 'wink');
         expect(resolved.expressionEventId, 'second');
 
-        // A later invalid expression does not hide an older valid one.
+        // A later hard-invalid expression does not hide an older valid one.
         final latestValid = _resolve(
           surface: PotSurface.dm,
           threadId: 'thread-1',
@@ -1712,20 +1886,14 @@ void main() {
               trigger: PotExpressionTrigger.pots,
               at: _at(300),
             ),
-            _expression(
-              id: 'expired',
-              expression: 'happy',
-              trigger: PotExpressionTrigger.pots,
-              at: _at(150),
-              expiresAt: _at(200),
-            ),
           ],
         );
         expect(latestValid.expression, 'happy');
 
-        // Already played event ids are skipped; the older valid event remains.
-        expect(
-          _resolve(
+        // The latest valid event was already played: never roll back to the
+        // older unplayed event.
+        final playedLatest = resolvePotState(
+          _input(
             surface: PotSurface.dm,
             threadId: 'thread-1',
             now: _at(1000),
@@ -1733,9 +1901,10 @@ void main() {
             proactiveExpressionsEnabledAt: enabledAt,
             playedExpressionEventIds: const {'second'},
             events: [first, second],
-          ).expression,
-          'happy',
+          ),
         );
+        expect(playedLatest.presentation.expression, isNull);
+        expect(playedLatest.expressionEventId, isNull);
         expect(
           _resolve(
             surface: PotSurface.dm,
@@ -1745,6 +1914,66 @@ void main() {
             proactiveExpressionsEnabledAt: enabledAt,
             playedExpressionEventIds: const {'first', 'second'},
             events: [first, second],
+          ).expression,
+          isNull,
+        );
+
+        // A newer unplayed expression still plays after an older played one.
+        final third = _expression(
+          id: 'third',
+          expression: 'heart',
+          trigger: PotExpressionTrigger.pots,
+          at: _at(300),
+        );
+        expect(
+          resolvePotState(
+            _input(
+              surface: PotSurface.dm,
+              threadId: 'thread-1',
+              now: _at(1000),
+              proactiveExpressions: true,
+              proactiveExpressionsEnabledAt: enabledAt,
+              playedExpressionEventIds: const {'first', 'second'},
+              events: [first, second, third],
+            ),
+          ).expressionEventId,
+          'third',
+        );
+
+        // If the newest valid event expires before an older one, the older
+        // one must not roll back into view even though it is still valid.
+        final olderExpiresLater = _expression(
+          id: 'older',
+          expression: 'happy',
+          trigger: PotExpressionTrigger.pots,
+          at: _at(100),
+        );
+        final newerExpiresFirst = _expression(
+          id: 'newer',
+          expression: 'wink',
+          trigger: PotExpressionTrigger.pots,
+          at: _at(200),
+          expiresAt: _at(500),
+        );
+        expect(
+          _resolve(
+            surface: PotSurface.dm,
+            threadId: 'thread-1',
+            now: _at(400),
+            proactiveExpressions: true,
+            proactiveExpressionsEnabledAt: enabledAt,
+            events: [olderExpiresLater, newerExpiresFirst],
+          ).expression,
+          'wink',
+        );
+        expect(
+          _resolve(
+            surface: PotSurface.dm,
+            threadId: 'thread-1',
+            now: _at(600),
+            proactiveExpressions: true,
+            proactiveExpressionsEnabledAt: enabledAt,
+            events: [olderExpiresLater, newerExpiresFirst],
           ).expression,
           isNull,
         );

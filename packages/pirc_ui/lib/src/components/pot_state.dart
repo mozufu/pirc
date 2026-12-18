@@ -99,6 +99,7 @@ class PotStatusFacts {
     this.unavailable = false,
     this.quotaExhausted = false,
     this.working = false,
+    this.waiting = false,
     this.isGroupHost = false,
   });
 
@@ -114,6 +115,10 @@ class PotStatusFacts {
 
   /// Whole-pot `pot.status == working`. Used only by list and profile.
   final bool working;
+
+  /// Unscoped whole-pot `needsYou`. Used only by list and profile; DM, group,
+  /// work and handoff surfaces require scoped waiting facts.
+  final bool waiting;
 
   /// The pot is the host of the group being resolved. The lead badge is
   /// still only shown on [PotSurface.group].
@@ -438,13 +443,19 @@ PotResolution resolvePotState(PotStateInput input) {
     confirmedHandoffs: confirmedHandoffs,
   );
 
+  final wholePotWaiting =
+      (input.surface == PotSurface.list ||
+          input.surface == PotSurface.profile) &&
+      status.waiting;
+  final waitingActive = waiting || work.waiting || wholePotWaiting;
+
   final settlement = _settledMood(status);
   final mood =
       settlement ??
       _liveMood(
         input.surface,
         typing: typing,
-        waiting: waiting || work.waiting,
+        waiting: waitingActive,
         work: work,
         handoff: handoff,
       );
@@ -453,7 +464,7 @@ PotResolution resolvePotState(PotStateInput input) {
     input,
     status: status,
     typingReplying: typing.replying,
-    waiting: waiting || work.waiting,
+    waiting: waitingActive,
     working: work.working,
   );
 
@@ -574,8 +585,13 @@ bool _resolveAnimate(
     case PotSurface.history:
       return false;
     case PotSurface.list:
-      // Quiet list: only staggered idle blink and working breathing remain.
-      return mood == PotMood.idle || mood == PotMood.working;
+      // Quiet list: staggered idle blink and working breathing remain. A
+      // received mood permits the painter's one-shot special reaction for
+      // shapes that define one (pudding, sprout, cat) without a general hop;
+      // the painter owns the shape allowlist.
+      return mood == PotMood.idle ||
+          mood == PotMood.working ||
+          mood == PotMood.received;
     case PotSurface.group:
       final speaker = input.groupSpeakerPotId;
       if (speaker != null) return speaker == input.potId;
@@ -1020,17 +1036,15 @@ bool _proactiveMoodAllowed(PotMood mood) => switch (mood) {
   PotMood.waiting || PotMood.done || PotMood.paused || PotMood.off => false,
 };
 
-bool _expressionValid(
+bool _expressionCandidateValid(
   PotStateInput input,
-  PotExpressionEvent event,
-  DateTime now, {
+  PotExpressionEvent event, {
   required PotMood baseMood,
   required bool blockedByFailure,
 }) {
   if (!PircPotGeometry.expressions.containsKey(event.expression)) {
     return false;
   }
-  if (!_expressionTimeValid(event, now)) return false;
 
   final mandatoryExpected = _defaultExpressionForTrigger[event.trigger.wireId];
   if (mandatoryExpected != null) {
@@ -1060,28 +1074,32 @@ PotExpressionEvent? _resolveExpression(
   if (!_expressionSurfaceAllows(input)) return null;
 
   final seen = <String>{};
-  PotExpressionEvent? best;
+  PotExpressionEvent? latest;
   for (final raw in input.events) {
     if (raw is! PotExpressionEvent) continue;
     if (raw.eventId.isEmpty) continue;
     if (raw.potId != input.potId) continue;
     if (!seen.add(raw.eventId)) continue;
-    if (input.playedExpressionEventIds.contains(raw.eventId)) continue;
     if (raw.backfill) continue;
     if (raw.at.isAfter(now)) continue;
     if (!_expressionScopeMatches(input, raw)) continue;
-    if (!_expressionValid(
+    if (!_expressionCandidateValid(
       input,
       raw,
-      now,
       baseMood: baseMood,
       blockedByFailure: blockedByFailure,
     )) {
       continue;
     }
-    if (best == null || !raw.at.isBefore(best.at)) best = raw;
+    if (latest == null || !raw.at.isBefore(latest.at)) latest = raw;
   }
-  return best;
+  if (latest == null) return null;
+
+  // Latest-only: once the latest valid event has played or expired, older
+  // events do not roll back into view.
+  if (input.playedExpressionEventIds.contains(latest.eventId)) return null;
+  if (!_expressionTimeValid(latest, now)) return null;
+  return latest;
 }
 
 bool _isExpired(PotEvent event, DateTime now) {
