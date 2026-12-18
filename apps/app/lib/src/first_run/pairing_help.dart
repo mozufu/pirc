@@ -135,7 +135,14 @@ class _CopyLinkSheetState extends State<_CopyLinkSheet> {
   bool _copied = false;
 
   Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: widget.address.toString()));
+    try {
+      await Clipboard.setData(ClipboardData(text: widget.address.toString()));
+    } on Exception {
+      // Keep the selectable address and Copy available for a retry instead of
+      // claiming success when the platform refuses the clipboard.
+      if (mounted) setState(() => _copied = false);
+      return;
+    }
     if (mounted) setState(() => _copied = true);
   }
 

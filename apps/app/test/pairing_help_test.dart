@@ -183,6 +183,60 @@ void main() {
     );
   }
 
+  testWidgets('refused clipboard keeps the address and Copy available for a '
+      'retry', (tester) async {
+    final clipboard = <String>[];
+    var refuse = true;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          if (refuse) {
+            throw PlatformException(code: 'CLIPBOARD_REFUSED');
+          }
+          final args = call.arguments as Map<Object?, Object?>;
+          clipboard.add(args['text'] as String);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await pumpFirstRunApp(
+      tester,
+      const _HelpHost(),
+      overrides: [appLinksProvider.overrideWithValue(null)],
+    );
+    await _openHelp(tester);
+    await _tapVisible(tester, _rowKeys.first);
+    expect(find.byKey(const Key('pairing-help-copy-sheet')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('pairing-help-copy')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(clipboard, isEmpty);
+    expect(find.text('Copied'), findsNothing);
+    expect(find.text('Copy'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('pairing-help-address')),
+        matching: find.text(_docs.first),
+      ),
+      findsOneWidget,
+    );
+
+    refuse = false;
+    await tester.tap(find.byKey(const Key('pairing-help-copy')));
+    await tester.pumpAndSettle();
+    expect(clipboard, [_docs.first]);
+    expect(find.text('Copied'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.check), findsOneWidget);
+  });
+
   testWidgets('help fits a narrow window, large text and keyboard, and '
       'exposes headings, link rows and copy semantics', (tester) async {
     final links = FakeAppLinks();
