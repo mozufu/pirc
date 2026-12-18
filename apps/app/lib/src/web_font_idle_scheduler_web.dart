@@ -1,11 +1,18 @@
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 import 'package:web/web.dart' as web;
 
 import 'web_font_idle_scheduler.dart';
+import 'web_font_idle_scheduler_timer.dart';
 
-WebFontIdleScheduler createWebFontIdleScheduler() =>
-    const _WebFontIdleScheduler();
+WebFontIdleScheduler createWebFontIdleScheduler() {
+  if (web.window.has('requestIdleCallback') &&
+      web.window.has('cancelIdleCallback')) {
+    return const _WebFontIdleScheduler();
+  }
+  return const TimerWebFontIdleScheduler();
+}
 
 class _WebFontIdleScheduler implements WebFontIdleScheduler {
   const _WebFontIdleScheduler();

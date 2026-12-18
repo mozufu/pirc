@@ -13,6 +13,7 @@ import 'package:pirc_app/src/settings/basic_pages.dart';
 import 'package:pirc_app/src/web_browser_language.dart';
 import 'package:pirc_app/src/web_cjk_fonts.dart';
 import 'package:pirc_app/src/web_font_idle_scheduler.dart';
+import 'package:pirc_app/src/web_font_idle_scheduler_timer.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -216,6 +217,40 @@ Future<void> _waitFor(
   }
 }
 
+class _FakeTransitionRoute extends TransitionRoute<void> {
+  _FakeTransitionRoute(this.animation);
+
+  @override
+  final Animation<double>? animation;
+
+  @override
+  bool get opaque => true;
+
+  @override
+  bool get popGestureEnabled => false;
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 1);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 1);
+
+  @override
+  Iterable<OverlayEntry> createOverlayEntries() => const [];
+}
+
+class _Probe extends StatefulWidget {
+  const _Probe();
+
+  @override
+  State<_Probe> createState() => _ProbeState();
+}
+
+class _ProbeState extends State<_Probe> {
+  @override
+  Widget build(BuildContext context) => const Text('probe');
+}
+
 void main() {
   test('font URLs drop an inherited query and fragment', () {
     final deepLink = Uri.parse(
@@ -273,6 +308,65 @@ void main() {
       }
     },
   );
+
+  test('cancellable timer idle fallback fires once unless cancelled', () async {
+    const scheduler = TimerWebFontIdleScheduler(
+      delay: Duration(milliseconds: 1),
+    );
+    var fired = 0;
+    scheduler.scheduleIdle(() => fired++);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(fired, 1);
+
+    final cancelled = scheduler.scheduleIdle(() => fired++);
+    cancelled.cancel();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(fired, 1);
+  });
+
+  test(
+    'lost ScrollEnd releases an active gate after the quiet window',
+    () async {
+      final gate =
+          WebFontBackgroundGate(quiet: const Duration(milliseconds: 20))
+            ..setActive(true)
+            ..scrollActive();
+      addTearDown(gate.dispose);
+      expect(gate.isQuiet, isFalse);
+      expect(gate.hasPendingTimer, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(gate.isQuiet, isTrue);
+      expect(gate.hasPendingTimer, isFalse);
+    },
+  );
+
+  test('inactive gate creates no quiet timers and tracks held pointers', () {
+    final gate = WebFontBackgroundGate(quiet: const Duration(milliseconds: 20));
+    addTearDown(gate.dispose);
+    expect(gate.isActive, isFalse);
+    gate
+      ..pointerDown(1)
+      ..pointerUp(1)
+      ..noteInteraction()
+      ..scrollActive()
+      ..transitionStarted()
+      ..transitionEnded();
+    expect(gate.hasPendingTimer, isFalse);
+    expect(gate.isQuiet, isTrue);
+    expect(gate.transitionCount, 0);
+
+    gate
+      ..setActive(true)
+      ..pointerDown(2);
+    expect(gate.isQuiet, isFalse);
+    // Holding a finger keeps blocking without a settle timer running.
+    expect(gate.hasPendingTimer, isFalse);
+    gate.pointerUp(2);
+    expect(gate.hasPendingTimer, isTrue);
+    gate.resetInteractions();
+    expect(gate.isQuiet, isTrue);
+    expect(gate.hasPendingTimer, isFalse);
+  });
 
   test(
     'failed manifest and slices stay retryable without reloaded hits',
@@ -509,7 +603,7 @@ void main() {
       const config = WebFontBackgroundConfig(
         initialDelay: Duration.zero,
         interval: Duration.zero,
-        quiet: Duration(milliseconds: 20),
+        quiet: Duration(milliseconds: 60),
         retryDelay: Duration.zero,
         maxAttempts: 2,
       );
@@ -552,11 +646,11 @@ void main() {
       );
       expect(source.registered, hasLength(25));
 
-      gate.scrollStarted();
+      gate.scrollActive();
       expect(scheduler.pending, isEmpty);
       await Future<void>.delayed(const Duration(milliseconds: 30));
       expect(source.registered, hasLength(25));
-      await _waitFor(() => scheduler.pending.isEmpty);
+      expect(scheduler.pending, isEmpty);
       expect(source.registered, hasLength(25));
 
       gate.scrollEnded();
@@ -571,6 +665,60 @@ void main() {
     },
   );
 
+  test('background does not register while a finger stays held down', () async {
+    const config = WebFontBackgroundConfig(
+      initialDelay: Duration.zero,
+      interval: Duration.zero,
+      quiet: Duration(milliseconds: 20),
+      retryDelay: Duration.zero,
+      maxAttempts: 2,
+    );
+    final source = _FakeFontSource(_fullManifest());
+    final scheduler = _FakeIdleScheduler();
+    final container = ProviderContainer(
+      overrides: _backgroundOverrides(source, scheduler, config: config),
+    );
+    addTearDown(container.dispose);
+    final fonts = container.read(webCjkFontsProvider.notifier);
+    final gate = container.read(webFontBackgroundGateProvider);
+
+    await fonts.ensureUi();
+    await fonts.ensureFull();
+    await _waitFor(() => scheduler.pending.isNotEmpty);
+    expect(gate.isActive, isTrue);
+
+    gate.pointerDown(1);
+    expect(scheduler.pending, isEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(gate.isQuiet, isFalse);
+    expect(gate.hasPendingTimer, isFalse);
+    expect(scheduler.pending, isEmpty);
+    expect(source.registered, hasLength(25));
+
+    gate.pointerUp(1);
+    await _waitFor(() => gate.isQuiet);
+    await _waitFor(() => scheduler.pending.isNotEmpty);
+    scheduler.fireNext();
+    await _waitFor(() => scheduler.pending.isNotEmpty);
+    expect(
+      source.slices.where((suffix) => suffix == '.200.woff2'),
+      hasLength(1),
+    );
+    expect(source.registered, hasLength(25));
+
+    gate.pointerDown(2);
+    expect(scheduler.pending, isEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(source.registered, hasLength(25));
+    expect(scheduler.pending, isEmpty);
+
+    gate.pointerUp(2);
+    await _waitFor(() => gate.isQuiet);
+    await _waitFor(() => scheduler.pending.isNotEmpty);
+    scheduler.fireNext();
+    await _waitFor(() => source.registered.length == 26);
+  });
+
   test(
     'background waits for idle after input, scroll and transitions',
     () async {
@@ -579,7 +727,7 @@ void main() {
       const config = WebFontBackgroundConfig(
         initialDelay: Duration.zero,
         interval: Duration.zero,
-        quiet: Duration(milliseconds: 20),
+        quiet: Duration(milliseconds: 60),
         retryDelay: Duration.zero,
         maxAttempts: 2,
       );
@@ -600,12 +748,12 @@ void main() {
       expect(gate.isQuiet, isFalse);
       expect(scheduler.pending, isEmpty);
       expect(scheduler.cancelled, greaterThan(0));
-      await Future<void>.delayed(const Duration(milliseconds: 30));
+      await Future<void>.delayed(const Duration(milliseconds: 80));
       expect(gate.isQuiet, isTrue);
       await _waitFor(() => scheduler.pending.isNotEmpty);
       expect(source.registered, hasLength(25));
 
-      gate.scrollStarted();
+      gate.scrollActive();
       expect(gate.isQuiet, isFalse);
       expect(scheduler.pending, isEmpty);
       await Future<void>.delayed(const Duration(milliseconds: 40));
@@ -743,7 +891,114 @@ void main() {
     },
   );
 
-  testWidgets('pointer, keyboard, scroll and lifecycle update the gate', (
+  testWidgets(
+    'inactive interactions create no timers; active holds and scroll gate',
+    (tester) async {
+      final source = _FakeFontSource(_fullManifest());
+      final scheduler = _FakeIdleScheduler();
+      final container = ProviderContainer(
+        overrides: _backgroundOverrides(
+          source,
+          scheduler,
+          config: const WebFontBackgroundConfig(
+            initialDelay: Duration.zero,
+            interval: Duration.zero,
+            quiet: Duration(milliseconds: 50),
+            retryDelay: Duration.zero,
+            maxAttempts: 2,
+          ),
+        ),
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: WebCjkFontsScope(
+              child: Scaffold(
+                body: Column(
+                  children: [
+                    const SizedBox(height: 100, child: Text('Header')),
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: 60,
+                        itemBuilder: (_, index) =>
+                            SizedBox(height: 48, child: Text('Row $index')),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final gate = container.read(webFontBackgroundGateProvider);
+      expect(gate.isActive, isFalse);
+      expect(gate.isQuiet, isTrue);
+      expect(gate.hasPendingTimer, isFalse);
+
+      final inactive = await tester.startGesture(const Offset(40, 40));
+      await tester.pump();
+      expect(gate.hasPendingTimer, isFalse);
+      expect(gate.isQuiet, isTrue);
+      await inactive.up();
+      await tester.pump();
+      expect(gate.hasPendingTimer, isFalse);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      expect(gate.hasPendingTimer, isFalse);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      expect(gate.hasPendingTimer, isFalse);
+      expect(gate.isQuiet, isTrue);
+
+      gate.setActive(true);
+      await tester.pump();
+      expect(gate.isQuiet, isTrue);
+
+      final pointer = await tester.startGesture(const Offset(40, 40));
+      await tester.pump();
+      expect(gate.isQuiet, isFalse);
+      expect(gate.hasPendingTimer, isFalse);
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(gate.isQuiet, isFalse);
+      await pointer.up();
+      await tester.pump();
+      expect(gate.isQuiet, isFalse);
+      expect(gate.hasPendingTimer, isTrue);
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(gate.isQuiet, isTrue);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      expect(gate.isQuiet, isFalse);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(gate.isQuiet, isTrue);
+
+      final scroll = await tester.startGesture(const Offset(200, 500));
+      await scroll.moveBy(const Offset(0, -100));
+      await tester.pump();
+      expect(gate.isQuiet, isFalse);
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(gate.isQuiet, isFalse);
+      await scroll.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(gate.isQuiet, isTrue);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(gate.isQuiet, isFalse);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(gate.isQuiet, isTrue);
+    },
+  );
+
+  testWidgets('scope disposal clears a held pointer and lost ScrollEnd', (
     tester,
   ) async {
     final source = _FakeFontSource(_fullManifest());
@@ -778,41 +1033,154 @@ void main() {
         ),
       ),
     );
-    final gate = container.read(webFontBackgroundGateProvider);
-    expect(gate.isQuiet, isTrue);
-
-    final pointer = await tester.startGesture(const Offset(40, 40));
-    await tester.pump();
-    expect(gate.isQuiet, isFalse);
-    await pointer.up();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 70));
-    expect(gate.isQuiet, isTrue);
-
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
-    await tester.pump();
-    expect(gate.isQuiet, isFalse);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 70));
-    expect(gate.isQuiet, isTrue);
-
+    final gate = container.read(webFontBackgroundGateProvider)..setActive(true);
     final scroll = await tester.startGesture(const Offset(200, 500));
     await scroll.moveBy(const Offset(0, -100));
     await tester.pump();
     expect(gate.isQuiet, isFalse);
-    await tester.pump(const Duration(milliseconds: 90));
-    expect(gate.isQuiet, isFalse);
+    expect(gate.hasPendingTimer, isTrue);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(gate.isQuiet, isTrue);
+    expect(gate.hasPendingTimer, isFalse);
     await scroll.up();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 70));
+  });
+
+  testWidgets('toggling background activity keeps the subtree mounted', (
+    tester,
+  ) async {
+    final source = _FakeFontSource(_fullManifest());
+    final scheduler = _FakeIdleScheduler();
+    final container = ProviderContainer(
+      overrides: _backgroundOverrides(
+        source,
+        scheduler,
+        config: const WebFontBackgroundConfig(
+          initialDelay: Duration.zero,
+          interval: Duration.zero,
+          quiet: Duration.zero,
+          retryDelay: Duration.zero,
+          maxAttempts: 2,
+        ),
+      ),
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: WebCjkFontsScope(child: _Probe())),
+      ),
+    );
+    final gate = container.read(webFontBackgroundGateProvider);
+    final state = tester.state<_ProbeState>(find.byType(_Probe));
+    gate.setActive(true);
+    await tester.pump();
+    expect(tester.state<_ProbeState>(find.byType(_Probe)), same(state));
+    gate.setActive(false);
+    await tester.pump();
+    expect(tester.state<_ProbeState>(find.byType(_Probe)), same(state));
+  });
+
+  test('route observer balances transitions and forgets inactive routes', () {
+    final gate = WebFontBackgroundGate(quiet: Duration.zero);
+    addTearDown(gate.dispose);
+    final observer = WebFontTransitionObserver(gate);
+    final running = AnimationController(
+      vsync: const TestVSync(),
+      duration: const Duration(seconds: 1),
+    );
+    addTearDown(running.dispose);
+    final completed = AnimationController(
+      vsync: const TestVSync(),
+      value: 1,
+      duration: const Duration(seconds: 1),
+    );
+    addTearDown(completed.dispose);
+    final runningRoute = _FakeTransitionRoute(running);
+    final completedRoute = _FakeTransitionRoute(completed);
+    final secondRunning = AnimationController(
+      vsync: const TestVSync(),
+      duration: const Duration(seconds: 1),
+    );
+    addTearDown(secondRunning.dispose);
+    final secondRoute = _FakeTransitionRoute(secondRunning);
+
+    // Completed routes are never retained or counted.
+    expect(observer.trackedRouteCount, 0);
+    observer
+      ..didPush(completedRoute, null)
+      ..didReplace(
+        newRoute: _FakeTransitionRoute(completed),
+        oldRoute: completedRoute,
+      );
+    expect(observer.trackedRouteCount, 0);
+    expect(gate.transitionCount, 0);
+    expect(gate.isQuiet, isTrue);
+    expect(gate.hasPendingTimer, isFalse);
+
+    // An inactive gate still balances running transitions without a timer.
+    running.forward();
+    observer.didPush(runningRoute, null);
+    expect(observer.trackedRouteCount, 1);
+    expect(gate.transitionCount, 1);
+    expect(gate.isQuiet, isTrue);
+    expect(gate.hasPendingTimer, isFalse);
+    running.value = 1;
+    expect(observer.trackedRouteCount, 0);
+    expect(gate.transitionCount, 0);
+    expect(gate.hasPendingTimer, isFalse);
+
+    // A running transition is counted once and removed on completion.
+    gate.setActive(true);
+    running
+      ..value = 0
+      ..forward();
+    observer.didPush(runningRoute, null);
+    expect(observer.trackedRouteCount, 1);
+    expect(gate.transitionCount, 1);
+    expect(gate.isQuiet, isFalse);
+    running.value = 1;
+    expect(observer.trackedRouteCount, 0);
+    expect(gate.transitionCount, 0);
     expect(gate.isQuiet, isTrue);
 
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    await tester.pump();
-    expect(gate.isQuiet, isFalse);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
+    // Replacing mid-transition balances old and new active transitions.
+    running
+      ..value = 0
+      ..forward();
+    secondRunning.forward();
+    observer
+      ..didPush(runningRoute, null)
+      ..didReplace(newRoute: secondRoute, oldRoute: runningRoute);
+    expect(observer.trackedRouteCount, 1);
+    expect(gate.transitionCount, 1);
+    secondRunning.value = 1;
+    expect(observer.trackedRouteCount, 0);
+    expect(gate.transitionCount, 0);
+    expect(gate.isQuiet, isTrue);
+
+    // Removing or disposing an active transition balances the count.
+    running
+      ..value = 0
+      ..forward();
+    observer.didPush(runningRoute, null);
+    expect(observer.trackedRouteCount, 1);
+    expect(gate.transitionCount, 1);
+    observer.didRemove(runningRoute, null);
+    expect(observer.trackedRouteCount, 0);
+    expect(gate.transitionCount, 0);
+
+    running
+      ..value = 0
+      ..forward();
+    observer.didPush(runningRoute, null);
+    expect(observer.trackedRouteCount, 1);
+    expect(gate.transitionCount, 1);
+    observer.dispose();
+    expect(observer.trackedRouteCount, 0);
+    expect(gate.transitionCount, 0);
     expect(gate.isQuiet, isTrue);
   });
 
@@ -838,7 +1206,9 @@ void main() {
       ),
     );
     final gate = container.read(webFontBackgroundGateProvider);
+    expect(gate.isActive, isFalse);
     expect(gate.isQuiet, isTrue);
+    gate.setActive(true);
 
     container.read(routerProvider).push('/settings');
     await tester.pump();

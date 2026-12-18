@@ -74,10 +74,24 @@ final routerProvider = Provider<GoRouter>((ref) {
   };
   final fontEnabled = ref.read(webFontFallbackEnabledProvider);
   final fontGate = fontEnabled ? ref.read(webFontBackgroundGateProvider) : null;
+  final rootFontObserver = fontGate == null
+      ? null
+      : WebFontTransitionObserver(fontGate);
+  final branchFontObservers = <int, WebFontTransitionObserver>{
+    if (fontGate != null)
+      for (final tab in AppTab.values)
+        tab.index: WebFontTransitionObserver(fontGate),
+  };
+  ref.onDispose(() {
+    rootFontObserver?.dispose();
+    for (final observer in branchFontObservers.values) {
+      observer.dispose();
+    }
+  });
   final router = GoRouter(
     initialLocation: ref.watch(initialLocationProvider),
     refreshListenable: refresh,
-    observers: [if (fontGate != null) WebFontTransitionObserver(fontGate)],
+    observers: [?rootFontObserver],
     redirect: (context, state) {
       final here = state.matchedLocation;
       final web = ref.read(isWebProvider);
@@ -133,7 +147,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             StatefulShellBranch(
               observers: [
                 branchObservers[tab.index]!,
-                if (fontGate != null) WebFontTransitionObserver(fontGate),
+                ?branchFontObservers[tab.index],
               ],
               routes: [
                 GoRoute(

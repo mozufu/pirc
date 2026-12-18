@@ -180,34 +180,50 @@ final webFontBackgroundGateProvider = Provider<WebFontBackgroundGate>((ref) {
   return gate;
 });
 
-/// Whether the app is quiet enough to parse and register a font slice.
+/// Tracks main-thread demand so font registration waits for a quiet window.
+///
+/// The gate is only active while a background font run is pending. Inactive
+/// gates never create quiet timers for pointer, key, scroll or route events.
 class WebFontBackgroundGate extends ChangeNotifier {
   WebFontBackgroundGate({this._quiet = const Duration(milliseconds: 400)});
 
   final Duration _quiet;
   Timer? _settleTimer;
+  final Set<int> _pointers = {};
   bool _settling = false;
   bool _scrolling = false;
   int _transitions = 0;
   bool _foreground = true;
+  bool _active = false;
   bool _disposed = false;
 
   bool get isQuiet =>
       !_disposed &&
-      _foreground &&
-      !_scrolling &&
-      _transitions == 0 &&
-      !_settling;
+      (!_active ||
+          (_foreground &&
+              _pointers.isEmpty &&
+              !_scrolling &&
+              _transitions == 0 &&
+              !_settling));
+
+  bool get isActive => _active;
+
+  @visibleForTesting
+  bool get hasPendingTimer => _settleTimer != null;
+
+  @visibleForTesting
+  int get transitionCount => _transitions;
 
   void _notify() {
     if (!_disposed) notifyListeners();
   }
 
   void _settle() {
-    if (_disposed) return;
+    if (_disposed || !_active) return;
     _settleTimer?.cancel();
     if (_quiet <= Duration.zero) {
       _settling = false;
+      _scrolling = false;
       _notify();
       return;
     }
@@ -216,30 +232,62 @@ class WebFontBackgroundGate extends ChangeNotifier {
       _settleTimer = null;
       if (_disposed) return;
       _settling = false;
+      // A lost ScrollEnd (for example from a disposed scrollable) must not
+      // leave the gate blocked forever.
+      _scrolling = false;
       _notify();
     });
     _notify();
   }
 
+  /// Arms or disarms interaction tracking for an active background run.
+  void setActive(bool active) {
+    if (_disposed || _active == active) return;
+    _active = active;
+    if (!active) {
+      _settleTimer?.cancel();
+      _settleTimer = null;
+      _settling = false;
+      _scrolling = false;
+    }
+    _notify();
+  }
+
   void noteInteraction() {
-    if (_disposed) return;
+    if (_disposed || !_active) return;
     _settle();
   }
 
-  void scrollStarted() {
+  void pointerDown(int pointer) {
     if (_disposed) return;
-    _scrolling = true;
-    _settle();
+    if (_pointers.add(pointer) && _active) {
+      // A held finger blocks registration without timer churn.
+      _settleTimer?.cancel();
+      _settleTimer = null;
+      _settling = false;
+      _notify();
+    }
   }
 
-  void scrollUpdated() {
+  void pointerUp(int pointer) {
     if (_disposed) return;
+    final removed = _pointers.remove(pointer);
+    if (!removed || !_active) return;
+    if (_pointers.isEmpty) {
+      _settle();
+    } else {
+      _notify();
+    }
+  }
+
+  void scrollActive() {
+    if (_disposed || !_active) return;
     _scrolling = true;
     _settle();
   }
 
   void scrollEnded() {
-    if (_disposed) return;
+    if (_disposed || !_active) return;
     _scrolling = false;
     _settle();
   }
@@ -247,19 +295,38 @@ class WebFontBackgroundGate extends ChangeNotifier {
   void transitionStarted() {
     if (_disposed) return;
     _transitions++;
-    _settle();
+    if (_active) _settle();
   }
 
   void transitionEnded() {
     if (_disposed) return;
     if (_transitions > 0) _transitions--;
-    _settle();
+    if (_active) _settle();
   }
 
   void setForeground(bool foreground) {
     if (_disposed || _foreground == foreground) return;
     _foreground = foreground;
-    _notify();
+    if (!foreground) {
+      _pointers.clear();
+      _settleTimer?.cancel();
+      _settleTimer = null;
+      _settling = false;
+      _scrolling = false;
+    }
+    if (_active) _notify();
+  }
+
+  /// Clears transient interaction state when the scope is disposed mid-gesture
+  /// or mid-scroll without disarming an active run.
+  void resetInteractions() {
+    if (_disposed) return;
+    _settleTimer?.cancel();
+    _settleTimer = null;
+    _settling = false;
+    _scrolling = false;
+    _pointers.clear();
+    if (_active) _notify();
   }
 
   @override
@@ -267,16 +334,21 @@ class WebFontBackgroundGate extends ChangeNotifier {
     _disposed = true;
     _settleTimer?.cancel();
     _settleTimer = null;
+    _pointers.clear();
     super.dispose();
   }
 }
 
-/// Counts page and sheet route transitions for the background font gate.
+/// Counts running page and sheet transitions for the background font gate.
+/// Completed and dismissed routes are never retained.
 class WebFontTransitionObserver extends NavigatorObserver {
   WebFontTransitionObserver(this.gate);
 
   final WebFontBackgroundGate gate;
   final Map<Route<dynamic>, VoidCallback> _active = {};
+
+  @visibleForTesting
+  int get trackedRouteCount => _active.length;
 
   void _track(Route<dynamic> route) {
     if (_active.containsKey(route)) return;
@@ -287,27 +359,21 @@ class WebFontTransitionObserver extends NavigatorObserver {
     }
     final animation = route.animation;
     if (animation == null) return;
-    var active = false;
+    final status = animation.status;
+    if (status != AnimationStatus.forward &&
+        status != AnimationStatus.reverse) {
+      return;
+    }
+    gate.transitionStarted();
     void listener(AnimationStatus next) {
-      final running =
-          next == AnimationStatus.forward || next == AnimationStatus.reverse;
-      if (running) {
-        if (!active) {
-          active = true;
-          gate.transitionStarted();
-        }
-        return;
-      }
-      if (active &&
-          (next == AnimationStatus.completed ||
-              next == AnimationStatus.dismissed)) {
+      if (next == AnimationStatus.completed ||
+          next == AnimationStatus.dismissed) {
         _finish(route);
       }
     }
 
     _active[route] = () => animation.removeStatusListener(listener);
     animation.addStatusListener(listener);
-    listener(animation.status);
   }
 
   void _finish(Route<dynamic> route) {
@@ -340,6 +406,13 @@ class WebFontTransitionObserver extends NavigatorObserver {
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
     if (oldRoute != null) _finish(oldRoute);
     if (newRoute != null) _track(newRoute);
+  }
+
+  /// Balances any still-running transition when the router is disposed.
+  void dispose() {
+    for (final route in [..._active.keys]) {
+      _finish(route);
+    }
   }
 }
 
@@ -387,6 +460,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
   bool _fullReady = false;
   bool _fullDemand = false;
   _BackgroundRun? _backgroundRun;
+  WebFontBackgroundGate? _backgroundGate;
   Future<void>? _uiAttempt;
 
   @override
@@ -603,10 +677,16 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     final run = _backgroundRun;
     _backgroundRun = null;
     run?.cancel();
+    final gate = _backgroundGate;
+    _backgroundGate = null;
+    gate?.setActive(false);
   }
 
+  bool _canRun(_BackgroundRun run) =>
+      !run.cancelled && ref.mounted && _fullDemand;
+
   Future<bool> _waitForDelay(_BackgroundRun run, Duration delay) async {
-    if (run.cancelled || !ref.mounted) return false;
+    if (!_canRun(run)) return false;
     if (delay <= Duration.zero) return true;
     final completer = Completer<void>();
     run.delayCompleter = completer;
@@ -619,7 +699,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     run.delayTimer = timer;
     try {
       await completer.future;
-      return !run.cancelled && ref.mounted;
+      return _canRun(run);
     } finally {
       timer.cancel();
       if (identical(run.delayTimer, timer)) run.delayTimer = null;
@@ -629,12 +709,12 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
 
   Future<bool> _waitForQuiet(_BackgroundRun run) async {
     final gate = ref.read(webFontBackgroundGateProvider);
-    if (run.cancelled || !ref.mounted) return false;
+    if (!_canRun(run)) return false;
     if (gate.isQuiet) return true;
     final done = Completer<bool>();
     void check() {
       if (done.isCompleted) return;
-      if (run.cancelled || !ref.mounted) {
+      if (!_canRun(run)) {
         done.complete(false);
       } else if (gate.isQuiet) {
         done.complete(true);
@@ -650,7 +730,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     try {
       check();
       final quiet = await done.future;
-      return quiet && !run.cancelled && ref.mounted && gate.isQuiet;
+      return quiet && _canRun(run) && gate.isQuiet;
     } finally {
       gate.removeListener(check);
       run.removeCancel(cancel);
@@ -660,7 +740,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
   Future<bool> _waitForIdle(_BackgroundRun run) async {
     final gate = ref.read(webFontBackgroundGateProvider);
     final scheduler = ref.read(webFontIdleSchedulerProvider);
-    if (run.cancelled || !ref.mounted || !gate.isQuiet) return false;
+    if (!_canRun(run) || !gate.isQuiet) return false;
     final done = Completer<bool>();
     WebFontIdleTask? task;
     var fired = false;
@@ -670,11 +750,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
 
     void onIdle() {
       fired = true;
-      if (run.cancelled || !ref.mounted || !gate.isQuiet) {
-        finish(false);
-        return;
-      }
-      finish(true);
+      finish(_canRun(run) && gate.isQuiet);
     }
 
     void onGate() {
@@ -700,7 +776,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
         finish(false);
       }
       final idle = await done.future;
-      return idle && !run.cancelled && ref.mounted && gate.isQuiet;
+      return idle && _canRun(run) && gate.isQuiet;
     } finally {
       if (!fired) task?.cancel();
       if (identical(run.idleTask, task)) run.idleTask = null;
@@ -710,17 +786,15 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
   }
 
   Future<bool> _acquireIdleWindow(_BackgroundRun run) async {
-    while (true) {
-      if (run.cancelled || !ref.mounted || !_fullDemand) return false;
+    while (_canRun(run)) {
       if (!await _waitForQuiet(run)) return false;
-      if (run.cancelled || !ref.mounted || !_fullDemand) return false;
+      if (!_canRun(run)) return false;
       final idle = await _waitForIdle(run);
-      if (idle && !run.cancelled && ref.mounted && _fullDemand) {
-        final gate = ref.read(webFontBackgroundGateProvider);
-        if (gate.isQuiet) return true;
+      if (idle && _canRun(run)) {
+        if (ref.read(webFontBackgroundGateProvider).isQuiet) return true;
       }
-      if (run.cancelled || !ref.mounted || !_fullDemand) return false;
     }
+    return false;
   }
 
   Future<void> _loadBackgroundSlice(
@@ -733,18 +807,14 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     final timeout = ref.read(webFontLoadTimeoutProvider);
     final family = 'PircWebCjk_$index';
     while (true) {
-      if (run.cancelled || !ref.mounted || !_fullDemand) {
-        throw const _BackgroundCancelled();
-      }
+      if (!_canRun(run)) throw const _BackgroundCancelled();
       final existing = _loads[index];
       if (existing != null) {
         try {
           await existing;
           if (_families.containsKey(index)) return;
         } on _BackgroundCancelled {
-          if (run.cancelled || !ref.mounted || !_fullDemand) {
-            throw const _BackgroundCancelled();
-          }
+          if (!_canRun(run)) throw const _BackgroundCancelled();
           continue;
         }
         if (_families.containsKey(index)) return;
@@ -754,17 +824,13 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
       }
       final future = () async {
         final bytes = await source.slice(paths[index]).timeout(timeout);
-        if (run.cancelled || !ref.mounted || !_fullDemand) {
-          throw const _BackgroundCancelled();
-        }
+        if (!_canRun(run)) throw const _BackgroundCancelled();
         // The user may have started interacting while the slice downloaded;
         // never parse/register the font outside a fresh idle, quiet window.
         if (!await _acquireIdleWindow(run)) {
           throw const _BackgroundCancelled();
         }
-        if (run.cancelled || !ref.mounted || !_fullDemand) {
-          throw const _BackgroundCancelled();
-        }
+        if (!_canRun(run)) throw const _BackgroundCancelled();
         final gate = ref.read(webFontBackgroundGateProvider);
         if (!gate.isQuiet) throw const _BackgroundCancelled();
         await source.registerFamily(family, bytes).timeout(timeout);
@@ -775,9 +841,6 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
       try {
         await future;
         return;
-      } on _BackgroundCancelled {
-        if (identical(_loads[index], future)) _loads.remove(index);
-        rethrow;
       } catch (_) {
         if (identical(_loads[index], future)) _loads.remove(index);
         rethrow;
@@ -791,10 +854,13 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     if (_backgroundRun != null) return;
     final run = _BackgroundRun();
     _backgroundRun = run;
+    final gate = ref.read(webFontBackgroundGateProvider);
+    _backgroundGate = gate;
+    gate.setActive(true);
     try {
       final config = ref.read(webFontBackgroundConfigProvider);
       if (!await _waitForDelay(run, config.initialDelay)) return;
-      if (run.cancelled || !ref.mounted || !_fullDemand) return;
+      if (!_canRun(run)) return;
       final timeout = ref.read(webFontLoadTimeoutProvider);
       final List<String> paths;
       try {
@@ -802,7 +868,7 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
       } catch (_) {
         return;
       }
-      if (run.cancelled || !ref.mounted || !_fullDemand) return;
+      if (!_canRun(run)) return;
       final uiIndices = _suffixIndices(paths, _uiSliceSuffixes);
       final remaining = [
         for (var index = 0; index < paths.length; index++)
@@ -816,23 +882,21 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
       final attempts = <int, int>{};
       var pending = remaining;
       var firstSlice = true;
-      while (pending.isNotEmpty) {
-        if (run.cancelled || !ref.mounted || !_fullDemand) return;
+      while (_canRun(run) && pending.isNotEmpty) {
         for (final index in pending) {
-          if (run.cancelled || !ref.mounted || !_fullDemand) return;
+          if (!_canRun(run)) return;
           if (_families.containsKey(index)) continue;
           if (!firstSlice) {
             if (!await _waitForDelay(run, config.interval)) return;
           }
           firstSlice = false;
-          if (run.cancelled || !ref.mounted || !_fullDemand) return;
+          if (!_canRun(run)) return;
           try {
             await _loadBackgroundSlice(run, index, paths);
           } on _BackgroundCancelled {
             return;
           } catch (_) {
-            final count = (attempts[index] ?? 0) + 1;
-            attempts[index] = count;
+            attempts[index] = (attempts[index] ?? 0) + 1;
           }
         }
         final missing = [
@@ -854,7 +918,11 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
         if (!await _waitForDelay(run, config.retryDelay)) return;
       }
     } finally {
-      if (identical(_backgroundRun, run)) _backgroundRun = null;
+      if (identical(_backgroundRun, run)) {
+        _backgroundRun = null;
+        _backgroundGate = null;
+        gate.setActive(false);
+      }
     }
   }
 }
@@ -914,12 +982,14 @@ class _WebCjkFontsScopeState extends ConsumerState<WebCjkFontsScope>
     with WidgetsBindingObserver {
   bool _enabled = false;
   bool? _chineseDemand;
+  WebFontBackgroundGate? _gate;
 
   @override
   void initState() {
     super.initState();
     _enabled = ref.read(webFontFallbackEnabledProvider);
     if (!_enabled) return;
+    _gate = ref.read(webFontBackgroundGateProvider);
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_onKey);
   }
@@ -929,23 +999,19 @@ class _WebCjkFontsScopeState extends ConsumerState<WebCjkFontsScope>
     if (_enabled) {
       HardwareKeyboard.instance.removeHandler(_onKey);
       WidgetsBinding.instance.removeObserver(this);
+      _gate?.resetInteractions();
     }
     super.dispose();
   }
 
   bool _onKey(KeyEvent event) {
-    if (_enabled) {
-      ref.read(webFontBackgroundGateProvider).noteInteraction();
-    }
+    _gate?.noteInteraction();
     return false;
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_enabled) return;
-    ref
-        .read(webFontBackgroundGateProvider)
-        .setForeground(state == AppLifecycleState.resumed);
+    _gate?.setForeground(state == AppLifecycleState.resumed);
   }
 
   @override
@@ -966,32 +1032,16 @@ class _WebCjkFontsScopeState extends ConsumerState<WebCjkFontsScope>
   }
 
   bool _onScroll(ScrollNotification notification) {
-    final gate = ref.read(webFontBackgroundGateProvider);
-    if (notification is ScrollStartNotification) {
-      gate.scrollStarted();
-    } else if (notification is ScrollUpdateNotification ||
+    final gate = _gate;
+    if (gate == null) return false;
+    if (notification is ScrollStartNotification ||
+        notification is ScrollUpdateNotification ||
         notification is OverscrollNotification) {
-      gate.scrollUpdated();
+      gate.scrollActive();
     } else if (notification is ScrollEndNotification) {
       gate.scrollEnded();
     }
     return false;
-  }
-
-  Widget _trackInteraction(Widget child) {
-    final gate = ref.read(webFontBackgroundGateProvider);
-    return NotificationListener<ScrollNotification>(
-      onNotification: _onScroll,
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) => gate.noteInteraction(),
-        onPointerMove: (_) => gate.noteInteraction(),
-        onPointerUp: (_) => gate.noteInteraction(),
-        onPointerCancel: (_) => gate.noteInteraction(),
-        onPointerSignal: (_) => gate.noteInteraction(),
-        child: child,
-      ),
-    );
   }
 
   @override
@@ -1000,34 +1050,44 @@ class _WebCjkFontsScopeState extends ConsumerState<WebCjkFontsScope>
     final fonts = ref.watch(webCjkFontsProvider);
     final chinese = Localizations.localeOf(context).languageCode == 'zh';
     final blocked = chinese && !fonts.uiReady && !fonts.uiFailed;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        IgnorePointer(
-          ignoring: blocked,
-          child: ExcludeSemantics(
-            excluding: blocked,
-            child: TickerMode(
-              enabled: !blocked,
-              child: _trackInteraction(widget.child),
+    final gate = _gate;
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (event) => gate?.pointerDown(event.pointer),
+        onPointerUp: (event) => gate?.pointerUp(event.pointer),
+        onPointerCancel: (event) => gate?.pointerUp(event.pointer),
+        onPointerSignal: (_) => gate?.noteInteraction(),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            IgnorePointer(
+              ignoring: blocked,
+              child: ExcludeSemantics(
+                excluding: blocked,
+                child: TickerMode(enabled: !blocked, child: widget.child),
+              ),
             ),
-          ),
-        ),
-        if (blocked)
-          Positioned.fill(
-            child: AbsorbPointer(
-              child: ColoredBox(
-                color: Theme.of(context).scaffoldBackgroundColor,
-                child: Center(
-                  child: PircProgress(
-                    size: PircProgressSize.block,
-                    semanticLabel: AppLocalizations.of(context).languageLoading,
+            if (blocked)
+              Positioned.fill(
+                child: AbsorbPointer(
+                  child: ColoredBox(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    child: Center(
+                      child: PircProgress(
+                        size: PircProgressSize.block,
+                        semanticLabel: AppLocalizations.of(
+                          context,
+                        ).languageLoading,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-      ],
+          ],
+        ),
+      ),
     );
   }
 }
