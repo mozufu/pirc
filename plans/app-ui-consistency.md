@@ -7,9 +7,9 @@ Compared with the original list's `d608714f`, `packages/pirc_ui` and `docs/desig
 
 **2026-12-17 addendum (P72)**: The whole plan follows [3.2 | F integration order and decisions](app-ui-f.md). First import the F reference basis → P0-1 → P0-2 (including the open state of menus) → P0-3 → P1-1. **Only after G1 passes on-device acceptance, do P1-2 and the later work.** The statistics below are still the original baseline; re-check them when work starts.
 
-**2026-12-18 addendum (owner G1 acceptance)**: Owner confirmed G1 device acceptance (owner-attested; device details and recording were not provided). P1-2, P1-3 and stage 3 through G2 are now active; G2 is not accepted. Stage 2b owner review remains pending and stage 2b is not accepted. No new P row.
+**2026-12-18 addendum (owner G1 acceptance and handoff)**: Owner confirmed G1 device acceptance (owner-attested; device details and recording were not provided). P1-2, P1-3, stage 2b and stage 3 are implemented pending final acceptance. G2 and stage 2b owner review remain unchecked and not accepted. Stage 3b waits for stage 3/G2. No new P row.
 
-**2026-12-17 first-run addendum (owner-approved plan)**: See [3.2 §11 First-run onboarding and first usable chat](app-ui-f.md#11-first-run-onboarding-and-first-usable-chat). Stage 1 before G1 only styles the existing pairing controls, fields, notices and keyboard fit under the [UI gate](#ui-gate) and P0-2d using existing behaviors. The net-new one-primary pairing composition, inline expansion, help/deployment docs, welcome, first-launch routing, preferences sheet and first-usable Chat empty state are prepared in stage 2b; the owner G1 gate was satisfied on 2026-12-18, while stage 2b owner review remains pending. F avatar illustration and semantic motion connect only after stage 3/G2 in stage 3b. P1-1e's pairing route exemption is unchanged; the Web build has no native pairing gate. Stage 2b is not accepted until owner review.
+**2026-12-17 first-run addendum (owner-approved plan)**: See [3.2 §11 First-run onboarding and first usable chat](app-ui-f.md#11-first-run-onboarding-and-first-usable-chat). Stage 1 before G1 only styles the existing pairing controls, fields, notices and keyboard fit under the [UI gate](#ui-gate) and P0-2d using existing behaviors. The net-new one-primary pairing composition, inline expansion, help/deployment docs, welcome, first-launch routing, preferences sheet and first-usable Chat empty state are implemented in stage 2b pending final acceptance; the owner G1 gate was satisfied on 2026-12-18, while stage 2b owner review remains unchecked. F avatar illustration and semantic motion connect only after stage 3/G2 in stage 3b. P1-1e's pairing route exemption is unchanged; the Web build has no native pairing gate. Stage 2b is not accepted until owner review.
 
 The first batch solves shared styles, connection switching, and entering and leaving a conversation. The biggest risks are handling one back action twice, and keeping the outer key but rebuilding the inner content when the layout changes.
 
@@ -118,16 +118,18 @@ The Dart analyzer parsed the calls and named arguments in both `lib/src` trees. 
 2. **P1-1b Pane transition**: Identify the switch by content identity; updating the same item does not replay it. At 375/700, content goes `+100% → 0`, the list goes `0 → −26%`, and the black scrim's final effective opacity is 6% in light and 30% in dark. Enter uses `enter`, exit uses `exit`. Provide the direction, progress, cancel, and source/destination anchors to F's avatar flight. The exiting pane keeps its original element until the end, blocks input, focus and semantics, and is unmounted only at the end. At 1000/1300 only cross-fade the content with `fast`. Do not mount two trees with the same `GlobalKey` at once. On a width change or a fast A→B→A, converge to the latest position.
 3. **P1-1c Finger drag back**: Accept only a rightward horizontal drag that starts within about 20 logical px of the left edge of the currently active pane. In portrait, start from the content edge, not the left end of the rail. The displacement follows the finger linearly by pane width. On release, go back only if it passes 40% or the rightward velocity exceeds 700 logical px/s; otherwise spring back. Restrict where the gesture can start, and do not use a transparent layer that swallows taps. The attachment row, filters, text selection, vertical scroll and the sidebar are mutually exclusive.
 4. **P1-1d Android predictive back**: `PopScope(canPop: false)` gives no per-frame progress, and `?open=` has no new route to pop either. First do a minimal verification with Flutter 3.44.4 `WidgetsBindingObserver`'s `handleStartBackGesture`, `handleUpdateBackGestureProgress`, `handleCancelBackGesture` and `handleCommitBackGesture`. Only the visible branch takes over, and only when no other consumer is at the top level. Cancel does not change the URL; commit goes through the same decision. The system gesture gets no extra local release threshold. Check the actual merged manifest and the platform progress events. If no progress is obtained, keep the original Back and record it as not accepted.
-5. **P1-1e Real routes**: `/settings`, `/me` and the 11 subpages at `router.dart:102–109,153–166` share the transition parameters. Keep `state.pageKey`, push/pop, direct links and the platform back. Use a `CustomTransitionPage` that supports forward and reverse time, to avoid applying two transitions at once. Pairing, upgrade, notification check and other routes keep their original flow. The first-run welcome in [3.2 §11](app-ui-f.md#11-first-run-onboarding-and-first-usable-chat) is a separate native gate in stage 2b (G1 was owner-accepted on 2026-12-18; stage 2b owner review remains pending); it does not move `/pair` into the shared page-transition routes or change this pairing route exemption.
+5. **P1-1e Real routes**: `/settings`, `/me` and the 11 subpages at `router.dart:102–109,153–166` share the transition parameters. Keep `state.pageKey`, push/pop, direct links and the platform back. Use a `CustomTransitionPage` that supports forward and reverse time, to avoid applying two transitions at once. Pairing, upgrade, notification check and other routes keep their original flow. The first-run welcome in [3.2 §11](app-ui-f.md#11-first-run-onboarding-and-first-usable-chat) is a separate native gate in stage 2b (implemented pending final acceptance; G1 was owner-accepted on 2026-12-18; stage 2b owner review remains unchecked); it does not move `/pair` into the shared page-transition routes or change this pairing route exemption.
 
 **Priority and acceptance**: The keyboard and upper modals come first. `work/panels/files_panel.dart:49` first backs out of files and directories, and `chat/effect_sheet.dart:417` has its own `PopScope`. Check that the two `PopScope`s of `TabScreen` and `PushDrawer` do not close two layers in one action, and that a hidden tab cannot intercept. Test the drawer and the panel each open alone and open together. By the existing rule, only the topmost layer goes back, and then back to the source.
 
 - [ ] UI `adaptive_scaffold_test.dart`: on enter and exit, measure `dx` and the scrim at half-frame, and check that the exiting pane cannot be tapped. Slow drag 30% springs back, 50% goes back, short fast fling, reverse, cancel, reduced motion, and compact→desktop keeps the text and the list.
 - [ ] App `app_shell_test.dart`, `activity_test.dart`, `panels_test.dart`, `drawer_test.dart`, `notifications_test.dart`: simulate progress/cancel/commit, and check the URI, callback count, right pane and sheet. A rebuild does not reopen an approval. Add settings push and return, and Web browser back.
 
-**On-device checkpoint G1 (owner-accepted 2026-12-18; owner-attested, device details and recording not provided)**: An Android phone with gesture navigation on, and also an Android tablet in portrait at 600–899. An iPad on Web can be added to test touch. Do each of these once: open a conversation from the list, type a draft, swipe the attachment row horizontally, slow-drag and cancel, fast-fling back, system back cancelled midway and completed, back to the source from a project, open a sheet and press Back, rotate, and reduced motion. Record the commit, model/OS, usable width, back mode, recording and result. Any accidental exit, double exit, lost draft or missing system progress goes back for repair first. G1 is satisfied; P1-2 and the later stage 2 work are now active.
+**On-device checkpoint G1 (owner-accepted 2026-12-18; owner-attested, device details and recording not provided)**: An Android phone with gesture navigation on, and also an Android tablet in portrait at 600–899. An iPad on Web can be added to test touch. Do each of these once: open a conversation from the list, type a draft, swipe the attachment row horizontally, slow-drag and cancel, fast-fling back, system back cancelled midway and completed, back to the source from a project, open a sheet and press Back, rotate, and reduced motion. Record the commit, model/OS, usable width, back mode, recording and result. Any accidental exit, double exit, lost draft or missing system progress goes back for repair first. G1 is satisfied; P1-2 and the later stage 2 work are implemented pending final acceptance.
 
 ### P1-2 | Right pane by layout
+
+**Status: implemented pending final acceptance; checklist unchecked.**
 
 **Location**: `ui/adaptive_scaffold.dart:175–249,269–285`, `app/tab_screen.dart:153–191`. `sideFullPage: tab == AppTab.work` is intentional. `_sideKey` wraps the `DecoratedBox` in portrait, while other layouts attach `side` directly, so the subtree structure under a fixed key must be settled first.
 
@@ -136,6 +138,8 @@ The Dart analyzer parsed the calls and named arguments in both `lib/src` trees. 
 - [ ] `adaptive_scaffold_test.dart`, `group_test.dart`, `pot_profile_test.dart`, `panels_test.dart`: half-frame, reduced motion, and tapping/swiping the scrim over the rail area closes only once. 700→1000→1300→700 keeps the editable fields and scroll position of the inner column. Also test `sideFullPage` and the work file path. Compare to E tablet portrait ③ and E desktop ②③.
 
 ### P1-3 | PushDrawer drag
+
+**Status: implemented pending final acceptance; checklist unchecked.**
 
 - [ ] `components/push_drawer.dart:29–137` currently changes `Positioned.left` with `sheet/ease`. Add `onOpen` connected to `drawerOpenProvider` at `app/shell/app_drawer.dart:17–24`. The open state is held externally, and only the drag progress is kept internally. Fix the page size, move the page and the sidebar with `Transform.translate`, and keep the clipping, focus exclusion and scrim.
 - [ ] The widths keep 310/396/412 and the narrow-window cap, converted to corresponding size tokens. The 318 in `size.drawer.width` is an old value and must not be applied directly. A rightward drag from the left edge of the list opens it. When it is open, a leftward drag on the page or the sidebar closes it. Judge 40%/700 using the actual drawer width and direction. Open uses `enter`, close uses `exit`. Content back, the system gesture, the panel and the drawer: only one of them takes over at a time.
@@ -224,7 +228,7 @@ Each row has its own half-frame and reduced-motion widget tests, plus the behavi
 
 ## 7. Commands for running and acceptance
 
-Each step runs only the affected packages and tests. The following is the base set; new test files are added with their steps. `--run-skipped -t golden` is a **comparison**. Add `--update-goldens` only when an image is deliberately changed, then compare again after reviewing the diff.
+Each step runs only the affected packages and tests. The following is the base set; new test files are added with their steps. `--run-skipped -t golden` is a **comparison**. Add `--update-goldens` only when an image is deliberately changed, then compare again after reviewing the diff. G2 full review screenshots stay external per owner; only compact essential baselines are committed.
 
 ```sh
 # packages/pirc_ui/, generate first when changing tokens
@@ -242,9 +246,23 @@ flutter test test/connection_test.dart test/app_shell_test.dart test/drawer_test
 flutter test test/connection_test.dart test/pairing_v2_test.dart test/pairing_approval_test.dart test/chat_test.dart test/locale_test.dart test/interaction_preferences_test.dart test/app_shell_test.dart test/rotation_test.dart test/settings_test.dart
 flutter test --run-skipped -t golden test/screens_golden_test.dart --name '^(settings 375 light|pot_profile 700 light|pairing [0-9]+ (light|dark))$'
 flutter test --run-skipped -t golden test/m8_golden_test.dart --name '^pairing'
-# Stage 2b ships new test/first_run_test.dart and test/first_run_golden_test.dart; add their commands with that step.
+# Stage 2b onboarding tests:
+flutter test test/first_run_test.dart test/first_run_preferences_app_test.dart test/welcome_screen_test.dart test/pairing_help_test.dart test/pairing_style_test.dart
+# Compact mobile light/dark baselines for first-run and the zh-TW phone subset:
+flutter test --run-skipped -t golden test/first_run_golden_test.dart test/pairing_zh_golden_test.dart
+# Full first_run_golden_test.dart sizes/states are exercised externally; PIRC_GOLDEN_REVIEW_DIR must be an absolute path outside the repo.
+PIRC_GOLDEN_REVIEW_DIR=/absolute/path/outside/repo flutter test --run-skipped -t golden test/first_run_golden_test.dart
 # When the look changes, extend to m8, updates and updates_zh as affected; a global theme needs a full comparison in each of the two packages
 flutter test --run-skipped -t golden
+```
+
+```sh
+# G2 appearance checks (run from repo root)
+(cd packages/pirc_ui && flutter test test/pot_geometry_test.dart test/pot_eyes_test.dart test/pot_paths_test.dart test/pot_pose_test.dart test/pot_state_test.dart test/pot_painter_test.dart test/pot_avatar_lifecycle_test.dart)
+(cd packages/pirc_ui && flutter test --run-skipped -t golden test/pot_legend_golden_test.dart)
+(cd apps/app && flutter test test/pot_avatar_adapter_test.dart test/pot_conversation_test.dart test/pot_profile_test.dart)
+# Opt-in capture for apps/app/test/pot_avatar_golden_test.dart: PIRC_REVIEW_DIR must be an absolute path outside the repo; unset writes nothing.
+(cd apps/app && PIRC_REVIEW_DIR=/absolute/path/outside/repo flutter test --run-skipped -t golden test/pot_avatar_golden_test.dart)
 ```
 
 ```sh
@@ -256,4 +274,4 @@ rg -n 'fontSize:\s*[0-9]|\bCircularProgressIndicator\(' apps/app/lib/src package
 git diff --check
 ```
 
-macOS goldens use the existing font loader and tolerance. `screens_golden_test.dart:259` and `components_golden_test.dart:29` already enable reduced motion, so they suit checking end states. Ordinary animation must be tested frame by frame, independently. For each screen, record the `docs/design/screenshots/` number compared against, the expected differences, the test results, and what was not verified. G1 is accepted by owner attestation on 2026-12-18 (device details and recording not provided); P3-4 counts as accepted only with on-device evidence.
+macOS goldens use the existing font loader and tolerance. `screens_golden_test.dart:259` and `components_golden_test.dart:29` already enable reduced motion, so they suit checking end states. Ordinary animation must be tested frame by frame, independently. For each screen, record the `docs/design/screenshots/` number compared against, the expected differences, the test results, and what was not verified. G1 is accepted by owner attestation on 2026-12-18 (device details and recording not provided); G2 remains unchecked and not accepted; P3-4 counts as accepted only with on-device evidence.
