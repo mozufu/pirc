@@ -64,6 +64,16 @@ PotAvatarFake _creature(
 PotAvatarFake _butler(PotMood mood) =>
     _creature('cat', 11, _butlerColor, mood, phaseSeed: 3);
 
+/// The edit preview takes its colour from the draft's selected swatch, so
+/// the controlled fake supplies only the shape and mood.
+PotAvatarFake _butlerFromDraft(PotMood mood) => PotAvatarFake(
+  mode: PotMode.creature,
+  shapeId: 'cat',
+  seed: 11,
+  mood: mood,
+  phaseSeed: 3,
+);
+
 PotAvatarFake _tester(PotMood mood) =>
     _creature('pudding', 1, _testerColor, mood, phaseSeed: 5);
 
@@ -188,8 +198,10 @@ FakeGateway _profileGateway() => PotProfileFixture().install();
 Map<PotAvatarSlot, PotAvatarFake> _profileFakes() =>
     _fakes(profileMood: PotMood.waiting);
 
-Map<PotAvatarSlot, PotAvatarFake> _editFakes() =>
-    _fakes(profileMood: PotMood.idle);
+Map<PotAvatarSlot, PotAvatarFake> _editFakes() => {
+  ..._fakes(profileMood: PotMood.idle),
+  PotAvatarSlot('p-butler', PotSurface.profile): _butlerFromDraft(PotMood.idle),
+};
 
 Saved _saved(String language, ThemeMode mode) => Saved(
   prefs: {
@@ -445,12 +457,17 @@ void _expectEditFacts(WidgetTester tester) {
       .toList();
   expect(previews, hasLength(2));
   expect([for (final preview in previews) preview.diameter], [88.0, 28.0]);
+  final selectedSwatch = tester.widget<AvatarSwatch>(
+    find.byKey(const ValueKey('swatch-1')),
+  );
+  expect(selectedSwatch.selected, isTrue);
+  expect(selectedSwatch.color, potPaletteColor(1));
   for (final preview in previews) {
     expect(preview.surface, PotSurface.profile);
     expect(preview.mode, PotMode.creature);
     expect(preview.shapeId, 'cat');
     expect(preview.seed, 11);
-    expect(preview.color, _butlerColor);
+    expect(preview.color, selectedSwatch.color);
     expect(preview.presentation.mood, PotMood.idle);
   }
 }
