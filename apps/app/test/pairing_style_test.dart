@@ -781,6 +781,7 @@ void main() {
     expect(find.byKey(const Key('pairing-manual-toggle')), findsNothing);
     expect(find.byKey(const Key('pairing-mode-toggle')), findsNothing);
     expect(find.byKey(const Key('pairing-help')), findsOneWidget);
+    expect(find.byKey(const Key('pairing-body')), findsOneWidget);
     expect(_filledActionCount(), 1);
 
     await tester.enterText(
@@ -823,6 +824,7 @@ void main() {
     );
     expect(find.textContaining('new-token'), findsNothing);
     expect(find.bySemanticsLabel(RegExp('new-token')), findsNothing);
+    expect(find.byKey(const Key('pairing-body')), findsNothing);
     var field = tester.widget<TextField>(
       find.byKey(const Key('pairing-link'), skipOffstage: false),
     );
@@ -1099,4 +1101,46 @@ void main() {
     expect(container.read(pairingProvider).phase, PairingPhase.invalid);
     expect(container.read(pairLinkInboxProvider), isNull);
   });
+
+  for (final language in ['en', 'zh-TW']) {
+    appTest('collapsed scanner and 1.3x keyboard keep the primary in view '
+        '($language)', (tester) async {
+      final container = await pumpApp(
+        tester,
+        gateway: FakeGateway(),
+        saved: Saved.unpaired(),
+        width: 375,
+        height: 667,
+        scanner: FakeScanner(),
+        reduceMotion: true,
+      );
+      container.read(languageProvider.notifier).select(language);
+      container.read(textScaleProvider.notifier).select(1.3);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('pairing-body')), findsNothing);
+      expect(find.byKey(const Key('pairing-help')), findsOneWidget);
+
+      const keyboard = 280.0;
+      tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
+      final visibleBottom = 667 - keyboard;
+      final scan = find.byKey(const Key('pairing-scan'));
+      final scanRect = tester.getRect(scan);
+      expect(scanRect.top, greaterThanOrEqualTo(0));
+      expect(scanRect.bottom, lessThanOrEqualTo(visibleBottom));
+
+      await tester.tap(find.byKey(const Key('pairing-manual-toggle')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('pairing-link')), findsOneWidget);
+      expect(find.byKey(const Key('pairing-body')), findsOneWidget);
+      final submit = find.byKey(const Key('pairing-submit'));
+      final submitRect = tester.getRect(submit);
+      expect(submitRect.top, greaterThanOrEqualTo(0));
+      expect(submitRect.bottom, lessThanOrEqualTo(visibleBottom));
+      expect(submitRect.right, lessThanOrEqualTo(375));
+    });
+  }
 }

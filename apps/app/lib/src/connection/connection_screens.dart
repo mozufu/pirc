@@ -357,10 +357,17 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
           text: l10n.pairExpired,
         ),
       ],
-      const SizedBox(height: PircSpacing.stackSm),
-      Text(l10n.pairBody, style: text.bodySmall),
-      const SizedBox(height: PircSpacing.stackLg),
-      if (_pendingLink != null)
+      if (manualVisible) ...[
+        const SizedBox(height: PircSpacing.stackSm),
+        Text(
+          l10n.pairBody,
+          key: const Key('pairing-body'),
+          style: text.bodySmall,
+        ),
+        const SizedBox(height: PircSpacing.stackLg),
+      ],
+      if (_pendingLink != null) ...[
+        const SizedBox(height: PircSpacing.stackLg),
         PairingCard(
           key: const ValueKey('pairing-link-confirm'),
           child: PairingFeedback(
@@ -371,6 +378,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                 : l10n.pairLinkOpened(_opened!),
           ),
         ),
+      ],
       PairingReveal(
         key: const ValueKey('pairing-manual-reveal'),
         expanded: manualVisible,
