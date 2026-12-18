@@ -3392,5 +3392,11 @@
   "pairingSuccess": "Paired and connected",
   "firstPotTitle": "Your first pot",
   "firstPotSubtitle": "Give your pot a name and choose what it can do.",
-  "firstPotCreate": "Create first pot"
+  "firstPotCreate": "Create first pot",
+  "potReceived": "Message received",
+  "potThinking": "Thinking",
+  "potReplying": "Replying",
+  "potWaiting": "Waiting for you",
+  "potIdle": "Idle",
+  "potDone": "Completed"
 }

@@ -1424,5 +1424,11 @@
   "pairingSuccess": "已配對並連線",
   "firstPotTitle": "你的第一個 pot",
   "firstPotSubtitle": "為你的 pot 取名，選擇它能做的事。",
-  "firstPotCreate": "建立第一個 pot"
+  "firstPotCreate": "建立第一個 pot",
+  "potReceived": "已收到訊息",
+  "potThinking": "思考中",
+  "potReplying": "回覆中",
+  "potWaiting": "等你處理",
+  "potIdle": "待命中",
+  "potDone": "已完成"
 }

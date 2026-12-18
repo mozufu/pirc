@@ -8653,6 +8653,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Create first pot'**
   String get firstPotCreate;
+
+  /// No description provided for @potReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'Message received'**
+  String get potReceived;
+
+  /// No description provided for @potThinking.
+  ///
+  /// In en, this message translates to:
+  /// **'Thinking'**
+  String get potThinking;
+
+  /// No description provided for @potReplying.
+  ///
+  /// In en, this message translates to:
+  /// **'Replying'**
+  String get potReplying;
+
+  /// No description provided for @potWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for you'**
+  String get potWaiting;
+
+  /// No description provided for @potIdle.
+  ///
+  /// In en, this message translates to:
+  /// **'Idle'**
+  String get potIdle;
+
+  /// No description provided for @potDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed'**
+  String get potDone;
 }
 
 class _AppLocalizationsDelegate

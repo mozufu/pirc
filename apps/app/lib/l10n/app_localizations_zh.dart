@@ -4847,4 +4847,22 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get firstPotCreate => '建立第一個 pot';
+
+  @override
+  String get potReceived => '已收到訊息';
+
+  @override
+  String get potThinking => '思考中';
+
+  @override
+  String get potReplying => '回覆中';
+
+  @override
+  String get potWaiting => '等你處理';
+
+  @override
+  String get potIdle => '待命中';
+
+  @override
+  String get potDone => '已完成';
 }

@@ -5109,4 +5109,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get firstPotCreate => 'Create first pot';
+
+  @override
+  String get potReceived => 'Message received';
+
+  @override
+  String get potThinking => 'Thinking';
+
+  @override
+  String get potReplying => 'Replying';
+
+  @override
+  String get potWaiting => 'Waiting for you';
+
+  @override
+  String get potIdle => 'Idle';
+
+  @override
+  String get potDone => 'Completed';
 }
