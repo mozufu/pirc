@@ -65,6 +65,23 @@ class NativeMarkdown extends StatefulWidget {
 }
 
 class _NativeMarkdownState extends State<NativeMarkdown> {
+  static const List<md.BlockSyntax> _blockSyntaxes = [
+    NativeHtmlBlockSyntax(),
+    NativeHeadingSyntax(),
+    NativeMathBlockSyntax(),
+    NativeFenceSyntax(),
+    NativeTableSyntax(),
+  ];
+  static final List<md.InlineSyntax> _inlineSyntaxes = [
+    NativeHtmlInlineSyntax(),
+    NativeMathInlineSyntax(),
+    ...nativeFileLinkSyntaxes(),
+  ];
+
+  static const _tailCacheLimit = 8;
+  final _cursorPlacements = <String, NativeCursorPlacement?>{};
+  final _blockEdges = <String, ({md.Element? first, md.Element? last})>{};
+
   String get source => widget.source;
   double? get fontSize => widget.fontSize;
   double? get lineHeight => widget.lineHeight;
@@ -105,27 +122,52 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
       ),
     ),
   );
-  double _boundarySpacing(BuildContext context, String previous, String next) {
-    List<md.Element> blocks(String value) => md.Document(
+  ({md.Element? first, md.Element? last}) _blockEdge(String value) {
+    if (_blockEdges.containsKey(value)) {
+      final cached = _blockEdges.remove(value)!;
+      _blockEdges[value] = cached;
+      return cached;
+    }
+    final blocks = md.Document(
       extensionSet: md.ExtensionSet.gitHubFlavored,
-      blockSyntaxes: const [
-        NativeHtmlBlockSyntax(),
-        NativeHeadingSyntax(),
-        NativeMathBlockSyntax(),
-        NativeFenceSyntax(),
-        NativeTableSyntax(),
-      ],
+      blockSyntaxes: _blockSyntaxes,
       encodeHtml: false,
     ).parseLines(value.split('\n')).whereType<md.Element>().toList();
-    final before = blocks(previous), after = blocks(next);
+    final edge = (
+      first: blocks.isEmpty ? null : blocks.first,
+      last: blocks.isEmpty ? null : blocks.last,
+    );
+    _blockEdges[value] = edge;
+    while (_blockEdges.length > _tailCacheLimit) {
+      _blockEdges.remove(_blockEdges.keys.first);
+    }
+    return edge;
+  }
+
+  NativeCursorPlacement? _cursorPlacement(String value) {
+    if (_cursorPlacements.containsKey(value)) {
+      final cached = _cursorPlacements.remove(value);
+      _cursorPlacements[value] = cached;
+      return cached;
+    }
+    final placement = nativeCursorPlacement(value);
+    _cursorPlacements[value] = placement;
+    while (_cursorPlacements.length > _tailCacheLimit) {
+      _cursorPlacements.remove(_cursorPlacements.keys.first);
+    }
+    return placement;
+  }
+
+  double _boundarySpacing(BuildContext context, String previous, String next) {
+    final before = _blockEdge(previous), after = _blockEdge(next);
     final size = fontSize ?? 15.0;
     return NativeMarkdownMargins(
       fontSize: size,
       paragraphSpacing: size * (compact ? .55 : .85),
       textScaler: MediaQuery.textScalerOf(context),
     ).gap(
-      before.isEmpty ? md.Element.empty('p') : before.last,
-      after.isEmpty ? md.Element.empty('p') : after.first,
+      before.last ?? md.Element.empty('p'),
+      after.first ?? md.Element.empty('p'),
     );
   }
 
@@ -166,19 +208,11 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
       extensionSet: md.ExtensionSet.gitHubFlavored,
       blockSyntaxes: inlineOnly
           ? [NativeInlineBlockSyntax(linkReferences)]
-          : const [
-              NativeHtmlBlockSyntax(),
-              NativeHeadingSyntax(),
-              NativeMathBlockSyntax(),
-              NativeFenceSyntax(),
-              NativeTableSyntax(),
-            ],
-      inlineSyntaxes: [
-        NativeHtmlInlineSyntax(),
-        NativeMathInlineSyntax(),
-        ...nativeFileLinkSyntaxes(),
-      ],
-      paddingBuilders: cursor ? cursorPlacement(part) : const {},
+          : _blockSyntaxes,
+      inlineSyntaxes: _inlineSyntaxes,
+      paddingBuilders: cursor
+          ? _cursorPlacement(part)?.builders ?? const {}
+          : const {},
       builders: {
         'pirc-stream-cursor': NativeCursorBuilder(),
         'pirc-math': _MathBuilder(block: false, size: size, lineHeight: height),

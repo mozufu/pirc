@@ -133,11 +133,30 @@ class _MarkdownStreamState extends State<MarkdownStream> {
   final chunks = <String>[];
   final cached = <Widget>[];
   final cachedGaps = <double>[];
+  ThemeData? _theme;
+  TextScaler? _textScaler;
+  bool? _phone;
+  TextDirection? _direction;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    cached.clear();
-    cachedGaps.clear();
+    final theme = Theme.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final phone = MediaQuery.sizeOf(context).width <= 650;
+    final direction = Directionality.maybeOf(context);
+    if (_phone != null &&
+        (!identical(theme, _theme) ||
+            textScaler != _textScaler ||
+            phone != _phone ||
+            direction != _direction)) {
+      cached.clear();
+      cachedGaps.clear();
+    }
+    _theme = theme;
+    _textScaler = textScaler;
+    _phone = phone;
+    _direction = direction;
   }
 
   String stable = '', tail = '';
@@ -207,8 +226,6 @@ class _MarkdownStreamState extends State<MarkdownStream> {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context);
-    MediaQuery.of(context);
     while (cached.length < chunks.length) {
       cached.add(
         widget.builder(chunks[cached.length], false, cached.isEmpty, false),

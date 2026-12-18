@@ -5,9 +5,24 @@ import 'package:markdown/markdown.dart' as md;
 import 'render_theme.dart';
 import 'markdown_syntax.dart';
 
+class NativeCursorPlacement {
+  const NativeCursorPlacement(this.tag, this.target, this.count);
+  final String tag;
+  final int target, count;
+
+  Map<String, MarkdownPaddingBuilder> get builders => {
+    tag: _CursorInsertion(target, count),
+  };
+}
+
 /// Append a widget to the parsed last block, never to the Markdown source.
 /// This keeps unfinished emphasis, links and code fence contents unchanged.
-Map<String, MarkdownPaddingBuilder> cursorPlacement(String source) {
+Map<String, MarkdownPaddingBuilder> cursorPlacement(String source) =>
+    nativeCursorPlacement(source)?.builders ?? const {};
+
+/// Parses only the block structure needed to place the streaming cursor.
+/// Callers may keep the immutable placement while the tail source is unchanged.
+NativeCursorPlacement? nativeCursorPlacement(String source) {
   final document = md.Document(
     extensionSet: md.ExtensionSet.gitHubFlavored,
     blockSyntaxes: const [
@@ -20,11 +35,11 @@ Map<String, MarkdownPaddingBuilder> cursorPlacement(String source) {
     encodeHtml: false,
   );
   final nodes = document.parseLines(source.split('\n'));
-  if (nodes.isEmpty || nodes.last is! md.Element) return {};
+  if (nodes.isEmpty || nodes.last is! md.Element) return null;
   var target = nodes.last as md.Element;
   if (target.tag == 'ul' || target.tag == 'ol') {
     final items = target.children?.whereType<md.Element>().toList() ?? [];
-    if (items.isEmpty) return {};
+    if (items.isEmpty) return null;
     target = items.last;
   }
   // Web suppresses the tail cursor on code and tables. Block math and raw HTML
@@ -40,7 +55,7 @@ Map<String, MarkdownPaddingBuilder> cursorPlacement(String source) {
     'h5',
     'h6',
   ].contains(target.tag)) {
-    return {};
+    return null;
   }
   final matches = <md.Element>[];
   void visit(md.Node node) {
@@ -55,9 +70,11 @@ Map<String, MarkdownPaddingBuilder> cursorPlacement(String source) {
   for (final node in nodes) {
     visit(node);
   }
-  return {
-    target.tag: _CursorInsertion(matches.indexOf(target), matches.length),
-  };
+  return NativeCursorPlacement(
+    target.tag,
+    matches.indexOf(target),
+    matches.length,
+  );
 }
 
 class _CursorInsertion extends MarkdownPaddingBuilder {

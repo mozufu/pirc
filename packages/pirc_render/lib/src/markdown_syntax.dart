@@ -109,6 +109,15 @@ class NativeTableSyntax extends md.TableSyntax {
 class NativeInlineBlockSyntax extends md.BlockSyntax {
   const NativeInlineBlockSyntax(this.references);
   final Map<String, md.LinkReference> references;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NativeInlineBlockSyntax &&
+      identical(other.references, references);
+
+  @override
+  int get hashCode =>
+      Object.hash(NativeInlineBlockSyntax, identityHashCode(references));
   @override
   RegExp get pattern => RegExp(r'^');
   @override

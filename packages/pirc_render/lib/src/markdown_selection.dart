@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'html_syntax.dart';
 import 'markdown_spacing.dart';
+import 'markdown_syntax.dart';
 import 'native_html.dart';
 import 'native_math_paragraph.dart';
 import 'package:flutter/gestures.dart';
@@ -624,30 +625,170 @@ class SelectionMarkdownBody extends MarkdownBody {
       );
 }
 
+/// Test hook called after a Markdown source is parsed into AST nodes.
+/// Kept out of the public package API; tests use it to count reparses.
+@visibleForTesting
+void Function(String source)? debugOnMarkdownParse;
+
+class _ParsedMarkdown {
+  _ParsedMarkdown({
+    required this.data,
+    required this.extensionSet,
+    required this.blockSyntaxes,
+    required this.inlineSyntaxes,
+    required this.nodes,
+    required this.hasNativeHtml,
+    required this.imageSources,
+  });
+
+  factory _ParsedMarkdown.capture(
+    SelectionMarkdownBody widget,
+    List<md.Node> nodes,
+  ) {
+    final images = <(md.Element, String)>[];
+    void visit(md.Node node) {
+      if (node is! md.Element) return;
+      if (node.tag == 'img') {
+        final source = node.attributes['src'];
+        if (source != null) images.add((node, source));
+      }
+      for (final child in node.children ?? const <md.Node>[]) {
+        visit(child);
+      }
+    }
+
+    for (final node in nodes) {
+      visit(node);
+    }
+    return _ParsedMarkdown(
+      data: widget.data,
+      extensionSet: widget.extensionSet,
+      blockSyntaxes: widget.blockSyntaxes == null
+          ? null
+          : List<md.BlockSyntax>.of(widget.blockSyntaxes!),
+      inlineSyntaxes: widget.inlineSyntaxes == null
+          ? null
+          : List<md.InlineSyntax>.of(widget.inlineSyntaxes!),
+      nodes: nodes,
+      hasNativeHtml: containsNativeHtml(nodes),
+      imageSources: images,
+    );
+  }
+
+  final String data;
+  final md.ExtensionSet? extensionSet;
+  final List<md.BlockSyntax>? blockSyntaxes;
+  final List<md.InlineSyntax>? inlineSyntaxes;
+  final List<md.Node> nodes;
+  final bool hasNativeHtml;
+  final List<(md.Element, String)> imageSources;
+
+  bool matches(SelectionMarkdownBody widget) =>
+      data == widget.data &&
+      extensionSet == widget.extensionSet &&
+      _sameSyntaxList(blockSyntaxes, widget.blockSyntaxes) &&
+      _sameSyntaxList(inlineSyntaxes, widget.inlineSyntaxes);
+}
+
+bool _sameSyntaxList<T>(List<T>? first, List<T>? second) {
+  if (identical(first, second)) return true;
+  if (first == null || second == null || first.length != second.length) {
+    return false;
+  }
+  for (var index = 0; index < first.length; index++) {
+    final a = first[index];
+    final b = second[index];
+    if (!identical(a, b) && a != b) return false;
+  }
+  return true;
+}
+
+md.Node _cloneMarkdownNode(md.Node node) {
+  if (node is md.Text) return md.Text(node.text);
+  if (node is md.UnparsedContent) return md.UnparsedContent(node.textContent);
+  if (node is NativeTableElement) {
+    final copy = NativeTableElement(node.rows, node.references);
+    copy.attributes.addAll(node.attributes);
+    return copy;
+  }
+  if (node is NativeHtmlRaw) {
+    final copy = NativeHtmlRaw(node.html);
+    copy.attributes.addAll(node.attributes);
+    return copy;
+  }
+  if (node is md.Element) {
+    final copy = node.children == null
+        ? md.Element.empty(node.tag)
+        : md.Element(node.tag, node.children!.map(_cloneMarkdownNode).toList());
+    copy.attributes.addAll(node.attributes);
+    copy.generatedId = node.generatedId;
+    copy.footnoteLabel = node.footnoteLabel;
+    return copy;
+  }
+  return node;
+}
+
 class _SelectionMarkdownBodyState extends State<SelectionMarkdownBody>
     implements MarkdownBuilderDelegate {
   final _recognizers = <TapGestureRecognizer>[];
   List<Widget> _children = [];
+  _ParsedMarkdown? _parsed;
+  ThemeData? _theme;
+  TextScaler? _textScaler;
+  TextDirection? _direction;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _parse();
+    final parsed = _parsed;
+    if (parsed == null || !parsed.matches(widget)) {
+      _parse();
+      _buildChildren();
+      return;
+    }
+    final theme = Theme.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.maybeOf(context);
+    if (!identical(theme, _theme) ||
+        textScaler != _textScaler ||
+        direction != _direction) {
+      _buildChildren();
+    }
   }
 
   @override
   void didUpdateWidget(SelectionMarkdownBody oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.data != oldWidget.data ||
-        widget.styleSheet != oldWidget.styleSheet ||
-        widget.documentStart != oldWidget.documentStart ||
-        widget.documentEnd != oldWidget.documentEnd ||
-        widget.imageSourceTransform != oldWidget.imageSourceTransform ||
-        widget.onFormSubmit != oldWidget.onFormSubmit ||
-        widget.onHtmlNavigate != oldWidget.onHtmlNavigate ||
-        widget.mediaBuilder != oldWidget.mediaBuilder) {
+    final parsed = _parsed;
+    if (parsed == null || !parsed.matches(widget)) {
       _parse();
+      _buildChildren();
+      return;
+    }
+    if (_renderInputsChanged(oldWidget)) {
+      _buildChildren();
     }
   }
+
+  bool _renderInputsChanged(SelectionMarkdownBody oldWidget) =>
+      widget.styleSheet != oldWidget.styleSheet ||
+      widget.documentStart != oldWidget.documentStart ||
+      widget.documentEnd != oldWidget.documentEnd ||
+      widget.imageSourceTransform != oldWidget.imageSourceTransform ||
+      widget.onFormSubmit != oldWidget.onFormSubmit ||
+      widget.onHtmlNavigate != oldWidget.onHtmlNavigate ||
+      widget.mediaBuilder != oldWidget.mediaBuilder ||
+      widget.imageBuilder != oldWidget.imageBuilder ||
+      widget.checkboxBuilder != oldWidget.checkboxBuilder ||
+      widget.bulletBuilder != oldWidget.bulletBuilder ||
+      widget.onTapLink != oldWidget.onTapLink ||
+      widget.builders != oldWidget.builders ||
+      widget.paddingBuilders != oldWidget.paddingBuilders ||
+      widget.fitContent != oldWidget.fitContent ||
+      widget.softLineBreak != oldWidget.softLineBreak ||
+      widget.listItemCrossAxisAlignment !=
+          oldWidget.listItemCrossAxisAlignment ||
+      widget.imageDirectory != oldWidget.imageDirectory;
 
   void _disposeRecognizers() {
     for (final recognizer in _recognizers) {
@@ -675,13 +816,26 @@ class _SelectionMarkdownBodyState extends State<SelectionMarkdownBody>
     );
     _trimListBlockSeparators(nodes);
     _restoreCheckboxSpaces(nodes);
-    if (containsNativeHtml(nodes)) {
+    _parsed = _ParsedMarkdown.capture(widget, nodes);
+    debugOnMarkdownParse?.call(widget.data);
+  }
+
+  void _buildChildren() {
+    final theme = Theme.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.maybeOf(context);
+    _theme = theme;
+    _textScaler = textScaler;
+    _direction = direction;
+    _disposeRecognizers();
+    final parsed = _parsed!;
+    if (parsed.hasNativeHtml) {
       final styles = MarkdownStyleSheet.fromTheme(
-        Theme.of(context),
+        theme,
       ).merge(widget.styleSheet);
       _children = [
         NativeHtmlDocument(
-          nodes: nodes,
+          nodes: parsed.nodes,
           style: styles.p!,
           styles: styles,
           builders: widget.builders,
@@ -695,10 +849,11 @@ class _SelectionMarkdownBodyState extends State<SelectionMarkdownBody>
       ];
       return;
     }
-    _transformImageSources(nodes);
-    final styles = MarkdownStyleSheet.fromTheme(
-      Theme.of(context),
-    ).merge(widget.styleSheet);
+    _applyImageSources(parsed.imageSources);
+    final nodes = widget.paddingBuilders.isEmpty
+        ? parsed.nodes
+        : parsed.nodes.map(_cloneMarkdownNode).toList();
+    final styles = MarkdownStyleSheet.fromTheme(theme).merge(widget.styleSheet);
     _children = _buildScope(
       nodes,
       styles,
@@ -707,23 +862,12 @@ class _SelectionMarkdownBodyState extends State<SelectionMarkdownBody>
     );
   }
 
-  void _transformImageSources(List<md.Node> nodes) {
+  void _applyImageSources(List<(md.Element, String)> images) {
     final transform = widget.imageSourceTransform;
-    if (transform == null) return;
-
-    void visit(md.Node node) {
-      if (node is! md.Element) return;
-      if (node.tag == 'img') {
-        final source = node.attributes['src'];
-        if (source != null) node.attributes['src'] = transform(source);
-      }
-      for (final child in node.children ?? const <md.Node>[]) {
-        visit(child);
-      }
-    }
-
-    for (final node in nodes) {
-      visit(node);
+    for (final (element, source) in images) {
+      element.attributes['src'] = transform == null
+          ? source
+          : transform(source);
     }
   }
 
