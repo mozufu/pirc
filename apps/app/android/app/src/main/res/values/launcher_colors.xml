@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Background of the adaptive launcher icon. -->
-    <color name="ic_launcher_background">#191B17</color>
+    <!-- Backgrounds of the adaptive launcher icons: dark (the default) and light.
+         docs/design/brand/app-icon-{dark,light}.svg -->
+    <color name="ic_launcher_background">#23232B</color>
+    <color name="ic_launcher_light_background">#EEEAF8</color>
 </resources>
