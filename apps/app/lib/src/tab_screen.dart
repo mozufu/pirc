@@ -203,6 +203,15 @@ class _TabScreenState extends ConsumerState<TabScreen> {
       return true;
     }
 
+    bool canOpenDrawer() {
+      if (isBackInputBlocked(ref.read(connectionProvider))) return false;
+      if (!isBackRouteTopmost(context)) return false;
+      if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
+      return open == null ||
+          layout == PircLayout.landscape ||
+          layout == PircLayout.desktop;
+    }
+
     final page = BackGestureRegion(
       eligible: paneBackEnabled,
       canStart: canStartBackGesture,
@@ -219,11 +228,16 @@ class _TabScreenState extends ConsumerState<TabScreen> {
         activeBranch: shell == null || shell.currentIndex == tab.index,
         child: PushDrawer(
           open: drawerOpen,
+          onOpen: () {
+            if (!canOpenDrawer()) return;
+            ref.read(drawerOpenProvider.notifier).open();
+          },
           onClose: () {
             if (blocked) return;
             ref.read(drawerOpenProvider.notifier).close();
           },
           closeLabel: l10n.closeDrawer,
+          canOpen: canOpenDrawer,
           drawer: const AppDrawer(),
           child: AdaptiveScaffold(
             destinations: [

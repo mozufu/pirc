@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/shell/app_drawer.dart';
+import 'package:pirc_app/src/work/project_screen.dart';
+import 'package:pirc_app/src/work/work_conversation.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
+import 'support/session_fixture.dart';
 
 FakeGateway _gateway() {
   final gateway = FakeGateway();
@@ -31,6 +34,137 @@ FakeGateway _gateway() {
     ],
   };
   return gateway;
+}
+
+Map<String, Object?> _binding = const {
+  'version': 1,
+  'membership': {'revision': 3, 'legacyWorkspaceId': 'm3air:notes'},
+  'execution': {
+    'generation': 7,
+    'workspaceId': 'm3air:notes',
+    'nodeId': null,
+    'modeId': 'default',
+  },
+};
+
+FakeGateway _conversationGateway() {
+  final gateway = FakeGateway();
+  final session = FixtureSession('joined-mid-stream.json');
+  session.install(gateway);
+  gateway.json['GET /api/models'] = (_) => {
+    'models': [
+      {
+        'provider': 'anthropic',
+        'id': 'opus',
+        'name': 'Opus',
+        'reasoning': true,
+        'thinkingLevels': ['low', 'medium', 'high', 'max'],
+      },
+    ],
+  };
+  gateway.json['GET /api/workspaces'] = (_) => {
+    'workspaces': [
+      {
+        'id': 'm3air:notes',
+        'hostId': 'h',
+        'displayName': 'Notes',
+        'mode': 'default',
+        'kind': 'directory',
+      },
+    ],
+  };
+  gateway.json['GET /api/modes'] = (_) => {
+    'modes': [
+      {'id': 'default', 'label': 'Coding', 'project_config': false},
+    ],
+  };
+  gateway.json['GET /api/nodes'] = (_) => {
+    'nodes': [
+      {'id': 'h', 'workspaces': <Object?>[]},
+    ],
+  };
+  gateway.json['GET /api/pots'] = (_) => {
+    'pots': [
+      {
+        'id': 'p-butler',
+        'state': 'active',
+        'profile': {'name': 'Butler', 'avatarColor': 1},
+        'contextTrust': 'clean',
+      },
+    ],
+  };
+  gateway.json['GET /api/pot-works'] = (_) => {'works': <Object?>[]};
+  gateway.json['GET /api/model-approvals'] = (_) => {'approvals': <Object?>[]};
+  gateway.json['GET /api/effect-approvals'] = (_) => {
+    'effectApprovals': <Object?>[],
+  };
+  return gateway;
+}
+
+FakeGateway _draftGateway(FixtureSession session) {
+  final gateway = session.install();
+  final json = session.snapshot['session']! as Map<String, Object?>;
+  json['name'] = 'Swipe work';
+  json['binding'] = _binding;
+  session.snapshot['agent'] = {
+    'model': {'provider': 'anthropic', 'id': 'opus'},
+    'thinkingLevel': 'medium',
+  };
+  gateway.json['GET /api/models'] = (_) => {
+    'models': [
+      {
+        'provider': 'anthropic',
+        'id': 'opus',
+        'name': 'Opus',
+        'reasoning': true,
+        'thinkingLevels': ['low', 'medium', 'high', 'max'],
+      },
+    ],
+  };
+  gateway.json['GET /api/workspaces'] = (_) => {
+    'workspaces': [
+      {
+        'id': 'm3air:notes',
+        'hostId': 'h',
+        'displayName': 'Notes',
+        'mode': 'default',
+        'kind': 'directory',
+      },
+    ],
+  };
+  gateway.json['GET /api/modes'] = (_) => {
+    'modes': [
+      {'id': 'default', 'label': 'Coding', 'project_config': false},
+    ],
+  };
+  gateway.json['GET /api/nodes'] = (_) => {
+    'nodes': [
+      {'id': 'h', 'workspaces': <Object?>[]},
+    ],
+  };
+  gateway.json['GET /api/pots'] = (_) => {'pots': <Object?>[]};
+  gateway.json['GET /api/pot-works'] = (_) => {'works': <Object?>[]};
+  gateway.json['GET /api/model-approvals'] = (_) => {'approvals': <Object?>[]};
+  gateway.json['GET /api/effect-approvals'] = (_) => {
+    'effectApprovals': <Object?>[],
+  };
+  return gateway;
+}
+
+Future<void> _slowHorizontalDrag(
+  WidgetTester tester,
+  Offset start,
+  double distance,
+) async {
+  final gesture = await tester.startGesture(start);
+  const steps = 6;
+  for (var i = 0; i < steps; i++) {
+    await gesture.moveBy(Offset(distance / steps, 0));
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+  await tester.pump(const Duration(milliseconds: 200));
+  await gesture.up();
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -116,5 +250,231 @@ void main() {
       find.byType(AdaptiveScaffold),
     );
     expect(scaffold.selectedIndex, AppTab.calendar.index);
+  });
+
+  for (final (width, listLeft, drawerWidth) in [
+    (375.0, 0.0, 310.0),
+    (700.0, 77.0, 396.0),
+    (1000.0, 77.0, 396.0),
+    (1300.0, 73.0, 412.0),
+  ]) {
+    testWidgets(
+      '$width wide: list edge drag opens, pushes half way and closes',
+      (tester) async {
+        final container = await pumpApp(
+          tester,
+          gateway: _gateway(),
+          width: width,
+          height: 900,
+          location: '/work',
+        );
+        // Over the rail or past the edge band does not open.
+        if (listLeft > 0) {
+          await _slowHorizontalDrag(
+            tester,
+            Offset(listLeft - 8, 400),
+            drawerWidth * 0.55,
+          );
+          expect(container.read(drawerOpenProvider), isFalse);
+        }
+        await _slowHorizontalDrag(
+          tester,
+          Offset(listLeft + 8, 400),
+          drawerWidth * 0.55,
+        );
+        expect(container.read(drawerOpenProvider), isTrue);
+        expect(find.text('Hosts'), findsOneWidget);
+        expect(tester.getSize(find.byType(AppDrawer)).width, drawerWidth);
+        expect(
+          tester.getTopLeft(find.byType(AdaptiveScaffold)).dx,
+          drawerWidth,
+        );
+        expect(tester.getSize(find.byType(AdaptiveScaffold)).width, width);
+        // Tapping the visible page strip closes it.
+        await tester.tapAt(Offset(width - 10, 450));
+        await tester.pumpAndSettle();
+        expect(container.read(drawerOpenProvider), isFalse);
+        expect(find.byType(AppDrawer), findsNothing);
+        final scaffold = tester.widget<AdaptiveScaffold>(
+          find.byType(AdaptiveScaffold),
+        );
+        expect(scaffold.selectedIndex, AppTab.work.index);
+      },
+    );
+  }
+
+  testWidgets('drag outside the edge band is ignored in portrait', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: _gateway(),
+      width: 700,
+      height: 900,
+      location: '/work',
+    );
+    for (final x in [40.0, 70.0, 77.0 + 21]) {
+      await _slowHorizontalDrag(tester, Offset(x, 400), 260);
+      expect(container.read(drawerOpenProvider), isFalse, reason: '$x');
+    }
+  });
+
+  testWidgets('left drag on the sidebar closes the open drawer', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: _gateway(),
+      width: 375,
+      location: '/work',
+    );
+    await tester.tap(find.byTooltip('Open the menu'));
+    await tester.pumpAndSettle();
+    expect(container.read(drawerOpenProvider), isTrue);
+    await _slowHorizontalDrag(tester, const Offset(200, 400), -170);
+    expect(container.read(drawerOpenProvider), isFalse);
+    expect(find.byType(AppDrawer), findsNothing);
+  });
+
+  testWidgets('drawer drag does not take the pane back edge at 375 or 700', (
+    tester,
+  ) async {
+    for (final width in [375.0, 700.0]) {
+      final container = await pumpApp(
+        tester,
+        gateway: _conversationGateway(),
+        width: width,
+        height: 900,
+        location: '/work?open=s2&from=project%3Am3air%3Anotes',
+      );
+      expect(find.byType(WorkConversation), findsOneWidget);
+      final pane = tester.getRect(find.byType(WorkConversation));
+      await _slowHorizontalDrag(
+        tester,
+        Offset(pane.left + 8, pane.top + pane.height * 0.5),
+        pane.width * 0.55,
+      );
+      expect(container.read(drawerOpenProvider), isFalse, reason: '$width');
+      expect(find.byType(AppDrawer), findsNothing, reason: '$width');
+      expect(
+        container
+            .read(routerProvider)
+            .routeInformationProvider
+            .value
+            .uri
+            .toString(),
+        '/work?open=project%3Am3air%3Anotes',
+        reason: '$width',
+      );
+      expect(find.byType(ProjectScreen), findsOneWidget, reason: '$width');
+    }
+  });
+
+  appTest('draft and model sheet survive drawer open and close', (
+    tester,
+  ) async {
+    final session = FixtureSession('joined-mid-stream.json');
+    final container = await pumpApp(
+      tester,
+      gateway: _draftGateway(session),
+      width: 1000,
+      height: 900,
+      location: '/work?open=s2',
+    );
+    final field = find.byKey(const Key('composer-field'));
+    expect(field, findsOneWidget);
+    await tester.tap(field);
+    await tester.enterText(field, 'Keep this draft');
+    await tester.pump();
+
+    // A local sheet blocks the drawer drag and Back closes the sheet alone.
+    await tester.tap(find.byKey(const Key('model-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Thinking'), findsOneWidget);
+    await _slowHorizontalDrag(tester, const Offset(73 + 8, 400), 240);
+    expect(container.read(drawerOpenProvider), isFalse);
+    expect(find.text('Thinking'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Thinking'), findsNothing);
+    expect(container.read(drawerOpenProvider), isFalse);
+
+    // Edge drag opens the drawer over the conversation; Back closes only it.
+    await _slowHorizontalDrag(tester, const Offset(73 + 8, 400), 240);
+    expect(container.read(drawerOpenProvider), isTrue);
+    expect(find.byType(AppDrawer), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(container.read(drawerOpenProvider), isFalse);
+    expect(find.byType(AppDrawer), findsNothing);
+    expect(find.byType(WorkConversation), findsOneWidget);
+    expect(tester.widget<TextField>(field).controller!.text, 'Keep this draft');
+    // The sheet still opens after the drawer has closed.
+    await tester.tap(find.byKey(const Key('model-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Thinking'), findsOneWidget);
+    expect(tester.widget<TextField>(field).controller!.text, 'Keep this draft');
+  });
+
+  testWidgets('a resize mid-drag cancels opening and keeps the tab', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: _gateway(),
+      width: 1300,
+      height: 900,
+      location: '/work',
+    );
+    final gesture = await tester.startGesture(const Offset(73 + 8, 400));
+    await gesture.moveBy(const Offset(206, 0));
+    await tester.pump();
+    expect(
+      tester.getTopLeft(find.byType(AdaptiveScaffold)).dx,
+      closeTo(206, 1),
+    );
+    tester.view.physicalSize = const Size(375, 900);
+    await tester.pump();
+    await gesture.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(container.read(drawerOpenProvider), isFalse);
+    expect(find.byType(AppDrawer), findsNothing);
+    expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
+  });
+
+  testWidgets('keyboard inset blocks opening drag', (tester) async {
+    final container = await pumpApp(
+      tester,
+      gateway: _gateway(),
+      width: 375,
+      location: '/work',
+    );
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+    await _slowHorizontalDrag(tester, const Offset(8, 300), 200);
+    expect(container.read(drawerOpenProvider), isFalse);
+    tester.view.resetViewInsets();
+    await tester.pump();
+  });
+
+  testWidgets('platform reduced motion still opens and closes by drag', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: _gateway(),
+      width: 375,
+      location: '/work',
+      reduceMotion: true,
+    );
+    await _slowHorizontalDrag(tester, const Offset(8, 300), 180);
+    expect(container.read(drawerOpenProvider), isTrue);
+    expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 310);
+    await _slowHorizontalDrag(tester, const Offset(200, 300), -160);
+    expect(container.read(drawerOpenProvider), isFalse);
+    expect(find.byType(AppDrawer), findsNothing);
+    expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
   });
 }

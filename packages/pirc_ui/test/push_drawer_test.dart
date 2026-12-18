@@ -1,0 +1,737 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_ui/pirc_ui.dart';
+
+class _Counts {
+  int opens = 0;
+  int closes = 0;
+}
+
+class _Harness extends StatelessWidget {
+  const _Harness({
+    super.key,
+    required this.open,
+    required this.counts,
+    required this.preference,
+    this.child,
+    this.rejectOpen = false,
+  });
+
+  final ValueNotifier<bool> open;
+  final _Counts counts;
+  final ValueNotifier<PircMotionPreference> preference;
+  final Widget? child;
+  final bool rejectOpen;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: preference,
+    builder: (context, pref, _) => PircMotionScope(
+      preference: pref,
+      child: MaterialApp(
+        theme: PircTheme.of(Brightness.light),
+        home: Scaffold(
+          body: ValueListenableBuilder<bool>(
+            valueListenable: open,
+            builder: (context, isOpen, _) => PushDrawer(
+              open: isOpen,
+              onOpen: () {
+                counts.opens++;
+                if (!rejectOpen) open.value = true;
+              },
+              onClose: () {
+                counts.closes++;
+                open.value = false;
+              },
+              closeLabel: 'Close drawer',
+              drawer: const SizedBox(
+                key: Key('drawer'),
+                width: double.infinity,
+                child: Text('drawer content'),
+              ),
+              child:
+                  child ??
+                  const SizedBox(
+                    key: Key('page'),
+                    width: double.infinity,
+                    height: double.infinity,
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          width: 44,
+                          height: 44,
+                          child: Text('edge'),
+                        ),
+                      ],
+                    ),
+                  ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+Future<void> _size(
+  WidgetTester tester,
+  double width, {
+  double height = 800,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = Size(width, height);
+  await tester.pump();
+}
+
+double _dx(WidgetTester tester, Key key) =>
+    tester.getTopLeft(find.byKey(key)).dx;
+
+double _scrimRatio(WidgetTester tester) {
+  final box = tester.widget<ColoredBox>(
+    find.descendant(
+      of: find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.label == 'Close drawer',
+      ),
+      matching: find.byType(ColoredBox),
+    ),
+  );
+  final token = PircColorTokens(PircTheme.colors(Brightness.light))['scrim'];
+  return box.color.a / token.a;
+}
+
+double _drawerOpacity(WidgetTester tester) {
+  final opacity = tester.widget<Opacity>(
+    find.ancestor(
+      of: find.byKey(const Key('drawer')),
+      matching: find.byType(Opacity),
+    ),
+  );
+  return opacity.opacity;
+}
+
+bool _hasTransform(WidgetTester tester, Key key) => find
+    .ancestor(of: find.byKey(key), matching: find.byType(Transform))
+    .evaluate()
+    .isNotEmpty;
+
+void main() {
+  tearDown(() {
+    final view = TestWidgetsFlutterBinding.instance.platformDispatcher.views;
+    for (final v in view) {
+      v.resetPhysicalSize();
+      v.resetDevicePixelRatio();
+    }
+  });
+
+  test('drawer widths come from the shared size tokens', () {
+    expect(PushDrawer.widthFor(PircLayout.compact), PircSize.drawerWidthPhone);
+    expect(
+      PushDrawer.widthFor(PircLayout.portrait),
+      PircSize.drawerWidthTablet,
+    );
+    expect(
+      PushDrawer.widthFor(PircLayout.landscape),
+      PircSize.drawerWidthTablet,
+    );
+    expect(
+      PushDrawer.widthFor(PircLayout.desktop),
+      PircSize.drawerWidthDesktop,
+    );
+  });
+
+  for (final (width, expected) in [
+    (375.0, 310.0),
+    (700.0, 396.0),
+    (1000.0, 396.0),
+    (1300.0, 412.0),
+  ]) {
+    testWidgets('$width: fixed page size, drawer width and narrow cap', (
+      tester,
+    ) async {
+      await _size(tester, width, height: 900);
+      final open = ValueNotifier(false);
+      final preference = ValueNotifier(PircMotionPreference.full);
+      await tester.pumpWidget(
+        _Harness(open: open, counts: _Counts(), preference: preference),
+      );
+      open.value = true;
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byKey(const Key('page'))).width, width);
+      expect(tester.getSize(find.byKey(const Key('page'))).height, 900);
+      expect(tester.getSize(find.byKey(const Key('drawer'))).width, expected);
+      expect(_dx(tester, const Key('page')), expected);
+      expect(_dx(tester, const Key('drawer')), 0);
+    });
+  }
+
+  testWidgets('narrow window caps the drawer leaving 56 px of page', (
+    tester,
+  ) async {
+    await _size(tester, 320, height: 700);
+    final open = ValueNotifier(false);
+    final preference = ValueNotifier(PircMotionPreference.full);
+    await tester.pumpWidget(
+      _Harness(open: open, counts: _Counts(), preference: preference),
+    );
+    open.value = true;
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(const Key('drawer'))).width, 264);
+    expect(tester.getSize(find.byKey(const Key('page'))).width, 320);
+    expect(_dx(tester, const Key('page')), 264);
+  });
+
+  testWidgets('open uses enter, close uses exit at the half frame', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final open = ValueNotifier(false);
+    final preference = ValueNotifier(PircMotionPreference.full);
+    await tester.pumpWidget(
+      _Harness(open: open, counts: _Counts(), preference: preference),
+    );
+    open.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    final enter = PircMotion.enterCurve.transform(0.5);
+    expect(_dx(tester, const Key('page')), closeTo(310 * enter, 0.3));
+    expect(_dx(tester, const Key('drawer')), closeTo(310 * (enter - 1), 0.3));
+    expect(_scrimRatio(tester), closeTo(enter, 0.01));
+    expect(tester.getSize(find.byKey(const Key('page'))).width, 375);
+    expect(_hasTransform(tester, const Key('page')), isTrue);
+    expect(_hasTransform(tester, const Key('drawer')), isTrue);
+    await tester.pumpAndSettle();
+    expect(_dx(tester, const Key('page')), 310);
+    expect(_dx(tester, const Key('drawer')), 0);
+
+    open.value = false;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final exit = PircMotion.exitCurve.transform(0.5);
+    expect(_dx(tester, const Key('page')), closeTo(310 * (1 - exit), 0.3));
+    expect(_dx(tester, const Key('drawer')), closeTo(-310 * exit, 0.3));
+    expect(_scrimRatio(tester), closeTo(1 - exit, 0.01));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('drawer')), findsNothing);
+    expect(_dx(tester, const Key('page')), 0);
+  });
+
+  testWidgets(
+    'drag tracks the finger and scrim in sync, reverses and cancels',
+    (tester) async {
+      await _size(tester, 375);
+      final open = ValueNotifier(false);
+      final counts = _Counts();
+      final preference = ValueNotifier(PircMotionPreference.full);
+      await tester.pumpWidget(
+        _Harness(open: open, counts: counts, preference: preference),
+      );
+      final gesture = await tester.startGesture(const Offset(8, 300));
+      await gesture.moveBy(const Offset(155, 0));
+      await tester.pump();
+      expect(_dx(tester, const Key('page')), closeTo(155, 0.5));
+      expect(_dx(tester, const Key('drawer')), closeTo(155 - 310, 0.5));
+      expect(_scrimRatio(tester), closeTo(0.5, 0.01));
+      expect(counts.opens, 0);
+
+      // Reverse without lifting the finger; the position follows it back.
+      await gesture.moveBy(const Offset(-93, 0));
+      await tester.pump();
+      expect(_dx(tester, const Key('page')), closeTo(62, 0.5));
+      expect(_dx(tester, const Key('drawer')), closeTo(62 - 310, 0.5));
+      expect(_scrimRatio(tester), closeTo(0.2, 0.01));
+      await tester.pump(const Duration(milliseconds: 300));
+      await gesture.up();
+      await tester.pump();
+      expect(counts.opens, 0);
+      await tester.pumpAndSettle();
+      expect(open.value, isFalse);
+      expect(find.byKey(const Key('drawer')), findsNothing);
+      expect(_dx(tester, const Key('page')), 0);
+    },
+  );
+
+  testWidgets('strict 40 percent and 700 px/s thresholds in both directions', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    for (final (distance, opens) in [(123.5, 0), (125.0, 1)]) {
+      final open = ValueNotifier(false);
+      final counts = _Counts();
+      final preference = ValueNotifier(PircMotionPreference.full);
+      await tester.pumpWidget(
+        _Harness(
+          key: ValueKey('open-$distance'),
+          open: open,
+          counts: counts,
+          preference: preference,
+        ),
+      );
+      final gesture = await tester.startGesture(const Offset(8, 300));
+      await gesture.moveBy(Offset(distance, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await gesture.up();
+      await tester.pump();
+      expect(counts.opens, opens, reason: 'open distance $distance');
+      await tester.pumpAndSettle();
+      expect(open.value, opens == 1, reason: 'open distance $distance');
+    }
+
+    for (final (distance, closes) in [(123.5, 0), (125.0, 1)]) {
+      final open = ValueNotifier(true);
+      final counts = _Counts();
+      final preference = ValueNotifier(PircMotionPreference.full);
+      await tester.pumpWidget(
+        _Harness(
+          key: ValueKey('close-$distance'),
+          open: open,
+          counts: counts,
+          preference: preference,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(const Offset(200, 300));
+      await gesture.moveBy(Offset(-distance, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await gesture.up();
+      await tester.pump();
+      expect(counts.closes, closes, reason: 'close distance $distance');
+      await tester.pumpAndSettle();
+      expect(open.value, closes == 0, reason: 'close distance $distance');
+    }
+  });
+
+  testWidgets('short fast rightward fling opens below the distance threshold', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final open = ValueNotifier(false);
+    final counts = _Counts();
+    final preference = ValueNotifier(PircMotionPreference.full);
+    await tester.pumpWidget(
+      _Harness(open: open, counts: counts, preference: preference),
+    );
+    await tester.flingFrom(const Offset(8, 300), const Offset(60, 0), 2000);
+    await tester.pump();
+    expect(counts.opens, 1);
+    await tester.pumpAndSettle();
+    expect(open.value, isTrue);
+    expect(_dx(tester, const Key('page')), 310);
+  });
+
+  testWidgets('short fast leftward fling closes below the distance threshold', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final open = ValueNotifier(true);
+    final counts = _Counts();
+    final preference = ValueNotifier(PircMotionPreference.full);
+    await tester.pumpWidget(
+      _Harness(open: open, counts: counts, preference: preference),
+    );
+    await tester.pumpAndSettle();
+    await tester.flingFrom(const Offset(200, 300), const Offset(-60, 0), 2000);
+    await tester.pump();
+    expect(counts.closes, 1);
+    await tester.pumpAndSettle();
+    expect(open.value, isFalse);
+    expect(find.byKey(const Key('drawer')), findsNothing);
+  });
+
+  testWidgets('wrong direction, outside edge, rail edge and vertical drag', (
+    tester,
+  ) async {
+    await _size(tester, 700);
+    final open = ValueNotifier(false);
+    final counts = _Counts();
+    final preference = ValueNotifier(PircMotionPreference.full);
+    await tester.pumpWidget(
+      _Harness(open: open, counts: counts, preference: preference),
+    );
+    // Over the rail, before the list edge at 77.
+    for (final start in const [
+      Offset(40, 300),
+      Offset(70, 300),
+      Offset(77 + 21, 300),
+    ]) {
+      final gesture = await tester.startGesture(start);
+      await gesture.moveBy(const Offset(220, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(counts.opens, 0, reason: '$start');
+      expect(open.value, isFalse);
+    }
+    // Vertical drag at the edge is not an opening drag.
+    await tester.dragFrom(const Offset(80, 300), const Offset(0, 180));
+    await tester.pumpAndSettle();
+    expect(counts.opens, 0);
+    // Leftward drag at the edge is rejected.
+    final left = await tester.startGesture(const Offset(82, 300));
+    await left.moveBy(const Offset(-120, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await left.up();
+    await tester.pumpAndSettle();
+    expect(counts.opens, 0);
+
+    // The list starts after the rail: 77 + 8 opens.
+    final right = await tester.startGesture(const Offset(77 + 8, 300));
+    await right.moveBy(const Offset(200, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await right.up();
+    await tester.pumpAndSettle();
+    expect(counts.opens, 1);
+    expect(open.value, isTrue);
+
+    // Rightward drag while open does not close.
+    final wrong = await tester.startGesture(const Offset(250, 300));
+    await wrong.moveBy(const Offset(120, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await wrong.up();
+    await tester.pumpAndSettle();
+    expect(counts.closes, 0);
+    expect(open.value, isTrue);
+
+    // Leftward drag on the page closes.
+    final close = await tester.startGesture(const Offset(650, 300));
+    await close.moveBy(const Offset(-220, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await close.up();
+    await tester.pumpAndSettle();
+    expect(counts.closes, 1);
+    expect(open.value, isFalse);
+  });
+
+  testWidgets('a leftward drag on the sidebar closes the drawer', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final open = ValueNotifier(true);
+    final counts = _Counts();
+    final preference = ValueNotifier(PircMotionPreference.full);
+    await tester.pumpWidget(
+      _Harness(open: open, counts: counts, preference: preference),
+    );
+    await tester.pumpAndSettle();
+    final gesture = await tester.startGesture(const Offset(120, 300));
+    await gesture.moveBy(const Offset(-160, 0));
+    await tester.pump();
+    expect(_dx(tester, const Key('page')), lessThan(310));
+    expect(_scrimRatio(tester), lessThan(1));
+    await tester.pump(const Duration(milliseconds: 300));
+    await gesture.up();
+    await tester.pump();
+    expect(counts.closes, 1);
+    await tester.pumpAndSettle();
+    expect(open.value, isFalse);
+  });
+
+  testWidgets('tap outside, Escape and Back close once', (tester) async {
+    await _size(tester, 375);
+    for (final mode in ['tap', 'escape', 'back']) {
+      final open = ValueNotifier(true);
+      final counts = _Counts();
+      final preference = ValueNotifier(PircMotionPreference.full);
+      await tester.pumpWidget(
+        _Harness(
+          key: ValueKey(mode),
+          open: open,
+          counts: counts,
+          preference: preference,
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (mode == 'tap') {
+        await tester.tapAt(const Offset(350, 300));
+      } else if (mode == 'escape') {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      } else {
+        await tester.binding.handlePopRoute();
+      }
+      await tester.pumpAndSettle();
+      expect(counts.closes, 1, reason: mode);
+      expect(open.value, isFalse, reason: mode);
+      expect(find.byKey(const Key('drawer')), findsNothing, reason: mode);
+    }
+  });
+
+  testWidgets('reduced motion fades without sliding, platform flag wins', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    expect(SemanticsBinding.instance.disableAnimations, isTrue);
+    await _size(tester, 375);
+    final open = ValueNotifier(false);
+    final preference = ValueNotifier(PircMotionPreference.full);
+    await tester.pumpWidget(
+      _Harness(open: open, counts: _Counts(), preference: preference),
+    );
+    expect(
+      MediaQuery.of(tester.element(find.byType(PushDrawer))).disableAnimations,
+      isTrue,
+    );
+    open.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(_drawerOpacity(tester), closeTo(0.5, 0.03));
+    expect(_scrimRatio(tester), closeTo(0.5, 0.03));
+    expect(_hasTransform(tester, const Key('page')), isFalse);
+    expect(_hasTransform(tester, const Key('drawer')), isFalse);
+    expect(_dx(tester, const Key('page')), 310);
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(_drawerOpacity(tester), closeTo(1, 0.01));
+    await tester.pumpAndSettle();
+
+    open.value = false;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(_drawerOpacity(tester), closeTo(0.5, 0.03));
+    expect(_scrimRatio(tester), closeTo(0.5, 0.03));
+    expect(_hasTransform(tester, const Key('page')), isFalse);
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(find.byKey(const Key('drawer')), findsNothing);
+    expect(_dx(tester, const Key('page')), 0);
+  });
+
+  testWidgets('reduced preference fades in 150 ms and off jumps at once', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final open = ValueNotifier(false);
+    final preference = ValueNotifier(PircMotionPreference.reduced);
+    await tester.pumpWidget(
+      _Harness(open: open, counts: _Counts(), preference: preference),
+    );
+    open.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(_drawerOpacity(tester), closeTo(0.5, 0.03));
+    expect(_hasTransform(tester, const Key('page')), isFalse);
+    await tester.pumpAndSettle();
+    expect(_dx(tester, const Key('page')), 310);
+
+    open.value = false;
+    await tester.pumpAndSettle();
+    preference.value = PircMotionPreference.off;
+    await tester.pump();
+    open.value = true;
+    await tester.pump();
+    expect(find.byKey(const Key('drawer')), findsOneWidget);
+    expect(_drawerOpacity(tester), 1);
+    expect(_dx(tester, const Key('page')), 310);
+    expect(_hasTransform(tester, const Key('page')), isFalse);
+    open.value = false;
+    await tester.pump();
+    expect(find.byKey(const Key('drawer')), findsNothing);
+    expect(_dx(tester, const Key('page')), 0);
+  });
+
+  testWidgets('live motion change midway finishes toward the latest state', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final open = ValueNotifier(false);
+    final preference = ValueNotifier(PircMotionPreference.full);
+    await tester.pumpWidget(
+      _Harness(open: open, counts: _Counts(), preference: preference),
+    );
+    open.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_hasTransform(tester, const Key('page')), isTrue);
+    preference.value = PircMotionPreference.reduced;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(_hasTransform(tester, const Key('page')), isFalse);
+    expect(_drawerOpacity(tester), greaterThan(0.5));
+    await tester.pumpAndSettle();
+    expect(_drawerOpacity(tester), 1);
+    expect(_dx(tester, const Key('page')), 310);
+  });
+
+  testWidgets('reverse during open and close animations converges', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final open = ValueNotifier(false);
+    final preference = ValueNotifier(PircMotionPreference.full);
+    await tester.pumpWidget(
+      _Harness(open: open, counts: _Counts(), preference: preference),
+    );
+    open.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    final halfOpen = _dx(tester, const Key('page'));
+    expect(halfOpen, greaterThan(0));
+    open.value = false;
+    await tester.pump();
+    final exit = PircMotion.exitCurve.transform(0.5);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      _dx(tester, const Key('page')),
+      closeTo(310 * (halfOpen / 310) * (1 - exit), 0.5),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('drawer')), findsNothing);
+
+    open.value = true;
+    await tester.pumpAndSettle();
+    open.value = false;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final halfClose = _dx(tester, const Key('page'));
+    expect(halfClose, greaterThan(0));
+    open.value = true;
+    await tester.pump();
+    final enter = PircMotion.enterCurve.transform(0.5);
+    await tester.pump(const Duration(milliseconds: 150));
+    final expected = 310 * ((halfClose / 310) + (1 - halfClose / 310) * enter);
+    expect(_dx(tester, const Key('page')), closeTo(expected, 0.5));
+    await tester.pumpAndSettle();
+    expect(_dx(tester, const Key('page')), 310);
+  });
+
+  testWidgets(
+    'external open change interrupts a drag and stale release is inert',
+    (tester) async {
+      await _size(tester, 375);
+      final open = ValueNotifier(false);
+      final counts = _Counts();
+      final preference = ValueNotifier(PircMotionPreference.full);
+      await tester.pumpWidget(
+        _Harness(open: open, counts: counts, preference: preference),
+      );
+      final gesture = await tester.startGesture(const Offset(8, 300));
+      await gesture.moveBy(const Offset(155, 0));
+      await tester.pump();
+      expect(_dx(tester, const Key('page')), closeTo(155, 0.5));
+      open.value = true;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(_dx(tester, const Key('page')), greaterThan(155));
+      await gesture.moveBy(const Offset(80, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(counts.opens, 0);
+      expect(open.value, isTrue);
+      expect(_dx(tester, const Key('page')), 310);
+    },
+  );
+
+  testWidgets('a resize mid-drag cancels the stale drag', (tester) async {
+    await _size(tester, 1300, height: 800);
+    final open = ValueNotifier(false);
+    final counts = _Counts();
+    final preference = ValueNotifier(PircMotionPreference.full);
+    await tester.pumpWidget(
+      _Harness(open: open, counts: counts, preference: preference),
+    );
+    final gesture = await tester.startGesture(const Offset(73 + 8, 300));
+    await gesture.moveBy(const Offset(206, 0));
+    await tester.pump();
+    expect(_dx(tester, const Key('page')), closeTo(206, 0.5));
+    await _size(tester, 600, height: 800);
+    await tester.pump();
+    await gesture.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(counts.opens, 0);
+    expect(open.value, isFalse);
+    expect(find.byKey(const Key('drawer')), findsNothing);
+    expect(_dx(tester, const Key('page')), 0);
+  });
+
+  testWidgets('page focus is excluded while open and state survives close', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final open = ValueNotifier(false);
+    final preference = ValueNotifier(PircMotionPreference.full);
+    final controller = TextEditingController(text: 'keep draft');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _Harness(
+        open: open,
+        counts: _Counts(),
+        preference: preference,
+        child: Material(
+          key: const Key('page'),
+          child: TextField(key: const Key('draft'), controller: controller),
+        ),
+      ),
+    );
+    final stateBefore = tester.state(find.byKey(const Key('draft')));
+    await tester.tap(find.byKey(const Key('draft')));
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, isNotNull);
+    open.value = true;
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widgetList<ExcludeFocus>(
+            find.ancestor(
+              of: find.byKey(const Key('page')),
+              matching: find.byType(ExcludeFocus),
+            ),
+          )
+          .any((w) => w.excluding),
+      isTrue,
+    );
+    open.value = false;
+    await tester.pumpAndSettle();
+    expect(controller.text, 'keep draft');
+    expect(tester.state(find.byKey(const Key('draft'))), same(stateBefore));
+    expect(
+      tester
+          .widgetList<ExcludeFocus>(
+            find.ancestor(
+              of: find.byKey(const Key('page')),
+              matching: find.byType(ExcludeFocus),
+            ),
+          )
+          .every((w) => !w.excluding),
+      isTrue,
+    );
+  });
+
+  testWidgets('rejected open callback returns to the closed state', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    final open = ValueNotifier(false);
+    final counts = _Counts();
+    final preference = ValueNotifier(PircMotionPreference.full);
+    await tester.pumpWidget(
+      _Harness(
+        open: open,
+        counts: counts,
+        preference: preference,
+        rejectOpen: true,
+      ),
+    );
+    final gesture = await tester.startGesture(const Offset(8, 300));
+    await gesture.moveBy(const Offset(200, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await gesture.up();
+    await tester.pump();
+    expect(counts.opens, 1);
+    await tester.pumpAndSettle();
+    expect(open.value, isFalse);
+    expect(find.byKey(const Key('drawer')), findsNothing);
+  });
+}
