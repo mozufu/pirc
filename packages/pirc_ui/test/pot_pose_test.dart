@@ -1006,6 +1006,462 @@ void main() {
     });
   });
 
+  group('natural rhythm variation', () {
+    test('seed 0 keeps exact zero-phase prototype periods', () {
+      for (var cycle = 0; cycle < 40; cycle++) {
+        expect(potIdlePeriodMs(0, cycle), 5600);
+        expect(potWorkingBreathPeriodMs(0, cycle), 2400);
+        expect(potGazePeriodMs(0, cycle), 4000);
+        expect(potDoubleBlinkAtCycle(0, cycle), isFalse);
+      }
+      expect(
+        potLoopPeriodForCycle(
+          phaseSeed: 0,
+          channel: 77,
+          baseMs: 4200,
+          variation: 0.1,
+          cycleNumber: 7,
+        ),
+        4200,
+      );
+    });
+
+    test('double blink chance is seeded per cycle and per pot', () {
+      var hits = 0;
+      var total = 0;
+      final mixedPots = <String>{};
+      final signatures = <String>{};
+      for (var seed = 1; seed <= 16; seed++) {
+        final bits = StringBuffer();
+        var sawTrue = false;
+        var sawFalse = false;
+        for (var cycle = 0; cycle < 128; cycle++) {
+          final flag = potDoubleBlinkAtCycle(seed, cycle);
+          // Deterministic on repeat and independent of cycle probe order.
+          expect(potDoubleBlinkAtCycle(seed, cycle), flag);
+          bits.write(flag ? '1' : '0');
+          if (flag) {
+            hits++;
+            sawTrue = true;
+          } else {
+            sawFalse = true;
+          }
+          total++;
+        }
+        final signature = bits.toString();
+        signatures.add(signature);
+        if (sawTrue && sawFalse) mixedPots.add(signature);
+        expect(potDoubleBlinkAtCycle(seed, 0), signature.startsWith('1'));
+      }
+      // Very low chance, but no pot is permanently a double-blinker or never.
+      expect(hits, greaterThan(0));
+      expect(hits, lessThan(total));
+      expect(hits / total, inInclusiveRange(0.015, 0.11));
+      expect(mixedPots.length, greaterThan(1));
+      expect(signatures.length, greaterThan(1));
+      // Large cycle numbers are a constant-time hash, not a loop over cycles.
+      expect(
+        potDoubleBlinkAtCycle(7, 1 << 40),
+        potDoubleBlinkAtCycle(7, 1 << 40),
+      );
+    });
+
+    test('idle periods vary per cycle within the 4-9 s token bounds', () {
+      for (final seed in const <int>[1, 2, 3, 7, 42]) {
+        final periods = <double>[
+          for (var cycle = 0; cycle < 24; cycle++) potIdlePeriodMs(seed, cycle),
+        ];
+        expect(periods.toSet().length, greaterThan(2), reason: 'seed $seed');
+        for (final period in periods) {
+          expect(period, inInclusiveRange(3999.99, 9000.01));
+        }
+        final firstBlock = periods.sublist(0, 8);
+        final secondBlock = periods.sublist(8, 16);
+        expect(firstBlock, isNot(equals(secondBlock)));
+        expect(
+          periods.fold<double>(0, (sum, value) => sum + value),
+          inInclusiveRange(24 * 4000.0, 24 * 9000.0),
+        );
+      }
+      expect(potIdlePeriodMs(3, 0), potIdlePeriodMs(3, 0));
+      expect(potIdlePeriodMs(3, 0), isNot(potIdlePeriodMs(4, 0)));
+    });
+
+    test('working breathing and gaze dwell vary per cycle and seed', () {
+      for (final (name, valueAt, base, variation)
+          in <(String, double Function(int, int), double, double)>[
+            (
+              'breathing',
+              potWorkingBreathPeriodMs,
+              PircMotion.breathe.inMilliseconds.toDouble(),
+              PircMotion.breatheVariation,
+            ),
+            (
+              'gaze',
+              potGazePeriodMs,
+              PircMotion.think.inMilliseconds.toDouble(),
+              PircMotion.gazeVariation,
+            ),
+          ]) {
+        final low = base * (1 - variation) - 1e-6;
+        final high = base * (1 + variation) + 1e-6;
+        final periods = <double>[
+          for (var cycle = 0; cycle < 24; cycle++) valueAt(5, cycle),
+        ];
+        expect(periods.toSet().length, greaterThan(2), reason: name);
+        for (final period in periods) {
+          expect(period, inInclusiveRange(low, high), reason: name);
+        }
+        expect(
+          periods.fold<double>(0, (sum, value) => sum + value),
+          closeTo(3 * 8 * base, 1e-6),
+        );
+        expect(
+          periods.sublist(0, 8),
+          isNot(equals(periods.sublist(8, 16))),
+          reason: name,
+        );
+        expect(valueAt(5, 0), isNot(valueAt(6, 0)), reason: name);
+      }
+    });
+
+    test('working pots start staggered and seek independently of path', () {
+      final starts = <String>[
+        for (var seed = 1; seed <= 5; seed++)
+          _driver(
+            presentation: const PotPresentation(mood: PotMood.working),
+            phaseSeed: seed,
+            diameter: 88,
+          ).pose.bodyScaleX.toStringAsFixed(5),
+      ];
+      expect(starts.toSet().length, greaterThanOrEqualTo(3));
+
+      final direct = _driver(
+        presentation: const PotPresentation(mood: PotMood.working),
+        phaseSeed: 5,
+        diameter: 88,
+      )..seek(const Duration(milliseconds: 90000));
+      final stepped = _driver(
+        presentation: const PotPresentation(mood: PotMood.working),
+        phaseSeed: 5,
+        diameter: 88,
+      );
+      for (var ms = 137; ms < 90000; ms += 997) {
+        stepped.seek(Duration(milliseconds: ms));
+      }
+      stepped.seek(const Duration(milliseconds: 90000));
+      expect(direct.pose.bodyScaleX, closeTo(stepped.pose.bodyScaleX, 1e-9));
+      expect(direct.pose.bodyScaleY, closeTo(stepped.pose.bodyScaleY, 1e-9));
+      expect(
+        direct.pose.leftEye.scaleY,
+        closeTo(stepped.pose.leftEye.scaleY, 1e-9),
+      );
+
+      // A huge forward seek stays constant-time and stays inside the pose.
+      direct.seek(const Duration(hours: 5));
+      expect(direct.pose.bodyScaleX, inInclusiveRange(1.0, 1.0450001));
+      expect(direct.pose.bodyScaleY, inInclusiveRange(1.0, 1.0350001));
+    });
+
+    test('thinking gaze phase is per pot and stable at large seeks', () {
+      final offsets = <String>[
+        for (var seed = 1; seed <= 5; seed++)
+          _driver(
+            presentation: const PotPresentation(mood: PotMood.thinking),
+            phaseSeed: seed,
+          ).pose.eyeGroupOffset.toString(),
+      ];
+      expect(offsets.toSet().length, greaterThanOrEqualTo(2));
+
+      final direct = _driver(
+        presentation: const PotPresentation(mood: PotMood.thinking),
+        phaseSeed: 9,
+      )..seek(const Duration(hours: 2));
+      final stepped = _driver(
+        presentation: const PotPresentation(mood: PotMood.thinking),
+        phaseSeed: 9,
+      );
+      for (var ms = 83; ms < 60000; ms += 811) {
+        stepped.seek(Duration(milliseconds: ms));
+      }
+      stepped.seek(const Duration(hours: 2));
+      expect(direct.pose.eyeGroupOffset, stepped.pose.eyeGroupOffset);
+      expect(direct.pose.eyeGroupOffset.dx, inInclusiveRange(-5, 5));
+      expect(direct.pose.eyeGroupOffset.dy, inInclusiveRange(-4, 3));
+    });
+
+    test('special action intervals vary per cycle and seeds', () {
+      for (final (channel, base) in const <(int, double)>[
+        (34, 4200),
+        (37, 3600),
+        (38, 4000),
+        (35, 3200),
+        (31, 3600),
+      ]) {
+        final periods = <double>[
+          for (var cycle = 0; cycle < 24; cycle++)
+            potLoopPeriodForCycle(
+              phaseSeed: 5,
+              channel: channel,
+              baseMs: base,
+              variation: PircMotion.specialVariation,
+              cycleNumber: cycle,
+            ),
+        ];
+        expect(periods.toSet().length, greaterThan(2), reason: '$channel');
+        for (final period in periods) {
+          expect(
+            period,
+            inInclusiveRange(
+              base * (1 - PircMotion.specialVariation) - 1e-6,
+              base * (1 + PircMotion.specialVariation) + 1e-6,
+            ),
+          );
+        }
+        expect(
+          periods.fold<double>(0, (sum, value) => sum + value),
+          closeTo(3 * 8 * base, 1e-6),
+        );
+      }
+
+      final catA = _driver(
+        surface: PotSurface.profile,
+        shapeId: 'cat',
+        phaseSeed: 1,
+        diameter: 88,
+      );
+      final catB = _driver(
+        surface: PotSurface.profile,
+        shapeId: 'cat',
+        phaseSeed: 2,
+        diameter: 88,
+      );
+      var differs = false;
+      for (final ms in const <int>[1500, 2500, 3500, 4500, 5500, 6500]) {
+        catA.seek(Duration(milliseconds: ms));
+        catB.seek(Duration(milliseconds: ms));
+        if ((catA.pose.partPoses[1].rotation - catB.pose.partPoses[1].rotation)
+                .abs() >
+            1e-4) {
+          differs = true;
+          break;
+        }
+      }
+      expect(differs, isTrue);
+    });
+
+    test('sparse special wake timers line up with varied periods', () {
+      final driver = _driver(
+        surface: PotSurface.profile,
+        shapeId: 'cat',
+        phaseSeed: 7,
+        diameter: 88,
+      );
+      var now = Duration.zero;
+      for (var cycle = 0; cycle < 4; cycle++) {
+        final wake = driver.nextWake;
+        expect(wake, isNotNull);
+        expect(wake!, greaterThan(Duration.zero));
+        final due = now + wake;
+        if (wake > const Duration(milliseconds: 2)) {
+          driver.seek(due - const Duration(milliseconds: 1));
+          expect(driver.needsTicker, isFalse, reason: 'cycle $cycle before');
+        }
+        now = due;
+        driver.seek(now);
+        expect(driver.needsTicker, isTrue, reason: 'cycle $cycle at wake');
+        var guard = 0;
+        while (driver.needsTicker && guard < 1000) {
+          now += const Duration(milliseconds: 10);
+          driver.seek(now);
+          guard++;
+        }
+        expect(driver.needsTicker, isFalse);
+        expect(guard, lessThan(1000));
+      }
+    });
+
+    test('idle wake windows follow varied periods without getting stuck', () {
+      final driver = _driver(
+        surface: PotSurface.list,
+        phaseSeed: 3,
+        diameter: 48,
+      );
+      var now = Duration.zero;
+      final starts = <Duration>[];
+      for (var cycle = 0; cycle < 5; cycle++) {
+        final wake = driver.nextWake;
+        expect(wake, isNotNull);
+        expect(wake!, greaterThan(Duration.zero));
+        now += wake;
+        driver.seek(now);
+        expect(driver.needsTicker, isTrue, reason: 'cycle $cycle');
+        starts.add(now);
+        var guard = 0;
+        while (driver.needsTicker && guard < 2000) {
+          now += const Duration(milliseconds: 10);
+          driver.seek(now);
+          guard++;
+        }
+        expect(driver.needsTicker, isFalse);
+        expect(guard, lessThan(2000));
+      }
+      final intervals = <int>[
+        for (var i = 1; i < starts.length; i++)
+          (starts[i] - starts[i - 1]).inMilliseconds,
+      ];
+      expect(intervals.toSet().length, greaterThan(1));
+      for (final interval in intervals) {
+        expect(interval, inInclusiveRange(3980, 9020));
+      }
+      // A far-future seek on the same sparse schedule still stays bounded.
+      driver.seek(const Duration(hours: 8));
+      expect(driver.pose.leftEye.scaleY, inInclusiveRange(0.08, 1.0));
+    });
+
+    test(
+      'identical updates do not reset and state/seed resets are deterministic',
+      () {
+        final fresh = _driver(
+          presentation: const PotPresentation(mood: PotMood.working),
+          phaseSeed: 3,
+          diameter: 88,
+        )..seek(const Duration(milliseconds: 600));
+        final driver = _driver(
+          presentation: const PotPresentation(mood: PotMood.working),
+          phaseSeed: 3,
+          diameter: 88,
+        );
+        driver.seek(const Duration(milliseconds: 600));
+        expect(driver.pose.bodyScaleX, closeTo(fresh.pose.bodyScaleX, 1e-9));
+        final before = driver.pose;
+        driver.update(
+          presentation: const PotPresentation(mood: PotMood.working),
+          surface: PotSurface.dm,
+          shapeId: 'blob',
+          diameter: 88,
+          phaseSeed: 3,
+          motion: true,
+          naturalIdle: true,
+        );
+        expect(driver.pose.bodyScaleX, closeTo(before.bodyScaleX, 1e-9));
+        expect(driver.pose.bodyScaleY, closeTo(before.bodyScaleY, 1e-9));
+
+        driver.seek(const Duration(milliseconds: 900));
+        driver.update(
+          presentation: const PotPresentation(mood: PotMood.paused),
+          surface: PotSurface.dm,
+          shapeId: 'blob',
+          diameter: 88,
+          phaseSeed: 3,
+          motion: true,
+          naturalIdle: true,
+        );
+        _expectIdentityBody(driver.pose);
+        driver.update(
+          presentation: const PotPresentation(mood: PotMood.working),
+          surface: PotSurface.dm,
+          shapeId: 'blob',
+          diameter: 88,
+          phaseSeed: 3,
+          motion: true,
+          naturalIdle: true,
+        );
+        final freshAtStart = _driver(
+          presentation: const PotPresentation(mood: PotMood.working),
+          phaseSeed: 3,
+          diameter: 88,
+        );
+        expect(
+          driver.pose.bodyScaleX,
+          closeTo(freshAtStart.pose.bodyScaleX, 1e-9),
+        );
+        expect(
+          driver.pose.bodyScaleY,
+          closeTo(freshAtStart.pose.bodyScaleY, 1e-9),
+        );
+
+        // Changing the phase seed resets with the new deterministic phase.
+        driver.update(
+          presentation: const PotPresentation(mood: PotMood.working),
+          surface: PotSurface.dm,
+          shapeId: 'blob',
+          diameter: 88,
+          phaseSeed: 4,
+          motion: true,
+          naturalIdle: true,
+        );
+        final freshSeed4 = _driver(
+          presentation: const PotPresentation(mood: PotMood.working),
+          phaseSeed: 4,
+          diameter: 88,
+        );
+        expect(
+          driver.pose.bodyScaleX,
+          closeTo(freshSeed4.pose.bodyScaleX, 1e-9),
+        );
+
+        // Natural idle off/on restarts the idle sparse schedule deterministically.
+        final idleStart = _driver(
+          surface: PotSurface.list,
+          phaseSeed: 2,
+          diameter: 48,
+        );
+        final initialWake = idleStart.nextWake;
+        expect(initialWake, isNotNull);
+        final idle = _driver(
+          surface: PotSurface.list,
+          phaseSeed: 2,
+          diameter: 48,
+        )..seek(const Duration(seconds: 2));
+        idle.update(
+          presentation: const PotPresentation(mood: PotMood.idle),
+          surface: PotSurface.list,
+          shapeId: 'blob',
+          diameter: 48,
+          phaseSeed: 2,
+          motion: true,
+          naturalIdle: false,
+        );
+        expect(idle.needsTicker, isFalse);
+        expect(idle.nextWake, isNull);
+        idle.update(
+          presentation: const PotPresentation(mood: PotMood.idle),
+          surface: PotSurface.list,
+          shapeId: 'blob',
+          diameter: 48,
+          phaseSeed: 2,
+          motion: true,
+          naturalIdle: true,
+        );
+        expect(idle.nextWake, initialWake);
+      },
+    );
+
+    test('appearance shape does not change shared loop rhythm', () {
+      final blob = _driver(
+        presentation: const PotPresentation(mood: PotMood.working),
+        phaseSeed: 8,
+        diameter: 88,
+        shapeId: 'blob',
+      );
+      final circle = _driver(
+        presentation: const PotPresentation(mood: PotMood.working),
+        phaseSeed: 8,
+        diameter: 88,
+        shapeId: 'circle',
+      );
+      blob.seek(const Duration(milliseconds: 777));
+      circle.seek(const Duration(milliseconds: 777));
+      expect(blob.pose.bodyScaleX, closeTo(circle.pose.bodyScaleX, 1e-12));
+      expect(blob.pose.bodyScaleY, closeTo(circle.pose.bodyScaleY, 1e-12));
+      expect(
+        blob.pose.leftEye.scaleY,
+        closeTo(circle.pose.leftEye.scaleY, 1e-12),
+      );
+    });
+  });
+
   group('mode and history', () {
     test('solid and image are static without a ticker or expressions', () {
       for (final mode in [PotMode.solid, PotMode.image]) {

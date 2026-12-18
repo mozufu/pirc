@@ -218,6 +218,249 @@ class _BodyValue {
   static const identity = _BodyValue();
 }
 
+const int _potLoopBlockCount = 8;
+
+class _LoopPoint {
+  const _LoopPoint({
+    required this.progress,
+    required this.periodMs,
+    required this.offsetMs,
+    required this.slot,
+  });
+
+  final double progress;
+  final double periodMs;
+  final double offsetMs;
+  final int slot;
+}
+
+class _LoopBlock {
+  _LoopBlock(List<double> source)
+    : periods = List<double>.unmodifiable(source) {
+    final starts = List<double>.filled(periods.length, 0, growable: false);
+    var acc = 0.0;
+    for (var i = 0; i < periods.length; i++) {
+      starts[i] = acc;
+      acc += periods[i];
+    }
+    this.starts = List<double>.unmodifiable(starts);
+    total = acc;
+  }
+
+  final List<double> periods;
+  late final List<double> starts;
+  late final double total;
+
+  _LoopPoint locate(double offset) {
+    final n = periods.length;
+    for (var i = 0; i < n; i++) {
+      final end = i == n - 1 ? total : starts[i + 1];
+      if (offset < end || i == n - 1) {
+        final local = offset - starts[i];
+        final period = periods[i];
+        final progress = period <= 0 ? 0.0 : (local / period).clamp(0.0, 1.0);
+        return _LoopPoint(
+          progress: progress,
+          periodMs: period,
+          offsetMs: local,
+          slot: i,
+        );
+      }
+    }
+    return _LoopPoint(
+      progress: 0,
+      periodMs: periods.last,
+      offsetMs: 0,
+      slot: n - 1,
+    );
+  }
+}
+
+class _LoopSample {
+  const _LoopSample({
+    required this.progress,
+    required this.cycleNumber,
+    required this.periodMs,
+    required this.offsetMs,
+    required this.cycleStartMs,
+    required this.timelineMs,
+  });
+
+  final double progress;
+  final int cycleNumber;
+  final double periodMs;
+  final double offsetMs;
+  final double cycleStartMs;
+  final double timelineMs;
+}
+
+class _CachedBlock {
+  const _CachedBlock({
+    required this.blockIndex,
+    required this.baseMs,
+    required this.variation,
+    required this.block,
+  });
+
+  final int blockIndex;
+  final double baseMs;
+  final double variation;
+  final _LoopBlock block;
+}
+
+/// Deterministic per-pot random in [0, 1). Seed 0 keeps every phase at zero
+/// so tests can use exact prototype keyframes.
+double _seedUnit(int seed, int channel) {
+  if (seed == 0) return 0.0;
+  var x =
+      ((seed & 0xFFFFFFFF) * 0x9E3779B1 + channel * 0x85EBCA6B + 0xC2B2AE35) &
+      0xFFFFFFFF;
+  x ^= x >>> 15;
+  x = (x * 0x2C1B3C6D) & 0xFFFFFFFF;
+  x ^= x >>> 12;
+  x = (x * 0x297A2D39) & 0xFFFFFFFF;
+  x ^= x >>> 15;
+  return (x & 0xFFFFFF) / 0x1000000;
+}
+
+/// Deterministic per-cycle and per-pot random in [0, 1). Constant time in the
+/// cycle number, so large seeks never walk previous cycles.
+double _seedUnitCycle(int seed, int channel, int cycle) {
+  if (seed == 0) return 0.0;
+  var x =
+      ((seed & 0xFFFFFFFF) * 0x9E3779B1 +
+          (channel & 0xFFFFFFFF) * 0x85EBCA6B +
+          (cycle & 0xFFFFFFFF) * 0x27D4EB2F +
+          0xC2B2AE35) &
+      0xFFFFFFFF;
+  x ^= x >>> 16;
+  x = (x * 0x7FEB352D) & 0xFFFFFFFF;
+  x ^= x >>> 15;
+  x = (x * 0x846CA68B) & 0xFFFFFFFF;
+  x ^= x >>> 16;
+  return (x & 0xFFFFFF) / 0x1000000;
+}
+
+/// Whether the cycle at [cycleNumber] is followed by a second short blink.
+@visibleForTesting
+bool potDoubleBlinkAtCycle(int phaseSeed, int cycleNumber) {
+  if (phaseSeed == 0 || cycleNumber < 0) return false;
+  return _seedUnitCycle(phaseSeed, 21, cycleNumber) <
+      PircMotion.doubleBlinkChance;
+}
+
+/// One block-cycle period for the deterministic natural-variation schedule.
+@visibleForTesting
+double potLoopPeriodForCycle({
+  required int phaseSeed,
+  required int channel,
+  required double baseMs,
+  required double variation,
+  required int cycleNumber,
+}) {
+  if (phaseSeed == 0 || variation <= 0) return baseMs;
+  final blockIndex = cycleNumber ~/ _potLoopBlockCount;
+  final slot = cycleNumber % _potLoopBlockCount;
+  final periods = _computeBlockPeriods(
+    phaseSeed: phaseSeed,
+    channel: channel,
+    blockIndex: blockIndex,
+    baseMs: baseMs,
+    variation: variation,
+  );
+  return periods[slot];
+}
+
+/// Idle blink cycle period for [phaseSeed] at [cycleNumber].
+@visibleForTesting
+double potIdlePeriodMs(int phaseSeed, int cycleNumber) => potLoopPeriodForCycle(
+  phaseSeed: phaseSeed,
+  channel: 11,
+  baseMs: _idleBasePeriodFor(phaseSeed),
+  variation: _idleVariationFor(phaseSeed),
+  cycleNumber: cycleNumber,
+);
+
+/// Working breath cycle period for [phaseSeed] at [cycleNumber].
+@visibleForTesting
+double potWorkingBreathPeriodMs(int phaseSeed, int cycleNumber) =>
+    potLoopPeriodForCycle(
+      phaseSeed: phaseSeed,
+      channel: 51,
+      baseMs: PircMotion.breathe.inMilliseconds.toDouble(),
+      variation: PircMotion.breatheVariation,
+      cycleNumber: cycleNumber,
+    );
+
+/// Thinking gaze cycle period for [phaseSeed] at [cycleNumber].
+@visibleForTesting
+double potGazePeriodMs(int phaseSeed, int cycleNumber) => potLoopPeriodForCycle(
+  phaseSeed: phaseSeed,
+  channel: 52,
+  baseMs: PircMotion.think.inMilliseconds.toDouble(),
+  variation: PircMotion.gazeVariation,
+  cycleNumber: cycleNumber,
+);
+
+double _idleBasePeriodFor(int phaseSeed) {
+  if (phaseSeed == 0) return PircMotion.blink.inMilliseconds.toDouble();
+  return 5000 + 3000 * _seedUnit(phaseSeed, 10);
+}
+
+double _idleVariationFor(int phaseSeed) {
+  if (phaseSeed == 0) return 0;
+  final base = _idleBasePeriodFor(phaseSeed);
+  final min = PircMotion.idleBlinkMin.inMilliseconds.toDouble();
+  final max = PircMotion.idleBlinkMax.inMilliseconds.toDouble();
+  return math.min((base - min) / base, (max - base) / base);
+}
+
+double _idleDelayFor(int phaseSeed, double baseMs) {
+  if (phaseSeed == 0) return 0;
+  return _seedUnit(phaseSeed, 12) * baseMs * .5;
+}
+
+List<double> _computeBlockPeriods({
+  required int phaseSeed,
+  required int channel,
+  required int blockIndex,
+  required double baseMs,
+  required double variation,
+}) {
+  if (phaseSeed == 0 || variation <= 0) {
+    return List<double>.unmodifiable(
+      List<double>.filled(_potLoopBlockCount, baseMs),
+    );
+  }
+  final raw = List<double>.generate(_potLoopBlockCount, (i) {
+    final unit = _seedUnitCycle(
+      phaseSeed,
+      channel,
+      blockIndex * _potLoopBlockCount + i,
+    );
+    return unit * 2 - 1;
+  });
+  var mean = 0.0;
+  for (final value in raw) {
+    mean += value;
+  }
+  mean /= raw.length;
+  final centered = <double>[for (final value in raw) value - mean];
+  var maxAbs = 0.0;
+  for (final value in centered) {
+    maxAbs = math.max(maxAbs, value.abs());
+  }
+  final scale = maxAbs > variation ? variation / maxAbs : 1.0;
+  final periods = <double>[
+    for (final value in centered) baseMs * (1 + value * scale),
+  ];
+  // Keep the block length exactly stable so seeking is O(1) in elapsed time.
+  final target = baseMs * periods.length;
+  final sum = periods.fold<double>(0, (acc, value) => acc + value);
+  periods[periods.length - 1] += target - sum;
+  return List<double>.unmodifiable(periods);
+}
+
 /// Pure state, transform and eye-morph controller for one pot avatar.
 ///
 /// [PotFrameDriver] is a [ChangeNotifier] passed to `PotPainter` as its
@@ -253,6 +496,7 @@ class PotFrameDriver extends ChangeNotifier {
   Duration _stateStart = Duration.zero;
   Duration _loopStart = Duration.zero;
   Duration _expressionStart = Duration.zero;
+  final Map<int, _CachedBlock> _blockCache = <int, _CachedBlock>{};
 
   String _leftForm = 'base';
   String _rightForm = 'base';
@@ -365,6 +609,7 @@ class PotFrameDriver extends ChangeNotifier {
         newQuiet != oldQuiet ||
         newAnimated != oldAnimated ||
         phaseSeed != oldPhaseSeed;
+    if (phaseSeed != oldPhaseSeed) _blockCache.clear();
     final moodChanged =
         !wasConfigured ||
         newMood != oldMood ||
@@ -637,9 +882,15 @@ class PotFrameDriver extends ChangeNotifier {
   _GroupValue _currentGroup(Duration now) {
     if (_groupHasAnimation()) {
       if (_mood == PotMood.thinking) {
-        final ms = _msSince(now, _loopStart);
-        final period = PircMotion.think.inMilliseconds.toDouble();
-        final p = _positiveMod(ms, period) / period;
+        final base = PircMotion.think.inMilliseconds.toDouble();
+        final sample = _loopSampleAt(
+          now,
+          channel: 52,
+          baseMs: base,
+          variation: PircMotion.gazeVariation,
+          phaseShiftMs: _seedUnit(_phaseSeed, 53) * base,
+        );
+        final p = sample?.progress ?? 0;
         final offset = _offsetTrack(
           const <double>[0, .20, .26, .45, .51, .70, .76, .94, 1],
           const <Offset>[
@@ -796,24 +1047,30 @@ class PotFrameDriver extends ChangeNotifier {
   }
 
   double _idleBlinkScale(Duration now) {
-    final period = _idleBlinkPeriodMs();
-    final delay = _idleBlinkDelayMs(period);
-    final elapsed = _msSince(now, _loopStart);
-    if (elapsed < delay) return 1;
-    final since = elapsed - delay;
-    final cycle = (since / period).floor();
-    final p = (since - cycle * period) / period;
+    final base = _idleBasePeriodFor(_phaseSeed);
+    final variation = _idleVariationFor(_phaseSeed);
+    final delay = _idleDelayFor(_phaseSeed, base);
+    final sample = _loopSampleAt(
+      now,
+      channel: 11,
+      baseMs: base,
+      variation: variation,
+      delayMs: delay,
+    );
+    if (sample == null) return 1;
     var value = _track(
       const <double>[0, .93, .96, 1],
       const <double>[1, 1, .08, 1],
-      p,
+      sample.progress,
       Curves.ease,
     );
-    if (_hasDoubleBlink && cycle >= 1 && p < .03) {
+    if (sample.progress < .03 &&
+        sample.cycleNumber > 0 &&
+        potDoubleBlinkAtCycle(_phaseSeed, sample.cycleNumber - 1)) {
       final dip = _track(
         const <double>[0, .015, .03],
         const <double>[1, .08, 1],
-        p,
+        sample.progress,
         Curves.ease,
       );
       value = math.min(value, dip);
@@ -863,20 +1120,6 @@ class PotFrameDriver extends ChangeNotifier {
     return PotEyePose(scaleY: s);
   }
 
-  double _idleBlinkPeriodMs() {
-    if (_phaseSeed == 0) return PircMotion.blink.inMilliseconds.toDouble();
-    return 4000 + 5000 * _seedUnit(_phaseSeed, 11);
-  }
-
-  double _idleBlinkDelayMs(double period) {
-    if (_phaseSeed == 0) return 0;
-    return _seedUnit(_phaseSeed, 12) * period * .5;
-  }
-
-  bool get _hasDoubleBlink =>
-      _phaseSeed != 0 &&
-      _seedUnit(_phaseSeed, 21) < PircMotion.doubleBlinkChance;
-
   (double, double, double, double) _spiralState(Duration now) {
     if (_expression != 'dizzy') {
       return (0, 0, 0, 0);
@@ -922,9 +1165,15 @@ class PotFrameDriver extends ChangeNotifier {
         return _BodyValue(offset: Offset(0, y));
       case PotMood.working:
         if (!_animated) return _BodyValue.identity;
-        final ms = _msSince(now, _loopStart);
-        final period = PircMotion.breathe.inMilliseconds.toDouble();
-        final p = _positiveMod(ms, period) / period;
+        final base = PircMotion.breathe.inMilliseconds.toDouble();
+        final sample = _loopSampleAt(
+          now,
+          channel: 51,
+          baseMs: base,
+          variation: PircMotion.breatheVariation,
+          phaseShiftMs: _seedUnit(_phaseSeed, 42) * base,
+        );
+        final p = sample?.progress ?? 0;
         final u = _track(
           const <double>[0, .5, 1],
           const <double>[0, 1, 0],
@@ -1248,10 +1497,83 @@ class PotFrameDriver extends ChangeNotifier {
   }
 
   double? _delayedProgress(Duration now, double periodMs, int channel) {
-    final delay = _seedUnit(_phaseSeed, channel) * periodMs;
-    final ms = _msSince(now, _loopStart) - delay;
-    if (ms < 0) return null;
-    return (ms % periodMs) / periodMs;
+    final sample = _loopSampleAt(
+      now,
+      channel: channel,
+      baseMs: periodMs,
+      variation: PircMotion.specialVariation,
+      delayMs: _seedUnit(_phaseSeed, channel) * periodMs,
+    );
+    return sample?.progress;
+  }
+
+  _LoopSample? _loopSampleAt(
+    Duration now, {
+    required int channel,
+    required double baseMs,
+    required double variation,
+    double phaseShiftMs = 0,
+    double delayMs = 0,
+  }) {
+    final timeline = _msSince(now, _loopStart) - delayMs + phaseShiftMs;
+    if (timeline < 0) return null;
+    final blockLength = baseMs * _potLoopBlockCount;
+    final blockIndex = (timeline / blockLength).floor();
+    final offset = timeline - blockIndex * blockLength;
+    final block = _blockFor(channel, blockIndex, baseMs, variation);
+    final point = block.locate(offset);
+    final cycleStart = offset - point.offsetMs;
+    return _LoopSample(
+      progress: point.progress,
+      cycleNumber: blockIndex * _potLoopBlockCount + point.slot,
+      periodMs: point.periodMs,
+      offsetMs: point.offsetMs,
+      cycleStartMs: cycleStart,
+      timelineMs: timeline,
+    );
+  }
+
+  _LoopBlock _blockFor(
+    int channel,
+    int blockIndex,
+    double baseMs,
+    double variation,
+  ) {
+    final cached = _blockCache[channel];
+    if (cached != null &&
+        cached.blockIndex == blockIndex &&
+        cached.baseMs == baseMs &&
+        cached.variation == variation) {
+      return cached.block;
+    }
+    final block = _LoopBlock(
+      _computeBlockPeriods(
+        phaseSeed: _phaseSeed,
+        channel: channel,
+        blockIndex: blockIndex,
+        baseMs: baseMs,
+        variation: variation,
+      ),
+    );
+    _blockCache[channel] = _CachedBlock(
+      blockIndex: blockIndex,
+      baseMs: baseMs,
+      variation: variation,
+      block: block,
+    );
+    return block;
+  }
+
+  double _periodForCycle({
+    required int channel,
+    required int cycleNumber,
+    required double baseMs,
+    required double variation,
+  }) {
+    if (_phaseSeed == 0 || variation <= 0) return baseMs;
+    final blockIndex = cycleNumber ~/ _potLoopBlockCount;
+    final slot = cycleNumber % _potLoopBlockCount;
+    return _blockFor(channel, blockIndex, baseMs, variation).periods[slot];
   }
 
   // ---------------------------------------------------------------------------
@@ -1342,34 +1664,59 @@ class PotFrameDriver extends ChangeNotifier {
   }
 
   bool _inIdleBlinkWindow(Duration now) {
-    final period = _idleBlinkPeriodMs();
-    final delay = _idleBlinkDelayMs(period);
-    final elapsed = _msSince(now, _loopStart);
-    if (elapsed < delay) return false;
-    final since = elapsed - delay;
-    final cycle = (since / period).floor();
-    final p = (since - cycle * period) / period;
-    if (p >= .93) return true;
-    return _hasDoubleBlink && cycle >= 1 && p < .03;
+    final base = _idleBasePeriodFor(_phaseSeed);
+    final sample = _loopSampleAt(
+      now,
+      channel: 11,
+      baseMs: base,
+      variation: _idleVariationFor(_phaseSeed),
+      delayMs: _idleDelayFor(_phaseSeed, base),
+    );
+    if (sample == null) return false;
+    if (sample.progress >= .93) return true;
+    return sample.progress < .03 &&
+        sample.cycleNumber > 0 &&
+        potDoubleBlinkAtCycle(_phaseSeed, sample.cycleNumber - 1);
   }
 
   Duration? _nextIdleBlinkStart(Duration now) {
-    final period = _idleBlinkPeriodMs();
-    final delay = _idleBlinkDelayMs(period);
+    final base = _idleBasePeriodFor(_phaseSeed);
+    final variation = _idleVariationFor(_phaseSeed);
+    final delay = _idleDelayFor(_phaseSeed, base);
     final elapsed = _msSince(now, _loopStart);
     if (elapsed < delay) {
-      final wait = delay + .93 * period - elapsed;
+      final firstPeriod = _periodForCycle(
+        channel: 11,
+        cycleNumber: 0,
+        baseMs: base,
+        variation: variation,
+      );
+      final wait = delay + .93 * firstPeriod - elapsed;
       return Duration(milliseconds: math.max(1, wait.ceil()));
     }
-    final since = elapsed - delay;
-    final cycle = (since / period).floor();
-    final p = (since - cycle * period) / period;
-    if (p < .93) {
-      final wait = (.93 - p) * period;
+    final sample = _loopSampleAt(
+      now,
+      channel: 11,
+      baseMs: base,
+      variation: variation,
+      delayMs: delay,
+    );
+    if (sample == null) return null;
+    if (sample.progress < .93) {
+      final wait = (.93 - sample.progress) * sample.periodMs;
       return Duration(milliseconds: math.max(1, wait.ceil()));
     }
-    // Currently in the primary blink; the secondary (if any) starts next cycle.
-    final wait = (1 - p) * period + (_hasDoubleBlink ? 0 : .93 * period);
+    final remaining = (1 - sample.progress) * sample.periodMs;
+    if (potDoubleBlinkAtCycle(_phaseSeed, sample.cycleNumber)) {
+      return Duration(milliseconds: math.max(1, remaining.ceil()));
+    }
+    final nextPeriod = _periodForCycle(
+      channel: 11,
+      cycleNumber: sample.cycleNumber + 1,
+      baseMs: base,
+      variation: variation,
+    );
+    final wait = remaining + .93 * nextPeriod;
     return Duration(milliseconds: math.max(1, wait.ceil()));
   }
 
@@ -1385,11 +1732,15 @@ class PotFrameDriver extends ChangeNotifier {
   bool _inSparseSpecialWindow(Duration now) {
     final config = _sparseSpecial();
     if (config == null) return false;
-    final delay = _seedUnit(_phaseSeed, config.channel) * config.period;
-    final ms = _msSince(now, _loopStart) - delay;
-    if (ms < 0) return false;
-    final p = (ms % config.period) / config.period;
-    return p >= config.start;
+    final sample = _loopSampleAt(
+      now,
+      channel: config.channel,
+      baseMs: config.period,
+      variation: PircMotion.specialVariation,
+      delayMs: _seedUnit(_phaseSeed, config.channel) * config.period,
+    );
+    if (sample == null) return false;
+    return sample.progress >= config.start;
   }
 
   Duration? _nextSparseSpecialStart(Duration now) {
@@ -1398,13 +1749,25 @@ class PotFrameDriver extends ChangeNotifier {
     final delay = _seedUnit(_phaseSeed, config.channel) * config.period;
     final elapsed = _msSince(now, _loopStart);
     if (elapsed < delay) {
-      final wait = delay + config.start * config.period - elapsed;
+      final firstPeriod = _periodForCycle(
+        channel: config.channel,
+        cycleNumber: 0,
+        baseMs: config.period,
+        variation: PircMotion.specialVariation,
+      );
+      final wait = delay + config.start * firstPeriod - elapsed;
       return Duration(milliseconds: math.max(1, wait.ceil()));
     }
-    final ms = elapsed - delay;
-    final p = (ms % config.period) / config.period;
-    if (p >= config.start) return null;
-    final wait = (config.start - p) * config.period;
+    final sample = _loopSampleAt(
+      now,
+      channel: config.channel,
+      baseMs: config.period,
+      variation: PircMotion.specialVariation,
+      delayMs: delay,
+    );
+    if (sample == null) return null;
+    if (sample.progress >= config.start) return null;
+    final wait = (config.start - sample.progress) * sample.periodMs;
     return Duration(milliseconds: math.max(1, wait.ceil()));
   }
 
@@ -1462,20 +1825,5 @@ class PotFrameDriver extends ChangeNotifier {
       }
     }
     return values.last;
-  }
-
-  /// Deterministic per-pot phase in [0, 1). Seed 0 keeps every phase at zero
-  /// so tests can use exact prototype keyframes.
-  static double _seedUnit(int seed, int channel) {
-    if (seed == 0) return 0.0;
-    var x =
-        ((seed & 0xFFFFFFFF) * 0x9E3779B1 + channel * 0x85EBCA6B + 0xC2B2AE35) &
-        0xFFFFFFFF;
-    x ^= x >>> 15;
-    x = (x * 0x2C1B3C6D) & 0xFFFFFFFF;
-    x ^= x >>> 12;
-    x = (x * 0x297A2D39) & 0xFFFFFFFF;
-    x ^= x >>> 15;
-    return (x & 0xFFFFFF) / 0x1000000;
   }
 }
