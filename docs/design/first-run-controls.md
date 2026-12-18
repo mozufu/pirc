@@ -64,3 +64,25 @@ UI-gate reference, not an acceptance record or device result; see
   and selected-row semantics are covered by `apps/app/test/welcome_screen_test.dart`
   with `apps/app/test/support/welcome_test_harness.dart`. No golden images are
   added in this batch.
+
+## Pairing help sheet
+
+- **File:** `apps/app/lib/src/first_run/pairing_help.dart`
+  (`showPairingHelp(BuildContext context)`). It opens a grouped
+  `showPircSheet` with the concise pairing prerequisites and three public
+  GitHub deployment documents:
+  `docs/deploy/reverse-proxy.md#device-tokens`,
+  `docs/deploy/troubleshooting.md` and `docs/deploy/quickstart-linux.md`.
+- **Browser and copy fallback:** nearest existing pattern is the
+  browser-with-copy-fallback in `updates/updates.dart`, restyled here with the
+  shared sheet instead of an unadapted dialog. Android uses
+  `AppLinks.openBrowser`; Web opens a new tab through `WebPage`; a failure or
+  missing browser opens a second `PircSheet` showing the exact address with a
+  **Copy** action that changes to **Copied**. Back closes the fallback sheet
+  first and then help. The sheet never shows pairing links, tokens or secrets
+  and has no Settings replay or permission prompt.
+- **States/tests:** light/dark surface, grouped rows with external-link icons
+  and docs paths, one sheet at a time above the host, narrow width, 130% text
+  and keyboard inset, headings/link-row/close semantics and clipboard writes
+  are covered by `apps/app/test/pairing_help_test.dart`. No golden images are
+  added in this batch.
