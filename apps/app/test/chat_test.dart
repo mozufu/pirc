@@ -551,10 +551,8 @@ void main() {
       expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
       final mark = find.byKey(const ValueKey('first-pot-mark'));
       expect(tester.getSize(mark), const Size(56, 56));
-      expect(
-        tester.widget<Text>(find.text('π')).textScaler,
-        TextScaler.noScaling,
-      );
+      expect(tester.widget<PircBrandMark>(mark).size, 56);
+      expect(find.text('π'), findsNothing);
       expect(tester.takeException(), isNull);
       final create = find.byKey(const ValueKey('first-pot-create'));
       expect(
@@ -584,16 +582,15 @@ void main() {
       );
       void expectColors(Brightness brightness) {
         final colors = PircTheme.colors(brightness);
-        final mark = tester.widget<Container>(
-          find.byKey(const ValueKey('first-pot-mark')),
+        final markFinder = find.byKey(const ValueKey('first-pot-mark'));
+        expect(find.byType(PircBrandMark), findsOneWidget);
+        expect(tester.widget<PircBrandMark>(markFinder).size, 56);
+        final markPaint = tester.widget<CustomPaint>(
+          find.descendant(of: markFinder, matching: find.byType(CustomPaint)),
         );
         expect(
-          (mark.decoration! as BoxDecoration).color,
-          colors['accent.default'],
-        );
-        expect(
-          tester.widget<Text>(find.text('π')).style?.color,
-          colors['accent.on'],
+          (markPaint.painter! as PircBrandMarkPainter).brightness,
+          brightness,
         );
         expect(
           tester.widget<Text>(find.text('Your first pot')).style?.color,

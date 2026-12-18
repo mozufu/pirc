@@ -525,27 +525,9 @@ class _FirstPotEmpty extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    ExcludeSemantics(
-                      child: Container(
-                        key: const ValueKey('first-pot-mark'),
-                        width: 56,
-                        height: 56,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: colors['accent.default'],
-                          borderRadius: BorderRadius.circular(PircRadius.lg),
-                        ),
-                        child: Text(
-                          'π',
-                          textScaler: TextScaler.noScaling,
-                          style: TextStyle(
-                            color: colors['accent.on'],
-                            fontSize: PircType.display.size,
-                            height: 1,
-                            fontWeight: pircFontWeight(PircType.display.weight),
-                          ),
-                        ),
-                      ),
+                    const PircBrandMark(
+                      key: ValueKey('first-pot-mark'),
+                      size: 56,
                     ),
                     const SizedBox(height: PircSpacing.stackLg),
                     Semantics(
