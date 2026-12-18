@@ -54,11 +54,34 @@ class ThreadMessageList extends ConsumerStatefulWidget {
   ConsumerState<ThreadMessageList> createState() => _ThreadMessageListState();
 }
 
+/// One cached row of a thread, tied to the message instance it was built from
+/// so an updated message rebuilds its row while untouched ones do not.
+class _CachedThreadRow {
+  const _CachedThreadRow(this.message, this.widget);
+
+  final ThreadMessage message;
+  final Widget widget;
+}
+
+/// A date line or a message in reverse display order (newest first).
+class _ThreadEntry {
+  const _ThreadEntry.day(this.message) : isDay = true;
+  const _ThreadEntry.message(this.message) : isDay = false;
+
+  final ThreadMessage message;
+  final bool isDay;
+}
+
 /// How close to an end counts as being there.
 const _nearEnd = 48.0;
 
 class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   final _scroll = ScrollController();
+  final _rows = <int, _CachedThreadRow>{};
+  final _entryIndex = <Key, int>{};
+  List<_ThreadEntry> _ordered = const [];
+  List<ThreadMessage>? _entriesSource;
+  int? _entriesDay;
 
   @override
   void initState() {
@@ -68,10 +91,28 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A row may capture theme colors or strings in its message callbacks.
+    _rows.clear();
+  }
+
+  @override
   void didUpdateWidget(ThreadMessageList old) {
     super.didUpdateWidget(old);
     if (old.view.messages != widget.view.messages) _afterFrame();
+    if (old.bubbleOf != widget.bubbleOf ||
+        old.avatarOf != widget.avatarOf ||
+        old.nameOf != widget.nameOf ||
+        old.hostLabelOf != widget.hostLabelOf ||
+        old.mineTextOf != widget.mineTextOf ||
+        _potsKey(old.view) != _potsKey(widget.view)) {
+      _rows.clear();
+    }
   }
+
+  static String _potsKey(ThreadView view) =>
+      (view.thread?.pots ?? const <String>[]).join('\u0000');
 
   @override
   void dispose() {
@@ -94,31 +135,61 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
     }
   }
 
+  List<_ThreadEntry> _entries(List<ThreadMessage> messages, DateTime now) {
+    final day = DateUtils.dateOnly(now).millisecondsSinceEpoch;
+    if (!identical(_entriesSource, messages) || _entriesDay != day) {
+      final chronological = <_ThreadEntry>[];
+      ThreadMessage? previous;
+      for (final message in messages) {
+        if (_newDay(previous, message)) {
+          chronological.add(_ThreadEntry.day(message));
+        }
+        chronological.add(_ThreadEntry.message(message));
+        previous = message;
+      }
+      _ordered = List.unmodifiable(chronological.reversed);
+      _entriesSource = messages;
+      _entriesDay = day;
+      _entryIndex.clear();
+      for (var index = 0; index < _ordered.length; index++) {
+        final entry = _ordered[index];
+        _entryIndex[ValueKey(
+              '${entry.isDay ? 'day' : 'message'}-${entry.message.seq}',
+            )] =
+            index;
+      }
+    }
+    return _ordered;
+  }
+
+  int? _findItemIndex(Key key) => _entryIndex[key];
+
+  Widget _entryWidget(BuildContext context, _ThreadEntry entry, DateTime now) {
+    final message = entry.message;
+    if (entry.isDay) {
+      return _DayLine(
+        key: ValueKey('day-${message.seq}'),
+        text: dayLine(context, message.createdAt, now),
+      );
+    }
+    final cached = _rows[message.seq];
+    if (cached != null && identical(cached.message, message)) {
+      return cached.widget;
+    }
+    final row = KeyedSubtree(
+      key: ValueKey('message-${message.seq}'),
+      child: _message(message),
+    );
+    _rows[message.seq] = _CachedThreadRow(message, row);
+    return row;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
     final now = ref.read(clockProvider)();
     final messages = widget.view.messages;
-    final entries = <Widget>[];
-    ThreadMessage? previous;
-    for (final message in messages) {
-      if (_newDay(previous, message)) {
-        entries.add(
-          _DayLine(
-            key: ValueKey('day-${message.seq}'),
-            text: dayLine(context, message.createdAt, now),
-          ),
-        );
-      }
-      entries.add(
-        KeyedSubtree(
-          key: ValueKey('message-${message.seq}'),
-          child: _message(message),
-        ),
-      );
-      previous = message;
-    }
-    if (entries.isEmpty) {
+    if (messages.isEmpty) {
       return Center(
         child: Text(
           AppLocalizations.of(context).chatNoMessages,
@@ -126,17 +197,18 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         ),
       );
     }
-    final ordered = entries.reversed.toList();
+    final ordered = _entries(messages, now);
     final older = widget.view.hasOlder;
     return ListView.separated(
       key: const ValueKey('thread-list'),
       controller: _scroll,
       reverse: true,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+      findItemIndexCallback: _findItemIndex,
       itemCount: ordered.length + (older ? 1 : 0),
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (context, index) => index < ordered.length
-          ? ordered[index]
+          ? _entryWidget(context, ordered[index], now)
           : Center(
               child: SizedBox.square(
                 dimension: 20,

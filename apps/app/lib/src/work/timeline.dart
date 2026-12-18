@@ -37,6 +37,15 @@ class WorkTimeline extends StatefulWidget {
   State<WorkTimeline> createState() => _WorkTimelineState();
 }
 
+/// One cached row of the timeline, tied to the message instance it was built
+/// from so an updated message rebuilds its row while untouched ones do not.
+class _CachedTimelineRow {
+  const _CachedTimelineRow(this.message, this.widget);
+
+  final Message message;
+  final Widget widget;
+}
+
 class _WorkTimelineState extends State<WorkTimeline> {
   static const _bottomSlack = 48.0;
 
@@ -45,10 +54,25 @@ class _WorkTimelineState extends State<WorkTimeline> {
   bool _unseen = false;
   double? _extent;
 
+  /// Built rows by message ID. Only rows that were built at least once are
+  /// kept; off-screen messages are never built eagerly.
+  final _rows = <String, _CachedTimelineRow>{};
+  final _messageIndex = <String, int>{};
+  List<Message>? _indexedMessages;
+
   @override
   void initState() {
     super.initState();
     _controller.addListener(_onScroll);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A row built by messageBuilder may capture theme colors or strings.
+    // Drop the cached rows when those inherited values change.
+    Theme.of(context);
+    _rows.clear();
   }
 
   @override
@@ -70,6 +94,7 @@ class _WorkTimelineState extends State<WorkTimeline> {
   @override
   void didUpdateWidget(WorkTimeline old) {
     super.didUpdateWidget(old);
+    if (widget.messageBuilder != old.messageBuilder) _rows.clear();
     final grew =
         !identical(old.messages, widget.messages) ||
         old.footer.length != widget.footer.length;
@@ -94,17 +119,106 @@ class _WorkTimelineState extends State<WorkTimeline> {
     );
   }
 
+  /// Updates the message-ID -> list index map. Streaming updates keep the
+  /// list length and IDs; new messages are added incrementally. A stale
+  /// lookup repairs the map from the current list.
+  void _syncMessageIndex() {
+    final messages = widget.messages;
+    if (identical(_indexedMessages, messages)) return;
+    final previous = _indexedMessages;
+    if (previous == null || messages.length < previous.length) {
+      _messageIndex.clear();
+      for (var i = 0; i < messages.length; i++) {
+        _messageIndex[messages[i].id] = i;
+      }
+    } else if (messages.length > previous.length) {
+      for (var i = previous.length; i < messages.length; i++) {
+        _messageIndex[messages[i].id] = i;
+      }
+      if (previous.isNotEmpty) {
+        final lastId = previous.last.id;
+        final previousIndex = previous.length - 1;
+        if (previousIndex >= messages.length ||
+            messages[previousIndex].id != lastId) {
+          final moved = messages.indexWhere(
+            (message) => message.id == lastId,
+            previousIndex,
+          );
+          if (moved >= 0) _messageIndex[lastId] = moved;
+        }
+      }
+    }
+    _indexedMessages = messages;
+  }
+
+  int? _messageIndexFor(String id) {
+    final messages = widget.messages;
+    final index = _messageIndex[id];
+    if (index != null && index < messages.length && messages[index].id == id) {
+      return index;
+    }
+    _messageIndex.clear();
+    for (var i = 0; i < messages.length; i++) {
+      _messageIndex[messages[i].id] = i;
+    }
+    _indexedMessages = messages;
+    final rebuilt = _messageIndex[id];
+    if (rebuilt != null &&
+        rebuilt < messages.length &&
+        messages[rebuilt].id == id) {
+      return rebuilt;
+    }
+    return null;
+  }
+
+  int? _findItemIndex(Key key) {
+    if (key is! ValueKey<String>) return null;
+    final value = key.value;
+    final messages = widget.messages;
+    final footer = widget.footer;
+    final total = messages.length + footer.length;
+    if (value.startsWith('work-message-')) {
+      final index = _messageIndexFor(value.substring('work-message-'.length));
+      return index == null ? null : total - 1 - index;
+    }
+    if (value.startsWith('work-footer-')) {
+      final index = int.tryParse(value.substring('work-footer-'.length));
+      if (index == null || index < 0 || index >= footer.length) return null;
+      return total - 1 - (messages.length + index);
+    }
+    return null;
+  }
+
+  Widget _messageRow(BuildContext context, Message message) {
+    final cached = _rows[message.id];
+    if (cached != null && identical(cached.message, message)) {
+      return cached.widget;
+    }
+    final entry =
+        widget.messageBuilder?.call(context, message) ??
+        _defaultEntry(context, message);
+    final row = Padding(
+      key: ValueKey<String>('work-message-${message.id}'),
+      padding: const EdgeInsets.only(bottom: PircSpacing.stackLg),
+      child: entry,
+    );
+    _rows[message.id] = _CachedTimelineRow(message, row);
+    return row;
+  }
+
+  Widget _footerRow(int index, Widget child) => Padding(
+    key: ValueKey<String>('work-footer-$index'),
+    padding: const EdgeInsets.only(bottom: PircSpacing.stackLg),
+    child: child,
+  );
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final entries = <Widget>[
-      for (final message in widget.messages)
-        if (widget.messageBuilder?.call(context, message) ??
-                _defaultEntry(context, message)
-            case final Widget entry)
-          entry,
-      ...widget.footer,
-    ];
+    _syncMessageIndex();
+    final messages = widget.messages;
+    final footer = widget.footer;
+    final total = messages.length + footer.length;
     final showJump = !_atBottom && (_unseen || widget.questionWaiting);
     return Stack(
       children: [
@@ -117,11 +231,16 @@ class _WorkTimelineState extends State<WorkTimeline> {
             PircSpacing.gutterPhone,
             PircSpacing.stackLg,
           ),
-          itemCount: entries.length,
-          itemBuilder: (context, index) => Padding(
-            padding: const EdgeInsets.only(bottom: PircSpacing.stackLg),
-            child: entries[entries.length - 1 - index],
-          ),
+          itemCount: total,
+          findChildIndexCallback: _findItemIndex,
+          itemBuilder: (context, index) {
+            final entry = total - 1 - index;
+            if (entry < messages.length) {
+              return _messageRow(context, messages[entry]);
+            }
+            final footerIndex = entry - messages.length;
+            return _footerRow(footerIndex, footer[footerIndex]);
+          },
         ),
         if (showJump)
           Positioned(

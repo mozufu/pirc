@@ -45,6 +45,12 @@ class PotConversationScreen extends ConsumerStatefulWidget {
 class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
   String? _postError;
   List<RefusedWake> _refused = const [];
+  String? _avatarName;
+  int? _avatarColor;
+  Widget Function(ThreadMessage message)? _avatarOf;
+  ThreadController? _controllerRef;
+  VoidCallback? _loadOlder;
+  VoidCallback? _newestShown;
 
   ThreadController get _controller =>
       ref.read(threadControllerProvider(widget.chatKey).notifier);
@@ -86,6 +92,24 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     final name = pot?.name ?? _deletedName(view);
     final online =
         ref.watch(appConnectionStateProvider) == AppConnectionState.online;
+    final threadColor = thread?.avatarColor;
+    if (_avatarOf == null ||
+        _avatarName != name ||
+        _avatarColor != threadColor) {
+      _avatarName = name;
+      _avatarColor = threadColor;
+      _avatarOf = (message) => MessageAvatar(
+        message: message,
+        deletedName: name,
+        deletedColor: threadColor,
+      );
+    }
+    final controller = _controller;
+    if (!identical(controller, _controllerRef)) {
+      _controllerRef = controller;
+      _loadOlder = controller.loadOlder;
+      _newestShown = controller.markNewestRead;
+    }
 
     final Widget body;
     if (!view.loaded) {
@@ -95,13 +119,9 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     } else {
       body = ThreadMessageList(
         view: view,
-        avatarOf: (message) => MessageAvatar(
-          message: message,
-          deletedName: name,
-          deletedColor: thread?.avatarColor,
-        ),
-        onLoadOlder: _controller.loadOlder,
-        onNewestShown: _controller.markNewestRead,
+        avatarOf: _avatarOf!,
+        onLoadOlder: _loadOlder!,
+        onNewestShown: _newestShown!,
       );
     }
 

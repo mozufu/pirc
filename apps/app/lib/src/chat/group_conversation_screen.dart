@@ -48,9 +48,20 @@ class _GroupConversationScreenState
   List<RefusedWake> _refused = const [];
   GroupTargets _targets = const GroupTargets();
   bool _mentionOpen = false;
+  String? _callbacksKey;
+  Widget Function(ThreadMessage message)? _avatarOf;
+  String? Function(ThreadMessage message)? _nameOf;
+  String? Function(ThreadMessage message)? _hostLabelOf;
+  Object Function(ThreadMessage message)? _mineTextOf;
+  ThreadController? _controllerRef;
+  VoidCallback? _loadOlder;
+  VoidCallback? _newestShown;
 
   ThreadController get _controller =>
       ref.read(threadControllerProvider(widget.threadId).notifier);
+
+  Widget _groupAvatar(ThreadMessage message) =>
+      MessageAvatar(message: message, deletedName: '');
 
   /// The member pots' IDs, as last built (targets outside them are not
   /// shown and not sent).
@@ -111,6 +122,34 @@ class _GroupConversationScreenState
         ref.watch(appConnectionStateProvider) == AppConnectionState.online;
     String nameOf(String id) =>
         members.where((p) => p.id == id).firstOrNull?.name ?? '';
+    final callbacksKey = [
+      for (final pot in pots) '${pot.id}:${pot.name}',
+      (thread?.pots ?? const <String>[]).join(','),
+      thread?.hostPotId ?? '',
+      Localizations.localeOf(context).toLanguageTag(),
+    ].join('\u0000');
+    if (_avatarOf == null || _callbacksKey != callbacksKey) {
+      _callbacksKey = callbacksKey;
+      _avatarOf = _groupAvatar;
+      final host = thread?.hostPotId;
+      String? nameOfMessage(ThreadMessage message) => message.authorDeleted
+          ? message.authorName
+          : potById(ref, message.authorId)?.name ?? message.authorName;
+      _nameOf = nameOfMessage;
+      _hostLabelOf = (message) =>
+          !message.authorDeleted &&
+              message.authorId != null &&
+              message.authorId == host
+          ? AppLocalizations.of(context).groupHostTag
+          : null;
+      _mineTextOf = (message) => mentionText(context, message, nameOf);
+    }
+    final controller = _controller;
+    if (!identical(controller, _controllerRef)) {
+      _controllerRef = controller;
+      _loadOlder = controller.loadOlder;
+      _newestShown = controller.markNewestRead;
+    }
 
     final Widget list;
     if (!view.loaded) {
@@ -132,19 +171,12 @@ class _GroupConversationScreenState
     } else {
       list = ThreadMessageList(
         view: view,
-        avatarOf: (message) => MessageAvatar(message: message, deletedName: ''),
-        nameOf: (message) => message.authorDeleted
-            ? message.authorName
-            : potById(ref, message.authorId)?.name ?? message.authorName,
-        hostLabelOf: (message) =>
-            !message.authorDeleted &&
-                message.authorId != null &&
-                message.authorId == thread?.hostPotId
-            ? l10n.groupHostTag
-            : null,
-        mineTextOf: (message) => mentionText(context, message, nameOf),
-        onLoadOlder: _controller.loadOlder,
-        onNewestShown: _controller.markNewestRead,
+        avatarOf: _avatarOf!,
+        nameOf: _nameOf,
+        hostLabelOf: _hostLabelOf,
+        mineTextOf: _mineTextOf,
+        onLoadOlder: _loadOlder!,
+        onNewestShown: _newestShown!,
       );
     }
 
