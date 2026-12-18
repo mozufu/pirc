@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_ui/pirc_ui.dart';
+import 'package:pirc_ui/src/components/pot_badge.dart';
+import 'package:pirc_ui/src/components/pot_painter.dart';
 
 const _unset = Object();
 
@@ -16,6 +18,9 @@ class _Cfg {
     this.mood = PotMood.working,
     this.surface = PotSurface.dm,
     this.mode = PotMode.creature,
+    this.badge,
+    this.seed = 1,
+    this.phaseSeed,
     this.preference = PircMotionPreference.full,
     this.systemReduced = false,
     this.tickerMode = true,
@@ -34,6 +39,9 @@ class _Cfg {
   final PotMood mood;
   final PotSurface surface;
   final PotMode mode;
+  final PotBadge? badge;
+  final int seed;
+  final int? phaseSeed;
   final PircMotionPreference preference;
   final bool systemReduced;
   final bool tickerMode;
@@ -52,6 +60,9 @@ class _Cfg {
     PotMood? mood,
     PotSurface? surface,
     PotMode? mode,
+    Object? badge = _unset,
+    int? seed,
+    Object? phaseSeed = _unset,
     PircMotionPreference? preference,
     bool? systemReduced,
     bool? tickerMode,
@@ -69,6 +80,11 @@ class _Cfg {
     mood: mood ?? this.mood,
     surface: surface ?? this.surface,
     mode: mode ?? this.mode,
+    badge: identical(badge, _unset) ? this.badge : badge as PotBadge?,
+    seed: seed ?? this.seed,
+    phaseSeed: identical(phaseSeed, _unset)
+        ? this.phaseSeed
+        : phaseSeed as int?,
     preference: preference ?? this.preference,
     systemReduced: systemReduced ?? this.systemReduced,
     tickerMode: tickerMode ?? this.tickerMode,
@@ -101,7 +117,13 @@ class _Host extends StatelessWidget {
             diameter: c.diameter,
             surface: c.surface,
             mode: c.mode,
-            presentation: PotPresentation(mood: c.mood, animate: c.animate),
+            seed: c.seed,
+            phaseSeed: c.phaseSeed,
+            presentation: PotPresentation(
+              mood: c.mood,
+              badge: c.badge,
+              animate: c.animate,
+            ),
             naturalIdle: c.naturalIdle,
             image: c.image,
             excludeSemantics: c.excludeSemantics,
@@ -581,6 +603,186 @@ void main() {
       await tester.pump();
       expect(_scheduledTickers(tester), 1);
     });
+  });
+
+  group('badge foreground', () {
+    testWidgets('paints a solid badge over the avatar and overhangs the box', (
+      tester,
+    ) async {
+      final boundaryKey = GlobalKey();
+      const background = Color(0xFFFFFFFF);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PircTheme.of(Brightness.light),
+          home: Scaffold(
+            body: Center(
+              child: RepaintBoundary(
+                key: boundaryKey,
+                child: ColoredBox(
+                  color: background,
+                  child: SizedBox(
+                    width: 80,
+                    height: 80,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: PircPotAvatar(
+                        name: 'Worker',
+                        statusLabel: 'working',
+                        color: PircPot.paletteDefault.first,
+                        diameter: 48,
+                        surface: PotSurface.list,
+                        mode: PotMode.solid,
+                        presentation: const PotPresentation(
+                          mood: PotMood.idle,
+                          badge: PotBadge.working,
+                        ),
+                        background: background,
+                        showInitial: false,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final customPaint = tester.widget<CustomPaint>(
+        find.descendant(
+          of: find.byType(PircPotAvatar),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      final painter = customPaint.painter! as PotPainter;
+      final badgePainter = customPaint.foregroundPainter! as PotBadgePainter;
+      expect(badgePainter, isA<PotBadgePainter>());
+      expect(badgePainter.driver, same(painter.driver));
+      expect(badgePainter.diameter, 48);
+      expect(badgePainter.background, background);
+      expect(badgePainter.shapeId, painter.shapeId);
+      expect(badgePainter.seed, painter.seed);
+
+      final boundary =
+          boundaryKey.currentContext!.findRenderObject()!
+              as RenderRepaintBoundary;
+      final rendered = await tester.runAsync(() async {
+        final image = await boundary.toImage(pixelRatio: 1);
+        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        image.dispose();
+        return data!.buffer.asUint8List();
+      });
+      Color pixel(int x, int y) {
+        final i = (y * 80 + x) * 4;
+        return Color.fromARGB(
+          rendered![i + 3],
+          rendered[i],
+          rendered[i + 1],
+          rendered[i + 2],
+        );
+      }
+
+      final expected = PircTheme.colors(Brightness.light)['status.success']!;
+      final actual = pixel(50, 40);
+      expect((actual.r - expected.r).abs() * 255, lessThanOrEqualTo(3));
+      expect((actual.g - expected.g).abs() * 255, lessThanOrEqualTo(3));
+      expect((actual.b - expected.b).abs() * 255, lessThanOrEqualTo(3));
+      expect((actual.a - expected.a).abs() * 255, lessThanOrEqualTo(3));
+    });
+
+    testWidgets('a static solid badge has no ticker and no wake timer', (
+      tester,
+    ) async {
+      await _pumpHost(
+        tester,
+        const _Cfg(
+          mode: PotMode.solid,
+          surface: PotSurface.list,
+          mood: PotMood.idle,
+          badge: PotBadge.waiting,
+          naturalIdle: true,
+        ),
+      );
+      await tester.pump();
+      expect(_scheduledTickers(tester), 0);
+      await _expectStopped(tester);
+
+      final customPaint = tester.widget<CustomPaint>(
+        find.descendant(
+          of: find.byType(PircPotAvatar),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      final badgePainter = customPaint.foregroundPainter! as PotBadgePainter;
+      expect(badgePainter.driver.needsTicker, isFalse);
+      expect(badgePainter.driver.nextWake, isNull);
+      await tester.pump(const Duration(seconds: 20));
+      await _expectStopped(tester);
+    });
+
+    testWidgets('typing badge shares the driver ticker and stops when static', (
+      tester,
+    ) async {
+      final cfg = await _pumpHost(
+        tester,
+        const _Cfg(
+          mode: PotMode.solid,
+          surface: PotSurface.list,
+          mood: PotMood.idle,
+          badge: PotBadge.typing,
+        ),
+      );
+      await tester.pump();
+      expect(_scheduledTickers(tester), 1);
+      final customPaint = tester.widget<CustomPaint>(
+        find.descendant(
+          of: find.byType(PircPotAvatar),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      final badgePainter = customPaint.foregroundPainter! as PotBadgePainter;
+      expect(badgePainter.driver.needsTicker, isTrue);
+
+      cfg.value = cfg.value.copyWith(badge: PotBadge.paused);
+      await tester.pump();
+      await _expectStopped(tester);
+
+      cfg.value = cfg.value.copyWith(badge: PotBadge.typing);
+      await tester.pump();
+      expect(_scheduledTickers(tester), 1);
+
+      cfg.value = cfg.value.copyWith(preference: PircMotionPreference.reduced);
+      await tester.pump();
+      await _expectStopped(tester);
+    });
+
+    testWidgets(
+      'idle wake starts the blink ticker and stops after the window',
+      (tester) async {
+        await _pumpHost(
+          tester,
+          const _Cfg(
+            mood: PotMood.idle,
+            surface: PotSurface.profile,
+            seed: 0,
+            phaseSeed: 0,
+            naturalIdle: true,
+          ),
+        );
+        await tester.pump();
+        expect(_scheduledTickers(tester), 0);
+        await _expectStopped(tester);
+
+        await tester.pump(const Duration(milliseconds: 5200));
+        expect(_scheduledTickers(tester), 0);
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(_scheduledTickers(tester), 1);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(_scheduledTickers(tester), 0);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   });
 
   group('image stream', () {

@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../motion.dart';
 import '../theme.dart';
+import 'pot_badge.dart';
 import 'pot_painter.dart';
 import 'pot_pose.dart';
 import 'pot_state.dart';
@@ -549,6 +550,14 @@ class _PircPotAvatarState extends State<PircPotAvatar>
               initial: widget.showInitial ? _initialOf(widget.name) : '',
               image: _imageInfo?.image,
               ring: widget.ring,
+            ),
+            foregroundPainter: PotBadgePainter(
+              driver: _driver,
+              shapeId: widget.shapeId,
+              seed: widget.seed,
+              diameter: widget.diameter,
+              background: background,
+              colors: colors,
             ),
           ),
         ),
