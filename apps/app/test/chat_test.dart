@@ -391,10 +391,7 @@ void main() {
       expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
       expect(find.text('Your first pot'), findsOneWidget);
       expect(
-        find.text(
-          'Pots talk with you, remember what matters and only take on work '
-          'you allow.',
-        ),
+        find.text('Give your pot a name and choose what it can do.'),
         findsOneWidget,
       );
       expect(find.text('No pots or groups yet'), findsNothing);
@@ -538,8 +535,8 @@ void main() {
       expect(find.text('Your first pot'), findsOneWidget);
     });
 
-    appTest('narrow width and 200% text scroll without clipping and open '
-        'New pot', (tester) async {
+    appTest('narrow width and 200% text keep the mark fixed and the action '
+        'reachable', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 2.0;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final container = await pumpApp(
@@ -552,6 +549,12 @@ void main() {
         reduceMotion: true,
       );
       expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+      final mark = find.byKey(const ValueKey('first-pot-mark'));
+      expect(tester.getSize(mark), const Size(56, 56));
+      expect(
+        tester.widget<Text>(find.text('π')).textScaler,
+        TextScaler.noScaling,
+      );
       expect(tester.takeException(), isNull);
       final create = find.byKey(const ValueKey('first-pot-create'));
       expect(
@@ -598,7 +601,9 @@ void main() {
         );
         expect(
           tester
-              .widget<Text>(find.textContaining('Pots talk with you'))
+              .widget<Text>(
+                find.text('Give your pot a name and choose what it can do.'),
+              )
               .style
               ?.color,
           colors['text.secondary'],
@@ -653,13 +658,25 @@ void main() {
     ) async {
       await _pumpChat(tester, fixture: _emptyChat());
       expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
-
-      await tester.enterText(find.byType(TextField), 'missing');
+      final search = find.byType(TextField);
+      expect(search, findsOneWidget);
+      await tester.tap(search);
+      await tester.pump();
+      await tester.enterText(search, 'missing');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
       expect(find.text('No chats here.'), findsOneWidget);
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(of: search, matching: find.byType(EditableText)),
+            )
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
 
-      await tester.enterText(find.byType(TextField), '');
+      await tester.enterText(search, '');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
 
@@ -688,6 +705,19 @@ void main() {
       expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
       expect(_rowTitles(tester), hasLength(6));
       expect(find.byType(Avatar), findsWidgets);
+    });
+
+    appTest('archived pots mean the account is not on its first pot', (
+      tester,
+    ) async {
+      final fixture = ChatFixture()
+        ..pots.clear()
+        ..threads.clear()
+        ..pots.add(potJson('p-old', 'Old helper', state: 'archived'));
+      await _pumpChat(tester, fixture: fixture);
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
+      expect(find.text('Your first pot'), findsNothing);
+      expect(find.text('No pots or groups yet'), findsOneWidget);
     });
 
     appTest('loading and stale reads keep the first-pot state hidden', (

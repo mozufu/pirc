@@ -111,6 +111,7 @@ class ChatListScreen extends ConsumerWidget {
                   when connection == AppConnectionState.online &&
                       !refreshing &&
                       value.all.isEmpty &&
+                      value.pots.isEmpty &&
                       filter == ChatFilter.all &&
                       query.trim().isEmpty =>
                 _FirstPotEmpty(
@@ -536,6 +537,7 @@ class _FirstPotEmpty extends StatelessWidget {
                         ),
                         child: Text(
                           'π',
+                          textScaler: TextScaler.noScaling,
                           style: TextStyle(
                             color: colors['accent.on'],
                             fontSize: PircType.display.size,
