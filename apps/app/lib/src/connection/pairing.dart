@@ -173,12 +173,23 @@ final pairingProvider =
     );
 
 /// Checks a pasted link with `ApiClient.connect()` before saving the token.
+/// A second Pair press while a check or save is running is ignored; a failed
+/// save stays on the page with an error so the same input can be retried.
+/// With a saved token the page leaves for the router, which shows success
+/// only once the real connection is online.
 class PairingController extends Notifier<PairingState> {
+  bool _submitting = false;
+  int _generation = 0;
+
   @override
   PairingState build() => const PairingState(PairingPhase.idle);
 
   Future<void> submit(String text) async {
-    if (state.phase == PairingPhase.checking) return;
+    if (_submitting ||
+        state.phase == PairingPhase.checking ||
+        state.phase == PairingPhase.paired) {
+      return;
+    }
     final link = PairingLink.parse(text);
     if (link == null) {
       state = const PairingState(
@@ -187,34 +198,82 @@ class PairingController extends Notifier<PairingState> {
       );
       return;
     }
+    final generation = ++_generation;
+    _submitting = true;
     state = const PairingState(PairingPhase.checking);
     final transport = ref.read(transportFactoryProvider)(
       TransportConfig(baseUri: link.gateway),
       StaticTokenStore(link.token),
     );
     try {
-      await ApiClient(transport).connect();
-    } on PircException catch (error) {
-      if (!ref.mounted) return;
-      state = PairingState(
-        PairingPhase.invalid,
-        problem: switch (error) {
-          PairingRequired() => PairingProblem.tokenRefused,
-          ClientUpgradeRequired() => PairingProblem.appTooOld,
-          TransportException() => PairingProblem.unreachable,
-          _ => PairingProblem.failed,
-        },
-      );
-      return;
+      try {
+        await ApiClient(transport).connect();
+      } on PircException catch (error) {
+        if (!ref.mounted || generation != _generation) return;
+        state = PairingState(
+          PairingPhase.invalid,
+          problem: switch (error) {
+            PairingRequired() => PairingProblem.tokenRefused,
+            ClientUpgradeRequired() => PairingProblem.appTooOld,
+            TransportException() => PairingProblem.unreachable,
+            _ => PairingProblem.failed,
+          },
+        );
+        return;
+      } on Exception {
+        if (!ref.mounted || generation != _generation) return;
+        state = const PairingState(
+          PairingPhase.invalid,
+          problem: PairingProblem.failed,
+        );
+        return;
+      } finally {
+        transport.close();
+      }
+      if (!ref.mounted || generation != _generation) return;
+      try {
+        await ref
+            .read(connectionProvider.notifier)
+            .savePairing(link.gateway, link.token);
+      } on Exception {
+        if (!ref.mounted || generation != _generation) return;
+        state = const PairingState(
+          PairingPhase.invalid,
+          problem: PairingProblem.failed,
+        );
+        return;
+      }
+      if (!ref.mounted || generation != _generation) return;
+      final connection = ref.read(connectionProvider);
+      state = switch (connection.phase) {
+        ConnectionPhase.online => const PairingState(PairingPhase.paired),
+        ConnectionPhase.upgradeRequired => const PairingState(
+          PairingPhase.invalid,
+          problem: PairingProblem.appTooOld,
+        ),
+        ConnectionPhase.unpaired => const PairingState(
+          PairingPhase.invalid,
+          problem: PairingProblem.tokenRefused,
+        ),
+        ConnectionPhase.offline ||
+        ConnectionPhase.connecting => const PairingState(
+          PairingPhase.invalid,
+          problem: PairingProblem.unreachable,
+        ),
+        ConnectionPhase.starting ||
+        ConnectionPhase.signedOut => const PairingState(
+          PairingPhase.invalid,
+          problem: PairingProblem.failed,
+        ),
+      };
     } finally {
-      transport.close();
+      if (generation == _generation) _submitting = false;
     }
-    if (!ref.mounted) return;
-    state = const PairingState(PairingPhase.paired);
-    await ref
-        .read(connectionProvider.notifier)
-        .savePairing(link.gateway, link.token);
   }
 
-  void reset() => state = const PairingState(PairingPhase.idle);
+  void reset() {
+    _generation++;
+    _submitting = false;
+    state = const PairingState(PairingPhase.idle);
+  }
 }

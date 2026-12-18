@@ -239,6 +239,72 @@ void main() {
     expect(await gateway.tokens.first!.read(), 'new-token');
   });
 
+  testWidgets('a failed save keeps the link for retry', (tester) async {
+    final gateway = FakeGateway();
+    final secrets = _FlakySecrets();
+    final container = await pumpApp(
+      tester,
+      gateway: gateway,
+      saved: Saved.unpaired(),
+      platformSecrets: true,
+      overrides: [secretStoreProvider.overrideWithValue(secrets)],
+    );
+    await _pairWith(tester, _link);
+    expect(secrets.writes, 1);
+    expect(find.text('Pairing failed.'), findsOneWidget);
+    expect(find.byKey(const Key('pairing-link')), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('pairing-link')))
+          .controller!
+          .text,
+      _link,
+    );
+    final submit = find.byKey(const Key('pairing-submit'));
+    expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
+    expect(find.text('Paired'), findsNothing);
+    expect(container.read(connectionProvider).phase, ConnectionPhase.unpaired);
+    expect(await secrets.read(deviceTokenKey), isNull);
+
+    secrets.failWrites = false;
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(secrets.writes, 2);
+    expect(await secrets.read(deviceTokenKey), 'new-token');
+    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(PrefKeys.gatewayUrl), 'https://gateway.test/');
+  });
+
+  testWidgets('Pair ignores a second attempt while checking', (tester) async {
+    final gateway = _HoldGateway();
+    final saved = Saved.unpaired();
+    final container = await pumpApp(tester, gateway: gateway, saved: saved);
+    await tester.enterText(find.byKey(const Key('pairing-link')), _link);
+    final hold = Completer<void>();
+    gateway.holdCapabilities = hold;
+    final submit = find.byKey(const Key('pairing-submit'));
+    await tester.tap(submit);
+    await tester.tap(submit);
+    await tester.pump();
+    expect(find.text('Checking…'), findsOneWidget);
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    expect(gateway.sent('GET', '/api/capabilities'), hasLength(1));
+    expect(find.text('Paired'), findsNothing);
+    expect(find.text('Paired and connected'), findsNothing);
+
+    unawaited(container.read(pairingProvider.notifier).submit(_link));
+    await tester.pump();
+    expect(gateway.sent('GET', '/api/capabilities'), hasLength(1));
+
+    gateway.holdCapabilities = null;
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(gateway.sent('GET', '/api/capabilities'), hasLength(2));
+    expect(saved.secrets.values[deviceTokenKey], 'new-token');
+    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+  });
+
   testWidgets('a wrong link says so and saves nothing', (tester) async {
     final saved = Saved.unpaired();
     final gateway = FakeGateway();
@@ -1374,4 +1440,24 @@ class _Refusing extends FakeGateway {
     requests.add(request);
     return apiError(status, code);
   }
+}
+
+/// A secret store whose writes fail until [failWrites] is cleared.
+class _FlakySecrets implements SecretStore {
+  final _inner = MemorySecretStore();
+  bool failWrites = true;
+  int writes = 0;
+
+  @override
+  Future<String?> read(String key) => _inner.read(key);
+
+  @override
+  Future<void> write(String key, String value) async {
+    writes++;
+    if (failWrites) throw PlatformException(code: 'CREDENTIALS');
+    await _inner.write(key, value);
+  }
+
+  @override
+  Future<void> delete(String key) => _inner.delete(key);
 }
