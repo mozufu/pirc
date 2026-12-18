@@ -256,6 +256,26 @@ Future<void> _checkRoute(
   );
   expect(moved, isTrue, reason: 'offset compensates the viewport change');
   expect(pixels(), closeTo(away, 1.0));
+  // Android 16, Gboard, DPR 3: the first opening and last closing
+  // frames can move the viewport in the same direction as the inset.
+  tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+  tester.view.padding = const FakeViewPadding(bottom: 24);
+  addTearDown(tester.view.resetViewPadding);
+  addTearDown(tester.view.resetPadding);
+  await tester.pumpAndSettle();
+  final paddedTop = _anchorTop(tester, anchor.text);
+  await _animate(
+    tester,
+    [43 / 3, 220 / 3, 336, 83, 63, 49, 18, 12, 4, 0],
+    afterFrame: () => expect(
+      _anchorTop(tester, anchor.text),
+      closeTo(paddedTop, 1.0),
+      reason: 'safe area and bottom bar hand off to the keyboard',
+    ),
+  );
+  tester.view.resetViewPadding();
+  tester.view.resetPadding();
+  await tester.pumpAndSettle();
   expect(_anchorTop(tester, anchor.text), closeTo(anchor.top, 2.0));
   expect(_draft(tester, field), draft);
   expect(_focused(), isTrue);

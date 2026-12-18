@@ -70,9 +70,10 @@ class ImeAnchorTracker {
     if (isScrolling || velocity != 0) return null;
     if ((oldPixels - newPixels).abs() > 1e-6) return null;
     final viewportDelta = newViewportDimension - oldViewportDimension;
-    if (viewportDelta == 0 || observed.insetDelta * viewportDelta >= 0) {
-      return null;
-    }
+    // The bottom navigation bar and safe area can briefly give the list
+    // more space as the IME rises, and less as it closes. Follow the actual
+    // viewport change in either direction on every IME frame.
+    if (viewportDelta == 0) return null;
     if (oldPixels <= _imeAwayFromBottom ||
         oldPixels < oldMinScrollExtent ||
         oldPixels > oldMaxScrollExtent) {
@@ -112,8 +113,8 @@ class ImeAnchorTracker {
 /// Keeps a reverse message list's visible anchor steady while the keyboard
 /// opens or closes by compensating its scroll offset for the viewport delta.
 ///
-/// The compensation is scoped to a viewport change in the opposite direction
-/// of the IME inset change, only while reading away from the bottom. Content
+/// The compensation is scoped to a viewport change during an IME inset
+/// change, only while reading away from the bottom. Content
 /// growth, rotation, overscroll and user-driven scrolling keep the normal
 /// physics.
 class ImeAnchorScrollPhysics extends ScrollPhysics {
