@@ -1840,6 +1840,12 @@ pairing screen with one flow; whether 2b waits for it is owner answer 8.
      auth" sentences.
 
 8. **Pairing v2 everywhere (v1 still works).**
+   - Stage 2b of app-ui-f.md (first-run welcome and the one-primary-action pairing
+     screen) landed on 2026-12-18 before this step, with the define still off
+     (`02fdfce1`). This step moves that pairing screen onto v2: v2 is its primary
+     action, the welcome and success feedback follow the v2 states, and the 2b
+     tests and goldens are updated once. Owner answer 8 still holds for anything
+     built after this step.
    - Remove the `PIRC_PAIRING_V2` define: delete `pairingV2EnabledProvider`
      (`connection/pairing.dart`) and make `PairingScreen` show v2 first. The v1
      link field and `pirc://pair` stay as a secondary path until step 17, with their
