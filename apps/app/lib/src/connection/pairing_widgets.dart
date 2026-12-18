@@ -16,43 +16,50 @@ class PairingPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     return Scaffold(
       backgroundColor: colors['surface.grouped'],
+      // The view below shrinks by MediaQuery.viewInsets itself, so the
+      // scaffold must not subtract the keyboard twice.
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth >= PircBreakpoints.portrait;
-            final horizontal = wide
-                ? PircSpacing.stackXl
-                : PircSpacing.gutterPhone;
-            const vertical = PircSpacing.stackXl;
-            final minHeight = constraints.maxHeight > vertical * 2
-                ? constraints.maxHeight - vertical * 2
-                : 0.0;
-            return SingleChildScrollView(
-              padding: EdgeInsets.symmetric(
-                horizontal: horizontal,
-                vertical: vertical,
-              ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: minHeight),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: _pairingPageMaxWidth,
-                    ),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: children,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: keyboard),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= PircBreakpoints.portrait;
+              final horizontal = wide
+                  ? PircSpacing.stackXl
+                  : PircSpacing.gutterPhone;
+              const vertical = PircSpacing.stackXl;
+              final minHeight = constraints.maxHeight > vertical * 2
+                  ? constraints.maxHeight - vertical * 2
+                  : 0.0;
+              return SingleChildScrollView(
+                padding: EdgeInsets.symmetric(
+                  horizontal: horizontal,
+                  vertical: vertical,
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: minHeight),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: _pairingPageMaxWidth,
+                      ),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: children,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -160,6 +167,148 @@ class PairingFeedback extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Reveals or hides an inline part of the pairing page with the shared pirc
+/// motion policy: height and fade over [PircMotion.standard] when full, a
+/// 150 ms linear fade with no height displacement when reduced, and an
+/// immediate state change when motion is off.
+///
+/// The child stays mounted, so typed input, selection, focus node and error
+/// state survive collapsing and expanding. While collapsed it is offstage and
+/// excluded from focus, hits and semantics.
+class PairingReveal extends StatefulWidget {
+  const PairingReveal({super.key, required this.expanded, required this.child});
+
+  final bool expanded;
+  final Widget child;
+
+  @override
+  State<PairingReveal> createState() => _PairingRevealState();
+}
+
+class _PairingRevealState extends State<PairingReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    value: widget.expanded ? 1 : 0,
+    // PircMotionPolicy already supplies the reduced 150 ms linear fade; keep
+    // it under the system disableAnimations flag instead of letting the
+    // framework shorten it to 5%.
+    animationBehavior: AnimationBehavior.preserve,
+  );
+
+  PircMotionPolicy _policy = const PircMotionPolicy(PircMotionLevel.full);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = PircMotionPolicy.of(context);
+    final changed = next.level != _policy.level;
+    _policy = next;
+    if (changed) _finishPolicyChange();
+  }
+
+  @override
+  void didUpdateWidget(PairingReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.expanded != widget.expanded) _animateToTarget();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Duration get _fullDuration =>
+      _policy.isReduced ? PircMotion.fast : PircMotion.standard;
+
+  Curve get _curve => _policy.isReduced ? Curves.linear : PircMotion.ease;
+
+  double get _target => widget.expanded ? 1.0 : 0.0;
+
+  void _animateToTarget() {
+    if (_policy.isOff) {
+      _controller.stop();
+      _controller.value = _target;
+      return;
+    }
+    final distance = (_target - _controller.value).abs();
+    final full = _fullDuration;
+    final remaining = Duration(
+      microseconds: (full.inMicroseconds * distance).round(),
+    );
+    _controller.duration = full;
+    _controller.reverseDuration = full;
+    if (distance == 0 || remaining <= Duration.zero) {
+      _controller.stop();
+      _controller.value = _target;
+      return;
+    }
+    if (_target == 0) {
+      _controller.animateBack(_target, duration: remaining, curve: _curve);
+    } else {
+      _controller.animateTo(_target, duration: remaining, curve: _curve);
+    }
+  }
+
+  void _finishPolicyChange() {
+    if (_policy.isOff) {
+      _controller.stop();
+      _controller.value = _target;
+      return;
+    }
+    if (_controller.isAnimating) _animateToTarget();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final policy = PircMotionPolicy.of(context);
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (context, child) {
+        final closed =
+            !widget.expanded && (policy.isOff || _controller.isDismissed);
+        final double factor;
+        final double opacity;
+        if (policy.isOff) {
+          factor = _target;
+          opacity = _target;
+        } else if (policy.isReduced) {
+          factor = closed ? 0.0 : 1.0;
+          opacity = _controller.value.clamp(0.0, 1.0);
+        } else {
+          final value = _controller.value.clamp(0.0, 1.0);
+          factor = value;
+          opacity = value;
+        }
+        return Offstage(
+          offstage: closed,
+          child: TickerMode(
+            enabled: !closed,
+            child: ExcludeFocus(
+              excluding: !widget.expanded,
+              child: IgnorePointer(
+                ignoring: !widget.expanded,
+                child: ExcludeSemantics(
+                  excluding: !widget.expanded,
+                  child: ClipRect(
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      heightFactor: factor,
+                      child: Opacity(opacity: opacity, child: child),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

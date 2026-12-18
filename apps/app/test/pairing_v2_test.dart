@@ -119,6 +119,10 @@ class _Pairing {
 
   /// Gives the address and asks for a request.
   Future<void> begin(WidgetTester tester) async {
+    if (find.byKey(const Key('pairing-v2-address')).evaluate().isEmpty) {
+      await tester.tap(find.byKey(const Key('pairing-mode-toggle')));
+      await tester.pumpAndSettle();
+    }
     await tester.enterText(
       find.byKey(const Key('pairing-v2-address')),
       'https://gateway.test',
@@ -159,6 +163,67 @@ void main() {
       expect(find.text('Pair this device'), findsOneWidget);
       expect(find.text('Pair with a browser'), findsNothing);
       expect(find.byKey(const Key('pairing-v2-address')), findsNothing);
+    });
+
+    appTest('is a secondary mode with one primary per state', (tester) async {
+      await pumpApp(
+        tester,
+        gateway: FakeGateway(),
+        saved: Saved.unpaired(),
+        width: 420,
+        overrides: [pairingV2EnabledProvider.overrideWithValue(true)],
+      );
+      expect(find.text('Pair this device'), findsOneWidget);
+      final toggle = find.byKey(const Key('pairing-mode-toggle'));
+      expect(
+        find.descendant(of: toggle, matching: find.text('Pair with a browser')),
+        findsOneWidget,
+      );
+      final linkField = find.byKey(const Key('pairing-link'));
+      await tester.enterText(linkField, 'typed link');
+      await tester.pump();
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pairing-v2-address')), findsOneWidget);
+      expect(find.byKey(const Key('pairing-submit')), findsNothing);
+      expect(
+        find.descendant(of: toggle, matching: find.text('Use a pairing link')),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget(find.byKey(const Key('pairing-v2-start'))),
+        isA<FilledButton>(),
+      );
+      await tester.enterText(
+        find.byKey(const Key('pairing-v2-address')),
+        'https://gateway.test',
+      );
+      await tester.enterText(
+        find.byKey(const Key('pairing-v2-name')),
+        'My phone',
+      );
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pairing-link')), findsOneWidget);
+      expect(find.text('typed link'), findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('pairing-v2-address')))
+            .controller!
+            .text,
+        'https://gateway.test',
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('pairing-v2-name')))
+            .controller!
+            .text,
+        'My phone',
+      );
     });
 
     appTest('waits, is approved, and pairs with the code', (tester) async {
@@ -212,8 +277,11 @@ void main() {
       expect(prefs.getString(PrefKeys.gatewayUrl), 'https://gateway.test/');
       expect(find.text('Pair this device'), findsNothing);
 
-      // Pairing again later starts from the address.
+      // Pairing again later starts from the link mode; v2 is a secondary mode.
       await container.read(connectionProvider.notifier).unpair();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pairing-v2-start')), findsNothing);
+      await tester.tap(find.byKey(const Key('pairing-mode-toggle')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('pairing-v2-start')), findsOneWidget);
     });
@@ -299,6 +367,8 @@ void main() {
     appTest('a full Gateway (429) and a wrong address say so', (tester) async {
       final p = _Pairing()..createReply = apiError(429, 'too_many_requests');
       await p.pump(tester);
+      await tester.tap(find.byKey(const Key('pairing-mode-toggle')));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('pairing-v2-address')),
         'gateway.test/api',
@@ -494,6 +564,7 @@ void main() {
     appTest('a scanned v1 link waits for Pair, as an opened one', (
       tester,
     ) async {
+      final handle = tester.ensureSemantics();
       final gateway = FakeGateway();
       final saved = Saved.unpaired();
       final scanner = FakeScanner([_link]);
@@ -501,8 +572,10 @@ void main() {
       await tester.tap(find.byKey(const Key('pairing-scan')));
       await tester.pumpAndSettle();
       expect(scanner.scans, 1);
-      // It fills the field and shows where it pairs; nothing is sent yet.
-      expect(find.text(_link), findsOneWidget);
+      // It shows only the Gateway host; nothing is sent or shown as a token.
+      expect(find.text(_link), findsNothing);
+      expect(find.textContaining('new-token'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('new-token')), findsNothing);
       expect(
         find.text(
           'A pairing link for gateway.test was scanned. Tap Pair to use it.',
@@ -515,6 +588,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(saved.secrets.values[deviceTokenKey], 'new-token');
       expect(find.text('Pair this device'), findsNothing);
+      handle.dispose();
     });
 
     appTest('a scanned address fills the pairing v2 address', (tester) async {
@@ -592,7 +666,8 @@ void main() {
         saved: saved,
         links: FakeAppLinks(initial: _link),
       );
-      expect(find.text(_link), findsOneWidget);
+      expect(find.text(_link), findsNothing);
+      expect(find.textContaining('new-token'), findsNothing);
       expect(
         find.text(
           'A pairing link for gateway.test was opened. Tap Pair to use it.',
@@ -617,7 +692,14 @@ void main() {
       );
       links.push(_link);
       await tester.pumpAndSettle();
-      expect(find.text(_link), findsOneWidget);
+      expect(find.text(_link), findsNothing);
+      expect(find.textContaining('new-token'), findsNothing);
+      expect(
+        find.text(
+          'A pairing link for gateway.test was opened. Tap Pair to use it.',
+        ),
+        findsOneWidget,
+      );
       expect(container.read(pairLinkInboxProvider), isNull);
     });
 

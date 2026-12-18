@@ -365,7 +365,8 @@ class PairingV2Controller extends Notifier<PairingV2State> {
     Uri gateway,
     String token,
   ) async {
-    state = before.copyWith(phase: PairingV2Phase.paired);
+    // Keep the claiming state while the token is saved and the connection
+    // starts; the router shows success only once it is really online.
     try {
       await ref.read(connectionProvider.notifier).savePairing(gateway, token);
     } on Exception {
@@ -377,7 +378,7 @@ class PairingV2Controller extends Notifier<PairingV2State> {
       );
       return;
     }
-    if (!ref.mounted) return;
+    if (!ref.mounted || generation != _generation) return;
     _close();
     // A later pairing starts from the address again.
     state = const PairingV2State(PairingV2Phase.address);
