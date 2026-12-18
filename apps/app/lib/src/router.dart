@@ -90,6 +90,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
       final gate = gateFor(phase);
       if (gate != null) return here == gate ? null : gate;
+      // A pairing that just saved its token stays on its page while it
+      // connects (and if the Gateway is unreachable); the router returns to
+      // the app only once the connection is really online.
+      if (here == '/pair' &&
+          (phase == ConnectionPhase.connecting ||
+              phase == ConnectionPhase.offline)) {
+        return null;
+      }
       if (_gatePaths.contains(here) || here == welcomeLocation) {
         return ref.read(startTabProvider);
       }

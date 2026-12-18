@@ -87,6 +87,7 @@ class ConnectionStatus {
     this.error,
     this.pairingExpired = false,
     this.restoringSession = false,
+    this.pairingSucceeded = false,
   });
 
   final ConnectionPhase phase;
@@ -106,12 +107,24 @@ class ConnectionStatus {
   /// session (rather than first loading or switching accounts). The frame
   /// keeps the mounted router tree and blocks interaction until it settles.
   final bool restoringSession;
+
+  /// This [ConnectionPhase.online] is the first real connection after saving
+  /// a pairing. It is false while connecting, after a failure, and on an
+  /// ordinary start or retry of a saved pairing.
+  final bool pairingSucceeded;
 }
 
 final connectionProvider =
     NotifierProvider<ConnectionController, ConnectionStatus>(
       ConnectionController.new,
     );
+
+/// Whether a pairing has just succeeded: its token was saved and the
+/// connection with it is really online.
+final pairingSuccessProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(connectionProvider.select((status) => status.pairingSucceeded)),
+);
 
 /// Owns the transport and the connection phase. `PairingRequired` anywhere
 /// (401, close code 4401) clears the token and opens the pairing page;
@@ -128,6 +141,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   int _attempts = 0;
   int _generation = 0;
   ({Uri gateway, String? account})? _session;
+  bool _pairing = false;
   final _random = Random();
 
   @override
@@ -175,12 +189,16 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   }
 
   /// Reads the saved Gateway and token, then connects.
-  Future<void> start() async {
+  Future<void> start() => _start(pairing: false);
+
+  Future<void> _start({required bool pairing}) async {
+    _pairing = pairing;
     final generation = ++_generation;
     _retry?.cancel();
     final saved = await _saved();
     if (generation != _generation) return;
     if (saved == null) {
+      _pairing = false;
       _session = null;
       state = const ConnectionStatus(ConnectionPhase.unpaired);
       return;
@@ -227,6 +245,8 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     try {
       final capabilities = await api.connect();
       if (generation != _generation) return;
+      final paired = _pairing;
+      _pairing = false;
       _attempts = 0;
       _account = capabilities.accountUser;
       _session = (gateway: gateway, account: capabilities.accountUser);
@@ -238,9 +258,11 @@ class ConnectionController extends Notifier<ConnectionStatus> {
           api: api,
           capabilities: capabilities,
         ),
+        pairingSucceeded: paired,
       );
     } on PircException catch (error) {
       if (generation != _generation) return;
+      _pairing = false;
       if (!_handleFatal(error)) {
         _goOffline(error, () => _connect(generation, gateway, transport));
       }
@@ -248,6 +270,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   }
 
   void _goOffline(Object error, Future<void> Function() again) {
+    _pairing = false;
     state = ConnectionStatus(
       ConnectionPhase.offline,
       connection: state.connection,
@@ -329,6 +352,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     Object error, {
     bool pairingExpired = false,
   }) {
+    _pairing = false;
     _generation++;
     _retry?.cancel();
     ref.read(managementGrantProvider.notifier).set(null);
@@ -410,13 +434,15 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   /// Saves a checked pairing and connects with it. A pairing change is a
   /// fresh session, not a retry of the previous account's router tree.
   Future<void> savePairing(Uri gateway, String token) async {
+    _pairing = false;
     _session = null;
     await _closeMedia();
     await ref.read(secretStoreProvider).write(deviceTokenKey, token);
     await ref
         .read(sharedPreferencesProvider)
         .setString(PrefKeys.gatewayUrl, gateway.toString());
-    await start();
+    // Only a real online connection after these writes reports success.
+    await _start(pairing: true);
   }
 
   /// "Unpair this device…": removes the token and the local data.

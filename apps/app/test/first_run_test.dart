@@ -58,6 +58,27 @@ class _RefusingGateway extends FakeGateway {
   }
 }
 
+/// A Gateway whose chosen capabilities replies can be held to observe the
+/// connecting phase.
+class _HoldGateway extends FakeGateway {
+  final holds = <int, Completer<void>>{};
+  int capabilitiesCalls = 0;
+
+  @override
+  Future<ApiResponse> answer(ApiRequest request) async {
+    if (request.method == 'GET' && request.path == '/api/capabilities') {
+      capabilitiesCalls++;
+      final hold = holds.remove(capabilitiesCalls);
+      if (hold != null) {
+        requests.add(request);
+        await hold.future;
+        return reply(200, capabilities);
+      }
+    }
+    return super.answer(request);
+  }
+}
+
 bool _visibleTextHas(String needle) =>
     find.byType(Text).evaluate().where((element) {
       final widget = element.widget as Text;
@@ -371,6 +392,87 @@ void main() {
   });
 
   group('pairing success and data', () {
+    appTest('success waits for real online and honors the start tab', (
+      tester,
+    ) async {
+      final gateway = _HoldGateway();
+      final saved = Saved(
+        prefs: {
+          PrefKeys.firstRunSeen: true,
+          PrefKeys.startTab: '/calendar',
+          '${PrefKeys.draftPrefix}s2': 'Keep this draft',
+          PrefKeys.language: 'en',
+          PrefKeys.motion: 'reduced',
+        },
+        secrets: {},
+      );
+      final hold = Completer<void>();
+      gateway.holds[2] = hold;
+      final container = await pumpApp(tester, gateway: gateway, saved: saved);
+      expect(_path(container), '/pair');
+      await tester.enterText(find.byKey(const Key('pairing-link')), _link);
+      await tester.tap(find.byKey(const Key('pairing-submit')));
+      for (var i = 0; i < 20; i++) {
+        if (container.read(connectionProvider).phase ==
+            ConnectionPhase.connecting) {
+          break;
+        }
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.connecting,
+      );
+      expect(container.read(pairingSuccessProvider), isFalse);
+      expect(find.text('Paired and connected'), findsNothing);
+      expect(_path(container), '/pair');
+      expect(saved.secrets.values[deviceTokenKey], 'new-token');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(PrefKeys.gatewayUrl), 'https://gateway.test/');
+
+      await tester.pump(const Duration(seconds: 5));
+      expect(container.read(pairingSuccessProvider), isFalse);
+      expect(find.text('Paired and connected'), findsNothing);
+      expect(_path(container), '/pair');
+
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      expect(container.read(pairingSuccessProvider), isTrue);
+      expect(_path(container), '/calendar');
+      expect(prefs.getString('${PrefKeys.draftPrefix}s2'), 'Keep this draft');
+      expect(prefs.getString(PrefKeys.language), 'en');
+      expect(prefs.getString(PrefKeys.motion), 'reduced');
+      expect(prefs.getString(PrefKeys.startTab), '/calendar');
+      expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
+      expect(saved.secrets.values[deviceTokenKey], 'new-token');
+
+      // An ordinary start/retry is not a pairing success.
+      final again = Completer<void>();
+      gateway.holds[3] = again;
+      final restarting = container.read(connectionProvider.notifier).start();
+      for (var i = 0; i < 20; i++) {
+        if (container.read(connectionProvider).phase ==
+            ConnectionPhase.connecting) {
+          break;
+        }
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.connecting,
+      );
+      expect(container.read(pairingSuccessProvider), isFalse);
+      expect(find.text('Paired and connected'), findsNothing);
+      again.complete();
+      await restarting;
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      expect(container.read(pairingSuccessProvider), isFalse);
+      expect(find.text('Paired and connected'), findsNothing);
+      expect(_path(container), '/calendar');
+    });
+
     appTest('unpair keeps the marker and a later launch pairs directly', (
       tester,
     ) async {
