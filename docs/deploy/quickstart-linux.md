@@ -477,14 +477,14 @@ These are the environment checks, in the order you can run them. They cover item
 
 1. Open `https://pirc.example.ts.net/` and sign in. The Web app uses the address of its own page as the Gateway, so there is nothing to pair or type.
 2. **Add a model backend.** Open **Settings** in the app's side menu, then **AI → Model providers and default model**. Under **Accounts**, **Sign in** with a subscription, or choose **Add a provider**: pick the **Provider**, give it a **Name on this Gateway**, enter the **API key** and use **Find models**. Check that a **Default model** is set. Details and the supported backends: [Model backends](../guides/model-backends.md). Without one, the new-pot form says "The Gateway serves no models yet."
-3. **Create the pot.** On the **Chat** tab choose **New pot** (on an empty list, "No pots or groups yet", it is a button; otherwise it is under the top bar's **New pot or group** button). The form has four steps:
+3. **Create the pot.** On the **Chat** tab, a real empty account shows **Your first pot** and **Create first pot**; choose it (otherwise use **New pot or group** at the top bar). The form has four steps:
    1. **Look and personality**: give it a **Name**. The rest can stay.
    2. **Work**: leave as is.
    3. **What it can do**: under **How far it can go**, choose **Only answer you**. The pot then watches nothing and cannot start work. **Reviews its own work** stays **Off**, its default for this choice.
    4. **Models**: the **Main model** is already the Gateway's default model. Choose **Create** (**Create** followed by the pot's name).
 4. **Send a message.** The pot opens, with **Only answers you** in its header. Type in **Message…** and choose **Send**. A reply means the Gateway, the chat node, the sandbox and the model all work.
 
-To use the Android app instead, you pair it from the Web app's **Settings → Devices** ([Device tokens](reverse-proxy.md#device-tokens) shows the proxy route phones need). That is not part of this quick start, and it is not yet supported on Compose.
+To use the Android app instead, pair it from the Web app's **Settings → Devices → Pair a new device** ([Device tokens](reverse-proxy.md#device-tokens) shows the proxy route phones need). The phone must reach the Gateway host on your private network over TLS and the proxy must route device-token requests. On the first native launch, a short welcome offers **Language & appearance** (language, appearance, text size and motion effects) and **Get started** goes to pairing. With a camera, **Scan QR code** is primary and **Enter a link manually** expands the paste field; without a scanner, the field is shown directly. A build with optional pairing v2 enabled also offers **Pair with a browser**: approve the device in a signed-in browser, then type the 6-digit code. Success shows **Paired and connected** only after the token is saved and the connection is online. The welcome appears once per install; later launches, unpairing and re-pairing go straight to pairing, and there is no in-app reset (clear app data or reinstall). **Help** on the pairing screen links to this page and the deployment docs. Phone pairing is not yet supported on Compose.
 
 ## 7. When something fails
 

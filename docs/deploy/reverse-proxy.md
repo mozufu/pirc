@@ -43,7 +43,11 @@ Serve that directory at `/` with a fallback to `index.html` (the app routes in t
 
 ## Device tokens
 
-Phones pair from the Web app (**Settings → Devices → Pair a new device**) and then send `Authorization: Bearer pirc_dev_…`. For these requests the proxy must:
+Phones pair from the Web app (**Settings → Devices → Pair a new device**) and then send `Authorization: Bearer pirc_dev_…`. The first native launch shows a short welcome and then the pairing screen. On a phone with a camera, **Scan QR code** is the primary action and **Enter a link manually** expands the paste field; on a desktop or build without a scanner, the link field is shown directly. A build with optional pairing v2 enabled also offers **Pair with a browser**: enter the Gateway address, approve the device in a browser signed in to the Gateway, then type the 6-digit code. The app shows **Paired and connected** only after the token is saved and the connection is online. A `pirc://pair` link skips the welcome and only fills the pairing field; nothing is sent or saved until **Pair** is tapped.
+
+Before pairing, make sure the phone can reach the Gateway host on your private network over TLS, and that the proxy routes device-token requests as below. **Help** on the pairing screen opens the public repository docs ([Device tokens](#device-tokens), [Troubleshooting](troubleshooting.md), [Linux quick start](quickstart-linux.md)); when no browser can open, it shows the address to copy instead. Never put a pairing link or token into a help request.
+
+For these requests the proxy must:
 
 1. skip forward auth (otherwise the phone gets the login page),
 2. strip the identity header,
