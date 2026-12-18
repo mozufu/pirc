@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_render/pirc_render.dart';
@@ -12,6 +15,45 @@ Iterable<Color?> _spanColors(InlineSpan span) sync* {
   yield span.style?.color;
   for (final child in span.children ?? const <InlineSpan>[]) {
     yield* _spanColors(child);
+  }
+}
+
+class _LocaleDelegate extends LocalizationsDelegate<Locale> {
+  const _LocaleDelegate();
+  @override
+  bool isSupported(Locale locale) => true;
+  @override
+  Future<Locale> load(Locale locale) => SynchronousFuture(locale);
+  @override
+  bool shouldReload(covariant LocalizationsDelegate<Locale> old) => false;
+}
+
+class _WidgetsDelegate extends LocalizationsDelegate<WidgetsLocalizations> {
+  const _WidgetsDelegate();
+  @override
+  bool isSupported(Locale locale) => true;
+  @override
+  Future<WidgetsLocalizations> load(Locale locale) =>
+      SynchronousFuture(const DefaultWidgetsLocalizations());
+  @override
+  bool shouldReload(
+    covariant LocalizationsDelegate<WidgetsLocalizations> old,
+  ) => false;
+}
+
+class _LocaleBuilder extends MarkdownElementBuilder {
+  _LocaleBuilder(this.seen);
+  final List<String> seen;
+  @override
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    final tag = Localizations.localeOf(context).toLanguageTag();
+    seen.add(tag);
+    return Text(tag);
   }
 }
 
@@ -273,6 +315,44 @@ void main() {
       find.textContaining('LOCAL_FIRST', findRichText: true),
       findsNothing,
     );
+  });
+
+  testWidgets('locale changes rebuild cached markdown widgets', (tester) async {
+    late StateSetter setHost;
+    var locale = const Locale('en');
+    final seen = <String>[];
+    final builder = _LocaleBuilder(seen);
+    await tester.pumpWidget(
+      StatefulBuilder(
+        builder: (context, setState) {
+          setHost = setState;
+          return MaterialApp(
+            theme: renderTestTheme(),
+            home: Localizations(
+              locale: locale,
+              delegates: const [_LocaleDelegate(), _WidgetsDelegate()],
+              child: SelectionMarkdownBody(
+                data: 'LOCALE',
+                builders: {'p': builder},
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(parses, ['LOCALE']);
+    expect(seen, ['en']);
+    expect(find.text('en'), findsOneWidget);
+    parses.clear();
+    seen.clear();
+
+    setHost(() => locale = const Locale('zh', 'TW'));
+    await tester.pumpAndSettle();
+    expect(parses, isEmpty);
+    expect(seen, isNotEmpty);
+    expect(seen.every((tag) => tag == 'zh-TW'), isTrue);
+    expect(find.text('zh-TW'), findsOneWidget);
   });
 
   testWidgets(

@@ -137,6 +137,7 @@ class _MarkdownStreamState extends State<MarkdownStream> {
   TextScaler? _textScaler;
   bool? _phone;
   TextDirection? _direction;
+  Locale? _locale;
 
   @override
   void didChangeDependencies() {
@@ -145,11 +146,13 @@ class _MarkdownStreamState extends State<MarkdownStream> {
     final textScaler = MediaQuery.textScalerOf(context);
     final phone = MediaQuery.sizeOf(context).width <= 650;
     final direction = Directionality.maybeOf(context);
+    final locale = Localizations.maybeLocaleOf(context);
     if (_phone != null &&
         (!identical(theme, _theme) ||
             textScaler != _textScaler ||
             phone != _phone ||
-            direction != _direction)) {
+            direction != _direction ||
+            locale != _locale)) {
       cached.clear();
       cachedGaps.clear();
     }
@@ -157,6 +160,7 @@ class _MarkdownStreamState extends State<MarkdownStream> {
     _textScaler = textScaler;
     _phone = phone;
     _direction = direction;
+    _locale = locale;
   }
 
   String stable = '', tail = '';

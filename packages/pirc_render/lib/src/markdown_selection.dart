@@ -736,6 +736,7 @@ class _SelectionMarkdownBodyState extends State<SelectionMarkdownBody>
   ThemeData? _theme;
   TextScaler? _textScaler;
   TextDirection? _direction;
+  Locale? _locale;
 
   @override
   void didChangeDependencies() {
@@ -749,9 +750,11 @@ class _SelectionMarkdownBodyState extends State<SelectionMarkdownBody>
     final theme = Theme.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.maybeOf(context);
+    final locale = Localizations.maybeLocaleOf(context);
     if (!identical(theme, _theme) ||
         textScaler != _textScaler ||
-        direction != _direction) {
+        direction != _direction ||
+        locale != _locale) {
       _buildChildren();
     }
   }
@@ -817,16 +820,21 @@ class _SelectionMarkdownBodyState extends State<SelectionMarkdownBody>
     _trimListBlockSeparators(nodes);
     _restoreCheckboxSpaces(nodes);
     _parsed = _ParsedMarkdown.capture(widget, nodes);
-    debugOnMarkdownParse?.call(widget.data);
+    assert(() {
+      debugOnMarkdownParse?.call(widget.data);
+      return true;
+    }());
   }
 
   void _buildChildren() {
     final theme = Theme.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.maybeOf(context);
+    final locale = Localizations.maybeLocaleOf(context);
     _theme = theme;
     _textScaler = textScaler;
     _direction = direction;
+    _locale = locale;
     _disposeRecognizers();
     final parsed = _parsed!;
     if (parsed.hasNativeHtml) {

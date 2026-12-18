@@ -72,15 +72,33 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     NativeFenceSyntax(),
     NativeTableSyntax(),
   ];
-  static final List<md.InlineSyntax> _inlineSyntaxes = [
-    NativeHtmlInlineSyntax(),
-    NativeMathInlineSyntax(),
-    ...nativeFileLinkSyntaxes(),
-  ];
+  static final List<md.InlineSyntax> _inlineSyntaxes =
+      List<md.InlineSyntax>.unmodifiable([
+        NativeHtmlInlineSyntax(),
+        NativeMathInlineSyntax(),
+        ...nativeFileLinkSyntaxes(),
+      ]);
 
-  static const _tailCacheLimit = 8;
-  final _cursorPlacements = <String, NativeCursorPlacement?>{};
+  // Only the active streaming tail is cached: one cursor source and the two
+  // block edges of the current boundary. Released when the stream ends.
+  static const _edgeCacheLimit = 2;
+  String? _cursorSource;
+  NativeCursorPlacement? _resolvedCursor;
   final _blockEdges = <String, ({md.Element? first, md.Element? last})>{};
+
+  @override
+  void didUpdateWidget(covariant NativeMarkdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.streaming || !widget.source.startsWith(oldWidget.source)) {
+      _clearStreamingCaches();
+    }
+  }
+
+  void _clearStreamingCaches() {
+    _cursorSource = null;
+    _resolvedCursor = null;
+    _blockEdges.clear();
+  }
 
   String get source => widget.source;
   double? get fontSize => widget.fontSize;
@@ -138,23 +156,17 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
       last: blocks.isEmpty ? null : blocks.last,
     );
     _blockEdges[value] = edge;
-    while (_blockEdges.length > _tailCacheLimit) {
+    while (_blockEdges.length > _edgeCacheLimit) {
       _blockEdges.remove(_blockEdges.keys.first);
     }
     return edge;
   }
 
   NativeCursorPlacement? _cursorPlacement(String value) {
-    if (_cursorPlacements.containsKey(value)) {
-      final cached = _cursorPlacements.remove(value);
-      _cursorPlacements[value] = cached;
-      return cached;
-    }
+    if (_cursorSource == value) return _resolvedCursor;
     final placement = nativeCursorPlacement(value);
-    _cursorPlacements[value] = placement;
-    while (_cursorPlacements.length > _tailCacheLimit) {
-      _cursorPlacements.remove(_cursorPlacements.keys.first);
-    }
+    _cursorSource = value;
+    _resolvedCursor = placement;
     return placement;
   }
 
