@@ -339,7 +339,16 @@ class PotAvatar extends ConsumerWidget {
     this.withStatus = false,
     this.ring,
     this.surface = PotSurface.list,
-    this.presentation,
+    this.events = const <PotEvent>[],
+    this.now,
+    this.threadId,
+    this.workId,
+    this.handoffId,
+    this.replyId,
+    this.groupSpeakerPotId,
+    this.proactiveExpressions,
+    this.proactiveExpressionsEnabledAt,
+    this.playedExpressionEventIds = const <String>{},
     this.excludeSemantics = false,
   });
 
@@ -354,8 +363,17 @@ class PotAvatar extends ConsumerWidget {
   /// Where this avatar is shown; scopes test overrides and live facts.
   final PotSurface surface;
 
-  /// Scoped-fact presentation from the pure state resolver, when supplied.
-  final PotPresentation? presentation;
+  /// Scoped events and filters for the pure state resolver.
+  final List<PotEvent> events;
+  final DateTime? now;
+  final String? threadId;
+  final String? workId;
+  final String? handoffId;
+  final String? replyId;
+  final String? groupSpeakerPotId;
+  final bool? proactiveExpressions;
+  final DateTime? proactiveExpressionsEnabledAt;
+  final Set<String> playedExpressionEventIds;
 
   /// True when the surrounding text already names the state in this zone.
   final bool excludeSemantics;
@@ -373,7 +391,16 @@ class PotAvatar extends ConsumerWidget {
       status: pot.status,
       needsYou: pot.needsYou,
     ),
-    presentation: presentation,
+    events: events,
+    now: now,
+    threadId: threadId,
+    workId: workId,
+    handoffId: handoffId,
+    replyId: replyId,
+    groupSpeakerPotId: groupSpeakerPotId,
+    proactiveExpressions: proactiveExpressions,
+    proactiveExpressionsEnabledAt: proactiveExpressionsEnabledAt,
+    playedExpressionEventIds: playedExpressionEventIds,
     background: ring,
     excludeSemantics: excludeSemantics,
   );

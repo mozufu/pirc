@@ -19,30 +19,51 @@ import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
 import 'support/work_fixtures.dart';
 
+final _t0 = DateTime(2026, 1, 1);
+
 PotAvatarResolved _resolve({
   String potId = 'p-butler',
   PotSurface surface = PotSurface.list,
   PotAvatarFacts facts = const PotAvatarFacts(),
   ImageProvider? image,
   PotAvatarFake? fake,
-  PotPresentation? presentation,
   int avatarColor = 1,
   String Function(PotMood)? labelOf,
   bool naturalIdle = true,
   bool connected = true,
+  List<PotEvent> events = const <PotEvent>[],
+  DateTime? now,
+  String? threadId,
+  String? workId,
+  String? handoffId,
+  String? replyId,
+  String? groupSpeakerPotId,
+  bool? proactiveExpressions,
+  DateTime? proactiveExpressionsEnabledAt,
+  Set<String> playedExpressionEventIds = const <String>{},
 }) => resolvePotAvatar(
+  potId: potId,
   name: 'Butler',
   diameter: 48,
   surface: surface,
   facts: facts,
   image: image,
   fake: fake,
-  presentation: presentation,
   phaseSeed: potAvatarPhaseSeed(potId),
   paletteColor: potPaletteColor(avatarColor),
   solidColor: potSolidPaletteColor(avatarColor),
   statusLabelOf: labelOf ?? (mood) => mood.name,
   naturalIdle: naturalIdle,
+  events: events,
+  now: now ?? _t0,
+  threadId: threadId,
+  workId: workId,
+  handoffId: handoffId,
+  replyId: replyId,
+  groupSpeakerPotId: groupSpeakerPotId,
+  proactiveExpressions: proactiveExpressions,
+  proactiveExpressionsEnabledAt: proactiveExpressionsEnabledAt,
+  playedExpressionEventIds: playedExpressionEventIds,
   connected: connected,
 );
 
@@ -267,58 +288,89 @@ void main() {
       expect(fakeStill.presentation.animate, isFalse);
       expect(fakeStill.naturalIdle, isFalse);
 
+      final typing = PotTypingEvent(
+        eventId: 'typing-1',
+        at: _t0,
+        potId: 'p-butler',
+        threadId: 'group-1',
+        replyId: 'r1',
+        stage: PotTypingStage.replying,
+      );
       final liveFacts = _resolve(
         surface: PotSurface.group,
-        presentation: const PotPresentation(
-          mood: PotMood.replying,
-          animate: true,
-        ),
+        threadId: 'group-1',
+        now: _t0.add(const Duration(seconds: 1)),
+        events: [typing],
       );
       expect(liveFacts.presentation.mood, PotMood.replying);
       expect(liveFacts.presentation.animate, isTrue);
       expect(liveFacts.naturalIdle, isTrue);
 
-      final stillFacts = _resolve(
+      final notSpeaker = _resolve(
         surface: PotSurface.group,
-        presentation: const PotPresentation(mood: PotMood.idle, animate: false),
+        threadId: 'group-1',
+        now: _t0.add(const Duration(seconds: 1)),
+        groupSpeakerPotId: 'p-other',
+        events: [typing],
       );
-      expect(stillFacts.presentation.animate, isFalse);
-      expect(stillFacts.naturalIdle, isFalse);
+      expect(notSpeaker.presentation.mood, PotMood.replying);
+      expect(notSpeaker.presentation.animate, isFalse);
+      expect(notSpeaker.naturalIdle, isFalse);
     });
 
-    test('scoped facts presentation is used when supplied and fake still '
-        'overrides it', () {
-      const facts = PotAvatarFacts(status: 'working');
-      const presentation = PotPresentation(
-        mood: PotMood.thinking,
-        badge: PotBadge.typing,
-        expression: 'question',
-        animate: true,
+    test('scoped events resolve through pot_state.dart and fake still '
+        'overrides them', () {
+      final typing = PotTypingEvent(
+        eventId: 'typing-1',
+        at: _t0,
+        potId: 'p-butler',
+        threadId: 'thread-1',
+        replyId: 'r1',
+        stage: PotTypingStage.replying,
       );
-      final resolved = _resolve(
-        facts: facts,
-        presentation: presentation,
+      final now = _t0.add(const Duration(seconds: 1));
+
+      final ownThread = _resolve(
+        surface: PotSurface.dm,
+        threadId: 'thread-1',
+        now: now,
+        events: [typing],
         labelOf: (mood) => 'label-${mood.name}',
       );
-      expect(resolved.presentation.mood, PotMood.thinking);
-      expect(resolved.presentation.badge, PotBadge.typing);
-      expect(resolved.presentation.expression, 'question');
-      expect(resolved.presentation.animate, isTrue);
-      expect(resolved.statusLabel, 'label-thinking');
+      expect(ownThread.presentation.mood, PotMood.replying);
+      expect(ownThread.presentation.animate, isTrue);
+      expect(ownThread.statusLabel, 'label-replying');
 
-      final dm = _resolve(
+      final otherThread = _resolve(
         surface: PotSurface.dm,
-        presentation: const PotPresentation(
-          mood: PotMood.working,
-          badge: PotBadge.working,
-          animate: true,
-        ),
+        threadId: 'thread-2',
+        now: now,
+        events: [typing],
       );
-      expect(dm.presentation.mood, PotMood.working);
-      expect(dm.presentation.badge, PotBadge.working);
+      expect(otherThread.presentation.mood, PotMood.idle);
+      expect(otherThread.presentation.animate, isTrue);
+
+      final noThread = _resolve(
+        surface: PotSurface.dm,
+        now: now,
+        events: [typing],
+      );
+      expect(noThread.presentation.mood, PotMood.idle);
+
+      final history = _resolve(
+        surface: PotSurface.history,
+        threadId: 'thread-1',
+        now: now,
+        events: [typing],
+      );
+      expect(history.presentation.mood, PotMood.idle);
+      expect(history.presentation.animate, isFalse);
 
       final fakeWins = _resolve(
-        presentation: presentation,
+        surface: PotSurface.dm,
+        threadId: 'thread-1',
+        now: now,
+        events: [typing],
         fake: const PotAvatarFake(
           mood: PotMood.done,
           badge: PotBadge.lead,
@@ -330,6 +382,23 @@ void main() {
       expect(fakeWins.presentation.badge, PotBadge.lead);
       expect(fakeWins.presentation.expression, 'heart');
       expect(fakeWins.presentation.animate, isFalse);
+    });
+
+    test('whole-pot waiting uses status facts only on list and profile', () {
+      const facts = PotAvatarFacts(needsYou: 2, status: 'working');
+      final list = _resolve(facts: facts);
+      expect(list.presentation.mood, PotMood.waiting);
+      final profile = _resolve(surface: PotSurface.profile, facts: facts);
+      expect(profile.presentation.mood, PotMood.waiting);
+      for (final surface in [
+        PotSurface.dm,
+        PotSurface.group,
+        PotSurface.work,
+        PotSurface.handoff,
+      ]) {
+        final resolved = _resolve(surface: surface, facts: facts);
+        expect(resolved.presentation.mood, PotMood.idle, reason: surface.name);
+      }
     });
 
     test('disconnected keeps the static look and stops live performance', () {
@@ -367,12 +436,17 @@ void main() {
           status: 'working',
           needsYou: 3,
         ),
-        presentation: const PotPresentation(
-          mood: PotMood.replying,
-          badge: PotBadge.typing,
-          expression: 'heart',
-          animate: true,
-        ),
+        threadId: 'thread-1',
+        events: [
+          PotTypingEvent(
+            eventId: 'typing-1',
+            at: _t0,
+            potId: 'p-butler',
+            threadId: 'thread-1',
+            replyId: 'r1',
+            stage: PotTypingStage.replying,
+          ),
+        ],
         labelOf: (_) => 'should not be read',
       );
       expect(resolved.mode, PotMode.image);
