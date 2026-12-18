@@ -256,26 +256,6 @@ Future<void> _checkRoute(
   );
   expect(moved, isTrue, reason: 'offset compensates the viewport change');
   expect(pixels(), closeTo(away, 1.0));
-  // Android 16, Gboard, DPR 3: the first opening and last closing
-  // frames can move the viewport in the same direction as the inset.
-  tester.view.viewPadding = const FakeViewPadding(bottom: 24);
-  tester.view.padding = const FakeViewPadding(bottom: 24);
-  addTearDown(tester.view.resetViewPadding);
-  addTearDown(tester.view.resetPadding);
-  await tester.pumpAndSettle();
-  final paddedTop = _anchorTop(tester, anchor.text);
-  await _animate(
-    tester,
-    [43 / 3, 220 / 3, 336, 83, 63, 49, 18, 12, 4, 0],
-    afterFrame: () => expect(
-      _anchorTop(tester, anchor.text),
-      closeTo(paddedTop, 1.0),
-      reason: 'safe area and bottom bar hand off to the keyboard',
-    ),
-  );
-  tester.view.resetViewPadding();
-  tester.view.resetPadding();
-  await tester.pumpAndSettle();
   expect(_anchorTop(tester, anchor.text), closeTo(anchor.top, 2.0));
   expect(_draft(tester, field), draft);
   expect(_focused(), isTrue);
@@ -297,6 +277,61 @@ Future<void> _checkRoute(
 }
 
 void main() {
+  testWidgets('reading position survives a nonmonotonic Gboard viewport', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 3;
+    tester.view.physicalSize = const Size(1280, 2856);
+    addTearDown(tester.view.reset);
+    final messages = [
+      for (var i = 0; i < 40; i++)
+        Message(id: 'm$i', role: 'user', content: 'Message $i', createdAt: i),
+    ];
+    final timeline = WorkTimeline(
+      messages: messages,
+      messageBuilder: (_, message) =>
+          SizedBox(height: 60, child: Text('row ${message.id}:')),
+    );
+    Future<void> frame(int inset, int viewport) async {
+      tester.view.viewInsets = FakeViewPadding(bottom: inset.toDouble());
+      await tester.pumpWidget(
+        _testHost(
+          Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(height: viewport / 3, child: timeline),
+          ),
+        ),
+      );
+    }
+
+    // Physical pixels recorded on Android 16. As the navigation bar hands
+    // off to Gboard the viewport first grows, then shrinks, and vice versa.
+    await frame(0, 1944);
+    final list = find.byType(Scrollable);
+    tester.state<ScrollableState>(list).position.jumpTo(400);
+    await tester.pump();
+    final anchor = _readingAnchor(tester, list, [
+      for (final message in messages) 'row ${message.id}:',
+    ]);
+    for (final (inset, viewport) in [
+      (43, 1987),
+      (220, 1964),
+      (1008, 1176),
+      (190, 1994),
+      (146, 2016),
+      (55, 1999),
+      (12, 1956),
+      (0, 1944),
+    ]) {
+      await frame(inset, viewport);
+      expect(
+        _anchorTop(tester, anchor.text),
+        closeTo(anchor.top, 1),
+        reason: 'inset $inset, viewport $viewport',
+      );
+    }
+  });
+
   appTest('compact Chat DM keeps focus, draft and scroll anchors through IME', (
     tester,
   ) async {
