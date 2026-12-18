@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../connection/connection.dart';
+import '../connection/hints.dart';
 import '../preferences.dart';
 
 /// Where a pot avatar appears; part of the fake-data lookup key.
@@ -63,8 +65,10 @@ final potAvatarFakesProvider = Provider<Map<PotAvatarSlot, PotAvatarFake>>(
   (ref) => const {},
 );
 
-/// The real server facts currently available to the avatar adapter. The reply
-/// and expression events of stage 5 are not part of this stage.
+/// The real server facts currently available to the legacy avatar fallback.
+/// The reply and expression events of stage 5 are not part of this stage;
+/// scoped facts feed the pure resolver in `pot_state.dart` and arrive through
+/// [PotAvatarView.presentation] once supplied.
 @immutable
 class PotAvatarFacts {
   const PotAvatarFacts({
@@ -104,7 +108,7 @@ class PotAvatarResolved {
   final PotSurface surface;
   final String shapeId;
   final int seed;
-  final int? phaseSeed;
+  final int phaseSeed;
   final PotMode mode;
   final PotPresentation presentation;
   final bool naturalIdle;
@@ -112,39 +116,77 @@ class PotAvatarResolved {
   final ImageProvider? image;
 }
 
-/// Localized labels for the states the app can currently name. There are no
-/// pot keys yet for received, thinking, replying or waiting; those return
-/// empty until the copy is added.
+/// F palette colour for the existing 1-based `avatarColor`; out-of-range
+/// values use the first colour. Only pots use this; ordinary account and
+/// group avatars keep their legacy identity colours.
+Color potPaletteColor(int avatarColor) {
+  final index = avatarColor - 1;
+  if (index < 0 || index >= PircPot.paletteMono.length) {
+    return PircPot.paletteMono.first;
+  }
+  return PircPot.paletteMono[index];
+}
+
+/// Stable per-pot animation phase seed. It depends only on the pot ID, never
+/// on its appearance or shape seed.
+int potAvatarPhaseSeed(String potId) {
+  var hash = 0x811C9DC5 & 0x7FFFFFFF;
+  for (final unit in potId.codeUnits) {
+    hash = (hash * 31 + unit) & 0x7FFFFFFF;
+  }
+  return hash;
+}
+
+/// Localized labels for all nine avatar states.
 String potAvatarStateLabel(AppLocalizations l10n, PotMood mood) =>
     switch (mood) {
-      PotMood.idle => l10n.stateIdle,
+      PotMood.idle => l10n.potIdle,
+      PotMood.received => l10n.potReceived,
+      PotMood.thinking => l10n.potThinking,
+      PotMood.replying => l10n.potReplying,
       PotMood.working => l10n.potWorking,
-      PotMood.waiting => '',
-      PotMood.done => l10n.done,
-      PotMood.replying => '',
+      PotMood.waiting => l10n.potWaiting,
+      PotMood.done => l10n.potDone,
       PotMood.paused => l10n.potPaused,
       PotMood.off => l10n.potUnavailable,
-      PotMood.received || PotMood.thinking => '',
     };
 
-PotMood _realMood(PotAvatarFacts facts) {
+bool _globalOnly(PotSurface surface) =>
+    surface == PotSurface.dm ||
+    surface == PotSurface.group ||
+    surface == PotSurface.work ||
+    surface == PotSurface.handoff;
+
+/// Legacy whole-pot status fallback. DM, group, work and handoff only use
+/// the global unavailable/paused facts here; their thread- or item-scoped
+/// facts go through the pure resolver and arrive as [PotPresentation].
+PotMood _legacyMood(PotAvatarFacts facts, {required bool globalOnly}) {
   if (facts.status == 'unavailable') return PotMood.off;
   if (facts.state == 'paused') return PotMood.paused;
+  if (globalOnly) return PotMood.idle;
   if (facts.needsYou > 0) return PotMood.waiting;
   if (facts.status == 'working') return PotMood.working;
   return PotMood.idle;
 }
 
-PotBadge? _realBadge(PotAvatarFacts facts) {
+PotBadge? _legacyBadge(
+  PotAvatarFacts facts, {
+  required PotMode mode,
+  required bool globalOnly,
+}) {
+  if (mode != PotMode.image) return null;
   if (facts.status == 'unavailable') return PotBadge.off;
-  if (facts.needsYou > 0) return PotBadge.waiting;
-  if (facts.status == 'working') return PotBadge.working;
+  if (!globalOnly) {
+    if (facts.needsYou > 0) return PotBadge.waiting;
+    if (facts.status == 'working') return PotBadge.working;
+  }
   if (facts.state == 'paused') return PotBadge.paused;
   return null;
 }
 
-/// Pure resolver for the app adapter: real statuses first, history kept
-/// static, and a matching test [fake] fully controlling its own slot.
+/// Pure resolver for the app adapter: controlled test [fake] first, then the
+/// scoped-fact [presentation] supplied by the pure state resolver, then the
+/// legacy whole-pot status fallback with surface scoping.
 PotAvatarResolved resolvePotAvatar({
   required String name,
   required double diameter,
@@ -152,10 +194,12 @@ PotAvatarResolved resolvePotAvatar({
   required PotAvatarFacts facts,
   required ImageProvider? image,
   required PotAvatarFake? fake,
-  required Color creatureColor,
-  required Color identityColor,
+  required PotPresentation? presentation,
+  required int phaseSeed,
+  required Color paletteColor,
   required String Function(PotMood mood) statusLabelOf,
   required bool naturalIdle,
+  bool connected = true,
 }) {
   final history = surface == PotSurface.history;
   final realImage = image;
@@ -164,48 +208,73 @@ PotAvatarResolved resolvePotAvatar({
   final PotMode mode;
   final String shapeId;
   final int seed;
-  final int? phaseSeed;
+  final int resolvedPhaseSeed;
   final Color color;
   final bool showInitial;
   final ImageProvider? resolvedImage;
-  final PotMood mood;
-  final PotBadge? badge;
-  final String? expression;
-  final bool animate;
-  final String statusLabel;
 
   if (fake != null) {
     mode = fake.mode;
     shapeId = fake.shapeId;
     seed = fake.seed;
-    phaseSeed = fake.phaseSeed;
+    resolvedPhaseSeed = fake.phaseSeed ?? phaseSeed;
     resolvedImage = mode == PotMode.image ? fake.image ?? realImage : null;
-    color =
-        fake.color ??
-        switch (mode) {
-          PotMode.creature => creatureColor,
-          PotMode.solid || PotMode.image => identityColor,
-        };
+    color = fake.color ?? paletteColor;
     showInitial = fake.showInitial;
-    mood = history ? PotMood.idle : fake.mood;
-    badge = history ? null : fake.badge;
-    expression = history ? null : fake.expression;
-    animate = history ? false : fake.animate;
-    statusLabel = history ? '' : fake.statusLabel ?? statusLabelOf(mood);
   } else {
     mode = hasRealImage ? PotMode.image : PotMode.creature;
     shapeId = hasRealImage ? 'circle' : 'blob';
     seed = 1;
-    phaseSeed = null;
+    resolvedPhaseSeed = phaseSeed;
     resolvedImage = hasRealImage ? realImage : null;
-    color = hasRealImage ? identityColor : creatureColor;
+    color = paletteColor;
     showInitial = !hasRealImage;
-    mood = history ? PotMood.idle : _realMood(facts);
-    badge = !history && mode == PotMode.image ? _realBadge(facts) : null;
-    expression = null;
-    animate = !history;
-    statusLabel = history ? '' : statusLabelOf(mood);
   }
+
+  PotMood mood;
+  PotBadge? badge;
+  String? expression;
+  bool animate;
+  if (history) {
+    mood = PotMood.idle;
+    badge = null;
+    expression = null;
+    animate = false;
+  } else if (fake != null) {
+    mood = fake.mood;
+    badge = fake.badge;
+    expression = fake.expression;
+    animate = fake.animate;
+  } else if (presentation != null) {
+    mood = presentation.mood;
+    badge = presentation.badge;
+    expression = presentation.expression;
+    animate = presentation.animate;
+  } else {
+    final globalOnly = _globalOnly(surface);
+    mood = _legacyMood(facts, globalOnly: globalOnly);
+    badge = _legacyBadge(facts, mode: mode, globalOnly: globalOnly);
+    expression = null;
+    animate = surface != PotSurface.group;
+  }
+
+  var effectiveNaturalIdle = history ? false : naturalIdle;
+  if (!history && surface == PotSurface.group) {
+    // A group animates only a live speaker: no default group movement or
+    // idle loop unless a fake or scoped facts ask for animation.
+    final live = fake != null
+        ? fake.animate
+        : presentation != null
+        ? presentation.animate
+        : false;
+    if (!live) effectiveNaturalIdle = false;
+  }
+  if (!connected) {
+    animate = false;
+    effectiveNaturalIdle = false;
+  }
+
+  final statusLabel = history ? '' : fake?.statusLabel ?? statusLabelOf(mood);
 
   return PotAvatarResolved(
     name: name,
@@ -215,7 +284,7 @@ PotAvatarResolved resolvePotAvatar({
     surface: surface,
     shapeId: shapeId,
     seed: seed,
-    phaseSeed: phaseSeed,
+    phaseSeed: resolvedPhaseSeed,
     mode: mode,
     presentation: PotPresentation(
       mood: mood,
@@ -223,15 +292,16 @@ PotAvatarResolved resolvePotAvatar({
       expression: expression,
       animate: animate,
     ),
-    naturalIdle: history ? false : naturalIdle,
+    naturalIdle: effectiveNaturalIdle,
     showInitial: showInitial,
     image: resolvedImage,
   );
 }
 
 /// The app adapter around [PircPotAvatar]. It keeps the real legacy image,
-/// status and colour as fallbacks, and only a matching test override in
-/// [potAvatarFakesProvider] adds fake appearance or live facts.
+/// colour and status as fallbacks, uses a supplied scoped-fact
+/// [presentation] when available, and lets only a matching test override in
+/// [potAvatarFakesProvider] add fake appearance or live facts.
 class PotAvatarView extends ConsumerWidget {
   const PotAvatarView({
     super.key,
@@ -243,6 +313,7 @@ class PotAvatarView extends ConsumerWidget {
     this.diameter,
     this.image,
     this.facts = const PotAvatarFacts(),
+    this.presentation,
     this.background,
     this.ring = false,
     this.excludeSemantics = false,
@@ -251,13 +322,17 @@ class PotAvatarView extends ConsumerWidget {
   final String potId;
   final String name;
 
-  /// The legacy 1–5 avatar colour, used only as the identity fallback.
+  /// The legacy 1–5 avatar colour, indexed into the F palette.
   final int avatarColor;
   final PotSurface surface;
   final AvatarSize size;
   final double? diameter;
   final ImageProvider? image;
   final PotAvatarFacts facts;
+
+  /// Presentation resolved from scoped facts by the pure resolver in
+  /// `pot_state.dart` once supplied; null uses the legacy status fallback.
+  final PotPresentation? presentation;
   final Color? background;
   final bool ring;
   final bool excludeSemantics;
@@ -265,7 +340,6 @@ class PotAvatarView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
     final fake = ref.watch(
       potAvatarFakesProvider.select(
         (fakes) => fakes[PotAvatarSlot(potId, surface)],
@@ -278,10 +352,13 @@ class PotAvatarView extends ConsumerWidget {
       facts: facts,
       image: image,
       fake: fake,
-      creatureColor: PircPot.paletteDefault.first,
-      identityColor: colors[avatarColorToken(avatarColor)],
+      presentation: presentation,
+      phaseSeed: potAvatarPhaseSeed(potId),
+      paletteColor: potPaletteColor(avatarColor),
       statusLabelOf: (mood) => potAvatarStateLabel(l10n, mood),
       naturalIdle: ref.watch(idleMotionProvider),
+      connected:
+          ref.watch(appConnectionStateProvider) == AppConnectionState.online,
     );
     return PircPotAvatar(
       name: resolved.name,

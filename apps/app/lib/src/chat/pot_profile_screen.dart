@@ -221,6 +221,7 @@ class _ProfileBody extends ConsumerWidget {
                 needsYou: pot.needsYou,
               ),
               background: colors['surface.grouped'],
+              excludeSemantics: true,
             ),
           ),
           name: pot.name,

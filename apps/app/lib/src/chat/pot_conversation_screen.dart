@@ -260,6 +260,7 @@ class _Header extends ConsumerWidget {
               pot: summary,
               size: AvatarSize.md,
               surface: PotSurface.dm,
+              excludeSemantics: true,
             ),
           )
         : Avatar(name: name, color: deletedColor ?? 1, size: AvatarSize.md);

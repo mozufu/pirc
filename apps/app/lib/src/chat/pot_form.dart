@@ -398,6 +398,7 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
             surface: PotSurface.profile,
             size: AvatarSize.sm,
             image: picture,
+            excludeSemantics: true,
           ),
           text: _previewLine(l10n, _draft.template),
           note: l10n.potPreviewNote,

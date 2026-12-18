@@ -3,11 +3,13 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/chat/pot_avatar_adapter.dart';
 import 'package:pirc_app/src/chat/pot_conversation_screen.dart';
 import 'package:pirc_app/src/chat/pot_form.dart';
+import 'package:pirc_app/src/connection/connection.dart';
+import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/format.dart';
-import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -16,16 +18,17 @@ import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
 import 'support/work_fixtures.dart';
 
-const _creature = Color(0xFFA9BCDD);
-const _identity = Color(0xFF5A6E93);
-
 PotAvatarResolved _resolve({
+  String potId = 'p-butler',
   PotSurface surface = PotSurface.list,
   PotAvatarFacts facts = const PotAvatarFacts(),
   ImageProvider? image,
   PotAvatarFake? fake,
+  PotPresentation? presentation,
+  int avatarColor = 1,
   String Function(PotMood)? labelOf,
   bool naturalIdle = true,
+  bool connected = true,
 }) => resolvePotAvatar(
   name: 'Butler',
   diameter: 48,
@@ -33,10 +36,12 @@ PotAvatarResolved _resolve({
   facts: facts,
   image: image,
   fake: fake,
-  creatureColor: _creature,
-  identityColor: _identity,
+  presentation: presentation,
+  phaseSeed: potAvatarPhaseSeed(potId),
+  paletteColor: potPaletteColor(avatarColor),
   statusLabelOf: labelOf ?? (mood) => mood.name,
   naturalIdle: naturalIdle,
+  connected: connected,
 );
 
 /// A 1 × 1 PNG.
@@ -46,28 +51,62 @@ final _png = base64Decode(
 
 void main() {
   group('resolvePotAvatar', () {
+    test('missing appearance is the default creature in its F colour', () {
+      final resolved = _resolve();
+      expect(resolved.mode, PotMode.creature);
+      expect(resolved.shapeId, 'blob');
+      expect(resolved.seed, 1);
+      expect(resolved.color, PircPot.paletteMono.first);
+      expect(resolved.image, isNull);
+      expect(resolved.showInitial, isTrue);
+      expect(resolved.phaseSeed, potAvatarPhaseSeed('p-butler'));
+      expect(resolved.presentation.mood, PotMood.idle);
+      expect(resolved.presentation.badge, isNull);
+      expect(resolved.presentation.expression, isNull);
+      expect(resolved.presentation.animate, isTrue);
+      expect(resolved.naturalIdle, isTrue);
+    });
+
     test(
-      'missing appearance is the default creature, not the legacy colour',
+      'F palette follows the 1-based avatar colour with a bounds fallback',
       () {
-        final resolved = _resolve();
-        expect(resolved.mode, PotMode.creature);
-        expect(resolved.shapeId, 'blob');
-        expect(resolved.seed, 1);
-        expect(resolved.color, _creature);
-        expect(resolved.image, isNull);
-        expect(resolved.showInitial, isTrue);
-        expect(resolved.presentation.mood, PotMood.idle);
-        expect(resolved.presentation.badge, isNull);
-        expect(resolved.presentation.expression, isNull);
-        expect(resolved.presentation.animate, isTrue);
-        expect(resolved.naturalIdle, isTrue);
+        for (var color = 1; color <= 5; color++) {
+          expect(potPaletteColor(color), PircPot.paletteMono[color - 1]);
+          expect(
+            _resolve(avatarColor: color).color,
+            PircPot.paletteMono[color - 1],
+          );
+        }
+        expect(potPaletteColor(1), isNot(potPaletteColor(2)));
+        for (final color in [0, -1, 6, 99]) {
+          expect(potPaletteColor(color), PircPot.paletteMono.first);
+        }
       },
     );
 
-    test('maps existing real statuses without inventing live facts', () {
+    test('phase seed is stable per pot and independent of appearance', () {
+      final base = potAvatarPhaseSeed('p-butler');
+      expect(base, isNot(potAvatarPhaseSeed('p-tester')));
+      expect(_resolve(avatarColor: 1).phaseSeed, base);
+      expect(_resolve(avatarColor: 5).phaseSeed, base);
+      expect(
+        _resolve(
+          fake: const PotAvatarFake(
+            mode: PotMode.solid,
+            shapeId: 'cat',
+            seed: 99,
+            color: Color(0xFF112233),
+          ),
+        ).phaseSeed,
+        base,
+      );
+      expect(_resolve(fake: const PotAvatarFake(phaseSeed: 77)).phaseSeed, 77);
+    });
+
+    test('maps whole-pot statuses on list/profile without live inventions', () {
       final working = _resolve(facts: const PotAvatarFacts(status: 'working'));
       expect(working.presentation.mood, PotMood.working);
-      expect(working.presentation.badge, isNull, reason: 'creature defect');
+      expect(working.presentation.badge, isNull, reason: 'creature default');
       expect(working.presentation.expression, isNull);
 
       final waiting = _resolve(
@@ -96,13 +135,13 @@ void main() {
       }
     });
 
-    test('respects an existing uploaded image and its image badges', () {
+    test('image mode keeps the uploaded image and its whole-pot badges', () {
       final image = MemoryImage(Uint8List.fromList(_png));
-      final idle = _resolve(image: image);
+      final idle = _resolve(image: image, avatarColor: 3);
       expect(idle.mode, PotMode.image);
       expect(idle.shapeId, 'circle');
       expect(idle.image, same(image));
-      expect(idle.color, _identity);
+      expect(idle.color, PircPot.paletteMono[2]);
       expect(idle.showInitial, isFalse);
       expect(idle.presentation.badge, isNull);
 
@@ -119,22 +158,194 @@ void main() {
       );
       expect(waiting.presentation.badge, PotBadge.waiting);
 
-      final paused = _resolve(
+      final pausedWorking = _resolve(
         image: image,
         facts: const PotAvatarFacts(state: 'paused', status: 'working'),
       );
-      expect(paused.presentation.badge, PotBadge.working);
-      final onlyPaused = _resolve(
+      expect(pausedWorking.presentation.badge, PotBadge.working);
+      final paused = _resolve(
         image: image,
         facts: const PotAvatarFacts(state: 'paused'),
       );
-      expect(onlyPaused.presentation.badge, PotBadge.paused);
+      expect(paused.presentation.badge, PotBadge.paused);
 
       final unavailable = _resolve(
         image: image,
         facts: const PotAvatarFacts(state: 'paused', status: 'unavailable'),
       );
       expect(unavailable.presentation.badge, PotBadge.off);
+    });
+
+    test('DM and group legacy facts are global only, never another '
+        'thread\'s waiting or working', () {
+      final image = MemoryImage(Uint8List.fromList(_png));
+      for (final surface in [
+        PotSurface.dm,
+        PotSurface.group,
+        PotSurface.work,
+        PotSurface.handoff,
+      ]) {
+        final unresolved = _resolve(
+          surface: surface,
+          image: image,
+          facts: const PotAvatarFacts(status: 'working', needsYou: 3),
+        );
+        expect(
+          unresolved.presentation.mood,
+          PotMood.idle,
+          reason: surface.name,
+        );
+        expect(unresolved.presentation.badge, isNull, reason: surface.name);
+        expect(unresolved.presentation.expression, isNull);
+
+        final paused = _resolve(
+          surface: surface,
+          image: image,
+          facts: const PotAvatarFacts(
+            state: 'paused',
+            status: 'working',
+            needsYou: 3,
+          ),
+        );
+        expect(paused.presentation.mood, PotMood.paused, reason: surface.name);
+        expect(
+          paused.presentation.badge,
+          PotBadge.paused,
+          reason: surface.name,
+        );
+
+        final unavailable = _resolve(
+          surface: surface,
+          image: image,
+          facts: const PotAvatarFacts(
+            state: 'paused',
+            status: 'unavailable',
+            needsYou: 3,
+          ),
+        );
+        expect(
+          unavailable.presentation.mood,
+          PotMood.off,
+          reason: surface.name,
+        );
+        expect(
+          unavailable.presentation.badge,
+          PotBadge.off,
+          reason: surface.name,
+        );
+      }
+    });
+
+    test('group animates only a live speaker, not by default', () {
+      final real = _resolve(
+        surface: PotSurface.group,
+        facts: const PotAvatarFacts(status: 'working'),
+      );
+      expect(real.presentation.mood, PotMood.idle);
+      expect(real.presentation.animate, isFalse);
+      expect(real.naturalIdle, isFalse);
+
+      const liveFake = PotAvatarFake(mood: PotMood.replying, animate: true);
+      final fakeLive = _resolve(surface: PotSurface.group, fake: liveFake);
+      expect(fakeLive.presentation.mood, PotMood.replying);
+      expect(fakeLive.presentation.animate, isTrue);
+      expect(fakeLive.naturalIdle, isTrue);
+
+      final fakeStill = _resolve(
+        surface: PotSurface.group,
+        fake: const PotAvatarFake(mood: PotMood.working, animate: false),
+      );
+      expect(fakeStill.presentation.animate, isFalse);
+      expect(fakeStill.naturalIdle, isFalse);
+
+      final liveFacts = _resolve(
+        surface: PotSurface.group,
+        presentation: const PotPresentation(
+          mood: PotMood.replying,
+          animate: true,
+        ),
+      );
+      expect(liveFacts.presentation.mood, PotMood.replying);
+      expect(liveFacts.presentation.animate, isTrue);
+      expect(liveFacts.naturalIdle, isTrue);
+
+      final stillFacts = _resolve(
+        surface: PotSurface.group,
+        presentation: const PotPresentation(mood: PotMood.idle, animate: false),
+      );
+      expect(stillFacts.presentation.animate, isFalse);
+      expect(stillFacts.naturalIdle, isFalse);
+    });
+
+    test('scoped facts presentation is used when supplied and fake still '
+        'overrides it', () {
+      const facts = PotAvatarFacts(status: 'working');
+      const presentation = PotPresentation(
+        mood: PotMood.thinking,
+        badge: PotBadge.typing,
+        expression: 'question',
+        animate: true,
+      );
+      final resolved = _resolve(
+        facts: facts,
+        presentation: presentation,
+        labelOf: (mood) => 'label-${mood.name}',
+      );
+      expect(resolved.presentation.mood, PotMood.thinking);
+      expect(resolved.presentation.badge, PotBadge.typing);
+      expect(resolved.presentation.expression, 'question');
+      expect(resolved.presentation.animate, isTrue);
+      expect(resolved.statusLabel, 'label-thinking');
+
+      final dm = _resolve(
+        surface: PotSurface.dm,
+        presentation: const PotPresentation(
+          mood: PotMood.working,
+          badge: PotBadge.working,
+          animate: true,
+        ),
+      );
+      expect(dm.presentation.mood, PotMood.working);
+      expect(dm.presentation.badge, PotBadge.working);
+
+      final fakeWins = _resolve(
+        presentation: presentation,
+        fake: const PotAvatarFake(
+          mood: PotMood.done,
+          badge: PotBadge.lead,
+          expression: 'heart',
+          animate: false,
+        ),
+      );
+      expect(fakeWins.presentation.mood, PotMood.done);
+      expect(fakeWins.presentation.badge, PotBadge.lead);
+      expect(fakeWins.presentation.expression, 'heart');
+      expect(fakeWins.presentation.animate, isFalse);
+    });
+
+    test('disconnected keeps the static look and stops live performance', () {
+      final image = MemoryImage(Uint8List.fromList(_png));
+      final working = _resolve(
+        image: image,
+        facts: const PotAvatarFacts(status: 'working'),
+        connected: false,
+      );
+      expect(working.presentation.mood, PotMood.working);
+      expect(working.presentation.badge, PotBadge.working);
+      expect(working.presentation.animate, isFalse);
+      expect(working.naturalIdle, isFalse);
+
+      final fakeLive = _resolve(
+        fake: const PotAvatarFake(
+          mood: PotMood.replying,
+          expression: 'heart',
+          animate: true,
+        ),
+        connected: false,
+      );
+      expect(fakeLive.presentation.mood, PotMood.replying);
+      expect(fakeLive.presentation.animate, isFalse);
+      expect(fakeLive.naturalIdle, isFalse);
     });
 
     test('history is static identity with no live state or expression', () {
@@ -146,6 +357,12 @@ void main() {
           state: 'paused',
           status: 'working',
           needsYou: 3,
+        ),
+        presentation: const PotPresentation(
+          mood: PotMood.replying,
+          badge: PotBadge.typing,
+          expression: 'heart',
+          animate: true,
         ),
         labelOf: (_) => 'should not be read',
       );
@@ -194,16 +411,18 @@ void main() {
       expect(resolved.naturalIdle, isTrue);
     });
 
-    test('a fake image falls back to the real image and identity colour', () {
+    test('a fake image falls back to the real image and palette colour', () {
       final image = MemoryImage(Uint8List.fromList(_png));
       final fallback = _resolve(
+        surface: PotSurface.dm,
+        avatarColor: 2,
         fake: const PotAvatarFake(mode: PotMode.image),
         image: image,
       );
       expect(fallback.mode, PotMode.image);
       expect(fallback.image, same(image));
       expect(fallback.shapeId, 'blob');
-      expect(fallback.color, _identity);
+      expect(fallback.color, PircPot.paletteMono[1]);
 
       final custom = MemoryImage(Uint8List(1));
       final chosen = _resolve(
@@ -236,22 +455,23 @@ void main() {
   });
 
   group('labels', () {
-    test('use the existing localized state labels', () {
+    test('use the dedicated localized state labels', () {
       final en = lookupAppLocalizations(const Locale('en'));
       expect(potAvatarStateLabel(en, PotMood.idle), 'Idle');
+      expect(potAvatarStateLabel(en, PotMood.received), 'Message received');
+      expect(potAvatarStateLabel(en, PotMood.thinking), 'Thinking');
+      expect(potAvatarStateLabel(en, PotMood.replying), 'Replying');
       expect(potAvatarStateLabel(en, PotMood.working), 'Working');
+      expect(potAvatarStateLabel(en, PotMood.waiting), 'Waiting for you');
+      expect(potAvatarStateLabel(en, PotMood.done), 'Completed');
       expect(potAvatarStateLabel(en, PotMood.paused), 'Paused');
       expect(potAvatarStateLabel(en, PotMood.off), 'Unavailable');
-      expect(potAvatarStateLabel(en, PotMood.done), 'Done');
-      for (final mood in [
-        PotMood.received,
-        PotMood.thinking,
-        PotMood.replying,
-        PotMood.waiting,
-      ]) {
-        expect(potAvatarStateLabel(en, mood), isEmpty, reason: mood.name);
-      }
+
       final zh = lookupAppLocalizations(const Locale('zh', 'TW'));
+      expect(potAvatarStateLabel(zh, PotMood.idle), '待命中');
+      expect(potAvatarStateLabel(zh, PotMood.received), '已收到訊息');
+      expect(potAvatarStateLabel(zh, PotMood.waiting), '等你處理');
+      expect(potAvatarStateLabel(zh, PotMood.done), '已完成');
       expect(potAvatarStateLabel(zh, PotMood.paused), '已暫停');
       expect(potAvatarStateLabel(zh, PotMood.off), '無法工作');
     });
@@ -338,13 +558,17 @@ void main() {
       final testerAvatar = sole(row('Tester'));
       expect(testerAvatar.mode, PotMode.creature);
       expect(testerAvatar.shapeId, 'blob');
-      expect(testerAvatar.color, _creature);
+      expect(testerAvatar.color, PircPot.paletteMono[1]);
+      expect(testerAvatar.phaseSeed, potAvatarPhaseSeed('p-tester'));
       expect(testerAvatar.presentation.mood, PotMood.working);
       expect(testerAvatar.statusLabel, 'Working');
 
       final researcher = sole(row('Researcher'));
       expect(researcher.mode, PotMode.image);
       expect(researcher.shapeId, 'circle');
+      expect(researcher.color, PircPot.paletteMono[2]);
+      expect(researcher.color, isNot(testerAvatar.color));
+      expect(researcher.phaseSeed, potAvatarPhaseSeed('p-research'));
       expect(researcher.image, isA<MemoryImage>());
 
       final members = find.descendant(
@@ -362,13 +586,20 @@ void main() {
         [PotSurface.group, PotSurface.group],
       );
       expect([for (final a in groupAvatars) a.ring], [false, true]);
-      expect(
+      expect([for (final a in groupAvatars) a.excludeSemantics], [true, true]);
+      // The fake is the controlled live speaker; the real member is static.
+      expect(groupAvatars[0].presentation.animate, isTrue);
+      expect(groupAvatars[1].presentation.animate, isFalse);
+      expect(groupAvatars[1].naturalIdle, isFalse);
+
+      final colored = tester.widget<Avatar>(
         find.descendant(
           of: row('Colored group'),
           matching: find.byType(Avatar),
         ),
-        findsOneWidget,
       );
+      expect(colored.color, 2);
+      expect(colored.name, 'Colored group');
       expect(
         find.descendant(
           of: row('Colored group'),
@@ -383,12 +614,14 @@ void main() {
       expect(header.surface, PotSurface.dm);
       expect(header.mode, PotMode.creature, reason: 'list fake is scoped');
       expect(header.shapeId, 'blob');
-      expect(header.color, _creature);
+      expect(header.color, PircPot.paletteMono.first);
+      expect(header.phaseSeed, potAvatarPhaseSeed('p-butler'));
       expect(header.presentation.mood, PotMood.replying);
       expect(header.presentation.badge, PotBadge.typing);
       expect(header.presentation.expression, 'heart');
       expect(header.presentation.animate, isFalse);
-      expect(header.statusLabel, isEmpty);
+      expect(header.statusLabel, 'Replying');
+      expect(header.excludeSemantics, isTrue);
 
       final history = sole(
         find.byWidgetPredicate((w) => w is Bubble && !w.mine),
@@ -398,9 +631,83 @@ void main() {
       expect(history.presentation.badge, isNull);
       expect(history.presentation.expression, isNull);
       expect(history.presentation.animate, isFalse);
+      expect(history.naturalIdle, isFalse);
       expect(history.statusLabel, isEmpty);
       expect(tester.takeException(), isNull);
     });
+
+    appTest('DM never shows whole-pot waiting or working from another '
+        'thread', (tester) async {
+      final fixture = ConversationFixture();
+      final gateway = fixture.install();
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 2000,
+        location: '/chat?open=pot:p-tester',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      PircPotAvatar header() => tester.widget<PircPotAvatar>(
+        find.descendant(
+          of: find.byType(ThreadHeader),
+          matching: find.byType(PircPotAvatar),
+        ),
+      );
+      // Tester's real whole-pot status is working, but the DM legacy
+      // fallback cannot borrow it without thread-scoped facts.
+      expect(header().presentation.mood, PotMood.idle);
+      expect(header().presentation.animate, isTrue);
+      expect(header().statusLabel, 'Idle');
+
+      container.read(routerProvider).go('/chat');
+      await tester.pumpAndSettle();
+      final listAvatar = tester.widget<PircPotAvatar>(
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is ChatRow && w.title == 'Tester',
+          ),
+          matching: find.byType(PircPotAvatar),
+        ),
+      );
+      expect(listAvatar.presentation.mood, PotMood.working);
+      expect(listAvatar.presentation.animate, isTrue);
+    });
+
+    appTest(
+      'disconnected stops list performance without claiming the pot is off',
+      (tester) async {
+        final fixture = ConversationFixture();
+        final gateway = fixture.install();
+        await pumpApp(
+          tester,
+          gateway: gateway,
+          width: 375,
+          height: 2000,
+          location: '/chat',
+          overrides: [
+            clockProvider.overrideWithValue(() => fixedNow),
+            appConnectionStateProvider.overrideWith(
+              (ref) => AppConnectionState.offline,
+            ),
+          ],
+          reduceMotion: true,
+        );
+        final avatar = tester.widget<PircPotAvatar>(
+          find.descendant(
+            of: find.byWidgetPredicate(
+              (w) => w is ChatRow && w.title == 'Tester',
+            ),
+            matching: find.byType(PircPotAvatar),
+          ),
+        );
+        expect(avatar.presentation.mood, PotMood.working);
+        expect(avatar.presentation.animate, isFalse);
+        expect(avatar.naturalIdle, isFalse);
+        expect(avatar.statusLabel, 'Working');
+      },
+    );
 
     appTest('profile and pot_form preview use the profile surface, keep the '
         'anchors and preserve the picker controls', (tester) async {
@@ -441,6 +748,7 @@ void main() {
       expect(profile.seed, 4);
       expect(profile.color, const Color(0xFF778899));
       expect(profile.diameter, AvatarSize.lg.diameter);
+      expect(profile.excludeSemantics, isTrue);
       final pane = tester
           .widget<AdaptiveScaffold>(find.byType(AdaptiveScaffold))
           .paneController!;
@@ -467,11 +775,13 @@ void main() {
           .toList();
       expect(previews, hasLength(2));
       expect([for (final p in previews) p.diameter], [88.0, 28.0]);
+      expect([for (final p in previews) p.excludeSemantics], [false, true]);
       for (final preview in previews) {
         expect(preview.surface, PotSurface.profile);
         expect(preview.shapeId, 'cat');
         expect(preview.seed, 4);
         expect(preview.color, const Color(0xFF778899));
+        expect(preview.statusLabel, 'Idle');
       }
       final large = find.descendant(
         of: find.byType(PotLookForm),
@@ -525,6 +835,11 @@ void main() {
         previews.map((p) => p.color),
         everyElement(const Color(0xFFABCDEF)),
       );
+      expect(
+        [for (final p in previews) p.excludeSemantics],
+        [false, true],
+        reason: 'top preview only; small preview is excluded',
+      );
       expect(find.byType(AvatarPicker), findsOneWidget);
       expect(find.byKey(const ValueKey('pot-name')), findsOneWidget);
       expect(
@@ -535,6 +850,56 @@ void main() {
             .uri
             .queryParameters['open'],
         'new-pot',
+      );
+    });
+
+    appTest('pot_form swatches match the pot preview and only pots use the '
+        'F palette', (tester) async {
+      final fixture = ChatFixture();
+      final gateway = fixture.install();
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 2000,
+        location: '/chat?open=new-pot',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      PircPotAvatar preview() => tester.widget<PircPotAvatar>(
+        find.descendant(
+          of: find.byType(PotLookForm),
+          matching: find.byWidgetPredicate(
+            (w) => w is PircPotAvatar && w.diameter == AvatarSize.lg.diameter,
+          ),
+        ),
+      );
+      expect(preview().color, PircPot.paletteMono[0]);
+      for (var color = 1; color <= 5; color++) {
+        final swatch = tester.widget<AvatarSwatch>(
+          find.byKey(ValueKey('swatch-$color')),
+        );
+        expect(swatch.color, potPaletteColor(color), reason: 'swatch $color');
+        expect(swatch.color, PircPot.paletteMono[color - 1]);
+      }
+      await tester.tap(find.byKey(const ValueKey('swatch-3')));
+      await tester.pumpAndSettle();
+      final chosen = tester.widget<AvatarSwatch>(
+        find.byKey(const ValueKey('swatch-3')),
+      );
+      expect(preview().color, chosen.color);
+      expect(preview().color, PircPot.paletteMono[2]);
+      expect(preview().color, isNot(PircPot.paletteMono[0]));
+      expect(
+        tester
+            .widgetList<PircPotAvatar>(
+              find.descendant(
+                of: find.byType(PotLookForm),
+                matching: find.byType(PircPotAvatar),
+              ),
+            )
+            .map((p) => p.color),
+        everyElement(PircPot.paletteMono[2]),
       );
     });
   });

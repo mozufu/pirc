@@ -339,6 +339,8 @@ class PotAvatar extends ConsumerWidget {
     this.withStatus = false,
     this.ring,
     this.surface = PotSurface.list,
+    this.presentation,
+    this.excludeSemantics = false,
   });
 
   final PotSummary pot;
@@ -351,6 +353,12 @@ class PotAvatar extends ConsumerWidget {
 
   /// Where this avatar is shown; scopes test overrides and live facts.
   final PotSurface surface;
+
+  /// Scoped-fact presentation from the pure state resolver, when supplied.
+  final PotPresentation? presentation;
+
+  /// True when the surrounding text already names the state in this zone.
+  final bool excludeSemantics;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => PotAvatarView(
@@ -365,7 +373,9 @@ class PotAvatar extends ConsumerWidget {
       status: pot.status,
       needsYou: pot.needsYou,
     ),
+    presentation: presentation,
     background: ring,
+    excludeSemantics: excludeSemantics,
   );
 }
 
