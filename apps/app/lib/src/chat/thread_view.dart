@@ -109,8 +109,17 @@ class _ThreadRowState extends State<_ThreadRow> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      _child ??= widget.builder(context, widget.message);
+  Widget build(BuildContext context) {
+    // Riverpod pauses its subscriptions while TickerMode is off (an open
+    // side pane covers the conversation). Rebuild the child on a parent
+    // rebuild there so paused consumers pick up their loaded values;
+    // active rows reuse the child.
+    final cached = _child;
+    if (cached != null && TickerMode.valuesOf(context).enabled) return cached;
+    final child = widget.builder(context, widget.message);
+    _child = child;
+    return child;
+  }
 }
 
 class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {

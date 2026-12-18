@@ -101,6 +101,25 @@ class _DisposeProbeState extends State<_DisposeProbe> {
   Widget build(BuildContext context) => widget.child;
 }
 
+final _inactiveRowValue = NotifierProvider<_InactiveRowValue, String>(
+  _InactiveRowValue.new,
+);
+
+class _InactiveRowValue extends Notifier<String> {
+  @override
+  String build() => 'one';
+
+  void set(String value) => state = value;
+}
+
+Widget _inactiveRowBuilder(BuildContext context, Message message) => Consumer(
+  builder: (context, ref, _) => Text('value ${ref.watch(_inactiveRowValue)}'),
+);
+
+Widget _inactiveBubbleBuilder(ThreadMessage message) => Consumer(
+  builder: (context, ref, _) => Text('value ${ref.watch(_inactiveRowValue)}'),
+);
+
 void main() {
   group('WorkTimeline rows', () {
     testWidgets('builds only the visible rows, not the whole history', (
@@ -363,6 +382,50 @@ void main() {
         expect(find.text('all green output'), findsOneWidget);
       },
     );
+    testWidgets('inactive rows refresh their child on a parent rebuild', (
+      tester,
+    ) async {
+      await _size(tester);
+      final container = ProviderContainer(
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      );
+      addTearDown(container.dispose);
+      final messages = [_message(0)];
+      Widget build() => UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: appTheme(Brightness.light),
+          locale: const Locale('en'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: TickerMode(
+              enabled: false,
+              child: WorkTimeline(
+                messages: messages,
+                messageBuilder: _inactiveRowBuilder,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(build());
+      expect(find.text('value one'), findsOneWidget);
+
+      container.read(_inactiveRowValue.notifier).set('two');
+      await tester.pump();
+      expect(
+        find.text('value one'),
+        findsOneWidget,
+        reason: 'Riverpod pauses the watched value while TickerMode is off',
+      );
+
+      // A parent rebuild while the row is inactive refreshes its child with
+      // the provider value cached during the pause.
+      await tester.pumpWidget(build());
+      await tester.pump();
+      expect(find.text('value two'), findsOneWidget);
+    });
   });
 
   group('ThreadMessageList rows', () {
@@ -478,5 +541,53 @@ void main() {
       expect(find.text('bubble 1 two'), findsOneWidget);
       expect(find.text('bubble 1 one'), findsNothing);
     });
+    testWidgets(
+      'inactive thread rows refresh their bubble on a parent rebuild',
+      (tester) async {
+        await _size(tester);
+        final container = ProviderContainer(
+          overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        );
+        addTearDown(container.dispose);
+        final messages = [_threadMessage(1, body: 'Body 1')];
+        Widget avatarOf(ThreadMessage _) =>
+            const SizedBox.square(dimension: 20);
+        Widget build() => UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: appTheme(Brightness.light),
+            locale: const Locale('en'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: Scaffold(
+              body: TickerMode(
+                enabled: false,
+                child: ThreadMessageList(
+                  view: ThreadView(messages: messages),
+                  avatarOf: avatarOf,
+                  bubbleOf: _inactiveBubbleBuilder,
+                  onLoadOlder: () {},
+                  onNewestShown: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpWidget(build());
+        expect(find.text('value one'), findsOneWidget);
+
+        container.read(_inactiveRowValue.notifier).set('two');
+        await tester.pump();
+        expect(
+          find.text('value one'),
+          findsOneWidget,
+          reason: 'Riverpod pauses the watched value while TickerMode is off',
+        );
+
+        await tester.pumpWidget(build());
+        await tester.pump();
+        expect(find.text('value two'), findsOneWidget);
+      },
+    );
   });
 }

@@ -76,7 +76,14 @@ class _TimelineRowState extends State<_TimelineRow> {
   }
 
   @override
-  Widget build(BuildContext context) => _child ??= _build(context);
+  Widget build(BuildContext context) {
+    // Like the thread list, reuse the child only while this row is active.
+    final cached = _child;
+    if (cached != null && TickerMode.valuesOf(context).enabled) return cached;
+    final child = _build(context);
+    _child = child;
+    return child;
+  }
 
   Widget _build(BuildContext context) {
     final entry =
