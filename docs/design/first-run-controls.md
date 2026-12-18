@@ -42,3 +42,25 @@ UI-gate reference, not an acceptance record or device result; see
   with the latest app mark rather than the F avatar painter. Tests:
   `packages/pirc_ui/test/brand_mark_test.dart`. No golden images are added in
   this batch.
+
+## Welcome screen and preferences sheet
+
+- **Files:** `apps/app/lib/src/first_run/welcome_screen.dart`
+  (`WelcomeScreen({super.key, required VoidCallback onStart})`). The welcome is
+  a static brand visual (`PircBrandMark`, outlined with `line.strong` like the
+  app-icon previews so it reads on `surface.grouped`), concise localized copy,
+  one primary **Get started** (`FilledButton`) and a secondary text action for
+  **Language & appearance**. It requests no permissions and has no ticker.
+- **Preferences sheet:** uses `showPircSheet` with `grouped: true` and E22
+  `GroupLabel` / `GroupedList` / `PircOptionRow` check rows. It reuses the
+  current `languageProvider`, `themeModeProvider`, `textScaleProvider` and
+  `motionPreferenceProvider`, applies changes immediately (title and copy
+  follow locale changes through `titleBuilder`) and persists locally. Defaults
+  are follow-system language, appearance and motion effects plus default text
+  size; all four groups stay in the sheet until closed. Back, scrim, Escape and
+  the close button dismiss the sheet before the welcome leaves.
+- **States/tests:** light/dark, narrow width, 195% combined text scale, keyboard
+  inset, immediate apply/persist/reopen, Back order, focus, headings/buttons
+  and selected-row semantics are covered by `apps/app/test/welcome_screen_test.dart`
+  with `apps/app/test/support/welcome_test_harness.dart`. No golden images are
+  added in this batch.
