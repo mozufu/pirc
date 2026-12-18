@@ -156,6 +156,21 @@ class PairingV2Controller extends Notifier<PairingV2State> {
   @override
   PairingV2State build() {
     ref.onDispose(_close);
+    ref.listen(connectionProvider.select((status) => status.phase), (_, phase) {
+      if (state.phase != PairingV2Phase.paired) return;
+      if (phase == ConnectionPhase.online) {
+        _close();
+        state = const PairingV2State(PairingV2Phase.address);
+      } else if (phase == ConnectionPhase.unpaired ||
+          phase == ConnectionPhase.upgradeRequired ||
+          phase == ConnectionPhase.signedOut) {
+        _close();
+        state = const PairingV2State(
+          PairingV2Phase.failed,
+          problem: PairingV2Problem.failed,
+        );
+      }
+    });
     return const PairingV2State(PairingV2Phase.address);
   }
 
@@ -365,8 +380,10 @@ class PairingV2Controller extends Notifier<PairingV2State> {
     Uri gateway,
     String token,
   ) async {
-    // Keep the claiming state while the token is saved and the connection
-    // starts; the router shows success only once it is really online.
+    // The token is being saved and the connection started. Keep the
+    // saved-pairing wait state (not a success state): no second request or
+    // restart action is offered while it connects or retries.
+    state = before.copyWith(phase: PairingV2Phase.paired);
     try {
       await ref.read(connectionProvider.notifier).savePairing(gateway, token);
     } on Exception {
@@ -379,9 +396,24 @@ class PairingV2Controller extends Notifier<PairingV2State> {
       return;
     }
     if (!ref.mounted || generation != _generation) return;
+    final phase = ref.read(connectionProvider).phase;
     _close();
-    // A later pairing starts from the address again.
-    state = const PairingV2State(PairingV2Phase.address);
+    state = switch (phase) {
+      ConnectionPhase.online => const PairingV2State(PairingV2Phase.address),
+      // The token is saved: stay on the pairing page while it connects or
+      // retries, instead of offering a second request.
+      ConnectionPhase.connecting ||
+      ConnectionPhase.offline ||
+      ConnectionPhase.starting => before.copyWith(phase: PairingV2Phase.paired),
+      ConnectionPhase.upgradeRequired => before.copyWith(
+        phase: PairingV2Phase.failed,
+        problem: PairingV2Problem.appTooOld,
+      ),
+      ConnectionPhase.unpaired || ConnectionPhase.signedOut => before.copyWith(
+        phase: PairingV2Phase.failed,
+        problem: PairingV2Problem.failed,
+      ),
+    };
   }
 
   /// The request's end came. A claim on its way is not thrown away: the

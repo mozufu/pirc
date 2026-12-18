@@ -165,12 +165,13 @@ class PairingState {
   final PairingProblem? problem;
 }
 
-/// Lives only while the pairing page shows it, so a page shown again after
-/// the pairing ended starts idle, not "Paired".
-final pairingProvider =
-    NotifierProvider.autoDispose<PairingController, PairingState>(
-      PairingController.new,
-    );
+/// Kept across the connection frame's loading page while a saved pairing
+/// connects, so an offline retry still resumes the pairing wait state rather
+/// than showing a second pairing form. The controller resets to idle when
+/// the connection ends in a state that needs a new pairing.
+final pairingProvider = NotifierProvider<PairingController, PairingState>(
+  PairingController.new,
+);
 
 /// Checks a pasted link with `ApiClient.connect()` before saving the token.
 /// A second Pair press while a check or save is running is ignored; a failed
@@ -182,7 +183,26 @@ class PairingController extends Notifier<PairingState> {
   int _generation = 0;
 
   @override
-  PairingState build() => const PairingState(PairingPhase.idle);
+  PairingState build() {
+    ref.listen(connectionProvider.select((status) => status.phase), (_, phase) {
+      if (state.phase == PairingPhase.checking &&
+          (phase == ConnectionPhase.connecting ||
+              phase == ConnectionPhase.offline)) {
+        // savePairing has written the token and started the connection:
+        // show the saved-pairing wait state instead of leaving the form
+        // interactive while the first connection is still in flight.
+        state = const PairingState(PairingPhase.paired);
+        return;
+      }
+      if (state.phase != PairingPhase.paired) return;
+      if (phase == ConnectionPhase.unpaired ||
+          phase == ConnectionPhase.upgradeRequired ||
+          phase == ConnectionPhase.signedOut) {
+        state = const PairingState(PairingPhase.idle);
+      }
+    });
+    return const PairingState(PairingPhase.idle);
+  }
 
   Future<void> submit(String text) async {
     if (_submitting ||
@@ -246,7 +266,12 @@ class PairingController extends Notifier<PairingState> {
       if (!ref.mounted || generation != _generation) return;
       final connection = ref.read(connectionProvider);
       state = switch (connection.phase) {
-        ConnectionPhase.online => const PairingState(PairingPhase.paired),
+        // The token is saved. Stay on the pairing page while the connection
+        // starts or retries; the router shows success only once online.
+        ConnectionPhase.online ||
+        ConnectionPhase.connecting ||
+        ConnectionPhase.offline ||
+        ConnectionPhase.starting => const PairingState(PairingPhase.paired),
         ConnectionPhase.upgradeRequired => const PairingState(
           PairingPhase.invalid,
           problem: PairingProblem.appTooOld,
@@ -255,12 +280,6 @@ class PairingController extends Notifier<PairingState> {
           PairingPhase.invalid,
           problem: PairingProblem.tokenRefused,
         ),
-        ConnectionPhase.offline ||
-        ConnectionPhase.connecting => const PairingState(
-          PairingPhase.invalid,
-          problem: PairingProblem.unreachable,
-        ),
-        ConnectionPhase.starting ||
         ConnectionPhase.signedOut => const PairingState(
           PairingPhase.invalid,
           problem: PairingProblem.failed,

@@ -13,6 +13,7 @@ import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/platform/links.dart';
 import 'package:pirc_app/src/platform/scanner.dart';
+import 'package:pirc_app/src/router.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -23,6 +24,28 @@ final _start = DateTime(2026, 11, 27, 9);
 const _poll = Duration(seconds: 1);
 
 /// A Gateway with one pairing v2 request, `p1`.
+class _PairingGateway extends FakeGateway {
+  int capabilitiesCalls = 0;
+  bool failCapabilities = false;
+  int? holdCapabilityCall;
+  Completer<void>? holdAtCapability;
+
+  @override
+  Future<ApiResponse> answer(ApiRequest request) async {
+    if (request.method == 'GET' && request.path == '/api/capabilities') {
+      capabilitiesCalls++;
+      if (holdCapabilityCall == capabilitiesCalls) {
+        await holdAtCapability!.future;
+      }
+      if (failCapabilities) {
+        requests.add(request);
+        throw const TransportException('down');
+      }
+    }
+    return super.answer(request);
+  }
+}
+
 class _Pairing {
   _Pairing() {
     gateway.json['POST /api/pairing/requests'] = (request) {
@@ -77,7 +100,7 @@ class _Pairing {
     });
   }
 
-  final gateway = FakeGateway();
+  final gateway = _PairingGateway();
   final links = FakeAppLinks();
   final saved = Saved.unpaired();
   final created = <ApiRequest>[];
@@ -387,6 +410,66 @@ void main() {
         _status(tester),
         'Too many pairing requests are open on the Gateway. Try again in a few minutes.',
       );
+    });
+
+    appTest('a saved pairing waits offline and retries the connection', (
+      tester,
+    ) async {
+      final p = _Pairing();
+      final hold = Completer<void>();
+      p.gateway
+        ..failCapabilities = true
+        ..holdCapabilityCall = 1
+        ..holdAtCapability = hold;
+      final container = await p.pump(tester);
+      await p.begin(tester);
+      await p.approve(tester);
+      await tester.enterText(
+        find.byKey(const Key('pairing-v2-code')),
+        '123456',
+      );
+      await tester.tap(find.byKey(const Key('pairing-v2-claim')));
+      for (var i = 0; i < 20 && p.gateway.capabilitiesCalls < 1; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      await tester.pump();
+      expect(p.gateway.capabilitiesCalls, 1);
+      expect(
+        container.read(connectionProvider).phase,
+        ConnectionPhase.connecting,
+      );
+      expect(container.read(routerProvider).state.uri.path, '/pair');
+      expect(find.text('Paired and connected'), findsNothing);
+      expect(p.saved.secrets.values[deviceTokenKey], 'pirc_dev_v2');
+
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
+      expect(container.read(routerProvider).state.uri.path, '/pair');
+      expect(find.byKey(const Key('pairing-v2-paired')), findsOneWidget);
+      expect(find.text('The Gateway could not be reached.'), findsOneWidget);
+      final retry = find.byKey(const Key('pairing-v2-retry'));
+      expect(retry, findsOneWidget);
+      expect(tester.widget(retry), isA<FilledButton>());
+      expect(find.byKey(const Key('pairing-v2-start')), findsNothing);
+      expect(find.byKey(const Key('pairing-v2-code')), findsNothing);
+      expect(find.byKey(const Key('pairing-v2-claim')), findsNothing);
+      expect(find.byKey(const Key('pairing-v2-restart')), findsNothing);
+      expect(find.text('Paired. Connecting…'), findsNothing);
+      expect(find.text('Paired and connected'), findsNothing);
+      expect(p.created, hasLength(1));
+      expect(p.saved.secrets.values[deviceTokenKey], 'pirc_dev_v2');
+      final claimsBefore = p.claims.length;
+
+      p.gateway.failCapabilities = false;
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(p.gateway.capabilitiesCalls, 2);
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      expect(container.read(routerProvider).state.uri.path, '/chat');
+      expect(p.saved.secrets.values[deviceTokenKey], 'pirc_dev_v2');
+      expect(p.created, hasLength(1));
+      expect(p.claims.length, claimsBefore);
     });
 
     appTest('a browser that cannot open leaves the address to open', (

@@ -11,6 +11,7 @@ import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/connection/pairing.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/work/session_controller.dart';
 import 'package:pirc_app/src/work/timeline.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -303,6 +304,138 @@ void main() {
     expect(gateway.sent('GET', '/api/capabilities'), hasLength(2));
     expect(saved.secrets.values[deviceTokenKey], 'new-token');
     expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+  });
+
+  testWidgets('a saved pairing stays on Pair while connecting', (tester) async {
+    final gateway = _PairingRouteGateway();
+    final saved = Saved.unpaired();
+    final hold = Completer<void>();
+    gateway
+      ..holdCapabilityCall = 2
+      ..holdAtCapability = hold;
+    final container = await pumpApp(tester, gateway: gateway, saved: saved);
+    await tester.enterText(find.byKey(const Key('pairing-link')), _link);
+    await tester.tap(find.byKey(const Key('pairing-submit')));
+    for (var i = 0; i < 20 && gateway.capabilitiesCalls < 2; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    await tester.pump();
+    expect(gateway.capabilitiesCalls, 2);
+    expect(
+      container.read(connectionProvider).phase,
+      ConnectionPhase.connecting,
+    );
+    expect(container.read(routerProvider).state.uri.path, '/pair');
+    expect(find.byType(LoadingOverlay), findsOneWidget);
+    expect(find.byKey(const Key('pairing-submit')), findsNothing);
+    expect(
+      find.byKey(const Key('pairing-link'), skipOffstage: false),
+      findsNothing,
+    );
+    expect(find.text('Paired'), findsNothing);
+    expect(find.text('Paired and connected'), findsNothing);
+    expect(saved.secrets.values[deviceTokenKey], 'new-token');
+
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+    expect(container.read(routerProvider).state.uri.path, '/chat');
+    expect(saved.secrets.values[deviceTokenKey], 'new-token');
+  });
+
+  testWidgets('a saved pairing that fails while connecting keeps its offline '
+      'retry', (tester) async {
+    final hold = Completer<void>();
+    final gateway = _PairingRouteGateway()
+      ..holdCapabilityCall = 2
+      ..holdAtCapability = hold
+      ..failCapabilities = true
+      ..failFromCapability = 2;
+    final saved = Saved.unpaired();
+    final container = await pumpApp(tester, gateway: gateway, saved: saved);
+    await tester.enterText(find.byKey(const Key('pairing-link')), _link);
+    await tester.tap(find.byKey(const Key('pairing-submit')));
+    for (var i = 0; i < 20 && gateway.capabilitiesCalls < 2; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    await tester.pump();
+    expect(gateway.capabilitiesCalls, 2);
+    expect(
+      container.read(connectionProvider).phase,
+      ConnectionPhase.connecting,
+    );
+    expect(find.byType(LoadingOverlay), findsOneWidget);
+    expect(container.read(routerProvider).state.uri.path, '/pair');
+    expect(saved.secrets.values[deviceTokenKey], 'new-token');
+
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
+    expect(container.read(routerProvider).state.uri.path, '/pair');
+    expect(find.byKey(const Key('pairing-status')), findsOneWidget);
+    expect(find.text('The Gateway could not be reached.'), findsOneWidget);
+    final retry = find.byKey(const Key('pairing-retry'));
+    expect(retry, findsOneWidget);
+    expect(tester.widget(retry), isA<FilledButton>());
+    expect(find.byKey(const Key('pairing-submit')), findsNothing);
+    expect(
+      find.byKey(const Key('pairing-link'), skipOffstage: false),
+      findsNothing,
+    );
+    expect(find.text('Paired'), findsNothing);
+    expect(find.text('Paired and connected'), findsNothing);
+    expect(saved.secrets.values[deviceTokenKey], 'new-token');
+    expect(gateway.capabilitiesCalls, 2);
+
+    gateway.failCapabilities = false;
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(gateway.capabilitiesCalls, 3);
+    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+    expect(container.read(routerProvider).state.uri.path, '/chat');
+    expect(saved.secrets.values[deviceTokenKey], 'new-token');
+  });
+
+  testWidgets('an offline saved pairing retries the connection only', (
+    tester,
+  ) async {
+    final gateway = _PairingRouteGateway()
+      ..failCapabilities = true
+      ..failFromCapability = 2;
+    final saved = Saved.unpaired();
+    final container = await pumpApp(tester, gateway: gateway, saved: saved);
+    await tester.enterText(find.byKey(const Key('pairing-link')), _link);
+    await tester.tap(find.byKey(const Key('pairing-submit')));
+    for (var i = 0; i < 20; i++) {
+      if (container.read(connectionProvider).phase == ConnectionPhase.offline) {
+        break;
+      }
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    await tester.pump();
+    expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
+    expect(container.read(routerProvider).state.uri.path, '/pair');
+    expect(find.text('The Gateway could not be reached.'), findsOneWidget);
+    final retry = find.byKey(const Key('pairing-retry'));
+    expect(retry, findsOneWidget);
+    expect(tester.widget(retry), isA<FilledButton>());
+    expect(find.byKey(const Key('pairing-submit')), findsNothing);
+    expect(
+      find.byKey(const Key('pairing-link'), skipOffstage: false),
+      findsNothing,
+    );
+    expect(find.text('Paired'), findsNothing);
+    expect(find.text('Paired and connected'), findsNothing);
+    expect(gateway.capabilitiesCalls, 2);
+    expect(saved.secrets.values[deviceTokenKey], 'new-token');
+
+    gateway.failCapabilities = false;
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(gateway.capabilitiesCalls, 3);
+    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+    expect(container.read(routerProvider).state.uri.path, '/chat');
+    expect(saved.secrets.values[deviceTokenKey], 'new-token');
   });
 
   testWidgets('a wrong link says so and saves nothing', (tester) async {
@@ -1439,6 +1572,32 @@ class _Refusing extends FakeGateway {
   Future<ApiResponse> answer(ApiRequest request) async {
     requests.add(request);
     return apiError(status, code);
+  }
+}
+
+/// A Gateway whose capabilities calls can be held or refused, to observe the
+/// connecting and offline pairing states.
+class _PairingRouteGateway extends FakeGateway {
+  int capabilitiesCalls = 0;
+  bool failCapabilities = false;
+  int failFromCapability = 1;
+  int? holdCapabilityCall;
+  Completer<void>? holdAtCapability;
+
+  @override
+  Future<ApiResponse> answer(ApiRequest request) async {
+    if (request.method == 'GET' && request.path == '/api/capabilities') {
+      capabilitiesCalls++;
+      final call = capabilitiesCalls;
+      if (holdCapabilityCall == call) {
+        await holdAtCapability!.future;
+      }
+      if (failCapabilities && call >= failFromCapability) {
+        requests.add(request);
+        throw const TransportException('down');
+      }
+    }
+    return super.answer(request);
   }
 }
 

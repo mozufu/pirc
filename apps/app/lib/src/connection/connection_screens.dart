@@ -19,6 +19,7 @@ import 'connection.dart';
 import 'hints.dart';
 import 'pairing.dart';
 import 'pairing_v2.dart';
+import 'pairing_wait.dart';
 import 'pairing_widgets.dart';
 import 'rotation.dart';
 import 'storage.dart';
@@ -59,6 +60,9 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   void initState() {
     super.initState();
     _manualOpen = ref.read(scannerProvider) == null;
+    if (ref.read(pairingV2EnabledProvider)) {
+      _v2Mode = ref.read(pairingV2Provider).phase != PairingV2Phase.address;
+    }
     // Pairing again keeps the Gateway address that was used.
     _address.text =
         ref.read(sharedPreferencesProvider).getString(PrefKeys.gatewayUrl) ??
@@ -494,6 +498,33 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     ];
   }
 
+  List<Widget> _savedChildren(
+    AppLocalizations l10n,
+    TextTheme text,
+    bool expired,
+  ) => [
+    Semantics(
+      header: true,
+      child: Text(l10n.pairTitle, style: text.headlineSmall),
+    ),
+    if (expired) ...[
+      const SizedBox(height: PircSpacing.stackMd),
+      PairingFeedback(
+        key: const Key('pairing-expired'),
+        tone: PairingFeedbackTone.warning,
+        icon: LucideIcons.clock,
+        text: l10n.pairExpired,
+      ),
+    ],
+    const SizedBox(height: PircSpacing.stackLg),
+    PairingCard(
+      child: PairingSavedConnection(
+        statusKey: const Key('pairing-status'),
+        retryKey: const Key('pairing-retry'),
+      ),
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -508,9 +539,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     ref.listen(pairLinkInboxProvider, (_, link) {
       if (link != null) setState(() => _fill(link));
     });
-    final checking =
-        pairing.phase == PairingPhase.checking ||
-        pairing.phase == PairingPhase.paired;
+    final checking = pairing.phase == PairingPhase.checking;
     final problem = switch (pairing.problem) {
       PairingProblem.notALink => l10n.pairNotALink,
       PairingProblem.tokenRefused => l10n.pairTokenRefused,
@@ -539,6 +568,8 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
           expired,
         );
       }
+    } else if (pairing.phase == PairingPhase.paired) {
+      children = _savedChildren(l10n, text, expired);
     } else {
       children = _linkModeChildren(
         context,
@@ -602,6 +633,29 @@ class _PairingV2FlowState extends ConsumerState<PairingV2Flow> {
     final text = Theme.of(context).textTheme;
     final flow = widget.state;
     final controller = ref.read(pairingV2Provider.notifier);
+    if (flow.phase == PairingV2Phase.paired) {
+      return Column(
+        key: ValueKey('pairing-v2-${flow.phase.name}'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(l10n.pairV2Title, style: text.headlineSmall),
+          ),
+          if (flow.deviceName.isNotEmpty) ...[
+            const SizedBox(height: PircSpacing.stackSm),
+            Text(l10n.pairV2Device(flow.deviceName), style: text.bodySmall),
+          ],
+          const SizedBox(height: PircSpacing.stackLg),
+          PairingCard(
+            child: PairingSavedConnection(
+              statusKey: const Key('pairing-v2-status'),
+              retryKey: const Key('pairing-v2-retry'),
+            ),
+          ),
+        ],
+      );
+    }
     final status = switch (flow.phase) {
       PairingV2Phase.creating => l10n.pairV2Creating,
       PairingV2Phase.waiting => l10n.pairV2Waiting,
