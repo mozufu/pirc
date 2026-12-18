@@ -26,6 +26,18 @@ const int _paneHistoryLimit = 4;
 Object _paneIdentityOf(Widget? content) =>
     content == null ? _basePaneIdentity : content.key ?? content.runtimeType;
 
+/// Reads whether the IME is open from the nearest [MediaQuery] without
+/// registering a dependency on it. Gesture gates use this to see the live
+/// inset when a drag starts, updates or commits.
+bool _keyboardInsetOpen(BuildContext context) =>
+    (context
+            .getInheritedWidgetOfExactType<MediaQuery>()
+            ?.data
+            .viewInsets
+            .bottom ??
+        0) >
+    0;
+
 class _PaneEntry {
   _PaneEntry({required this.identity, required this.widget})
     : globalKey = GlobalKey(debugLabel: 'pane content');
@@ -236,7 +248,6 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
   double _currentHostWidth = 0;
   double _sideGestureHostWidth = 0;
   Object? _sideGestureTarget;
-  bool _sideKeyboardOpen = false;
   bool _sideRouteActive = true;
   bool _sideFocusGuardAttached = false;
   bool _sideGateCheckScheduled = false;
@@ -265,6 +276,14 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
   bool get _isWide =>
       _currentLayout == PircLayout.landscape ||
       _currentLayout == PircLayout.desktop;
+
+  bool get _sideKeyboardOpen => _keyboardInsetOpen(context);
+
+  void _onSideKeyboardOpened() {
+    if (_sidePhase == _SidePhase.dragging && !_sideDragCommitted) {
+      _markStaleSideGesture();
+    }
+  }
 
   @override
   void initState() {
@@ -1048,7 +1067,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     if (!_canStartEdgeBack()) return false;
     // The keyboard owns Back first (plan P1-1). Text fields and scrollables
     // still win their own gesture arena inside the edge region.
-    if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
+    if (_keyboardInsetOpen(context)) return false;
     return true;
   }
 
@@ -1123,7 +1142,6 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
 
   @override
   Widget build(BuildContext context) {
-    _sideKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     _sideRouteActive =
         TickerMode.valuesOf(context).enabled &&
         (ModalRoute.of(context)?.isCurrent ?? true);
@@ -1180,8 +1198,9 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
               body = _buildDesktopBody(context, layout, divider);
           }
 
+          Widget scaffold;
           if (layout == PircLayout.compact) {
-            return Scaffold(
+            scaffold = Scaffold(
               body: SafeArea(bottom: false, child: body),
               bottomNavigationBar: NavigationBar(
                 selectedIndex: widget.selectedIndex,
@@ -1196,31 +1215,76 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
                 ],
               ),
             );
-          }
-          if (layout == PircLayout.portrait) {
-            return Scaffold(body: SafeArea(child: body));
-          }
-          return Scaffold(
-            body: SafeArea(
-              child: Row(
-                children: [
-                  _Rail(
-                    width: layout.railWidth,
-                    destinations: widget.destinations,
-                    selectedIndex: widget.selectedIndex,
-                    onSelected: widget.onDestinationSelected,
-                    trailing: widget.trailing,
-                    badged: _badged,
-                  ),
-                  divider,
-                  Expanded(child: body),
-                ],
+          } else if (layout == PircLayout.portrait) {
+            scaffold = Scaffold(body: SafeArea(child: body));
+          } else {
+            scaffold = Scaffold(
+              body: SafeArea(
+                child: Row(
+                  children: [
+                    _Rail(
+                      width: layout.railWidth,
+                      destinations: widget.destinations,
+                      selectedIndex: widget.selectedIndex,
+                      onSelected: widget.onDestinationSelected,
+                      trailing: widget.trailing,
+                      badged: _badged,
+                    ),
+                    divider,
+                    Expanded(child: body),
+                  ],
+                ),
               ),
-            ),
+            );
+          }
+          final sideActionable =
+              _sideRouteActive &&
+              layout == PircLayout.portrait &&
+              !widget.sideFullPage &&
+              widget.side != null &&
+              widget.onSideDismiss != null;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              scaffold,
+              if (sideActionable)
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  width: 0,
+                  height: 0,
+                  child: _SideKeyboardWatcher(onOpened: _onSideKeyboardOpened),
+                ),
+            ],
           );
         },
       ),
     );
+  }
+}
+
+/// Watches the IME inset only while a portrait side pane can be dragged, so
+/// opening the keyboard mid-drag cancels that drag. The widget is a zero-size
+/// sibling, not an ancestor of the layout, and its own rebuilds do not touch
+/// the scaffold's body.
+class _SideKeyboardWatcher extends StatefulWidget {
+  const _SideKeyboardWatcher({required this.onOpened});
+
+  final VoidCallback onOpened;
+
+  @override
+  State<_SideKeyboardWatcher> createState() => _SideKeyboardWatcherState();
+}
+
+class _SideKeyboardWatcherState extends State<_SideKeyboardWatcher> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (open && !_open) widget.onOpened();
+    _open = open;
+    return const SizedBox.shrink();
   }
 }
 
