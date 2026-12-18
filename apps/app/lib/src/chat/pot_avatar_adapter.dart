@@ -116,10 +116,25 @@ class PotAvatarResolved {
   final ImageProvider? image;
 }
 
-/// F palette colour for the existing 1-based `avatarColor`; out-of-range
+/// The first five F creature colours shown by the existing 1–5 picker.
+final List<Color> potCreaturePalette = List<Color>.unmodifiable(
+  PircPot.paletteDefault.take(5),
+);
+
+/// F creature colour for the existing 1-based `avatarColor`; out-of-range
 /// values use the first colour. Only pots use this; ordinary account and
 /// group avatars keep their legacy identity colours.
 Color potPaletteColor(int avatarColor) {
+  final index = avatarColor - 1;
+  if (index < 0 || index >= potCreaturePalette.length) {
+    return potCreaturePalette.first;
+  }
+  return potCreaturePalette[index];
+}
+
+/// F solid-mode colour for the existing 1-based `avatarColor`; out-of-range
+/// values use the first colour.
+Color potSolidPaletteColor(int avatarColor) {
   final index = avatarColor - 1;
   if (index < 0 || index >= PircPot.paletteMono.length) {
     return PircPot.paletteMono.first;
@@ -197,6 +212,7 @@ PotAvatarResolved resolvePotAvatar({
   required PotPresentation? presentation,
   required int phaseSeed,
   required Color paletteColor,
+  required Color solidColor,
   required String Function(PotMood mood) statusLabelOf,
   required bool naturalIdle,
   bool connected = true,
@@ -219,7 +235,7 @@ PotAvatarResolved resolvePotAvatar({
     seed = fake.seed;
     resolvedPhaseSeed = fake.phaseSeed ?? phaseSeed;
     resolvedImage = mode == PotMode.image ? fake.image ?? realImage : null;
-    color = fake.color ?? paletteColor;
+    color = fake.color ?? (mode == PotMode.solid ? solidColor : paletteColor);
     showInitial = fake.showInitial;
   } else {
     mode = hasRealImage ? PotMode.image : PotMode.creature;
@@ -355,6 +371,7 @@ class PotAvatarView extends ConsumerWidget {
       presentation: presentation,
       phaseSeed: potAvatarPhaseSeed(potId),
       paletteColor: potPaletteColor(avatarColor),
+      solidColor: potSolidPaletteColor(avatarColor),
       statusLabelOf: (mood) => potAvatarStateLabel(l10n, mood),
       naturalIdle: ref.watch(idleMotionProvider),
       connected:

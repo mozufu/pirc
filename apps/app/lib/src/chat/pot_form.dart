@@ -332,6 +332,7 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
           image: _draft.avatarImage,
           bytes: _draft.avatarBytes,
           note: l10n.potAvatarNote,
+          palette: potCreaturePalette,
           onColor: (color) =>
               widget.onChanged(_draft.copyWith(avatarColor: color)),
           onPicture: (id, bytes) => widget.onChanged(
@@ -429,6 +430,7 @@ class AvatarPicker extends ConsumerStatefulWidget {
     required this.onColor,
     required this.onPicture,
     this.leading = const [],
+    this.palette,
   });
 
   /// The chosen colour, or null for none.
@@ -445,6 +447,10 @@ class AvatarPicker extends ConsumerStatefulWidget {
   /// The uploaded picture's ID and bytes, or nulls when it is removed.
   final void Function(String? id, Uint8List? bytes) onPicture;
   final List<Widget> leading;
+
+  /// Optional five-colour override for the pot form's creature swatches
+  /// (indexed by `color - 1`); null keeps the ordinary avatar colours.
+  final List<Color>? palette;
 
   @override
   ConsumerState<AvatarPicker> createState() => _AvatarPickerState();
@@ -526,6 +532,15 @@ class _AvatarPickerState extends ConsumerState<AvatarPicker> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final picture = avatarPicture(ref, widget.image, widget.bytes);
+    Color swatchColor(int color) {
+      final palette = widget.palette;
+      final index = color - 1;
+      if (palette != null && index >= 0 && index < palette.length) {
+        return palette[index];
+      }
+      return colors[avatarColorToken(color)];
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -542,10 +557,11 @@ class _AvatarPickerState extends ConsumerState<AvatarPicker> {
                 for (var color = 1; color <= 5; color++)
                   AvatarSwatch(
                     key: ValueKey('swatch-$color'),
-                    color: colors[avatarColorToken(color)],
+                    color: swatchColor(color),
                     selected: widget.color == color,
                     label: l10n.potAvatarColor(color),
                     onTap: () => widget.onColor(color),
+                    showCheck: widget.palette != null,
                   ),
                 _UploadSwatch(
                   picture: picture,
@@ -569,7 +585,7 @@ class _AvatarPickerState extends ConsumerState<AvatarPicker> {
 }
 
 /// `e-sw`: a 32 colour circle; the chosen one has a 2 gap and a 2 ink
-/// ring.
+/// ring, and a check mark with contrast against the swatch colour.
 class AvatarSwatch extends StatelessWidget {
   const AvatarSwatch({
     super.key,
@@ -579,6 +595,7 @@ class AvatarSwatch extends StatelessWidget {
     required this.onTap,
     this.image,
     this.child,
+    this.showCheck = false,
   });
 
   final Color color;
@@ -588,9 +605,24 @@ class AvatarSwatch extends StatelessWidget {
   final ImageProvider? image;
   final Widget? child;
 
+  /// Show the selected check mark on a plain colour swatch; the pot form
+  /// enables it with its creature palette.
+  final bool showCheck;
+
+  static Color _checkColor(Color background) {
+    final luminance =
+        0.299 * background.r + 0.587 * background.g + 0.114 * background.b;
+    return luminance < PircPot.eyeLuminanceThreshold
+        ? PircPot.eyeLight
+        : PircPot.eyeDark;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
+    final check = showCheck && selected && image == null && child == null
+        ? Icon(LucideIcons.check, size: 16, color: _checkColor(color))
+        : child;
     return Semantics(
       label: label,
       button: true,
@@ -619,7 +651,7 @@ class AvatarSwatch extends StatelessWidget {
                   ]
                 : null,
           ),
-          child: child,
+          child: check,
         ),
       ),
     );

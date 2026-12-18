@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/chat/pot_avatar_adapter.dart';
 import 'package:pirc_app/src/chat/pot_conversation_screen.dart';
@@ -39,6 +40,7 @@ PotAvatarResolved _resolve({
   presentation: presentation,
   phaseSeed: potAvatarPhaseSeed(potId),
   paletteColor: potPaletteColor(avatarColor),
+  solidColor: potSolidPaletteColor(avatarColor),
   statusLabelOf: labelOf ?? (mood) => mood.name,
   naturalIdle: naturalIdle,
   connected: connected,
@@ -56,7 +58,7 @@ void main() {
       expect(resolved.mode, PotMode.creature);
       expect(resolved.shapeId, 'blob');
       expect(resolved.seed, 1);
-      expect(resolved.color, PircPot.paletteMono.first);
+      expect(resolved.color, PircPot.paletteDefault.first);
       expect(resolved.image, isNull);
       expect(resolved.showInitial, isTrue);
       expect(resolved.phaseSeed, potAvatarPhaseSeed('p-butler'));
@@ -68,19 +70,26 @@ void main() {
     });
 
     test(
-      'F palette follows the 1-based avatar colour with a bounds fallback',
+      'F creature palette follows the first five 1-based avatar colours',
       () {
         for (var color = 1; color <= 5; color++) {
-          expect(potPaletteColor(color), PircPot.paletteMono[color - 1]);
+          expect(potPaletteColor(color), PircPot.paletteDefault[color - 1]);
           expect(
             _resolve(avatarColor: color).color,
-            PircPot.paletteMono[color - 1],
+            PircPot.paletteDefault[color - 1],
           );
         }
         expect(potPaletteColor(1), isNot(potPaletteColor(2)));
+        expect(potPaletteColor(1), isNot(PircPot.paletteMono.first));
+        expect(potCreaturePalette, PircPot.paletteDefault.take(5));
         for (final color in [0, -1, 6, 99]) {
-          expect(potPaletteColor(color), PircPot.paletteMono.first);
+          expect(potPaletteColor(color), PircPot.paletteDefault.first);
         }
+        for (var color = 1; color <= 5; color++) {
+          expect(potSolidPaletteColor(color), PircPot.paletteMono[color - 1]);
+        }
+        expect(potSolidPaletteColor(0), PircPot.paletteMono.first);
+        expect(potSolidPaletteColor(6), PircPot.paletteMono.first);
       },
     );
 
@@ -141,7 +150,7 @@ void main() {
       expect(idle.mode, PotMode.image);
       expect(idle.shapeId, 'circle');
       expect(idle.image, same(image));
-      expect(idle.color, PircPot.paletteMono[2]);
+      expect(idle.color, PircPot.paletteDefault[2]);
       expect(idle.showInitial, isFalse);
       expect(idle.presentation.badge, isNull);
 
@@ -422,7 +431,7 @@ void main() {
       expect(fallback.mode, PotMode.image);
       expect(fallback.image, same(image));
       expect(fallback.shapeId, 'blob');
-      expect(fallback.color, PircPot.paletteMono[1]);
+      expect(fallback.color, PircPot.paletteDefault[1]);
 
       final custom = MemoryImage(Uint8List(1));
       final chosen = _resolve(
@@ -430,6 +439,12 @@ void main() {
         image: image,
       );
       expect(chosen.image, same(custom));
+
+      final solid = _resolve(
+        avatarColor: 2,
+        fake: const PotAvatarFake(mode: PotMode.solid),
+      );
+      expect(solid.color, PircPot.paletteMono[1]);
     });
 
     test('a fake on history still keeps identity but is static', () {
@@ -558,7 +573,7 @@ void main() {
       final testerAvatar = sole(row('Tester'));
       expect(testerAvatar.mode, PotMode.creature);
       expect(testerAvatar.shapeId, 'blob');
-      expect(testerAvatar.color, PircPot.paletteMono[1]);
+      expect(testerAvatar.color, PircPot.paletteDefault[1]);
       expect(testerAvatar.phaseSeed, potAvatarPhaseSeed('p-tester'));
       expect(testerAvatar.presentation.mood, PotMood.working);
       expect(testerAvatar.statusLabel, 'Working');
@@ -566,7 +581,7 @@ void main() {
       final researcher = sole(row('Researcher'));
       expect(researcher.mode, PotMode.image);
       expect(researcher.shapeId, 'circle');
-      expect(researcher.color, PircPot.paletteMono[2]);
+      expect(researcher.color, PircPot.paletteDefault[2]);
       expect(researcher.color, isNot(testerAvatar.color));
       expect(researcher.phaseSeed, potAvatarPhaseSeed('p-research'));
       expect(researcher.image, isA<MemoryImage>());
@@ -614,7 +629,7 @@ void main() {
       expect(header.surface, PotSurface.dm);
       expect(header.mode, PotMode.creature, reason: 'list fake is scoped');
       expect(header.shapeId, 'blob');
-      expect(header.color, PircPot.paletteMono.first);
+      expect(header.color, PircPot.paletteDefault.first);
       expect(header.phaseSeed, potAvatarPhaseSeed('p-butler'));
       expect(header.presentation.mood, PotMood.replying);
       expect(header.presentation.badge, PotBadge.typing);
@@ -874,13 +889,14 @@ void main() {
           ),
         ),
       );
-      expect(preview().color, PircPot.paletteMono[0]);
+      expect(preview().color, PircPot.paletteDefault[0]);
       for (var color = 1; color <= 5; color++) {
         final swatch = tester.widget<AvatarSwatch>(
           find.byKey(ValueKey('swatch-$color')),
         );
         expect(swatch.color, potPaletteColor(color), reason: 'swatch $color');
-        expect(swatch.color, PircPot.paletteMono[color - 1]);
+        expect(swatch.color, PircPot.paletteDefault[color - 1]);
+        expect(swatch.color, isNot(PircPot.paletteMono[color - 1]));
       }
       await tester.tap(find.byKey(const ValueKey('swatch-3')));
       await tester.pumpAndSettle();
@@ -888,8 +904,8 @@ void main() {
         find.byKey(const ValueKey('swatch-3')),
       );
       expect(preview().color, chosen.color);
-      expect(preview().color, PircPot.paletteMono[2]);
-      expect(preview().color, isNot(PircPot.paletteMono[0]));
+      expect(preview().color, PircPot.paletteDefault[2]);
+      expect(preview().color, isNot(PircPot.paletteDefault[0]));
       expect(
         tester
             .widgetList<PircPotAvatar>(
@@ -899,8 +915,47 @@ void main() {
               ),
             )
             .map((p) => p.color),
-        everyElement(PircPot.paletteMono[2]),
+        everyElement(PircPot.paletteDefault[2]),
       );
+      final check = tester.widget<Icon>(
+        find.descendant(
+          of: find.byKey(const ValueKey('swatch-3')),
+          matching: find.byIcon(LucideIcons.check),
+        ),
+      );
+      expect(check.color, PircPot.eyeDark);
+      expect(
+        tester.widgetList<Icon>(find.byIcon(LucideIcons.check)).length,
+        1,
+        reason: 'only the selected swatch has the check mark',
+      );
+    });
+
+    appTest('ordinary group picker keeps its original swatches', (
+      tester,
+    ) async {
+      final fixture = ChatFixture();
+      final gateway = fixture.install();
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 2000,
+        location: '/chat?open=new-group',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      expect(find.byType(AvatarPicker), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('swatch-2')));
+      await tester.pumpAndSettle();
+      for (var color = 1; color <= 5; color++) {
+        final swatch = tester.widget<AvatarSwatch>(
+          find.byKey(ValueKey('swatch-$color')),
+        );
+        expect(swatch.color, PircPot.paletteMono[color - 1]);
+        expect(swatch.color, isNot(PircPot.paletteDefault[color - 1]));
+      }
+      expect(find.byIcon(LucideIcons.check), findsNothing);
     });
   });
 }
