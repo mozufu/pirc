@@ -22,6 +22,7 @@ import 'settings/providers_page.dart';
 import 'settings/settings_screen.dart';
 import 'tab_screen.dart';
 import 'updates/about_page.dart';
+import 'web_cjk_fonts.dart';
 
 /// The four tabs, in rail and tab-bar order.
 enum AppTab {
@@ -71,9 +72,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         ref.read(shellBranchCanPopProvider.notifier).set(index, canPop);
       }),
   };
+  final fontEnabled = ref.read(webFontFallbackEnabledProvider);
+  final fontGate = fontEnabled ? ref.read(webFontBackgroundGateProvider) : null;
   final router = GoRouter(
     initialLocation: ref.watch(initialLocationProvider),
     refreshListenable: refresh,
+    observers: [if (fontGate != null) WebFontTransitionObserver(fontGate)],
     redirect: (context, state) {
       final here = state.matchedLocation;
       final web = ref.read(isWebProvider);
@@ -127,7 +131,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         branches: [
           for (final tab in AppTab.values)
             StatefulShellBranch(
-              observers: [branchObservers[tab.index]!],
+              observers: [
+                branchObservers[tab.index]!,
+                if (fontGate != null) WebFontTransitionObserver(fontGate),
+              ],
               routes: [
                 GoRoute(
                   path: tab.path,

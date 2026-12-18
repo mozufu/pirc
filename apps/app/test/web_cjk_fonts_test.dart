@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +11,7 @@ import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/settings/basic_pages.dart';
 import 'package:pirc_app/src/web_cjk_fonts.dart';
+import 'package:pirc_app/src/web_font_idle_scheduler.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -55,15 +56,22 @@ class _FakeFontSource implements WebFontSource {
     this.manifestGate,
     this.sliceGates = const {},
     Set<String> failOnce = const {},
+    Set<String> failAlways = const {},
     this.manifestFailures = 0,
-  }) : failOnce = {...failOnce};
+  }) : failOnce = {...failOnce},
+       failAlways = {...failAlways};
 
   final String manifestText;
   final Completer<void>? manifestGate;
   final Map<String, Completer<void>> sliceGates;
   final Set<String> failOnce;
+  final Set<String> failAlways;
   int manifestFailures;
   int manifestCalls = 0;
+  int activeSlices = 0;
+  int maxActiveSlices = 0;
+  int activeRegisters = 0;
+  int maxActiveRegisters = 0;
   final List<String> slices = [];
   final List<String> registered = [];
 
@@ -85,14 +93,82 @@ class _FakeFontSource implements WebFontSource {
   Future<ByteData> slice(String path) async {
     final suffix = _suffix(path);
     slices.add(suffix);
-    if (failOnce.remove(suffix)) throw StateError('transient $suffix');
-    if (sliceGates[suffix] case final gate?) await gate.future;
-    return ByteData.sublistView(Uint8List.fromList(const [1, 2, 3]));
+    activeSlices++;
+    if (activeSlices > maxActiveSlices) maxActiveSlices = activeSlices;
+    try {
+      if (failAlways.contains(suffix)) {
+        throw StateError('persistent $suffix');
+      }
+      if (failOnce.remove(suffix)) throw StateError('transient $suffix');
+      if (sliceGates[suffix] case final gate?) await gate.future;
+      return ByteData.sublistView(Uint8List.fromList(const [1, 2, 3]));
+    } finally {
+      activeSlices--;
+    }
   }
 
   @override
   Future<void> registerFamily(String family, ByteData bytes) async {
-    registered.add(family);
+    activeRegisters++;
+    if (activeRegisters > maxActiveRegisters) {
+      maxActiveRegisters = activeRegisters;
+    }
+    try {
+      registered.add(family);
+    } finally {
+      activeRegisters--;
+    }
+  }
+}
+
+class _FakeIdleTask implements WebFontIdleTask {
+  _FakeIdleTask(this._scheduler, this.callback);
+
+  final _FakeIdleScheduler _scheduler;
+  final void Function() callback;
+  bool cancelled = false;
+  bool fired = false;
+
+  @override
+  void cancel() {
+    if (cancelled || fired) return;
+    cancelled = true;
+    _scheduler.cancelled++;
+    _scheduler.pending.remove(this);
+  }
+}
+
+class _FakeIdleScheduler implements WebFontIdleScheduler {
+  _FakeIdleScheduler({this.auto = false});
+
+  bool auto;
+  final List<_FakeIdleTask> pending = [];
+  int scheduled = 0;
+  int cancelled = 0;
+  int maxPending = 0;
+
+  @override
+  WebFontIdleTask scheduleIdle(void Function() callback) {
+    scheduled++;
+    final task = _FakeIdleTask(this, callback);
+    pending.add(task);
+    if (pending.length > maxPending) maxPending = pending.length;
+    if (auto) {
+      scheduleMicrotask(() {
+        if (task.cancelled || task.fired) return;
+        pending.remove(task);
+        task.fired = true;
+        task.callback();
+      });
+    }
+    return task;
+  }
+
+  void fireNext() {
+    final task = pending.removeAt(0);
+    if (task.cancelled || task.fired) return;
+    task.fired = true;
+    task.callback();
   }
 }
 
@@ -104,6 +180,38 @@ List<Override> _webOverrides(
   webFontSourceProvider.overrideWithValue(source),
   webFontLoadTimeoutProvider.overrideWithValue(timeout),
 ];
+
+String _fullManifest() =>
+    _manifest(extra: [for (var i = 0; i < 80; i++) '.${200 + i}.woff2']);
+
+List<Override> _backgroundOverrides(
+  _FakeFontSource source,
+  _FakeIdleScheduler scheduler, {
+  WebFontBackgroundConfig config = const WebFontBackgroundConfig(
+    initialDelay: Duration.zero,
+    interval: Duration.zero,
+    quiet: Duration.zero,
+    retryDelay: Duration.zero,
+    maxAttempts: 2,
+  ),
+  Duration timeout = const Duration(seconds: 5),
+}) => [
+  ..._webOverrides(source, timeout: timeout),
+  webFontIdleSchedulerProvider.overrideWithValue(scheduler),
+  webFontBackgroundConfigProvider.overrideWithValue(config),
+];
+
+Future<void> _waitFor(
+  bool Function() condition, {
+  Duration timeout = const Duration(seconds: 5),
+  String reason = 'condition not met',
+}) async {
+  final watch = Stopwatch()..start();
+  while (!condition()) {
+    if (watch.elapsed > timeout) fail(reason);
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+}
 
 void main() {
   test('font URLs drop an inherited query and fragment', () {
@@ -197,13 +305,445 @@ void main() {
   test('background loading stops after the provider is disposed', () async {
     final source = _FakeFontSource(_manifest(extra: ['.0.woff2']));
     final container = ProviderContainer(overrides: _webOverrides(source));
-    await container.read(webCjkFontsProvider.notifier).ensureUi();
+    final fonts = container.read(webCjkFontsProvider.notifier);
+    await fonts.ensureFull();
     expect(container.read(webCjkFontsProvider).uiReady, isTrue);
     expect(source.slices, hasLength(_uiSuffixes.length));
 
     container.dispose();
     await Future<void>.delayed(const Duration(milliseconds: 350));
     expect(source.slices, hasLength(_uiSuffixes.length));
+  });
+
+  test(
+    'English label and UI demand stay lazy without full background',
+    () async {
+      final source = _FakeFontSource(_fullManifest());
+      final scheduler = _FakeIdleScheduler(auto: true);
+      final container = ProviderContainer(
+        overrides: _backgroundOverrides(source, scheduler),
+      );
+      addTearDown(container.dispose);
+      final fonts = container.read(webCjkFontsProvider.notifier);
+
+      await fonts.ensureLabel();
+      expect(source.slices, hasLength(3));
+      expect(source.registered, hasLength(3));
+      expect(container.read(webCjkFontsProvider).labelReady, isTrue);
+      expect(container.read(webCjkFontsProvider).uiReady, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(scheduler.scheduled, 0);
+      expect(source.slices, hasLength(3));
+
+      await fonts.ensureUi();
+      final state = container.read(webCjkFontsProvider);
+      expect(state.uiReady, isTrue);
+      expect(state.fullReady, isFalse);
+      expect(state.families, hasLength(_uiSuffixes.length));
+      expect(source.slices, hasLength(_uiSuffixes.length));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(scheduler.scheduled, 0);
+      expect(source.slices, hasLength(_uiSuffixes.length));
+    },
+  );
+
+  test(
+    'full demand loads the UI first and then all 105 slices on demand',
+    () async {
+      final uiGate = Completer<void>();
+      final source = _FakeFontSource(
+        _fullManifest(),
+        sliceGates: {'.102.woff2': uiGate},
+      );
+      final scheduler = _FakeIdleScheduler(auto: true);
+      final container = ProviderContainer(
+        overrides: _backgroundOverrides(source, scheduler),
+      );
+      addTearDown(container.dispose);
+      final fonts = container.read(webCjkFontsProvider.notifier);
+
+      final full = fonts.ensureFull();
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(webCjkFontsProvider).uiReady, isFalse);
+      expect(scheduler.scheduled, 0);
+      expect(source.registered.length, lessThan(25));
+
+      uiGate.complete();
+      await full;
+      expect(container.read(webCjkFontsProvider).uiReady, isTrue);
+      expect(container.read(webCjkFontsProvider).families, hasLength(25));
+      expect(source.registered, hasLength(25));
+      source.maxActiveSlices = 0;
+      source.maxActiveRegisters = 0;
+      source.maxActiveRegisters = 0;
+
+      await _waitFor(
+        () =>
+            container.read(webCjkFontsProvider).fullReady &&
+            container.read(webCjkFontsProvider).families.length == 105,
+        reason: 'full background coverage did not finish',
+      );
+      expect(source.registered, hasLength(105));
+      expect(source.slices, hasLength(105));
+      expect(source.maxActiveSlices, 1);
+      expect(source.maxActiveRegisters, 1);
+      expect(scheduler.maxPending, 1);
+      expect(scheduler.scheduled, greaterThanOrEqualTo(160));
+      expect(container.read(webCjkFontsProvider).uiReady, isTrue);
+      expect(container.read(webCjkFontsProvider).fullReady, isTrue);
+    },
+  );
+
+  test(
+    'background pauses before download and again before registration',
+    () async {
+      const config = WebFontBackgroundConfig(
+        initialDelay: Duration.zero,
+        interval: Duration.zero,
+        quiet: Duration(milliseconds: 20),
+        retryDelay: Duration.zero,
+        maxAttempts: 2,
+      );
+      expect(
+        const WebFontBackgroundConfig().initialDelay,
+        greaterThanOrEqualTo(const Duration(seconds: 1)),
+      );
+      expect(
+        const WebFontBackgroundConfig().quiet,
+        greaterThanOrEqualTo(const Duration(milliseconds: 400)),
+      );
+      final source = _FakeFontSource(_fullManifest());
+      final scheduler = _FakeIdleScheduler();
+      final container = ProviderContainer(
+        overrides: _backgroundOverrides(source, scheduler, config: config),
+      );
+      addTearDown(container.dispose);
+      final fonts = container.read(webCjkFontsProvider.notifier);
+      final gate = container.read(webFontBackgroundGateProvider);
+
+      await fonts.ensureUi();
+      await fonts.ensureFull();
+      await _waitFor(() => scheduler.pending.isNotEmpty);
+      expect(source.slices, hasLength(25));
+      expect(source.slices, isNot(contains('.200.woff2')));
+      expect(scheduler.cancelled, 0);
+
+      gate.noteInteraction();
+      expect(scheduler.pending, isEmpty);
+      expect(scheduler.cancelled, 1);
+      await _waitFor(() => gate.isQuiet);
+      await _waitFor(() => scheduler.pending.isNotEmpty);
+      expect(source.slices, isNot(contains('.200.woff2')));
+
+      scheduler.fireNext();
+      await _waitFor(() => scheduler.pending.isNotEmpty);
+      expect(
+        source.slices.where((suffix) => suffix == '.200.woff2'),
+        hasLength(1),
+      );
+      expect(source.registered, hasLength(25));
+
+      gate.scrollStarted();
+      expect(scheduler.pending, isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(source.registered, hasLength(25));
+      await _waitFor(() => scheduler.pending.isEmpty);
+      expect(source.registered, hasLength(25));
+
+      gate.scrollEnded();
+      await _waitFor(() => gate.isQuiet);
+      await _waitFor(() => scheduler.pending.isNotEmpty);
+      expect(source.registered, hasLength(25));
+      scheduler.fireNext();
+      await _waitFor(() => source.registered.length == 26);
+      final state = container.read(webCjkFontsProvider);
+      expect(state.families, hasLength(25));
+      expect(state.fullReady, isFalse);
+    },
+  );
+
+  test(
+    'background waits for idle after input, scroll and transitions',
+    () async {
+      final source = _FakeFontSource(_fullManifest());
+      final scheduler = _FakeIdleScheduler();
+      const config = WebFontBackgroundConfig(
+        initialDelay: Duration.zero,
+        interval: Duration.zero,
+        quiet: Duration(milliseconds: 20),
+        retryDelay: Duration.zero,
+        maxAttempts: 2,
+      );
+      final container = ProviderContainer(
+        overrides: _backgroundOverrides(source, scheduler, config: config),
+      );
+      addTearDown(container.dispose);
+      final fonts = container.read(webCjkFontsProvider.notifier);
+      final gate = container.read(webFontBackgroundGateProvider);
+
+      await fonts.ensureUi();
+      expect(source.slices, hasLength(25));
+      await fonts.ensureFull();
+      // The background is now waiting for its first idle window.
+      await _waitFor(() => scheduler.pending.isNotEmpty);
+
+      gate.noteInteraction();
+      expect(gate.isQuiet, isFalse);
+      expect(scheduler.pending, isEmpty);
+      expect(scheduler.cancelled, greaterThan(0));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(gate.isQuiet, isTrue);
+      await _waitFor(() => scheduler.pending.isNotEmpty);
+      expect(source.registered, hasLength(25));
+
+      gate.scrollStarted();
+      expect(gate.isQuiet, isFalse);
+      expect(scheduler.pending, isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(gate.isQuiet, isFalse);
+      await _waitFor(() => scheduler.pending.isEmpty);
+      expect(source.registered, hasLength(25));
+
+      gate.scrollEnded();
+      await _waitFor(() => gate.isQuiet);
+      await _waitFor(() => scheduler.pending.isNotEmpty);
+      gate.transitionStarted();
+      expect(scheduler.pending, isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(gate.isQuiet, isFalse);
+      expect(source.registered, hasLength(25));
+
+      gate.transitionEnded();
+      await _waitFor(() => gate.isQuiet);
+      await _waitFor(() => scheduler.pending.isNotEmpty);
+      scheduler.auto = true;
+      scheduler.fireNext();
+      await _waitFor(() => container.read(webCjkFontsProvider).fullReady);
+      expect(source.registered, hasLength(105));
+    },
+  );
+
+  test(
+    'background stops when Chinese demand is removed and resumes later',
+    () async {
+      final source = _FakeFontSource(_fullManifest());
+      final scheduler = _FakeIdleScheduler();
+      final container = ProviderContainer(
+        overrides: _backgroundOverrides(source, scheduler),
+      );
+      addTearDown(container.dispose);
+      final fonts = container.read(webCjkFontsProvider.notifier);
+
+      await fonts.ensureUi();
+      await fonts.ensureFull();
+      await _waitFor(() => scheduler.pending.isNotEmpty);
+      fonts.setFullDemand(false);
+      expect(scheduler.pending, isEmpty);
+      expect(scheduler.cancelled, greaterThan(0));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(source.registered, hasLength(25));
+      expect(scheduler.pending, isEmpty);
+
+      await fonts.ensureFull();
+      await _waitFor(() => scheduler.pending.isNotEmpty);
+      scheduler.auto = true;
+      scheduler.fireNext();
+      await _waitFor(() => container.read(webCjkFontsProvider).fullReady);
+      expect(container.read(webCjkFontsProvider).families, hasLength(105));
+      expect(source.registered, hasLength(105));
+    },
+  );
+
+  test(
+    'background retries transient slice errors and stays bounded on permanent ones',
+    () async {
+      final source = _FakeFontSource(
+        _fullManifest(),
+        failOnce: {'.201.woff2'},
+        failAlways: {'.202.woff2'},
+      );
+      final scheduler = _FakeIdleScheduler(auto: true);
+      const config = WebFontBackgroundConfig(
+        initialDelay: Duration.zero,
+        interval: Duration.zero,
+        quiet: Duration.zero,
+        retryDelay: Duration.zero,
+        maxAttempts: 2,
+      );
+      final container = ProviderContainer(
+        overrides: _backgroundOverrides(source, scheduler, config: config),
+      );
+      addTearDown(container.dispose);
+      final fonts = container.read(webCjkFontsProvider.notifier);
+
+      await fonts.ensureFull();
+      await _waitFor(
+        () =>
+            source.slices.where((suffix) => suffix == '.202.woff2').length ==
+                2 &&
+            scheduler.pending.isEmpty,
+        reason: 'permanent failure did not exhaust',
+      );
+      final state = container.read(webCjkFontsProvider);
+      expect(state.uiReady, isTrue);
+      expect(state.fullReady, isFalse);
+      expect(state.families, hasLength(25));
+      expect(
+        source.slices.where((suffix) => suffix == '.201.woff2'),
+        hasLength(2),
+      );
+      expect(source.registered, hasLength(104));
+
+      source.failAlways.clear();
+      await fonts.ensureFull();
+      await _waitFor(() => container.read(webCjkFontsProvider).fullReady);
+      expect(container.read(webCjkFontsProvider).families, hasLength(105));
+      expect(source.registered, hasLength(105));
+      expect(
+        source.slices.where((suffix) => suffix == '.202.woff2'),
+        hasLength(3),
+      );
+    },
+  );
+
+  test(
+    'disposing while a background fetch is in flight cancels registration',
+    () async {
+      final gate = Completer<void>();
+      final source = _FakeFontSource(
+        _fullManifest(),
+        sliceGates: {'.200.woff2': gate},
+      );
+      final scheduler = _FakeIdleScheduler();
+      final container = ProviderContainer(
+        overrides: _backgroundOverrides(source, scheduler),
+      );
+      final fonts = container.read(webCjkFontsProvider.notifier);
+      await fonts.ensureUi();
+      expect(source.registered, hasLength(25));
+      await fonts.ensureFull();
+      await _waitFor(() => scheduler.pending.isNotEmpty);
+      scheduler.fireNext();
+      await _waitFor(() => source.slices.contains('.200.woff2'));
+
+      container.dispose();
+      expect(scheduler.pending, isEmpty);
+      gate.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(source.registered, hasLength(25));
+    },
+  );
+
+  testWidgets('pointer, keyboard, scroll and lifecycle update the gate', (
+    tester,
+  ) async {
+    final source = _FakeFontSource(_fullManifest());
+    final scheduler = _FakeIdleScheduler();
+    final container = ProviderContainer(
+      overrides: _backgroundOverrides(
+        source,
+        scheduler,
+        config: const WebFontBackgroundConfig(
+          initialDelay: Duration.zero,
+          interval: Duration.zero,
+          quiet: Duration(milliseconds: 50),
+          retryDelay: Duration.zero,
+          maxAttempts: 2,
+        ),
+      ),
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: WebCjkFontsScope(
+            child: Scaffold(
+              body: ListView.builder(
+                itemCount: 60,
+                itemBuilder: (_, index) =>
+                    SizedBox(height: 48, child: Text('Row $index')),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final gate = container.read(webFontBackgroundGateProvider);
+    expect(gate.isQuiet, isTrue);
+
+    final pointer = await tester.startGesture(const Offset(40, 40));
+    await tester.pump();
+    expect(gate.isQuiet, isFalse);
+    await pointer.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(gate.isQuiet, isTrue);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
+    await tester.pump();
+    expect(gate.isQuiet, isFalse);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(gate.isQuiet, isTrue);
+
+    final scroll = await tester.startGesture(const Offset(200, 500));
+    await scroll.moveBy(const Offset(0, -100));
+    await tester.pump();
+    expect(gate.isQuiet, isFalse);
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(gate.isQuiet, isFalse);
+    await scroll.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(gate.isQuiet, isTrue);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(gate.isQuiet, isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(gate.isQuiet, isTrue);
+  });
+
+  appTest('route transitions keep the background gate closed', (tester) async {
+    final source = _FakeFontSource(_fullManifest());
+    final scheduler = _FakeIdleScheduler();
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      width: 700,
+      location: '/work',
+      reduceMotion: true,
+      overrides: _backgroundOverrides(
+        source,
+        scheduler,
+        config: const WebFontBackgroundConfig(
+          initialDelay: Duration.zero,
+          interval: Duration.zero,
+          quiet: Duration(milliseconds: 20),
+          retryDelay: Duration.zero,
+          maxAttempts: 2,
+        ),
+      ),
+    );
+    final gate = container.read(webFontBackgroundGateProvider);
+    expect(gate.isQuiet, isTrue);
+
+    container.read(routerProvider).push('/settings');
+    await tester.pump();
+    expect(gate.isQuiet, isFalse);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(gate.isQuiet, isTrue);
+
+    container.read(routerProvider).pop();
+    await tester.pump();
+    expect(gate.isQuiet, isFalse);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(gate.isQuiet, isTrue);
   });
 
   appTest('startup Chinese keeps the route mounted under the loading cover', (

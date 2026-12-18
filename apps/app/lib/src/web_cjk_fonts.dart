@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import 'web_font_idle_scheduler.dart';
 
 const _fontManifestPath = 'SHA256SUMS';
 const _traditionalChineseRoot = 'notosanstc/';
@@ -117,6 +118,215 @@ final webFontLoadTimeoutProvider = Provider<Duration>(
   (ref) => const Duration(seconds: 12),
 );
 
+/// Pacing and retry settings for the optional background slices.
+@immutable
+class WebFontBackgroundConfig {
+  const WebFontBackgroundConfig({
+    this.initialDelay = const Duration(seconds: 1),
+    this.interval = const Duration(milliseconds: 200),
+    this.quiet = const Duration(milliseconds: 400),
+    this.retryDelay = const Duration(seconds: 2),
+    this.maxAttempts = 3,
+  }) : assert(maxAttempts > 0);
+
+  /// Interaction grace after the Chinese UI cover is gone before the first
+  /// background slice may start.
+  final Duration initialDelay;
+
+  /// Minimum gap between background slice attempts.
+  final Duration interval;
+
+  /// Time without input, scrolling or transitions before a slice may load,
+  /// including the gap before fetching and immediately before registering.
+  final Duration quiet;
+
+  /// Wait before retrying slices that failed in the previous pass.
+  final Duration retryDelay;
+
+  /// Attempts per slice within one background run.
+  final int maxAttempts;
+}
+
+final webFontBackgroundConfigProvider = Provider<WebFontBackgroundConfig>(
+  (ref) => const WebFontBackgroundConfig(),
+);
+
+/// Queues one background slice per browser idle period.
+final webFontIdleSchedulerProvider = Provider<WebFontIdleScheduler>(
+  (ref) => createWebFontIdleScheduler(),
+);
+
+/// Tracks main-thread demand so font registration waits for a quiet window.
+final webFontBackgroundGateProvider = Provider<WebFontBackgroundGate>((ref) {
+  final config = ref.watch(webFontBackgroundConfigProvider);
+  final gate = WebFontBackgroundGate(quiet: config.quiet);
+  ref.onDispose(gate.dispose);
+  return gate;
+});
+
+/// Whether the app is quiet enough to parse and register a font slice.
+class WebFontBackgroundGate extends ChangeNotifier {
+  WebFontBackgroundGate({this._quiet = const Duration(milliseconds: 400)});
+
+  final Duration _quiet;
+  Timer? _settleTimer;
+  bool _settling = false;
+  bool _scrolling = false;
+  int _transitions = 0;
+  bool _foreground = true;
+  bool _disposed = false;
+
+  bool get isQuiet =>
+      !_disposed &&
+      _foreground &&
+      !_scrolling &&
+      _transitions == 0 &&
+      !_settling;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  void _settle() {
+    if (_disposed) return;
+    _settleTimer?.cancel();
+    if (_quiet <= Duration.zero) {
+      _settling = false;
+      _notify();
+      return;
+    }
+    _settling = true;
+    _settleTimer = Timer(_quiet, () {
+      _settleTimer = null;
+      if (_disposed) return;
+      _settling = false;
+      _notify();
+    });
+    _notify();
+  }
+
+  void noteInteraction() {
+    if (_disposed) return;
+    _settle();
+  }
+
+  void scrollStarted() {
+    if (_disposed) return;
+    _scrolling = true;
+    _settle();
+  }
+
+  void scrollUpdated() {
+    if (_disposed) return;
+    _scrolling = true;
+    _settle();
+  }
+
+  void scrollEnded() {
+    if (_disposed) return;
+    _scrolling = false;
+    _settle();
+  }
+
+  void transitionStarted() {
+    if (_disposed) return;
+    _transitions++;
+    _settle();
+  }
+
+  void transitionEnded() {
+    if (_disposed) return;
+    if (_transitions > 0) _transitions--;
+    _settle();
+  }
+
+  void setForeground(bool foreground) {
+    if (_disposed || _foreground == foreground) return;
+    _foreground = foreground;
+    _notify();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _settleTimer?.cancel();
+    _settleTimer = null;
+    super.dispose();
+  }
+}
+
+/// Counts page and sheet route transitions for the background font gate.
+class WebFontTransitionObserver extends NavigatorObserver {
+  WebFontTransitionObserver(this.gate);
+
+  final WebFontBackgroundGate gate;
+  final Map<Route<dynamic>, VoidCallback> _active = {};
+
+  void _track(Route<dynamic> route) {
+    if (_active.containsKey(route)) return;
+    if (route is! TransitionRoute<dynamic>) return;
+    if (route.transitionDuration <= Duration.zero &&
+        route.reverseTransitionDuration <= Duration.zero) {
+      return;
+    }
+    final animation = route.animation;
+    if (animation == null) return;
+    var active = false;
+    void listener(AnimationStatus next) {
+      final running =
+          next == AnimationStatus.forward || next == AnimationStatus.reverse;
+      if (running) {
+        if (!active) {
+          active = true;
+          gate.transitionStarted();
+        }
+        return;
+      }
+      if (active &&
+          (next == AnimationStatus.completed ||
+              next == AnimationStatus.dismissed)) {
+        _finish(route);
+      }
+    }
+
+    _active[route] = () => animation.removeStatusListener(listener);
+    animation.addStatusListener(listener);
+    listener(animation.status);
+  }
+
+  void _finish(Route<dynamic> route) {
+    final remove = _active.remove(route);
+    if (remove == null) return;
+    remove();
+    gate.transitionEnded();
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didPush(route, previousRoute);
+    _track(route);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didPop(route, previousRoute);
+    _track(route);
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didRemove(route, previousRoute);
+    _finish(route);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+    if (oldRoute != null) _finish(oldRoute);
+    if (newRoute != null) _track(newRoute);
+  }
+}
+
 @immutable
 class WebCjkFontsState {
   const WebCjkFontsState({
@@ -148,7 +358,7 @@ final webCjkFontsProvider =
 /// The [SHA256SUMS] manifest supplies the paths. The English UI loads only
 /// the three slices the native language name needs; switching the app to
 /// Traditional Chinese loads the UI slices first, then the remaining slices
-/// in small background batches for dynamic content.
+/// one at a time during quiet browser idle periods for dynamic content.
 class WebCjkFontsController extends Notifier<WebCjkFontsState> {
   Future<List<String>>? _pathsFuture;
   final Map<int, Future<void>> _loads = {};
@@ -159,11 +369,15 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
   bool _uiReady = false;
   bool _uiFailed = false;
   bool _fullReady = false;
-  bool _backgroundInFlight = false;
+  bool _fullDemand = false;
+  _BackgroundRun? _backgroundRun;
   Future<void>? _uiAttempt;
 
   @override
-  WebCjkFontsState build() => const WebCjkFontsState();
+  WebCjkFontsState build() {
+    ref.onDispose(_cancelBackground);
+    return const WebCjkFontsState();
+  }
 
   void _publish() {
     if (!ref.mounted) return;
@@ -276,14 +490,15 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
   }
 
   /// Loads the UI slices first and completes once the Chinese UI can paint.
-  /// The remaining slices load in small background batches. A failed or
-  /// timed-out attempt clears its future so a later call can retry.
+  /// The remaining slices stay pending until full coverage is demanded and
+  /// the app is quiet. A failed or timed-out UI attempt clears its future so
+  /// a later call can retry.
   Future<void> ensureUi() {
     if (!ref.mounted || !ref.read(webFontFallbackEnabledProvider)) {
       return Future.value();
     }
     if (_uiReady) {
-      if (!_fullReady && !_backgroundInFlight) {
+      if (_fullDemand && !_fullReady) {
         unawaited(_startBackground());
       }
       return Future.value();
@@ -298,7 +513,33 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     return completer.future;
   }
 
-  Future<void> ensureFull() => ensureUi();
+  /// Marks Traditional Chinese as the active locale, loads the UI slices if
+  /// needed and eventually fills the remaining background coverage while the
+  /// app stays quiet. Calling it again starts a fresh retry pass for misses.
+  Future<void> ensureFull() {
+    if (!ref.mounted || !ref.read(webFontFallbackEnabledProvider)) {
+      return Future.value();
+    }
+    _fullDemand = true;
+    if (_uiReady) {
+      if (!_fullReady) unawaited(_startBackground());
+      return Future.value();
+    }
+    return ensureUi();
+  }
+
+  /// Stops or resumes background loading when the UI switches away from or
+  /// back to Traditional Chinese. Loaded slices stay cached.
+  void setFullDemand(bool demanded) {
+    if (!ref.mounted) return;
+    if (demanded) {
+      _fullDemand = true;
+      if (_uiReady && !_fullReady) unawaited(_startBackground());
+      return;
+    }
+    _fullDemand = false;
+    _cancelBackground();
+  }
 
   Future<void> _loadUi(Completer<void> completer) async {
     try {
@@ -320,7 +561,9 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
       if (!complete) _fullReady = true;
       _publish();
       _completeUi(completer);
-      if (complete && !_fullReady) unawaited(_startBackground());
+      if (complete && _fullDemand && !_fullReady) {
+        unawaited(_startBackground());
+      }
     } catch (_) {
       if (!ref.mounted) {
         _completeUi(completer);
@@ -334,12 +577,209 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
     }
   }
 
-  Future<void> _startBackground() async {
-    if (!ref.mounted || _backgroundInFlight || _fullReady) return;
-    _backgroundInFlight = true;
+  void _cancelBackground() {
+    final run = _backgroundRun;
+    _backgroundRun = null;
+    run?.cancel();
+  }
+
+  Future<bool> _waitForDelay(_BackgroundRun run, Duration delay) async {
+    if (run.cancelled || !ref.mounted) return false;
+    if (delay <= Duration.zero) return true;
+    final completer = Completer<void>();
+    run.delayCompleter = completer;
+    final timer = Timer(delay, () {
+      if (identical(run.delayCompleter, completer)) {
+        run.delayCompleter = null;
+      }
+      if (!completer.isCompleted) completer.complete();
+    });
+    run.delayTimer = timer;
     try {
+      await completer.future;
+      return !run.cancelled && ref.mounted;
+    } finally {
+      timer.cancel();
+      if (identical(run.delayTimer, timer)) run.delayTimer = null;
+      if (identical(run.delayCompleter, completer)) run.delayCompleter = null;
+    }
+  }
+
+  Future<bool> _waitForQuiet(_BackgroundRun run) async {
+    final gate = ref.read(webFontBackgroundGateProvider);
+    if (run.cancelled || !ref.mounted) return false;
+    if (gate.isQuiet) return true;
+    final done = Completer<bool>();
+    void check() {
+      if (done.isCompleted) return;
+      if (run.cancelled || !ref.mounted) {
+        done.complete(false);
+      } else if (gate.isQuiet) {
+        done.complete(true);
+      }
+    }
+
+    void cancel() {
+      if (!done.isCompleted) done.complete(false);
+    }
+
+    gate.addListener(check);
+    run.onCancel(cancel);
+    try {
+      check();
+      final quiet = await done.future;
+      return quiet && !run.cancelled && ref.mounted && gate.isQuiet;
+    } finally {
+      gate.removeListener(check);
+      run.removeCancel(cancel);
+    }
+  }
+
+  Future<bool> _waitForIdle(_BackgroundRun run) async {
+    final gate = ref.read(webFontBackgroundGateProvider);
+    final scheduler = ref.read(webFontIdleSchedulerProvider);
+    if (run.cancelled || !ref.mounted || !gate.isQuiet) return false;
+    final done = Completer<bool>();
+    WebFontIdleTask? task;
+    var fired = false;
+    void finish(bool value) {
+      if (!done.isCompleted) done.complete(value);
+    }
+
+    void onIdle() {
+      fired = true;
+      if (run.cancelled || !ref.mounted || !gate.isQuiet) {
+        finish(false);
+        return;
+      }
+      finish(true);
+    }
+
+    void onGate() {
+      if (!gate.isQuiet) {
+        task?.cancel();
+        finish(false);
+      }
+    }
+
+    void cancel() {
+      task?.cancel();
+      finish(false);
+    }
+
+    gate.addListener(onGate);
+    run.onCancel(cancel);
+    try {
+      task = scheduler.scheduleIdle(onIdle);
+      run.idleTask = task;
+      if (run.cancelled) task.cancel();
+      if (!gate.isQuiet) {
+        task.cancel();
+        finish(false);
+      }
+      final idle = await done.future;
+      return idle && !run.cancelled && ref.mounted && gate.isQuiet;
+    } finally {
+      if (!fired) task?.cancel();
+      if (identical(run.idleTask, task)) run.idleTask = null;
+      gate.removeListener(onGate);
+      run.removeCancel(cancel);
+    }
+  }
+
+  Future<bool> _acquireIdleWindow(_BackgroundRun run) async {
+    while (true) {
+      if (run.cancelled || !ref.mounted || !_fullDemand) return false;
+      if (!await _waitForQuiet(run)) return false;
+      if (run.cancelled || !ref.mounted || !_fullDemand) return false;
+      final idle = await _waitForIdle(run);
+      if (idle && !run.cancelled && ref.mounted && _fullDemand) {
+        final gate = ref.read(webFontBackgroundGateProvider);
+        if (gate.isQuiet) return true;
+      }
+      if (run.cancelled || !ref.mounted || !_fullDemand) return false;
+    }
+  }
+
+  Future<void> _loadBackgroundSlice(
+    _BackgroundRun run,
+    int index,
+    List<String> paths,
+  ) async {
+    if (_families.containsKey(index)) return;
+    final source = ref.read(webFontSourceProvider);
+    final timeout = ref.read(webFontLoadTimeoutProvider);
+    final family = 'PircWebCjk_$index';
+    while (true) {
+      if (run.cancelled || !ref.mounted || !_fullDemand) {
+        throw const _BackgroundCancelled();
+      }
+      final existing = _loads[index];
+      if (existing != null) {
+        try {
+          await existing;
+          if (_families.containsKey(index)) return;
+        } on _BackgroundCancelled {
+          if (run.cancelled || !ref.mounted || !_fullDemand) {
+            throw const _BackgroundCancelled();
+          }
+          continue;
+        }
+        if (_families.containsKey(index)) return;
+      }
+      if (!await _acquireIdleWindow(run)) {
+        throw const _BackgroundCancelled();
+      }
+      final future = () async {
+        final bytes = await source.slice(paths[index]).timeout(timeout);
+        if (run.cancelled || !ref.mounted || !_fullDemand) {
+          throw const _BackgroundCancelled();
+        }
+        // The user may have started interacting while the slice downloaded;
+        // never parse/register the font outside a fresh idle, quiet window.
+        if (!await _acquireIdleWindow(run)) {
+          throw const _BackgroundCancelled();
+        }
+        if (run.cancelled || !ref.mounted || !_fullDemand) {
+          throw const _BackgroundCancelled();
+        }
+        final gate = ref.read(webFontBackgroundGateProvider);
+        if (!gate.isQuiet) throw const _BackgroundCancelled();
+        await source.registerFamily(family, bytes).timeout(timeout);
+        if (!ref.mounted) return;
+        _families[index] = family;
+      }();
+      _loads[index] = future;
+      try {
+        await future;
+        return;
+      } on _BackgroundCancelled {
+        if (identical(_loads[index], future)) _loads.remove(index);
+        rethrow;
+      } catch (_) {
+        if (identical(_loads[index], future)) _loads.remove(index);
+        rethrow;
+      }
+    }
+  }
+
+  Future<void> _startBackground() async {
+    if (!ref.mounted || !_uiReady || !_fullDemand || _fullReady) return;
+    if (_backgroundRun != null) return;
+    final run = _BackgroundRun();
+    _backgroundRun = run;
+    try {
+      final config = ref.read(webFontBackgroundConfigProvider);
+      if (!await _waitForDelay(run, config.initialDelay)) return;
+      if (run.cancelled || !ref.mounted || !_fullDemand) return;
       final timeout = ref.read(webFontLoadTimeoutProvider);
-      final paths = await _paths().timeout(timeout);
+      final List<String> paths;
+      try {
+        paths = await _paths().timeout(timeout);
+      } catch (_) {
+        return;
+      }
+      if (run.cancelled || !ref.mounted || !_fullDemand) return;
       final uiIndices = _suffixIndices(paths, _uiSliceSuffixes);
       final remaining = [
         for (var index = 0; index < paths.length; index++)
@@ -350,23 +790,87 @@ class WebCjkFontsController extends Notifier<WebCjkFontsState> {
         _publish();
         return;
       }
-      // Let the first Chinese frame paint before loading dynamic-content
-      // slices in small batches.
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-      for (var start = 0; start < remaining.length; start += 4) {
-        if (!ref.mounted) return;
-        final end = start + 4 < remaining.length ? start + 4 : remaining.length;
-        await Future.wait(remaining.sublist(start, end).map(_load));
-        if (!ref.mounted) return;
-        await Future<void>.delayed(const Duration(milliseconds: 30));
+      final attempts = <int, int>{};
+      var pending = remaining;
+      var firstSlice = true;
+      while (pending.isNotEmpty) {
+        if (run.cancelled || !ref.mounted || !_fullDemand) return;
+        for (final index in pending) {
+          if (run.cancelled || !ref.mounted || !_fullDemand) return;
+          if (_families.containsKey(index)) continue;
+          if (!firstSlice) {
+            if (!await _waitForDelay(run, config.interval)) return;
+          }
+          firstSlice = false;
+          if (run.cancelled || !ref.mounted || !_fullDemand) return;
+          try {
+            await _loadBackgroundSlice(run, index, paths);
+          } on _BackgroundCancelled {
+            return;
+          } catch (_) {
+            final count = (attempts[index] ?? 0) + 1;
+            attempts[index] = count;
+          }
+        }
+        final missing = [
+          for (final index in remaining)
+            if (!_families.containsKey(index)) index,
+        ];
+        if (missing.isEmpty) {
+          _fullReady = true;
+          _publish();
+          return;
+        }
+        if (missing.any(
+          (index) => (attempts[index] ?? 0) >= config.maxAttempts,
+        )) {
+          // Leave the misses retryable for a later explicit ensureFull.
+          return;
+        }
+        pending = missing;
+        if (!await _waitForDelay(run, config.retryDelay)) return;
       }
-      if (!ref.mounted) return;
-      _fullReady = true;
-      _publish();
-    } catch (_) {
-      // Successful slices stay cached; a later ensureUi retries misses.
     } finally {
-      _backgroundInFlight = false;
+      if (identical(_backgroundRun, run)) _backgroundRun = null;
+    }
+  }
+}
+
+class _BackgroundCancelled implements Exception {
+  const _BackgroundCancelled();
+}
+
+class _BackgroundRun {
+  bool cancelled = false;
+  WebFontIdleTask? idleTask;
+  Timer? delayTimer;
+  Completer<void>? delayCompleter;
+  final Set<VoidCallback> _cancelListeners = {};
+
+  void onCancel(VoidCallback listener) {
+    if (cancelled) {
+      listener();
+      return;
+    }
+    _cancelListeners.add(listener);
+  }
+
+  void removeCancel(VoidCallback listener) => _cancelListeners.remove(listener);
+
+  void cancel() {
+    if (cancelled) return;
+    cancelled = true;
+    idleTask?.cancel();
+    idleTask = null;
+    delayTimer?.cancel();
+    delayTimer = null;
+    final completer = delayCompleter;
+    delayCompleter = null;
+    if (completer != null && !completer.isCompleted) completer.complete();
+    final listeners = [..._cancelListeners];
+    _cancelListeners.clear();
+    for (final listener in listeners) {
+      listener();
     }
   }
 }
@@ -383,17 +887,88 @@ class WebCjkFontsScope extends ConsumerStatefulWidget {
   ConsumerState<WebCjkFontsScope> createState() => _WebCjkFontsScopeState();
 }
 
-class _WebCjkFontsScopeState extends ConsumerState<WebCjkFontsScope> {
+class _WebCjkFontsScopeState extends ConsumerState<WebCjkFontsScope>
+    with WidgetsBindingObserver {
+  bool _enabled = false;
+  bool? _chineseDemand;
+
+  @override
+  void initState() {
+    super.initState();
+    _enabled = ref.read(webFontFallbackEnabledProvider);
+    if (!_enabled) return;
+    WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    if (_enabled) {
+      HardwareKeyboard.instance.removeHandler(_onKey);
+      WidgetsBinding.instance.removeObserver(this);
+    }
+    super.dispose();
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (_enabled) {
+      ref.read(webFontBackgroundGateProvider).noteInteraction();
+    }
+    return false;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_enabled) return;
+    ref
+        .read(webFontBackgroundGateProvider)
+        .setForeground(state == AppLifecycleState.resumed);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!ref.read(webFontFallbackEnabledProvider)) return;
-    if (Localizations.localeOf(context).languageCode != 'zh') return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        unawaited(ref.read(webCjkFontsProvider.notifier).ensureFull());
-      }
-    });
+    if (!_enabled) return;
+    final chinese = Localizations.localeOf(context).languageCode == 'zh';
+    if (chinese == _chineseDemand) return;
+    _chineseDemand = chinese;
+    final fonts = ref.read(webCjkFontsProvider.notifier);
+    if (chinese) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(fonts.ensureFull());
+      });
+    } else {
+      fonts.setFullDemand(false);
+    }
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    final gate = ref.read(webFontBackgroundGateProvider);
+    if (notification is ScrollStartNotification) {
+      gate.scrollStarted();
+    } else if (notification is ScrollUpdateNotification ||
+        notification is OverscrollNotification) {
+      gate.scrollUpdated();
+    } else if (notification is ScrollEndNotification) {
+      gate.scrollEnded();
+    }
+    return false;
+  }
+
+  Widget _trackInteraction(Widget child) {
+    final gate = ref.read(webFontBackgroundGateProvider);
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => gate.noteInteraction(),
+        onPointerMove: (_) => gate.noteInteraction(),
+        onPointerUp: (_) => gate.noteInteraction(),
+        onPointerCancel: (_) => gate.noteInteraction(),
+        onPointerSignal: (_) => gate.noteInteraction(),
+        child: child,
+      ),
+    );
   }
 
   @override
@@ -409,7 +984,10 @@ class _WebCjkFontsScopeState extends ConsumerState<WebCjkFontsScope> {
           ignoring: blocked,
           child: ExcludeSemantics(
             excluding: blocked,
-            child: TickerMode(enabled: !blocked, child: widget.child),
+            child: TickerMode(
+              enabled: !blocked,
+              child: _trackInteraction(widget.child),
+            ),
           ),
         ),
         if (blocked)
