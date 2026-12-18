@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -21,6 +23,7 @@ class _Cfg {
     this.useVisibility = false,
     this.visible = true,
     this.naturalIdle = true,
+    this.animate = true,
     this.image,
     this.excludeSemantics = false,
   });
@@ -38,6 +41,7 @@ class _Cfg {
   final bool useVisibility;
   final bool visible;
   final bool naturalIdle;
+  final bool animate;
   final ImageProvider? image;
   final bool excludeSemantics;
 
@@ -55,6 +59,7 @@ class _Cfg {
     bool? useVisibility,
     bool? visible,
     bool? naturalIdle,
+    bool? animate,
     Object? image = _unset,
     bool? excludeSemantics,
   }) => _Cfg(
@@ -71,6 +76,7 @@ class _Cfg {
     useVisibility: useVisibility ?? this.useVisibility,
     visible: visible ?? this.visible,
     naturalIdle: naturalIdle ?? this.naturalIdle,
+    animate: animate ?? this.animate,
     image: identical(image, _unset) ? this.image : image as ImageProvider?,
     excludeSemantics: excludeSemantics ?? this.excludeSemantics,
   );
@@ -95,7 +101,7 @@ class _Host extends StatelessWidget {
             diameter: c.diameter,
             surface: c.surface,
             mode: c.mode,
-            presentation: PotPresentation(mood: c.mood),
+            presentation: PotPresentation(mood: c.mood, animate: c.animate),
             naturalIdle: c.naturalIdle,
             image: c.image,
             excludeSemantics: c.excludeSemantics,
@@ -464,75 +470,329 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('animate false hard-blocks the ticker and wake timer', (
+      tester,
+    ) async {
+      final cfg = await _pumpHost(
+        tester,
+        const _Cfg(animate: false, surface: PotSurface.dm),
+      );
+      await tester.pump();
+      await _expectStopped(tester);
+      await tester.pump(const Duration(seconds: 20));
+      await _expectStopped(tester);
+
+      cfg.value = cfg.value.copyWith(animate: true);
+      await tester.pump();
+      expect(_scheduledTickers(tester), 1);
+
+      cfg.value = cfg.value.copyWith(
+        animate: false,
+        mood: PotMood.idle,
+        naturalIdle: true,
+      );
+      await tester.pump();
+      await _expectStopped(tester);
+      await tester.pump(const Duration(seconds: 20));
+      await _expectStopped(tester);
+    });
+
+    testWidgets('retarget after a long idle starts at the current time', (
+      tester,
+    ) async {
+      final cfg = await _pumpHost(
+        tester,
+        const _Cfg(
+          mood: PotMood.idle,
+          naturalIdle: false,
+          surface: PotSurface.dm,
+        ),
+      );
+      await tester.pump();
+      await _expectStopped(tester);
+      await tester.pump(const Duration(seconds: 8));
+      expect(_scheduledTickers(tester), 0);
+
+      cfg.value = cfg.value.copyWith(mood: PotMood.received);
+      await tester.pump();
+      expect(_scheduledTickers(tester), 1);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(_scheduledTickers(tester), 1);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(_scheduledTickers(tester), 0);
+    });
+
+    testWidgets('onstage return with an identical child resumes the ticker', (
+      tester,
+    ) async {
+      final hidden = ValueNotifier<bool>(false);
+      addTearDown(hidden.dispose);
+      const avatar = PircPotAvatar(
+        key: ValueKey('same-offstage-worker'),
+        name: 'Worker',
+        statusLabel: 'working',
+        color: Color(0xFFA9BCDD),
+        diameter: 48,
+        surface: PotSurface.dm,
+        presentation: PotPresentation(mood: PotMood.working),
+      );
+      await tester.pumpWidget(_OffstageHost(offstage: hidden, avatar: avatar));
+      await tester.pump();
+      expect(_scheduledTickers(tester), 1);
+
+      hidden.value = true;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await _expectStopped(tester);
+
+      hidden.value = false;
+      await tester.pump();
+      expect(_scheduledTickers(tester), 1);
+    });
+
+    testWidgets('ticker mode re-enable checks visibility after the frame', (
+      tester,
+    ) async {
+      final enabled = ValueNotifier<bool>(false);
+      addTearDown(enabled.dispose);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _TickerModeListHost(enabled: enabled, controller: controller),
+      );
+      await tester.pump();
+      expect(_scheduledTickers(tester), 0);
+
+      controller.jumpTo(600);
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('mode-worker'), skipOffstage: false),
+        findsOneWidget,
+      );
+
+      enabled.value = true;
+      await tester.pump();
+      expect(_scheduledTickers(tester), 0);
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      controller.jumpTo(0);
+      await tester.pump();
+      expect(_scheduledTickers(tester), 1);
+    });
   });
 
   group('image stream', () {
-    testWidgets('resolves once, swaps streams and handles errors safely', (
+    int handles(ui.Image image) =>
+        image.debugGetOpenHandleStackTraces()!.length;
+
+    testWidgets(
+      'owns listener handles, defers painted replacement and disposes stale ones',
+      (tester) async {
+        final image1 = (await tester.runAsync(
+          () => createTestImage(cache: false),
+        ))!;
+        final image2 = (await tester.runAsync(
+          () => createTestImage(cache: false),
+        ))!;
+        addTearDown(image1.dispose);
+        addTearDown(image2.dispose);
+
+        final first = _TestImageProvider();
+        final cfg = await _pumpHost(
+          tester,
+          _Cfg(mood: PotMood.paused, surface: PotSurface.dm, image: first),
+        );
+        await tester.pump();
+        expect(first.loadCount, 1);
+        expect(first.completer.listenerCount, 1);
+        expect(handles(image1), 1);
+
+        // The listener owns the ImageInfo it receives. The original handle,
+        // the completer's current handle and the widget's painted handle are
+        // all that remain.
+        first.completer.emitImage(image1);
+        expect(handles(image1), 3);
+        await tester.pump();
+        expect(handles(image1), 3);
+
+        // A duplicate frame is a new owned handle and must be disposed at
+        // once instead of leaking.
+        first.completer.emitImage(image1);
+        expect(handles(image1), 3);
+        await tester.pump();
+        expect(handles(image1), 3);
+
+        cfg.value = cfg.value.copyWith(mood: PotMood.idle);
+        await tester.pump();
+        expect(first.loadCount, 1);
+        expect(handles(image1), 3);
+
+        // Replacing a painted image keeps the old handle alive during the
+        // replacement frame and disposes it in the post-frame callback.
+        first.completer.emitImage(image2);
+        expect(handles(image1), 2);
+        expect(handles(image2), 3);
+        await tester.pump();
+        expect(handles(image1), 1);
+        expect(handles(image2), 3);
+
+        // A stale callback from the previous stream still owns a handle; the
+        // ignored callback releases it immediately.
+        final oldListener = first.completer.activeListener!;
+        final second = _TestImageProvider();
+        cfg.value = cfg.value.copyWith(image: second);
+        await tester.pump();
+        expect(first.completer.listenerCount, 0);
+        expect(second.loadCount, 1);
+        expect(handles(image2), 1);
+        oldListener.onImage(ImageInfo(image: image2.clone()), false);
+        expect(handles(image2), 1);
+
+        // An error clears the painted image after the current frame.
+        second.completer.emitImage(image1);
+        await tester.pump();
+        expect(handles(image1), 3);
+        second.completer.fail(StateError('broken image'));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(handles(image1), 2);
+
+        // Unmounting releases the stream handle; a late callback after
+        // dispose must still dispose its owned handle.
+        final secondListener = second.completer.activeListener!;
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        expect(handles(image1), 1);
+        secondListener.onImage(ImageInfo(image: image1.clone()), false);
+        expect(handles(image1), 1);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('takes ownership of a synchronously delivered image', (
       tester,
     ) async {
-      final first = _TestImageProvider();
-      final cfg = await _pumpHost(
+      final image = (await tester.runAsync(
+        () => createTestImage(cache: false),
+      ))!;
+      addTearDown(image.dispose);
+      final provider = _TestImageProvider();
+      provider.completer.emitImage(image);
+      await _pumpHost(
         tester,
-        _Cfg(mood: PotMood.paused, surface: PotSurface.dm, image: first),
+        _Cfg(mood: PotMood.paused, surface: PotSurface.dm, image: provider),
       );
       await tester.pump();
-      expect(first.loadCount, 1);
-      final firstInitialListeners = first.completer.listenerCount;
-      expect(firstInitialListeners, greaterThanOrEqualTo(1));
-
-      cfg.value = cfg.value.copyWith(mood: PotMood.idle);
+      expect(provider.completer.listenerCount, 1);
+      expect(handles(image), 3);
+      await tester.pumpWidget(const SizedBox());
       await tester.pump();
-      expect(first.loadCount, 1);
-      expect(first.completer.listenerCount, firstInitialListeners);
-
-      final image = await tester.runAsync(createTestImage);
-      addTearDown(image!.dispose);
-      first.completer.emit(ImageInfo(image: image.clone()));
-      await tester.pump();
+      expect(handles(image), 1);
       expect(tester.takeException(), isNull);
-      expect(first.completer.listenerCount, 1);
-
-      final second = _TestImageProvider();
-      cfg.value = cfg.value.copyWith(image: second);
-      await tester.pump();
-      expect(second.loadCount, 1);
-      expect(first.completer.listenerCount, 0);
-      expect(second.completer.listenerCount, 2);
-
-      second.completer.fail(StateError('broken image'));
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-
-      cfg.value = cfg.value.copyWith(image: null);
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-      PaintingBinding.instance.imageCache.clear();
     });
 
-    testWidgets('late image callbacks after dispose are ignored', (
-      tester,
-    ) async {
+    testWidgets('does not re-resolve on unrelated rebuilds', (tester) async {
       final provider = _TestImageProvider();
       final cfg = await _pumpHost(
         tester,
         _Cfg(mood: PotMood.paused, surface: PotSurface.dm, image: provider),
       );
       await tester.pump();
-      final before = provider.completer.listenerCount;
-      expect(before, greaterThanOrEqualTo(1));
-      await tester.pumpWidget(const SizedBox());
-      expect(provider.completer.listenerCount, before - 1);
-      final image = await tester.runAsync(createTestImage);
-      addTearDown(image!.dispose);
-      // Without the widget's listener, emitting does not reach the disposed
-      // widget.
-      provider.completer.emit(ImageInfo(image: image.clone()));
+      expect(provider.loadCount, 1);
+      expect(provider.completer.listenerCount, 1);
+
+      cfg.value = cfg.value.copyWith(mood: PotMood.idle);
       await tester.pump();
+      cfg.value = cfg.value.copyWith(diameter: 88);
+      await tester.pump();
+      expect(provider.loadCount, 1);
+      expect(provider.completer.listenerCount, 1);
+
+      await tester.pumpWidget(const SizedBox());
+      expect(provider.completer.listenerCount, 0);
       expect(tester.takeException(), isNull);
-      expect(cfg.value.image, same(provider));
-      PaintingBinding.instance.imageCache.clear();
     });
   });
+}
+
+class _OffstageHost extends StatelessWidget {
+  const _OffstageHost({required this.offstage, required this.avatar});
+
+  final ValueNotifier<bool> offstage;
+  final Widget avatar;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    theme: PircTheme.of(Brightness.light),
+    home: Scaffold(
+      body: ValueListenableBuilder<bool>(
+        valueListenable: offstage,
+        builder: (context, hidden, _) => MediaQuery(
+          data: const MediaQueryData(size: Size(375, 800)),
+          child: PircMotionScope(
+            preference: PircMotionPreference.full,
+            child: Offstage(
+              offstage: hidden,
+              child: Center(child: avatar),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _TickerModeListHost extends StatelessWidget {
+  const _TickerModeListHost({required this.enabled, required this.controller});
+
+  final ValueNotifier<bool> enabled;
+  final ScrollController controller;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    theme: PircTheme.of(Brightness.light),
+    home: Scaffold(
+      body: ValueListenableBuilder<bool>(
+        valueListenable: enabled,
+        builder: (context, on, _) => MediaQuery(
+          data: const MediaQueryData(size: Size(375, 800)),
+          child: PircMotionScope(
+            preference: PircMotionPreference.full,
+            child: TickerMode(
+              enabled: on,
+              child: SizedBox(
+                height: 200,
+                child: ListView.builder(
+                  controller: controller,
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(800),
+                  itemExtent: 100,
+                  itemCount: 20,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return const Center(
+                        child: PircPotAvatar(
+                          key: ValueKey('mode-worker'),
+                          name: 'Worker',
+                          statusLabel: 'working',
+                          color: Color(0xFFA9BCDD),
+                          diameter: 48,
+                          surface: PotSurface.dm,
+                          presentation: PotPresentation(mood: PotMood.working),
+                        ),
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _TestImageProvider extends ImageProvider<_TestImageProvider> {
@@ -544,31 +804,42 @@ class _TestImageProvider extends ImageProvider<_TestImageProvider> {
       SynchronousFuture<_TestImageProvider>(this);
 
   @override
+  void resolveStreamForKey(
+    ImageConfiguration configuration,
+    ImageStream stream,
+    _TestImageProvider key,
+    ImageErrorListener handleError,
+  ) {
+    loadCount++;
+    stream.setCompleter(completer);
+  }
+
+  @override
   ImageStreamCompleter loadImage(
     _TestImageProvider key,
     ImageDecoderCallback decode,
-  ) {
-    loadCount++;
-    return completer;
-  }
+  ) => completer;
 }
 
 class _TestCompleter extends ImageStreamCompleter {
-  int _listeners = 0;
+  final List<ImageStreamListener> _registered = <ImageStreamListener>[];
   bool _disposed = false;
 
-  int get listenerCount => _listeners;
+  int get listenerCount => _registered.length;
+
+  ImageStreamListener? get activeListener =>
+      _registered.isEmpty ? null : _registered.last;
 
   @override
   void addListener(ImageStreamListener listener) {
-    _listeners++;
+    _registered.add(listener);
     super.addListener(listener);
   }
 
   @override
   void removeListener(ImageStreamListener listener) {
+    _registered.remove(listener);
     super.removeListener(listener);
-    _listeners--;
   }
 
   @override
@@ -577,12 +848,13 @@ class _TestCompleter extends ImageStreamCompleter {
     super.onDisposed();
   }
 
-  void emit(ImageInfo info) {
-    if (_disposed) {
-      info.dispose();
-      return;
-    }
-    setImage(info);
+  /// Emits a new frame through the real stream contract: the completer keeps
+  /// one handle and every listener receives its own owned ImageInfo handle.
+  void emitImage(ui.Image source, {String? debugLabel}) {
+    if (_disposed) return;
+    setImage(
+      ImageInfo(image: source.clone(), scale: 1.0, debugLabel: debugLabel),
+    );
   }
 
   void fail(Object error) {

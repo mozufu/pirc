@@ -15,8 +15,9 @@ import 'pot_state.dart';
 /// The widget owns at most one on-demand [Ticker] and the wake-up timer used
 /// for sparse motion such as an idle blink. Both stop completely while the
 /// avatar is off-screen (including a cached scroll child), in a hidden branch
-/// or while the app is in the background. History avatars, reduced motion,
-/// fully off motion and static presentations never tick or wake.
+/// or while the app is in the background. History avatars, static
+/// presentations, reduced motion and fully off motion never tick or wake and
+/// do not attach scroll listeners or run visibility walks.
 ///
 /// The painter paints outside the body's silhouette for the merged stacked
 /// outline and the badge anchored on the shape. Nothing in this widget clips
@@ -83,6 +84,7 @@ class _PircPotAvatarState extends State<PircPotAvatar>
   bool _visible = true;
   bool _layoutReady = false;
   bool _visibilityCheckScheduled = false;
+  bool _trackingActive = false;
 
   final Set<ScrollPosition> _scrollPositions = <ScrollPosition>{};
 
@@ -108,14 +110,9 @@ class _PircPotAvatarState extends State<PircPotAvatar>
     super.didChangeDependencies();
     _policy = PircMotionPolicy.of(context);
     _tickerModeEnabled = TickerMode.valuesOf(context).enabled;
-    _updateScrollListeners();
     _resolveImage();
     _syncDriver();
-    if (_layoutReady) {
-      _reconcile();
-    } else {
-      _scheduleVisibilityCheck();
-    }
+    _updateMotionTracking(refreshScrollables: true);
   }
 
   @override
@@ -125,20 +122,17 @@ class _PircPotAvatarState extends State<PircPotAvatar>
       _resolveImage();
     }
     _syncDriver();
-    _lastVisibilityCheck = null;
-    if (_layoutReady) {
-      _reconcile();
-      _scheduleVisibilityCheck();
-    } else {
-      _scheduleVisibilityCheck();
-    }
+    _updateMotionTracking();
   }
 
   @override
   void activate() {
     super.activate();
-    _updateScrollListeners();
-    _scheduleVisibilityCheck();
+    if (_shouldTrack) {
+      _layoutReady = false;
+      _updateScrollListeners();
+      _scheduleVisibilityCheck();
+    }
   }
 
   @override
@@ -146,26 +140,20 @@ class _PircPotAvatarState extends State<PircPotAvatar>
     final active = state == AppLifecycleState.resumed;
     if (active == _appActive) return;
     _appActive = active;
-    if (!_appActive) {
-      _stopTicker();
-      _cancelWake();
-    } else {
-      _reconcile();
-    }
+    _updateMotionTracking();
   }
 
   @override
   void didChangeMetrics() {
-    _scheduleVisibilityCheck();
+    if (_trackingActive && _layoutReady) {
+      _scheduleVisibilityCheck();
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    for (final position in _scrollPositions) {
-      position.removeListener(_onScroll);
-    }
-    _scrollPositions.clear();
+    _removeScrollListeners();
     _cancelWake();
     _stopTicker();
     _ticker.dispose();
@@ -174,13 +162,42 @@ class _PircPotAvatarState extends State<PircPotAvatar>
     super.dispose();
   }
 
-  bool get _canAnimate =>
-      _layoutReady &&
-      _visible &&
-      _tickerModeEnabled &&
-      _appActive &&
-      widget.surface != PotSurface.history &&
-      (_policy?.allowsLoops ?? false);
+  bool get _motionAllowed =>
+      (_policy?.allowsLoops ?? false) &&
+      widget.presentation.animate &&
+      widget.surface != PotSurface.history;
+
+  bool get _shouldTrack => _motionAllowed && _tickerModeEnabled && _appActive;
+
+  bool get _canAnimate => _layoutReady && _visible && _shouldTrack;
+
+  void _updateMotionTracking({bool refreshScrollables = false}) {
+    if (!_shouldTrack) {
+      if (_trackingActive) {
+        _trackingActive = false;
+        _removeScrollListeners();
+        _stopTicker();
+        _cancelWake();
+      }
+      _layoutReady = false;
+      return;
+    }
+    if (!_trackingActive) {
+      _trackingActive = true;
+      _layoutReady = false;
+      _updateScrollListeners();
+      _scheduleVisibilityCheck();
+      return;
+    }
+    if (refreshScrollables) {
+      _updateScrollListeners();
+    }
+    if (_layoutReady) {
+      _reconcile();
+    } else {
+      _scheduleVisibilityCheck();
+    }
+  }
 
   void _syncClockToFrame() {
     final binding = SchedulerBinding.instance;
@@ -191,15 +208,16 @@ class _PircPotAvatarState extends State<PircPotAvatar>
 
   void _syncDriver() {
     _syncClockToFrame();
+    // Bring the old pose up to date first, so a long-idle avatar does not
+    // attach the new target to a timestamp several seconds in the past.
+    _driver.seek(_clock);
     _driver.update(
       presentation: widget.presentation,
       surface: widget.surface,
       shapeId: widget.shapeId,
       diameter: widget.diameter,
       phaseSeed: widget.phaseSeed ?? widget.seed,
-      motion:
-          (_policy?.allowsLoops ?? false) &&
-          widget.surface != PotSurface.history,
+      motion: _motionAllowed,
       naturalIdle: widget.naturalIdle,
       mode: widget.mode,
     );
@@ -237,15 +255,29 @@ class _PircPotAvatarState extends State<PircPotAvatar>
     _wakeTimer = null;
     _wakeDue = null;
     if (!mounted) return;
+    if (!_shouldTrack) {
+      _reconcile();
+      return;
+    }
     _syncClockToFrame();
+    final visible = _computeVisible();
+    if (!visible) {
+      _visible = false;
+      _reconcile();
+      return;
+    }
+    _visible = true;
     if (due != null && due > _clock) _clock = due;
-    if (!_canAnimate) return;
     _driver.seek(_clock);
     _reconcile();
   }
 
   void _onTick(Duration _) {
     if (!mounted) return;
+    if (!_shouldTrack) {
+      _reconcile();
+      return;
+    }
     _syncClockToFrame();
     _driver.seek(_clock);
     final last = _lastVisibilityCheck;
@@ -283,14 +315,18 @@ class _PircPotAvatarState extends State<PircPotAvatar>
     _visibilityCheckScheduled = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _visibilityCheckScheduled = false;
-      if (!mounted) return;
+      if (!mounted || !_shouldTrack) return;
       _refreshVisibility();
     });
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.idle ||
+        phase == SchedulerPhase.postFrameCallbacks) {
+      SchedulerBinding.instance.scheduleFrame();
+    }
   }
 
   void _refreshVisibility() {
-    if (!mounted) return;
-    _updateScrollListeners();
+    if (!mounted || !_shouldTrack) return;
     _syncClockToFrame();
     final wasReady = _layoutReady;
     _layoutReady = true;
@@ -309,6 +345,18 @@ class _PircPotAvatarState extends State<PircPotAvatar>
     }
     if (!wasReady && _visible) {
       _reconcile();
+    }
+  }
+
+  void _onLayoutProbe() {
+    if (!mounted || !_shouldTrack) return;
+    _scheduleVisibilityCheck();
+  }
+
+  void _onPainted() {
+    if (!mounted || !_shouldTrack) return;
+    if (!_visible || !_layoutReady) {
+      _scheduleVisibilityCheck();
     }
   }
 
@@ -384,8 +432,27 @@ class _PircPotAvatarState extends State<PircPotAvatar>
       ..addAll(next);
   }
 
+  void _removeScrollListeners() {
+    for (final position in _scrollPositions) {
+      position.removeListener(_onScroll);
+    }
+    _scrollPositions.clear();
+  }
+
   void _onScroll() {
-    _scheduleVisibilityCheck();
+    if (_trackingActive) _scheduleVisibilityCheck();
+  }
+
+  void _replaceImage(ImageInfo? info) {
+    final previous = _imageInfo;
+    if (identical(previous, info)) return;
+    _imageInfo = info;
+    if (previous != null) {
+      SchedulerBinding.instance.addPostFrameCallback(
+        (_) => previous.dispose(),
+        debugLabel: 'PircPotAvatar.disposeImageInfo',
+      );
+    }
   }
 
   void _resolveImage() {
@@ -411,25 +478,24 @@ class _PircPotAvatarState extends State<PircPotAvatar>
     _imageStream = stream;
     final listener = ImageStreamListener(
       (info, synchronousCall) {
-        if (!mounted || !identical(_imageStream, stream)) return;
-        final next = info.clone();
-        final previous = _imageInfo;
-        if (previous != null && next.isCloneOf(previous)) {
-          next.dispose();
+        if (!mounted || !identical(_imageStream, stream)) {
+          info.dispose();
           return;
         }
-        _imageInfo = next;
-        previous?.dispose();
+        final current = _imageInfo;
+        if (current != null && info.isCloneOf(current)) {
+          info.dispose();
+          return;
+        }
+        _replaceImage(info);
         if (!synchronousCall) {
           setState(() {});
         }
       },
       onError: (Object exception, StackTrace? stackTrace) {
         if (!mounted || !identical(_imageStream, stream)) return;
-        final previous = _imageInfo;
-        if (previous == null) return;
-        _imageInfo = null;
-        previous.dispose();
+        if (_imageInfo == null) return;
+        _replaceImage(null);
         setState(() {});
       },
     );
@@ -447,8 +513,7 @@ class _PircPotAvatarState extends State<PircPotAvatar>
     _imageListener = null;
     _imageProvider = null;
     _imageConfiguration = null;
-    _imageInfo?.dispose();
-    _imageInfo = null;
+    _replaceImage(null);
   }
 
   static String _initialOf(String name) {
@@ -463,24 +528,28 @@ class _PircPotAvatarState extends State<PircPotAvatar>
     final label = widget.statusLabel.isEmpty
         ? widget.name
         : '${widget.name}, ${widget.statusLabel}';
-    final visual = RepaintBoundary(
-      child: SizedBox.square(
-        dimension: widget.diameter,
-        child: CustomPaint(
-          size: Size.square(widget.diameter),
-          painter: PotPainter(
-            driver: _driver,
-            shapeId: widget.shapeId,
-            seed: widget.seed,
-            color: widget.color,
-            background: background,
-            colors: colors,
-            mode: widget.mode,
-            presentation: widget.presentation,
-            surface: widget.surface,
-            initial: widget.showInitial ? _initialOf(widget.name) : '',
-            image: _imageInfo?.image,
-            ring: widget.ring,
+    final visual = _PotPaintProbe(
+      onLayout: _onLayoutProbe,
+      onPaint: _onPainted,
+      child: RepaintBoundary(
+        child: SizedBox.square(
+          dimension: widget.diameter,
+          child: CustomPaint(
+            size: Size.square(widget.diameter),
+            painter: PotPainter(
+              driver: _driver,
+              shapeId: widget.shapeId,
+              seed: widget.seed,
+              color: widget.color,
+              background: background,
+              colors: colors,
+              mode: widget.mode,
+              presentation: widget.presentation,
+              surface: widget.surface,
+              initial: widget.showInitial ? _initialOf(widget.name) : '',
+              image: _imageInfo?.image,
+              ring: widget.ring,
+            ),
           ),
         ),
       ),
@@ -492,5 +561,57 @@ class _PircPotAvatarState extends State<PircPotAvatar>
       excludeSemantics: true,
       child: visual,
     );
+  }
+}
+
+class _PotPaintProbe extends SingleChildRenderObjectWidget {
+  const _PotPaintProbe({
+    required this.onLayout,
+    required this.onPaint,
+    required super.child,
+  });
+
+  final VoidCallback onLayout;
+  final VoidCallback onPaint;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderPotPaintProbe(onLayout, onPaint);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderPotPaintProbe renderObject,
+  ) {
+    renderObject
+      ..onLayout = onLayout
+      ..onPaint = onPaint;
+  }
+}
+
+class _RenderPotPaintProbe extends RenderProxyBox {
+  _RenderPotPaintProbe(this._onLayout, this._onPaint);
+
+  VoidCallback _onLayout;
+  VoidCallback _onPaint;
+
+  set onLayout(VoidCallback value) {
+    if (value != _onLayout) _onLayout = value;
+  }
+
+  set onPaint(VoidCallback value) {
+    if (value != _onPaint) _onPaint = value;
+  }
+
+  @override
+  void layout(Constraints constraints, {bool parentUsesSize = false}) {
+    super.layout(constraints, parentUsesSize: parentUsesSize);
+    _onLayout();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    _onPaint();
   }
 }
