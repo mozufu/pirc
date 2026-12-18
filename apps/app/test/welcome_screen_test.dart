@@ -41,7 +41,7 @@ void main() {
     await pumpFirstRunApp(tester, WelcomeScreen(onStart: () => starts++));
     expect(find.text('Welcome to pirc'), findsOneWidget);
     expect(
-      find.text('Chat with your pots, and let them open work when you choose.'),
+      find.text('Chat with your pots and track their work.'),
       findsOneWidget,
     );
     expect(find.text('Get started'), findsOneWidget);
