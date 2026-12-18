@@ -87,6 +87,22 @@ class _FailingStore extends SharedPreferencesStorePlatform {
   Future<Map<String, Object>> getAll() async => {};
 }
 
+double _toastOpacity(WidgetTester tester) => tester
+    .widget<Opacity>(
+      find.ancestor(
+        of: find.byKey(const Key('pairing-success')),
+        matching: find.byType(Opacity),
+      ),
+    )
+    .opacity;
+
+Offset _toastTranslation(WidgetTester tester) => MatrixUtils.transformPoint(
+  tester
+      .widget<Transform>(find.byKey(const Key('pairing-success-motion')))
+      .transform,
+  Offset.zero,
+);
+
 /// A Gateway that refuses the saved token (401) when connecting.
 class _RefusingGateway extends FakeGateway {
   @override
@@ -647,6 +663,12 @@ void main() {
       expect(prefs.getString(PrefKeys.startTab), '/calendar');
       expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
       expect(saved.secrets.values[deviceTokenKey], 'new-token');
+      expect(find.byKey(const Key('pairing-success')), findsOneWidget);
+      expect(find.text('Paired and connected'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pairing-success')), findsNothing);
 
       // An ordinary start/retry is not a pairing success.
       final again = Completer<void>();
@@ -672,6 +694,140 @@ void main() {
       expect(container.read(pairingSuccessProvider), isFalse);
       expect(find.text('Paired and connected'), findsNothing);
       expect(_path(container), '/calendar');
+    });
+
+    appTest(
+      'success feedback is localized, styled, one-shot and non-blocking',
+      (tester) async {
+        final gateway = FakeGateway();
+        final saved = Saved(
+          prefs: {
+            PrefKeys.firstRunSeen: true,
+            PrefKeys.startTab: '/calendar',
+            PrefKeys.language: 'zh-TW',
+          },
+          secrets: {},
+        );
+        final container = await pumpApp(
+          tester,
+          gateway: gateway,
+          saved: saved,
+          width: 375,
+        );
+        await tester.enterText(find.byKey(const Key('pairing-link')), _link);
+        await tester.tap(find.byKey(const Key('pairing-submit')));
+        await tester.pumpAndSettle();
+        expect(
+          container.read(connectionProvider).phase,
+          ConnectionPhase.online,
+        );
+        expect(_path(container), '/calendar');
+        expect(find.byKey(const Key('pairing-success')), findsOneWidget);
+        expect(find.text('已配對並連線'), findsOneWidget);
+        final material = tester.widget<Material>(
+          find.byKey(const Key('pairing-success')),
+        );
+        expect(
+          material.color,
+          PircTheme.colors(Brightness.light)['text.primary'],
+        );
+        expect(material.shape, isA<StadiumBorder>());
+        expect(
+          find.ancestor(
+            of: find.byKey(const Key('pairing-success')),
+            matching: find.byType(IgnorePointer),
+          ),
+          findsWidgets,
+        );
+
+        // The toast does not block navigation or repeat on a rebuild.
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text('工作'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(_path(container), '/work');
+        expect(find.byKey(const Key('pairing-success')), findsOneWidget);
+        expect(find.text('已配對並連線'), findsOneWidget);
+
+        container.read(themeModeProvider.notifier).select(ThemeMode.dark);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pairing-success')), findsOneWidget);
+        expect(find.text('已配對並連線'), findsOneWidget);
+
+        // Once hidden it does not replay on preference or route changes.
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pairing-success')), findsNothing);
+        container.read(themeModeProvider.notifier).select(ThemeMode.light);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pairing-success')), findsNothing);
+        container.read(routerProvider).go('/settings');
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pairing-success')), findsNothing);
+      },
+    );
+
+    appTest('success feedback honors reduced motion with a fade only', (
+      tester,
+    ) async {
+      final gateway = FakeGateway();
+      final saved = Saved(
+        prefs: {PrefKeys.firstRunSeen: true, PrefKeys.motion: 'reduced'},
+        secrets: {},
+      );
+      final container = await pumpApp(tester, gateway: gateway, saved: saved);
+      final pairing = container
+          .read(connectionProvider.notifier)
+          .savePairing(Uri.parse('https://gateway.test/'), 'new-token');
+      await _pumpUntil(
+        tester,
+        () =>
+            container.read(connectionProvider).phase == ConnectionPhase.online,
+      );
+      await pairing;
+      await tester.pump();
+      expect(find.byKey(const Key('pairing-success')), findsOneWidget);
+      expect(_toastTranslation(tester).dy, 0);
+      final start = _toastOpacity(tester);
+      await tester.pump(const Duration(milliseconds: 75));
+      final mid = _toastOpacity(tester);
+      expect(mid, greaterThan(start));
+      expect(mid, lessThan(1));
+      expect(_toastTranslation(tester).dy, 0);
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(_toastOpacity(tester), closeTo(1, 0.001));
+      expect(_toastTranslation(tester).dy, 0);
+    });
+
+    appTest('success feedback honors motion off with immediate states', (
+      tester,
+    ) async {
+      final gateway = FakeGateway();
+      final saved = Saved(
+        prefs: {PrefKeys.firstRunSeen: true, PrefKeys.motion: 'off'},
+        secrets: {},
+      );
+      final container = await pumpApp(tester, gateway: gateway, saved: saved);
+      final pairing = container
+          .read(connectionProvider.notifier)
+          .savePairing(Uri.parse('https://gateway.test/'), 'new-token');
+      await _pumpUntil(
+        tester,
+        () =>
+            container.read(connectionProvider).phase == ConnectionPhase.online,
+      );
+      await pairing;
+      await tester.pump();
+      expect(find.byKey(const Key('pairing-success')), findsOneWidget);
+      expect(_toastOpacity(tester), 1);
+      expect(_toastTranslation(tester).dy, 0);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      expect(find.byKey(const Key('pairing-success')), findsNothing);
     });
 
     appTest('unpair keeps the marker and a later launch pairs directly', (
