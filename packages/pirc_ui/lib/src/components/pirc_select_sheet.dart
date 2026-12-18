@@ -1,12 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
+import 'pirc_sheet.dart';
 import 'select_menu_overlay.dart';
 import 'select_option_row.dart';
 
@@ -126,7 +125,7 @@ class PircSelectSheet<T> extends StatelessWidget {
                               ),
                             ),
                     ),
-                    _SheetCloseButton(
+                    PircSheetCloseButton(
                       tooltip: resolvedCloseLabel,
                       onTap: onCancel,
                     ),
@@ -177,121 +176,6 @@ class PircSelectSheet<T> extends StatelessWidget {
       label: semanticLabel,
       child: body,
     );
-  }
-}
-
-class _SheetCloseButton extends StatefulWidget {
-  const _SheetCloseButton({required this.tooltip, required this.onTap});
-
-  final String tooltip;
-  final VoidCallback? onTap;
-
-  @override
-  State<_SheetCloseButton> createState() => _SheetCloseButtonState();
-}
-
-class _SheetCloseButtonState extends State<_SheetCloseButton> {
-  final _focusNode = FocusNode(debugLabel: 'pirc-sheet-close');
-  bool _pressed = false;
-  bool _hover = false;
-  bool _focus = false;
-
-  static const double _visualSize =
-      PircSize.touchTargetMin - PircSpacing.stackSm;
-
-  @override
-  void dispose() {
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  void _activate() {
-    if (widget.onTap != null) widget.onTap!();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    final policy = PircMotionPolicy.of(context);
-    final enabled = widget.onTap != null;
-    final label = widget.tooltip.isEmpty ? null : widget.tooltip;
-    final button = FocusableActionDetector(
-      enabled: enabled,
-      focusNode: _focusNode,
-      mouseCursor: enabled
-          ? SystemMouseCursors.click
-          : SystemMouseCursors.basic,
-      shortcuts: const {
-        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-      },
-      actions: {
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            _activate();
-            return null;
-          },
-        ),
-      },
-      onShowHoverHighlight: (value) {
-        if (_hover == value) return;
-        setState(() => _hover = value);
-      },
-      onShowFocusHighlight: (value) {
-        if (_focus == value) return;
-        setState(() => _focus = value);
-      },
-      child: Semantics(
-        button: true,
-        enabled: enabled,
-        label: label,
-        onTap: enabled ? _activate : null,
-        excludeSemantics: true,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: enabled ? _activate : null,
-          onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
-          onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
-          onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
-          child: SizedBox.square(
-            dimension: PircSize.touchTargetMin,
-            child: Center(
-              child: AnimatedContainer(
-                duration: policy.fadeDuration,
-                curve: policy.fadeCurve,
-                width: _visualSize,
-                height: _visualSize,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _pressed
-                      ? colors['fill.hoverStrong']
-                      : _hover
-                      ? colors['fill.hover']
-                      : Colors.transparent,
-                ),
-                foregroundDecoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: _focus
-                        ? colors['accent.default']
-                        : Colors.transparent,
-                    width: PircSize.strokeFocus,
-                  ),
-                ),
-                child: Icon(
-                  LucideIcons.x,
-                  size: PircSize.iconBar,
-                  color: colors['text.secondary'],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    if (label == null) return button;
-    return Tooltip(message: label, child: button);
   }
 }
 

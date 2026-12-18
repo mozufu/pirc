@@ -233,6 +233,14 @@ const _sharedWrappers = <_Wrapper>[
     tests: ['packages/pirc_ui/test/action_menu_test.dart'],
   ),
   _Wrapper(
+    path: 'packages/pirc_ui/lib/src/components/pirc_sheet.dart',
+    calls: {'PopupRoute': 1},
+    component: 'PircSheet',
+    legend: ['docs/design/first-run-controls.md'],
+    gallery: ['packages/pirc_ui/test/support/pirc_sheet_gallery.dart'],
+    tests: ['packages/pirc_ui/test/pirc_sheet_test.dart'],
+  ),
+  _Wrapper(
     path: 'packages/pirc_ui/lib/src/components/time_picker.dart',
     calls: {'RawDialogRoute': 1},
     component: 'PircTimePicker',
@@ -450,6 +458,39 @@ void main() {
     ];
     final problems = _wrapperProblems(_sharedWrappers, _readFiles(root, paths));
     expect(problems, isEmpty, reason: problems.join('\n'));
+  });
+
+  test('PircSheet wrapper registry is exact for the AST scanner', () {
+    final wrapper = _sharedWrappers.singleWhere(
+      (entry) => entry.component == 'PircSheet',
+    );
+    expect(wrapper.path, 'packages/pirc_ui/lib/src/components/pirc_sheet.dart');
+    expect(wrapper.calls, {'PopupRoute': 1});
+    expect(wrapper.legend, ['docs/design/first-run-controls.md']);
+    expect(wrapper.gallery, [
+      'packages/pirc_ui/test/support/pirc_sheet_gallery.dart',
+    ]);
+    expect(wrapper.tests, ['packages/pirc_ui/test/pirc_sheet_test.dart']);
+    final source = File('${root.path}/${wrapper.path}').readAsStringSync();
+    final calls = _scanSource(source, path: wrapper.path);
+    expect(calls.map((call) => '${call.kind.name}:${call.api}').toList(), [
+      'overlay:PopupRoute',
+    ]);
+    // One extra direct overlay in the wrapper would exceed its allowance.
+    final withExtra = [
+      ...calls,
+      _Call(wrapper.path, 1, 1, 'showModalBottomSheet', _Kind.overlay),
+    ];
+    final failures = _findViolations(
+      withExtra,
+      uiGateBaseline,
+      _sharedWrappers,
+    );
+    expect(
+      failures.join('\n'),
+      contains('${wrapper.path}: 1 overlay call(s), baseline allows 0.'),
+    );
+    expect(failures.join('\n'), contains('showModalBottomSheet'));
   });
 
   group('AST scanner', () {
