@@ -19,7 +19,9 @@ UI-gate reference, not an acceptance record or device result; see
   instantly; live preference changes finish mid-flight; platform
   `disableAnimations` takes priority over app full while preserving the 150 ms
   fade. Barrier, close button, Escape and Back dismiss once and return focus
-  to the trigger.
+  to the trigger. The route does not capture `InheritedTheme` and reads the
+  scrim token from the live theme, so theme, locale and motion changes update
+  an open sheet, its title, scrim and closing duration immediately.
 - **Nearest references and differences:** E22 grouped sheet language and the
   existing themed `showModalBottomSheet` goldens, restyled as a pirc route with
   explicit `PircMotionPolicy` handling instead of framework defaults. No
@@ -62,8 +64,11 @@ UI-gate reference, not an acceptance record or device result; see
 - **States/tests:** light/dark, narrow width, 195% combined text scale, keyboard
   inset, immediate apply/persist/reopen, Back order, focus, headings/buttons
   and selected-row semantics are covered by `apps/app/test/welcome_screen_test.dart`
-  with `apps/app/test/support/welcome_test_harness.dart`. No golden images are
-  added in this batch.
+  with `apps/app/test/support/welcome_test_harness.dart`; the real app with
+  `Saved.fresh()` is covered by
+  `apps/app/test/first_run_preferences_app_test.dart` (open sheet theme,
+  title, scrim and motion/off/system-reduced closing behavior). No golden
+  images are added in this batch.
 
 ## Pairing help sheet
 
@@ -78,9 +83,11 @@ UI-gate reference, not an acceptance record or device result; see
   shared sheet instead of an unadapted dialog. Android uses
   `AppLinks.openBrowser`; Web opens a new tab through `WebPage`; a failure or
   missing browser opens a second `PircSheet` showing the exact address with a
-  **Copy** action that changes to **Copied**. Back closes the fallback sheet
-  first and then help. The sheet never shows pairing links, tokens or secrets
-  and has no Settings replay or permission prompt.
+  **Copy** action that changes to **Copied**; if the platform refuses the
+  clipboard the address stays selectable and **Copy** stays available for a
+  retry. Back closes the fallback sheet first and then help. The sheet never
+  shows pairing links, tokens or secrets and has no Settings replay or
+  permission prompt.
 - **States/tests:** light/dark surface, grouped rows with external-link icons
   and docs paths, one sheet at a time above the host, narrow width, 130% text
   and keyboard inset, headings/link-row/close semantics and clipboard writes
