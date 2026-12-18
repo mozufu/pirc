@@ -11,17 +11,27 @@ import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/platform/links.dart';
 import 'package:pirc_app/src/platform/notifications.dart';
 import 'package:pirc_app/src/platform/push.dart';
+import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'support/harness.dart';
 
 const _link = 'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token';
 final _now = DateTime(2026, 11, 27, 9);
 
-String _path(ProviderContainer container) =>
-    container.read(routerProvider).state.uri.path;
+String _path(ProviderContainer container) {
+  final router = container.read(routerProvider);
+  try {
+    return router.state.uri.path;
+  } catch (_) {
+    return router.routeInformationProvider.value.uri.path;
+  }
+}
 
 Map<String, Object> _prefsSnapshot(SharedPreferences prefs) => {
   for (final key in prefs.getKeys()) key: prefs.get(key)!,
@@ -44,6 +54,37 @@ class _DeferredLinks implements AppLinks {
 
   @override
   Future<void> openBrowser(Uri address) async {}
+}
+
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  int max = 40,
+}) async {
+  for (var i = 0; i < max && !condition(); i++) {
+    await tester.pump(const Duration(milliseconds: 10));
+  }
+}
+
+class _FailingStore extends SharedPreferencesStorePlatform {
+  _FailingStore({required this.sync});
+
+  final bool sync;
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) {
+    if (sync) throw StateError('disk full');
+    return Future<bool>.error(StateError('disk full'));
+  }
+
+  @override
+  Future<bool> remove(String key) async => true;
+
+  @override
+  Future<bool> clear() async => true;
+
+  @override
+  Future<Map<String, Object>> getAll() async => {};
 }
 
 /// A Gateway that refuses the saved token (401) when connecting.
@@ -108,7 +149,10 @@ void main() {
       expect(_path(container), welcomeLocation);
       expect(gateway.requests, isEmpty);
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getBool(PrefKeys.firstRunSeen), isNull);
+      // Seeing welcome writes the durable marker for a later launch, while
+      // this session stays on welcome until Get started or a pairing link.
+      expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
+      expect(container.read(firstRunSeenProvider), isFalse);
 
       await tester.tap(find.text('Get started'));
       await tester.pumpAndSettle();
@@ -117,6 +161,7 @@ void main() {
       expect(find.byKey(const Key('pairing-submit')), findsOneWidget);
       expect(_path(container), '/pair');
       expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
+      expect(container.read(firstRunSeenProvider), isTrue);
       expect(gateway.requests, isEmpty);
       expect(saved.secrets.values, isEmpty);
 
@@ -138,6 +183,68 @@ void main() {
       );
       expect(find.byType(WelcomeScreen), findsNothing);
       expect(find.text('Pair this device'), findsOneWidget);
+    });
+
+    appTest('seeing welcome once skips it after a force quit', (tester) async {
+      final prefs = await pumpApp(
+        tester,
+        gateway: FakeGateway(),
+        saved: Saved.fresh(),
+      ).then((_) => SharedPreferences.getInstance());
+      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
+      final kept = _prefsSnapshot(prefs);
+      await disposeApp(tester);
+      final container = await pumpApp(
+        tester,
+        gateway: FakeGateway(),
+        saved: Saved(prefs: kept, secrets: {}),
+      );
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.text('Pair this device'), findsOneWidget);
+      expect(_path(container), '/pair');
+    });
+
+    appTest('preference changes on welcome keep welcome active', (
+      tester,
+    ) async {
+      final container = await pumpApp(
+        tester,
+        gateway: FakeGateway(),
+        saved: Saved.fresh(),
+      );
+      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(container.read(firstRunSeenProvider), isFalse);
+
+      container.read(languageProvider.notifier).select('zh-TW');
+      await tester.pumpAndSettle();
+      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(find.text('歡迎使用 pirc'), findsOneWidget);
+      expect(_path(container), welcomeLocation);
+
+      container.read(themeModeProvider.notifier).select(ThemeMode.dark);
+      await tester.pumpAndSettle();
+      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(container.read(firstRunSeenProvider), isFalse);
+      expect(_path(container), welcomeLocation);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
+
+      await tester.tap(find.text('開始使用'));
+      await tester.pumpAndSettle();
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(_path(container), '/pair');
+    });
+
+    test('failed first-run marker writes never escape', () async {
+      for (final sync in [false, true]) {
+        SharedPreferences.setMockInitialValues({});
+        SharedPreferencesStorePlatform.instance = _FailingStore(sync: sync);
+        SharedPreferences.resetStatic();
+        final prefs = await SharedPreferences.getInstance();
+        await expectLater(persistFirstRunSeen(prefs), completes);
+      }
+      SharedPreferences.setMockInitialValues({});
     });
 
     appTest('Web has no native gate and still approves pairings', (
@@ -322,8 +429,11 @@ void main() {
         gateway: gateway,
         saved: saved,
         links: links,
+        settle: false,
       );
+      await _pumpUntil(tester, () => _path(container) == welcomeLocation);
       expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byType(PircProgress), findsOneWidget);
       expect(find.text('Pair this device'), findsNothing);
       expect(find.text('Welcome to pirc'), findsNothing);
       expect(_path(container), welcomeLocation);
@@ -350,17 +460,108 @@ void main() {
       tester,
     ) async {
       final links = _DeferredLinks();
-      await pumpApp(
+      final container = await pumpApp(
         tester,
         gateway: FakeGateway(),
         saved: Saved.fresh(),
         links: links,
+        settle: false,
       );
+      await _pumpUntil(tester, () => _path(container) == welcomeLocation);
       expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byType(PircProgress), findsOneWidget);
       links.completeInitial(null);
       await tester.pumpAndSettle();
       expect(find.byType(WelcomeScreen), findsOneWidget);
       expect(find.text('Welcome to pirc'), findsOneWidget);
+    });
+
+    appTest('a hanging initial check times out and a late link is accepted', (
+      tester,
+    ) async {
+      final links = _DeferredLinks();
+      final gateway = FakeGateway();
+      final saved = Saved.fresh();
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        saved: saved,
+        links: links,
+        settle: false,
+      );
+      await _pumpUntil(tester, () => _path(container) == welcomeLocation);
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byType(PircProgress), findsOneWidget);
+      expect(find.text('Welcome to pirc'), findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(PrefKeys.firstRunSeen), isNull);
+
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(find.text('Welcome to pirc'), findsOneWidget);
+      expect(prefs.getBool(PrefKeys.firstRunSeen), isTrue);
+
+      links.completeInitial(_link);
+      await tester.pumpAndSettle();
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.text('Pair this device'), findsOneWidget);
+      expect(
+        find.text(
+          'A pairing link for gateway.test was opened. Tap Pair to use it.',
+        ),
+        findsOneWidget,
+      );
+      expect(_path(container), '/pair');
+      expect(gateway.requests, isEmpty);
+      expect(saved.secrets.values, isEmpty);
+    });
+
+    appTest('a newer runtime link wins over a stale initial link', (
+      tester,
+    ) async {
+      const runtime =
+          'pirc://pair?url=https%3A%2F%2Fnew.test&token=runtime-token';
+      const stale = 'pirc://pair?url=https%3A%2F%2Fold.test&token=stale-token';
+      final links = _DeferredLinks();
+      final gateway = FakeGateway();
+      final saved = Saved.fresh();
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        saved: saved,
+        links: links,
+        settle: false,
+      );
+      await _pumpUntil(tester, () => _path(container) == welcomeLocation);
+      links.push(runtime);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(_path(container), '/pair');
+      expect(
+        find.text(
+          'A pairing link for new.test was opened. Tap Pair to use it.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('old.test'), findsNothing);
+
+      links.completeInitial(stale);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'A pairing link for new.test was opened. Tap Pair to use it.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('old.test'), findsNothing);
+      expect(gateway.requests, isEmpty);
+      expect(saved.secrets.values, isEmpty);
+
+      await tester.tap(find.byKey(const Key('pairing-submit')));
+      await tester.pumpAndSettle();
+      expect(saved.secrets.values[deviceTokenKey], 'runtime-token');
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
     });
 
     appTest('a refused deep link keeps input and error without the token', (

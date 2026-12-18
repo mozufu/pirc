@@ -51,9 +51,16 @@ class PairingLink {
   }
 }
 
-/// Whether the links channel has finished offering its initial link. Without
-/// a links platform there is nothing to wait for. The first-run gate waits
-/// for this so a delayed initial `pirc://pair` link never flashes welcome.
+/// How long the first-run gate waits for the links channel's initial link
+/// before showing welcome; a late link is still accepted.
+final pairLinkInitialTimeoutProvider = Provider<Duration>(
+  (ref) => const Duration(milliseconds: 500),
+);
+
+/// Whether the links channel has finished offering its initial link (or the
+/// bounded wait ended). Without a links platform there is nothing to wait
+/// for. The first-run gate waits for this so a delayed initial `pirc://pair`
+/// link never flashes welcome.
 final pairLinkCheckedProvider = NotifierProvider<PairLinkChecked, bool>(
   PairLinkChecked.new,
 );
@@ -77,41 +84,69 @@ final pairLinkInboxProvider = NotifierProvider<PairLinkInbox, String?>(
 );
 
 class PairLinkInbox extends Notifier<String?> {
+  Timer? _initialTimer;
+  bool _runtimeLinkSeen = false;
+
   @override
   String? build() {
+    _initialTimer?.cancel();
+    _runtimeLinkSeen = false;
     ref.listen(connectionProvider.select((s) => s.phase), (_, phase) {
       if (!_open(phase)) state = null;
     });
     final links = ref.watch(appLinksProvider);
     if (links != null) {
-      final subscription = links.links.listen(_arrived);
+      final subscription = links.links.listen(_runtimeArrived);
       ref.onDispose(subscription.cancel);
+      final timeout = ref.read(pairLinkInitialTimeoutProvider);
+      _initialTimer = Timer(timeout, _markChecked);
+      ref.onDispose(() => _initialTimer?.cancel());
+      Future<String?> initial;
+      try {
+        initial = links.initialLink();
+      } catch (_) {
+        _initialTimer?.cancel();
+        _markChecked();
+        initial = Future<String?>.value();
+      }
       unawaited(
-        links
-            .initialLink()
-            .then(
+        initial
+            .then<void>(
               (link) {
-                if (ref.mounted && link != null) _arrived(link);
+                if (!ref.mounted) return;
+                // A runtime link is newer: a stale initial link must not
+                // overwrite it or refill the page after the user took it.
+                if (!_runtimeLinkSeen && link != null) _arrived(link);
               },
               // The engine has no channel (tests, other platforms).
               onError: (Object _) {},
             )
             .whenComplete(() {
-              if (ref.mounted) {
-                ref.read(pairLinkCheckedProvider.notifier).mark();
-              }
+              if (!ref.mounted) return;
+              _initialTimer?.cancel();
+              _markChecked();
             }),
       );
     }
     return null;
   }
 
+  void _markChecked() {
+    if (!ref.mounted) return;
+    ref.read(pairLinkCheckedProvider.notifier).mark();
+  }
+
   static bool _open(ConnectionPhase phase) =>
       phase == ConnectionPhase.starting || phase == ConnectionPhase.unpaired;
 
+  void _runtimeArrived(String link) {
+    _runtimeLinkSeen = true;
+    _arrived(link);
+  }
+
   void _arrived(String link) {
     if (_open(ref.read(connectionProvider).phase)) state = link;
-    ref.read(pairLinkCheckedProvider.notifier).mark();
+    _markChecked();
   }
 
   /// The pairing page took it.
