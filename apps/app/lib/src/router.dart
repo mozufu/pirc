@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import 'connection/connection.dart';
 import 'connection/connection_screens.dart';
+import 'connection/pairing.dart';
+import 'first_run/first_run.dart';
 import 'me/me_screen.dart';
 import 'notifications/notification_check.dart';
 import 'notifications/notification_open.dart';
@@ -53,11 +55,15 @@ String? gateFor(ConnectionPhase phase) => switch (phase) {
 /// opening or closing an item updates the page instead of pushing another
 /// one: the list keeps its state in every layout.
 final routerProvider = Provider<GoRouter>((ref) {
-  final phase = ValueNotifier(ref.read(connectionProvider).phase);
+  final refresh = ValueNotifier(0);
+  void bumped() => refresh.value++;
   ref.listen(
     connectionProvider.select((status) => status.phase),
-    (_, next) => phase.value = next,
+    (_, _) => bumped(),
   );
+  ref.listen(firstRunSeenProvider, (_, _) => bumped());
+  ref.listen(pairLinkInboxProvider, (_, _) => bumped());
+  ref.listen(pairLinkCheckedProvider, (_, _) => bumped());
   final branchObservers = <int, NavigatorObserver>{
     for (final tab in AppTab.values)
       tab.index: _BranchBackObserver(tab.index, (index, canPop) {
@@ -67,17 +73,31 @@ final routerProvider = Provider<GoRouter>((ref) {
   };
   final router = GoRouter(
     initialLocation: ref.watch(initialLocationProvider),
-    refreshListenable: phase,
+    refreshListenable: refresh,
     redirect: (context, state) {
-      final gate = gateFor(phase.value);
       final here = state.matchedLocation;
+      final web = ref.read(isWebProvider);
+      final status = ref.read(connectionProvider);
+      final phase = status.phase;
+      final pendingLink = ref.read(pairLinkInboxProvider) != null;
+      if (firstRunNeedsWelcome(
+        isWeb: web,
+        seen: ref.read(firstRunSeenProvider),
+        pendingPairLink: pendingLink,
+        status: status,
+      )) {
+        return here == welcomeLocation ? null : welcomeLocation;
+      }
+      final gate = gateFor(phase);
       if (gate != null) return here == gate ? null : gate;
-      if (_gatePaths.contains(here)) return ref.read(startTabProvider);
+      if (_gatePaths.contains(here) || here == welcomeLocation) {
+        return ref.read(startTabProvider);
+      }
       // `/` is only the Web build's approval pages: management access
       // (`?nativeManagement=`) and pairing v2 (`?pair=`).
       final query = state.uri.queryParameters;
       if (here == '/' &&
-          !(ref.read(isWebProvider) &&
+          !(web &&
               (query.containsKey('nativeManagement') ||
                   query.containsKey('pair')))) {
         return ref.read(startTabProvider);
@@ -134,6 +154,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/pair',
         builder: (context, state) => const PairingScreen(),
+      ),
+      GoRoute(
+        path: welcomeLocation,
+        builder: (context, state) => const FirstRunWelcome(),
       ),
       // A tapped question notification (C § 6.2): checked before anything
       // can be sent.
@@ -202,7 +226,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
   ref.onDispose(router.dispose);
-  ref.onDispose(phase.dispose);
+  ref.onDispose(refresh.dispose);
   return router;
 });
 

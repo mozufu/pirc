@@ -51,6 +51,22 @@ class PairingLink {
   }
 }
 
+/// Whether the links channel has finished offering its initial link. Without
+/// a links platform there is nothing to wait for. The first-run gate waits
+/// for this so a delayed initial `pirc://pair` link never flashes welcome.
+final pairLinkCheckedProvider = NotifierProvider<PairLinkChecked, bool>(
+  PairLinkChecked.new,
+);
+
+class PairLinkChecked extends Notifier<bool> {
+  @override
+  bool build() => ref.read(appLinksProvider) == null;
+
+  void mark() {
+    if (!state) state = true;
+  }
+}
+
 /// A `pirc://pair` link that opened the app (the links channel), waiting for
 /// the pairing page to fill it in. The user still taps Pair: a link from any
 /// web page must not pair the phone with another Gateway by itself. A
@@ -71,13 +87,20 @@ class PairLinkInbox extends Notifier<String?> {
       final subscription = links.links.listen(_arrived);
       ref.onDispose(subscription.cancel);
       unawaited(
-        links.initialLink().then(
-          (link) {
-            if (link != null) _arrived(link);
-          },
-          // The engine has no channel (tests, other platforms).
-          onError: (Object _) {},
-        ),
+        links
+            .initialLink()
+            .then(
+              (link) {
+                if (ref.mounted && link != null) _arrived(link);
+              },
+              // The engine has no channel (tests, other platforms).
+              onError: (Object _) {},
+            )
+            .whenComplete(() {
+              if (ref.mounted) {
+                ref.read(pairLinkCheckedProvider.notifier).mark();
+              }
+            }),
       );
     }
     return null;
@@ -88,6 +111,7 @@ class PairLinkInbox extends Notifier<String?> {
 
   void _arrived(String link) {
     if (_open(ref.read(connectionProvider).phase)) state = link;
+    ref.read(pairLinkCheckedProvider.notifier).mark();
   }
 
   /// The pairing page took it.

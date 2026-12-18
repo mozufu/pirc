@@ -189,8 +189,15 @@ class Saved {
     : prefs = prefs ?? {PrefKeys.gatewayUrl: 'https://gateway.test/'},
       secrets = MemorySecretStore(secrets ?? {deviceTokenKey: 'device-token'});
 
-  /// Nothing saved: the device is not paired.
-  Saved.unpaired() : prefs = {}, secrets = MemorySecretStore();
+  /// Nothing saved: the device is not paired, but the first-run welcome was
+  /// already seen, so the app opens the pairing page directly.
+  Saved.unpaired()
+    : prefs = {PrefKeys.firstRunSeen: true},
+      secrets = MemorySecretStore();
+
+  /// A clean native install: no pairing, no local data and no first-run
+  /// marker, so the welcome gate runs.
+  Saved.fresh() : prefs = {}, secrets = MemorySecretStore();
 
   final Map<String, Object> prefs;
   final MemorySecretStore secrets;

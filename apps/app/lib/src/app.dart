@@ -10,6 +10,7 @@ import 'connection/hints.dart';
 import 'connection/pairing.dart';
 import 'connection/rotation.dart';
 import 'document_host.dart' if (dart.library.io) 'document_host_io.dart';
+import 'first_run/first_run.dart';
 import 'notifications/notification_open.dart';
 import 'platform/app_icon.dart';
 import 'preferences.dart';
@@ -48,6 +49,8 @@ class PircApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Keeps the hint socket open while the app runs.
     ref.watch(hintsProvider);
+    // Keeps the native first-run marker and its deep-link bypass active.
+    ref.watch(firstRunSeenProvider);
     // Takes pairing links (Android) and rotates the device token when the
     // app comes to the foreground.
     ref.listen(pairLinkInboxProvider, (_, _) {});

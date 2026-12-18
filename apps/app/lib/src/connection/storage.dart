@@ -54,6 +54,10 @@ abstract final class PrefKeys {
   static const appIconFollow = 'appIconFollow';
   static const appIconChoice = 'appIconChoice';
 
+  /// Whether this device has seen the native first-run welcome. Local to this
+  /// device, kept across unpairing and never synced to the Gateway.
+  static const firstRunSeen = 'firstRunSeen';
+
   /// Per-session drafts and the first-send journal use these prefixes.
   static const draftPrefix = 'draft.';
   static const firstSendJournal = 'firstSendJournal';
