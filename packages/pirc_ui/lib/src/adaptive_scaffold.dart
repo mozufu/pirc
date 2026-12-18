@@ -123,6 +123,7 @@ class AdaptiveScaffold extends StatefulWidget {
     this.trailing,
     this.sideFullPage = false,
     this.onSideDismiss,
+    this.canDismissSide,
     this.canGoBack = false,
     this.onBack,
     this.backPreview,
@@ -158,6 +159,15 @@ class AdaptiveScaffold extends StatefulWidget {
   /// Closes the 440-wide information pane of the portrait layout when the
   /// user taps outside it (E spec § 9).
   final VoidCallback? onSideDismiss;
+
+  /// Optional live gate for the portrait panel's dismiss touch.
+  ///
+  /// Return false while another layer owns input (a sheet or route above,
+  /// editable focus or the keyboard, a blocked connection restore, the
+  /// drawer, or a different side target). A drag that starts while blocked
+  /// stays still, and one that becomes blocked cancels without calling
+  /// [onSideDismiss] on release.
+  final bool Function()? canDismissSide;
 
   /// Whether the app's back resolver currently has a destination to go back
   /// to for the open content. Back is performed only through [onBack].
@@ -223,6 +233,13 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
   double _sideGestureWidth = 0;
   FocusNode? _sideGestureFocus;
   FocusNode? _sideReturnFocus;
+  double _currentHostWidth = 0;
+  double _sideGestureHostWidth = 0;
+  Object? _sideGestureTarget;
+  bool _sideKeyboardOpen = false;
+  bool _sideRouteActive = true;
+  bool _sideFocusGuardAttached = false;
+  bool _sideGateCheckScheduled = false;
 
   PircMotionPolicy? _policy;
   PircPaneDirection _direction = PircPaneDirection.forward;
@@ -295,6 +312,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       _publish();
     }
     _onSideWidgetUpdated(oldWidget.side, widget.side);
+    _scheduleSideGestureGateCheck();
     if (_phase == PircPanePhase.dragging &&
         !_backCommitted &&
         (!widget.canGoBack || widget.onBack == null)) {
@@ -329,6 +347,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     _sideAnim.removeListener(_onSideAnimTick);
     _sideAnim.removeStatusListener(_onSideAnimStatus);
     _sideAnim.dispose();
+    _detachSideGestureGuard();
     widget.paneController?._attach(null);
     super.dispose();
   }
@@ -1104,6 +1123,10 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
 
   @override
   Widget build(BuildContext context) {
+    _sideKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    _sideRouteActive =
+        TickerMode.valuesOf(context).enabled &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
     final policy = PircMotionPolicy.of(context);
     if (_policy == null || _policy != policy) {
       // didChangeDependencies handles running transitions; keep the build
@@ -1121,7 +1144,9 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
         builder: (context, constraints) {
           final layout = PircLayout.forWidth(constraints.maxWidth);
           _currentLayout = layout;
+          _currentHostWidth = constraints.maxWidth;
           _checkSideGestureLayout(layout);
+          _checkSideGestureInternalState();
           final colors = PircColorTokens.of(context);
           final divider = VerticalDivider(
             width: 1,

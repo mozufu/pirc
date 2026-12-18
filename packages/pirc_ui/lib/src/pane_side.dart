@@ -62,12 +62,24 @@ extension _PaneSideState on _AdaptiveScaffoldState {
       _sideWidget = newSide;
       if (!had) {
         _openSide();
+      } else if (_sidePhase == _SidePhase.dragging && changed) {
+        // A new side target replaced the one the finger started on; the drag
+        // must not dismiss the new target on release.
+        _markStaleSideGesture();
       } else if (_sidePhase == _SidePhase.closing && changed) {
         // The target changed while the pane was closing; converge on the new
         // target instead of finishing the old dismiss.
         _openSide();
       }
       return;
+    }
+    if (_sidePhase == _SidePhase.dragging) {
+      // A route change (for example system Back) took over the pane while the
+      // finger was still down; finish its exit once and ignore the release.
+      _sideDragStale = false;
+      _sideDragCommitted = false;
+      _detachSideGestureGuard();
+      _forgetSideGestureFocus();
     }
     _closeSide();
   }
@@ -104,10 +116,14 @@ extension _PaneSideState on _AdaptiveScaffoldState {
     _sideDragStale = false;
     _sideGestureLayout = null;
     _sideGestureWidth = 0;
+    _sideGestureHostWidth = 0;
+    _sideGestureTarget = null;
+    _detachSideGestureGuard();
     _sideRebuild();
   }
 
   void _closeSide() {
+    _detachSideGestureGuard();
     if (_isFullPageSide(_currentLayout)) {
       _settleSideClosed();
       return;
@@ -138,7 +154,10 @@ extension _PaneSideState on _AdaptiveScaffoldState {
     _sideDragStale = false;
     _sideGestureLayout = null;
     _sideGestureWidth = 0;
+    _sideGestureHostWidth = 0;
+    _sideGestureTarget = null;
     _sideGestureFocus = null;
+    _detachSideGestureGuard();
     _restoreSideReturnFocus();
     _sideRebuild();
   }
@@ -284,6 +303,7 @@ extension _PaneSideState on _AdaptiveScaffoldState {
     if (target != null && !_sideAtTarget(target)) return;
     final was = _sidePhase;
     _sideAnimationTarget = null;
+    _detachSideGestureGuard();
     if (was == _SidePhase.entering || was == _SidePhase.cancelling) {
       if (widget.side != null) {
         _sidePhase = _SidePhase.open;
@@ -322,6 +342,8 @@ extension _PaneSideState on _AdaptiveScaffoldState {
     _sideDragStale = false;
     _sideGestureLayout = null;
     _sideGestureWidth = 0;
+    _sideGestureHostWidth = 0;
+    _sideGestureTarget = null;
     _sideRebuild();
   }
 
@@ -372,12 +394,107 @@ extension _PaneSideState on _AdaptiveScaffoldState {
     _sideGestureFocus = null;
   }
 
+  bool _sideEditableFocused() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    return focusContext != null &&
+        focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  bool _sideDismissGateAllows() {
+    if (!_sideRouteActive || _sideKeyboardOpen || _sideEditableFocused()) {
+      return false;
+    }
+    final gate = widget.canDismissSide;
+    if (gate != null && !gate()) return false;
+    return true;
+  }
+
+  bool _sideGestureLive() {
+    if (_sidePhase != _SidePhase.dragging ||
+        _sideDragCommitted ||
+        _sideDragStale) {
+      return false;
+    }
+    if (_currentLayout != PircLayout.portrait || widget.sideFullPage) {
+      return false;
+    }
+    if (widget.side == null || widget.onSideDismiss == null) return false;
+    if (_sideGestureTarget != _paneIdentityOf(widget.side!)) return false;
+    if (_sideGestureLayout != _currentLayout ||
+        _sideGestureWidth != _currentLayout.sideWidth ||
+        _sideGestureHostWidth != _currentHostWidth) {
+      return false;
+    }
+    return _sideDismissGateAllows();
+  }
+
   bool _canStartSideDismiss() {
     if (_currentLayout != PircLayout.portrait || widget.sideFullPage) {
       return false;
     }
     if (widget.side == null || widget.onSideDismiss == null) return false;
-    return _sidePhase == _SidePhase.open && _sideProgress >= 1 - 1e-9;
+    if (_sidePhase != _SidePhase.open || _sideProgress < 1 - 1e-9) {
+      return false;
+    }
+    return _sideDismissGateAllows();
+  }
+
+  void _attachSideGestureGuard() {
+    if (_sideFocusGuardAttached) return;
+    FocusManager.instance.addListener(_onSideGestureFocusChanged);
+    _sideFocusGuardAttached = true;
+  }
+
+  void _detachSideGestureGuard() {
+    if (!_sideFocusGuardAttached) return;
+    FocusManager.instance.removeListener(_onSideGestureFocusChanged);
+    _sideFocusGuardAttached = false;
+  }
+
+  void _onSideGestureFocusChanged() {
+    if (_sidePhase != _SidePhase.dragging ||
+        _sideDragCommitted ||
+        _sideDragStale) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_sidePhase != _SidePhase.dragging ||
+          _sideDragCommitted ||
+          _sideDragStale) {
+        return;
+      }
+      if (!_sideGestureLive()) _markStaleSideGesture();
+    });
+  }
+
+  void _scheduleSideGestureGateCheck() {
+    if (_sidePhase != _SidePhase.dragging ||
+        _sideDragCommitted ||
+        _sideDragStale ||
+        _sideGateCheckScheduled) {
+      return;
+    }
+    _sideGateCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _sideGateCheckScheduled = false;
+      if (!mounted) return;
+      if (_sidePhase != _SidePhase.dragging ||
+          _sideDragCommitted ||
+          _sideDragStale) {
+        return;
+      }
+      if (!_sideGestureLive()) _markStaleSideGesture();
+    });
+  }
+
+  void _checkSideGestureInternalState() {
+    if (_sidePhase == _SidePhase.dragging &&
+        !_sideDragCommitted &&
+        !_sideDragStale &&
+        (!_sideRouteActive || _sideKeyboardOpen || _sideEditableFocused())) {
+      _markStaleSideGesture();
+    }
   }
 
   bool _beginSideDismiss() {
@@ -391,7 +508,10 @@ extension _PaneSideState on _AdaptiveScaffoldState {
     _sideDragStale = false;
     _sideGestureLayout = _currentLayout;
     _sideGestureWidth = _currentLayout.sideWidth;
+    _sideGestureHostWidth = _currentHostWidth;
+    _sideGestureTarget = _paneIdentityOf(widget.side!);
     _rememberSideGestureFocus();
+    _attachSideGestureGuard();
     _sideRebuild();
     return true;
   }
@@ -400,6 +520,10 @@ extension _PaneSideState on _AdaptiveScaffoldState {
     if (_sidePhase != _SidePhase.dragging ||
         _sideDragCommitted ||
         _sideDragStale) {
+      return;
+    }
+    if (!_sideGestureLive()) {
+      _markStaleSideGesture();
       return;
     }
     final progress = (1 - displacementFraction).clamp(0.0, 1.0).toDouble();
@@ -411,7 +535,7 @@ extension _PaneSideState on _AdaptiveScaffoldState {
 
   void _endSideDismiss(double velocity) {
     if (_sidePhase != _SidePhase.dragging || _sideDragCommitted) return;
-    if (_sideDragStale) {
+    if (_sideDragStale || !_sideGestureLive()) {
       _cancelSideDismiss();
       return;
     }
@@ -429,6 +553,7 @@ extension _PaneSideState on _AdaptiveScaffoldState {
         _sidePhase != _SidePhase.cancelling) {
       return;
     }
+    _detachSideGestureGuard();
     _sidePhase = _SidePhase.cancelling;
     _sideDragCommitted = false;
     _sideDragStale = false;
@@ -451,6 +576,12 @@ extension _PaneSideState on _AdaptiveScaffoldState {
     if (_sidePhase != _SidePhase.open && _sidePhase != _SidePhase.entering) {
       return;
     }
+    if (_currentLayout != PircLayout.portrait ||
+        widget.sideFullPage ||
+        widget.side == null) {
+      return;
+    }
+    if (!_sideDismissGateAllows()) return;
     _commitSideDismiss();
   }
 
@@ -463,6 +594,11 @@ extension _PaneSideState on _AdaptiveScaffoldState {
       if (_sidePhase == _SidePhase.dragging) _cancelSideDismiss();
       return;
     }
+    if (widget.side == null || !_sideDismissGateAllows()) {
+      if (_sidePhase == _SidePhase.dragging) _cancelSideDismiss();
+      return;
+    }
+    _detachSideGestureGuard();
     _sidePhase = _SidePhase.closing;
     _sideDragCommitted = true;
     _sideDragStale = false;
@@ -483,19 +619,22 @@ extension _PaneSideState on _AdaptiveScaffoldState {
     if (_sidePhase != _SidePhase.dragging || _sideDragCommitted) return;
     if (_sideDragStale) return;
     _sideDragStale = true;
+    _detachSideGestureGuard();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (_sidePhase == _SidePhase.dragging && !_sideDragCommitted) {
         _cancelSideDismiss();
       }
     });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   void _checkSideGestureLayout(PircLayout layout) {
     if (_sidePhase == _SidePhase.dragging &&
         !_sideDragCommitted &&
         (_sideGestureLayout != layout ||
-            _sideGestureWidth != layout.sideWidth)) {
+            _sideGestureWidth != layout.sideWidth ||
+            _sideGestureHostWidth != _currentHostWidth)) {
       _markStaleSideGesture();
     }
   }
