@@ -371,11 +371,40 @@ class _ThreadComposerState extends State<ThreadComposer> {
   TextEditingController get _text =>
       widget.controller ?? (_own ??= TextEditingController());
   bool _sending = false;
+  bool _hasText = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final controller = _text;
+    _hasText = controller.text.trim().isNotEmpty;
+    controller.addListener(_onTextChanged);
+  }
+
+  @override
+  void didUpdateWidget(ThreadComposer old) {
+    super.didUpdateWidget(old);
+    final previous = old.controller ?? _own;
+    final next = _text;
+    if (!identical(previous, next)) {
+      previous?.removeListener(_onTextChanged);
+      next.addListener(_onTextChanged);
+      _hasText = next.text.trim().isNotEmpty;
+    }
+  }
 
   @override
   void dispose() {
+    _text.removeListener(_onTextChanged);
     _own?.dispose();
     super.dispose();
+  }
+
+  void _onTextChanged() {
+    final hasText = _text.text.trim().isNotEmpty;
+    if (hasText != _hasText && mounted) {
+      setState(() => _hasText = hasText);
+    }
   }
 
   Future<void> _send() async {
@@ -384,9 +413,10 @@ class _ThreadComposerState extends State<ThreadComposer> {
     setState(() => _sending = true);
     final sent = await widget.onSend(body);
     if (!mounted) return;
+    if (sent) _text.clear();
     setState(() {
       _sending = false;
-      if (sent) _text.clear();
+      _hasText = _text.text.trim().isNotEmpty;
     });
   }
 
@@ -395,7 +425,7 @@ class _ThreadComposerState extends State<ThreadComposer> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final elevation = Theme.of(context).extension<PircElevationTokens>();
-    final canSend = widget.enabled && !_sending && _text.text.trim().isNotEmpty;
+    final canSend = widget.enabled && !_sending && _hasText;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         PircSpacing.composerSideInset,
@@ -419,7 +449,6 @@ class _ThreadComposerState extends State<ThreadComposer> {
               enabled: widget.enabled,
               minLines: 1,
               maxLines: 8,
-              onChanged: (_) => setState(() {}),
               style: TextStyle(
                 fontSize: 16,
                 height: 24 / 16,

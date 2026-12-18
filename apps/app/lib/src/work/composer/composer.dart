@@ -116,7 +116,19 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
     final colors = PircColorTokens.of(context);
     final elevation = Theme.of(context).extension<PircElevationTokens>();
     final files = ref.watch(filesPlatformProvider);
-    final composer = ref.watch(composerProvider(widget.sessionId));
+    final (attachments, sendWhen, sending, uncertain, checking, error) = ref
+        .watch(
+          composerProvider(widget.sessionId).select(
+            (s) => (
+              s.attachments,
+              s.when,
+              s.sending,
+              s.uncertain,
+              s.checking,
+              s.error,
+            ),
+          ),
+        );
     final actions = ref.read(composerProvider(widget.sessionId).notifier);
     // A stop or a "never arrived" check may change the draft.
     ref.listen(composerProvider(widget.sessionId).select((s) => s.draft), (
@@ -134,10 +146,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
     // (model, thinking) waits for the lease.
     final canWrite = online && widget.messagesAllowed;
     final canCommand = canWrite && mine;
-    final hasText =
-        composer.draft.trim().isNotEmpty || composer.attachments.isNotEmpty;
-    final canSend =
-        canWrite && hasText && !composer.sending && composer.uncertain == null;
+    final canSendBase = canWrite && !sending && uncertain == null;
     final hint = !widget.messagesAllowed
         ? widget.lockedHint ?? l10n.composerLocked
         : !online
@@ -148,7 +157,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       state.selectedModelProvider,
       state.selectedModelId,
     );
-    final error = switch (composer.error) {
+    final errorText = switch (error) {
       null => null,
       'rejected' => l10n.commandRejected,
       'stale_environment' => l10n.staleEnvironment,
@@ -162,19 +171,16 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ComposerDock(state: state),
-          if (composer.uncertain != null)
-            _Uncertain(
-              checking: composer.checking,
-              onCheck: actions.checkStatus,
-            ),
-          if (error != null)
+          if (uncertain != null)
+            _Uncertain(checking: checking, onCheck: actions.checkStatus),
+          if (errorText != null)
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: 20,
                 vertical: PircSpacing.stackXs,
               ),
               child: Text(
-                error,
+                errorText,
                 style: Theme.of(
                   context,
                 ).textTheme.bodySmall?.copyWith(color: colors['status.danger']),
@@ -198,14 +204,14 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (composer.attachments.isNotEmpty)
+                  if (attachments.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                       child: Wrap(
                         spacing: 6,
                         runSpacing: 6,
                         children: [
-                          for (final a in composer.attachments)
+                          for (final a in attachments)
                             InputChip(
                               label: Text(a.name),
                               onDeleted: () => actions.removeAttachment(a.id),
@@ -318,7 +324,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                                     child: FittedBox(
                                       fit: BoxFit.scaleDown,
                                       child: _WhenToggle(
-                                        when: composer.when,
+                                        when: sendWhen,
                                         onChanged: actions.setWhen,
                                       ),
                                     ),
@@ -346,29 +352,39 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                           ),
                           const SizedBox(width: 4),
                         ],
-                        IconButton.filled(
-                          tooltip: l10n.send,
-                          style: IconButton.styleFrom(
-                            backgroundColor: colors['action.primary'],
-                            foregroundColor: colors['action.onPrimary'],
-                            disabledBackgroundColor: colors['surface.subtle'],
-                            disabledForegroundColor: colors['text.faint'],
-                          ),
-                          onPressed: canSend
-                              ? () => actions.send(
-                                  runActive: active,
-                                  confirmTakeover: (name) =>
-                                      _confirmTakeover(context, name),
-                                )
-                              : null,
-                          icon: composer.sending
-                              ? const SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(LucideIcons.arrowUp),
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: _text,
+                          builder: (context, value, _) {
+                            final canSend =
+                                canSendBase &&
+                                (value.text.trim().isNotEmpty ||
+                                    attachments.isNotEmpty);
+                            return IconButton.filled(
+                              tooltip: l10n.send,
+                              style: IconButton.styleFrom(
+                                backgroundColor: colors['action.primary'],
+                                foregroundColor: colors['action.onPrimary'],
+                                disabledBackgroundColor:
+                                    colors['surface.subtle'],
+                                disabledForegroundColor: colors['text.faint'],
+                              ),
+                              onPressed: canSend
+                                  ? () => actions.send(
+                                      runActive: active,
+                                      confirmTakeover: (name) =>
+                                          _confirmTakeover(context, name),
+                                    )
+                                  : null,
+                              icon: sending
+                                  ? const SizedBox.square(
+                                      dimension: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(LucideIcons.arrowUp),
+                            );
+                          },
                         ),
                         const SizedBox(width: 6),
                       ],
