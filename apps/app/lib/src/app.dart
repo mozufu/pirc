@@ -90,17 +90,13 @@ class PircApp extends ConsumerWidget {
       builder: (context, child) {
         // The renderer's own strings follow the resolved locale.
         RenderL10n.language = languageOf(Localizations.localeOf(context));
-        final media = MediaQuery.of(context);
-        return MediaQuery(
-          data: media.copyWith(
-            textScaler: textScale == 1.0
-                ? media.textScaler
-                : TextScaler.linear(media.textScaler.scale(1) * textScale),
-          ),
+        final width = MediaQuery.widthOf(context);
+        return _TextScaleMediaQuery(
+          textScale: textScale,
           child: PircMotionScope(
             preference: motionPreference,
             child: Theme(
-              data: withResponsiveAppBar(Theme.of(context), media.size.width),
+              data: withResponsiveAppBar(Theme.of(context), width),
               child: WebCjkFontsScope(
                 child: AppIconSync(
                   child: PairingSuccessFeedback(
@@ -112,6 +108,31 @@ class PircApp extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Applies the app's text-scale setting while keeping the rest of the
+/// [MediaQuery] live. The child stays the same widget instance, so unrelated
+/// metric changes (such as the IME inset animating) update only this
+/// forwarding layer instead of rebuilding the shell and its pages.
+class _TextScaleMediaQuery extends StatelessWidget {
+  const _TextScaleMediaQuery({required this.textScale, required this.child});
+
+  final double textScale;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final scaler = media.textScaler;
+    return MediaQuery(
+      data: media.copyWith(
+        textScaler: textScale == 1.0
+            ? scaler
+            : TextScaler.linear(scaler.scale(1) * textScale),
+      ),
+      child: child,
     );
   }
 }

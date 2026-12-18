@@ -71,6 +71,58 @@ class ShellBranchCanPop extends Notifier<Map<int, bool>> {
   }
 }
 
+/// Whether the live IME inset is open, without registering a [MediaQuery]
+/// dependency on the caller. Gesture handlers use this so a route or drag is
+/// checked against the inset at the moment it starts, updates or commits,
+/// even when the surrounding page did not rebuild for the inset change.
+bool _keyboardInsetOpen(BuildContext context) =>
+    (context
+            .getInheritedWidgetOfExactType<MediaQuery>()
+            ?.data
+            .viewInsets
+            .bottom ??
+        0) >
+    0;
+
+/// Provides only whether the IME is open to the tab page.
+///
+/// The scope itself follows every inset pixel, but its child is one stable
+/// widget instance, and dependents are notified only when the open state
+/// changes. Opening or closing the IME therefore rebuilds the tab once
+/// instead of on every inset step.
+class _KeyboardOpenScope extends StatefulWidget {
+  const _KeyboardOpenScope({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeyboardOpenScope> createState() => _KeyboardOpenScopeState();
+}
+
+class _KeyboardOpenScopeState extends State<_KeyboardOpenScope> {
+  @override
+  Widget build(BuildContext context) {
+    return _KeyboardOpenScopeInherited(
+      open: MediaQuery.viewInsetsOf(context).bottom > 0,
+      child: widget.child,
+    );
+  }
+}
+
+class _KeyboardOpenScopeInherited extends InheritedWidget {
+  const _KeyboardOpenScopeInherited({required this.open, required super.child});
+
+  final bool open;
+
+  static bool openOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_KeyboardOpenScopeInherited>()!
+      .open;
+
+  @override
+  bool updateShouldNotify(_KeyboardOpenScopeInherited oldWidget) =>
+      open != oldWidget.open;
+}
+
 /// One tab in the adaptive frame: the Chat, Work, Activity and Calendar
 /// lists and their open items.
 class TabScreen extends ConsumerStatefulWidget {
@@ -130,7 +182,14 @@ class _TabScreenState extends ConsumerState<TabScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _KeyboardOpenScope(
+    child: Builder(
+      builder: (context) =>
+          _buildPage(context, _KeyboardOpenScopeInherited.openOf(context)),
+    ),
+  );
+
+  Widget _buildPage(BuildContext context, bool keyboardOpen) {
     final l10n = AppLocalizations.of(context);
     final shell = StatefulNavigationShell.maybeOf(context);
     final tab = widget.tab;
@@ -166,7 +225,6 @@ class _TabScreenState extends ConsumerState<TabScreen> {
     // local edge gesture. Root-navigator modals are tracked through focus.
     final topmost = isBackRouteTopmost(context);
     _routeTopmost = topmost;
-    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final preview = back == null
         ? null
         : resolveBackPreview(tab: tab, destination: Uri.parse(back));
@@ -190,7 +248,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
       if (!compactOrPortrait || side != null || !canGoBack) return;
       if (ref.read(drawerOpenProvider) ||
           isBackInputBlocked(ref.read(connectionProvider)) ||
-          MediaQuery.viewInsetsOf(context).bottom > 0 ||
+          _keyboardInsetOpen(context) ||
           !isBackRouteTopmost(context)) {
         return;
       }
@@ -199,6 +257,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
 
     bool canStartBackGesture() {
       if (!paneBackEnabled) return false;
+      if (_keyboardInsetOpen(context)) return false;
       if (hasEditableFocus()) return false;
       return true;
     }
@@ -206,7 +265,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
     bool canDragDrawer() {
       if (isBackInputBlocked(ref.read(connectionProvider))) return false;
       if (!isBackRouteTopmost(context)) return false;
-      if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
+      if (_keyboardInsetOpen(context)) return false;
       return true;
     }
 
@@ -624,7 +683,7 @@ bool _sideDismissAllowed({
   }
   if (ref.read(drawerOpenProvider) ||
       isBackInputBlocked(ref.read(connectionProvider)) ||
-      MediaQuery.viewInsetsOf(context).bottom > 0 ||
+      _keyboardInsetOpen(context) ||
       !isBackRouteTopmost(context) ||
       hasEditableFocus()) {
     return false;
