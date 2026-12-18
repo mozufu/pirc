@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The Web bundle's page and bootstrap (web/index.html, web/flutter_bootstrap.js)
@@ -78,7 +79,46 @@ void main() {
   });
 
   test('mirrored fallback fonts carry their licence', () {
-    expect(File('web/fonts/LICENSE.txt').existsSync(), isTrue);
-    expect(File('web/fonts/SHA256SUMS').existsSync(), isTrue);
+    final fonts = Directory('web/fonts');
+    final license = File('web/fonts/LICENSE.txt').readAsStringSync();
+    final sums = <String, String>{};
+    for (final line in File('web/fonts/SHA256SUMS').readAsLinesSync()) {
+      final split = line.indexOf('  ');
+      expect(split, greaterThan(0), reason: line);
+      sums[line.substring(split + 2)] = line.substring(0, split);
+    }
+    final mirrored = fonts
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.woff2'))
+        .map(
+          (file) => file.path
+              .substring(fonts.path.length + 1)
+              .replaceAll(Platform.pathSeparator, '/'),
+        )
+        .toSet();
+    expect(sums.keys.toSet(), mirrored);
+    for (final entry in sums.entries) {
+      final bytes = File('web/fonts/${entry.key}').readAsBytesSync();
+      expect(bytes.length, greaterThan(4), reason: entry.key);
+      expect(bytes.sublist(0, 4), [
+        0x77,
+        0x4f,
+        0x46,
+        0x32,
+      ], reason: '${entry.key} is not WOFF2');
+      expect(
+        sha256.convert(bytes).toString(),
+        entry.value,
+        reason: 'SHA256SUMS differs: ${entry.key}',
+      );
+    }
+    for (final family in sums.keys.map((path) => path.split('/').first)) {
+      expect(
+        license,
+        contains('$family/'),
+        reason: 'LICENSE.txt credits $family/',
+      );
+    }
   });
 }

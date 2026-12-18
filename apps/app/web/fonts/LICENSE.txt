@@ -12,6 +12,13 @@ Roboto (roboto/)
 Noto Sans TC (notosanstc/)
   Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
 
+Noto Sans HK, Noto Sans SC and Noto Sans KR
+(notosanshk/, notosanssc/, notosanskr/)
+  Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+
+Noto Sans (notosans/)
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+
 Noto Color Emoji (notocoloremoji/)
   Copyright 2021 Google Inc. All Rights Reserved.
 

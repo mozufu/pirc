@@ -188,14 +188,16 @@ Marked **done** below; the rest stays for M11.
 
 - **Done.** CanvasKit and fonts are self-hosted (`--no-web-resources-cdn`, font
   fallback base URL `fonts/`). The app bundles no fonts of its own, so the engine's
-  fallback fonts are mirrored in `apps/app/web/fonts`: Roboto, Noto Sans TC, Noto Color
-  Emoji, Noto Sans Symbols and Math (126 WOFF2 slices, 5 MB, OFL licence file, SHA-256
-  list, `tool/mirror_web_fonts.py`). Other scripts and the Japanese, Korean and
-  Simplified Chinese variants of Han characters draw as empty boxes; add families to
-  the mirror if needed. First load in Chrome: about 20 MB uncompressed (`main.dart.js`
-  10 MB, CanvasKit 5.8 MB, icon and math fonts 4 MB); the whole bundle is 56 MB, 37 MB
-  of it unused `canvaskit/` variants that a later pass can prune.
-  `apps/app/tool/build_web.sh` is the single build command.
+  fallback fonts are mirrored in `apps/app/web/fonts`: Roboto, Noto Sans, Noto Sans
+  TC, Noto Color Emoji, Noto Sans Symbols and Math, plus the minimal slices of Noto
+  Sans HK, SC and KR that CanvasKit requests for the drawer mark and Settings labels
+  (143 WOFF2 slices, 5.7 MB, OFL licence file, SHA-256 list, `tool/mirror_web_fonts.py`).
+  Other scripts and most Japanese, Korean, Simplified Chinese and Hong Kong Han glyphs
+  draw as empty boxes; add slices or families to the mirror if needed. First load in
+  Chrome: about 20 MB uncompressed (`main.dart.js` 10 MB, CanvasKit 5.8 MB, icon and
+  math fonts 4 MB); the whole bundle is 56 MB, 37 MB of it unused `canvaskit/`
+  variants that a later pass can prune. `apps/app/tool/build_web.sh` is the single
+  build command.
 - **Done.** CSP: the old policy plus `'wasm-unsafe-eval'` in `script-src`, with
   `base-uri 'self'` (Flutter's `<base>`), in `apps/app/web/index.html`; no inline
   scripts (`web/flutter_bootstrap.js` is the external bootstrap configuration);
