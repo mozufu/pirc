@@ -274,8 +274,8 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
   }
 }
 
-/// A 32 px picture of an app icon for a choice row, on a hairline outline so
-/// the dark icon stays visible on a dark surface.
+/// A 32 px picture of an app icon for a choice row, in a 1 px `line.strong`
+/// outline so each icon keeps its rounded edge on a row of its own colour.
 class _AppIconPreview extends StatelessWidget {
   const _AppIconPreview(this.variant);
 
@@ -288,7 +288,7 @@ class _AppIconPreview extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: shape,
-        border: Border.all(color: colors['line.hairline']),
+        border: Border.all(color: colors['line.strong']),
       ),
       child: ClipRRect(
         borderRadius: shape,
