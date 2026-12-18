@@ -719,7 +719,7 @@ void main() {
       await _pumpChat(tester);
       expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
       expect(_rowTitles(tester), hasLength(6));
-      expect(find.byType(Avatar), findsWidgets);
+      expect(find.byType(PircPotAvatar), findsWidgets);
     });
 
     appTest('archived pots mean the account is not on its first pot', (
