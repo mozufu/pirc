@@ -225,12 +225,20 @@ class _PairingSuccessFeedbackState extends ConsumerState<PairingSuccessFeedback>
                 final policy = PircMotionPolicy.of(context);
                 final media = MediaQuery.of(context);
                 final offset = policy.moves ? (1 - value) * 8 : 0.0;
+                // Compact layouts have a bottom NavigationBar (56) above the
+                // bottom safe area; wider layouts use only the rail and must
+                // not reserve a nonexistent tab bar.
+                final bottomTabs =
+                    PircLayout.forWidth(media.size.width) == PircLayout.compact
+                    ? PircSize.tabBarHeight
+                    : 0.0;
                 return Padding(
                   padding: EdgeInsets.fromLTRB(
                     PircSpacing.gutterPhone,
                     0,
                     PircSpacing.gutterPhone,
                     media.padding.bottom +
+                        bottomTabs +
                         media.viewInsets.bottom +
                         PircSpacing.stackLg,
                   ),

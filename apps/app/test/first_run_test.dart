@@ -789,6 +789,72 @@ void main() {
       },
     );
 
+    appTest('success feedback clears compact tabs, safe area, keyboard; '
+        'wide layouts reserve no tabs', (tester) async {
+      tester.view.padding = const FakeViewPadding(bottom: 34);
+      addTearDown(tester.view.resetPadding);
+      await pumpApp(
+        tester,
+        gateway: FakeGateway(),
+        saved: Saved.unpaired(),
+        width: 375,
+        height: 812,
+      );
+      await tester.enterText(find.byKey(const Key('pairing-link')), _link);
+      await tester.tap(find.byKey(const Key('pairing-submit')));
+      await tester.pumpAndSettle();
+      final nav = find.byType(NavigationBar);
+      expect(nav, findsOneWidget);
+      final navRect = tester.getRect(nav);
+      expect(navRect.bottom, 812);
+      expect(navRect.height, PircSize.tabBarHeight + 34);
+      final compactToast = tester.getRect(
+        find.byKey(const Key('pairing-success')),
+      );
+      expect(
+        compactToast.bottom,
+        closeTo(navRect.top - PircSpacing.stackLg, 0.01),
+      );
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
+      final keyboardToast = tester.getRect(
+        find.byKey(const Key('pairing-success')),
+      );
+      expect(
+        keyboardToast.bottom,
+        closeTo(
+          812 - (34 + PircSize.tabBarHeight + 280 + PircSpacing.stackLg),
+          0.01,
+        ),
+      );
+      expect(
+        keyboardToast.bottom,
+        lessThanOrEqualTo(812 - 280 - PircSpacing.stackLg),
+      );
+
+      await disposeApp(tester);
+      tester.view.resetPadding();
+      tester.view.resetViewInsets();
+      tester.view.padding = const FakeViewPadding(bottom: 24);
+      await pumpApp(
+        tester,
+        gateway: FakeGateway(),
+        saved: Saved.unpaired(),
+        width: 1300,
+        height: 812,
+      );
+      await tester.enterText(find.byKey(const Key('pairing-link')), _link);
+      await tester.tap(find.byKey(const Key('pairing-submit')));
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsNothing);
+      final wideToast = tester.getRect(
+        find.byKey(const Key('pairing-success')),
+      );
+      expect(wideToast.bottom, closeTo(812 - 24 - PircSpacing.stackLg, 0.01));
+    });
+
     appTest('success feedback honors reduced motion with a fade only', (
       tester,
     ) async {
