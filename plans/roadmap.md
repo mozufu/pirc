@@ -22,7 +22,7 @@ acceptance, activation.
 | [M8 Android cutover](#m8-android-cutover)                             | complete | complete    | passed     | Step 9 merged in `34a49c41`; Client, signed APK and Check passed. Owner passed A–F; optional G1 not recorded as passed.                                                                                      |
 | [M9 Security review and hardening](#m9-security-review-and-hardening) | complete | complete    | passed     | [security.md](security.md); steps 0–10 done; every finding fixed, accepted or moved; real-model check passed                                                                                                 |
 | [M10 Versions and updates](#m10-versions-and-updates)                 | complete | complete    | passed     | [updates.md](updates.md); M10A dry run passed with `v0.11.0-dev.2`; Compose and native updates tested on CI; owner passed 2026-12-18; P66/P69/P70 shipped before 0.11.0, device checks of dev.3/dev.4 in M11 |
-| [M11 Web and macOS cutover](#m11-web-and-macos-cutover)               | draft    |             |            | P34, P74; detailed steps written 2026-12-18; 13 open questions for the owner                                                                                                                                 |
+| [M11 Web and macOS cutover](#m11-web-and-macos-cutover)               | complete |             |            | P34, P74, P75; detailed steps written 2026-12-18; owner answered the 13 questions                                                                                                                            |
 | [M12 Embedded Tailscale](#m12-embedded-tailscale)                     | spike    |             |            |                                                                                                                                                                                                              |
 | [M13 Final review and polish](#m13-final-review-and-polish)           | design   |             |            | [polish.md](polish.md)                                                                                                                                                                                       |
 | [M14 Release](#m14-release)                                           | outline  |             |            |                                                                                                                                                                                                              |
@@ -1574,7 +1574,7 @@ edits one of them starts from the UI pass's latest `main`. Every surface it adds
 goes through the UI gate (P72, [app-ui-consistency.md](app-ui-consistency.md#ui-gate)):
 styled components, open menus and sheets in tests, both ARB files. Step 8 is early
 on purpose, so that first-run onboarding (app-ui-f.md §11, stage 2b) can build on a
-pairing screen with one flow; whether 2b waits for it is open question 8.
+pairing screen with one flow; whether 2b waits for it is owner answer 8.
 
 **Conventions.**
 
@@ -1646,7 +1646,7 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
    and click logic of the old worker (`git show 4df09fe2^:apps/web/public/sw.js`),
    with these differences:
    - No `fetch` handler and no shell cache: nothing is cached offline (the bundle
-     has no hashed file names and the proxy sends `no-cache`; open question 4).
+     has no hashed file names and the proxy sends `no-cache`; owner answer 4).
    - On `activate`, delete every cache whose name starts with `relay-`, so a
      browser that kept the old client's worker holds no dead data.
    - A build ID that `tool/build_web.sh` writes into the file in place of
@@ -1656,7 +1656,9 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
    - Payloads as `payload_text` in `crates/pirc-gateway/src/push.rs` writes them:
      `title`, `body`, `tag`, `target`, `at`, `category`, `silent`, `lockScreen`, and
      for questions `kind`, `sessionId`, `interactionId`, `interactionEpoch`,
-     `choices`, plus `text: {key, args}`. `silent: true` shows the notification
+     `choices`, plus `text: {key, args}`. The worker renders `text` with a small
+     Traditional Chinese table when the page told it the app's language is Chinese,
+     and falls back to the English `title` and `body` (owner answer 3). `silent: true` shows the notification
      with `silent`; `lockScreen` has no web counterpart and is ignored. A push that
      shows nothing (an answered or refresh push for a question that has no
      notification) must not make Chrome show its own "updated in the background"
@@ -1740,7 +1742,7 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
      (`remote_content_gate.dart`) shows nothing today. Build what the CSP comment in
      `apps/app/web/index.html` promises: the tap opens the address in a new tab
      with `noopener,noreferrer` (`WebPage.open`). Whether that, or no remote image
-     at all, is the wanted behaviour is open question 2.
+     at all, is the wanted behaviour is owner answer 2.
    - `audio` and `video` in messages stay a placeholder on Web and macOS; the
      Android player stays Android only.
    - The app never runs a document fetched from the Gateway's origin: no code path
@@ -1768,11 +1770,11 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
    `postMessage`; the only thing it sends back is its height. `nix/module.nix` and
    the docs then need `frame-ancestors 'self'` for that one file and keep `'none'`
    for the rest. Network stays blocked, as P34 wants for macOS; whether the user can
-   activate remote content is part of open question 1.
+   activate remote content is part of owner answer 1.
    - Code: one file, `apps/app/lib/src/web_document_frame.dart` (conditional import,
      stub elsewhere) using `HtmlElementView`. It is the only place that may use
      `iframe` (the test of step 4).
-   - The entry point is open question 1. Until the owner answers, the frame is
+   - The entry point is owner answer 1. Until the owner answers, the frame is
      built and tested and nothing in the UI opens it, as M8 left script documents.
      Done when: the script of step 1 loads a document whose script tries
      `parent.document`, `localStorage`, `document.cookie`, `fetch('/api/capabilities')`,
@@ -1794,10 +1796,9 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
    - A pairing QR for v2 on the Devices page, Web only: the QR holds the Gateway
      address (the app already reads that, `connection_screens.dart`), and the panel
      tells the user to open the app, choose pairing, and approve in this browser.
-     From step 17 on it is what replaces "Pair a new device". Open question 7.
+     From step 17 on it is what replaces "Pair a new device". Owner answer 7.
    - PWA install: the manifest exists (`apps/app/web/manifest.json`); it locks
-     `orientation` to `portrait-primary`, which the owner may not want on a tablet
-     (open question 7). The script checks that Chrome finds the page installable.
+     `orientation` to `portrait-primary`; drop it (owner answer 7). The script checks that Chrome finds the page installable.
    - Update prompt: exists (`updates/update_banner.dart`, `WebPage.reload`); add a
      test that a new Gateway version offers the reload.
    - Link parameters: the router handles `open=`, `side=` and the notification
@@ -1888,7 +1889,7 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
      that updates it and a rollback that returns it.
      Changes: no `API_VERSION`, `NODE_PROTOCOL_VERSION` or schema change. It changes
      the updater's Compose handling and adds an image to `pirc-release.json`, so the
-     owner approves it first (open question 10). An updater built before this step
+     owner approves it first (owner answer 10). An updater built before this step
      cannot update an install that has the service; that touches only development
      installs (P24 starts at 0.11.0).
      Deletes: nothing.
@@ -1930,7 +1931,7 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
       provider (`public_image_io.dart`). Script-bearing HTML is shown statically
       with a note that it holds scripts (P34): use
       `HtmlDocumentContent.hasScripts`, a string in both ARB files, goldens at the
-      four widths. Whether Android and Web show the note too is open question 1.
+      four widths. Android and Web show the note too (owner answer 1).
     - `apps/app/README.md` says how to build and run macOS.
       Done when: the `macos` job is green and uploads the app; the Keychain
       measurement is in the commit message; a widget test shows the note on a message
@@ -1951,7 +1952,7 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
       (`notifications_changed`, `approvals_changed`, the questions of sessions).
       Which events, and what Settings → Notifications offers on macOS (the Gateway's
       per-target preferences need a push target that macOS lacks), is open
-      question 5; the step does not start before it is answered.
+      owner answer 5.
     - A click opens the location of `NotificationOpen` (the table of step 2).
       Done when: widget tests with the fake channel cover permission denied, granted,
       window focused (no notification), a question, an approval and a click; the
@@ -1971,8 +1972,8 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
       platform string unlike the CLI archive's `macos-arm64`, so the native updater
       never picks it. `pirc-release.json` and `SHA256SUMS` list it, and the
       re-download check of `verify-draft` covers it. Check `release-notices.ts` adds
-      the app's notices. Intel and a `.dmg` are open question 6; the default is
-      arm64 and the zip.
+      the app's notices. arm64 and a zip only, no Intel and no `.dmg` (owner
+      answer 6).
     - Without Apple's signature, integrity rests on what P28 gives every asset: the
       immutable release, its attestation and `SHA256SUMS`. A new page,
       `docs/deploy/macos-app.md`, and a line in `README.md` say so and give the
@@ -2010,7 +2011,7 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
       keyboard opens and closes with a draft, and while the language switches; and
       the bytes transferred.
     - Targets: the Android profile check in [app-ui-f.md](app-ui-f.md) (a 60 frames
-      per second target). The pass line for Web is open question 11; no number
+      per second target). The pass line for Web is owner answer 11; no number
       here is one the owner chose.
     - If issues remain: record each, with its trace, in [polish.md](polish.md) item
       4 (M13 reliability) with a rerun, and run a spike on the options the engine
@@ -2061,7 +2062,7 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
     (`docs/deploy/upgrades.md`, "The updater itself"). Proves the case the CI
     harness does not run: the node host's own service manager restarting the
     updater after a plan that started on another host. Do it on the host kind CI
-    lacks (a launchd node host, open question 13), then on Linux with
+    lacks (a launchd node host, owner answer 13), then on Linux with
     `systemd --user`. Record: the updater binary's version and path before and
     after, the service manager's log lines, and what happens when the new updater
     is made to fail (the previous one runs again). - **D5 Compose with real releases (optional, the owner's call).** Install dev.3
@@ -2093,7 +2094,7 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
       real question with the tab closed. The click opens the question's check page;
       answering on the phone closes the browser's notification. Check levels and
       quiet hours. Record: browser versions, the delay, what the notification said
-      (English as sent, open question 3), the push service host shown in Settings.
+      (in the app's language, owner answer 3), the push service host shown in Settings.
     - **W4 The same question on Web and on the phone at once** (moved from M8).
       Record who wins and what each side shows.
     - **W5 Browser acceptance of the approval-mode picker and its warning, and of
@@ -2102,7 +2103,7 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
       owner confirms). Record the screens.
     - **W6 Web performance** is the record of step 14.
     - **W7 The iPhone items** of the carried-over list (installed-PWA Web Push on a
-      real iPhone, Safari keyboard and safe areas): open question 12.
+      real iPhone, Safari keyboard and safe areas): owner answer 12.
 
     _Compose_
     - **C1** A fresh install on a Linux host that follows `docs/deploy/docker.md`
@@ -2167,71 +2168,64 @@ pairing screen with one flow; whether 2b waits for it is open question 8.
       can still ask for. The owner decides on `API_VERSION` (P71): the proposal is no
       bump, because an older app loses only "Pair a new device" and the capability list
       the Gateway announces stops offering it; the other choice is a bump, after which
-      older apps get `426` naming this release (open question 9). No
+      older apps get `426` naming this release (owner answer 9). No
       `NODE_PROTOCOL_VERSION` or schema change.
       Deletes: v1, as listed above.
 
 ### Changes that need the owner first
 
-| Step | Change                                                                                               | `API_VERSION`             | `NODE_PROTOCOL_VERSION` | DB schema |
-| ---- | ---------------------------------------------------------------------------------------------------- | ------------------------- | ----------------------- | --------- |
-| 7    | Opens two Gateway routes to the private network without login (a proxy change; the routes exist)     | no                        | no                      | no        |
-| 9    | A fourth image (`pirc-web`) in `pirc-images.env`, the updater's Compose plan and `pirc-release.json` | no                        | no                      | no        |
-| 13   | A new asset platform string, `macos-app`, in `pirc-release.json`                                     | no                        | no                      | no        |
-| 17   | Removes `POST /api/devices` and the `devices:pair` capability; conformance snapshots re-recorded     | proposal: no (question 9) | no                      | no        |
+| Step | Change                                                                                               | `API_VERSION`       | `NODE_PROTOCOL_VERSION` | DB schema |
+| ---- | ---------------------------------------------------------------------------------------------------- | ------------------- | ----------------------- | --------- |
+| 7    | Opens two Gateway routes to the private network without login (a proxy change; the routes exist)     | no                  | no                      | no        |
+| 9    | A fourth image (`pirc-web`) in `pirc-images.env`, the updater's Compose plan and `pirc-release.json` | no                  | no                      | no        |
+| 13   | A new asset platform string, `macos-app`, in `pirc-release.json`                                     | no                  | no                      | no        |
+| 17   | Removes `POST /api/devices` and the `devices:pair` capability; conformance snapshots re-recorded     | no (owner answer 9) | no                      | no        |
 
 Steps 2 to 6, 8 and 12 add no Gateway change. Web Push needs none: the routes, the
 keys and `kind: "web"` exist.
 
-### Open questions for the owner
+### Owner answers (2026-12-18, P75)
 
-1. **Script documents.** No platform has an entry point for script-bearing HTML (M8
-   step 6, owner decision of 2026-11-27), so the Web iframe (P15) and the macOS
-   note have nothing to open them from. Options: (a) build the Web frame and the
-   note and add no entry point in 0.11.0; (b) add one entry point everywhere, for
-   example an `html` artifact in the result reader (`work/result_reader.dart`),
-   opened in the Web frame and shown statically, with the note, on macOS and
-   Android. Also: may the user ever turn network on inside the Web frame (P34
-   blocks it on macOS until the user activates it)? And does Android get the
-   "holds scripts" note too?
-2. **Remote images and media on Web.** The CSP lets the page load only its own
-   origin. Proposal: a tap on a held remote image opens its address in a new tab,
-   as the CSP comment says, and media stays a link on Web and macOS. The other
-   choice shows nothing.
-3. **Language of Web notifications.** The Gateway sends English `title` and `body`
-   and the words as `text: {key, args}` for apps that localize. Proposal: the
-   worker shows the English as sent (the old behaviour). The other choice: the
-   worker carries a small Traditional Chinese table and the page tells it the
-   language.
-4. **Offline start on Web.** Proposal: none, as the docs say now (nothing is cached,
-   and the proxy's login redirect is never cached). The old worker kept the last
-   page to start offline.
-5. **Notifications on macOS.** Which events (proposal: needs-you items and missed
-   schedule runs), and where the settings live (a local on/off per category is the
-   alternative to the Gateway's per-target preferences, which need a push target).
-6. **macOS distribution.** Zip or dmg; arm64 only (proposal, like the native
-   archive) or also Intel; the app name `pirc.app`.
-7. **Web Devices page and the manifest.** Replacement for "Pair a new device":
-   proposal, a QR of the Gateway address with three lines of instructions; the
-   other choice, the instructions only. And whether to drop `orientation:
-portrait-primary` from `manifest.json`.
-8. **Order with first-run onboarding (app-ui-f.md §11, stage 2b).** Proposal: step 8
-   (v2 always on, v1 still reachable) lands before 2b and 2b builds on it; v1 is
-   deleted in step 17 either way. Or 2b first, with the define still on.
-9. **`API_VERSION` for step 17.** No bump (proposal), or a bump.
-10. **The `pirc-web` image.** Proposal: a separate nginx image on `127.0.0.1:8788`
-    and a fourth image in the updater. The alternative, the bundle inside the
-    Gateway image served by the Gateway, reverses the decision that the Gateway
-    serves no Web client.
-11. **Web performance pass line.** Which frame times on a phone browser count as
-    accepted, and whether an issue that remains blocks 0.11.0 or goes to M13.
-12. **The iPhone items** of the carried-over list (installed-PWA Web Push on an
-    iPhone, Safari keyboard and safe areas). The direction of 2026-11 has no iOS app;
-    do these stay as Web checks or go?
-13. **Hosts and browsers for the device checks.** Which second host runs D2 and D4
-    (a Mac with launchd, a Linux machine), which Linux host runs C1 to C3, which
-    macOS version runs M1 (the instructions are written for macOS 15), and which
-    browsers W3 covers.
+The owner took every proposal below. "Owner answer N" in the steps refers to this
+list.
+
+1. **Script documents.** No entry point in 0.11.0: every platform keeps showing
+   script-bearing HTML statically. Step 5 builds and tests the Web frame without an
+   entry point. The frame never gets network. Android, Web and macOS all show the
+   "holds scripts" note.
+2. **Remote images and media on Web.** A tap on a held remote image opens its
+   address in a new tab (`noopener`); media stays a link on Web and macOS.
+3. **Language of Web notifications.** The worker carries a small Traditional
+   Chinese table for the `text: {key, args}` words, and the page tells the worker
+   the app's language; English stays the fallback for a key the table lacks.
+4. **Offline start on Web.** None: nothing is cached.
+5. **Notifications on macOS.** Needs-you items and missed schedule runs, with a
+   local on/off per category in Settings → Notifications on macOS.
+6. **macOS distribution.** A zip, arm64 only, the app named `pirc.app`.
+7. **Web Devices page and the manifest.** A QR of the Gateway address with three
+   lines of instructions replaces "Pair a new device"; `orientation:
+portrait-primary` is dropped from `manifest.json`.
+8. **Order with first-run onboarding.** Step 8 (v2 always on, v1 still reachable)
+   lands before stage 2b of app-ui-f.md, and 2b builds on v2. v1 is deleted in step 17.
+9. **`API_VERSION` for step 17.** No bump: 0.11.0 is not released and only the
+   owner runs older apps.
+10. **The `pirc-web` image.** A separate nginx image on `127.0.0.1:8788` and a
+    fourth image in the updater; the Gateway still serves no Web client.
+11. **Web performance pass line.** On a phone browser with the Chinese UI, in a
+    conversation of 40 or more messages: opening and closing the keyboard and
+    scrolling average at most 16 ms per frame, with no frame over 50 ms. Jank while
+    typing or with the keyboard blocks 0.11.0; anything else that remains goes to
+    M13.
+12. **iPhone items.** They stay as best-effort Web checks on the owner's iPhone
+    (iOS 18, Safari): recorded, fixed when cheap, never blocking 0.11.0. There is
+    still no iOS app.
+13. **Hosts and browsers.** The owner has an iPhone (iOS 18), Macs on macOS 15 and
+    macOS 26, Windows 11, Debian 13 and Ubuntu.
+    - D2 runs the Gateway on Debian 13 and a node host on a Mac, so D4 covers a
+      launchd node host; a second run with an Ubuntu node host is optional.
+    - C1 to C3 run Compose on Ubuntu.
+    - M1 to M5 run on macOS 15 and repeat M1 (opening the unsigned app) on macOS 26.
+    - W3 covers Chrome (Windows 11, macOS, Android) and Safari (macOS, iOS 18).
 
 ## M12 Embedded Tailscale
 
