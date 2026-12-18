@@ -100,8 +100,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6
         with:
-          # Its job summary decorates the run page with emoji.
-          add-job-summary: never
+          # Its job summary (with emoji) only when a Gradle build failed.
+          add-job-summary: on-failure
 
       - name: Resolve the workspace
         run: flutter pub get
