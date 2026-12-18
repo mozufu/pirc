@@ -53,6 +53,7 @@ class _WorkTimelineState extends State<WorkTimeline> {
   bool _atBottom = true;
   bool _unseen = false;
   double? _extent;
+  bool _motionMoves = true;
 
   /// Built rows by message ID. Only rows that were built at least once are
   /// kept; off-screen messages are never built eagerly.
@@ -73,6 +74,7 @@ class _WorkTimelineState extends State<WorkTimeline> {
     // Drop the cached rows when those inherited values change.
     Theme.of(context);
     _rows.clear();
+    _motionMoves = PircMotionPolicy.of(context).moves;
   }
 
   @override
@@ -112,6 +114,10 @@ class _WorkTimelineState extends State<WorkTimeline> {
   }
 
   void _toBottom() {
+    if (!_motionMoves) {
+      _controller.jumpTo(0);
+      return;
+    }
     _controller.animateTo(
       0,
       duration: PircMotion.sheet,
