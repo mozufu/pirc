@@ -698,26 +698,63 @@ void main() {
   appTest('portrait Chat with the profile side open blocks opening drag', (
     tester,
   ) async {
+    Future<void> pumpLimited({int frames = 12, int ms = 50}) async {
+      for (var i = 0; i < frames; i++) {
+        await tester.pump(Duration(milliseconds: ms));
+      }
+    }
+
     final container = await pumpApp(
       tester,
       gateway: PotProfileFixture().install(),
       width: 700,
       height: 900,
       location: '/chat?open=pot:p-butler&side=profile',
+      settle: false,
+      reduceMotion: false,
     );
+    await pumpLimited(frames: 20);
     expect(find.byType(PotProfileScreen), findsOneWidget);
-    final before = container
-        .read(routerProvider)
-        .routeInformationProvider
-        .value
-        .uri;
-    await _slowHorizontalDrag(tester, const Offset(77 + 8, 400), 220);
+    expect(find.byKey(const ValueKey('profile-scroll')), findsOneWidget);
+    final panel = tester.getRect(find.byKey(PircSideKeys.panel));
+    expect(panel.width, closeTo(440, 0.5));
+    expect(panel.left, closeTo(260, 0.5));
+    expect(panel.right, closeTo(700, 0.5));
+    expect(find.byKey(PircSideKeys.barrier), findsOneWidget);
+    expect(
+      tester
+          .getRect(find.byKey(PircSideKeys.barrier))
+          .contains(const Offset(10, 400)),
+      isTrue,
+    );
+    expect(find.byKey(PircSideKeys.scrim), findsOneWidget);
+
+    final info = container.read(routerProvider).routeInformationProvider;
+    var routeChanges = 0;
+    void onRouteChanged() => routeChanges++;
+    info.addListener(onRouteChanged);
+    addTearDown(() => info.removeListener(onRouteChanged));
+
+    // The rightward drag over the rail belongs to the open profile side: it
+    // dismisses the profile once and never opens the drawer.
+    final gesture = await tester.startGesture(const Offset(77 + 8, 400));
+    for (var i = 0; i < 6; i++) {
+      await gesture.moveBy(const Offset(220 / 6, 0));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+    await gesture.up();
+    await pumpLimited(frames: 12);
     expect(container.read(drawerOpenProvider), isFalse);
     expect(find.byType(AppDrawer), findsNothing);
-    expect(
-      container.read(routerProvider).routeInformationProvider.value.uri,
-      before,
-    );
+    expect(routeChanges, 1);
+    expect(info.value.uri.queryParameters, {'open': 'pot:p-butler'});
+    expect(find.byType(PotProfileScreen), findsNothing);
+    expect(find.byKey(PircSideKeys.panel), findsNothing);
+    await pumpLimited(frames: 6);
+    expect(routeChanges, 1);
+    expect(find.byType(PotProfileScreen), findsNothing);
+    expect(container.read(drawerOpenProvider), isFalse);
   });
 
   for (final width in [375.0, 1300.0]) {
