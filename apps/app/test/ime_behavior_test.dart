@@ -120,15 +120,31 @@ class _WorkFixture {
   late final FakeGateway gateway;
 }
 
+Widget _testHost(Widget child) => ProviderScope(
+  overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+  child: MaterialApp(
+    theme: appTheme(Brightness.light),
+    locale: const Locale('en'),
+    supportedLocales: AppLocalizations.supportedLocales,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    home: Scaffold(body: child),
+  ),
+);
+
 List<double> _rise(double height, {int frames = 18}) => [
   for (var i = 1; i <= frames; i++)
     height * Curves.easeOutCubic.transform(i / frames),
 ];
 
-Future<void> _animate(WidgetTester tester, List<double> insets) async {
+Future<void> _animate(
+  WidgetTester tester,
+  List<double> insets, {
+  void Function()? afterFrame,
+}) async {
   for (final inset in insets) {
     tester.view.viewInsets = FakeViewPadding(bottom: inset);
     await tester.pump(const Duration(milliseconds: 16));
+    afterFrame?.call();
   }
 }
 
@@ -155,16 +171,46 @@ String _location(ProviderContainer container) => container
     .uri
     .toString();
 
-Future<void> _imeRoundTrip(WidgetTester tester) async {
-  await _animate(tester, _rise(300));
-  await _animate(tester, _rise(300).reversed.toList());
+Future<void> _imeRoundTrip(
+  WidgetTester tester, {
+  void Function()? afterFrame,
+}) async {
+  await _animate(tester, _rise(300), afterFrame: afterFrame);
+  await _animate(tester, _rise(300).reversed.toList(), afterFrame: afterFrame);
+  // Rapid reversal: reopen, reverse partway, then rise again.
   await _animate(tester, [
     ..._rise(300, frames: 9),
     ..._rise(300, frames: 6).reversed.skip(1),
     ..._rise(300, frames: 12),
-  ]);
+  ], afterFrame: afterFrame);
   tester.view.viewInsets = const FakeViewPadding(bottom: 0);
   await tester.pump(const Duration(milliseconds: 16));
+  afterFrame?.call();
+}
+
+({String text, double top}) _readingAnchor(
+  WidgetTester tester,
+  Finder scrollable,
+  List<String> candidates,
+) {
+  final bounds = tester.getRect(scrollable);
+  for (final candidate in candidates) {
+    final finder = find.textContaining(candidate, findRichText: true);
+    final matches = finder.evaluate();
+    for (var i = 0; i < matches.length; i++) {
+      final rect = tester.getRect(finder.at(i));
+      if (rect.top >= bounds.top + 8 && rect.bottom <= bounds.bottom - 8) {
+        return (text: candidate, top: rect.top);
+      }
+    }
+  }
+  throw TestFailure('no reading message is visible in $bounds');
+}
+
+double _anchorTop(WidgetTester tester, String text) {
+  final finder = find.textContaining(text, findRichText: true);
+  expect(finder, findsOneWidget);
+  return tester.getRect(finder).top;
 }
 
 Future<void> _checkRoute(
@@ -173,34 +219,58 @@ Future<void> _checkRoute(
   required Finder field,
   required Finder scrollable,
   required String draft,
+  required List<String> anchors,
 }) async {
   await _rememberDraft(tester, field, draft);
   double pixels() => tester.state<ScrollableState>(scrollable).position.pixels;
   expect(pixels(), 0);
-  await _imeRoundTrip(tester);
+  // At the bottom the list keeps following at offset 0 on every IME frame.
+  await _imeRoundTrip(
+    tester,
+    afterFrame: () =>
+        expect(pixels(), 0, reason: 'stays at the bottom while typing'),
+  );
   expect(_draft(tester, field), draft);
   expect(_focused(), isTrue);
   expect(pixels(), 0, reason: 'stays at the bottom while typing');
 
-  // Scroll away, then animate the keyboard opening and closing.
+  // Scroll away, then animate the keyboard opening, closing and reversing
+  // rapidly. The visible reading message must keep its screen position while
+  // the offset compensates for the viewport change.
   await tester.drag(scrollable, const Offset(0, 300));
   await tester.pumpAndSettle();
   expect(pixels(), greaterThan(50));
   final away = pixels();
-  await _imeRoundTrip(tester);
-  expect(pixels(), closeTo(away, 0.5));
+  final anchor = _readingAnchor(tester, scrollable, anchors);
+  var moved = false;
+  await _imeRoundTrip(
+    tester,
+    afterFrame: () {
+      expect(
+        _anchorTop(tester, anchor.text),
+        closeTo(anchor.top, 2.0),
+        reason: 'reading message stays on screen',
+      );
+      if (pixels() != away) moved = true;
+    },
+  );
+  expect(moved, isTrue, reason: 'offset compensates the viewport change');
+  expect(pixels(), closeTo(away, 1.0));
+  expect(_anchorTop(tester, anchor.text), closeTo(anchor.top, 2.0));
   expect(_draft(tester, field), draft);
   expect(_focused(), isTrue);
 
   // Back clears editable focus first, stays on the item and keeps the draft.
+  // The keyboard opening with focus also preserves the reading anchor.
   tester.view.viewInsets = const FakeViewPadding(bottom: 300);
   await tester.pump();
+  expect(_anchorTop(tester, anchor.text), closeTo(anchor.top, 2.0));
   final beforeBack = _location(container);
   await tester.binding.handlePopRoute();
   await tester.pumpAndSettle();
   expect(_focused(), isFalse);
   expect(_draft(tester, field), draft);
-  expect(pixels(), closeTo(away, 0.5));
+  expect(_anchorTop(tester, anchor.text), closeTo(anchor.top, 2.0));
   expect(_location(container), beforeBack);
   tester.view.viewInsets = const FakeViewPadding(bottom: 0);
   await tester.pump();
@@ -232,6 +302,10 @@ void main() {
           )
           .first,
       draft: 'DM draft',
+      anchors: [
+        for (var i = 0; i < 80; i++)
+          i.isEven ? 'Message $i about' : 'Reply $i keeps',
+      ],
     );
   });
 
@@ -260,6 +334,10 @@ void main() {
           )
           .first,
       draft: 'Group draft',
+      anchors: [
+        for (var i = 0; i < 80; i++)
+          i.isEven ? 'Message $i about' : 'Reply $i keeps',
+      ],
     );
   });
 
@@ -286,6 +364,7 @@ void main() {
           )
           .first,
       draft: 'Work draft',
+      anchors: [for (var i = 0; i < 60; i++) 'Question $i about'],
     );
   });
 
@@ -344,5 +423,86 @@ void main() {
     await tester.tap(find.text('New content'));
     await tester.pump();
     expect(position.pixels, 0);
+  });
+
+  testWidgets('Work timeline keeps its reading anchor while messages stream '
+      'with the IME open', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 700);
+    addTearDown(tester.view.reset);
+    var messages = [
+      for (var i = 0; i < 40; i++)
+        Message(
+          id: 'm$i',
+          role: i.isEven ? 'user' : 'assistant',
+          content: 'Message $i',
+          createdAt: i,
+        ),
+    ];
+    Widget build() => _testHost(
+      WorkTimeline(
+        messages: messages,
+        messageBuilder: (_, message) =>
+            SizedBox(height: 60, child: Text('row ${message.id}:')),
+      ),
+    );
+    await tester.pumpWidget(build());
+    await tester.pumpAndSettle();
+    final scrollable = find.byType(Scrollable);
+    final position = tester.state<ScrollableState>(scrollable).position;
+    // At the bottom, a streamed addition keeps following at offset 0.
+    messages = [
+      ...messages,
+      Message(
+        id: 'm40',
+        role: 'assistant',
+        content: 'Message 40',
+        createdAt: 40,
+      ),
+    ];
+    await tester.pumpWidget(build());
+    await tester.pumpAndSettle();
+    expect(position.pixels, 0);
+    expect(find.text('row m40:'), findsOneWidget);
+
+    position.jumpTo(500);
+    await tester.pump();
+    final anchor = _readingAnchor(tester, scrollable, [
+      for (var i = 0; i < messages.length; i++) 'row m$i:',
+    ]);
+    void expectAnchor() => expect(
+      _anchorTop(tester, anchor.text),
+      closeTo(anchor.top, 2.0),
+      reason: 'streamed addition keeps the visible message steady',
+    );
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    await tester.pump();
+    expectAnchor();
+
+    messages = [
+      ...messages,
+      Message(
+        id: 'm41',
+        role: 'assistant',
+        content: 'Message 41',
+        createdAt: 41,
+      ),
+    ];
+    await tester.pumpWidget(build());
+    await tester.pump();
+    expectAnchor();
+
+    messages = [
+      ...messages,
+      Message(id: 'm42', role: 'user', content: 'Message 42', createdAt: 42),
+    ];
+    await tester.pumpWidget(build());
+    await tester.pump();
+    expectAnchor();
+
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    expectAnchor();
   });
 }

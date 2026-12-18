@@ -8,6 +8,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../format.dart';
+import '../work/timeline.dart';
 import 'thread_cards.dart';
 import 'thread_data.dart';
 
@@ -123,7 +124,10 @@ class _ThreadRowState extends State<_ThreadRow> {
 }
 
 class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
-  final _scroll = ScrollController();
+  late final ImeAnchorTracker _imeAnchor;
+  late final ImeAnchorScrollController _scroll;
+  late final ImeAnchorScrollPhysics _imePhysics;
+  bool _imeCheckScheduled = false;
   final _entryIndex = <Key, int>{};
   List<_ThreadEntry> _ordered = const [];
   List<ThreadMessage>? _entriesSource;
@@ -135,8 +139,17 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   @override
   void initState() {
     super.initState();
+    _imeAnchor = ImeAnchorTracker(context, onAdjusted: _onImeAdjusted);
+    _scroll = ImeAnchorScrollController(tracker: _imeAnchor);
+    _imePhysics = ImeAnchorScrollPhysics(tracker: _imeAnchor);
     _scroll.addListener(_check);
     _afterFrame();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _imeAnchor.initialize();
   }
 
   @override
@@ -162,6 +175,15 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   void _afterFrame() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (mounted) _check();
   });
+
+  void _onImeAdjusted() {
+    if (_imeCheckScheduled) return;
+    _imeCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _imeCheckScheduled = false;
+      if (mounted) _check();
+    });
+  }
 
   /// The list is reversed: 0 is the bottom (the newest message).
   void _check() {
@@ -237,6 +259,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
     return ListView.separated(
       key: const ValueKey('thread-list'),
       controller: _scroll,
+      physics: _imePhysics,
       reverse: true,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
       findItemIndexCallback: _findItemIndex,
