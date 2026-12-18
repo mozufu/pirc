@@ -2292,8 +2292,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get potAvatarUpload => 'Upload a picture';
 
   @override
-  String get potAvatarNote =>
-      'The avatar shows the name\'s first letter by default';
+  String get potAvatarNote => 'Choose a color or upload an image.';
 
   @override
   String get potAvatarChoose => 'Choose another picture';

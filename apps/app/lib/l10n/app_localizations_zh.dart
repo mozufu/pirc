@@ -2200,7 +2200,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get potAvatarUpload => '上傳圖片';
 
   @override
-  String get potAvatarNote => '頭像預設用名字的第一個字';
+  String get potAvatarNote => '選擇顏色或上傳圖片。';
 
   @override
   String get potAvatarChoose => '換一張圖片';

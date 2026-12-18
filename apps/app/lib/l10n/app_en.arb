@@ -1301,7 +1301,7 @@
     }
   },
   "potAvatarUpload": "Upload a picture",
-  "potAvatarNote": "The avatar shows the name's first letter by default",
+  "potAvatarNote": "Choose a color or upload an image.",
   "potAvatarChoose": "Choose another picture",
   "potAvatarRemove": "Remove the picture",
   "potAvatarUploading": "Uploading the picture…",

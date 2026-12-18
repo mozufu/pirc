@@ -672,7 +672,7 @@
   "potAvatarColors": "頭像顏色",
   "potAvatarColor": "顏色 {n}",
   "potAvatarUpload": "上傳圖片",
-  "potAvatarNote": "頭像預設用名字的第一個字",
+  "potAvatarNote": "選擇顏色或上傳圖片。",
   "potAvatarChoose": "換一張圖片",
   "potAvatarRemove": "移除圖片",
   "potAvatarUploading": "正在上傳圖片…",

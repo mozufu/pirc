@@ -4139,7 +4139,7 @@ abstract class AppLocalizations {
   /// No description provided for @potAvatarNote.
   ///
   /// In en, this message translates to:
-  /// **'The avatar shows the name\'s first letter by default'**
+  /// **'Choose a color or upload an image.'**
   String get potAvatarNote;
 
   /// No description provided for @potAvatarChoose.
