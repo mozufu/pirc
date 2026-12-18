@@ -256,6 +256,10 @@ abstract final class PircSize {
   static const double composerMinHeight = 104;
   static const double composerButton = 40;
   static const double drawerWidth = 318;
+  static const double drawerWidthPhone = 310;
+  static const double drawerWidthTablet = 396;
+  static const double drawerWidthDesktop = 412;
+  static const double drawerMinPageVisible = 56;
   static const double tabletSidebar = 280;
   static const double readingMaxWidth = 680;
   static const double stateDot = 7;

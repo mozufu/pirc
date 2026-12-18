@@ -155,6 +155,14 @@ void main() {
     expect(PircRadius.tabIndicator, 16);
   });
 
+  test('push drawer widths are tokens and the legacy width stays usable', () {
+    expect(PircSize.drawerWidthPhone, 310);
+    expect(PircSize.drawerWidthTablet, 396);
+    expect(PircSize.drawerWidthDesktop, 412);
+    expect(PircSize.drawerMinPageVisible, 56);
+    expect(PircSize.drawerWidth, 318);
+  });
+
   test('shared control typography, spacing and depth tokens exist', () {
     expect(PircType.tabLabel.size, 14);
     expect(PircType.tabLabel.lineHeight, 20);
