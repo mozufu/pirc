@@ -40,23 +40,23 @@ PircPaneController _pane(WidgetTester tester) {
 
 Finder _listAvatar(String title) => find.descendant(
   of: find.byWidgetPredicate((w) => w is ChatRow && w.title == title),
-  matching: find.byType(Avatar),
+  matching: find.byType(PircPotAvatar),
 );
 
 Finder get _headerAvatar => find.descendant(
   of: find.byType(ThreadHeader),
-  matching: find.byType(Avatar),
+  matching: find.byType(PircPotAvatar),
 );
 
 Finder get _profileAvatar => find.descendant(
   of: find.byType(ProfileHeader),
-  matching: find.byType(Avatar),
+  matching: find.byType(PircPotAvatar),
 );
 
 Finder get _appearanceAvatar => find.descendant(
   of: find.byType(PotLookForm),
   matching: find.byWidgetPredicate(
-    (w) => w is Avatar && w.size == AvatarSize.lg,
+    (w) => w is PircPotAvatar && w.diameter == AvatarSize.lg.diameter,
   ),
 );
 

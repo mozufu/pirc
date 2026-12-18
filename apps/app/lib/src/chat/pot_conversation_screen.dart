@@ -207,7 +207,13 @@ class MessageAvatar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pot = message.authorDeleted ? null : potById(ref, message.authorId);
-    if (pot != null) return PotAvatar(pot: pot, size: AvatarSize.sm);
+    if (pot != null) {
+      return PotAvatar(
+        pot: pot,
+        size: AvatarSize.sm,
+        surface: PotSurface.history,
+      );
+    }
     return Avatar(
       name: message.authorName ?? deletedName,
       color: deletedColor ?? 1,
@@ -250,7 +256,11 @@ class _Header extends ConsumerWidget {
         ? PircPaneAnchor(
             potId: summary.id,
             role: PircPaneAnchorRole.header,
-            child: PotAvatar(pot: summary, size: AvatarSize.md),
+            child: PotAvatar(
+              pot: summary,
+              size: AvatarSize.md,
+              surface: PotSurface.dm,
+            ),
           )
         : Avatar(name: name, color: deletedColor ?? 1, size: AvatarSize.md);
     return ThreadHeader(

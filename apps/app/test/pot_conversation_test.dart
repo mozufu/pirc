@@ -112,8 +112,19 @@ void main() {
         findsNothing,
       );
       expect(
+        find.descendant(of: _myBubble, matching: find.byType(PircPotAvatar)),
+        findsNothing,
+      );
+      final potAvatar = tester.widget<PircPotAvatar>(
+        find.descendant(of: _potBubble, matching: find.byType(PircPotAvatar)),
+      );
+      expect(potAvatar.name, 'Butler');
+      expect(potAvatar.surface, PotSurface.history);
+      expect(potAvatar.presentation.animate, isFalse);
+      expect(potAvatar.presentation.mood, PotMood.idle);
+      expect(
         find.descendant(of: _potBubble, matching: find.byType(Avatar)),
-        findsOneWidget,
+        findsNothing,
       );
       // Mine is at the right edge, the pot's at the left.
       final screen = tester.getRect(find.byType(PotConversationScreen));

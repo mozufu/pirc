@@ -1,0 +1,305 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pirc_ui/pirc_ui.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../preferences.dart';
+
+/// Where a pot avatar appears; part of the fake-data lookup key.
+@immutable
+class PotAvatarSlot {
+  const PotAvatarSlot(this.potId, this.surface);
+
+  /// The pot ID, or `''` for a new pot's unsaved preview.
+  final String potId;
+  final PotSurface surface;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PotAvatarSlot &&
+      other.potId == potId &&
+      other.surface == surface;
+
+  @override
+  int get hashCode => Object.hash(potId, surface);
+}
+
+/// Controlled test data for one pot on one surface. Never used in production;
+/// tests supply it by overriding [potAvatarFakesProvider].
+@immutable
+class PotAvatarFake {
+  const PotAvatarFake({
+    this.mode = PotMode.creature,
+    this.shapeId = 'blob',
+    this.seed = 1,
+    this.color,
+    this.mood = PotMood.idle,
+    this.badge,
+    this.expression,
+    this.animate = true,
+    this.phaseSeed,
+    this.image,
+    this.showInitial = true,
+    this.statusLabel,
+  });
+
+  final PotMode mode;
+  final String shapeId;
+  final int seed;
+  final Color? color;
+  final PotMood mood;
+  final PotBadge? badge;
+  final String? expression;
+  final bool animate;
+  final int? phaseSeed;
+  final ImageProvider? image;
+  final bool showInitial;
+  final String? statusLabel;
+}
+
+/// Overridable, per-ID + surface fake data. Production is empty; only tests
+/// override this provider.
+final potAvatarFakesProvider = Provider<Map<PotAvatarSlot, PotAvatarFake>>(
+  (ref) => const {},
+);
+
+/// The real server facts currently available to the avatar adapter. The reply
+/// and expression events of stage 5 are not part of this stage.
+@immutable
+class PotAvatarFacts {
+  const PotAvatarFacts({
+    this.state = 'active',
+    this.status = 'idle',
+    this.needsYou = 0,
+  });
+
+  final String state;
+  final String status;
+  final int needsYou;
+}
+
+/// The resolved props for [PircPotAvatar].
+@immutable
+class PotAvatarResolved {
+  const PotAvatarResolved({
+    required this.name,
+    required this.statusLabel,
+    required this.color,
+    required this.diameter,
+    required this.surface,
+    required this.shapeId,
+    required this.seed,
+    required this.phaseSeed,
+    required this.mode,
+    required this.presentation,
+    required this.naturalIdle,
+    required this.showInitial,
+    required this.image,
+  });
+
+  final String name;
+  final String statusLabel;
+  final Color color;
+  final double diameter;
+  final PotSurface surface;
+  final String shapeId;
+  final int seed;
+  final int? phaseSeed;
+  final PotMode mode;
+  final PotPresentation presentation;
+  final bool naturalIdle;
+  final bool showInitial;
+  final ImageProvider? image;
+}
+
+/// Localized labels for the states the app can currently name. There are no
+/// pot keys yet for received, thinking, replying or waiting; those return
+/// empty until the copy is added.
+String potAvatarStateLabel(AppLocalizations l10n, PotMood mood) =>
+    switch (mood) {
+      PotMood.idle => l10n.stateIdle,
+      PotMood.working => l10n.potWorking,
+      PotMood.waiting => '',
+      PotMood.done => l10n.done,
+      PotMood.replying => '',
+      PotMood.paused => l10n.potPaused,
+      PotMood.off => l10n.potUnavailable,
+      PotMood.received || PotMood.thinking => '',
+    };
+
+PotMood _realMood(PotAvatarFacts facts) {
+  if (facts.status == 'unavailable') return PotMood.off;
+  if (facts.state == 'paused') return PotMood.paused;
+  if (facts.needsYou > 0) return PotMood.waiting;
+  if (facts.status == 'working') return PotMood.working;
+  return PotMood.idle;
+}
+
+PotBadge? _realBadge(PotAvatarFacts facts) {
+  if (facts.status == 'unavailable') return PotBadge.off;
+  if (facts.needsYou > 0) return PotBadge.waiting;
+  if (facts.status == 'working') return PotBadge.working;
+  if (facts.state == 'paused') return PotBadge.paused;
+  return null;
+}
+
+/// Pure resolver for the app adapter: real statuses first, history kept
+/// static, and a matching test [fake] fully controlling its own slot.
+PotAvatarResolved resolvePotAvatar({
+  required String name,
+  required double diameter,
+  required PotSurface surface,
+  required PotAvatarFacts facts,
+  required ImageProvider? image,
+  required PotAvatarFake? fake,
+  required Color creatureColor,
+  required Color identityColor,
+  required String Function(PotMood mood) statusLabelOf,
+  required bool naturalIdle,
+}) {
+  final history = surface == PotSurface.history;
+  final realImage = image;
+  final hasRealImage = realImage != null;
+
+  final PotMode mode;
+  final String shapeId;
+  final int seed;
+  final int? phaseSeed;
+  final Color color;
+  final bool showInitial;
+  final ImageProvider? resolvedImage;
+  final PotMood mood;
+  final PotBadge? badge;
+  final String? expression;
+  final bool animate;
+  final String statusLabel;
+
+  if (fake != null) {
+    mode = fake.mode;
+    shapeId = fake.shapeId;
+    seed = fake.seed;
+    phaseSeed = fake.phaseSeed;
+    resolvedImage = mode == PotMode.image ? fake.image ?? realImage : null;
+    color =
+        fake.color ??
+        switch (mode) {
+          PotMode.creature => creatureColor,
+          PotMode.solid || PotMode.image => identityColor,
+        };
+    showInitial = fake.showInitial;
+    mood = history ? PotMood.idle : fake.mood;
+    badge = history ? null : fake.badge;
+    expression = history ? null : fake.expression;
+    animate = history ? false : fake.animate;
+    statusLabel = history ? '' : fake.statusLabel ?? statusLabelOf(mood);
+  } else {
+    mode = hasRealImage ? PotMode.image : PotMode.creature;
+    shapeId = hasRealImage ? 'circle' : 'blob';
+    seed = 1;
+    phaseSeed = null;
+    resolvedImage = hasRealImage ? realImage : null;
+    color = hasRealImage ? identityColor : creatureColor;
+    showInitial = !hasRealImage;
+    mood = history ? PotMood.idle : _realMood(facts);
+    badge = !history && mode == PotMode.image ? _realBadge(facts) : null;
+    expression = null;
+    animate = !history;
+    statusLabel = history ? '' : statusLabelOf(mood);
+  }
+
+  return PotAvatarResolved(
+    name: name,
+    statusLabel: statusLabel,
+    color: color,
+    diameter: diameter,
+    surface: surface,
+    shapeId: shapeId,
+    seed: seed,
+    phaseSeed: phaseSeed,
+    mode: mode,
+    presentation: PotPresentation(
+      mood: mood,
+      badge: badge,
+      expression: expression,
+      animate: animate,
+    ),
+    naturalIdle: history ? false : naturalIdle,
+    showInitial: showInitial,
+    image: resolvedImage,
+  );
+}
+
+/// The app adapter around [PircPotAvatar]. It keeps the real legacy image,
+/// status and colour as fallbacks, and only a matching test override in
+/// [potAvatarFakesProvider] adds fake appearance or live facts.
+class PotAvatarView extends ConsumerWidget {
+  const PotAvatarView({
+    super.key,
+    required this.potId,
+    required this.name,
+    required this.avatarColor,
+    required this.surface,
+    this.size = AvatarSize.standard,
+    this.diameter,
+    this.image,
+    this.facts = const PotAvatarFacts(),
+    this.background,
+    this.ring = false,
+    this.excludeSemantics = false,
+  });
+
+  final String potId;
+  final String name;
+
+  /// The legacy 1–5 avatar colour, used only as the identity fallback.
+  final int avatarColor;
+  final PotSurface surface;
+  final AvatarSize size;
+  final double? diameter;
+  final ImageProvider? image;
+  final PotAvatarFacts facts;
+  final Color? background;
+  final bool ring;
+  final bool excludeSemantics;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
+    final fake = ref.watch(
+      potAvatarFakesProvider.select(
+        (fakes) => fakes[PotAvatarSlot(potId, surface)],
+      ),
+    );
+    final resolved = resolvePotAvatar(
+      name: name,
+      diameter: diameter ?? size.diameter,
+      surface: surface,
+      facts: facts,
+      image: image,
+      fake: fake,
+      creatureColor: PircPot.paletteDefault.first,
+      identityColor: colors[avatarColorToken(avatarColor)],
+      statusLabelOf: (mood) => potAvatarStateLabel(l10n, mood),
+      naturalIdle: ref.watch(idleMotionProvider),
+    );
+    return PircPotAvatar(
+      name: resolved.name,
+      statusLabel: resolved.statusLabel,
+      color: resolved.color,
+      diameter: resolved.diameter,
+      surface: resolved.surface,
+      shapeId: resolved.shapeId,
+      seed: resolved.seed,
+      phaseSeed: resolved.phaseSeed,
+      mode: resolved.mode,
+      presentation: resolved.presentation,
+      naturalIdle: resolved.naturalIdle,
+      background: background,
+      ring: ring,
+      image: resolved.image,
+      showInitial: resolved.showInitial,
+      excludeSemantics: excludeSemantics,
+    );
+  }
+}

@@ -220,7 +220,11 @@ class _InfoBody extends ConsumerWidget {
             for (final pot in members)
               GroupedRow(
                 key: ValueKey('group-member-${pot.id}'),
-                leading: PotAvatar(pot: pot, size: AvatarSize.md),
+                leading: PotAvatar(
+                  pot: pot,
+                  size: AvatarSize.md,
+                  surface: PotSurface.group,
+                ),
                 titleWidget: Row(
                   spacing: 6,
                   children: [

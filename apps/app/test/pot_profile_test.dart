@@ -131,7 +131,12 @@ void main() {
         ['Message', 'Pause', 'Hand over', 'Activity'],
       );
       expect(
-        find.byWidgetPredicate((w) => w is Avatar && w.size == AvatarSize.lg),
+        find.descendant(
+          of: find.byType(ProfileHeader),
+          matching: find.byWidgetPredicate(
+            (w) => w is PircPotAvatar && w.diameter == AvatarSize.lg.diameter,
+          ),
+        ),
         findsOneWidget,
       );
       expect(find.text('Sort your decisions every morning'), findsOneWidget);

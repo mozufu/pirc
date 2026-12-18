@@ -15,6 +15,7 @@ import '../format.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
+import 'pot_avatar_adapter.dart';
 import 'new_pot_screen.dart';
 import 'pot_conversation_screen.dart';
 import 'pot_form.dart';
@@ -207,11 +208,19 @@ class _ProfileBody extends ConsumerWidget {
           avatar: PircPaneAnchor(
             potId: pot.id,
             role: PircPaneAnchorRole.profile,
-            child: Avatar(
+            child: PotAvatarView(
+              potId: pot.id,
               name: pot.name,
-              color: pot.profile.avatarColor,
+              avatarColor: pot.profile.avatarColor,
+              surface: PotSurface.profile,
               size: AvatarSize.lg,
               image: watchAvatarImage(ref, pot.profile.avatarImage),
+              facts: PotAvatarFacts(
+                state: pot.state,
+                status: pot.status,
+                needsYou: pot.needsYou,
+              ),
+              background: colors['surface.grouped'],
             ),
           ),
           name: pot.name,
@@ -466,7 +475,11 @@ class _ActivitySection extends ConsumerWidget {
                 LogRow(
                   key: ValueKey('activity-${entry.id}'),
                   avatar: summary != null
-                      ? PotAvatar(pot: summary, size: AvatarSize.sm)
+                      ? PotAvatar(
+                          pot: summary,
+                          size: AvatarSize.sm,
+                          surface: PotSurface.history,
+                        )
                       : Avatar(
                           name: entry.potName,
                           color: entry.potAvatarColor,

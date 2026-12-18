@@ -339,7 +339,11 @@ class MemberCheckRow extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     checked: value,
     child: GroupedRow(
-      leading: PotAvatar(pot: pot, size: AvatarSize.md),
+      leading: PotAvatar(
+        pot: pot,
+        size: AvatarSize.md,
+        surface: PotSurface.group,
+      ),
       title: pot.name,
       subtitle: subtitle,
       enabled: onChanged != null,

@@ -158,7 +158,11 @@ class _GroupConversationScreenState
         for (final pot in members)
           MentionOption(
             value: pot.id,
-            avatar: PotAvatar(pot: pot, size: AvatarSize.md),
+            avatar: PotAvatar(
+              pot: pot,
+              size: AvatarSize.md,
+              surface: PotSurface.group,
+            ),
             name: pot.name,
             detail: potReachBudgetLine(l10n, pot, full[pot.id]),
             hostLabel: pot.id == thread?.hostPotId ? l10n.groupHostTag : null,

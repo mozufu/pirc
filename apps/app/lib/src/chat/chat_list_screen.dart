@@ -15,6 +15,7 @@ import '../work/work_data.dart';
 import 'chat_data.dart';
 import '../updates/update_banner.dart';
 import '../updates/update_sheet.dart';
+import 'pot_avatar_adapter.dart';
 
 /// The Chat tab's list (E1): pots and groups, newest first, with search
 /// and filters; ＋ opens New (E6).
@@ -327,6 +328,9 @@ class ChatEntryRow extends ConsumerWidget {
 }
 
 /// A pot's avatar with its picture and, when [withStatus], its status.
+///
+/// The F avatar adapter resolves the real image and status; the legacy
+/// [withStatus] parameter stays for existing call sites.
 class PotAvatar extends ConsumerWidget {
   const PotAvatar({
     super.key,
@@ -334,40 +338,35 @@ class PotAvatar extends ConsumerWidget {
     this.size = AvatarSize.standard,
     this.withStatus = false,
     this.ring,
+    this.surface = PotSurface.list,
   });
 
   final PotSummary pot;
   final AvatarSize size;
   final bool withStatus;
 
-  /// The status dot's ring: the page colour by default, `surface.grouped`
+  /// The outline/ring colour: the page colour by default, `surface.grouped`
   /// on grouped pages.
   final Color? ring;
 
+  /// Where this avatar is shown; scopes test overrides and live facts.
+  final PotSurface surface;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final status = withStatus
-        ? switch (pot.status) {
-            'working' => AvatarStatus.working,
-            'unavailable' => AvatarStatus.unavailable,
-            _ => AvatarStatus.none,
-          }
-        : AvatarStatus.none;
-    return Avatar(
-      name: pot.name,
-      color: pot.avatarColor,
-      size: size,
-      image: watchAvatarImage(ref, pot.avatarImage),
-      status: status,
-      ring: ring,
-      statusLabel: switch (status) {
-        AvatarStatus.working => l10n.potWorking,
-        AvatarStatus.unavailable => l10n.potUnavailable,
-        AvatarStatus.none => null,
-      },
-    );
-  }
+  Widget build(BuildContext context, WidgetRef ref) => PotAvatarView(
+    potId: pot.id,
+    name: pot.name,
+    avatarColor: pot.avatarColor,
+    surface: surface,
+    size: size,
+    image: watchAvatarImage(ref, pot.avatarImage),
+    facts: PotAvatarFacts(
+      state: pot.state,
+      status: pot.status,
+      needsYou: pot.needsYou,
+    ),
+    background: ring,
+  );
 }
 
 /// A group's avatar: its picture, else its colour when it has one, else
@@ -421,24 +420,50 @@ class GroupThreadAvatar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final picture = this.picture ?? watchAvatarImage(ref, image);
     if (picture == null && color == null && members.length >= 2) {
-      AvatarFace face(PotSummary pot) => AvatarFace(
-        pot.name,
-        color: pot.avatarColor,
-        image: watchAvatarImage(ref, pot.avatarImage),
-      );
-      final (face2, font) = switch (size) {
-        AvatarSize.md => (24.0, 10.0),
-        AvatarSize.lg => (58.0, 22.0),
-        _ => (32.0, 13.0),
+      final colors = PircColorTokens.of(context);
+      final background = ring ?? colors['surface.page'];
+      final face = switch (size) {
+        AvatarSize.md => 24.0,
+        AvatarSize.lg => 58.0,
+        _ => 32.0,
       };
-      return GroupAvatar(
-        first: face(members[0]),
-        second: face(members[1]),
-        semanticLabel: name,
-        dimension: size.diameter,
-        faceDiameter: face2,
-        fontSize: font,
-        ring: ring,
+      Widget member(PotSummary pot, {required bool stacked}) => PotAvatarView(
+        potId: pot.id,
+        name: pot.name,
+        avatarColor: pot.avatarColor,
+        surface: PotSurface.group,
+        diameter: face,
+        image: watchAvatarImage(ref, pot.avatarImage),
+        facts: PotAvatarFacts(
+          state: pot.state,
+          status: pot.status,
+          needsYou: pot.needsYou,
+        ),
+        background: background,
+        ring: stacked,
+        excludeSemantics: true,
+      );
+      return Semantics(
+        image: true,
+        label: name,
+        excludeSemantics: true,
+        child: SizedBox.square(
+          dimension: size.diameter,
+          child: Stack(
+            children: [
+              Positioned(
+                left: 0,
+                top: 0,
+                child: member(members[0], stacked: false),
+              ),
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: member(members[1], stacked: true),
+              ),
+            ],
+          ),
+        ),
       );
     }
     return Avatar(name: name, color: color ?? 1, image: picture, size: size);

@@ -224,26 +224,42 @@ void main() {
       expect(_row(tester, 'Researcher').badge, isNull);
     });
 
-    appTest('the status dots follow each pot\'s status', (tester) async {
+    appTest('the statuses follow each pot\'s real state', (tester) async {
       await _pumpChat(tester);
-      Avatar avatarOf(String title) => tester.widget<Avatar>(
+      PircPotAvatar avatarOf(String title) => tester.widget<PircPotAvatar>(
         find.descendant(
           of: find.byWidgetPredicate((w) => w is ChatRow && w.title == title),
-          matching: find.byType(Avatar),
+          matching: find.byType(PircPotAvatar),
         ),
       );
-      expect(avatarOf('Tester').status, AvatarStatus.working);
+      expect(avatarOf('Tester').presentation.mood, PotMood.working);
       expect(avatarOf('Tester').statusLabel, 'Working');
-      expect(avatarOf('Travel buddy').status, AvatarStatus.unavailable);
-      expect(avatarOf('Researcher').status, AvatarStatus.none);
-      expect(
-        find.descendant(
-          of: find.byWidgetPredicate(
-            (w) => w is ChatRow && w.title == 'Mobile team',
-          ),
-          matching: find.byType(GroupAvatar),
+      expect(avatarOf('Tester').mode, PotMode.creature);
+      expect(avatarOf('Tester').surface, PotSurface.list);
+      expect(avatarOf('Travel buddy').presentation.mood, PotMood.off);
+      expect(avatarOf('Travel buddy').statusLabel, 'Unavailable');
+      expect(avatarOf('Researcher').presentation.mood, PotMood.idle);
+      expect(avatarOf('Researcher').statusLabel, 'Idle');
+      final group = find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is ChatRow && w.title == 'Mobile team',
         ),
-        findsOneWidget,
+        matching: find.byType(PircPotAvatar),
+      );
+      expect(group, findsNWidgets(2));
+      expect(
+        [
+          for (final avatar in tester.widgetList<PircPotAvatar>(group))
+            avatar.surface,
+        ],
+        [PotSurface.group, PotSurface.group],
+      );
+      expect(
+        [
+          for (final avatar in tester.widgetList<PircPotAvatar>(group))
+            avatar.ring,
+        ],
+        [false, true],
       );
     });
 
@@ -477,15 +493,17 @@ void main() {
         reduceMotion: true,
       );
       expect(gateway.sent('GET', '/api/images/img1'), hasLength(1));
-      final avatar = tester.widget<Avatar>(
+      final avatar = tester.widget<PircPotAvatar>(
         find.descendant(
           of: find.byWidgetPredicate(
             (w) => w is ChatRow && w.title == 'Researcher',
           ),
-          matching: find.byType(Avatar),
+          matching: find.byType(PircPotAvatar),
         ),
       );
       expect(avatar.image, isA<MemoryImage>());
+      expect(avatar.mode, PotMode.image);
+      expect(avatar.shapeId, 'circle');
     });
   });
 

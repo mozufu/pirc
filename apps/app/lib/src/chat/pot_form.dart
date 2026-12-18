@@ -12,6 +12,7 @@ import '../platform/files.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
+import 'pot_avatar_adapter.dart';
 import 'pot_draft.dart';
 
 /// The four sections of a pot (E7–E10), each editing a [PotDraft]: the
@@ -302,13 +303,15 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final picture = avatarPicture(ref, _draft.avatarImage, _draft.avatarBytes);
-    final avatar = Avatar(
+    final potId = widget.potId;
+    final avatar = PotAvatarView(
+      potId: potId ?? '',
       name: _draft.name,
-      color: _draft.avatarColor,
+      avatarColor: _draft.avatarColor,
+      surface: PotSurface.profile,
       size: AvatarSize.lg,
       image: picture,
     );
-    final potId = widget.potId;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -388,9 +391,11 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
         GroupNote(l10n.potPersonalityNote),
         GroupLabel(l10n.potGroupPreview),
         _Preview(
-          avatar: Avatar(
+          avatar: PotAvatarView(
+            potId: potId ?? '',
             name: _draft.name,
-            color: _draft.avatarColor,
+            avatarColor: _draft.avatarColor,
+            surface: PotSurface.profile,
             size: AvatarSize.sm,
             image: picture,
           ),
