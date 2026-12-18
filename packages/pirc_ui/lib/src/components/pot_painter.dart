@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -174,7 +175,11 @@ class PotPainter extends CustomPainter {
     required this.initial,
     this.image,
     this.ring = false,
-  }) : super(repaint: driver);
+    this.fontFamily,
+    List<String> fontFamilyFallback = const <String>[],
+    this.locale,
+  }) : fontFamilyFallback = List<String>.unmodifiable(fontFamilyFallback),
+       super(repaint: driver);
 
   final PotFrameDriver driver;
   final String shapeId;
@@ -192,6 +197,12 @@ class PotPainter extends CustomPainter {
   /// avatars. The outline follows the body transform and animated parts.
   final bool ring;
 
+  /// Resolved type style for letters and symbols: the Theme font family,
+  /// web/locale fallback list and locale. Null uses the engine default.
+  final String? fontFamily;
+  final List<String> fontFamilyFallback;
+  final Locale? locale;
+
   static final Path _spiralLeft = _parseOverlayPath(
     PircPotGeometry.overlays.spiralLeft,
   );
@@ -207,7 +218,24 @@ class PotPainter extends CustomPainter {
     _spiralRightBounds,
   );
 
-  final Map<String, TextPainter> _glyphCache = <String, TextPainter>{};
+  /// Maximum number of laid-out glyphs kept across painters.
+  static const int maxGlyphCacheSize = 64;
+
+  static final LinkedHashMap<_GlyphKey, TextPainter> _glyphCache =
+      LinkedHashMap<_GlyphKey, TextPainter>();
+
+  /// Number of shaped glyphs currently cached.
+  @visibleForTesting
+  static int get glyphCacheSize => _glyphCache.length;
+
+  /// Disposes and clears cached glyphs; intended for tests.
+  @visibleForTesting
+  static void clearGlyphCache() {
+    for (final painter in _glyphCache.values) {
+      painter.dispose();
+    }
+    _glyphCache.clear();
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -662,13 +690,7 @@ class PotPainter extends CustomPainter {
     if (grayscale) {
       ink = potGrayscale(ink).withValues(alpha: ink.a * opacity);
     }
-    final painter = _glyphPainter(
-      letter,
-      gridSize,
-      FontWeight.w600,
-      ink,
-      key: 'letter:$letter:$logicalSize:${ink.toARGB32()}',
-    );
+    final painter = _glyphPainter(letter, gridSize, FontWeight.w600, ink);
     painter.paint(
       canvas,
       Offset(50 - painter.width / 2, 50 - painter.height / 2),
@@ -693,8 +715,6 @@ class PotPainter extends CustomPainter {
       size,
       FontWeight.values[(weight ~/ 100 - 1).clamp(0, 8)],
       effective,
-      key:
-          'sym:$text:${size.toStringAsFixed(1)}:$weight:${effective.toARGB32()}',
     );
     final baseline = painter.computeDistanceToActualBaseline(
       TextBaseline.alphabetic,
@@ -718,15 +738,31 @@ class PotPainter extends CustomPainter {
     String text,
     double size,
     FontWeight weight,
-    Color color, {
-    required String key,
-  }) {
-    final cached = _glyphCache[key];
-    if (cached != null) return cached;
+    Color color,
+  ) {
+    final key = _GlyphKey(
+      text: text,
+      size: size,
+      weight: weight,
+      color: color,
+      fontFamily: fontFamily,
+      fontFamilyFallback: fontFamilyFallback,
+      locale: locale,
+    );
+    final cached = _glyphCache.remove(key);
+    if (cached != null) {
+      // Reinsert to keep recently painted glyphs at the MRU end.
+      _glyphCache[key] = cached;
+      return cached;
+    }
     final painter = TextPainter(
       text: TextSpan(
         text: text,
         style: TextStyle(
+          fontFamily: fontFamily,
+          fontFamilyFallback: fontFamilyFallback.isEmpty
+              ? null
+              : fontFamilyFallback,
           fontSize: size,
           fontWeight: weight,
           height: 1,
@@ -735,9 +771,13 @@ class PotPainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
       textScaler: TextScaler.noScaling,
+      locale: locale,
     )..layout();
-    if (_glyphCache.length >= 32) _glyphCache.clear();
     _glyphCache[key] = painter;
+    while (_glyphCache.length > maxGlyphCacheSize) {
+      final oldest = _glyphCache.keys.first;
+      _glyphCache.remove(oldest)?.dispose();
+    }
     return painter;
   }
 
@@ -757,8 +797,61 @@ class PotPainter extends CustomPainter {
         oldDelegate.surface != surface ||
         oldDelegate.initial != initial ||
         oldDelegate.image != image ||
-        oldDelegate.ring != ring;
+        oldDelegate.ring != ring ||
+        oldDelegate.fontFamily != fontFamily ||
+        !_sameStrings(oldDelegate.fontFamilyFallback, fontFamilyFallback) ||
+        oldDelegate.locale != locale;
   }
+}
+
+bool _sameStrings(List<String> a, List<String> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+class _GlyphKey {
+  const _GlyphKey({
+    required this.text,
+    required this.size,
+    required this.weight,
+    required this.color,
+    required this.fontFamily,
+    required this.fontFamilyFallback,
+    required this.locale,
+  });
+
+  final String text;
+  final double size;
+  final FontWeight weight;
+  final Color color;
+  final String? fontFamily;
+  final List<String> fontFamilyFallback;
+  final Locale? locale;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _GlyphKey &&
+      other.text == text &&
+      other.size == size &&
+      other.weight == weight &&
+      other.color == color &&
+      other.fontFamily == fontFamily &&
+      _sameStrings(other.fontFamilyFallback, fontFamilyFallback) &&
+      other.locale == locale;
+
+  @override
+  int get hashCode => Object.hash(
+    text,
+    size,
+    weight,
+    color,
+    fontFamily,
+    Object.hashAll(fontFamilyFallback),
+    locale,
+  );
 }
 
 double _outlineStrokeWidth(double diameter) {

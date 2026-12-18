@@ -71,6 +71,9 @@ Future<_Rendered> _render(
   String initial = '',
   ui.Image? image,
   bool ring = false,
+  String? fontFamily,
+  List<String> fontFamilyFallback = const <String>[],
+  Locale? locale,
 }) {
   final palette = colors ?? _tokens(Brightness.light);
   final driver = PotFrameDriver()
@@ -97,6 +100,9 @@ Future<_Rendered> _render(
     initial: initial,
     image: image,
     ring: ring,
+    fontFamily: fontFamily,
+    fontFamilyFallback: fontFamilyFallback,
+    locale: locale,
   );
   return (driver: driver, painter: painter);
 }
@@ -669,6 +675,61 @@ void main() {
       final image = await _render(setup.painter, size: 100);
       _expectColor(image, 83, 83, _tokens(Brightness.light)['status.warning']);
     });
+  });
+
+  group('glyph fonts and cache', () {
+    setUp(PotPainter.clearGlyphCache);
+    tearDown(PotPainter.clearGlyphCache);
+
+    test(
+      'glyph cache identity includes family, fallback and locale and is bounded',
+      () async {
+        Future<void> draw({
+          String? family,
+          List<String> fallback = const <String>[],
+          Locale? locale,
+          String initial = 'A',
+        }) async {
+          final setup = _setupPainter(
+            mode: PotMode.solid,
+            color: const Color(0xFF5A6E93),
+            initial: initial,
+            fontFamily: family,
+            fontFamilyFallback: fallback,
+            locale: locale,
+          );
+          await _render(setup.painter, size: 48);
+        }
+
+        expect(PotPainter.glyphCacheSize, 0);
+        await draw(family: 'PircFontA');
+        expect(PotPainter.glyphCacheSize, 1);
+        await draw(family: 'PircFontA');
+        expect(PotPainter.glyphCacheSize, 1);
+        await draw(family: 'PircFontB');
+        expect(PotPainter.glyphCacheSize, 2);
+        await draw(family: 'PircFontA', fallback: const ['Fallback1']);
+        expect(PotPainter.glyphCacheSize, 3);
+        await draw(family: 'PircFontA', fallback: const ['Fallback2']);
+        expect(PotPainter.glyphCacheSize, 4);
+        await draw(
+          family: 'PircFontA',
+          fallback: const ['Fallback1'],
+          locale: const Locale('zh', 'TW'),
+        );
+        expect(PotPainter.glyphCacheSize, 5);
+
+        for (var i = 0; i < PotPainter.maxGlyphCacheSize + 8; i++) {
+          await draw(
+            family: 'PircFontA',
+            initial: String.fromCharCode(0x4E00 + i),
+          );
+        }
+        expect(PotPainter.glyphCacheSize, PotPainter.maxGlyphCacheSize);
+        PotPainter.clearGlyphCache();
+        expect(PotPainter.glyphCacheSize, 0);
+      },
+    );
   });
 }
 

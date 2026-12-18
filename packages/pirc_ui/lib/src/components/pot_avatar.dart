@@ -526,6 +526,11 @@ class _PircPotAvatarState extends State<PircPotAvatar>
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
     final background = widget.background ?? colors['surface.page'];
+    final glyphStyle = Theme.of(context).textTheme.bodyMedium;
+    final fontFamily = glyphStyle?.fontFamily;
+    final fontFamilyFallback =
+        glyphStyle?.fontFamilyFallback ?? const <String>[];
+    final locale = Localizations.maybeLocaleOf(context);
     final label = widget.statusLabel.isEmpty
         ? widget.name
         : '${widget.name}, ${widget.statusLabel}';
@@ -550,6 +555,9 @@ class _PircPotAvatarState extends State<PircPotAvatar>
               initial: widget.showInitial ? _initialOf(widget.name) : '',
               image: _imageInfo?.image,
               ring: widget.ring,
+              fontFamily: fontFamily,
+              fontFamilyFallback: fontFamilyFallback,
+              locale: locale,
             ),
             foregroundPainter: PotBadgePainter(
               driver: _driver,

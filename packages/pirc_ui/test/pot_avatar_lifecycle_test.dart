@@ -198,6 +198,50 @@ void main() {
       }
     });
 
+    testWidgets('passes resolved theme font, fallback and locale to painter', (
+      tester,
+    ) async {
+      final base = PircTheme.of(Brightness.light);
+      final textTheme = base.textTheme.apply(
+        fontFamily: 'PircTestFont',
+        fontFamilyFallback: const ['PircFallback'],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: base.copyWith(textTheme: textTheme),
+          home: Builder(
+            builder: (context) => Localizations.override(
+              context: context,
+              locale: const Locale('zh', 'TW'),
+              child: const Scaffold(
+                body: PircPotAvatar(
+                  name: 'Researcher',
+                  statusLabel: 'paused',
+                  color: Color(0xFFA9BCDD),
+                  diameter: 48,
+                  surface: PotSurface.dm,
+                  mode: PotMode.solid,
+                  presentation: PotPresentation(mood: PotMood.paused),
+                  naturalIdle: false,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final customPaint = tester.widget<CustomPaint>(
+        find.descendant(
+          of: find.byType(PircPotAvatar),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      final painter = customPaint.painter! as PotPainter;
+      expect(painter.fontFamily, 'PircTestFont');
+      expect(painter.fontFamilyFallback, const ['PircFallback']);
+      expect(painter.locale, const Locale('zh', 'TW'));
+    });
+
     testWidgets('paints inside a local RepaintBoundary without clipping', (
       tester,
     ) async {
