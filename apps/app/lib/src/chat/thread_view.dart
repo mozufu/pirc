@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -54,15 +55,6 @@ class ThreadMessageList extends ConsumerStatefulWidget {
   ConsumerState<ThreadMessageList> createState() => _ThreadMessageListState();
 }
 
-/// One cached row of a thread, tied to the message instance it was built from
-/// so an updated message rebuilds its row while untouched ones do not.
-class _CachedThreadRow {
-  const _CachedThreadRow(this.message, this.widget);
-
-  final ThreadMessage message;
-  final Widget widget;
-}
-
 /// A date line or a message in reverse display order (newest first).
 class _ThreadEntry {
   const _ThreadEntry.day(this.message) : isDay = true;
@@ -75,26 +67,67 @@ class _ThreadEntry {
 /// How close to an end counts as being there.
 const _nearEnd = 48.0;
 
+/// A mounted row reuses its built child while its message instance and
+/// callback revision stay unchanged. Rows disposed out of view release their
+/// widgets; nothing is retained in a thread-wide cache.
+class _ThreadRow extends StatefulWidget {
+  const _ThreadRow({
+    super.key,
+    required this.message,
+    required this.revision,
+    required this.builder,
+  });
+
+  final ThreadMessage message;
+  final int revision;
+  final Widget Function(BuildContext context, ThreadMessage message) builder;
+
+  @override
+  State<_ThreadRow> createState() => _ThreadRowState();
+}
+
+class _ThreadRowState extends State<_ThreadRow> {
+  Widget? _child;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Callbacks can capture theme colors or strings through this context.
+    Theme.of(context);
+    Localizations.localeOf(context);
+    _child = null;
+  }
+
+  @override
+  void didUpdateWidget(_ThreadRow old) {
+    super.didUpdateWidget(old);
+    if (old.revision != widget.revision ||
+        !identical(old.message, widget.message) ||
+        old.builder != widget.builder) {
+      _child = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _child ??= widget.builder(context, widget.message);
+}
+
 class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   final _scroll = ScrollController();
-  final _rows = <int, _CachedThreadRow>{};
   final _entryIndex = <Key, int>{};
   List<_ThreadEntry> _ordered = const [];
   List<ThreadMessage>? _entriesSource;
   int? _entriesDay;
+  int _rowRevision = 0;
+  late final Widget Function(BuildContext, ThreadMessage) _rowBuilder =
+      _messageFor;
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_check);
     _afterFrame();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // A row may capture theme colors or strings in its message callbacks.
-    _rows.clear();
   }
 
   @override
@@ -106,13 +139,10 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         old.nameOf != widget.nameOf ||
         old.hostLabelOf != widget.hostLabelOf ||
         old.mineTextOf != widget.mineTextOf ||
-        _potsKey(old.view) != _potsKey(widget.view)) {
-      _rows.clear();
+        !listEquals(old.view.thread?.pots, widget.view.thread?.pots)) {
+      _rowRevision++;
     }
   }
-
-  static String _potsKey(ThreadView view) =>
-      (view.thread?.pots ?? const <String>[]).join('\u0000');
 
   @override
   void dispose() {
@@ -172,16 +202,12 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         text: dayLine(context, message.createdAt, now),
       );
     }
-    final cached = _rows[message.seq];
-    if (cached != null && identical(cached.message, message)) {
-      return cached.widget;
-    }
-    final row = KeyedSubtree(
+    return _ThreadRow(
       key: ValueKey('message-${message.seq}'),
-      child: _message(message),
+      message: message,
+      revision: _rowRevision,
+      builder: _rowBuilder,
     );
-    _rows[message.seq] = _CachedThreadRow(message, row);
-    return row;
   }
 
   @override
@@ -220,7 +246,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
     );
   }
 
-  Widget _message(ThreadMessage message) {
+  Widget _messageFor(BuildContext context, ThreadMessage message) {
     final bubbleOf = widget.bubbleOf;
     if (bubbleOf != null) {
       if (message.fromUser || message.fromPot) return bubbleOf(message);

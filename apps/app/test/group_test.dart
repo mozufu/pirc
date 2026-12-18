@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/chat/group_conversation_screen.dart';
 import 'package:pirc_app/src/chat/group_info_screen.dart';
 import 'package:pirc_app/src/chat/new_group_screen.dart';
@@ -316,6 +317,68 @@ void main() {
       expect(find.byType(HandoffLine), findsOneWidget);
       expect(find.byType(WorkCard), findsOneWidget);
     });
+
+    appTest(
+      'mention colors, host tags and author names follow theme, locale and '
+      'pot renames',
+      (tester) async {
+        final fixture = GroupFixture();
+        final (gateway, container) = await _pump(tester, fixture);
+        TextSpan mentioned() {
+          final mine = tester
+              .widgetList<Bubble>(_myBubble)
+              .where((bubble) => bubble.text is TextSpan);
+          return (mine.first.text as TextSpan).children!.first as TextSpan;
+        }
+
+        final light = mentioned().style!.color;
+        expect(light, isNotNull);
+        final enHost = tester
+            .widgetList<Bubble>(_potBubble)
+            .firstWhere((bubble) => bubble.hostLabel != null)
+            .hostLabel;
+        expect(enHost, 'Host');
+
+        fixture.pots[1]['profile'] = {'name': 'Guardian', 'avatarColor': 2};
+        _hint(gateway, 'pots_changed');
+        await tester.pumpAndSettle();
+        expect([
+          for (final b in tester.widgetList<Bubble>(_potBubble)) b.name,
+        ], contains('Guardian'));
+        expect(mentioned().toPlainText(), '@Guardian');
+        expect(mentioned().style!.color, light);
+
+        container.read(themeModeProvider.notifier).select(ThemeMode.dark);
+        await tester.pumpAndSettle();
+        final dark = mentioned().style!.color;
+        final colors = PircColorTokens.of(
+          tester.element(find.byType(GroupConversationScreen)),
+        );
+        expect(dark, isNot(light));
+        expect(dark, colors['accent.onSoft']);
+
+        container.read(languageProvider.notifier).select('zh-TW');
+        await tester.pumpAndSettle();
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(GroupConversationScreen)),
+        );
+        final zhHost = tester
+            .widgetList<Bubble>(_potBubble)
+            .firstWhere((bubble) => bubble.hostLabel != null)
+            .hostLabel;
+        expect(zhHost, l10n.groupHostTag);
+        expect(zhHost, isNot(enHost));
+        expect(mentioned().toPlainText(), '@Guardian');
+
+        fixture.pots[1]['profile'] = {'name': 'Watcher', 'avatarColor': 2};
+        _hint(gateway, 'pots_changed');
+        await tester.pumpAndSettle();
+        expect(mentioned().toPlainText(), '@Watcher');
+        expect([
+          for (final b in tester.widgetList<Bubble>(_potBubble)) b.name,
+        ], contains('Watcher'));
+      },
+    );
 
     appTest('without a mention the host answers: the post is the body', (
       tester,

@@ -48,9 +48,6 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
   String? _avatarName;
   int? _avatarColor;
   Widget Function(ThreadMessage message)? _avatarOf;
-  ThreadController? _controllerRef;
-  VoidCallback? _loadOlder;
-  VoidCallback? _newestShown;
 
   ThreadController get _controller =>
       ref.read(threadControllerProvider(widget.chatKey).notifier);
@@ -104,13 +101,6 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
         deletedColor: threadColor,
       );
     }
-    final controller = _controller;
-    if (!identical(controller, _controllerRef)) {
-      _controllerRef = controller;
-      _loadOlder = controller.loadOlder;
-      _newestShown = controller.markNewestRead;
-    }
-
     final Widget body;
     if (!view.loaded) {
       body = view.error == null || view.error is NotConnected
@@ -120,8 +110,8 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
       body = ThreadMessageList(
         view: view,
         avatarOf: _avatarOf!,
-        onLoadOlder: _loadOlder!,
-        onNewestShown: _newestShown!,
+        onLoadOlder: _controller.loadOlder,
+        onNewestShown: _controller.markNewestRead,
       );
     }
 

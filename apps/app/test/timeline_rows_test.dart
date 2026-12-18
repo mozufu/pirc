@@ -11,11 +11,15 @@ import 'package:pirc_client/pirc_client.dart';
 
 import 'support/work_fixtures.dart';
 
-Widget _app(Widget child) => ProviderScope(
+Widget _app(
+  Widget child, {
+  Locale locale = const Locale('en'),
+  Brightness brightness = Brightness.light,
+}) => ProviderScope(
   overrides: [clockProvider.overrideWithValue(() => fixedNow)],
   child: MaterialApp(
-    theme: appTheme(Brightness.light),
-    locale: const Locale('en'),
+    theme: appTheme(brightness),
+    locale: locale,
     supportedLocales: AppLocalizations.supportedLocales,
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     home: Scaffold(body: child),
@@ -28,15 +32,19 @@ Future<void> _size(WidgetTester tester, {double height = 700}) async {
   addTearDown(tester.view.reset);
 }
 
-Message _message(int i, {String? content, List<ToolCall> tools = const []}) =>
-    Message(
-      id: 'm$i',
-      role: i.isEven ? 'user' : 'assistant',
-      content: content ?? 'Message $i',
-      createdAt: i,
-      tools: tools,
-      stopReason: 'stop',
-    );
+Message _message(
+  int i, {
+  String? content,
+  List<ToolCall> tools = const [],
+  String? role,
+}) => Message(
+  id: 'm$i',
+  role: role ?? (i.isEven ? 'user' : 'assistant'),
+  content: content ?? 'Message $i',
+  createdAt: i,
+  tools: tools,
+  stopReason: 'stop',
+);
 
 ThreadMessage _threadMessage(int seq, {String? body}) => ThreadMessage(
   id: 't$seq',
@@ -65,6 +73,32 @@ class _ToggleBubbleState extends State<_ToggleBubble> {
     onPressed: () => setState(() => _open = !_open),
     child: Text('${widget.label}:${_open ? 'open' : 'closed'}'),
   );
+}
+
+class _DisposeProbe extends StatefulWidget {
+  const _DisposeProbe({
+    required this.id,
+    required this.onDispose,
+    required this.child,
+  });
+
+  final String id;
+  final ValueChanged<String> onDispose;
+  final Widget child;
+
+  @override
+  State<_DisposeProbe> createState() => _DisposeProbeState();
+}
+
+class _DisposeProbeState extends State<_DisposeProbe> {
+  @override
+  void dispose() {
+    widget.onDispose(widget.id);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 void main() {
@@ -206,6 +240,129 @@ void main() {
         closeTo(anchor.$2, 0.5),
       );
     });
+    testWidgets(
+      'replacing a message rebuilds that row and removals dispose rows',
+      (tester) async {
+        await _size(tester);
+        final built = <String>[];
+        final disposed = <String>[];
+        Widget builder(BuildContext context, Message message) {
+          built.add(message.id);
+          return _DisposeProbe(
+            id: message.id,
+            onDispose: disposed.add,
+            child: SizedBox(
+              height: 50,
+              child: Text('row ${message.id} ${message.content}'),
+            ),
+          );
+        }
+
+        Message row(int i, String content) => Message(
+          id: 'm$i',
+          role: 'assistant',
+          content: content,
+          createdAt: i,
+        );
+
+        var messages = [for (var i = 0; i < 6; i++) row(i, 'v1 $i')];
+        Widget build() =>
+            _app(WorkTimeline(messages: messages, messageBuilder: builder));
+        await tester.pumpWidget(build());
+        expect(find.text('row m5 v1 5'), findsOneWidget);
+        final initial = built.length;
+
+        // Same ID, new Message instance: only this row is replaced.
+        messages = [...messages.sublist(0, 5), row(5, 'v2 5')];
+        await tester.pumpWidget(build());
+        await tester.pump();
+        expect(find.text('row m5 v2 5'), findsOneWidget);
+        expect(find.text('row m5 v1 5'), findsNothing);
+        expect(built.length, initial + 1);
+        expect(built.where((id) => id == 'm5').length, 2);
+
+        // Removing rows disposes their mounted state; nothing stale is kept.
+        messages = messages.sublist(0, 2);
+        await tester.pumpWidget(build());
+        await tester.pump();
+        expect(find.text('row m0 v1 0'), findsOneWidget);
+        expect(disposed, containsAll(<String>['m2', 'm3', 'm4', 'm5']));
+      },
+    );
+
+    testWidgets('row context updates on locale and theme changes', (
+      tester,
+    ) async {
+      await _size(tester);
+      Widget builder(BuildContext context, Message message) {
+        final theme = Theme.of(context);
+        final language = Localizations.localeOf(context).languageCode;
+        return SizedBox(
+          height: 50,
+          child: Text(
+            'row ${message.id} ${theme.brightness.name} $language '
+            '${theme.colorScheme.primary}',
+          ),
+        );
+      }
+
+      final messages = [_message(0)];
+      Widget build(Locale locale, Brightness brightness) => _app(
+        WorkTimeline(messages: messages, messageBuilder: builder),
+        locale: locale,
+        brightness: brightness,
+      );
+      await tester.pumpWidget(build(const Locale('en'), Brightness.light));
+      final light = tester
+          .widget<Text>(find.textContaining('row m0 light en'))
+          .data!;
+      expect(light, isNotEmpty);
+
+      await tester.pumpWidget(build(const Locale('zh'), Brightness.dark));
+      await tester.pumpAndSettle();
+      final dark = tester
+          .widget<Text>(find.textContaining('row m0 dark zh'))
+          .data!;
+      expect(dark, isNotEmpty);
+      expect(dark, isNot(light));
+    });
+
+    testWidgets(
+      'replacing the streaming tail message keeps the expanded run card',
+      (tester) async {
+        await _size(tester);
+        final messages = [
+          for (var i = 0; i < 4; i++) _message(i),
+          _message(
+            4,
+            role: 'assistant',
+            content: 'Answer 4 old',
+            tools: const [
+              ToolCall(
+                id: 'tool1',
+                name: 'bash',
+                title: 'run tests',
+                status: 'succeeded',
+                output: 'all green output',
+              ),
+            ],
+          ),
+        ];
+        Widget build() => _app(WorkTimeline(messages: messages));
+        await tester.pumpWidget(build());
+        await tester.tap(find.text('1 tool step'));
+        await tester.pump();
+        expect(find.text('all green output'), findsOneWidget);
+
+        // A stream delta replaces the tail message with a new instance of
+        // the same ID; the expanded tool state stays with that row.
+        messages[4] = messages[4].copyWith(content: 'Answer 4 new');
+        await tester.pumpWidget(build());
+        await tester.pump();
+        expect(find.textContaining('Answer 4 new'), findsOneWidget);
+        expect(find.text('all green output'), findsOneWidget);
+      },
+    );
   });
 
   group('ThreadMessageList rows', () {

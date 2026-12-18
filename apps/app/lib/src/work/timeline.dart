@@ -37,13 +37,56 @@ class WorkTimeline extends StatefulWidget {
   State<WorkTimeline> createState() => _WorkTimelineState();
 }
 
-/// One cached row of the timeline, tied to the message instance it was built
-/// from so an updated message rebuilds its row while untouched ones do not.
-class _CachedTimelineRow {
-  const _CachedTimelineRow(this.message, this.widget);
+/// A mounted row reuses its built child while its message instance and
+/// builder stay unchanged. Rows disposed out of view release their widgets;
+/// nothing is retained in a timeline-wide cache.
+class _TimelineRow extends StatefulWidget {
+  const _TimelineRow({
+    super.key,
+    required this.message,
+    required this.messageBuilder,
+  });
 
   final Message message;
-  final Widget widget;
+  final MessageBuilder? messageBuilder;
+
+  @override
+  State<_TimelineRow> createState() => _TimelineRowState();
+}
+
+class _TimelineRowState extends State<_TimelineRow> {
+  Widget? _child;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The builder may read theme colors or strings through this context.
+    Theme.of(context);
+    Localizations.localeOf(context);
+    _child = null;
+  }
+
+  @override
+  void didUpdateWidget(_TimelineRow old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.message, widget.message) ||
+        old.messageBuilder != widget.messageBuilder) {
+      _child = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _child ??= _build(context);
+
+  Widget _build(BuildContext context) {
+    final entry =
+        widget.messageBuilder?.call(context, widget.message) ??
+        _defaultEntry(context, widget.message);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: PircSpacing.stackLg),
+      child: entry,
+    );
+  }
 }
 
 class _WorkTimelineState extends State<WorkTimeline> {
@@ -54,10 +97,6 @@ class _WorkTimelineState extends State<WorkTimeline> {
   bool _unseen = false;
   double? _extent;
   bool _motionMoves = true;
-
-  /// Built rows by message ID. Only rows that were built at least once are
-  /// kept; off-screen messages are never built eagerly.
-  final _rows = <String, _CachedTimelineRow>{};
   final _messageIndex = <String, int>{};
   List<Message>? _indexedMessages;
 
@@ -70,10 +109,6 @@ class _WorkTimelineState extends State<WorkTimeline> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // A row built by messageBuilder may capture theme colors or strings.
-    // Drop the cached rows when those inherited values change.
-    Theme.of(context);
-    _rows.clear();
     _motionMoves = PircMotionPolicy.of(context).moves;
   }
 
@@ -96,7 +131,6 @@ class _WorkTimelineState extends State<WorkTimeline> {
   @override
   void didUpdateWidget(WorkTimeline old) {
     super.didUpdateWidget(old);
-    if (widget.messageBuilder != old.messageBuilder) _rows.clear();
     final grew =
         !identical(old.messages, widget.messages) ||
         old.footer.length != widget.footer.length;
@@ -195,22 +229,11 @@ class _WorkTimelineState extends State<WorkTimeline> {
     return null;
   }
 
-  Widget _messageRow(BuildContext context, Message message) {
-    final cached = _rows[message.id];
-    if (cached != null && identical(cached.message, message)) {
-      return cached.widget;
-    }
-    final entry =
-        widget.messageBuilder?.call(context, message) ??
-        _defaultEntry(context, message);
-    final row = Padding(
-      key: ValueKey<String>('work-message-${message.id}'),
-      padding: const EdgeInsets.only(bottom: PircSpacing.stackLg),
-      child: entry,
-    );
-    _rows[message.id] = _CachedTimelineRow(message, row);
-    return row;
-  }
+  Widget _messageRow(Message message) => _TimelineRow(
+    key: ValueKey<String>('work-message-${message.id}'),
+    message: message,
+    messageBuilder: widget.messageBuilder,
+  );
 
   Widget _footerRow(int index, Widget child) => Padding(
     key: ValueKey<String>('work-footer-$index'),
@@ -242,7 +265,7 @@ class _WorkTimelineState extends State<WorkTimeline> {
           itemBuilder: (context, index) {
             final entry = total - 1 - index;
             if (entry < messages.length) {
-              return _messageRow(context, messages[entry]);
+              return _messageRow(messages[entry]);
             }
             final footerIndex = entry - messages.length;
             return _footerRow(footerIndex, footer[footerIndex]);

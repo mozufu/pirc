@@ -48,14 +48,15 @@ class _GroupConversationScreenState
   List<RefusedWake> _refused = const [];
   GroupTargets _targets = const GroupTargets();
   bool _mentionOpen = false;
-  String? _callbacksKey;
+  Object? _callbacksThreadId;
+  List<PotSummary>? _callbacksPots;
+  List<String>? _callbacksThreadPots;
+  String? _callbacksHostId;
+  Locale? _callbacksLocale;
   Widget Function(ThreadMessage message)? _avatarOf;
   String? Function(ThreadMessage message)? _nameOf;
   String? Function(ThreadMessage message)? _hostLabelOf;
   Object Function(ThreadMessage message)? _mineTextOf;
-  ThreadController? _controllerRef;
-  VoidCallback? _loadOlder;
-  VoidCallback? _newestShown;
 
   ThreadController get _controller =>
       ref.read(threadControllerProvider(widget.threadId).notifier);
@@ -122,33 +123,34 @@ class _GroupConversationScreenState
         ref.watch(appConnectionStateProvider) == AppConnectionState.online;
     String nameOf(String id) =>
         members.where((p) => p.id == id).firstOrNull?.name ?? '';
-    final callbacksKey = [
-      for (final pot in pots) '${pot.id}:${pot.name}',
-      (thread?.pots ?? const <String>[]).join(','),
-      thread?.hostPotId ?? '',
-      Localizations.localeOf(context).toLanguageTag(),
-    ].join('\u0000');
-    if (_avatarOf == null || _callbacksKey != callbacksKey) {
-      _callbacksKey = callbacksKey;
+    final locale = Localizations.localeOf(context);
+    final threadPots = thread?.pots;
+    final hostId = thread?.hostPotId;
+    if (_avatarOf == null ||
+        _callbacksThreadId != thread?.id ||
+        !identical(_callbacksPots, pots) ||
+        !identical(_callbacksThreadPots, threadPots) ||
+        _callbacksHostId != hostId ||
+        _callbacksLocale != locale) {
+      _callbacksThreadId = thread?.id;
+      _callbacksPots = pots;
+      _callbacksThreadPots = threadPots;
+      _callbacksHostId = hostId;
+      _callbacksLocale = locale;
       _avatarOf = _groupAvatar;
-      final host = thread?.hostPotId;
+      final potNames = {for (final pot in pots) pot.id: pot.name};
+      final hostTag = l10n.groupHostTag;
       String? nameOfMessage(ThreadMessage message) => message.authorDeleted
           ? message.authorName
-          : potById(ref, message.authorId)?.name ?? message.authorName;
+          : potNames[message.authorId] ?? message.authorName;
       _nameOf = nameOfMessage;
       _hostLabelOf = (message) =>
           !message.authorDeleted &&
               message.authorId != null &&
-              message.authorId == host
-          ? AppLocalizations.of(context).groupHostTag
+              message.authorId == hostId
+          ? hostTag
           : null;
       _mineTextOf = (message) => mentionText(context, message, nameOf);
-    }
-    final controller = _controller;
-    if (!identical(controller, _controllerRef)) {
-      _controllerRef = controller;
-      _loadOlder = controller.loadOlder;
-      _newestShown = controller.markNewestRead;
     }
 
     final Widget list;
@@ -175,8 +177,8 @@ class _GroupConversationScreenState
         nameOf: _nameOf,
         hostLabelOf: _hostLabelOf,
         mineTextOf: _mineTextOf,
-        onLoadOlder: _loadOlder!,
-        onNewestShown: _newestShown!,
+        onLoadOlder: _controller.loadOlder,
+        onNewestShown: _controller.markNewestRead,
       );
     }
 

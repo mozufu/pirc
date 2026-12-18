@@ -344,6 +344,7 @@ class PovThreadScreen extends ConsumerWidget {
     final pot = potById(ref, potId);
     final name = pot?.name ?? _authorName(view, potId);
     final pots = ref.watch(potsProvider).value ?? const <PotSummary>[];
+    final potNames = {for (final pot in pots) pot.id: pot.name};
 
     final (Widget? avatar, String title, String line) = switch (thread?.kind) {
       'direct' => (
@@ -403,7 +404,7 @@ class PovThreadScreen extends ConsumerWidget {
               avatar: MessageAvatar(message: message, deletedName: ''),
               name: message.authorDeleted
                   ? message.authorName
-                  : potById(ref, message.authorId)?.name ?? message.authorName,
+                  : potNames[message.authorId] ?? message.authorName,
             );
           }
           return Bubble(
