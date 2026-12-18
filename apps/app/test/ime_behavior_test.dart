@@ -493,6 +493,9 @@ void main() {
     await tester.pump();
     expectAnchor();
 
+    // A reply and a keyboard frame can reach layout together. Count the
+    // viewport change once and the growing history separately.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
     messages = [
       ...messages,
       Message(id: 'm42', role: 'user', content: 'Message 42', createdAt: 42),
@@ -502,6 +505,16 @@ void main() {
     expectAnchor();
 
     tester.view.viewInsets = FakeViewPadding.zero;
+    messages = [
+      ...messages,
+      Message(
+        id: 'm43',
+        role: 'assistant',
+        content: 'Message 43',
+        createdAt: 43,
+      ),
+    ];
+    await tester.pumpWidget(build());
     await tester.pump();
     expectAnchor();
   });
