@@ -27,6 +27,7 @@ class PushDrawer extends StatefulWidget {
     required this.child,
     this.closeLabel = 'Close',
     this.canOpen,
+    this.canDrag,
   });
 
   final bool open;
@@ -38,9 +39,13 @@ class PushDrawer extends StatefulWidget {
   /// The accessible name of the area that closes the drawer.
   final String closeLabel;
 
-  /// Extra host gate for starting an opening drag (for example while the
-  /// connection is restoring or a route sits above this page).
+  /// Extra host gate for starting an opening drag (for example whether the
+  /// list is visible in this layout).
   final bool Function()? canOpen;
+
+  /// Extra host gate for any drag in either direction (for example while the
+  /// connection is restoring or a route sits above this page).
+  final bool Function()? canDrag;
 
   /// 310 on phones, 396 on tablets, 412 on desktops.
   static double widthFor(PircLayout layout) => switch (layout) {
@@ -91,6 +96,7 @@ class _PushDrawerState extends State<PushDrawer>
   double _listLeft = 0;
   double _listTop = 0;
   double _listBottom = double.infinity;
+  bool _active = true;
 
   @override
   void initState() {
@@ -100,6 +106,7 @@ class _PushDrawerState extends State<PushDrawer>
   }
 
   bool _onHardwareKey(KeyEvent event) {
+    if (!_active) return false;
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
         !widget.open &&
@@ -271,9 +278,13 @@ class _PushDrawerState extends State<PushDrawer>
   }
 
   bool _allowedForDrag(bool opening) {
+    if (!_active) return false;
     if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
-    if (widget.canOpen != null && !widget.canOpen!()) return false;
-    if (opening && widget.onOpen == null) return false;
+    if (widget.canDrag != null && !widget.canDrag!()) return false;
+    if (opening) {
+      if (widget.onOpen == null) return false;
+      if (widget.canOpen != null && !widget.canOpen!()) return false;
+    }
     return true;
   }
 
@@ -444,6 +455,9 @@ class _PushDrawerState extends State<PushDrawer>
   @override
   Widget build(BuildContext context) {
     final policy = PircMotionPolicy.of(context);
+    _active =
+        TickerMode.valuesOf(context).enabled &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
     final dragAllowed = _allowedForDrag(_dragOpening);
     if (_dragging && !dragAllowed) {
       _markStaleDrag();

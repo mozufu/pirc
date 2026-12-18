@@ -203,11 +203,18 @@ class _TabScreenState extends ConsumerState<TabScreen> {
       return true;
     }
 
-    bool canOpenDrawer() {
+    bool canDragDrawer() {
       if (isBackInputBlocked(ref.read(connectionProvider))) return false;
       if (!isBackRouteTopmost(context)) return false;
       if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
       return true;
+    }
+
+    bool canOpenDrawer() {
+      if (!canDragDrawer()) return false;
+      return open == null ||
+          layout == PircLayout.landscape ||
+          layout == PircLayout.desktop;
     }
 
     final page = BackGestureRegion(
@@ -236,6 +243,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
           },
           closeLabel: l10n.closeDrawer,
           canOpen: canOpenDrawer,
+          canDrag: canDragDrawer,
           drawer: const AppDrawer(),
           child: AdaptiveScaffold(
             destinations: [

@@ -18,6 +18,7 @@ class _Harness extends StatelessWidget {
     this.child,
     this.rejectOpen = false,
     this.allowOpen,
+    this.allowDrag,
     this.keyboardInset,
   });
 
@@ -27,11 +28,13 @@ class _Harness extends StatelessWidget {
   final Widget? child;
   final bool rejectOpen;
   final ValueNotifier<bool>? allowOpen;
+  final ValueNotifier<bool>? allowDrag;
   final ValueNotifier<double>? keyboardInset;
 
   Widget _drawer(bool isOpen) => PushDrawer(
     open: isOpen,
     canOpen: allowOpen == null ? null : () => allowOpen!.value,
+    canDrag: allowDrag == null ? null : () => allowDrag!.value,
     onOpen: () {
       counts.opens++;
       if (!rejectOpen) open.value = true;
@@ -74,34 +77,25 @@ class _Harness extends StatelessWidget {
       child: MaterialApp(
         theme: PircTheme.of(Brightness.light),
         home: Scaffold(
-          body: ValueListenableBuilder<bool>(
-            valueListenable: open,
-            builder: (context, isOpen, _) {
-              Widget content() {
-                Widget drawer = _drawer(isOpen);
-                final inset = keyboardInset;
-                if (inset != null) {
-                  drawer = ListenableBuilder(
-                    listenable: inset,
-                    builder: (context, _) => Builder(
-                      builder: (context) => MediaQuery(
-                        data: MediaQuery.of(context).copyWith(
-                          viewInsets: EdgeInsets.only(bottom: inset.value),
-                        ),
-                        child: _drawer(isOpen),
-                      ),
-                    ),
-                  );
-                }
-                return drawer;
+          body: ListenableBuilder(
+            listenable: Listenable.merge([
+              open,
+              ?allowOpen,
+              ?allowDrag,
+              ?keyboardInset,
+            ]),
+            builder: (context, _) {
+              Widget content = _drawer(open.value);
+              final inset = keyboardInset;
+              if (inset != null) {
+                content = MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(viewInsets: EdgeInsets.only(bottom: inset.value)),
+                  child: content,
+                );
               }
-
-              final gate = allowOpen;
-              if (gate == null) return content();
-              return ValueListenableBuilder<bool>(
-                valueListenable: gate,
-                builder: (_, _, _) => content(),
-              );
+              return content;
             },
           ),
         ),
@@ -1030,4 +1024,151 @@ void main() {
       expect(pageFocusExcluded(), isFalse);
     },
   );
+
+  testWidgets(
+    'externally open drawer still closes when the opening gate is false',
+    (tester) async {
+      await _size(tester, 375);
+      final open = ValueNotifier(true);
+      final counts = _Counts();
+      final preference = ValueNotifier(PircMotionPreference.full);
+      final allowOpen = ValueNotifier(false);
+      await tester.pumpWidget(
+        _Harness(
+          open: open,
+          counts: counts,
+          preference: preference,
+          allowOpen: allowOpen,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('drawer')), findsOneWidget);
+      final gesture = await tester.startGesture(const Offset(120, 300));
+      await gesture.moveBy(const Offset(-240, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(counts.closes, 1);
+      expect(open.value, isFalse);
+      expect(find.byKey(const Key('drawer')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'inactive drawer hardware Escape callback does not swallow the active tab',
+    (tester) async {
+      await _size(tester, 375);
+      final openA = ValueNotifier(false);
+      final counts = _Counts();
+      var activeTab = false;
+      var activeEscapes = 0;
+      late StateSetter setHostState;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PircTheme.of(Brightness.light),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                setHostState = setState;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    TickerMode(
+                      enabled: !activeTab,
+                      child: Offstage(
+                        offstage: activeTab,
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: openA,
+                          builder: (context, isOpen, _) => PushDrawer(
+                            open: isOpen,
+                            onOpen: () {
+                              counts.opens++;
+                              openA.value = true;
+                            },
+                            onClose: () {
+                              counts.closes++;
+                              openA.value = false;
+                            },
+                            closeLabel: 'Close drawer',
+                            drawer: const SizedBox(key: Key('drawer')),
+                            child: const SizedBox(key: Key('page')),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (activeTab)
+                      Positioned.fill(
+                        child: CallbackShortcuts(
+                          bindings: {
+                            const SingleActivator(
+                              LogicalKeyboardKey.escape,
+                            ): () =>
+                                activeEscapes++,
+                          },
+                          child: Focus(
+                            autofocus: true,
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      final gesture = await tester.startGesture(const Offset(8, 300));
+      await gesture.moveBy(const Offset(170, 0));
+      await tester.pump();
+      expect(_dx(tester, const Key('page')), closeTo(170, 0.5));
+      setHostState(() => activeTab = true);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(activeEscapes, 1);
+      await gesture.moveBy(const Offset(60, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(counts.opens, 0);
+      expect(openA.value, isFalse);
+    },
+  );
+
+  testWidgets('common drag gate change rejects a closing drag', (tester) async {
+    await _size(tester, 375);
+    final open = ValueNotifier(true);
+    final counts = _Counts();
+    final preference = ValueNotifier(PircMotionPreference.full);
+    final allowDrag = ValueNotifier(true);
+    await tester.pumpWidget(
+      _Harness(
+        open: open,
+        counts: counts,
+        preference: preference,
+        allowDrag: allowDrag,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final gesture = await tester.startGesture(const Offset(120, 300));
+    await gesture.moveBy(const Offset(-80, 0));
+    await tester.pump();
+    expect(_dx(tester, const Key('page')), lessThan(310));
+    final dragged = _dx(tester, const Key('page'));
+    allowDrag.value = false;
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(_dx(tester, const Key('page')), greaterThan(dragged));
+    await gesture.moveBy(const Offset(-100, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(counts.closes, 0);
+    expect(open.value, isTrue);
+    expect(find.byKey(const Key('drawer')), findsOneWidget);
+    expect(_dx(tester, const Key('page')), 310);
+  });
 }

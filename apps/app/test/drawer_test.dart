@@ -4,12 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/back_resolver.dart';
+import 'package:pirc_app/src/chat/pot_profile_screen.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/shell/app_drawer.dart';
+import 'package:pirc_app/src/work/panels/panel_container.dart';
 import 'package:pirc_app/src/work/project_screen.dart';
 import 'package:pirc_app/src/work/work_conversation.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 
@@ -101,6 +104,11 @@ FakeGateway _conversationGateway() {
   gateway.json['GET /api/model-approvals'] = (_) => {'approvals': <Object?>[]};
   gateway.json['GET /api/effect-approvals'] = (_) => {
     'effectApprovals': <Object?>[],
+  };
+  gateway.json['GET /api/sessions/s2/files'] = (_) => {
+    'path': '',
+    'entries': <Object?>[],
+    'truncated': false,
   };
   return gateway;
 }
@@ -656,5 +664,128 @@ void main() {
     expect(container.read(drawerOpenProvider), isFalse);
     expect(location(), before);
     expect(find.byType(WorkConversation), findsOneWidget);
+  });
+
+  for (final width in [375.0, 700.0]) {
+    appTest('$width: opening drag is blocked over the Work file panel', (
+      tester,
+    ) async {
+      final container = await pumpApp(
+        tester,
+        gateway: _conversationGateway(),
+        width: width,
+        height: 900,
+        location: '/work?open=s2&side=panel:files&from=project%3Am3air%3Anotes',
+      );
+      expect(find.byType(PanelContainer), findsOneWidget);
+      expect(find.byType(WorkConversation), findsOneWidget);
+      final before = container
+          .read(routerProvider)
+          .routeInformationProvider
+          .value
+          .uri;
+      final listLeft = width < 600 ? 0.0 : 77.0;
+      await _slowHorizontalDrag(tester, Offset(listLeft + 8, 400), 220);
+      expect(container.read(drawerOpenProvider), isFalse);
+      expect(find.byType(AppDrawer), findsNothing);
+      expect(
+        container.read(routerProvider).routeInformationProvider.value.uri,
+        before,
+      );
+    });
+  }
+
+  appTest('portrait Chat with the profile side open blocks opening drag', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: PotProfileFixture().install(),
+      width: 700,
+      height: 900,
+      location: '/chat?open=pot:p-butler&side=profile',
+    );
+    expect(find.byType(PotProfileScreen), findsOneWidget);
+    final before = container
+        .read(routerProvider)
+        .routeInformationProvider
+        .value
+        .uri;
+    await _slowHorizontalDrag(tester, const Offset(77 + 8, 400), 220);
+    expect(container.read(drawerOpenProvider), isFalse);
+    expect(find.byType(AppDrawer), findsNothing);
+    expect(
+      container.read(routerProvider).routeInformationProvider.value.uri,
+      before,
+    );
+  });
+
+  for (final width in [375.0, 1300.0]) {
+    appTest('$width: externally opened drawer over content closes by drag', (
+      tester,
+    ) async {
+      final container = await pumpApp(
+        tester,
+        gateway: _conversationGateway(),
+        width: width,
+        height: 900,
+        location: '/work?open=s2',
+      );
+      expect(find.byType(WorkConversation), findsOneWidget);
+      container.read(drawerOpenProvider.notifier).open();
+      await tester.pumpAndSettle();
+      expect(container.read(drawerOpenProvider), isTrue);
+      expect(find.byType(AppDrawer), findsOneWidget);
+      await _slowHorizontalDrag(tester, const Offset(120, 400), -240);
+      expect(container.read(drawerOpenProvider), isFalse);
+      expect(find.byType(AppDrawer), findsNothing);
+      expect(find.byType(WorkConversation), findsOneWidget);
+      expect(
+        container.read(routerProvider).routeInformationProvider.value.uri,
+        Uri.parse('/work?open=s2'),
+      );
+    });
+  }
+
+  appTest('current tab owns Escape while the hidden tab had a partial drag', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: ChatFixture().install(),
+      width: 375,
+      height: 900,
+      location: '/work',
+      reduceMotion: true,
+    );
+    final gesture = await tester.startGesture(const Offset(8, 400));
+    await gesture.moveBy(const Offset(160, 0));
+    await tester.pump();
+    expect(
+      tester.getTopLeft(find.byType(AdaptiveScaffold)).dx,
+      closeTo(160, 1),
+    );
+    container.read(routerProvider).go('/chat');
+    await tester.pumpAndSettle();
+    expect(
+      container.read(routerProvider).routeInformationProvider.value.uri.path,
+      '/chat',
+    );
+    container.read(drawerOpenProvider.notifier).open();
+    await tester.pumpAndSettle();
+    expect(container.read(drawerOpenProvider), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(container.read(drawerOpenProvider), isFalse);
+    expect(find.byType(AppDrawer), findsNothing);
+    await gesture.moveBy(const Offset(80, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(container.read(drawerOpenProvider), isFalse);
+    expect(
+      container.read(routerProvider).routeInformationProvider.value.uri.path,
+      '/chat',
+    );
   });
 }
