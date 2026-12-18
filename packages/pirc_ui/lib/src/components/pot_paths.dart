@@ -72,9 +72,28 @@ class PotPaths {
     final shape = PircPotGeometry.shapesById[shapeId]!;
     final body = _parse(shape.bodyPath);
     final parts = List<Path>.unmodifiable([
-      for (final part in shape.parts) _parse(part.path),
+      for (var index = 0; index < shape.parts.length; index++)
+        _part(shapeId, index, _parse(shape.parts[index].path)),
     ]);
     return PotPaths._(shape: shape, body: body, parts: parts);
+  }
+
+  /// Runtime root overlap for the cat ears. The generated ear base ends on
+  /// the head contour, so a -16 degree twitch can expose a notch between the
+  /// right ear root and the head. Extend each ear root down into the body
+  /// without changing the imported geometry data; the extension stays hidden
+  /// inside the head at rest and fills the seam at the peak prototype angle.
+  static Path _part(String shapeId, int index, Path path) {
+    if (shapeId != 'cat' || index > 1) return path;
+    final left = index == 0;
+    final outerX = left ? 12.0 : 88.0;
+    final inward = left ? 1.0 : -1.0;
+    final underlap = Path()
+      ..moveTo(outerX, 56.0)
+      ..lineTo(outerX + 2.8 * inward, 65.7)
+      ..lineTo(outerX + 8.0 * inward, 48.0)
+      ..close();
+    return Path.combine(PathOperation.union, path, underlap);
   }
 
   static PotPaths _random(int seed) {
