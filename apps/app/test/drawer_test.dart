@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/back_resolver.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/shell/app_drawer.dart';
 import 'package:pirc_app/src/work/project_screen.dart';
@@ -150,6 +154,45 @@ FakeGateway _draftGateway(FixtureSession session) {
   };
   return gateway;
 }
+
+Future<Object?> _sendBackGesture(
+  WidgetTester tester,
+  String method, [
+  Map<String, Object?>? arguments,
+]) async {
+  Object? response;
+  final message = const StandardMethodCodec().encodeMethodCall(
+    MethodCall(method, arguments),
+  );
+  await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+    SystemChannels.backGesture.name,
+    message,
+    (ByteData? reply) {
+      if (reply != null) {
+        response = const StandardMethodCodec().decodeEnvelope(reply);
+      }
+    },
+  );
+  await tester.pump();
+  return response;
+}
+
+Future<Object?> _backStart(WidgetTester tester) =>
+    _sendBackGesture(tester, 'startBackGesture', const {
+      'touchOffset': [5.0, 300.0],
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+
+Future<Object?> _backUpdate(WidgetTester tester, double progress) =>
+    _sendBackGesture(tester, 'updateBackGestureProgress', {
+      'touchOffset': [100.0, 300.0],
+      'progress': progress,
+      'swipeEdge': 0,
+    });
+
+Future<Object?> _backCommit(WidgetTester tester) =>
+    _sendBackGesture(tester, 'commitBackGesture');
 
 Future<void> _slowHorizontalDrag(
   WidgetTester tester,
@@ -476,5 +519,142 @@ void main() {
     expect(container.read(drawerOpenProvider), isFalse);
     expect(find.byType(AppDrawer), findsNothing);
     expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
+  });
+
+  testWidgets('partial closed drag: Back cancels and release does not open', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: _gateway(),
+      width: 375,
+      height: 900,
+      location: '/work',
+    );
+    final gesture = await tester.startGesture(const Offset(8, 400));
+    await gesture.moveBy(const Offset(180, 0));
+    await tester.pump();
+    expect(
+      tester.getTopLeft(find.byType(AdaptiveScaffold)).dx,
+      closeTo(180, 1),
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump();
+    await gesture.moveBy(const Offset(80, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(container.read(drawerOpenProvider), isFalse);
+    expect(find.byType(AppDrawer), findsNothing);
+    expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
+  });
+
+  testWidgets('mid-drag route push cancels the opening drag', (tester) async {
+    final container = await pumpApp(
+      tester,
+      gateway: _gateway(),
+      width: 1300,
+      height: 900,
+      location: '/work',
+    );
+    final gesture = await tester.startGesture(const Offset(73 + 8, 400));
+    await gesture.moveBy(const Offset(200, 0));
+    await tester.pump();
+    expect(
+      tester.getTopLeft(find.byType(AdaptiveScaffold)).dx,
+      closeTo(200, 1),
+    );
+    unawaited(container.read(routerProvider).push('/settings'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.moveBy(const Offset(60, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(container.read(drawerOpenProvider), isFalse);
+    expect(find.byType(AppDrawer), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AppDrawer), findsNothing);
+  });
+
+  appTest('desktop focused editable keeps draft, selection and focus', (
+    tester,
+  ) async {
+    final session = FixtureSession('joined-mid-stream.json');
+    final container = await pumpApp(
+      tester,
+      gateway: _draftGateway(session),
+      width: 1300,
+      height: 900,
+      location: '/work?open=s2',
+    );
+    final field = find.byKey(const Key('composer-field'));
+    expect(field, findsOneWidget);
+    await tester.tap(field);
+    await tester.enterText(field, 'Keep focus on desktop');
+    await tester.pump();
+    const selection = TextSelection(baseOffset: 2, extentOffset: 9);
+    tester.widget<TextField>(field).controller!.selection = selection;
+    await tester.pump();
+    expect(hasEditableFocus(), isTrue);
+
+    await _slowHorizontalDrag(tester, const Offset(73 + 8, 400), 240);
+    expect(container.read(drawerOpenProvider), isTrue);
+    expect(
+      tester.widget<TextField>(field).controller!.text,
+      'Keep focus on desktop',
+    );
+    expect(tester.widget<TextField>(field).controller!.selection, selection);
+    expect(hasEditableFocus(), isFalse, reason: 'page focus is excluded');
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(container.read(drawerOpenProvider), isFalse);
+    expect(
+      tester.widget<TextField>(field).controller!.text,
+      'Keep focus on desktop',
+    );
+    expect(tester.widget<TextField>(field).controller!.selection, selection);
+    expect(hasEditableFocus(), isTrue, reason: 'composer focus restored');
+  });
+
+  appTest('mixed predictive gesture and drawer ownership', (tester) async {
+    final container = await pumpApp(
+      tester,
+      gateway: _conversationGateway(),
+      width: 375,
+      height: 900,
+      location: '/work?open=s2&from=project%3Am3air%3Anotes',
+    );
+    String location() => container
+        .read(routerProvider)
+        .routeInformationProvider
+        .value
+        .uri
+        .toString();
+    final before = location();
+    expect(find.byType(WorkConversation), findsOneWidget);
+    expect(await _backStart(tester), isTrue);
+    await _backUpdate(tester, 0.25);
+
+    // Opening the drawer mid-predictive drag cancels the pane takeover.
+    container.read(drawerOpenProvider.notifier).open();
+    await tester.pumpAndSettle();
+    expect(container.read(drawerOpenProvider), isTrue);
+    await _backCommit(tester);
+    await tester.pumpAndSettle();
+    expect(container.read(drawerOpenProvider), isTrue);
+    expect(location(), before);
+
+    // While open the drawer owns Back; predictive does not take it over, and
+    // the fallback closes only the drawer.
+    expect(await _backStart(tester), isFalse);
+    await _backCommit(tester);
+    await tester.pumpAndSettle();
+    expect(container.read(drawerOpenProvider), isFalse);
+    expect(location(), before);
+    expect(find.byType(WorkConversation), findsOneWidget);
   });
 }

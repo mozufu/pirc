@@ -81,6 +81,9 @@ class _PushDrawerState extends State<PushDrawer>
   double _dragWidth = 0;
   double _dragMaxWidth = 0;
   PircLayout _dragLayout = PircLayout.compact;
+  final GlobalKey _drawerKey = GlobalKey(debugLabel: 'push drawer');
+  FocusNode? _focusBeforeOpen;
+  bool _closingFromOpen = false;
 
   double _drawerWidth = 0;
   double _maxWidth = 0;
@@ -93,6 +96,18 @@ class _PushDrawerState extends State<PushDrawer>
   void initState() {
     super.initState();
     _controller.addStatusListener(_onStatus);
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
+  }
+
+  bool _onHardwareKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        !widget.open &&
+        (_dragActive || _dragging)) {
+      _dismissOrCancel();
+      return true;
+    }
+    return false;
   }
 
   @override
@@ -131,6 +146,12 @@ class _PushDrawerState extends State<PushDrawer>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.open == widget.open) return;
     final target = widget.open ? 1.0 : 0.0;
+    if (widget.open) {
+      _rememberFocusBeforeOpen();
+      _closingFromOpen = false;
+    } else {
+      _closingFromOpen = true;
+    }
     _dragActive = false;
     _dragging = false;
     _staleDrag = false;
@@ -142,10 +163,67 @@ class _PushDrawerState extends State<PushDrawer>
     } else {
       _startAnimation(target, kind: kind);
     }
+    if (!widget.open && _controller.value <= 1e-6) {
+      _closingFromOpen = false;
+      _scheduleFocusRestore();
+    }
+  }
+
+  bool _isInside(BuildContext child, BuildContext ancestor) {
+    if (child == ancestor) return true;
+    var found = false;
+    child.visitAncestorElements((element) {
+      if (element == ancestor) {
+        found = true;
+        return false;
+      }
+      return true;
+    });
+    return found;
+  }
+
+  void _rememberFocusBeforeOpen() {
+    final focused = FocusManager.instance.primaryFocus;
+    if (focused == null || focused is FocusScopeNode) return;
+    final focusedContext = focused.context;
+    if (focusedContext == null) return;
+    final drawerContext = _drawerKey.currentContext;
+    if (drawerContext != null && _isInside(focusedContext, drawerContext)) {
+      return;
+    }
+    _focusBeforeOpen = focused;
+  }
+
+  void _scheduleFocusRestore() {
+    final remembered = _focusBeforeOpen;
+    if (remembered == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _focusBeforeOpen != remembered) return;
+      if (widget.open || _dragging || _controller.value > 1e-6) return;
+      _focusBeforeOpen = null;
+      if (!TickerMode.valuesOf(context).enabled) return;
+      final rememberedContext = remembered.context;
+      if (rememberedContext == null || !remembered.canRequestFocus) return;
+      final current = FocusManager.instance.primaryFocus;
+      var restore = current == null || current.context == null;
+      if (!restore) {
+        final currentContext = current.context!;
+        final drawerContext = _drawerKey.currentContext;
+        if (drawerContext != null && _isInside(currentContext, drawerContext)) {
+          restore = true;
+        }
+        if (current is FocusScopeNode && _isInside(context, currentContext)) {
+          restore = true;
+        }
+      }
+      if (!restore) return;
+      remembered.requestFocus();
+    });
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _controller.removeStatusListener(_onStatus);
     _controller.dispose();
     super.dispose();
@@ -159,6 +237,10 @@ class _PushDrawerState extends State<PushDrawer>
     if (target == null || _controller.isAnimating) return;
     if ((_controller.value - target).abs() > 1e-6) return;
     _animationTarget = null;
+    if (!widget.open && _controller.value <= 1e-6) {
+      _closingFromOpen = false;
+      _scheduleFocusRestore();
+    }
     if (mounted) setState(() {});
   }
 
@@ -188,15 +270,24 @@ class _PushDrawerState extends State<PushDrawer>
     return requested.clamp(0.0, cap).toDouble();
   }
 
+  bool _allowedForDrag(bool opening) {
+    if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
+    if (widget.canOpen != null && !widget.canOpen!()) return false;
+    if (opening && widget.onOpen == null) return false;
+    return true;
+  }
+
   bool _allowPointer(PointerDownEvent event) {
     if (_drawerWidth <= 0) return false;
     if (widget.open) {
+      if (!_allowedForDrag(false)) {
+        _pointerOpening = false;
+        return false;
+      }
       _pointerOpening = false;
       return true;
     }
-    if (widget.onOpen == null) return false;
-    if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
-    if (widget.canOpen != null && !widget.canOpen!()) return false;
+    if (!_allowedForDrag(true)) return false;
     final x = event.localPosition.dx;
     final y = event.localPosition.dy;
     if (x < _listLeft || x > _listLeft + PircThresholds.gestureEdge) {
@@ -215,12 +306,11 @@ class _PushDrawerState extends State<PushDrawer>
     if (_dragActive || _staleDrag) return;
     final opening = _pointerOpening;
     if (opening) {
-      if (widget.open || widget.onOpen == null) return;
-      if (MediaQuery.viewInsetsOf(context).bottom > 0) return;
-      if (widget.canOpen != null && !widget.canOpen!()) return;
+      if (widget.open) return;
     } else if (!widget.open) {
       return;
     }
+    if (!_allowedForDrag(opening)) return;
     _dragActive = true;
     _dragging = true;
     _dragOpening = opening;
@@ -237,6 +327,11 @@ class _PushDrawerState extends State<PushDrawer>
   }
 
   void _handleUpdate(DragUpdateDetails details) {
+    if (!_dragActive || _staleDrag) return;
+    if (!_allowedForDrag(_dragOpening)) {
+      _rejectDrag();
+      return;
+    }
     _updateDrag(details.localPosition);
   }
 
@@ -254,6 +349,10 @@ class _PushDrawerState extends State<PushDrawer>
   void _handleEnd(DragEndDetails details) {
     if (!_dragActive) return;
     final opening = _dragOpening;
+    if (!_allowedForDrag(opening)) {
+      _rejectDrag();
+      return;
+    }
     final progress = _controller.value;
     final velocity = details.primaryVelocity ?? 0;
     final commit = opening
@@ -300,11 +399,32 @@ class _PushDrawerState extends State<PushDrawer>
 
   void _handleCancel() {
     if (!_dragActive) return;
+    _rejectDrag();
+  }
+
+  void _rejectDrag() {
+    if (!_dragActive && !_dragging) return;
     _dragActive = false;
     _dragging = false;
     _staleDrag = false;
+    _pendingExternalTarget = null;
     _startAnimation(widget.open ? 1 : 0, kind: _DrawerMotion.cancel);
     if (mounted) setState(() {});
+  }
+
+  void _dismissOrCancel() {
+    if (widget.open) {
+      widget.onClose();
+      return;
+    }
+    if (_dragActive || _dragging) {
+      _dragActive = false;
+      _dragging = false;
+      _staleDrag = false;
+      _pendingExternalTarget = null;
+      _startAnimation(0, kind: _DrawerMotion.cancel);
+      if (mounted) setState(() {});
+    }
   }
 
   void _markStaleDrag() {
@@ -312,6 +432,7 @@ class _PushDrawerState extends State<PushDrawer>
     _staleDrag = true;
     _dragActive = false;
     _dragging = false;
+    _pendingExternalTarget = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _staleDrag = false;
@@ -323,17 +444,19 @@ class _PushDrawerState extends State<PushDrawer>
   @override
   Widget build(BuildContext context) {
     final policy = PircMotionPolicy.of(context);
+    final dragAllowed = _allowedForDrag(_dragOpening);
+    if (_dragging && !dragAllowed) {
+      _markStaleDrag();
+    }
     final blocksPop = widget.open || _dragging || _controller.value > 0;
     return PopScope(
       canPop: !blocksPop,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && widget.open) widget.onClose();
+        if (!didPop) _dismissOrCancel();
       },
       child: CallbackShortcuts(
         bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): () {
-            if (widget.open) widget.onClose();
-          },
+          const SingleActivator(LogicalKeyboardKey.escape): _dismissOrCancel,
         },
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -400,8 +523,6 @@ class _PushDrawerState extends State<PushDrawer>
                     return _buildScene(
                       context,
                       policy: policy,
-                      maxWidth: maxWidth,
-                      maxHeight: maxHeight,
                       width: width,
                       shown: shown,
                     );
@@ -418,17 +539,32 @@ class _PushDrawerState extends State<PushDrawer>
   Widget _buildScene(
     BuildContext context, {
     required PircMotionPolicy policy,
-    required double maxWidth,
-    required double maxHeight,
     required double width,
     required double shown,
   }) {
     final colors = PircColorTokens.of(context);
     final open = widget.open;
+    final following = policy.moves || _dragging;
+    final target = _animationTarget;
+    final pending = _pendingExternalTarget;
+    final targetOpen = target != null
+        ? target > 0.5
+        : pending != null
+        ? pending > 0.5
+        : open;
+    final pageExcluded =
+        open || _closingFromOpen || (_dragging && !_dragOpening);
+    final pageSemanticsExcluded = pageExcluded || _dragging;
     final page = Stack(
       fit: StackFit.expand,
       children: [
-        ExcludeFocus(excluding: open, child: widget.child),
+        ExcludeFocus(
+          excluding: pageExcluded,
+          child: ExcludeSemantics(
+            excluding: pageSemanticsExcluded,
+            child: widget.child,
+          ),
+        ),
         if (shown > 0)
           Positioned.fill(
             child: Semantics(
@@ -447,54 +583,43 @@ class _PushDrawerState extends State<PushDrawer>
           ),
       ],
     );
-    final drawer = Focus(
-      autofocus: open,
-      child: Material(color: colors['surface.sidebar'], child: widget.drawer),
+
+    final drawerInteractive =
+        open &&
+        _pendingExternalTarget != 0 &&
+        !_closingFromOpen &&
+        !(_dragging && !_dragOpening);
+    final drawer = IgnorePointer(
+      ignoring: !drawerInteractive,
+      child: ExcludeSemantics(
+        excluding: !drawerInteractive,
+        child: ExcludeFocus(
+          excluding: !drawerInteractive,
+          child: Focus(
+            autofocus: open,
+            child: Material(
+              key: _drawerKey,
+              color: colors['surface.sidebar'],
+              child: widget.drawer,
+            ),
+          ),
+        ),
+      ),
     );
 
-    final moving = policy.moves || _dragging;
-    if (moving) {
-      final offset = width * shown;
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned.fill(
-            child: Transform.translate(offset: Offset(offset, 0), child: page),
-          ),
-          if (shown > 0)
-            Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: width,
-              child: Transform.translate(
-                offset: Offset(offset - width, 0),
-                child: drawer,
-              ),
-            ),
-        ],
-      );
-    }
-
-    // Reduced motion and off: both surfaces stay at their final positions and
-    // only the drawer and scrim fade linearly; off jumps there immediately.
-    final target = _animationTarget;
-    final pending = _pendingExternalTarget;
-    final targetOpen = target != null
-        ? target > 0.5
-        : pending != null
-        ? pending > 0.5
-        : open;
-    final pageLeft = targetOpen ? width : 0.0;
+    final pageOffset = following ? width * shown : (targetOpen ? width : 0.0);
+    final drawerOffset = following ? width * (shown - 1) : 0.0;
+    final drawerOpacity = following ? 1.0 : shown;
+    // One wrapper shape for every motion policy so changing the preference
+    // never remounts the page or the drawer state.
     return Stack(
       fit: StackFit.expand,
       children: [
-        Positioned(
-          left: pageLeft,
-          top: 0,
-          bottom: 0,
-          width: maxWidth,
-          child: page,
+        Positioned.fill(
+          child: Transform.translate(
+            offset: Offset(pageOffset, 0),
+            child: page,
+          ),
         ),
         if (shown > 0)
           Positioned(
@@ -502,7 +627,13 @@ class _PushDrawerState extends State<PushDrawer>
             top: 0,
             bottom: 0,
             width: width,
-            child: Opacity(opacity: shown, child: drawer),
+            child: Transform.translate(
+              offset: Offset(drawerOffset, 0),
+              child: Opacity(
+                opacity: drawerOpacity.clamp(0.0, 1.0),
+                child: drawer,
+              ),
+            ),
           ),
       ],
     );

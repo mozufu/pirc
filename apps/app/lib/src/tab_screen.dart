@@ -207,9 +207,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
       if (isBackInputBlocked(ref.read(connectionProvider))) return false;
       if (!isBackRouteTopmost(context)) return false;
       if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
-      return open == null ||
-          layout == PircLayout.landscape ||
-          layout == PircLayout.desktop;
+      return true;
     }
 
     final page = BackGestureRegion(
