@@ -46,8 +46,13 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   final _linkFocus = FocusNode(debugLabel: 'pairing-link');
   bool _named = false;
   bool _manualOpen = false;
+  bool _scanning = false;
   bool _v2Mode = false;
   String? _scanProblem;
+
+  /// Invalidates a delayed scanner result whenever a newer link, input or
+  /// action arrives.
+  int _changeGeneration = 0;
 
   /// A link that opened the app or was scanned. It contains a token, so it
   /// stays only here until the user confirms with Pair; the confirmation text
@@ -101,17 +106,34 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     }
   }
 
+  bool _blocksIncomingLink() {
+    if (_isBusy()) return true;
+    if (!ref.read(pairingV2EnabledProvider)) return false;
+    final phase = ref.read(pairingV2Provider).phase;
+    return phase == PairingV2Phase.creating ||
+        phase == PairingV2Phase.claiming ||
+        phase == PairingV2Phase.paired;
+  }
+
   /// Takes a link that opened the app or was scanned. Nothing is sent or
   /// saved until the user taps Pair.
   void _fill(String link) {
+    final parsed = PairingLink.parse(link);
+    if (parsed == null || _blocksIncomingLink()) {
+      // Consume an invalid or busy-time link without resetting or replacing
+      // the request that is currently being paired.
+      scheduleMicrotask(() {
+        if (mounted) ref.read(pairLinkInboxProvider.notifier).take();
+      });
+      return;
+    }
     // Providers do not change while the page builds.
     scheduleMicrotask(() {
       if (!mounted) return;
       ref.read(pairLinkInboxProvider.notifier).take();
       _resetRequests();
     });
-    final parsed = PairingLink.parse(link);
-    if (parsed == null) return;
+    _changeGeneration++;
     _linkFocus.unfocus();
     _pendingLink = link;
     _opened = parsed.gateway.host;
@@ -121,6 +143,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   }
 
   void _submit() {
+    _changeGeneration++;
     if (_scanProblem != null) setState(() => _scanProblem = null);
     ref.read(pairingProvider.notifier).submit(_pendingLink ?? _link.text);
   }
@@ -146,6 +169,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
 
   void _toggleManual() {
     if (_isBusy()) return;
+    _changeGeneration++;
     if (_pendingLink != null) {
       // Choosing manual entry discards the pending host confirmation.
       ref.read(pairingProvider.notifier).reset();
@@ -170,6 +194,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
 
   void _useBrowserMode() {
     if (_isBusy()) return;
+    _changeGeneration++;
     final hadPending = _pendingLink != null;
     if (hadPending) {
       ref.read(pairingProvider.notifier).reset();
@@ -185,6 +210,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   }
 
   void _useLinkMode() {
+    _changeGeneration++;
     ref.read(pairingV2Provider.notifier).restart();
     setState(() {
       _v2Mode = false;
@@ -194,15 +220,19 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
 
   Future<void> _scan() async {
     final scanner = ref.read(scannerProvider);
-    if (scanner == null || _isBusy()) return;
+    if (scanner == null || _isBusy() || _scanning) return;
     final l10n = AppLocalizations.of(context);
     final v2 = ref.read(pairingV2EnabledProvider);
-    setState(() => _scanProblem = null);
+    final generation = ++_changeGeneration;
+    setState(() {
+      _scanning = true;
+      _scanProblem = null;
+    });
     final String? text;
     try {
       text = await scanner.scan();
     } on ScanFailure catch (failure) {
-      if (!mounted) return;
+      if (!mounted || generation != _changeGeneration) return;
       setState(
         () => _scanProblem = switch (failure.code) {
           'SCAN_DOWNLOADING' => l10n.pairScanDownloading,
@@ -211,8 +241,15 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
         },
       );
       return;
+    } finally {
+      if (mounted) setState(() => _scanning = false);
     }
-    if (!mounted || text == null) return;
+    if (!mounted ||
+        text == null ||
+        generation != _changeGeneration ||
+        _isBusy()) {
+      return;
+    }
     final scanned = text;
     final link = PairingLink.parse(scanned);
     if (link != null) {
@@ -220,6 +257,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
       _resetRequests();
       _linkFocus.unfocus();
       setState(() {
+        _changeGeneration++;
         _pendingLink = scanned;
         _opened = link.gateway.host;
         _scanned = true;
@@ -230,6 +268,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
       // A QR code that holds only the Gateway address (pairing v2).
       ref.read(pairingV2Provider.notifier).restart();
       setState(() {
+        _changeGeneration++;
         _address.text = scanned.trim();
         _v2Mode = true;
         _scanProblem = null;
@@ -263,14 +302,14 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
           )
         : FilledButton.icon(
             key: const Key('pairing-scan'),
-            onPressed: checking ? null : _scan,
+            onPressed: checking || _scanning ? null : _scan,
             icon: const Icon(LucideIcons.scanQrCode),
             label: Text(l10n.pairScan),
           );
     final secondary = scanner != null && primaryIsPair
         ? OutlinedButton.icon(
             key: const Key('pairing-scan'),
-            onPressed: checking ? null : _scan,
+            onPressed: checking || _scanning ? null : _scan,
             icon: const Icon(LucideIcons.scanQrCode),
             label: Text(l10n.pairScan),
           )
@@ -341,6 +380,10 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
             controller: _link,
             focusNode: _linkFocus,
             enabled: !checking,
+            // A pasted or typed link holds a device token: keep the value
+            // obscured from the screen and from accessibility semantics while
+            // retaining IME composition, selection, paste and keyboard input.
+            obscureText: true,
             autocorrect: false,
             enableSuggestions: false,
             keyboardType: TextInputType.url,
@@ -349,6 +392,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
               hintText: 'pirc://pair?url=…&token=…',
             ),
             onChanged: (_) {
+              _changeGeneration++;
               if (_scanProblem != null ||
                   pairing.phase == PairingPhase.invalid) {
                 setState(() {
@@ -405,7 +449,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
         ? null
         : OutlinedButton.icon(
             key: const Key('pairing-scan'),
-            onPressed: _scan,
+            onPressed: _scanning ? null : _scan,
             icon: const Icon(LucideIcons.scanQrCode),
             label: Text(l10n.pairScan),
           );

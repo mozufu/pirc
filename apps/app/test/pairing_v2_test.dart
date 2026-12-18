@@ -20,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'support/harness.dart';
 
 const _link = 'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token';
+const _otherLink = 'pirc://pair?url=https%3A%2F%2Fother.test&token=other-token';
 final _start = DateTime(2026, 11, 27, 9);
 const _poll = Duration(seconds: 1);
 
@@ -470,6 +471,58 @@ void main() {
       expect(p.saved.secrets.values[deviceTokenKey], 'pirc_dev_v2');
       expect(p.created, hasLength(1));
       expect(p.claims.length, claimsBefore);
+    });
+
+    appTest('a runtime link during claiming keeps the current request', (
+      tester,
+    ) async {
+      final p = _Pairing();
+      final container = await p.pump(tester);
+      await p.begin(tester);
+      await p.approve(tester);
+      p.hold = Completer<void>();
+      await tester.enterText(
+        find.byKey(const Key('pairing-v2-code')),
+        '123456',
+      );
+      await tester.tap(find.byKey(const Key('pairing-v2-claim')));
+      await tester.pump();
+      expect(container.read(pairingV2Provider).phase, PairingV2Phase.claiming);
+      expect(find.text('Checking…'), findsWidgets);
+
+      p.links.push(_otherLink);
+      await tester.pump();
+      await tester.pump();
+      expect(container.read(pairingV2Provider).phase, PairingV2Phase.claiming);
+      expect(find.textContaining('other.test'), findsNothing);
+      expect(container.read(pairLinkInboxProvider), isNull);
+      expect(p.created, hasLength(1));
+
+      p.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(p.saved.secrets.values[deviceTokenKey], 'pirc_dev_v2');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(PrefKeys.gatewayUrl), 'https://gateway.test/');
+      expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+      expect(container.read(routerProvider).state.uri.path, '/chat');
+      expect(p.created, hasLength(1));
+    });
+
+    appTest('an invalid runtime link does not reset an active request', (
+      tester,
+    ) async {
+      final p = _Pairing();
+      final container = await p.pump(tester);
+      await p.begin(tester);
+      expect(container.read(pairingV2Provider).phase, PairingV2Phase.waiting);
+      p.links.push('not-a-link');
+      await tester.pump();
+      await tester.pump();
+      expect(container.read(pairingV2Provider).phase, PairingV2Phase.waiting);
+      expect(find.byKey(const Key('pairing-v2-waiting')), findsOneWidget);
+      expect(find.byKey(const Key('pairing-v2-address')), findsNothing);
+      expect(p.created, hasLength(1));
+      expect(container.read(pairLinkInboxProvider), isNull);
     });
 
     appTest('a browser that cannot open leaves the address to open', (

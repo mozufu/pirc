@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/pairing.dart';
 import 'package:pirc_app/src/connection/pairing_v2.dart';
 import 'package:pirc_app/src/connection/pairing_widgets.dart';
@@ -15,8 +19,39 @@ import 'package:pirc_ui/pirc_ui.dart';
 import 'support/harness.dart';
 
 const _link = 'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token';
+const _otherLink = 'pirc://pair?url=https%3A%2F%2Fother.test&token=other-token';
 final _now = DateTime(2026, 11, 27, 9);
 const _poll = Duration(seconds: 1);
+
+/// A scanner whose calls wait until the test completes them.
+class _HeldScanner implements Scanner {
+  final completers = <Completer<String?>>[];
+
+  @override
+  Future<String?> scan() {
+    final completer = Completer<String?>();
+    completers.add(completer);
+    return completer.future;
+  }
+}
+
+/// A Gateway whose first capabilities request can be held to observe a v1
+/// pairing check while a runtime link arrives.
+class _HoldCapabilitiesGateway extends FakeGateway {
+  Completer<void>? holdFirstCapabilities;
+  int capabilitiesCalls = 0;
+
+  @override
+  Future<ApiResponse> answer(ApiRequest request) async {
+    if (request.method == 'GET' && request.path == '/api/capabilities') {
+      capabilitiesCalls++;
+      if (capabilitiesCalls == 1 && holdFirstCapabilities != null) {
+        await holdFirstCapabilities!.future;
+      }
+    }
+    return super.answer(request);
+  }
+}
 
 /// A Gateway with one pairing v2 request, `p1`, for the layout tests.
 class _V2 {
@@ -828,5 +863,240 @@ void main() {
     await tester.pumpAndSettle();
     expect(gateway.requests, isEmpty);
     expect(saved.secrets.values, isEmpty);
+  });
+
+  appTest('manual link input is obscured from semantics while keeping IME, '
+      'selection and paste', (tester) async {
+    final handle = tester.ensureSemantics();
+    String? clipboard;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        switch (call.method) {
+          case 'Clipboard.getData':
+            return clipboard == null ? null : {'text': clipboard};
+          case 'Clipboard.hasStrings':
+            return {'value': clipboard != null};
+          case 'Clipboard.setData':
+            clipboard = (call.arguments as Map?)?['text'] as String?;
+            return null;
+          default:
+            return null;
+        }
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      saved: Saved.unpaired(),
+      width: 375,
+      height: 812,
+    );
+    final field = find.byKey(const Key('pairing-link'));
+    final widget = tester.widget<TextField>(field);
+    expect(widget.obscureText, isTrue);
+    expect(widget.readOnly, isFalse);
+    expect(widget.enabled, isTrue);
+    expect(widget.enableSuggestions, isFalse);
+    expect(widget.autocorrect, isFalse);
+    final controller = widget.controller!;
+    await tester.tap(field);
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      TextEditingValue(
+        text: _link,
+        selection: const TextSelection(baseOffset: 5, extentOffset: 9),
+        composing: const TextRange(start: 0, end: 9),
+      ),
+    );
+    await tester.pump();
+    expect(controller.text, _link);
+    expect(
+      controller.selection,
+      const TextSelection(baseOffset: 5, extentOffset: 9),
+    );
+    expect(controller.value.composing, const TextRange(start: 0, end: 9));
+    expect(find.bySemanticsLabel(RegExp('new-token')), findsNothing);
+    final semantics = tester.getSemantics(find.byType(EditableText));
+    expect(semantics.value, isNot(contains('new-token')));
+    expect(semantics.toStringDeep(), isNot(contains('new-token')));
+    expect(semantics.value, matches(RegExp(r'^•+$')));
+
+    // Paste still works and keeps the value obscured from semantics.
+    clipboard = _link;
+    controller.value = const TextEditingValue(
+      selection: TextSelection.collapsed(offset: 0),
+    );
+    await tester.pump();
+    final editable = tester.state<EditableTextState>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+    await editable.pasteText(SelectionChangedCause.toolbar);
+    await tester.pump();
+    expect(controller.text, _link);
+    expect(controller.selection, TextSelection.collapsed(offset: _link.length));
+    expect(
+      tester
+          .getSemantics(
+            find.descendant(of: field, matching: find.byType(EditableText)),
+          )
+          .toStringDeep(),
+      isNot(contains('new-token')),
+    );
+    handle.dispose();
+  });
+
+  appTest('scanner cannot launch twice at once', (tester) async {
+    final scanner = _HeldScanner();
+    await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      saved: Saved.unpaired(),
+      width: 375,
+      height: 812,
+      scanner: scanner,
+    );
+    final scan = find.byKey(const Key('pairing-scan'));
+    await tester.tap(scan);
+    await tester.tap(scan);
+    await tester.pump();
+    expect(scanner.completers, hasLength(1));
+    expect(tester.widget<FilledButton>(scan).onPressed, isNull);
+    scanner.completers.single.complete(null);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(scan).onPressed, isNotNull);
+    expect(scanner.completers, hasLength(1));
+  });
+
+  appTest('a delayed scanner result cannot override a newer runtime link', (
+    tester,
+  ) async {
+    final gateway = FakeGateway();
+    final saved = Saved.unpaired();
+    final links = FakeAppLinks();
+    final scanner = _HeldScanner();
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      saved: saved,
+      width: 375,
+      height: 812,
+      links: links,
+      scanner: scanner,
+    );
+    await tester.tap(find.byKey(const Key('pairing-scan')));
+    await tester.pump();
+    expect(scanner.completers, hasLength(1));
+    links.push(_otherLink);
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.text(
+        'A pairing link for other.test was opened. Tap Pair to use it.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('gateway.test'), findsNothing);
+    scanner.completers.single.complete(_link);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'A pairing link for other.test was opened. Tap Pair to use it.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('gateway.test'), findsNothing);
+    expect(gateway.requests, isEmpty);
+    expect(saved.secrets.values, isEmpty);
+    await tester.tap(find.byKey(const Key('pairing-submit')));
+    await tester.pumpAndSettle();
+    expect(saved.secrets.values[deviceTokenKey], 'other-token');
+    expect(saved.secrets.values[deviceTokenKey], isNot('new-token'));
+  });
+
+  appTest('a runtime link during checking keeps the host being paired', (
+    tester,
+  ) async {
+    final hold = Completer<void>();
+    final gateway = _HoldCapabilitiesGateway()..holdFirstCapabilities = hold;
+    final links = FakeAppLinks(initial: _link);
+    final saved = Saved.unpaired();
+    final container = await pumpApp(
+      tester,
+      gateway: gateway,
+      saved: saved,
+      width: 375,
+      height: 812,
+      links: links,
+    );
+    expect(
+      find.text(
+        'A pairing link for gateway.test was opened. Tap Pair to use it.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('pairing-submit')));
+    await tester.pump();
+    for (var i = 0; i < 20 && gateway.capabilitiesCalls < 1; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    await tester.pump();
+    expect(gateway.capabilitiesCalls, 1);
+    expect(container.read(pairingProvider).phase, PairingPhase.checking);
+    expect(find.text('Checking…'), findsOneWidget);
+
+    links.push(_otherLink);
+    await tester.pump();
+    await tester.pump();
+    expect(container.read(pairingProvider).phase, PairingPhase.checking);
+    expect(
+      find.text(
+        'A pairing link for gateway.test was opened. Tap Pair to use it.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('other.test'), findsNothing);
+    expect(container.read(pairLinkInboxProvider), isNull);
+
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(saved.secrets.values[deviceTokenKey], 'new-token');
+    expect(saved.secrets.values[deviceTokenKey], isNot('other-token'));
+    expect(container.read(connectionProvider).phase, ConnectionPhase.online);
+  });
+
+  appTest('an invalid runtime link does not reset the pairing error', (
+    tester,
+  ) async {
+    final links = FakeAppLinks();
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      saved: Saved.unpaired(),
+      width: 375,
+      height: 812,
+      links: links,
+    );
+    await tester.enterText(
+      find.byKey(const Key('pairing-link')),
+      'https://gateway.test/pair',
+    );
+    await tester.tap(find.byKey(const Key('pairing-submit')));
+    await tester.pumpAndSettle();
+    expect(find.text('This is not a pairing link.'), findsOneWidget);
+    expect(container.read(pairingProvider).phase, PairingPhase.invalid);
+
+    links.push('not-a-link');
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('This is not a pairing link.'), findsOneWidget);
+    expect(container.read(pairingProvider).phase, PairingPhase.invalid);
+    expect(container.read(pairLinkInboxProvider), isNull);
   });
 }
