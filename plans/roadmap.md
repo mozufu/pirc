@@ -22,7 +22,7 @@ acceptance, activation.
 | [M8 Android cutover](#m8-android-cutover)                             | complete | complete    | passed     | Step 9 merged in `34a49c41`; Client, signed APK and Check passed. Owner passed A–F; optional G1 not recorded as passed.                                                                                      |
 | [M9 Security review and hardening](#m9-security-review-and-hardening) | complete | complete    | passed     | [security.md](security.md); steps 0–10 done; every finding fixed, accepted or moved; real-model check passed                                                                                                 |
 | [M10 Versions and updates](#m10-versions-and-updates)                 | complete | complete    | passed     | [updates.md](updates.md); M10A dry run passed with `v0.11.0-dev.2`; Compose and native updates tested on CI; owner passed 2026-12-18; P66/P69/P70 shipped before 0.11.0, device checks of dev.3/dev.4 in M11 |
-| [M11 Web and macOS cutover](#m11-web-and-macos-cutover)               | outline  |             |            | P34                                                                                                                                                                                                          |
+| [M11 Web and macOS cutover](#m11-web-and-macos-cutover)               | draft    |             |            | P34, P74; detailed steps written 2026-12-18; 13 open questions for the owner                                                                                                                                 |
 | [M12 Embedded Tailscale](#m12-embedded-tailscale)                     | spike    |             |            |                                                                                                                                                                                                              |
 | [M13 Final review and polish](#m13-final-review-and-polish)           | design   |             |            | [polish.md](polish.md)                                                                                                                                                                                       |
 | [M14 Release](#m14-release)                                           | outline  |             |            |                                                                                                                                                                                                              |
@@ -1551,33 +1551,687 @@ starting from an installed 0.11.0 (P24).
 
 ## M11 Web and macOS cutover
 
-**Done ahead of M11 (2026-12), so that the packaged Web bundle works with the Gateway:**
-the Flutter Web build is what the release archives and the Nix package ship
-(`share/pirc/web`); CanvasKit and the fallback fonts are self-hosted; the CSP with
-`'wasm-unsafe-eval'` and no inline scripts is in `apps/app/web/index.html`; the nginx
-module sends `Cache-Control: no-cache` and drops validators from the entry files; the
-deploy docs describe the bundle. Details and what is still open:
-[client.md](client.md#web-build-m11). `apps/web` was deleted on 2026-12-10 (see below). The hand-written service worker and Web Push were **not** done: the app has no
-Web Push yet, so they stay in M11 with Web Push itself.
+Goal: the Flutter Web build is the Web client of every install (release archives, Nix
+and Docker Compose), with notifications through Web Push, agent HTML kept out of the
+app's origin, and the Web screens a phone needs to pair and to approve. The macOS
+desktop target builds in CI, ships as an unsigned app and works like a phone that has
+no background push. Pairing v2 is the only way to pair, and v1 is deleted last.
 
-Outline: Flutter Web build (self-hosted CanvasKit and fonts, CSP with
-`'wasm-unsafe-eval'`, no inline scripts, cache headers: done early; hand-written
-service worker with build ID and Web Push: still open); agent HTML in a sandboxed opaque-origin iframe (P15); relative URLs in message content never resolve to the Gateway's origin, media a message names loads only from public addresses, and the app never runs a document fetched from the Gateway's origin;
-web-only screens (management approval, pairing QR, the pairing v2 approval route
-built in M8); the app switches to pairing v2 only
-(`PIRC_PAIRING_V2` removed, v2 always on), the deploy docs gain the router for the two
-v2 routes without identity, and v1 is deleted (`POST /api/devices` returning a token,
-the `pirc://pair` token link, the Devices page "Pair a new device", which the Flutter Web build has shown since 2026-12-15 so that the first phone can be paired before v2 is on: the browser is the owner and needs no grant, and it goes with v1); device acceptance
-of answering the same question on Web and on the phone at the same time (moved from
-M8, whose Web is the old `apps/web`, not kept working with the rewritten Gateway);
-Nix packaging and nginx headers (done early); delete `apps/web`, its `csp-policy.ts` and
-`sw.js` (`apps/web` deleted 2026-12-10; the hand-written service worker is not ported yet). Add the production Flutter Web
-service to M10's Compose setup and verify fresh install, v2 phone pairing, and an
-M10B update between two local test builds on Compose with the Web service, without
-regressing either, including the real browser approval of a bound `updates:apply`
-grant (P48). The first update between real releases follows 0.11.0. macOS desktop target, building on the scaffold from M5: Keychain
-credentials, pairing, tiers 1–2 rendering with script-bearing HTML shown statically (P34),
-notifications while running.
+Specification: [client.md](client.md#web-build-m11) (Web build) and
+[client.md](client.md#rendering) (rendering); P14, P15 and P34 (Web iframe, macOS
+rendering); P48 (bound grants); P66 and P69–P73 (node-host participants, the
+Android APK update); P74 (the owner's M11 calls); [updates.md](updates.md) (Compose,
+`compose-test.sh`, the bound `updates:apply` grant);
+[reverse-proxy.md](../docs/deploy/reverse-proxy.md) and
+[docker.md](../docs/deploy/docker.md).
+
+**Starts after the owner's M13 UI pass (P74).** The UI work in
+[app-ui-f.md](app-ui-f.md) and [polish.md](polish.md) runs ahead of M11 and touches
+the same files: the pairing screen (`apps/app/lib/src/connection/connection_screens.dart`,
+`pairing_widgets.dart`), Settings → Notifications and Devices. An M11 step that
+edits one of them starts from the UI pass's latest `main`. Every surface it adds
+(the Web Push group, the "pair a phone" panel, the macOS notification settings)
+goes through the UI gate (P72, [app-ui-consistency.md](app-ui-consistency.md#ui-gate)):
+styled components, open menus and sheets in tests, both ARB files. Step 8 is early
+on purpose, so that first-run onboarding (app-ui-f.md §11, stage 2b) can build on a
+pairing screen with one flow; whether 2b waits for it is open question 8.
+
+**Conventions.**
+
+- Dart code that exists only on the Web build follows
+  `apps/app/lib/src/platform/web_page*.dart`: an interface, a stub, a `package:web`
+  implementation chosen with `if (dart.library.js_interop)`, and a fake for tests.
+  The service worker is `apps/app/web/sw.js`. Its tests run under
+  `scripts/test` with `bun test` (a fake worker scope), so `bun run check:base`
+  covers them.
+- New strings go into `app_en.arb` and `app_zh.arb`; run `flutter gen-l10n`.
+- Agents never send real pushes and never run third-party relay tests (M8
+  decision, repeated by P74). Real Web Push delivery is the owner's device check.
+  Agent tests use the fake push service
+  (`crates/pirc-conformance/src/fake_push.rs`) and simulated `push` events.
+- Docker is not started locally: Compose checks run in `docker.yml` on Linux CI.
+  Conformance snapshots come only from Linux CI logs.
+- Releases, tags and `release/index.json` are the owner's. Steps 15 to 17 say what
+  an agent prepares and what the owner does.
+- Each step is pushed on its own and leaves `main` building. Step 1 comes first
+  (the harness the later steps extend). Steps 2, 7, 9, 11 and 14 do not depend on
+  each other. Step 3 needs 2; step 4 and step 6 need 1; step 5 needs 1 and 4; step 8
+  needs 6 and 7; step 10 needs 9; steps 12 and 13 need 11; step 14 needs 3 to 6;
+  step 15 needs 3, 8, 10, 12 and 13; step 16 needs 15; step 17 needs 16.
+
+### Where things stand (read on 2026-12-18)
+
+| Outline item                                       | State                   | What was found                                                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Flutter Web build, self-hosted CanvasKit and fonts | done                    | `apps/app/tool/build_web.sh` (`300d41f4`); fonts mirrored in `apps/app/web/fonts`; Traditional Chinese fallback (`3b910a01`, `d1d3c1c4`)                                                                                                                                                                                                   |
+| CSP without inline scripts, cache headers          | done                    | `apps/app/web/index.html` (`4d2c06f2`), `apps/app/test/web_shell_test.dart`; the nginx module in `nix/module.nix` (`c1d846c2`); the manifest request sends credentials (`5ffb6bbb`)                                                                                                                                                        |
+| Packaging: archives, Nix, Svelte client deleted    | done                    | `scripts/package-release.ts`, `nix/web.nix`; the Svelte client was removed in `4df09fe2`                                                                                                                                                                                                                                                   |
+| Service worker with build ID                       | missing                 | `apps/app/web/` has no `sw.js`; `flutter_bootstrap.js` registers none; `build_web.sh` builds with `--pwa-strategy=none`. The old worker is in history: `git show 4df09fe2^:apps/web/public/sw.js`                                                                                                                                          |
+| Web Push, Gateway side                             | done                    | `crates/pirc-gateway/src/push.rs`: VAPID keys made once and kept in `<state>/vapid.json` (or `PIRC_VAPID_*`), `kind: "web"` subscriptions, `/api/push*` routes, RFC 8291 payloads, per-target preferences. `vapid.json` is in the state snapshot (`crates/pirc-bundle/src/state.rs`). Tests: `crates/pirc-conformance/tests/push.rs`       |
+| Web Push, app side                                 | missing                 | `pushPlatformProvider` is Android only (`apps/app/lib/src/platform/push.dart`); Settings → Notifications (`settings/notifications_page.dart`) has no Web group                                                                                                                                                                             |
+| Agent HTML in a sandboxed iframe (P15)             | missing, no entry point | no `HtmlElementView` or iframe code in `apps/app` or `packages/`; `work/result_reader.dart` shows any artifact kind but markdown, code and table as "unsupported"; the Gateway serves no documents (M8 step 6 note, [m8-step6-port.md](archive/m8-step6-port.md))                                                                          |
+| Relative URLs and remote media in messages         | partial                 | Android and macOS: `public_image_io.dart` refuses relative and non-public addresses (`public_image_fetch_test.dart`). Web: `public_image_web.dart` is a plain `NetworkImage`, so a relative path resolves against the Gateway's origin; CSP `img-src 'self'` blocks other hosts. `document_host.dart` has no media player on Web and macOS |
+| Links in messages                                  | done                    | inert on every platform (`apps/app/test/message_links_forms_test.dart`)                                                                                                                                                                                                                                                                    |
+| Web-only screens                                   | partial                 | management approval `/?nativeManagement=` (`ManagementApprovalScreen` in `settings/devices_page.dart`), pairing v2 approval `/?pair=` (`settings/pairing_approval.dart`), the `/` route and its guard (`router.dart`), Web update consent (`285e7fba`), the Web Devices page (`6a2beedb`). Missing: a v2 pairing QR, a PWA install check   |
+| Pairing v2                                         | built, behind a define  | Gateway routes always on (`crates/pirc-gateway/src/management/pairing.rs`); the app shows v2 only with `--dart-define=PIRC_PAIRING_V2` (`connection/pairing.dart`); macOS has no browser opener (`platform/links.dart` is Android only)                                                                                                    |
+| Proxy rule for the two routes without identity     | missing                 | `validate_anonymous` in `crates/pirc-gateway/src/auth.rs` and `docs/development/gateway-and-node.md` say they stay behind forward auth until M11; `nix/module.nix` and `docs/deploy/reverse-proxy.md` have no rule for them                                                                                                                |
+| `/api/hints` takes the Web client's `client=`      | done                    | `open_hints` in `crates/pirc-gateway/src/sockets.rs`, test in `crates/pirc-gateway/src/pots/tests.rs`; the carried-over item below is out of date                                                                                                                                                                                          |
+| Compose with a Web service                         | missing                 | `deploy/docker/compose.yaml` has `net`, `gateway`, `chat`, `updater`; `pirc-images.env` and `crates/pirc-updater/src/images.rs` know three images; `docs/deploy/docker.md` says the Web app is not part of the install                                                                                                                     |
+| Bound `updates:apply` approval in a real browser   | built, not accepted     | `docs/deploy/docker.md` "Approve in a browser"; Web consent `285e7fba`; the real browser check is M11 (P48)                                                                                                                                                                                                                                |
+| macOS target                                       | scaffold only           | `apps/app/macos`: bundle ID `org.mozufu.pirc`, ad-hoc signing (`CODE_SIGN_IDENTITY = "-"`), Keychain through `flutter_secure_storage`, Dock icon channel (`559250b0`). CI never builds it; no `Podfile` is committed; no files, links, scanner, media or notifications channel                                                             |
+| macOS release asset                                | missing                 | the `native` job of `release.yml` builds the macOS CLI archive and the Web bundle only; `assetPlatform()` in `scripts/release-files.ts` knows no app asset                                                                                                                                                                                 |
+| macOS note for script-bearing HTML                 | missing                 | no string or code shows it; `HtmlDocumentContent.hasScripts` (`packages/pirc_render/lib/src/html_document_content.dart`) exists                                                                                                                                                                                                            |
+| Notifications while macOS runs                     | missing                 | no code                                                                                                                                                                                                                                                                                                                                    |
+
+### Steps
+
+1. **Browser smoke test of the production bundle.** Add `scripts/e2e/web-bundle.mjs`
+   (listed in `scripts/e2e/run-all.mjs` and `scripts/e2e/README.md`). It serves
+   `apps/app/build/web` behind the local proxy adapter (`startAdapter` in
+   `scripts/e2e/lib.mjs`) in front of a real Gateway and Node, opens the page in
+   headless Chrome (`findChrome` in `scripts/e2e/browser.mjs`) and checks: the app
+   boots with no CSP violation and no request to another origin; the `/api/events`
+   and `/api/hints` sockets connect with the `client=` query; the signed-in app is
+   shown. Run it where Chrome already exists (`.github/actions/browser-deps` in
+   `check.yml`); the bundle needs the pinned Flutter SDK, so if that job cannot add
+   it cheaply, run the script in `client.yml` `build` after `tool/build_web.sh`.
+   Later steps extend this script.
+   Done when: the script passes in CI; a test-only copy of `index.html` with an
+   inline script makes it fail.
+   Changes: none to the API, node protocol or schema.
+   Deletes: the carried-over item "`/api/hints` refuses any query key ..." (fixed,
+   see the table above).
+
+2. **Service worker.** Write `apps/app/web/sw.js` by hand. Port the push, interaction
+   and click logic of the old worker (`git show 4df09fe2^:apps/web/public/sw.js`),
+   with these differences:
+   - No `fetch` handler and no shell cache: nothing is cached offline (the bundle
+     has no hashed file names and the proxy sends `no-cache`; open question 4).
+   - On `activate`, delete every cache whose name starts with `relay-`, so a
+     browser that kept the old client's worker holds no dead data.
+   - A build ID that `tool/build_web.sh` writes into the file in place of
+     `__PIRC_BUILD_ID__`, so each build has a worker file that differs from the last
+     and the browser fetches the new worker. (The update banner is driven by the
+     Gateway's version, `updates/update_banner.dart`.)
+   - Payloads as `payload_text` in `crates/pirc-gateway/src/push.rs` writes them:
+     `title`, `body`, `tag`, `target`, `at`, `category`, `silent`, `lockScreen`, and
+     for questions `kind`, `sessionId`, `interactionId`, `interactionEpoch`,
+     `choices`, plus `text: {key, args}`. `silent: true` shows the notification
+     with `silent`; `lockScreen` has no web counterpart and is ignored. A push that
+     shows nothing (an answered or refresh push for a question that has no
+     notification) must not make Chrome show its own "updated in the background"
+     notice; check this in Chrome and, if it does, show a silent notification that
+     closes itself (assumption, not measured).
+   - A click maps the push `target` to a location the router already understands
+     (`NotificationOpen.parse` in `apps/app/lib/src/notifications/notification_open.dart`),
+     with the same table as `PushNote.kind` in
+     `apps/app/android/app/src/main/kotlin/org/mozufu/pirc/notifications/PushNote.kt`.
+     A question opens `/notification?session=&interaction=&epoch=`, which checks
+     the question before anything can be answered. A click focuses an open window
+     and posts it the target; with no window it opens the location. The old
+     worker's "do not notify while the user looks at that session" rule stays,
+     using the router's session location.
+   - One shared fixture, `fixtures/push-targets/targets.json` (payload target to
+     location), is read by the worker's test, by a Dart test of `NotificationOpen`
+     and by `PushNoteTest.kt`, so the three tables cannot drift.
+     `nix/module.nix` already lists `sw.js` among the entry files that revalidate;
+     `docs/deploy/reverse-proxy.md` keeps `frame-ancestors` and `X-Frame-Options` as
+     they are. The worker is not registered yet: step 3 registers it when the user
+     turns Web Push on.
+     Done when: `scripts/test/web-sw.test.ts` runs the worker in a fake scope and
+     covers a question, an answer elsewhere closing the notification, a refresh push,
+     a pot target, a schedule target, a click with and without an open window, an
+     unknown target, a malformed payload and a push for the session on screen; the
+     shared fixture test passes in all three languages; `tool/build_web.sh` fails if
+     the placeholder is still in `build/web/sw.js`; the script of step 1 registers the
+     worker in headless Chrome, delivers a payload with the DevTools
+     `ServiceWorker.deliverPushMessage` command (a plain test message; the
+     encryption is the Gateway's and `fake_push.rs` covers it) and sees the
+     notification and its click routing.
+     Changes: none to the API, node protocol or schema.
+     Deletes: the "Not needed yet" bullet of client.md "Web build"; the "No service
+     worker" bullet of `docs/deploy/reverse-proxy.md` and the comment about no worker
+     in `apps/app/web/flutter_bootstrap.js` (rewritten).
+
+3. **Web Push in the app.** The Gateway side exists; no Gateway change.
+   - `apps/app/lib/src/platform/web_push.dart` (interface, stub, `package:web`
+     implementation, fake): `status` (unsupported, blocked, off, on, failed);
+     `enable()`, which must run inside the user's tap: ask
+     `Notification.requestPermission`, register `sw.js`, call
+     `pushManager.subscribe({userVisibleOnly: true, applicationServerKey})` with the
+     `publicKey` of `GET /api/push`, then `POST /api/push/subscriptions` with
+     `{endpoint, keys, kind: "web", name}`; `disable()`, which unsubscribes in the
+     browser and sends `DELETE /api/push/subscriptions`. "This browser" is the
+     subscription ID the POST returned, kept in `shared_preferences` (`PrefKeys`).
+   - Settings → Notifications on Web shows a Web Push group in place of the
+     UnifiedPush group, with the existing per-target categories, quiet hours and
+     digest (`PushApi.update`, `pushTargetsProvider`) and Send test
+     (`PushApi.sendTest`). Words for: an unsupported browser, a blocked
+     permission (the browser's settings are the only way back), a subscription the
+     Gateway no longer has (`pushTargetGone`), and a subscription the browser
+     dropped.
+   - A new VAPID key invalidates every subscription. `vapid.json` is in the state
+     snapshot, so an update that rolls back keeps it; extend one backup test of
+     `crates/pirc-updater` to assert that a restore returns `vapid.json`.
+   - Docs: `docs/deploy/gateway.md` and `reverse-proxy.md` say the Gateway needs
+     outbound HTTPS to the browsers' push services, which are third parties
+     (Google, Mozilla, Apple; P74: no relay); `PIRC_VAPID_SUBJECT` must be a
+     `mailto:` or `https:` address, and Apple refuses a localhost subject.
+     Done when: widget tests with the fake platform cover every state; the script of
+     step 1 subscribes in headless Chrome where Chrome allows it, otherwise the Dart
+     side is tested against the fake and the real subscription is Device acceptance
+     W3; a `kind: "web"` subscription shows in Settings → Notifications as "this
+     browser"; the endpoint rules the Gateway applies to `kind: "web"` are the ones
+     `plans/security.md` recorded, re-read against the hosts real browsers use.
+     Changes: none to the API (the routes exist and are not announced in
+     `GET /api/capabilities`; the app checks `PushManager` and `GET /api/push`),
+     node protocol or schema (`push_subscriptions.kind` already allows `web`).
+     Deletes: the sentence "it does not use Web Push" in
+     `docs/deploy/reverse-proxy.md`; the carried-over item "Real Web Push delivery
+     remains unverified" (now Device acceptance W3).
+
+4. **Web rules for message content (P34).** Make the Web build follow the rules of
+   the other builds, and write them down once.
+   - A relative URL in a message never resolves against the Gateway's origin. In
+     `packages/pirc_render/lib/src/public_image_web.dart` refuse any URL that is
+     not absolute `http(s)` or `data:`, and any URL whose origin is the page's own.
+   - Remote images and media on Web: the CSP already stops the browser from
+     loading other hosts, so a tap on the held placeholder
+     (`remote_content_gate.dart`) shows nothing today. Build what the CSP comment in
+     `apps/app/web/index.html` promises: the tap opens the address in a new tab
+     with `noopener,noreferrer` (`WebPage.open`). Whether that, or no remote image
+     at all, is the wanted behaviour is open question 2.
+   - `audio` and `video` in messages stay a placeholder on Web and macOS; the
+     Android player stays Android only.
+   - The app never runs a document fetched from the Gateway's origin: no code path
+     loads Gateway HTML into a frame, a view or `document.write`. A test lists the
+     uses of `package:web` and `dart:js_interop` in `apps/app/lib` and `packages/`
+     and fails on `iframe`, `srcdoc`, `document.write` or `innerHTML` outside the
+     one file that step 5 adds.
+     Done when: widget tests cover `![](/api/x)`, `![](//host/x.png)`,
+     `![](https://<page origin>/x.png)`, a `data:` image and a remote image under the
+     VM provider, and a `flutter test --platform chrome` test (run in `client.yml`)
+     covers `public_image_web.dart`; the script of step 1 loads a message with a
+     relative image against a real Gateway and sees no request to `/api/` for it.
+     Changes: none to the API, node protocol or schema.
+     Deletes: the comment in `public_image_web.dart` that says the rules "arrive with
+     the Web cutover".
+
+5. **Sandboxed frame for agent HTML on Web (P15).** First a short design check,
+   recorded in the commit message: how the frame gets a policy of its own. A
+   `srcdoc` or `blob:` frame inherits the page's CSP, so `script-src 'self'` would
+   block the document's own scripts (assumption; verify in Chrome, Firefox and
+   Safari). The proposal is a static `apps/app/web/sandbox.html`, loaded as
+   `<iframe sandbox="allow-scripts">` with no `allow-same-origin`, so its origin is
+   opaque. It has its own `<meta>` CSP (`default-src 'none'`, `img-src data: blob:`,
+   inline script and style allowed, no `connect-src`) and receives the document by
+   `postMessage`; the only thing it sends back is its height. `nix/module.nix` and
+   the docs then need `frame-ancestors 'self'` for that one file and keep `'none'`
+   for the rest. Network stays blocked, as P34 wants for macOS; whether the user can
+   activate remote content is part of open question 1.
+   - Code: one file, `apps/app/lib/src/web_document_frame.dart` (conditional import,
+     stub elsewhere) using `HtmlElementView`. It is the only place that may use
+     `iframe` (the test of step 4).
+   - The entry point is open question 1. Until the owner answers, the frame is
+     built and tested and nothing in the UI opens it, as M8 left script documents.
+     Done when: the script of step 1 loads a document whose script tries
+     `parent.document`, `localStorage`, `document.cookie`, `fetch('/api/capabilities')`,
+     `top.location = ...` and a form post, and every attempt fails or is empty in
+     headless Chrome; a widget test covers the host's sizing and message handling.
+     Changes: none to the API, node protocol or schema.
+     Deletes: nothing.
+
+6. **Web-only screens and link parameters.** Check each against its test and add
+   what is missing.
+   - Management approval `/?nativeManagement=<id>` and pairing v2 approval
+     `/?pair=<id>` exist (`apps/app/test/pairing_approval_test.dart`,
+     `devices_test.dart`). Add an option to `startAdapter` that forwards the two
+     pairing routes without identity, as the proxy rules of step 7 will. The script
+     of step 1 then opens both pages against a real Gateway with the adapter as
+     the browser identity and runs the whole v2 exchange: create a request without
+     identity, read the view, approve, read the 6-digit code, claim it, and use the
+     token on `GET /api/device`.
+   - A pairing QR for v2 on the Devices page, Web only: the QR holds the Gateway
+     address (the app already reads that, `connection_screens.dart`), and the panel
+     tells the user to open the app, choose pairing, and approve in this browser.
+     From step 17 on it is what replaces "Pair a new device". Open question 7.
+   - PWA install: the manifest exists (`apps/app/web/manifest.json`); it locks
+     `orientation` to `portrait-primary`, which the owner may not want on a tablet
+     (open question 7). The script checks that Chrome finds the page installable.
+   - Update prompt: exists (`updates/update_banner.dart`, `WebPage.reload`); add a
+     test that a new Gateway version offers the reload.
+   - Link parameters: the router handles `open=`, `side=` and the notification
+     locations. The query keys of the old Web client (`/?session=`) are not kept,
+     because the worker of step 2 builds router locations; a test says `/` with an
+     unknown query goes to the start tab.
+     Done when: the v2 exchange passes in CI; widget tests and macOS goldens cover the
+     QR panel (light, dark, both languages; UI gate).
+     Changes: none to the API, node protocol or schema.
+     Deletes: nothing.
+
+7. **Proxy rules for the two pairing routes without identity.** The Gateway is
+   ready (`validate_anonymous`: trusted peer, proxy secret, `Host`, `Origin`, no
+   `Authorization`). The proxies are not.
+   - `nix/module.nix`: two locations without `auth_request`, for `POST
+/api/pairing/requests` (exact) and `POST /api/pairing/requests/<id>/claim`
+     (regex), with the identity header cleared, the proxy secret included, the same
+     `Host` and `Origin` handling as `/api/`, `limit_except POST { deny all; }`,
+     `client_max_body_size 4k` (the Gateway's limit) and `limit_req` per address
+     (a proposal; the Gateway already caps open requests at 20, so a flood only
+     delays pairing). The Gateway refuses a request that carries `Authorization`.
+   - `docs/deploy/reverse-proxy.md`: the routes table gains two rows; the nginx and
+     Traefik examples gain the rules (Traefik: a router above the forward-auth one
+     for `Method(POST)` and the two paths, no middleware).
+   - `docs/development/gateway-and-node.md` ("Pairing v2", its last rule) and the
+     comment on `validate_anonymous` stop saying to keep the routes behind forward
+     auth until M11.
+   - `scripts/e2e/v2-proxy-config.mjs` (the static review of the module and the
+     examples) learns the two rules.
+     Done when: the NixOS module renders the locations (an evaluation test or the
+     existing `nixos-browser.yml`); `v2-proxy-config.mjs` passes; the script of step 1
+     sends a pairing request through the adapter with no identity, a claim with an
+     identity header attached by mistake (ignored) and a claim with a bearer header
+     (refused `401 bearer_not_allowed`).
+     Changes: none to the API, node protocol or schema. It opens two Gateway routes to
+     the private network without login on purpose; the owner approves the step before
+     it is merged. M14's re-review already names pairing.
+     Deletes: the "until the approval page is served (M11), keep them behind forward
+     auth" sentences.
+
+8. **Pairing v2 everywhere (v1 still works).**
+   - Remove the `PIRC_PAIRING_V2` define: delete `pairingV2EnabledProvider`
+     (`connection/pairing.dart`) and make `PairingScreen` show v2 first. The v1
+     link field and `pirc://pair` stay as a secondary path until step 17, with their
+     tests. Workflows and docs that pass the define lose it.
+   - macOS gets a browser opener: a `links` channel in `apps/app/macos/Runner`
+     (`NSWorkspace.shared.open`) and `ChannelAppLinks` for `TargetPlatform.macOS`
+     (`platform/links.dart`). Until then the approval address is shown to copy.
+   - Test the v2 states in each host, with the fakes: Android (opens the browser,
+     polls, takes the code) and macOS the same; Web has no pairing screen. The
+     states are those of `pairing_v2.dart`: waiting, approved, wrong code with
+     attempts left, denied, expired, 429, 409, unreachable, app too old, and a
+     restart that drops an open request. Re-check that a v2 token rotates
+     (`connection/rotation.dart`).
+     Done when: `flutter test` for `apps/app` passes without the define; a widget test
+     shows v2 on a fresh install; a test with a fake `AppLinks` covers the macOS
+     opener; the Android Kotlin tests are unchanged.
+     Changes: none to the API, node protocol or schema.
+     Deletes: `PIRC_PAIRING_V2` and `pairingV2EnabledProvider`.
+
+9. **Compose: the `web` service.** `docs/deploy/docker.md` and updates.md step 5c
+   name it: Flutter served by nginx, behind the user's proxy.
+   - `deploy/docker/Containerfile` gets a `web` target: an nginx image pinned by
+     digest, the bundle copied in, a non-root user, a read-only root, the response
+     headers and `no-cache` rules of `nix/module.nix` in
+     `deploy/docker/web.nginx.conf`, and no `etag` or `if_modified_since` (the files
+     of one image share a modification time). The bundle is the one Release CI
+     already builds once (`release-web` artifact, `native` job of `release.yml`);
+     `docker.yml` builds it with the pinned Flutter SDK, as `client.yml` does.
+   - `compose.yaml`: service `web`, `read_only`, `cap_drop: [ALL]`,
+     `no-new-privileges`, published on `127.0.0.1:8788` (a proposal; the proxy sends
+     `/` there and `/api/` and `/node/` to 8787), image `${PIRC_WEB_IMAGE}`.
+   - `pirc-images.env.example` and `crates/pirc-updater/src/images.rs` (`Images`)
+     gain `PIRC_WEB_IMAGE`. The Compose plan's recreate list, preflight, rollback and
+     `pirc-images.env.previous` include it. The service holds no state, so backups
+     ignore it.
+   - Release CI builds and pushes `pirc-web` with the other images (P67), and
+     `pirc-release.json` lists it (`images`; P47 requires its digest): the loops
+     over `gateway node updater` in `release.yml` and `docker.yml` gain `web`.
+   - `docs/deploy/docker.md`: the services table, the proxy example (nginx and
+     Traefik routes for `/`, `/api/`, `/node/connect` and the two pairing routes of
+     step 7), and the stale sentences ("Not yet part of this install: the Web app",
+     "The Web app cannot approve an update yet").
+     Done when: `docker.yml` builds the `web` image and `deploy/docker/smoke.sh`
+     checks it (the entry files carry the headers and `no-cache`, `sw.js` is served, a
+     missing file falls back to `index.html`, the container runs as non-root with a
+     read-only root); the updater's unit tests cover a four-image install, a plan
+     that updates it and a rollback that returns it.
+     Changes: no `API_VERSION`, `NODE_PROTOCOL_VERSION` or schema change. It changes
+     the updater's Compose handling and adds an image to `pirc-release.json`, so the
+     owner approves it first (open question 10). An updater built before this step
+     cannot update an install that has the service; that touches only development
+     installs (P24 starts at 0.11.0).
+     Deletes: nothing.
+
+10. **Compose acceptance in CI.** Extend `deploy/docker/compose-test.sh` and
+    `docker.yml`: the `web` service answers through its published port with the
+    headers; the test, acting as the proxy, runs a v2 pairing (create without
+    identity, approve with the identity header, claim) and uses the token; the
+    updates between the two builds (`next-build.py`) recreate `web` too and keep it
+    healthy, and a failing build puts the previous image back;
+    `crates/pirc-conformance/tests/compose_update.rs` checks the four images in
+    `pirc-images.env` after each case.
+    Done when: `docker.yml` passes on `main` with all existing checks and the new
+    ones. The owner's check on a real Linux host is Device acceptance C1 to C3.
+    Changes: none to the API, node protocol or schema.
+    Deletes: nothing.
+
+11. **macOS build in CI and runtime fixes.**
+    - `client.yml` gets a `macos` job on `macos-15`: the pinned Flutter checkout,
+      `flutter pub get --enforce-lockfile`, `flutter analyze`, `flutter test`,
+      `flutter build macos --release`, and the `.app` uploaded as an artifact.
+      Pin the plugins' native build inputs: commit the `Podfile` and `Podfile.lock`
+      (or the Swift Package `Package.resolved`) that the first build creates, as
+      Gradle's `verification-metadata.xml` pins Android.
+    - Prove on a Release build that is ad-hoc signed and quarantined, which is how
+      the owner will run it, that the device token is saved and read after a
+      restart. `Release.entitlements` holds `keychain-access-groups` as an empty
+      array; with ad-hoc signing macOS may refuse an app that holds it, or
+      `flutter_secure_storage`'s data-protection keychain may fail (assumption, not
+      measured). If either happens, use the file-based login keychain
+      (`useDataProtectionKeyChain: false` in the macOS options of `SecureSecretStore`,
+      `connection/storage.dart`), drop the entitlement, and record what was
+      measured.
+    - Entitlements: add `com.apple.security.files.user-selected.read-write` if the
+      save panel needs it (`file_selector` save in `platform/files.dart`; the export
+      item in polish.md names a macOS save panel); keep `network.client` only (no
+      `network.server` in Release).
+    - Rendering: tiers 1 and 2 through `pirc_render` with the checked image
+      provider (`public_image_io.dart`). Script-bearing HTML is shown statically
+      with a note that it holds scripts (P34): use
+      `HtmlDocumentContent.hasScripts`, a string in both ARB files, goldens at the
+      four widths. Whether Android and Web show the note too is open question 1.
+    - `apps/app/README.md` says how to build and run macOS.
+      Done when: the `macos` job is green and uploads the app; the Keychain
+      measurement is in the commit message; a widget test shows the note on a message
+      with a script; the owner starts the app from the CI artifact (Device
+      acceptance M1).
+      Changes: none to the API, node protocol or schema.
+      Deletes: "CI does not build macOS" (M5 step 1); the comments "macOS and Web keep
+      the plain host until M11" in `apps/app/lib/src/document_host*.dart`.
+
+12. **Notifications while the macOS app runs.** There is no push on macOS (P34).
+    - A `notifications` channel in `apps/app/macos/Runner` over
+      `UNUserNotificationCenter` (permission asked on the user's tap, show, click),
+      with `NotificationsPlatform` (`platform/notifications.dart`) chosen for
+      `TargetPlatform.macOS`, and a fake.
+    - While the app runs and its window is not focused, a new item that needs the
+      user (a question, an approval, a missed schedule run) shows a notification.
+      The app learns of it from the hints socket and the lists it already reads
+      (`notifications_changed`, `approvals_changed`, the questions of sessions).
+      Which events, and what Settings → Notifications offers on macOS (the Gateway's
+      per-target preferences need a push target that macOS lacks), is open
+      question 5; the step does not start before it is answered.
+    - A click opens the location of `NotificationOpen` (the table of step 2).
+      Done when: widget tests with the fake channel cover permission denied, granted,
+      window focused (no notification), a question, an approval and a click; the
+      owner's check M3 passes.
+      Changes: none to the API, node protocol or schema.
+      Deletes: nothing.
+
+13. **macOS release asset and the unsigned-app instructions.** The 0.11.0 app is
+    ad-hoc signed, not Developer ID signed and not notarized (P74).
+    - `scripts/package-release.ts` or the `native` job of `release.yml` builds the
+      app from the tagged commit (`flutter build macos --release`) and zips it with
+      `ditto -c -k --keepParent` as `pirc-app-v<version>-macos-arm64.zip` (a zip
+      made this way keeps the bundle's signature and symlinks). The smoke test
+      checks that the unpacked app's `Info.plist` version equals the release version
+      and that `codesign --verify` passes for the ad-hoc signature.
+      `assetPlatform()` in `scripts/release-files.ts` returns `macos-app` for it, a
+      platform string unlike the CLI archive's `macos-arm64`, so the native updater
+      never picks it. `pirc-release.json` and `SHA256SUMS` list it, and the
+      re-download check of `verify-draft` covers it. Check `release-notices.ts` adds
+      the app's notices. Intel and a `.dmg` are open question 6; the default is
+      arm64 and the zip.
+    - Without Apple's signature, integrity rests on what P28 gives every asset: the
+      immutable release, its attestation and `SHA256SUMS`. A new page,
+      `docs/deploy/macos-app.md`, and a line in `README.md` say so and give the
+      owner's way in. The text below is an assumption about macOS 15, to confirm on
+      the owner's version: the downloaded file carries a quarantine mark, so the
+      first start is refused ("Apple could not verify ..."); open System Settings →
+      Privacy & Security, scroll to the message about `pirc` and choose Open Anyway
+      (right-click → Open no longer offers this); or remove the mark with
+      `xattr -dr com.apple.quarantine /Applications/pirc.app`. A file fetched with
+      `gh release download` or `curl` has no mark. Verify the download first, as
+      `docs/development/releasing.md` describes for assets.
+    - The app has no in-app update on macOS (`updates/app_update_tile.dart`): About
+      shows the new version and the release link, and the user downloads again.
+    - `docs/development/releasing.md` ("Native macOS archive") gains the app asset
+      and the rule that it is unsigned.
+      Done when: a Release CI run for a `v0.11.0-dev.N` tag (the owner's, step 15)
+      lists the asset in `pirc-release.json` and `verify-draft` passes; the owner opens
+      the downloaded zip by the documented way (Device acceptance M1).
+      Changes: no `API_VERSION`, `NODE_PROTOCOL_VERSION` or schema change. A new asset
+      platform string appears in `pirc-release.json`. The Rust and Dart release
+      parsers read the platform as free text, so there is no format change; check that
+      the shared fixtures in `fixtures/release-info` still pass.
+      Deletes: the carried-over item "macOS builds are unsigned and not notarized".
+
+14. **Web performance acceptance.** A separate pass already works on keyboard and
+    Markdown rebuilds and on the 105 Chinese fallback font families on Web
+    (`apps/app/lib/src/web_cjk_fonts.dart`). M11 does not repeat that work; it
+    accepts the result on the final bundle.
+    - Method: the release bundle (`tool/build_web.sh`) behind the proxy, in the
+      owner's phone browser through Chrome remote debugging, and in a desktop
+      browser for comparison. Record, for the Chinese and the English UI, on a cold
+      and a warm start: the time to the first usable screen; frame times from the
+      DevTools Performance panel (p50, p95 and the count over 33 ms) while scrolling
+      a long conversation with code and tables, while a reply streams, while the
+      keyboard opens and closes with a draft, and while the language switches; and
+      the bytes transferred.
+    - Targets: the Android profile check in [app-ui-f.md](app-ui-f.md) (a 60 frames
+      per second target). The pass line for Web is open question 11; no number
+      here is one the owner chose.
+    - If issues remain: record each, with its trace, in [polish.md](polish.md) item
+      4 (M13 reliability) with a rerun, and run a spike on the options the engine
+      offers, without changing the renderer in M11: the WebAssembly build
+      (`flutter build web --wasm`, which needs the `Cross-Origin-Opener-Policy` and
+      `Cross-Origin-Embedder-Policy` headers for threads), fewer font families, and
+      a smaller first load by pruning the unused `canvaskit/` variants.
+      Done when: the measurements are in the commit message of this step (device,
+      browser and version, bundle version, the numbers) and the owner has answered
+      "accepted" or "carry to M13" for each issue.
+      Changes: none to the API, node protocol or schema.
+      Deletes: nothing.
+
+15. **Pre-releases `0.11.0-dev.3` and `0.11.0-dev.4` for device tests (owner).**
+    Moved here from M10 (2026-12-18). The owner publishes them with
+    [releasing.md](../docs/development/releasing.md); an agent prepares the version
+    bump and changelog commits when asked and never tags. dev.3 carries steps 1 to 14,
+    so one pair of releases tests everything. dev.4 must differ from dev.3 in the
+    app, the Gateway and the node (a version change is enough) and keep `apiVersion`
+    (P71). Each check names what it proves. - **D1 The Android in-app update, dev.3 to dev.4 (P70).** Install the dev.3 APK
+    from its GitHub release and pair it. Publish dev.4 and add it to the index.
+    Choose **Settings → About and updates → Update the app**. Proves: the
+    Gateway's `GET /api/updates` offers the app target; the app downloads from the
+    release and checks size and SHA-256 against `pirc-release.json`; the package
+    installer accepts the update over the existing install (same signing
+    certificate and package); the pairing, the token and the drafts survive.
+    Record: phone model and Android version, the versions before and after, the
+    screens (offer, download, Android's confirmation), the time taken, and the
+    failure paths if tried (airplane mode during the download, "Install unknown
+    apps" off, cancelling Android's prompt). - **D2 Participants across two hosts (P66, P73).** A Gateway host and a second
+    node host with its own updater (`pirc-updater native participate`, same-user
+    mode), both on dev.3. Approve the update to dev.4 in the app. Proves: the node
+    host's participant takes the plan (preflight, backup, swap, health), the plan
+    commits on both hosts, and About shows the node at dev.4 with no
+    `manualUpdate`. Then repeat with the node host's updater stopped during the
+    plan: the node is left out, shown as updated by hand, and caught up when the
+    updater returns inside the window. Record: both hosts' `pirc-updater
+--version` and `native status`, the plan journal lines, and `participant` and
+    `manualUpdate` in `GET /api/updates` before and after. - **D3 The 14-day window, reasoned and not waited (P73).** Read
+    `crates/pirc-updater/src/cross/tests.rs` and
+    `crates/pirc-conformance/tests/participants.rs`. Confirm that a time before, at
+    and after 14 days from the plan's commit is tested with an injected clock (add
+    the case if one is missing), that a lapsed node is shown as updated by hand,
+    and that the next approved plan takes it along from any release. Record the
+    test names. Proves the rule without a 14-day wait. - **D4 The node host's updater updates itself after a cross-host plan.** After
+    D2, on the node host, the same-user updater starts its transient job from the
+    new release and keeps the new updater when it answers within 60 seconds
+    (`docs/deploy/upgrades.md`, "The updater itself"). Proves the case the CI
+    harness does not run: the node host's own service manager restarting the
+    updater after a plan that started on another host. Do it on the host kind CI
+    lacks (a launchd node host, open question 13), then on Linux with
+    `systemd --user`. Record: the updater binary's version and path before and
+    after, the service manager's log lines, and what happens when the new updater
+    is made to fail (the previous one runs again). - **D5 Compose with real releases (optional, the owner's call).** Install dev.3
+    on a Linux host from the documented files and update to dev.4 from the app,
+    approving in the Web app. This is the first update between published
+    releases; the old outline left it for after 0.11.0.
+    Done when: the owner has recorded each check as passed, failed (with what
+    failed) or not run, and each failure has a fix commit or an entry in the plan.
+    Changes: none; the releases carry the changes of the steps above.
+    Deletes: "device checks of dev.3/dev.4 in M11" in the status table.
+
+16. **Device acceptance (owner).** The list below. An agent prepares the build, the
+    install files and a record sheet, in a working note `plans/m11-acceptance.md`
+    (moved to `plans/archive/` when step 17 closes the milestone, as M8's was). The
+    owner runs each item and writes pass, fail or not run, with the device and
+    version.
+
+    _Web_
+    - **W1 Web pairing from the phone.** A fresh Android install of dev.3 or later:
+      enter the Gateway address, the browser opens the approval page, approve in a
+      desktop browser, type the 6-digit code, and the phone is paired. Also deny,
+      let a request expire, and type a wrong code five times. Record: browsers,
+      timings, each end state.
+    - **W2 Management approval in a browser.** The phone asks for access
+      (`devices:read`, and `devices:pair` while step 17 is not done); approve at
+      `/?nativeManagement=`. Record: the capabilities shown and the result.
+    - **W3 Web Push delivery.** In desktop Chrome and Chrome on Android (and Firefox
+      or Safari on macOS if the owner wants them): turn it on, Send test, then a
+      real question with the tab closed. The click opens the question's check page;
+      answering on the phone closes the browser's notification. Check levels and
+      quiet hours. Record: browser versions, the delay, what the notification said
+      (English as sent, open question 3), the push service host shown in Settings.
+    - **W4 The same question on Web and on the phone at once** (moved from M8).
+      Record who wins and what each side shows.
+    - **W5 Browser acceptance of the approval-mode picker and its warning, and of
+      deleting a work item while its Node disconnects** (carried over; the old text
+      says "project deletion", the app's counterpart is deleting a session; the
+      owner confirms). Record the screens.
+    - **W6 Web performance** is the record of step 14.
+    - **W7 The iPhone items** of the carried-over list (installed-PWA Web Push on a
+      real iPhone, Safari keyboard and safe areas): open question 12.
+
+    _Compose_
+    - **C1** A fresh install on a Linux host that follows `docs/deploy/docker.md`
+      to the letter, with the owner's real proxy and identity provider. Record each
+      place the guide was wrong or unclear.
+    - **C2** Phone pairing through that proxy (needs step 7's rules): the two
+      routes work without login and every other `/api/` route still asks for it.
+    - **C3** The real browser approval of a bound `updates:apply` grant (P48): from
+      the phone choose Approve in a browser, open the address, check the kind, the
+      summary and the first 16 characters of the digest, and approve; the app claims
+      the grant once and the update goes on; a second use of the same grant is
+      refused. Proves what M10B left to M11.
+
+    _macOS_
+    - **M1** Download the zip from the dev.3 release, open it by the documented way,
+      and note how many steps the owner needed on their macOS version.
+    - **M2** Pair with v2, restart the app, and confirm it is still paired (the
+      Keychain) and that the token is in no plain file.
+    - **M3** Notifications while the app runs (step 12): permission, a question
+      while the window is in the background, the click.
+    - **M4** The Dock icon switches between light and dark with the app's
+      appearance and with the setting in General (`MainFlutterWindow.swift`,
+      `559250b0`, added 2026-12-18), also when the system appearance changes while
+      the app runs. Record which icon shows at launch (the bundle icon, by design:
+      the Dock shows it again after a launch).
+    - **M5** Tiers 1 and 2 in a long conversation; a message with a script shows the
+      static page and the note; the save and open panels.
+
+17. **Delete pairing v1 and close.** Last, after W1, W2, M2 and C2 are recorded as
+    passed on a build with steps 7 and 8 (v2 accepted on Web and on the phone,
+    P74). Until then v1 keeps working.
+    - Gateway: remove `POST /api/devices` (`pair_device` in
+      `crates/pirc-gateway/src/features.rs`) and `ManagementCapability::DevicesPair`
+      (`management.rs` and its route mapping; the pairing terms of the grant view
+      stay for v2). `GET /api/devices` and `DELETE /api/devices/{id}` stay. Tests
+      that make device tokens through `POST /api/devices`
+      (`crates/pirc-conformance/src/client.rs`, `tests/devices.rs` and the others
+      that call it) move to a helper that runs the v2 exchange as the fixture
+      identity. The affected snapshots (`devices__device_token_lifecycle`,
+      `devices__revocation_pending_until_the_node_answers`, `http__http_edges`) are
+      recorded from Linux CI logs only.
+    - App: delete `PairingLink`, `PairLinkInbox`, `PairingController` and the link
+      field of `PairingScreen`; the Devices page's "Pair a new device" dialog and
+      `DevicesApi.pair`, on Web and native; the `devices:pair` entries of
+      `ManagementApi`; the `pirc://pair` intent filter in `AndroidManifest.xml` and
+      the pairing-link parsing in `LinksChannel.kt` (the channel keeps
+      `openBrowser`); the scanner accepts the Gateway-address QR only; the v1
+      strings of both ARB files. The Web Devices page shows the panel of step 6.
+    - Docs: `gateway-and-node.md` "Device tokens", `reverse-proxy.md` "Device
+      tokens", `docs/architecture/native-management.md`, and the CHANGELOG (a link
+      from an older build no longer pairs).
+    - Close the milestone: update the status table, move the working note of step 16
+      to `plans/archive/`, update client.md "Web build (M11)" and the carried-over
+      list.
+      Done when: `rg -n 'pirc://pair|POST /api/devices|devices:pair'` finds only history
+      (CHANGELOG, `docs/development/historical-records.md`); `flutter analyze` and the
+      default suites pass for the workspace; the Kotlin unit tests pass; the Gateway
+      suites and the Linux conformance pass with the re-recorded snapshots; the owner
+      pairs one fresh phone on the final build with v2 only and confirms that the Web
+      Devices page lists and revokes but offers no v1 link.
+      Changes: removes a Gateway route and a management capability that an older app
+      can still ask for. The owner decides on `API_VERSION` (P71): the proposal is no
+      bump, because an older app loses only "Pair a new device" and the capability list
+      the Gateway announces stops offering it; the other choice is a bump, after which
+      older apps get `426` naming this release (open question 9). No
+      `NODE_PROTOCOL_VERSION` or schema change.
+      Deletes: v1, as listed above.
+
+### Changes that need the owner first
+
+| Step | Change                                                                                               | `API_VERSION`             | `NODE_PROTOCOL_VERSION` | DB schema |
+| ---- | ---------------------------------------------------------------------------------------------------- | ------------------------- | ----------------------- | --------- |
+| 7    | Opens two Gateway routes to the private network without login (a proxy change; the routes exist)     | no                        | no                      | no        |
+| 9    | A fourth image (`pirc-web`) in `pirc-images.env`, the updater's Compose plan and `pirc-release.json` | no                        | no                      | no        |
+| 13   | A new asset platform string, `macos-app`, in `pirc-release.json`                                     | no                        | no                      | no        |
+| 17   | Removes `POST /api/devices` and the `devices:pair` capability; conformance snapshots re-recorded     | proposal: no (question 9) | no                      | no        |
+
+Steps 2 to 6, 8 and 12 add no Gateway change. Web Push needs none: the routes, the
+keys and `kind: "web"` exist.
+
+### Open questions for the owner
+
+1. **Script documents.** No platform has an entry point for script-bearing HTML (M8
+   step 6, owner decision of 2026-11-27), so the Web iframe (P15) and the macOS
+   note have nothing to open them from. Options: (a) build the Web frame and the
+   note and add no entry point in 0.11.0; (b) add one entry point everywhere, for
+   example an `html` artifact in the result reader (`work/result_reader.dart`),
+   opened in the Web frame and shown statically, with the note, on macOS and
+   Android. Also: may the user ever turn network on inside the Web frame (P34
+   blocks it on macOS until the user activates it)? And does Android get the
+   "holds scripts" note too?
+2. **Remote images and media on Web.** The CSP lets the page load only its own
+   origin. Proposal: a tap on a held remote image opens its address in a new tab,
+   as the CSP comment says, and media stays a link on Web and macOS. The other
+   choice shows nothing.
+3. **Language of Web notifications.** The Gateway sends English `title` and `body`
+   and the words as `text: {key, args}` for apps that localize. Proposal: the
+   worker shows the English as sent (the old behaviour). The other choice: the
+   worker carries a small Traditional Chinese table and the page tells it the
+   language.
+4. **Offline start on Web.** Proposal: none, as the docs say now (nothing is cached,
+   and the proxy's login redirect is never cached). The old worker kept the last
+   page to start offline.
+5. **Notifications on macOS.** Which events (proposal: needs-you items and missed
+   schedule runs), and where the settings live (a local on/off per category is the
+   alternative to the Gateway's per-target preferences, which need a push target).
+6. **macOS distribution.** Zip or dmg; arm64 only (proposal, like the native
+   archive) or also Intel; the app name `pirc.app`.
+7. **Web Devices page and the manifest.** Replacement for "Pair a new device":
+   proposal, a QR of the Gateway address with three lines of instructions; the
+   other choice, the instructions only. And whether to drop `orientation:
+portrait-primary` from `manifest.json`.
+8. **Order with first-run onboarding (app-ui-f.md §11, stage 2b).** Proposal: step 8
+   (v2 always on, v1 still reachable) lands before 2b and 2b builds on it; v1 is
+   deleted in step 17 either way. Or 2b first, with the define still on.
+9. **`API_VERSION` for step 17.** No bump (proposal), or a bump.
+10. **The `pirc-web` image.** Proposal: a separate nginx image on `127.0.0.1:8788`
+    and a fourth image in the updater. The alternative, the bundle inside the
+    Gateway image served by the Gateway, reverses the decision that the Gateway
+    serves no Web client.
+11. **Web performance pass line.** Which frame times on a phone browser count as
+    accepted, and whether an issue that remains blocks 0.11.0 or goes to M13.
+12. **The iPhone items** of the carried-over list (installed-PWA Web Push on an
+    iPhone, Safari keyboard and safe areas). The direction of 2026-11 has no iOS app;
+    do these stay as Web checks or go?
+13. **Hosts and browsers for the device checks.** Which second host runs D2 and D4
+    (a Mac with launchd, a Linux machine), which Linux host runs C1 to C3, which
+    macOS version runs M1 (the instructions are written for macOS 15), and which
+    browsers W3 covers.
 
 ## M12 Embedded Tailscale
 
@@ -1642,8 +2296,9 @@ that commit.
 - **M8 (closed)** Required physical Android acceptance A–F is recorded in the
   [checklist](archive/m8-step8-acceptance.md). Optional public-relay test G1 is not
   recorded as passed. Cross-device Web/Android acceptance remains in M11.
-- **M11** Real Web Push delivery remains unverified; third-party relay testing is
-  not run without the owner's authorization.
+- **M11** Real Web Push delivery remains unverified (M11 step 3 builds it, Device
+  acceptance W3 checks it); third-party relay testing is not run without the owner's
+  authorization.
   (mobile.md, calendar.md, release-0.9.3.md)
 - **M8** Pairing credential lifetime: rotation before the 30-day expiry versus
   re-pairing, with a near-expiry warning (A7); decided by pairing v2. (old README
@@ -1654,14 +2309,17 @@ that commit.
   validation warnings, which today are only logged (M6 step 14). (modes.md § Phase 3)
   Still open: the page lists the modes, but the Gateway reports no source file or
   warnings yet.
-- **M11** `/api/hints` refuses any query key outside its hint names, so the Web build's
-  `client=` query is refused and its hint stream cannot connect.
+- **M11** (fixed in the Gateway: `open_hints` in `sockets.rs` takes `client=`; M11
+  step 1 checks it in a browser) `/api/hints` refused any query key outside its hint
+  names, so the Web build's `client=` query was refused and its hint stream could not
+  connect.
 - **M11** Answering the same question on Web and on the phone at the same time, once
   the Flutter Web build is served (moved from M8).
 - **M11** Browser acceptance of the approval-mode picker and warning, and of project
   deletion including recovery after a real Node disconnect; installed-PWA Web Push on
   a real iPhone; iOS Safari keyboard and safe areas. (old README § Manual validation)
-- **M11/M14** macOS builds are unsigned and not notarized. (old README § Manual
+- **M11/M14** macOS builds are unsigned and not notarized (decided in P74; M11
+  step 13 documents it). (old README § Manual
   validation)
 - **M14** Linux/NixOS: a full agent session with browser on a non-container x86_64
   host at native speed, boot-time tmpfiles, bubblewrap and `/proc` privacy cases (run
