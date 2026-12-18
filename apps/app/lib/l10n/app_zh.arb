@@ -1408,5 +1408,21 @@
   "appUpdateProblemInvalid": "這個發行版的檔案 pirc 無法安裝。",
   "appUpdateProblemSignature": "Android 拒絕了：這個版本的簽署金鑰與已安裝的 App 不同。請解除安裝 pirc、安裝新版本，再重新配對這支手機。",
   "appUpdateProblemIncompatible": "這支手機無法安裝這個版本。它需要 Android 10 以上的 64 位元 ARM 手機。",
-  "appUpdateProblemFailed": "Android 無法安裝這次更新。"
+  "appUpdateProblemFailed": "Android 無法安裝這次更新。",
+  "welcomeTitle": "歡迎使用 pirc",
+  "welcomeSubtitle": "和你的 pots 對話，需要時讓它們開始工作。",
+  "welcomeStart": "開始使用",
+  "welcomePreferences": "語言與外觀",
+  "pairingHelp": "說明",
+  "pairingHelpIntro": "在已登入 Gateway 的瀏覽器開啟「設定 → 裝置 → 配對新裝置」。這台裝置需要能透過私人網路連到 Gateway。",
+  "pairingHelpDeviceTokens": "裝置權杖與反向代理",
+  "pairingHelpTroubleshooting": "疑難排解",
+  "pairingHelpQuickstart": "快速開始：配對與第一個 pot",
+  "pairingManual": "手動輸入連結",
+  "pairingUseBrowser": "用瀏覽器配對",
+  "pairingUseLink": "用配對連結",
+  "pairingSuccess": "已配對並連線",
+  "firstPotTitle": "你的第一個 pot",
+  "firstPotSubtitle": "pots 會和你對話、記住重要的事，而且只會接下你允許的工作。",
+  "firstPotCreate": "建立第一個 pot"
 }

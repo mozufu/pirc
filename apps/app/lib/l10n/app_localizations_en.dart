@@ -5059,4 +5059,55 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appUpdateProblemFailed => 'Android could not install the update.';
+
+  @override
+  String get welcomeTitle => 'Welcome to pirc';
+
+  @override
+  String get welcomeSubtitle =>
+      'Chat with your pots, and let them open work when you choose.';
+
+  @override
+  String get welcomeStart => 'Get started';
+
+  @override
+  String get welcomePreferences => 'Language & appearance';
+
+  @override
+  String get pairingHelp => 'Help';
+
+  @override
+  String get pairingHelpIntro =>
+      'In a browser signed in to the Gateway, open Settings → Devices → Pair a new device. This device needs to reach the Gateway on your private network.';
+
+  @override
+  String get pairingHelpDeviceTokens => 'Device tokens and the reverse proxy';
+
+  @override
+  String get pairingHelpTroubleshooting => 'Troubleshooting';
+
+  @override
+  String get pairingHelpQuickstart => 'Quick start: pairing and first pot';
+
+  @override
+  String get pairingManual => 'Enter a link manually';
+
+  @override
+  String get pairingUseBrowser => 'Pair with a browser';
+
+  @override
+  String get pairingUseLink => 'Use a pairing link';
+
+  @override
+  String get pairingSuccess => 'Paired and connected';
+
+  @override
+  String get firstPotTitle => 'Your first pot';
+
+  @override
+  String get firstPotSubtitle =>
+      'Pots talk with you, remember what matters and only take on work you allow.';
+
+  @override
+  String get firstPotCreate => 'Create first pot';
 }

@@ -8557,6 +8557,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Android could not install the update.'**
   String get appUpdateProblemFailed;
+
+  /// No description provided for @welcomeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome to pirc'**
+  String get welcomeTitle;
+
+  /// No description provided for @welcomeSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat with your pots, and let them open work when you choose.'**
+  String get welcomeSubtitle;
+
+  /// No description provided for @welcomeStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Get started'**
+  String get welcomeStart;
+
+  /// No description provided for @welcomePreferences.
+  ///
+  /// In en, this message translates to:
+  /// **'Language & appearance'**
+  String get welcomePreferences;
+
+  /// No description provided for @pairingHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Help'**
+  String get pairingHelp;
+
+  /// No description provided for @pairingHelpIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'In a browser signed in to the Gateway, open Settings → Devices → Pair a new device. This device needs to reach the Gateway on your private network.'**
+  String get pairingHelpIntro;
+
+  /// No description provided for @pairingHelpDeviceTokens.
+  ///
+  /// In en, this message translates to:
+  /// **'Device tokens and the reverse proxy'**
+  String get pairingHelpDeviceTokens;
+
+  /// No description provided for @pairingHelpTroubleshooting.
+  ///
+  /// In en, this message translates to:
+  /// **'Troubleshooting'**
+  String get pairingHelpTroubleshooting;
+
+  /// No description provided for @pairingHelpQuickstart.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick start: pairing and first pot'**
+  String get pairingHelpQuickstart;
+
+  /// No description provided for @pairingManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a link manually'**
+  String get pairingManual;
+
+  /// No description provided for @pairingUseBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Pair with a browser'**
+  String get pairingUseBrowser;
+
+  /// No description provided for @pairingUseLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a pairing link'**
+  String get pairingUseLink;
+
+  /// No description provided for @pairingSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Paired and connected'**
+  String get pairingSuccess;
+
+  /// No description provided for @firstPotTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your first pot'**
+  String get firstPotTitle;
+
+  /// No description provided for @firstPotSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pots talk with you, remember what matters and only take on work you allow.'**
+  String get firstPotSubtitle;
+
+  /// No description provided for @firstPotCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Create first pot'**
+  String get firstPotCreate;
 }
 
 class _AppLocalizationsDelegate

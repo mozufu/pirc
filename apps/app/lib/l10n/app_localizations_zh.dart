@@ -4798,4 +4798,53 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appUpdateProblemFailed => 'Android 無法安裝這次更新。';
+
+  @override
+  String get welcomeTitle => '歡迎使用 pirc';
+
+  @override
+  String get welcomeSubtitle => '和你的 pots 對話，需要時讓它們開始工作。';
+
+  @override
+  String get welcomeStart => '開始使用';
+
+  @override
+  String get welcomePreferences => '語言與外觀';
+
+  @override
+  String get pairingHelp => '說明';
+
+  @override
+  String get pairingHelpIntro =>
+      '在已登入 Gateway 的瀏覽器開啟「設定 → 裝置 → 配對新裝置」。這台裝置需要能透過私人網路連到 Gateway。';
+
+  @override
+  String get pairingHelpDeviceTokens => '裝置權杖與反向代理';
+
+  @override
+  String get pairingHelpTroubleshooting => '疑難排解';
+
+  @override
+  String get pairingHelpQuickstart => '快速開始：配對與第一個 pot';
+
+  @override
+  String get pairingManual => '手動輸入連結';
+
+  @override
+  String get pairingUseBrowser => '用瀏覽器配對';
+
+  @override
+  String get pairingUseLink => '用配對連結';
+
+  @override
+  String get pairingSuccess => '已配對並連線';
+
+  @override
+  String get firstPotTitle => '你的第一個 pot';
+
+  @override
+  String get firstPotSubtitle => 'pots 會和你對話、記住重要的事，而且只會接下你允許的工作。';
+
+  @override
+  String get firstPotCreate => '建立第一個 pot';
 }
