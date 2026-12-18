@@ -32,7 +32,11 @@ class ChatListScreen extends ConsumerWidget {
     final filter = ref.watch(chatFilterProvider);
     final query = ref.watch(chatQueryProvider);
     final list = ref.watch(chatListProvider);
-    final (dot, status) = switch (ref.watch(appConnectionStateProvider)) {
+    final refreshing =
+        ref.watch(threadsProvider.select((value) => value.isLoading)) ||
+        ref.watch(potsProvider.select((value) => value.isLoading));
+    final connection = ref.watch(appConnectionStateProvider);
+    final (dot, status) = switch (connection) {
       AppConnectionState.online => (colors['status.success'], l10n.chatOnline),
       AppConnectionState.reconnecting || AppConnectionState.connecting => (
         colors['status.warning'],
@@ -103,6 +107,16 @@ class ChatListScreen extends ConsumerWidget {
           ),
           Expanded(
             child: switch (list) {
+              AsyncData(:final value)
+                  when connection == AppConnectionState.online &&
+                      !refreshing &&
+                      value.all.isEmpty &&
+                      filter == ChatFilter.all &&
+                      query.trim().isEmpty =>
+                _FirstPotEmpty(
+                  key: const ValueKey('first-pot-empty'),
+                  onCreate: () => context.go(chatLocation(newPotKey)),
+                ),
               AsyncValue(:final value?) => _Rows(
                 list: value,
                 rows: value.shown(filter, query),
@@ -175,7 +189,7 @@ class _Rows extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
-    if (list.all.isEmpty && !searching) {
+    if (list.all.isEmpty && filter == ChatFilter.all && !searching) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(PircSpacing.stackXl),
@@ -472,6 +486,95 @@ class _AddRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The first usable Chat empty state: a quiet static brand mark, the first
+/// pot's title and one sentence, and one primary action into the existing
+/// New pot flow. Shown only for a current, successful, online, unfiltered
+/// empty list; loading, stale, offline, failed and filtered states keep
+/// their own views.
+class _FirstPotEmpty extends StatelessWidget {
+  const _FirstPotEmpty({super.key, required this.onCreate});
+
+  final VoidCallback onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final text = Theme.of(context).textTheme;
+    final colors = PircColorTokens.of(context);
+    const vertical = PircSpacing.stackXl;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final minHeight = constraints.maxHeight > vertical * 2
+            ? constraints.maxHeight - vertical * 2
+            : 0.0;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(
+            horizontal: PircSpacing.gutterPhone,
+            vertical: vertical,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 340),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ExcludeSemantics(
+                      child: Container(
+                        key: const ValueKey('first-pot-mark'),
+                        width: 56,
+                        height: 56,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: colors['accent.default'],
+                          borderRadius: BorderRadius.circular(PircRadius.lg),
+                        ),
+                        child: Text(
+                          'π',
+                          style: TextStyle(
+                            color: colors['accent.on'],
+                            fontSize: PircType.display.size,
+                            height: 1,
+                            fontWeight: pircFontWeight(PircType.display.weight),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: PircSpacing.stackLg),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        l10n.firstPotTitle,
+                        textAlign: TextAlign.center,
+                        style: text.headlineSmall,
+                      ),
+                    ),
+                    const SizedBox(height: PircSpacing.stackSm),
+                    Text(
+                      l10n.firstPotSubtitle,
+                      textAlign: TextAlign.center,
+                      style: text.bodyMedium?.copyWith(
+                        color: colors['text.secondary'],
+                      ),
+                    ),
+                    const SizedBox(height: PircSpacing.stackXl),
+                    FilledButton(
+                      key: const ValueKey('first-pot-create'),
+                      onPressed: onCreate,
+                      child: Text(l10n.firstPotCreate),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -1,15 +1,25 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/chat/chat_data.dart';
 import 'package:pirc_app/src/chat/chat_list_screen.dart';
 import 'package:pirc_app/src/chat/new_group_screen.dart';
+import 'package:pirc_app/src/chat/new_pot_screen.dart';
 import 'package:pirc_app/src/chat/pot_conversation_screen.dart';
+import 'package:pirc_app/src/connection/connection.dart';
+import 'package:pirc_app/src/connection/hints.dart';
+import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/platform/notifications.dart';
+import 'package:pirc_app/src/platform/push.dart';
 import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_app/src/router.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/chat_fixtures.dart';
 import 'support/fonts.dart';
@@ -21,6 +31,8 @@ Future<FakeGateway> _pumpChat(
   ChatFixture? fixture,
   double width = 375,
   String location = '/chat',
+  NotificationsPlatform? notifications,
+  PushPlatform? push,
 }) async {
   final gateway = (fixture ?? ChatFixture()).install();
   await pumpApp(
@@ -28,10 +40,47 @@ Future<FakeGateway> _pumpChat(
     gateway: gateway,
     width: width,
     location: location,
+    notifications: notifications,
+    push: push,
     overrides: [clockProvider.overrideWithValue(() => fixedNow)],
     reduceMotion: true,
   );
   return gateway;
+}
+
+ChatFixture _emptyChat() {
+  final fixture = ChatFixture()
+    ..pots.clear()
+    ..threads.clear();
+  return fixture;
+}
+
+class _HoldPotsGateway extends FakeGateway {
+  Completer<ApiResponse>? holdPots;
+
+  @override
+  Future<ApiResponse> answer(ApiRequest request) async {
+    final hold = holdPots;
+    if (hold != null &&
+        request.method == 'GET' &&
+        request.path == '/api/pots') {
+      requests.add(request);
+      return hold.future;
+    }
+    return super.answer(request);
+  }
+}
+
+String _location(ProviderContainer container) => container
+    .read(routerProvider)
+    .routeInformationProvider
+    .value
+    .uri
+    .toString();
+
+Future<void> _back(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
 }
 
 List<String> _rowTitles(WidgetTester tester) => [
@@ -336,13 +385,21 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    appTest('empty state: one line and "New pot"', (tester) async {
-      final fixture = ChatFixture()
-        ..pots.clear()
-        ..threads.clear();
-      await _pumpChat(tester, fixture: fixture);
-      expect(find.text('No pots or groups yet'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'New pot'));
+    appTest('empty state: first-pot copy and one primary "Create first '
+        'pot"', (tester) async {
+      await _pumpChat(tester, fixture: _emptyChat());
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+      expect(find.text('Your first pot'), findsOneWidget);
+      expect(
+        find.text(
+          'Pots talk with you, remember what matters and only take on work '
+          'you allow.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('No pots or groups yet'), findsNothing);
+      expect(find.byType(FilledButton), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Create first pot'));
       await tester.pumpAndSettle();
       expect(find.text('1 / 4 · Look and personality'), findsOneWidget);
     });
@@ -432,6 +489,363 @@ void main() {
         ),
       );
       expect(avatar.image, isA<MemoryImage>());
+    });
+  });
+
+  group('first-pot empty state', () {
+    appTest('Create first pot opens the existing route once; Cancel and '
+        'system Back return to the first-pot state', (tester) async {
+      final fixture = _emptyChat();
+      final gateway = fixture.install();
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        location: '/chat',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      expect(_location(container), '/chat');
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+      expect(
+        gateway.requests.where((request) => request.method != 'GET'),
+        isEmpty,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('first-pot-create')));
+      await tester.pumpAndSettle();
+      expect(_location(container), '/chat?open=new-pot');
+      expect(find.byType(NewPotScreen), findsOneWidget);
+      expect(find.text('1 / 4 · Look and personality'), findsOneWidget);
+      expect(
+        gateway.requests.where((request) => request.method != 'GET'),
+        isEmpty,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('pot-cancel')));
+      await tester.pumpAndSettle();
+      expect(_location(container), '/chat');
+      expect(find.byType(NewPotScreen), findsNothing);
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('first-pot-create')));
+      await tester.pumpAndSettle();
+      expect(_location(container), '/chat?open=new-pot');
+      await _back(tester);
+      expect(_location(container), '/chat');
+      expect(find.byType(NewPotScreen), findsNothing);
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+      expect(find.text('Your first pot'), findsOneWidget);
+    });
+
+    appTest('narrow width and 200% text scroll without clipping and open '
+        'New pot', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final container = await pumpApp(
+        tester,
+        gateway: _emptyChat().install(),
+        width: 320,
+        height: 568,
+        location: '/chat',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final create = find.byKey(const ValueKey('first-pot-create'));
+      expect(
+        tester.getSize(create).height,
+        greaterThanOrEqualTo(PircSize.touchTargetMin),
+      );
+      await tester.ensureVisible(create);
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(create);
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(320));
+      expect(rect.top, greaterThanOrEqualTo(0));
+      expect(rect.bottom, lessThanOrEqualTo(568));
+      expect(tester.widget<FilledButton>(create).onPressed, isNotNull);
+      expect(_location(container), '/chat');
+      expect(tester.takeException(), isNull);
+    });
+
+    appTest('light and dark use their semantic tokens', (tester) async {
+      final container = await pumpApp(
+        tester,
+        gateway: _emptyChat().install(),
+        width: 375,
+        location: '/chat',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      void expectColors(Brightness brightness) {
+        final colors = PircTheme.colors(brightness);
+        final mark = tester.widget<Container>(
+          find.byKey(const ValueKey('first-pot-mark')),
+        );
+        expect(
+          (mark.decoration! as BoxDecoration).color,
+          colors['accent.default'],
+        );
+        expect(
+          tester.widget<Text>(find.text('π')).style?.color,
+          colors['accent.on'],
+        );
+        expect(
+          tester.widget<Text>(find.text('Your first pot')).style?.color,
+          colors['text.primary'],
+        );
+        expect(
+          tester
+              .widget<Text>(find.textContaining('Pots talk with you'))
+              .style
+              ?.color,
+          colors['text.secondary'],
+        );
+        final label = find.descendant(
+          of: find.byKey(const ValueKey('first-pot-create')),
+          matching: find.text('Create first pot'),
+        );
+        expect(
+          DefaultTextStyle.of(tester.element(label)).style.color,
+          colors['action.onPrimary'],
+        );
+      }
+
+      container.read(themeModeProvider.notifier).select(ThemeMode.light);
+      await tester.pumpAndSettle();
+      expectColors(Brightness.light);
+      container.read(themeModeProvider.notifier).select(ThemeMode.dark);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+      expectColors(Brightness.dark);
+    });
+
+    appTest('the empty state and New pot ask for no permission', (
+      tester,
+    ) async {
+      final notifications = FakeNotifications();
+      final push = FakePush();
+      final gateway = await _pumpChat(
+        tester,
+        fixture: _emptyChat(),
+        notifications: notifications,
+        push: push,
+      );
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('first-pot-create')));
+      await tester.pumpAndSettle();
+      expect(find.byType(NewPotScreen), findsOneWidget);
+      expect(notifications.asked, 0);
+      expect(notifications.overlayPages, 0);
+      expect(notifications.settingsOpened, 0);
+      expect(push.calls.where((call) => call != 'configure'), isEmpty);
+      expect(push.calls.where((call) => call.startsWith('enable')), isEmpty);
+      expect(
+        gateway.requests.where((request) => request.method != 'GET'),
+        isEmpty,
+      );
+    });
+
+    appTest('search and filters replace the state; clearing restores it', (
+      tester,
+    ) async {
+      await _pumpChat(tester, fixture: _emptyChat());
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'missing');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
+      expect(find.text('No chats here.'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+
+      await _chip(tester, 'Unread');
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
+      expect(find.text('No chats here.'), findsOneWidget);
+
+      await _chip(tester, 'Pots');
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
+      expect(find.text('New pot'), findsOneWidget);
+
+      await tester.drag(
+        find.byType(FilterChips<ChatFilter>),
+        const Offset(200, 0),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+    });
+
+    appTest('existing pots are never replaced by the first-pot state', (
+      tester,
+    ) async {
+      await _pumpChat(tester);
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
+      expect(_rowTitles(tester), hasLength(6));
+      expect(find.byType(Avatar), findsWidgets);
+    });
+
+    appTest('loading and stale reads keep the first-pot state hidden', (
+      tester,
+    ) async {
+      final fixture = _emptyChat();
+      final gateway = _HoldPotsGateway();
+      fixture.install(gateway);
+      gateway.holdPots = Completer<ApiResponse>();
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        location: '/chat',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+        settle: false,
+      );
+      for (
+        var i = 0;
+        i < 20 &&
+            container.read(appConnectionStateProvider) !=
+                AppConnectionState.online;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(
+        container.read(appConnectionStateProvider),
+        AppConnectionState.online,
+      );
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(ChatListScreen),
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+
+      final initial = gateway.holdPots!;
+      gateway.holdPots = null;
+      initial.complete(reply(200, {'pots': <Object?>[]}));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+
+      final before = gateway.sent('GET', '/api/pots').length;
+      gateway.holdPots = Completer<ApiResponse>();
+      gateway.socket('/api/hints')!.push({'type': 'pots_changed'});
+      for (
+        var i = 0;
+        i < 20 && gateway.sent('GET', '/api/pots').length == before;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(gateway.sent('GET', '/api/pots').length, before + 1);
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
+
+      final refresh = gateway.holdPots!;
+      gateway.holdPots = null;
+      refresh.complete(reply(200, {'pots': <Object?>[]}));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+    });
+
+    appTest('a failed read never becomes the first-pot state', (tester) async {
+      final fixture = _emptyChat();
+      final gateway = fixture.install();
+      var fail = true;
+      gateway.json['GET /api/threads'] = (_) =>
+          fail ? apiError(500, 'internal') : {'threads': fixture.threads};
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        location: '/chat',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
+      expect(find.text('The list could not be loaded.'), findsOneWidget);
+      fail = false;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+    });
+
+    appTest('reconnecting hides the first-pot state until online again', (
+      tester,
+    ) async {
+      final gateway = _emptyChat().install();
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        location: '/chat',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+      gateway.socket('/api/hints')!.serverClose(4400);
+      await tester.pump();
+      await tester.pump();
+      expect(
+        container.read(appConnectionStateProvider),
+        AppConnectionState.reconnecting,
+      );
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
+      expect(find.text('Reconnecting…'), findsWidgets);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(appConnectionStateProvider),
+        AppConnectionState.online,
+      );
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+    });
+
+    appTest('opening and leaving New pot preserves preferences, saved '
+        'gateway and choices', (tester) async {
+      final gateway = _emptyChat().install();
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        location: '/chat',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      container.read(themeModeProvider.notifier).select(ThemeMode.dark);
+      container.read(languageProvider.notifier).select('zh-TW');
+      container.read(startTabProvider.notifier).select('/chat');
+      await tester.pumpAndSettle();
+      expect(find.text('你的第一個 pot'), findsOneWidget);
+      final beforePrefs = await SharedPreferences.getInstance();
+      final before = {
+        for (final key in beforePrefs.getKeys()) key: beforePrefs.get(key)!,
+      };
+      expect(before[PrefKeys.gatewayUrl], 'https://gateway.test/');
+
+      await tester.tap(find.byKey(const ValueKey('first-pot-create')));
+      await tester.pumpAndSettle();
+      await _back(tester);
+      expect(find.byKey(const ValueKey('first-pot-empty')), findsOneWidget);
+      expect(find.text('你的第一個 pot'), findsOneWidget);
+      expect(container.read(themeModeProvider), ThemeMode.dark);
+      expect(container.read(languageProvider), 'zh-TW');
+      expect(container.read(startTabProvider), '/chat');
+      final afterPrefs = await SharedPreferences.getInstance();
+      final after = {
+        for (final key in afterPrefs.getKeys()) key: afterPrefs.get(key)!,
+      };
+      expect(after, equals(before));
+      expect(
+        gateway.requests.where((request) => request.method != 'GET'),
+        isEmpty,
+      );
     });
   });
 
