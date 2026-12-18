@@ -1,3 +1,15 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M4,3h16v14H9l-5,4zM7,6v2h10V6zM7,10v2h7v-2z" />
+<!-- The app icon's mark (docs/design/brand/app-icon-dark.svg) as a white status bar
+     silhouette: the glyph's 160-unit coordinates, cropped to a 128-unit square (a 2 dp margin at 24 dp) around it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="128" android:viewportHeight="128">
+    <group android:translateX="-13.5" android:translateY="-22">
+        <path
+            android:pathData="M35,44H83C132,44 132,107 83,107H59M81,107Q102,116 121,128"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="20"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M25,119a10,10 0,1 0,20 0a10,10 0,1 0,-20 0z" />
+    </group>
 </vector>
