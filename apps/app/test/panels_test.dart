@@ -10,7 +10,9 @@ import 'package:pirc_app/src/connection/connection_screens.dart';
 import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/platform/files.dart';
 import 'package:pirc_app/src/platform/media.dart';
+import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/work/panels/browser_panel.dart';
+import 'package:pirc_app/src/work/panels/files_panel.dart';
 import 'package:pirc_app/src/work/panels/panel_container.dart';
 import 'package:pirc_app/src/work/panels/terminal_panel.dart';
 import 'package:pirc_app/src/work/work_conversation.dart';
@@ -189,6 +191,101 @@ Future<FixtureSession> _open(
   return s;
 }
 
+Uri _panelLocation(ProviderContainer container) =>
+    container.read(routerProvider).routeInformationProvider.value.uri;
+
+bool _hasScrimOverlay(WidgetTester tester) {
+  final token = PircColorTokens(PircTheme.colors(Brightness.light))['scrim'];
+  for (final element in find.byType(ColoredBox).evaluate()) {
+    final color = (element.widget as ColoredBox).color;
+    if (color.a == 0) continue;
+    if ((color.r - token.r).abs() < 0.001 &&
+        (color.g - token.g).abs() < 0.001 &&
+        (color.b - token.b).abs() < 0.001) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void _expectHiddenWorkInput(WidgetTester tester) {
+  final field = find.byKey(const Key('composer-field'), skipOffstage: false);
+  expect(field, findsOneWidget, reason: 'the work composer stays mounted');
+  bool any<T extends Widget>(bool Function(T) test) => tester
+      .widgetList<T>(
+        find.ancestor(of: field, matching: find.byType(T, skipOffstage: false)),
+      )
+      .any(test);
+  expect(
+    any<ExcludeSemantics>((widget) => widget.excluding),
+    isTrue,
+    reason: 'hidden input is excluded from semantics',
+  );
+  expect(
+    any<ExcludeFocus>((widget) => widget.excluding),
+    isTrue,
+    reason: 'hidden input cannot take focus',
+  );
+  expect(
+    any<IgnorePointer>((widget) => widget.ignoring),
+    isTrue,
+    reason: 'hidden input cannot take a tap',
+  );
+}
+
+Future<(FixtureSession, ProviderContainer)> _openFiles(
+  WidgetTester tester, {
+  required double width,
+  required double height,
+  int extraFiles = 40,
+}) async {
+  final s = FixtureSession('joined-mid-stream.json');
+  final gateway = s.install();
+  gateway.routes.add((request) {
+    if (request.path == '$_base/files') {
+      if (request.query['path'] == 'lib') {
+        return reply(200, {
+          'path': 'lib',
+          'entries': [
+            {'name': 'main.dart', 'kind': 'file', 'size': 20},
+            for (var i = 0; i < extraFiles; i++)
+              {'name': 'lib-$i.txt', 'kind': 'file', 'size': 20},
+          ],
+          'truncated': false,
+        });
+      }
+      return reply(200, {
+        'path': '',
+        'entries': [
+          {'name': 'lib', 'kind': 'dir'},
+          {'name': 'README.md', 'kind': 'file', 'size': 12},
+          for (var i = 0; i < extraFiles; i++)
+            {'name': 'note-$i.txt', 'kind': 'file', 'size': 12},
+        ],
+        'truncated': false,
+      });
+    }
+    if (request.path == '$_base/files/content') {
+      return reply(200, {
+        'path': request.query['path'],
+        'size': 20,
+        'binary': false,
+        'truncated': false,
+        'content': 'void main() {}',
+      });
+    }
+    return null;
+  });
+  final container = await pumpApp(
+    tester,
+    gateway: gateway,
+    width: width,
+    height: height,
+    location: '/work?open=s2&side=panel:files',
+  );
+  return (s, container);
+}
+
 void main() {
   group('the container', () {
     for (final (width, beside) in [
@@ -219,6 +316,112 @@ void main() {
         },
       );
     }
+
+    for (final (width, bodyWidth) in [(375.0, 375.0), (700.0, 623.0)]) {
+      appTest('$width wide: work side stays a full page with no barrier or '
+          'scrim over the rail', (tester) async {
+        await _openFiles(tester, width: width, height: 900, extraFiles: 4);
+        expect(find.byType(PanelContainer), findsOneWidget);
+        expect(
+          tester.getSize(find.byType(PanelContainer)).width,
+          closeTo(bodyWidth, 1),
+          reason: 'the panel fills the page, not the 440 side width',
+        );
+        expect(find.byKey(const ValueKey('side-barrier')), findsNothing);
+        expect(_hasScrimOverlay(tester), isFalse);
+        final scaffold = tester.widget<AdaptiveScaffold>(
+          find.byType(AdaptiveScaffold),
+        );
+        expect(scaffold.sideFullPage, isTrue);
+        expect(scaffold.onSideDismiss, isNull);
+        _expectHiddenWorkInput(tester);
+      });
+    }
+
+    appTest('files: folder path, listing scroll, opened file and content '
+        'survive 700→1000→1300→700', (tester) async {
+      final (_, container) = await _openFiles(
+        tester,
+        width: 700,
+        height: 600,
+        extraFiles: 40,
+      );
+      expect(find.byType(PanelContainer), findsOneWidget);
+      expect(
+        tester.getSize(find.byType(PanelContainer)).width,
+        closeTo(623, 1),
+      );
+      await tester.tap(find.text('lib'));
+      await tester.pumpAndSettle();
+      expect(find.text('/ lib'), findsOneWidget);
+      final listing = find.descendant(
+        of: find.byType(FilesPanel),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      );
+      expect(listing, findsOneWidget);
+      await tester.drag(listing, const Offset(0, -240));
+      await tester.pumpAndSettle();
+      final listingState = tester.state<ScrollableState>(listing);
+      final listingPixels = listingState.position.pixels;
+      expect(listingPixels, greaterThan(0));
+      expect(_panelLocation(container).queryParameters, {
+        'open': 's2',
+        'side': 'panel:files',
+      });
+
+      for (final (width, panelWidth) in [
+        (1000.0, 602.0),
+        (1300.0, 400.0),
+        (700.0, 623.0),
+      ]) {
+        tester.view.physicalSize = Size(width, 600);
+        await tester.pumpAndSettle();
+        expect(_panelLocation(container).queryParameters, {
+          'open': 's2',
+          'side': 'panel:files',
+        }, reason: '$width location');
+        expect(tester.takeException(), isNull, reason: '$width');
+        expect(
+          tester.getSize(find.byType(PanelContainer)).width,
+          closeTo(panelWidth, 1),
+          reason: '$width panel width',
+        );
+        expect(find.text('/ lib'), findsOneWidget, reason: '$width path');
+        expect(
+          identical(tester.state<ScrollableState>(listing), listingState),
+          isTrue,
+          reason: '$width listing element',
+        );
+        expect(
+          listingState.position.pixels,
+          closeTo(listingPixels, 0.5),
+          reason: '$width listing scroll',
+        );
+      }
+
+      // Open a file from the folder and check its path and content over the
+      // same width changes.
+      await tester.drag(listing, const Offset(0, 300));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('main.dart'));
+      await tester.pumpAndSettle();
+      expect(find.text('void main() {}'), findsOneWidget);
+      expect(find.text('/ lib'), findsOneWidget);
+      for (final width in [1000.0, 1300.0, 700.0]) {
+        tester.view.physicalSize = Size(width, 600);
+        await tester.pumpAndSettle();
+        expect(_panelLocation(container).queryParameters, {
+          'open': 's2',
+          'side': 'panel:files',
+        }, reason: '$width location');
+        expect(find.text('void main() {}'), findsOneWidget, reason: '$width');
+        expect(find.text('/ lib'), findsOneWidget, reason: '$width path');
+      }
+    });
   });
 
   group('states', () {

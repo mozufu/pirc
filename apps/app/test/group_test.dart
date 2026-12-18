@@ -668,6 +668,53 @@ void main() {
       expect(_location(container).toString(), _group);
       expect(find.byType(GroupInfoScreen), findsNothing);
     });
+
+    appTest('at tablet width the scrim over the rail closes it once without '
+        'switching tabs', (tester) async {
+      final (_, container) = await _pump(
+        tester,
+        GroupFixture(),
+        location: _info,
+        width: 700,
+        height: 812,
+      );
+      expect(find.byType(GroupInfoScreen), findsOneWidget);
+      final work = find.text('Work');
+      expect(work, findsOneWidget);
+      final rail = tester.getCenter(work);
+      expect(rail.dx, lessThan(76));
+      await tester.tapAt(rail);
+      await tester.pumpAndSettle();
+      expect(_location(container).toString(), _group);
+      expect(find.byType(GroupInfoScreen), findsNothing);
+      expect(find.byType(GroupConversationScreen), findsOneWidget);
+      final scaffold = tester.widget<AdaptiveScaffold>(
+        find.byType(AdaptiveScaffold),
+      );
+      expect(scaffold.selectedIndex, 0);
+    });
+
+    appTest('at tablet width a rightward swipe on the 440 pane closes it '
+        'once', (tester) async {
+      final (_, container) = await _pump(
+        tester,
+        GroupFixture(),
+        location: _info,
+        width: 700,
+        height: 812,
+      );
+      final side = tester.getRect(find.byType(GroupInfoScreen));
+      expect(side.width, closeTo(440, 0.5));
+      await tester.timedDragFrom(
+        side.center,
+        const Offset(260, 0),
+        const Duration(milliseconds: 400),
+      );
+      await tester.pumpAndSettle();
+      expect(_location(container).toString(), _group);
+      expect(find.byType(GroupInfoScreen), findsNothing);
+      expect(find.byType(GroupConversationScreen), findsOneWidget);
+    });
   });
 
   group('golden images', () {
