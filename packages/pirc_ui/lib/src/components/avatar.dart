@@ -4,6 +4,9 @@ import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
 
+export 'pot_avatar.dart';
+export 'pot_state.dart';
+
 /// The four avatar sizes of `e-av` (E spec § 10): 28, 36, 48 and 88.
 enum AvatarSize {
   sm(28, 12),
