@@ -421,64 +421,65 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
     final nodes = ref.watch(nodesProvider).value ?? const <NodeInfo>[];
     final ready =
         _node != null &&
         _name.text.trim().isNotEmpty &&
         _path.text.trim().isNotEmpty &&
         !_busy;
-    return AlertDialog(
-      title: Text(l10n.projectNew),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            PircSelectFormField<String>(
-              key: const Key('project-host'),
-              initialValue: _node,
-              hint: l10n.projectHost,
-              semanticLabel: l10n.projectHost,
-              options: [
-                for (final node in nodes)
-                  PircSelectOption(value: node.id, label: node.id),
-              ],
-              onChanged: (v) => setState(() => _node = v),
+    return PircFormDialog(
+      key: const ValueKey('project-form'),
+      title: l10n.projectNew,
+      cancelLabel: l10n.cancel,
+      saveLabel: l10n.projectCreate,
+      cancelKey: const ValueKey('project-cancel'),
+      saveKey: const Key('project-create'),
+      onCancel: () => Navigator.pop(context),
+      onSave: ready ? _create : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: PircSpacing.stackMd,
+        children: [
+          PircSelectFormField<String>(
+            key: const Key('project-host'),
+            initialValue: _node,
+            hint: l10n.projectHost,
+            semanticLabel: l10n.projectHost,
+            options: [
+              for (final node in nodes)
+                PircSelectOption(value: node.id, label: node.id),
+            ],
+            onChanged: (v) => setState(() => _node = v),
+          ),
+          TextField(
+            key: const Key('project-name'),
+            controller: _name,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: l10n.projectName),
+          ),
+          TextField(
+            key: const Key('project-path'),
+            controller: _path,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: l10n.projectPath,
+              hintText: '~/code/project',
             ),
-            TextField(
-              key: const Key('project-name'),
-              controller: _name,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(labelText: l10n.projectName),
-            ),
-            TextField(
-              key: const Key('project-path'),
-              controller: _path,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: l10n.projectPath,
-                hintText: '~/code/project',
+          ),
+          if (_error != null)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _error!,
+                key: const ValueKey('project-error'),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: colors['status.danger']),
               ),
             ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(_error!),
-              ),
-          ],
-        ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          key: const Key('project-create'),
-          onPressed: ready ? _create : null,
-          child: Text(l10n.projectCreate),
-        ),
-      ],
     );
   }
 }

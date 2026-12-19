@@ -49,6 +49,12 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
   `test/goldens/overlay_{dialog,sheet,snackbar}_*.png`; app `apps/app/test/theme_test.dart`, `trust_test.dart`, `screens_golden_test.dart`,
   `goldens/approval_*.png`, `notifications_*.png`.
 
+## PircFormDialog (responsive creation/edit forms)
+
+- **Symbols/behavior:** `PircFormDialog` (`packages/pirc_ui/lib/src/components/pirc_form_dialog.dart`, exported from `pirc_ui.dart`). On a phone or limited-height window (either safe-area extent below `PircBreakpoints.portrait` 600), it fills the available safe area with a fixed `surface.page` Cancel / title / Save header and a scrolling `surface.page` body constrained to 520; on tablet/desktop it uses the tuned pirc `AlertDialog` with a 420-wide scrolling body and fixed title/actions. It owns keyboard-inset padding on the full-screen branch, keeps focused fields (whole `InputDecorator`, helper/error included) above the IME and below the fixed header, and preserves route dismiss/cancel/save semantics from the caller. Header uses the pirc top-bar 56 minimum, `titleSmall`, `line.hairline`, ink text buttons and the filled primary action; the compact body uses 12 field gaps and stacks date/time pairs under large text or narrow widths.
+- **Tokens/difference:** `surface.page`/`surface.layer`, `line.hairline`, `text.primary`, `accent.default`, `PircRadius`, `PircSpacing`, `PircSize.topBar`/`touchTargetMin`, `PircElevationTokens.overlayFloat` via the dialog theme, and `PircMotionPolicy` for focus scrolling. Nearest E25/E26 dialog and pirc full-screen top bar (New pot, appearance editor); no dedicated mock. Unlike the stock AlertDialog content, the shared form scrolls the whole field column above the keyboard and never moves the header actions under the IME.
+- **Code/tests:** `lib/src/components/pirc_form_dialog.dart`; gallery `test/support/pirc_form_dialog_gallery.dart`; `test/form_dialog_test.dart`; app callers `apps/app/lib/src/work/project_screen.dart` and `apps/app/lib/src/calendar/calendar_forms.dart`, app tests `apps/app/test/creation_forms_test.dart`.
+
 ## P0-2d Fields and rows
 
 - **Symbols/tokens:** `inputDecorationTheme`, `listTileTheme`, `checkboxTheme`, `radioTheme`, `textSelectionTheme` in `PircTheme.of`. Input

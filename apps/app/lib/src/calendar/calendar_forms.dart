@@ -120,94 +120,147 @@ class _EventFormState extends State<EventForm> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    Widget field(String key, TextEditingController c, String label) => Expanded(
-      child: TextField(
-        key: Key(key),
-        controller: c,
-        decoration: InputDecoration(labelText: label),
+    Widget whenRow({
+      required String dateKey,
+      required TextEditingController dateController,
+      required String dateLabel,
+      required String timeKey,
+      required TextEditingController timeController,
+    }) => _EventWhenRow(
+      dateKey: Key(dateKey),
+      dateController: dateController,
+      dateLabel: dateLabel,
+      timeKey: Key(timeKey),
+      timeController: timeController,
+      timeLabel: l10n.eventTime,
+      allDay: _allDay,
+    );
+    return PircFormDialog(
+      key: const ValueKey('event-form'),
+      title: widget.initial['title'] == null ? l10n.eventNew : l10n.eventEdit,
+      cancelLabel: l10n.cancel,
+      saveLabel: l10n.save,
+      cancelKey: const ValueKey('event-cancel'),
+      saveKey: const ValueKey('event-save'),
+      onCancel: () => Navigator.pop(context),
+      onSave: () {
+        if (_title.text.trim().isEmpty) return;
+        Navigator.pop(context, _spec);
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: PircSpacing.stackMd,
+        children: [
+          TextField(
+            key: const Key('event-title'),
+            controller: _title,
+            decoration: InputDecoration(labelText: l10n.eventTitle),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.eventAllDay),
+            value: _allDay,
+            onChanged: (v) => setState(() => _allDay = v),
+          ),
+          whenRow(
+            dateKey: 'event-start-date',
+            dateController: _startDate,
+            dateLabel: l10n.eventStart,
+            timeKey: 'event-start-time',
+            timeController: _startTime,
+          ),
+          whenRow(
+            dateKey: 'event-end-date',
+            dateController: _endDate,
+            dateLabel: l10n.eventEnd,
+            timeKey: 'event-end-time',
+            timeController: _endTime,
+          ),
+          PircSelectFormField<String>(
+            key: const Key('event-repeat'),
+            initialValue: _repeat,
+            label: l10n.eventRepeat,
+            options: [
+              for (final (value, label) in [
+                ('none', l10n.repeatNone),
+                ('daily', l10n.repeatDaily),
+                ('weekly', l10n.repeatWeekly),
+                ('monthly', l10n.repeatMonthly),
+                ('yearly', l10n.repeatYearly),
+              ])
+                PircSelectOption(value: value, label: label),
+            ],
+            onChanged: (v) => setState(() => _repeat = v),
+          ),
+          TextField(
+            key: const ValueKey('event-location'),
+            controller: _location,
+            decoration: InputDecoration(labelText: l10n.eventLocation),
+          ),
+          TextField(
+            key: const ValueKey('event-notes'),
+            controller: _description,
+            maxLines: 3,
+            decoration: InputDecoration(labelText: l10n.eventNotes),
+          ),
+        ],
       ),
     );
-    return AlertDialog(
-      title: Text(
-        widget.initial['title'] == null ? l10n.eventNew : l10n.eventEdit,
-      ),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                key: const Key('event-title'),
-                controller: _title,
-                decoration: InputDecoration(labelText: l10n.eventTitle),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(l10n.eventAllDay),
-                value: _allDay,
-                onChanged: (v) => setState(() => _allDay = v),
-              ),
-              Row(
-                children: [
-                  field('event-start-date', _startDate, l10n.eventStart),
-                  if (!_allDay) ...[
-                    const SizedBox(width: 8),
-                    field('event-start-time', _startTime, l10n.eventTime),
-                  ],
-                ],
-              ),
-              Row(
-                children: [
-                  field('event-end-date', _endDate, l10n.eventEnd),
-                  if (!_allDay) ...[
-                    const SizedBox(width: 8),
-                    field('event-end-time', _endTime, l10n.eventTime),
-                  ],
-                ],
-              ),
-              PircSelectFormField<String>(
-                key: const Key('event-repeat'),
-                initialValue: _repeat,
-                label: l10n.eventRepeat,
-                options: [
-                  for (final (value, label) in [
-                    ('none', l10n.repeatNone),
-                    ('daily', l10n.repeatDaily),
-                    ('weekly', l10n.repeatWeekly),
-                    ('monthly', l10n.repeatMonthly),
-                    ('yearly', l10n.repeatYearly),
-                  ])
-                    PircSelectOption(value: value, label: label),
-                ],
-                onChanged: (v) => setState(() => _repeat = v),
-              ),
-              TextField(
-                controller: _location,
-                decoration: InputDecoration(labelText: l10n.eventLocation),
-              ),
-              TextField(
-                controller: _description,
-                maxLines: 3,
-                decoration: InputDecoration(labelText: l10n.eventNotes),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (_title.text.trim().isEmpty) return;
-            Navigator.pop(context, _spec);
-          },
-          child: Text(l10n.save),
-        ),
-      ],
+  }
+}
+
+/// A date (and optional time) row. Stacks under large text or a narrow
+/// width so labels and fields never collide.
+class _EventWhenRow extends StatelessWidget {
+  const _EventWhenRow({
+    required this.dateKey,
+    required this.dateController,
+    required this.dateLabel,
+    required this.timeKey,
+    required this.timeController,
+    required this.timeLabel,
+    required this.allDay,
+  });
+
+  final Key dateKey;
+  final TextEditingController dateController;
+  final String dateLabel;
+  final Key timeKey;
+  final TextEditingController timeController;
+  final String timeLabel;
+  final bool allDay;
+
+  @override
+  Widget build(BuildContext context) {
+    final date = TextField(
+      key: dateKey,
+      controller: dateController,
+      decoration: InputDecoration(labelText: dateLabel),
+    );
+    if (allDay) return date;
+    final time = TextField(
+      key: timeKey,
+      controller: timeController,
+      decoration: InputDecoration(labelText: timeLabel),
+    );
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (largeText || constraints.maxWidth < 340) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: PircSpacing.stackMd,
+            children: [date, time],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: date),
+            const SizedBox(width: PircSpacing.stackSm),
+            Expanded(child: time),
+          ],
+        );
+      },
     );
   }
 }
@@ -267,93 +320,81 @@ class _TaskFormState extends ConsumerState<TaskForm> {
         _workspace != null &&
         _prompt.text.trim().isNotEmpty &&
         (_repeat ? _cron.text.trim().isNotEmpty : _at.text.trim().isNotEmpty);
-    return AlertDialog(
-      title: Text(widget.schedule == null ? l10n.taskNew : l10n.taskEdit),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                key: const Key('task-title'),
-                controller: _title,
-                decoration: InputDecoration(labelText: l10n.eventTitle),
-              ),
-              TextField(
-                key: const Key('task-prompt'),
-                controller: _prompt,
-                maxLines: 4,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(labelText: l10n.taskPrompt),
-              ),
-              PircSelectFormField<String>(
-                key: const Key('task-target'),
-                initialValue: _workspace,
-                hint: l10n.taskPickTarget,
-                semanticLabel: l10n.taskPickTarget,
-                options: [
-                  for (final w in workspaces)
-                    PircSelectOption(
-                      value: w.id,
-                      label: '${w.displayName} · ${w.nodeId}',
-                    ),
-                ],
-                onChanged: (v) => setState(() => _workspace = v),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(l10n.taskRepeats),
-                value: _repeat,
-                onChanged: (v) => setState(() => _repeat = v),
-              ),
-              if (_repeat)
-                TextField(
-                  key: const Key('task-cron'),
-                  controller: _cron,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: l10n.taskCron,
-                    helperText: l10n.taskCronHelp,
-                  ),
-                )
-              else
-                TextField(
-                  key: const Key('task-at'),
-                  controller: _at,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: l10n.taskAt,
-                    hintText: 'YYYY-MM-DDTHH:mm',
-                  ),
+    return PircFormDialog(
+      key: const ValueKey('task-form'),
+      title: widget.schedule == null ? l10n.taskNew : l10n.taskEdit,
+      cancelLabel: l10n.cancel,
+      saveLabel: l10n.save,
+      cancelKey: const ValueKey('task-cancel'),
+      saveKey: const Key('task-save'),
+      onCancel: () => Navigator.pop(context),
+      onSave: canSave
+          ? () => Navigator.pop(context, {
+              'workspaceId': _workspace,
+              'prompt': _prompt.text.trim(),
+              if (_title.text.trim().isNotEmpty) 'title': _title.text.trim(),
+              'timezone': widget.timezone,
+              if (_repeat) 'cron': _cron.text.trim() else 'at': _at.text.trim(),
+            })
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: PircSpacing.stackMd,
+        children: [
+          TextField(
+            key: const Key('task-title'),
+            controller: _title,
+            decoration: InputDecoration(labelText: l10n.eventTitle),
+          ),
+          TextField(
+            key: const Key('task-prompt'),
+            controller: _prompt,
+            maxLines: 4,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: l10n.taskPrompt),
+          ),
+          PircSelectFormField<String>(
+            key: const Key('task-target'),
+            initialValue: _workspace,
+            hint: l10n.taskPickTarget,
+            semanticLabel: l10n.taskPickTarget,
+            options: [
+              for (final w in workspaces)
+                PircSelectOption(
+                  value: w.id,
+                  label: '${w.displayName} · ${w.nodeId}',
                 ),
             ],
+            onChanged: (v) => setState(() => _workspace = v),
           ),
-        ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.taskRepeats),
+            value: _repeat,
+            onChanged: (v) => setState(() => _repeat = v),
+          ),
+          if (_repeat)
+            TextField(
+              key: const Key('task-cron'),
+              controller: _cron,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: l10n.taskCron,
+                helperText: l10n.taskCronHelp,
+              ),
+            )
+          else
+            TextField(
+              key: const Key('task-at'),
+              controller: _at,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: l10n.taskAt,
+                hintText: 'YYYY-MM-DDTHH:mm',
+              ),
+            ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          key: const Key('task-save'),
-          onPressed: canSave
-              ? () => Navigator.pop(context, {
-                  'workspaceId': _workspace,
-                  'prompt': _prompt.text.trim(),
-                  if (_title.text.trim().isNotEmpty)
-                    'title': _title.text.trim(),
-                  'timezone': widget.timezone,
-                  if (_repeat)
-                    'cron': _cron.text.trim()
-                  else
-                    'at': _at.text.trim(),
-                })
-              : null,
-          child: Text(l10n.save),
-        ),
-      ],
     );
   }
 }
