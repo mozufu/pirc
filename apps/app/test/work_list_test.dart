@@ -4,6 +4,7 @@ import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/work/work_data.dart';
+import 'package:pirc_app/src/work/work_list_screen.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -86,10 +87,32 @@ Future<void> _openActions(WidgetTester tester, String title) async {
 }
 
 /// The second line of a row: `host · <symbol> state`.
-Finder _stateLine(String host, String state) => find.textContaining(
-  RegExp('^${RegExp.escape(host)} · \uFFFC ${RegExp.escape(state)}\$'),
-  findRichText: true,
-);
+Finder _stateLine(String host, String state, {bool withSymbol = true}) =>
+    find.textContaining(
+      RegExp(
+        '^${RegExp.escape(host)} · '
+        '${withSymbol ? '\uFFFC ' : ''}${RegExp.escape(state)}\$',
+      ),
+      findRichText: true,
+    );
+
+/// The rendered colour of the leaf span containing [text].
+Color? _spanColor(WidgetTester tester, String text) {
+  final rich = tester.widget<Text>(
+    find.descendant(
+      of: find.byType(WorkRow),
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            w.textSpan != null &&
+            w.textSpan!.toPlainText().contains(text),
+      ),
+    ),
+  );
+  final span = rich.textSpan!;
+  final position = TextPosition(offset: span.toPlainText().indexOf(text));
+  return span.getSpanForPosition(position)?.style?.color;
+}
 
 Future<void> _chip(WidgetTester tester, String label) async {
   final chip = find.descendant(
@@ -206,7 +229,10 @@ void main() {
       findsOneWidget,
     );
     expect(_stateLine('Laptop', 'Running'), findsOneWidget);
-    expect(_stateLine('CI-runner', 'Waiting for your answer'), findsOneWidget);
+    expect(
+      _stateLine('CI-runner', 'Waiting for your answer', withSymbol: false),
+      findsOneWidget,
+    );
     expect(_stateLine('Laptop', 'Settled'), findsOneWidget);
     expect(
       find.textContaining(
@@ -214,6 +240,19 @@ void main() {
         findRichText: true,
       ),
       findsOneWidget,
+    );
+    final warning = PircTheme.colors(Brightness.light)['text.warning'];
+    expect(_spanColor(tester, 'Waiting for your answer'), warning);
+    expect(
+      _spanColor(tester, 'waiting for you to approve Claude Opus'),
+      warning,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(WorkListScreen),
+        matching: find.byType(Divider),
+      ),
+      findsNothing,
     );
     expect(find.text('Needs you'), findsWidgets);
     expect(find.text('10:42'), findsOneWidget);
@@ -223,6 +262,28 @@ void main() {
       find.byType(AdaptiveScaffold),
     );
     expect(scaffold.destinations[1].badge, 2);
+  });
+
+  testWidgets('effect approvals keep gold text without a diamond', (
+    tester,
+  ) async {
+    final fixture = WorkFixture();
+    fixture.effectApprovals.add({
+      'id': 'e-open',
+      'potId': 'p-butler',
+      'op': 'browser.open',
+      'target': 'example.com',
+      'effectClass': 'raw_page_access',
+      'state': 'pending',
+      'createdAt': at(10, 46),
+    });
+    await _pumpWork(tester, fixture: fixture);
+    const state = 'Waiting for you · browser.open · Reads a web page itself';
+    expect(find.text(state, findRichText: true), findsOneWidget);
+    expect(
+      _spanColor(tester, state),
+      PircTheme.colors(Brightness.light)['text.warning'],
+    );
   });
 
   testWidgets('each filter shows its note', (tester) async {

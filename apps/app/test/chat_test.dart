@@ -206,6 +206,18 @@ void main() {
       );
     });
 
+    appTest('chat entries have no separator between them', (tester) async {
+      await _pumpChat(tester);
+      final rows = tester.widgetList<ChatRow>(
+        find.descendant(
+          of: find.byType(ChatListScreen),
+          matching: find.byType(ChatRow),
+        ),
+      );
+      expect(rows, isNotEmpty);
+      expect([for (final row in rows) row.divider], everyElement(isFalse));
+    });
+
     appTest('waiting on you wins over unread: a yellow count and a warning '
         'preview; unread uses the ink badge', (tester) async {
       final fixture = ChatFixture();
@@ -215,7 +227,17 @@ void main() {
       expect(butler.badge!.attention, isTrue);
       expect(butler.badge!.text, '1');
       expect(butler.previewWarning, isTrue);
-      expect(butler.previewLeading, isNotNull);
+      expect(butler.previewLeading, isNull);
+      final preview = tester.widget<Text>(
+        find.descendant(
+          of: _rowFinder('Butler'),
+          matching: find.text(butler.preview!),
+        ),
+      );
+      expect(
+        preview.style?.color,
+        PircTheme.colors(Brightness.light)['text.warning'],
+      );
       final tester2 = _row(tester, 'Tester');
       expect(tester2.badge!.attention, isFalse);
       expect(tester2.badge!.text, '1');
@@ -291,7 +313,7 @@ void main() {
     appTest('the open row is highlighted where the list stays', (tester) async {
       await _pumpChat(tester, width: 1300, location: '/chat?open=t-mobile');
       expect(_row(tester, 'Mobile team').selected, isTrue);
-      expect(_row(tester, 'Researcher').previousSelected, isTrue);
+      expect(_row(tester, 'Researcher').selected, isFalse);
     });
 
     appTest('filters narrow the rows and add a "New" row', (tester) async {

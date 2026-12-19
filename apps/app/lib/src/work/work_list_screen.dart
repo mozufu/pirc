@@ -184,19 +184,12 @@ class _Groups extends StatelessWidget {
       children: [
         for (final group in list.groups) ...[
           _GroupHeader(group: group),
-          for (final (index, item) in group.items.indexed) ...[
-            if (index > 0)
-              const Divider(
-                height: 1,
-                indent: PircSpacing.gutterPhone,
-                endIndent: 0,
-              ),
+          for (final item in group.items)
             WorkRow(
               key: ValueKey(item.key),
               item: item,
               selected: item is SessionItem && item.session.id == openId,
             ),
-          ],
         ],
       ],
     );
@@ -294,13 +287,10 @@ class WorkRow extends ConsumerWidget {
       EffectApprovalItem(:final approval) => (
         l10n.fromPot(item.potName),
         [
-          WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: const WaitingDiamond(),
-          ),
           TextSpan(
-            text:
-                ' ${l10n.effectWaiting('${approval.op} · ${effectClassWords(l10n, approval.effectClass)}')}',
+            text: l10n.effectWaiting(
+              '${approval.op} · ${effectClassWords(l10n, approval.effectClass)}',
+            ),
             style: TextStyle(color: warning),
           ),
         ],
@@ -308,12 +298,8 @@ class WorkRow extends ConsumerWidget {
       ApprovalItem(:final approval) => (
         l10n.fromPot(item.potName),
         [
-          WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: const WaitingDiamond(),
-          ),
           TextSpan(
-            text: ' ${l10n.approvalWaiting(approval.model)}',
+            text: l10n.approvalWaiting(approval.model),
             style: TextStyle(color: warning),
           ),
         ],
@@ -446,11 +432,11 @@ class WorkRow extends ConsumerWidget {
     final colors = PircColorTokens.of(context);
     final warning = colors['text.warning'];
     final (
-      Widget symbol,
+      Widget? symbol,
       String label,
       Color? color,
     ) = switch (session.runStatus) {
-      'waiting_input' => (const WaitingDiamond(), l10n.stateWaiting, warning),
+      'waiting_input' => (null, l10n.stateWaiting, warning),
       'running' => (const StateDot(DotState.running), l10n.stateRunning, null),
       'queued' => (
         Icon(LucideIcons.clock, size: 12, color: colors['text.secondary']),
@@ -470,9 +456,10 @@ class WorkRow extends ConsumerWidget {
     };
     return [
       if (host != null && host.isNotEmpty) TextSpan(text: '$host · '),
-      WidgetSpan(alignment: PlaceholderAlignment.middle, child: symbol),
+      if (symbol != null)
+        WidgetSpan(alignment: PlaceholderAlignment.middle, child: symbol),
       TextSpan(
-        text: ' $label',
+        text: symbol == null ? label : ' $label',
         style: color == null ? null : TextStyle(color: color),
       ),
     ];

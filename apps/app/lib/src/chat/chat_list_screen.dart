@@ -241,14 +241,12 @@ class _Rows extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.only(bottom: PircSpacing.stackXl),
       children: [
-        for (final (index, entry) in rows.indexed)
+        for (final entry in rows)
           ChatEntryRow(
             key: ValueKey(entry.key),
             entry: entry,
             list: list,
-            divider: index > 0,
             selected: entry.key == openId,
-            previousSelected: index > 0 && rows[index - 1].key == openId,
           ),
         ?add,
       ],
@@ -262,16 +260,12 @@ class ChatEntryRow extends ConsumerWidget {
     super.key,
     required this.entry,
     required this.list,
-    this.divider = true,
     this.selected = false,
-    this.previousSelected = false,
   });
 
   final ChatEntry entry;
   final ChatList list;
-  final bool divider;
   final bool selected;
-  final bool previousSelected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -313,15 +307,13 @@ class ChatEntryRow extends ConsumerWidget {
       time: listTime(context, entry.time, now: now),
       preview: preview ?? l10n.chatNoMessages,
       previewWarning: attention,
-      previewLeading: attention ? const WaitingDiamond() : null,
       badge: attention
           ? ChatBadge.attention('${entry.needsYou}')
           : entry.unread > 0
           ? ChatBadge.unread('${entry.unread}')
           : null,
-      divider: divider,
+      divider: false,
       selected: selected,
-      previousSelected: previousSelected,
       onTap: () => context.go(chatLocation(entry.key)),
     );
   }

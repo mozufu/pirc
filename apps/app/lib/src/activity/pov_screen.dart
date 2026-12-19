@@ -100,15 +100,14 @@ class _PovScreenState extends ConsumerState<PovScreen> {
         children: [
           _Head(title: l10n.tabChat),
           if (threads.isEmpty) GroupNote(l10n.povNoThreads),
-          for (final (i, thread) in threads.indexed)
-            _threadRow(context, thread, divider: i > 0, now: now),
+          for (final thread in threads) _threadRow(context, thread, now: now),
           if (works.isNotEmpty) ...[
             _Head(
               title: l10n.povWorks,
               folder: true,
               count: l10n.groupCount(works.length),
             ),
-            for (final (i, work) in works.indexed)
+            for (final work in works)
               ChatRow(
                 key: ValueKey('pov-work-${work.workId}'),
                 title: work.title,
@@ -121,7 +120,7 @@ class _PovScreenState extends ConsumerState<PovScreen> {
                         l10n.povAuthorMe,
                         _firstLine(work.instructions.first.body),
                       ),
-                divider: i > 0,
+                divider: false,
                 minHeight: 64,
                 onTap: () => context.go(povWorkLocation(potId, work.workId)),
               ),
@@ -201,7 +200,6 @@ class _PovScreenState extends ConsumerState<PovScreen> {
   Widget _threadRow(
     BuildContext context,
     PotThread thread, {
-    required bool divider,
     required DateTime now,
   }) {
     final l10n = AppLocalizations.of(context);
@@ -258,7 +256,7 @@ class _PovScreenState extends ConsumerState<PovScreen> {
       role: role,
       time: listTime(context, _threadTime(thread), now: now),
       preview: preview ?? l10n.chatNoMessages,
-      divider: divider,
+      divider: false,
       onTap: () => context.go(povThreadLocation(widget.potId, thread.id)),
     );
   }
