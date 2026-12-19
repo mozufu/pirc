@@ -24,8 +24,10 @@ class HostsView {
   /// node.
   final bool loaded;
 
-  /// The Gateway answered and no chat node is connected: pots cannot reply.
-  bool get potsCannotReply => loaded && !chatOnline;
+  /// The Gateway answered and no chat node is connected, and no merged row
+  /// already says so: pots cannot reply.
+  bool get potsCannotReply =>
+      loaded && !chatOnline && !rows.any((row) => row.merged);
 }
 
 /// One row under Hosts.

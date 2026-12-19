@@ -124,9 +124,9 @@ void main() {
       expect(find.text('Pots cannot reply right now'), findsNothing);
       await _change(tester, container, gateway, [nodes[1]]);
       expect(find.text('pirc · Laptop'), findsOneWidget);
-      // The row and the connection status at the top.
-      expect(find.text('Pots cannot reply right now'), findsNWidgets(2));
-      expect(_silent, findsOneWidget);
+      // Said once: by the row, not again by the status at the top.
+      expect(find.text('Pots cannot reply right now'), findsOneWidget);
+      expect(_silent, findsNothing);
       expect(find.text('Gateway connected'), findsOneWidget);
       expect(find.text('2 sessions running'), findsNothing);
     });
@@ -159,9 +159,9 @@ void main() {
       expect(find.text('pirc · Laptop'), findsOneWidget);
       expect(find.text('Offline'), findsOneWidget);
       expect(find.text('CI-runner'), findsOneWidget);
-      // An offline node that is not the chat node's is not listed.
-      expect(find.text('Pots cannot reply right now'), findsOneWidget);
-      expect(_silent, findsOneWidget);
+      // The merged row names the chat node, so the top says nothing more.
+      expect(find.text('Pots cannot reply right now'), findsNothing);
+      expect(_silent, findsNothing);
     });
 
     testWidgets('the nodes come back: the row is whole again', (tester) async {
@@ -205,6 +205,23 @@ void main() {
       expect(find.text('Pots cannot reply right now'), findsOneWidget);
     });
 
+    testWidgets('chat node gone, no merged row names it: the top line shows', (
+      tester,
+    ) async {
+      final nodes = [
+        _node('pirc-chat', 'chat', _machine),
+        _node('CI-runner', 'node', _other),
+      ];
+      final gateway = _gateway(nodes);
+      final container = await _open(tester, gateway);
+      expect(_silent, findsNothing);
+      await _change(tester, container, gateway, [nodes[1]]);
+      expect(find.text('CI-runner'), findsOneWidget);
+      expect(find.textContaining('pirc ·'), findsNothing);
+      expect(_silent, findsOneWidget);
+      expect(find.text('Pots cannot reply right now'), findsOneWidget);
+    });
+
     testWidgets('several work nodes on the machine: one is merged, the rest '
         'are listed', (tester) async {
       await _open(
@@ -238,7 +255,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('pirc · Laptop'), findsOneWidget);
       await _change(tester, container, gateway, [nodes[1]]);
-      expect(find.text('pots 暫時無法回覆'), findsNWidgets(2));
+      expect(find.text('pots 暫時無法回覆'), findsOneWidget);
       await _change(tester, container, gateway, [nodes[0]]);
       expect(find.text('這台機器的工作已離線'), findsOneWidget);
       await _change(tester, container, gateway, const []);
