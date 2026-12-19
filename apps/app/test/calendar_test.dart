@@ -355,7 +355,14 @@ void main() {
       ),
       findsOneWidget,
     );
-    await tester.scrollUntilVisible(find.byKey(const Key('hour-16')), 200);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('hour-16')),
+      200,
+      scrollable: find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      ),
+    );
     await tester.longPress(find.byKey(const Key('hour-16')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('event-title')), 'Tea');

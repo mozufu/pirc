@@ -163,7 +163,8 @@ void main() {
           PircType.badge.lineHeight! / PircType.badge.size,
         );
         expect(badge.textStyle?.fontWeight, FontWeight.w700);
-        expect(badge.padding, const EdgeInsets.symmetric(horizontal: 3));
+        // Only compact tab badges add horizontal padding, on the widget.
+        expect(badge.padding, isNull);
         expect(badge.largeSize, PircSize.badgeHeight);
       });
 
