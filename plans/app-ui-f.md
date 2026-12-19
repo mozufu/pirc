@@ -223,6 +223,14 @@ no node protocol change; the features are announced as `features.threadReplies`
   - Once applied, that message shows the handoff label.
   - A handover without a source, including earlier ones, shows no label; the app
     never guesses the message.
+- [ ] **Landed (Gateway and `pirc_client`, `57352b01..59bb846c`).** Schema 1138.
+      `stopping` is shown while a stop is in flight. Only wakes caused by a user,
+      group or pot DM message are replies; approval, reminder and review wakes are
+      not. A reply expires 90 s after the last sign of life (session events renew it
+      at most every 10 s, and run checks and the 30 s sweep renew it too); settled
+      replies stay listed for 10 minutes, at most 50 per thread. After a Gateway
+      restart a run in progress shows `thinking` until it ends, because the first
+      output is tracked in memory. The app part is still open.
 - [ ] **Order.** Stage 4 goes first (its Gateway part landed in `8efaae1e`). The two
       checks above were reported to the owner on 2026-12-19; stage 5 can start.
 
