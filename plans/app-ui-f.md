@@ -102,8 +102,58 @@ Nine states: idle with eyes open; received, one enlarged light hop; thinking, sq
 - [ ] `apps/app/lib/src/chat/{pot_form,pot_draft,new_pot_screen,pot_settings_screen}.dart`: creating and settings share `PotLookForm` / `AvatarPicker` and the draft. The preview is fixed at the top and shrinks as the page scrolls down. Below it are shape pictures and color swatches that can be tapped directly. More shapes use a grid sheet in the same style. Use a selected check and inner frame, large-text labels, screen-reader names and keyboard focus. Avoid listing 20 shapes as dropdown text.
 - [ ] A new pot first staggers across 8 colors, then across shapes. Reuse only when the combinations are exhausted. Solid color keeps 5 colors. Random pairing changes only color, shape and the random-shape seed, and offers undo of the last one. Switching source keeps the draft. Cancel writes nothing. Done commits only once. If the response fails, keep the preview and the editing. On a revision conflict, fetch again first. Never overwrite silently.
 - [ ] Images keep using `platform/files.dart` to pick, replacing the direct center crop in `pot_draft.dart`. The 280 crop area has a dark mask outside, a white border, and thirds lines while dragging. Drag, two-finger pinch or scroll wheel 1–3 times, zoom about the focal point, and clamp to the edges so no white shows. Brightness −50 to +50. Support reset, change image, cancel and done. The 88 / 48 / 28 and dark-background previews share the formal painter.
-- [ ] `crates/pirc-gateway/src/pots/store.rs` currently limits `avatarColor` to 1–5. Adjust together the database constraints, input validation, read and write, list summary, activity snapshot and `packages/pirc_client/lib/src/api/pots_api.dart`. The appearance source, swatch ID, shape ID, required seed and image reference use explicit types, with the validation pattern and value range. Do not widen the valid range of the ordinary account / group swatches. Check the snapshots and references after export, archive and delete.
-- [ ] For images, store the permission-controlled original, the relative center coordinates, the scale, the brightness and a 512×512 PNG thumbnail. The thumbnail does not bake in the shape. It is clipped at display time, so changing the shape does not need a re-upload. `images.rs` checks size, decode limits, owner, replacement, and reclaiming of uncommitted files. On two devices, verify that the same parameters give the same composition. Cancel, read failure, removal and repeated saves must not leak or wrongly delete a shared image.
+      **Decided storage (P76, 2026-12-19).** One schema step. No other Gateway API or node
+      protocol change, and `API_VERSION` stays 2.
+
+- [ ] **Columns on `pots`.**
+  - `avatar_kind`: `creature`, `color` or `image`.
+  - `avatar_swatch`: 1–8 for `creature` (the `palette.default` order of
+    `docs/design/data/pot-avatar.json`), 1–5 for `color`.
+  - `avatar_shape`: one of the 20 shape IDs of that file, or `random`.
+  - `avatar_seed`: required for `random`, null otherwise.
+  - The image fields below.
+  - `CHECK` constraints enforce every range and combination; the store validates the
+    same rules with clear errors.
+  - Groups and the user keep `avatar_color` 1–5; their range is not widened.
+- [ ] **Built fresh.** Earlier pot appearances are not carried over.
+  - The schema step drops the old pot avatar columns and releases the images they
+    referred to.
+  - It gives every existing pot a new default creature appearance, staggered by
+    colour and then shape over the pots' IDs.
+  - It does not touch conversations, permissions or other data.
+  - New pots get the next unused colour and shape combination; combinations are
+    reused only once all are taken.
+- [ ] **API.**
+  - Pot reads and writes carry a `profile.appearance` object: `kind`, `swatch`,
+    `shape`, `seed`, and for an image `image: {original, thumbnail, centerX, centerY,
+scale, brightness}`.
+  - `features.pots.version` becomes 2.
+  - Reads still return a derived `avatarColor` (1–5), so an older app keeps parsing.
+  - A write without `appearance` keeps the stored one.
+  - Writes use the existing revision check: a conflict returns the current pot, and
+    the app re-reads before it edits again.
+- [ ] **Images.**
+  - `POST /api/images` keeps the original, at most 8 MiB and at most 4096 px on
+    either side, and a 512×512 PNG thumbnail that the app renders from the original
+    with the stored composition.
+  - The Gateway checks the file signature, the byte size and the dimensions in the
+    PNG, JPEG or WebP header. It does not decode images, so no image library is
+    added and the size budget is unchanged.
+  - The thumbnail does not bake in the shape; the shape is clipped at display time,
+    so changing the shape needs no upload.
+  - `images.rs` checks the owner, replacement, and reclaiming of uploads no pot
+    refers to. Cancel, read failure, removal and repeated saves must not leak or
+    wrongly delete a shared image.
+  - On two devices, the same parameters give the same composition.
+- [ ] **Deleted pots.**
+  - Deleting a pot keeps its name and its creature appearance (`swatch`, `shape`,
+    `seed`) for the history.
+  - An image appearance falls back to the default creature in the history, and the
+    images are released as before.
+  - `pot_activity` snapshots the whole appearance instead of only the colour.
+  - History and read-only views show this static identity (§4.2).
+- [ ] Check the list summary, the activity snapshot, export, archive and delete, and
+      `packages/pirc_client/lib/src/api/pots_api.dart`.
 
 ## 5. Reply lifecycle and data contract
 
@@ -118,6 +168,52 @@ Nine states: idle with eyes open; received, one enlarged light hop; thinking, sq
 | `pot.expression`               | An optional whitelisted value linked to the chat reply, the author and the event ID. It has no behavior capability. It is not played when the preference is off. History backfill pages do not replay it.                                                                                                                                           |
 | `handoff.confirmed`            | Handoff ID, source thread and message, the one who hands off, the one who takes over, work ID, confirmed version. Proposal, refusal, withdrawal and completion are kept separate.                                                                                                                                                                   |
 | Stop this reply (停止這次回覆) | Explicitly names the current DM, pot and reply ID. Checks ownership, permission, state and version. The result can be queried repeatedly. A repeated stop or an expired request must not affect the next round.                                                                                                                                     |
+
+**Decided contract (P76, 2026-12-19).** One schema step. No `API_VERSION` bump and
+no node protocol change; the features are announced as `features.threadReplies`
+(version 1). The semantic names in the table above map onto it as follows.
+
+- [ ] **A reply is a `pot_wakes` row.** Each wake that a thread message causes is one
+      reply round, with its own ID.
+  - `GET /api/threads/{id}/replies` returns the thread's open and recently settled
+    replies with a version.
+  - The hint `thread_replies_changed` carries only the thread ID; the app re-reads
+    (hint + re-read, as today).
+  - Phases: `received` (queued), `thinking` (delivered, the run started), `replying`
+    (output observed), `done` (with the IDs of the messages it produced; one round
+    may produce several), `failed`, `refused`, `stopped`.
+  - Messages get a `wake_id` column linking a pot message to its reply.
+  - A reply has an expiry that the running session renews. On expiry the app clears
+    the three dots and re-reads; it never shows a failure it was not told about.
+- [ ] **`replying` needs proof of output.**
+  - Before the step starts, confirm that the Gateway sees a pot session's first
+    output.
+  - If it does, the three dots start at `replying`.
+  - If it does not, `thinking` shows the squinting eyes, the message appears when
+    done, and there are no three dots. No fixed delay imitates typing.
+- [ ] **Stop this reply (DM only in this round).**
+  - `POST /api/threads/{thread}/replies/{id}/stop` takes the reply's version. It
+    sends the existing session `stop` to the pot's session only while that reply is
+    the one in flight.
+  - A repeated or late stop returns the same result and does not touch the next
+    round. Messages already posted stay.
+  - Before the step starts, confirm that the existing session stop is enough for a
+    pot session, without a node protocol change.
+  - Groups get no stop action in this round.
+- [ ] **`pot.activity`** is derived only from existing work records (for example
+      the title of the work in progress). There is no model-written summary, and
+      nothing from another thread.
+- [ ] **`pot.expression` is not built in this round** (no new pot tool). Only the
+      system expressions derived from existing data play: "?" for a question
+      waiting for the user and "!" for a failure that needs handling.
+- [ ] **`handoff.confirmed`.**
+  - `pot_handovers` records `thread_id` and `message_id` of the message the
+    proposal came from.
+  - Once applied, that message shows the handoff label.
+  - A handover without a source, including earlier ones, shows no label; the app
+    never guesses the message.
+- [ ] **Order.** Stage 4 goes first. Stage 5 starts after the two checks above are
+      reported to the owner.
 
 - [ ] On first entry, reconnect and return to the foreground, first read the current snapshot and version, then apply newer state. Ignore duplicate, expired, older and other-account events. A long reply renews its validity. On expiry, clear the three dots and query the state. Never show a false failure. On disconnect, stop the loops. Leaving the page cancels the subscription. Switching account clears local state. Notifications and re-reads must follow the existing read scope.
 - [ ] `woken` is only wake-up information. `refused` keeps the reason for each one. "Received" does not play without proof. Without this capability, show only the existing messages and the real work state, and hide the unavailable stop-reply action. Never use a fixed delay to simulate received, thinking, done or handoff success.
