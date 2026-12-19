@@ -20,6 +20,7 @@ const appHintKinds = {
   'causalRoots',
   'updates',
   'devices',
+  'threadReplies',
 };
 
 /// A counter per hint type (`sessions_changed`, …). A list provider watches
@@ -33,7 +34,15 @@ class HintRevisions extends Notifier<Map<String, int>> {
   @override
   Map<String, int> build() => const {};
 
-  void bump(String type) => state = {...state, type: (state[type] ?? 0) + 1};
+  /// The key a hint revision is kept under: [type], or [type] for one
+  /// [threadId] when the hint names a thread.
+  static String key(String type, {String? threadId}) =>
+      threadId == null ? type : '$type:$threadId';
+
+  void bump(String type, {String? threadId}) {
+    final name = key(type, threadId: threadId);
+    state = {...state, name: (state[name] ?? 0) + 1};
+  }
 
   void bumpAll() => state = {
     for (final kind in appHintKinds) '${_snake(kind)}_changed': 0,
@@ -46,10 +55,14 @@ class HintRevisions extends Notifier<Map<String, int>> {
   );
 }
 
-/// Watches the revision of [type]; use inside a provider that reads a list.
-int watchHint(Ref ref, String type) => ref.watch(
-  hintRevisionsProvider.select((revisions) => revisions[type] ?? 0),
-);
+/// Watches the revision of [type] (for one [threadId] when the hint names
+/// it); use inside a provider that reads a list.
+int watchHint(Ref ref, String type, {String? threadId}) {
+  final name = HintRevisions.key(type, threadId: threadId);
+  return ref.watch(
+    hintRevisionsProvider.select((revisions) => revisions[name] ?? 0),
+  );
+}
 
 /// Runs the `/api/hints` socket while the connection is online and reports
 /// its state.
@@ -89,8 +102,8 @@ class HintsController extends Notifier<EventConnectionState> {
   void _onSignal(HintSignal signal) {
     final revisions = ref.read(hintRevisionsProvider.notifier);
     switch (signal) {
-      case HintArrived(:final type):
-        revisions.bump(type);
+      case HintArrived(:final type, :final threadId):
+        revisions.bump(type, threadId: threadId);
       case HintsReadAgain():
         revisions.bumpAll();
       case HintConnectionChanged(state: final next):
