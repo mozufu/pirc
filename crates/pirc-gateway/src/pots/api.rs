@@ -849,12 +849,14 @@ async fn create_handover(
     Extension(identity): Extension<Identity>,
     ReqBody(body): ReqBody,
 ) -> ApiResult<(axum::http::StatusCode, axum::Json<Value>)> {
-    let input: super::handover::NewHandover = body.parse()?;
-    let handover = super::handover::propose(
+    let input: super::handover::UserHandover = body.parse()?;
+    let (input, origin) = input.split();
+    let handover = super::handover::propose_from(
         &app.db.lock(),
         &identity.user,
         input,
         super::handover::ProposedBy::User,
+        origin,
     )?;
     app.pots_changed(&identity.user);
     app.activity_changed(&identity.user);

@@ -308,9 +308,14 @@ pub struct Handover {
     /// proposed, clean for the user. Confirming the card is the approval for
     /// this handover (P42); an external context is shown on the card.
     pub context_trust: super::trust::Trust,
+    /// The thread and message the proposal came from, when they were known
+    /// when it was made; never guessed, so a handover without them shows no
+    /// label on any message.
+    pub thread_id: Option<String>,
+    pub message_id: Option<String>,
 }
 
-const SELECT: &str = "SELECT id,from_pot_id,to_kind,to_pot_id,proposed_by,reason,state,revision,created_at,applied_at,context_trust FROM pot_handovers";
+const SELECT: &str = "SELECT id,from_pot_id,to_kind,to_pot_id,proposed_by,reason,state,revision,created_at,applied_at,context_trust,thread_id,message_id FROM pot_handovers";
 
 fn handover_row(r: &Row) -> rusqlite::Result<Handover> {
     let to_kind: String = r.get(2)?;
@@ -330,6 +335,8 @@ fn handover_row(r: &Row) -> rusqlite::Result<Handover> {
         created_at: r.get(8)?,
         applied_at: r.get(9)?,
         context_trust: super::trust::stored(r.get(10)?),
+        thread_id: r.get(11)?,
+        message_id: r.get(12)?,
     })
 }
 
@@ -396,6 +403,111 @@ pub struct NewHandover {
     pub reason: String,
 }
 
+/// A handover the user proposes, as the API takes it: the handover itself and
+/// where in a thread the user acted from.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UserHandover {
+    pub from_pot_id: String,
+    pub to: To,
+    #[serde(default)]
+    pub items: Option<Vec<ItemRef>>,
+    #[serde(default)]
+    pub reason: String,
+    /// The thread the user proposed it from, and the message in it.
+    #[serde(default)]
+    pub thread_id: Option<String>,
+    #[serde(default)]
+    pub message_id: Option<String>,
+}
+
+impl UserHandover {
+    pub fn split(self) -> (NewHandover, Origin) {
+        (
+            NewHandover {
+                from_pot_id: self.from_pot_id,
+                to: self.to,
+                items: self.items,
+                reason: self.reason,
+            },
+            Origin {
+                thread_id: self.thread_id,
+                message_id: self.message_id,
+            },
+        )
+    }
+}
+
+/// Where in a thread a proposal came from, as the user names it.
+#[derive(Clone, Debug, Default)]
+pub struct Origin {
+    pub thread_id: Option<String>,
+    pub message_id: Option<String>,
+}
+
+type Recorded = (Option<String>, Option<String>);
+
+/// The user's own: a thread of theirs, and a message in that thread.
+fn user_source(conn: &Connection, owner: &str, origin: Origin) -> ApiResult<Recorded> {
+    let Origin {
+        thread_id,
+        message_id,
+    } = origin;
+    let Some(thread_id) = thread_id else {
+        if message_id.is_some() {
+            return Err(invalid("A message needs the thread it is in"));
+        }
+        return Ok((None, None));
+    };
+    super::threads::get(conn, owner, &thread_id)?;
+    if let Some(message) = &message_id {
+        let there: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM messages WHERE id=?1 AND thread_id=?2)",
+            params![message, thread_id],
+            |r| r.get(0),
+        )?;
+        if !there {
+            return Err(invalid("That message is not in that thread"));
+        }
+    }
+    Ok((Some(thread_id), message_id))
+}
+
+/// A pot's: the message its current wake answers, when the wake is a reply to
+/// a message. A pot proposing out of its own review or a reminder has none.
+fn pot_source(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<Recorded> {
+    let Some(wake) = super::roots::handling(conn, owner, pot_id)?.wake_id else {
+        return Ok((None, None));
+    };
+    let found: Option<(Option<String>, String)> = conn
+        .query_row(
+            "SELECT thread_id,details_json FROM pot_wakes
+             WHERE id=?1 AND source IN ('user','group','dm')",
+            [&wake],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((Some(thread_id), details)) = found else {
+        return Ok((None, None));
+    };
+    let message = serde_json::from_str::<serde_json::Value>(&details)
+        .ok()
+        .and_then(|details| details["messageId"].as_str().map(str::to_owned));
+    let Some(message) = message else {
+        return Ok((None, None));
+    };
+    let there: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM messages WHERE id=?1 AND thread_id=?2)",
+        params![message, thread_id],
+        |r| r.get(0),
+    )?;
+    Ok(if there {
+        (Some(thread_id), Some(message))
+    } else {
+        (None, None)
+    })
+}
+
 /// The receiving pot, if it may receive the handover now.
 fn receiver(
     conn: &Connection,
@@ -429,6 +541,18 @@ pub fn propose(
     input: NewHandover,
     by: ProposedBy,
 ) -> ApiResult<Handover> {
+    propose_from(conn, owner, input, by, Origin::default())
+}
+
+/// [`propose`], recording the message it came from: the user names it
+/// (`origin`); a pot's is the message its wake answers, whatever it passes.
+pub fn propose_from(
+    conn: &Connection,
+    owner: &str,
+    input: NewHandover,
+    by: ProposedBy,
+    origin: Origin,
+) -> ApiResult<Handover> {
     let reason = input.reason.trim();
     if reason.chars().count() > MAX_REASON {
         return Err(invalid("A reason is at most 2000 characters"));
@@ -455,6 +579,10 @@ pub fn propose(
     if chosen.is_empty() {
         return Err(invalid("There is nothing to hand over"));
     }
+    let (source_thread, source_message) = match by {
+        ProposedBy::User => user_source(conn, owner, origin)?,
+        ProposedBy::Pot => pot_source(conn, owner, &from.id)?,
+    };
     let id = new_id("handover");
     let (to_kind, to_pot) = match &input.to {
         To::Pot { pot_id } => ("pot", Some(pot_id.as_str())),
@@ -465,9 +593,9 @@ pub fn propose(
         ProposedBy::Pot => ("pot", super::trust::effective(conn, owner, &from.id)?.0),
     };
     conn.execute(
-        "INSERT INTO pot_handovers(id,owner_user,from_pot_id,to_kind,to_pot_id,proposed_by,reason,created_at,context_trust)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-        params![id, owner, from.id, to_kind, to_pot, by_text, reason, now_ms(), context_trust.as_str()],
+        "INSERT INTO pot_handovers(id,owner_user,from_pot_id,to_kind,to_pot_id,proposed_by,reason,created_at,context_trust,thread_id,message_id)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+        params![id, owner, from.id, to_kind, to_pot, by_text, reason, now_ms(), context_trust.as_str(), source_thread, source_message],
     )?;
     for item in &chosen {
         let (mut fit, mut why) = fit(

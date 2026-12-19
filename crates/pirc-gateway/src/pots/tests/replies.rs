@@ -1078,3 +1078,113 @@ async fn writing_to_a_pot_tells_the_apps_a_reply_began() {
     assert_eq!(seen.lock().unwrap().first(), Some(&thread));
     assert_eq!(list(&app, &thread).len(), 1);
 }
+
+fn propose_to_user(app: &AppState, pot: &str, by: super::super::handover::ProposedBy) -> Value {
+    let handover = super::super::handover::propose(
+        &app.db.lock(),
+        "alice",
+        serde_json::from_value(json!({ "fromPotId": pot, "to": { "kind": "user" } })).unwrap(),
+        by,
+    )
+    .unwrap();
+    serde_json::to_value(handover).unwrap()
+}
+
+#[tokio::test]
+async fn a_pots_handover_remembers_the_message_its_round_answers_and_never_guesses() {
+    use super::super::handover::ProposedBy;
+    let (app, _dir, _fake) = setup();
+    let pot = new_pot(&app, "Tester");
+    let thread = direct(&app, &pot);
+    // Outside any round, nothing is recorded.
+    let alone = propose_to_user(&app, &pot, ProposedBy::Pot);
+    assert_eq!(
+        (&alone["threadId"], &alone["messageId"]),
+        (&Value::Null, &Value::Null)
+    );
+
+    say(&app, &thread, "Please hand your things over");
+    check(&app, &pot).await;
+    let reply = only(&app, &thread);
+    let asked = reply.trigger_message_id.clone().unwrap();
+    let answering = propose_to_user(&app, &pot, ProposedBy::Pot);
+    assert_eq!(answering["threadId"], thread.as_str());
+    assert_eq!(answering["messageId"], asked.as_str());
+    let (_, read) = call(
+        &app,
+        "GET",
+        &format!("/api/handovers/{}", answering["id"].as_str().unwrap()),
+        Some("alice"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(read["handover"]["messageId"], asked.as_str());
+
+    // A round that no message caused (here an approval's) names no source.
+    app.db
+        .lock()
+        .execute(
+            "UPDATE pot_wakes SET source='approval' WHERE id=?1",
+            [&reply.id],
+        )
+        .unwrap();
+    let approval = propose_to_user(&app, &pot, ProposedBy::Pot);
+    assert_eq!(approval["messageId"], Value::Null);
+    assert_eq!(approval["threadId"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_users_handover_names_its_source_only_when_it_is_theirs_and_consistent() {
+    let (app, _dir, _fake) = setup();
+    let pot = new_pot(&app, "Tester");
+    let thread = direct(&app, &pot);
+    let other = direct(&app, &new_pot(&app, "Other"));
+    say(&app, &thread, "Hello");
+    let asked = only(&app, &thread).trigger_message_id.unwrap();
+    let post = |body: Value, user: &'static str| {
+        let app = app.clone();
+        async move { call(&app, "POST", "/api/handovers", Some(user), None, Some(body)).await }
+    };
+    let base = |extra: Value| {
+        let mut body = json!({ "fromPotId": pot, "to": { "kind": "user" } });
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        body
+    };
+    let (status, body) = post(
+        base(json!({ "threadId": thread, "messageId": asked })),
+        "alice",
+    )
+    .await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["handover"]["threadId"], thread.as_str());
+    assert_eq!(body["handover"]["messageId"], asked.as_str());
+    // The thread alone is a source too; neither is none, as before.
+    let (_, body) = post(base(json!({ "threadId": thread })), "alice").await;
+    assert_eq!(
+        (
+            &body["handover"]["threadId"],
+            &body["handover"]["messageId"]
+        ),
+        (&json!(thread), &Value::Null)
+    );
+    let (_, body) = post(base(json!({})), "alice").await;
+    assert_eq!(body["handover"]["threadId"], Value::Null);
+    // A message in another thread, one without its thread, and a thread of
+    // someone else are refused.
+    for (extra, status) in [
+        (json!({ "threadId": other, "messageId": asked }), 400),
+        (json!({ "messageId": asked }), 400),
+        (json!({ "threadId": "thread_missing" }), 404),
+    ] {
+        let (found, body) = post(base(extra.clone()), "alice").await;
+        assert_eq!(found, status, "{extra}: {body}");
+    }
+    let (found, _) = post(base(json!({ "threadId": thread })), "bob").await;
+    assert_eq!(found, 404);
+    // The list carries the source too.
+    let (_, listed) = call(&app, "GET", "/api/handovers", Some("alice"), None, None).await;
+    assert_eq!(listed["handovers"].as_array().unwrap().len(), 3);
+}
