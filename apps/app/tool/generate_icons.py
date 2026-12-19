@@ -15,6 +15,11 @@ app runs. This script writes:
             the rounded square at 824/1024 of the canvas as the macOS template has it;
   App       assets/app_icon/{dark,light}.png: the previews of Settings -> General.
 
+GLYPH_SCALE shrinks the glyph (the stroke path and the dot) in every output so more of the
+background shows. Outputs that draw the SVG as it is scale the glyph about the centre of
+the viewBox and leave the background alone; outputs that fit the glyph into a safe circle
+multiply that circle's radius by GLYPH_SCALE. The design SVGs stay as they are.
+
 It needs only Python 3 and `rsvg-convert` (librsvg; `brew install librsvg`). Run it from
 anywhere and commit the result:
 
@@ -35,6 +40,11 @@ REPO = APP.parent.parent
 BRAND = REPO / "docs" / "design" / "brand"
 
 VARIANTS = ("dark", "light")
+
+# The glyph (stroke path and dot) is drawn at this fraction of the design size in every app
+# icon output. 1.0 is the design SVG as drawn; 0.9 is 10 % smaller. The background rect, its
+# colour and its corner radius never change.
+GLYPH_SCALE = 0.9
 
 # Android: the adaptive canvas is 108 dp; launchers mask to at most a 72 dp circle and keep
 # the 66 dp circle in the middle clear of any mask or parallax.
@@ -65,8 +75,15 @@ class Icon:
         circle = re.search(r"<circle[^>]*>", self.text).group(0)
         self.dot = tuple(float(re.search(rf'{a}="([\d.]+)"', circle).group(1)) for a in ("cx", "cy", "r"))
         self.dot_fill = re.search(r'fill="(#[0-9A-Fa-f]{6})"', circle).group(1)
-        self.inner = self.text.split(">", 1)[1].rsplit("</svg>", 1)[0]
+        self.rect = re.search(r"<rect[^>]*/>", self.text).group(0)
         self.glyph = "".join(re.findall(r"<(?:path|circle)[^>]*/>", self.text))
+
+    @property
+    def body(self) -> str:
+        """The icon as drawn: the background, and the glyph scaled about the viewBox centre."""
+        c = self.viewbox / 2
+        glyph = f'<g transform="translate({c:g} {c:g}) scale({GLYPH_SCALE:g}) translate({-c:g} {-c:g})">{self.glyph}</g>'
+        return self.rect + glyph
 
     def svg(self, body: str, size: float | None = None) -> str:
         size = size or self.viewbox
@@ -151,7 +168,8 @@ def rsvg(svg: str, size: int, out: Path) -> None:
 
 
 def maskable_svg(icon: Icon) -> str:
-    scale, tx, ty = fitted_glyph(icon, MASKABLE_SAFE_DIAMETER / 2 * icon.viewbox, icon.viewbox)
+    radius = MASKABLE_SAFE_DIAMETER / 2 * icon.viewbox * GLYPH_SCALE
+    scale, tx, ty = fitted_glyph(icon, radius, icon.viewbox)
     body = (
         f'<rect width="{icon.viewbox:g}" height="{icon.viewbox:g}" fill="{icon.background}"/>'
         f'<g transform="translate({tx:.4f} {ty:.4f}) scale({scale:.5f})">{icon.glyph}</g>'
@@ -161,12 +179,12 @@ def maskable_svg(icon: Icon) -> str:
 
 def macos_svg(icon: Icon) -> str:
     c = icon.viewbox / 2
-    body = f'<g transform="translate({c:g} {c:g}) scale({MACOS_BODY:.6f}) translate({-c:g} {-c:g})">{icon.inner}</g>'
+    body = f'<g transform="translate({c:g} {c:g}) scale({MACOS_BODY:.6f}) translate({-c:g} {-c:g})">{icon.body}</g>'
     return icon.svg(body)
 
 
 def vector_xml(icon: Icon, mono: bool) -> str:
-    scale, tx, ty = fitted_glyph(icon, ADAPTIVE_SAFE_DIAMETER / 2, ADAPTIVE_CANVAS)
+    scale, tx, ty = fitted_glyph(icon, ADAPTIVE_SAFE_DIAMETER / 2 * GLYPH_SCALE, ADAPTIVE_CANVAS)
     stroke = "#FF000000" if mono else "#FF" + icon.stroke[1:].upper()
     dot_fill = "#FF000000" if mono else "#FF" + icon.dot_fill[1:].upper()
     cx, cy, r = icon.dot
@@ -202,8 +220,8 @@ def generate(root: Path) -> None:
     dark, light = icons["dark"], icons["light"]
     res = root / "android/app/src/main/res"
     for density, size in ANDROID_DENSITIES.items():
-        rsvg(dark.text, size, res / f"mipmap-{density}/ic_pirc.png")
-        rsvg(light.text, size, res / f"mipmap-{density}/ic_pirc_light.png")
+        rsvg(dark.svg(dark.body), size, res / f"mipmap-{density}/ic_pirc.png")
+        rsvg(light.svg(light.body), size, res / f"mipmap-{density}/ic_pirc_light.png")
     drawable = res / "drawable"
     drawable.mkdir(parents=True, exist_ok=True)
     (drawable / "ic_launcher_foreground.xml").write_text(vector_xml(dark, mono=False))
@@ -211,9 +229,9 @@ def generate(root: Path) -> None:
     (drawable / "ic_launcher_monochrome.xml").write_text(vector_xml(dark, mono=True))
 
     web = root / "web"
-    rsvg(dark.text, 32, web / "favicon.png")
+    rsvg(dark.svg(dark.body), 32, web / "favicon.png")
     for size in (192, 512):
-        rsvg(dark.text, size, web / f"icons/Icon-{size}.png")
+        rsvg(dark.svg(dark.body), size, web / f"icons/Icon-{size}.png")
         rsvg(maskable_svg(dark), size, web / f"icons/Icon-maskable-{size}.png")
 
     catalog = root / "macos/Runner/Assets.xcassets"
@@ -223,7 +241,7 @@ def generate(root: Path) -> None:
         rsvg(macos_svg(light), size, catalog / f"AppIconLight.imageset/app_icon_light_{size}.png")
 
     for name, icon in icons.items():
-        rsvg(icon.text, 96, root / f"assets/app_icon/{name}.png")
+        rsvg(icon.svg(icon.body), 96, root / f"assets/app_icon/{name}.png")
 
 
 def main() -> None:
