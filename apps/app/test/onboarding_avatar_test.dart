@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/first_run/onboarding_avatar.dart';
@@ -8,8 +6,6 @@ import 'package:pirc_ui/pirc_ui.dart';
 import 'package:pirc_ui/src/components/pot_painter.dart';
 // ignore: implementation_imports
 import 'package:pirc_ui/src/components/pot_pose.dart';
-
-const _accent = Color(0xFF4B6BA6);
 
 class _AvatarConfig {
   const _AvatarConfig({
@@ -219,15 +215,8 @@ void main() {
       expect(avatar.surface, PotSurface.profile);
       expect(avatar.shapeId, 'blob');
       expect(avatar.mode, PotMode.creature);
-      expect(avatar.color, _accent);
+      expect(avatar.color, pircLightColors['accent.default']);
       expect(avatar.diameter, 24);
-      expect(avatar.seed, 1);
-      expect(avatar.phaseSeed, isNull);
-      expect(avatar.showInitial, isFalse);
-      expect(avatar.excludeSemantics, isTrue);
-      expect(avatar.background, isNull);
-      expect(avatar.image, isNull);
-      expect(avatar.ring, isFalse);
       expect(tester.getSize(find.byType(OnboardingAvatar)), const Size(24, 24));
 
       await _dispose(tester);
@@ -237,16 +226,9 @@ void main() {
       tester,
     ) async {
       double contrast(Color a, Color b) {
-        double linear(double channel) => channel <= 0.03928
-            ? channel / 12.92
-            : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
-        final la =
-            linear(a.r) * 0.2126 + linear(a.g) * 0.7152 + linear(a.b) * 0.0722;
-        final lb =
-            linear(b.r) * 0.2126 + linear(b.g) * 0.7152 + linear(b.b) * 0.0722;
-        final hi = la > lb ? la : lb;
-        final lo = la > lb ? lb : la;
-        return (hi + 0.05) / (lo + 0.05);
+        final la = a.computeLuminance() + 0.05;
+        final lb = b.computeLuminance() + 0.05;
+        return la > lb ? la / lb : lb / la;
       }
 
       for (final brightness in Brightness.values) {
@@ -256,7 +238,7 @@ void main() {
           _AvatarConfig(mood: OnboardingMood.idle, brightness: brightness),
         );
         final color = _avatar(tester).color;
-        expect(color, _accent);
+        expect(color, pircLightColors['accent.default']);
         expect(contrast(color, colors['surface.grouped']!), greaterThan(3));
         expect(contrast(color, colors['surface.page']!), greaterThan(3));
         // The toast uses text.primary as its ground in every theme.

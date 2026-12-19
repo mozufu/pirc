@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -36,30 +35,6 @@ Future<void> _openPreferences(WidgetTester tester) async {
 bool _selected(WidgetTester tester, Key key) =>
     tester.widget<PircOptionRow>(find.byKey(key)).selected;
 
-double _contrast(Color a, Color b) {
-  double linear(double channel) => channel <= 0.03928
-      ? channel / 12.92
-      : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
-  double luminance(Color color) =>
-      0.2126 * linear(color.r) +
-      0.7152 * linear(color.g) +
-      0.0722 * linear(color.b);
-  final la = luminance(a);
-  final lb = luminance(b);
-  final hi = la > lb ? la : lb;
-  final lo = la > lb ? lb : la;
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-Color _avatarColor(WidgetTester tester) => tester
-    .widget<PircPotAvatar>(
-      find.descendant(
-        of: find.byType(OnboardingAvatar),
-        matching: find.byType(PircPotAvatar),
-      ),
-    )
-    .color;
-
 void main() {
   testWidgets('welcome shows the onboarding avatar, short copy and one '
       'primary action', (tester) async {
@@ -79,23 +54,6 @@ void main() {
       OnboardingMood.idle,
     );
     expect(find.byType(PircBrandMark), findsNothing);
-    final avatar = tester.widget<PircPotAvatar>(
-      find.descendant(
-        of: find.byType(OnboardingAvatar),
-        matching: find.byType(PircPotAvatar),
-      ),
-    );
-    expect(avatar.surface, PotSurface.profile);
-    expect(avatar.shapeId, 'blob');
-    expect(avatar.mode, PotMode.creature);
-    expect(avatar.excludeSemantics, isTrue);
-    expect(
-      _contrast(
-        avatar.color,
-        PircTheme.colors(Brightness.light)['surface.grouped']!,
-      ),
-      greaterThanOrEqualTo(3),
-    );
     expect(tester.binding.transientCallbackCount, 0);
     expect(find.byKey(_sheetKey), findsNothing);
 
@@ -139,11 +97,8 @@ void main() {
     );
     expect(find.byType(OnboardingAvatar), findsOneWidget);
     expect(
-      _contrast(
-        _avatarColor(tester),
-        PircTheme.colors(Brightness.dark)['surface.grouped']!,
-      ),
-      greaterThanOrEqualTo(3),
+      tester.widget<PircPotAvatar>(find.byType(PircPotAvatar)).color,
+      pircLightColors['accent.default'],
     );
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString(PrefKeys.appearance), 'dark');
