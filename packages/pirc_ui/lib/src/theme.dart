@@ -685,14 +685,17 @@ abstract final class PircTheme {
         indicatorShape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(PircRadius.tabIndicator),
         ),
-        // `e-tab`/F tab: muted until chosen, then accent ink; no selected fill.
+        // `e-tab`/F tab: muted until chosen, then accent ink with a heavier
+        // label and the short line above the icon; no selected fill.
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => resolvedTextTheme.labelSmall!.copyWith(
             fontSize: PircType.navigationLabel.size,
             height:
                 PircType.navigationLabel.lineHeight! /
                 PircType.navigationLabel.size,
-            fontWeight: pircFontWeight(PircType.navigationLabel.weight),
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w600
+                : pircFontWeight(PircType.navigationLabel.weight),
             letterSpacing: PircType.navigationLabel.letterSpacing,
             color: states.contains(WidgetState.selected)
                 ? colors['accent.onSoft']
