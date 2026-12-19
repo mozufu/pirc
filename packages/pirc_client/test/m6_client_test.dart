@@ -320,6 +320,18 @@ void main() {
       expect(offline.lastSeenAt, 5);
     });
 
+    test('offline nodes are asked for only when the caller opts in', () async {
+      final transport = FakeTransport(
+        onSend: (request) async => reply(200, {'nodes': <Object?>[]}),
+      );
+      final directory = DirectoryApi(ApiClient(transport));
+      await directory.nodes();
+      expect(transport.requests.last.path, '/api/nodes');
+      expect(transport.requests.last.query, isEmpty);
+      await directory.nodes(includeOffline: true);
+      expect(transport.requests.last.query, {'includeOffline': '1'});
+    });
+
     test('the Gateway announces that it lists offline nodes', () {
       Capabilities of(Object? feature) => Capabilities.fromJson({
         'apiVersion': 2,

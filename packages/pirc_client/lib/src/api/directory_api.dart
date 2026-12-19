@@ -29,9 +29,10 @@ class NodeWorkspace {
   final bool available;
 }
 
-/// A node (host) as `GET /api/nodes` lists it: one that is connected, or, from
-/// a Gateway that announces `features.offlineNodes`, one that registered since
-/// the Gateway started and is not connected now ([online] is false). An
+/// A node (host) as `GET /api/nodes` lists it: one that is connected, or, when
+/// asked with `includeOffline` of a Gateway that announces
+/// `features.offlineNodes`, one that registered since the Gateway started and
+/// is not connected now ([online] is false). An
 /// offline node lists no [modes], [workspaces] or [connectedAt]. Anything that
 /// sends work to a node checks [online] first.
 @immutable
@@ -130,9 +131,23 @@ class DirectoryApi {
   const DirectoryApi(this.api);
   final ApiClient api;
 
-  Future<List<NodeInfo>> nodes() async => [
+  /// The connected nodes. With [includeOffline], also the ones that went
+  /// offline since the Gateway started (`online == false`, after the
+  /// connected ones): ask only of a Gateway whose `features.offlineNodes` is
+  /// there ([Capabilities.listsOfflineNodes]); an older Gateway ignores the
+  /// parameter, and a newer one refuses a value other than the one sent.
+  Future<List<NodeInfo>> nodes({bool includeOffline = false}) async => [
     for (final node
-        in array(field(await api.get('/api/nodes'), 'nodes')) ?? const [])
+        in array(
+              field(
+                await api.get(
+                  '/api/nodes',
+                  query: {if (includeOffline) 'includeOffline': '1'},
+                ),
+                'nodes',
+              ),
+            ) ??
+            const [])
       NodeInfo.fromJson(node),
   ];
 

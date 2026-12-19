@@ -114,8 +114,9 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
-            // Version 1: `GET /api/nodes` also lists the nodes that went
-            // offline since the Gateway started, with `online: false` (P77).
+            // Version 1: `GET /api/nodes?includeOffline=1` also lists the
+            // nodes that went offline since the Gateway started, with
+            // `online: false` (P77).
             "offlineNodes": {
                 "supported": true,
                 "enabled": true,

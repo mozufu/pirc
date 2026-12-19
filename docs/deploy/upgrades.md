@@ -160,7 +160,7 @@ The Gateway and every node (the chat node, each coding node, local and remote) m
 
 **What happens on a mismatch.** The node connects and sends a `register` message with its protocol. If it differs from the Gateway's, the Gateway closes the link with code `4426` and the reason `node protocol <n> != daemon 22`. For a node that sends no protocol, the reason names protocol 1. The Gateway does not register the node and logs a warning naming the node and both protocols (at most once a minute per node). Until the node is fixed:
 
-- the node is not online in `GET /api/nodes` (missing, or listed with `online: false` if it registered since the Gateway started), and its sessions answer `503 node_offline`;
+- the node is not online in `GET /api/nodes` (missing, or, with `?includeOffline=1`, listed with `online: false` if it registered since the Gateway started), and its sessions answer `503 node_offline`;
 - the node logs this line, at level 50 (error) the first time and at level 40 (warn) after that, and tries again after a delay that doubles from 6 seconds up to 5 minutes:
   `daemon rejected this node protocol version; upgrade the daemon and node together: node protocol 21 != daemon 22; retrying in 6 s`
 

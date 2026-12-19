@@ -120,17 +120,26 @@ pub async fn health(State(app): State<AppState>) -> Response {
     ok(json!({ "ok": true, "version": 2, "nodes": app.nodes.count() }))
 }
 
-/// `GET /api/nodes`: every node that registered since the Gateway started
-/// (P77). A connected node is listed whole, with `online: true`. One that is
-/// not connected now, and whose token is still configured, is listed after
-/// them with `online: false` and only what stays true of it: `id`, `role`,
-/// `machine` (when it sent one) and `lastSeenAt`. It has no `modes`,
-/// `workspaces`, `connectedAt` or other fields: nothing is routed to it.
-/// A Gateway restart forgets the offline ones until they reconnect.
+/// `GET /api/nodes`: the connected nodes, each listed whole with
+/// `online: true`. With `?includeOffline=1` (P77) it also lists, after them,
+/// every node that registered since the Gateway started, is not connected now
+/// and still has a configured token, with `online: false` and only what stays
+/// true of it: `id`, `role`, `machine` (when it sent one) and `lastSeenAt`.
+/// It has no `modes`, `workspaces`, `connectedAt` or other fields: nothing is
+/// routed to it. A Gateway restart forgets the offline ones until they
+/// reconnect. Without the parameter an older client sees what it always saw.
+/// Any other value of `includeOffline`, or a repeated parameter, is refused
+/// with `400 invalid_input`, as `sessionId` of `/api/models` is.
 pub async fn list_nodes(
     State(app): State<AppState>,
     Extension(identity): Extension<Identity>,
-) -> Response {
+    uri: Uri,
+) -> Handled {
+    let include_offline = match query_map(&uri).get("includeOffline").map(Vec::as_slice) {
+        None => false,
+        Some([value]) if value == "1" => true,
+        Some(_) => return Err(ApiError::invalid_input().into()),
+    };
     let mut nodes = json!(app.nodes.list());
     if let Some(nodes) = nodes.as_array_mut() {
         for node in nodes.iter_mut() {
@@ -172,12 +181,14 @@ pub async fn list_nodes(
                 }
             }
         }
-        let offline = app
-            .nodes
-            .offline_list(|id| app.config.node_tokens.contains_key(id));
-        nodes.extend(offline.iter().map(|node| json!(node)));
+        if include_offline {
+            let offline = app
+                .nodes
+                .offline_list(|id| app.config.node_tokens.contains_key(id));
+            nodes.extend(offline.iter().map(|node| json!(node)));
+        }
     }
-    ok(json!({ "nodes": nodes }))
+    Ok(ok(json!({ "nodes": nodes })))
 }
 
 pub async fn assistant_node(State(app): State<AppState>) -> Handled {

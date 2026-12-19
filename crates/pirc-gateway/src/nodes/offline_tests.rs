@@ -48,11 +48,30 @@ fn connect(app: &AppState, node_id: &str, role: &str, machine: Option<&str>) -> 
     session
 }
 
-/// `GET /api/nodes` as `user`.
+/// `GET /api/nodes?includeOffline=1` as `user`.
 async fn listing(app: &AppState, user: &str) -> Vec<Value> {
-    let request = axum::http::Request::builder()
+    listing_at(app, user, "/api/nodes?includeOffline=1").await
+}
+
+/// `GET /api/nodes` as `user`, the way an older app asks.
+async fn plain_listing(app: &AppState, user: &str) -> Vec<Value> {
+    listing_at(app, user, "/api/nodes").await
+}
+
+async fn status_at(app: &AppState, uri: &str) -> u16 {
+    let request = request_at(uri, "alice");
+    crate::app::router(app.clone())
+        .oneshot(request)
+        .await
+        .unwrap()
+        .status()
+        .as_u16()
+}
+
+fn request_at(uri: &str, user: &str) -> axum::http::Request<axum::body::Body> {
+    axum::http::Request::builder()
         .header(crate::capabilities::HEADER, "test/2")
-        .uri("/api/nodes")
+        .uri(uri)
         .header("host", "a.example")
         .header("origin", "https://a.example")
         .header("x-pirc-user", user)
@@ -60,7 +79,11 @@ async fn listing(app: &AppState, user: &str) -> Vec<Value> {
             "127.0.0.1:40000".parse::<std::net::SocketAddr>().unwrap(),
         ))
         .body(axum::body::Body::empty())
-        .unwrap();
+        .unwrap()
+}
+
+async fn listing_at(app: &AppState, user: &str, uri: &str) -> Vec<Value> {
+    let request = request_at(uri, user);
     let response = crate::app::router(app.clone())
         .oneshot(request)
         .await
@@ -69,6 +92,52 @@ async fn listing(app: &AppState, user: &str) -> Vec<Value> {
     let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
     let body: Value = serde_json::from_slice(&bytes).unwrap();
     body["nodes"].as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn without_the_parameter_only_connected_nodes_are_listed_as_before() {
+    let (app, _dir) = app();
+    let hash = "ab".repeat(32);
+    let node = connect(&app, "kept", "node", Some(&hash));
+    let _other = connect(&app, "dropped", "node", None);
+    let before = plain_listing(&app, "alice").await;
+    assert_eq!(before.len(), 2);
+    assert!(before.iter().all(|node| node["online"] == true));
+
+    node.closed();
+    let after = plain_listing(&app, "alice").await;
+    let ids: Vec<_> = after
+        .iter()
+        .map(|node| node["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["dropped"], "an offline node is not listed: {after:?}");
+    // Every entry keeps the whole shape older apps read.
+    for key in ["modes", "workspaces", "connectedAt", "lastSeenAt"] {
+        assert!(after[0].get(key).is_some(), "{key}");
+    }
+    // The opt-in listing adds the offline one after it.
+    let opted = listing(&app, "alice").await;
+    let ids: Vec<_> = opted
+        .iter()
+        .map(|node| node["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["dropped", "kept"]);
+    assert_eq!(opted[1]["online"], false);
+}
+
+#[tokio::test]
+async fn only_include_offline_one_opts_in_and_other_values_are_refused() {
+    let (app, _dir) = app();
+    for (uri, status) in [
+        ("/api/nodes?includeOffline=1", 200),
+        ("/api/nodes?other=1", 200),
+        ("/api/nodes?includeOffline=0", 400),
+        ("/api/nodes?includeOffline=true", 400),
+        ("/api/nodes?includeOffline=", 400),
+        ("/api/nodes?includeOffline=1&includeOffline=1", 400),
+    ] {
+        assert_eq!(status_at(&app, uri).await, status, "{uri}");
+    }
 }
 
 #[tokio::test]
