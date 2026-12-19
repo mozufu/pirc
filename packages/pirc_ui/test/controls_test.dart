@@ -116,7 +116,7 @@ void main() {
         final bar = theme.navigationBarTheme;
         expect(bar.backgroundColor, colors['surface.page']);
         expect(bar.surfaceTintColor, Colors.transparent);
-        expect(bar.indicatorColor, colors['accent.soft']);
+        expect(bar.indicatorColor, Colors.transparent);
         expect(bar.height, PircSize.tabBarHeight);
         expect(
           bar.labelTextStyle!.resolve({WidgetState.selected})!.color,
@@ -142,7 +142,8 @@ void main() {
         );
         final rail = theme.navigationRailTheme;
         expect(rail.backgroundColor, colors['surface.sidebar']);
-        expect(rail.indicatorColor, colors['accent.soft']);
+        expect(rail.useIndicator, isFalse);
+        expect(rail.indicatorColor, Colors.transparent);
         expect(rail.selectedIconTheme!.color, colors['accent.onSoft']);
         expect(rail.unselectedIconTheme!.color, colors['text.muted']);
         expect(rail.selectedLabelTextStyle?.color, colors['accent.onSoft']);
@@ -162,6 +163,7 @@ void main() {
           PircType.badge.lineHeight! / PircType.badge.size,
         );
         expect(badge.textStyle?.fontWeight, FontWeight.w700);
+        expect(badge.padding, const EdgeInsets.symmetric(horizontal: 3));
         expect(badge.largeSize, PircSize.badgeHeight);
       });
 

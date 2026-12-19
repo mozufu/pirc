@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -8,6 +10,40 @@ const _destinations = [
   PircDestination(icon: Icons.notifications_none, label: 'Activity'),
   PircDestination(icon: Icons.calendar_today_outlined, label: 'Calendar'),
 ];
+
+const _tabIcons = [
+  Icons.chat_bubble_outline,
+  Icons.work_outline,
+  Icons.notifications_none,
+  Icons.calendar_today_outlined,
+];
+
+const _tabLabels = ['Chat', 'Work', 'Activity', 'Calendar'];
+
+List<PircDestination> _tabsWithBadge(int badge) => [
+  PircDestination(icon: _tabIcons[0], label: _tabLabels[0], badge: badge),
+  PircDestination(icon: _tabIcons[1], label: _tabLabels[1], badge: badge),
+  PircDestination(icon: _tabIcons[2], label: _tabLabels[2], badge: badge),
+  PircDestination(icon: _tabIcons[3], label: _tabLabels[3]),
+];
+
+Widget _tabsFrame({
+  required int badge,
+  required int selectedIndex,
+  double textScale = 1,
+  ValueChanged<int>? onSelected,
+}) => MediaQuery(
+  data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+  child: MaterialApp(
+    theme: PircTheme.of(Brightness.light),
+    home: AdaptiveScaffold(
+      destinations: _tabsWithBadge(badge),
+      selectedIndex: selectedIndex,
+      onDestinationSelected: onSelected ?? (_) {},
+      list: const SizedBox(),
+    ),
+  ),
+);
 
 Widget _frame({
   bool open = false,
@@ -297,6 +333,262 @@ void main() {
       );
     }
   });
+
+  testWidgets('tab counts keep icons and labels centered inside every width, '
+      'selected tab and text scale', (tester) async {
+    for (final width in [320.0, 375.0, 700.0, 1300.0]) {
+      final rail = width >= 600;
+      final railWidth = PircLayout.forWidth(width).railWidth;
+      final slotWidth = rail ? railWidth : width / 4;
+      for (final badge in [0, 1, 12, 100]) {
+        for (final scale in [1.0, 1.3, 2.0]) {
+          await _size(tester, width);
+          for (var selected = 0; selected < 4; selected++) {
+            await tester.pumpWidget(
+              _tabsFrame(
+                badge: badge,
+                selectedIndex: selected,
+                textScale: scale,
+              ),
+            );
+            await tester.pumpAndSettle();
+            final reason =
+                'w=$width badge=$badge scale=$scale selected=$selected';
+            expect(tester.takeException(), isNull, reason: reason);
+            final scaffold = find.byType(AdaptiveScaffold);
+            final badges = find.descendant(
+              of: scaffold,
+              matching: find.byType(Badge),
+            );
+            expect(
+              badges,
+              badge == 0 ? findsNothing : findsNWidgets(3),
+              reason: reason,
+            );
+            for (var i = 0; i < 4; i++) {
+              final iconRect = tester.getRect(
+                find.descendant(
+                  of: scaffold,
+                  matching: find.byIcon(_tabIcons[i]),
+                ),
+              );
+              final label = find.descendant(
+                of: scaffold,
+                matching: find.text(_tabLabels[i]),
+              );
+              expect(label, findsOneWidget, reason: '$reason tab $i');
+              final labelRect = tester.getRect(label);
+              final center = rail ? railWidth / 2 : slotWidth * (i + 0.5);
+              expect(
+                iconRect.center.dx,
+                closeTo(center, 0.01),
+                reason: '$reason icon $i center',
+              );
+              expect(
+                labelRect.center.dx,
+                closeTo(center, 0.01),
+                reason: '$reason label $i center',
+              );
+              expect(
+                iconRect.bottom,
+                lessThanOrEqualTo(labelRect.top),
+                reason: '$reason icon $i above its label',
+              );
+              final itemLeft = rail ? 0.0 : slotWidth * i;
+              expect(
+                labelRect.left,
+                greaterThanOrEqualTo(itemLeft - 0.01),
+                reason: '$reason label $i left clip',
+              );
+              expect(
+                labelRect.right,
+                lessThanOrEqualTo(itemLeft + slotWidth + 0.01),
+                reason: '$reason label $i right clip',
+              );
+            }
+            if (badge == 0) continue;
+            final expected = badge > 99 ? '99+' : '$badge';
+            final navBar = rail
+                ? null
+                : tester.getRect(find.byType(NavigationBar));
+            for (var i = 0; i < 3; i++) {
+              final badgeFinder = badges.at(i);
+              final badgeBox = find.descendant(
+                of: badgeFinder,
+                matching: find.byType(Container),
+              );
+              expect(badgeBox, findsOneWidget, reason: '$reason badge $i');
+              final badgeRect = tester.getRect(badgeBox);
+              final iconRect = tester.getRect(
+                find.descendant(
+                  of: scaffold,
+                  matching: find.byIcon(_tabIcons[i]),
+                ),
+              );
+              final labelRect = tester.getRect(
+                find.descendant(
+                  of: scaffold,
+                  matching: find.text(_tabLabels[i]),
+                ),
+              );
+              final itemRect = rail
+                  ? tester.getRect(
+                      find.ancestor(
+                        of: find.text(_tabLabels[i]),
+                        matching: find.byType(InkWell),
+                      ),
+                    )
+                  : Rect.fromLTRB(
+                      slotWidth * i,
+                      navBar!.top,
+                      slotWidth * (i + 1),
+                      navBar.bottom,
+                    );
+              expect(
+                badgeRect.left,
+                greaterThanOrEqualTo(itemRect.left - 0.01),
+                reason: '$reason badge $i left clip',
+              );
+              expect(
+                badgeRect.right,
+                lessThanOrEqualTo(itemRect.right + 0.01),
+                reason: '$reason badge $i right clip',
+              );
+              if (rail) {
+                expect(
+                  badgeRect.top,
+                  greaterThanOrEqualTo(itemRect.top - 0.01),
+                  reason: '$reason badge $i top clip',
+                );
+                expect(
+                  badgeRect.bottom,
+                  lessThanOrEqualTo(itemRect.bottom + 0.01),
+                  reason: '$reason badge $i bottom clip',
+                );
+              } else {
+                // The Material bar lays its label out with the test font
+                // metrics, so only check the painted badge stays on screen.
+                expect(
+                  badgeRect.top,
+                  greaterThanOrEqualTo(0),
+                  reason: '$reason badge $i top clip',
+                );
+                expect(
+                  badgeRect.bottom,
+                  lessThanOrEqualTo(
+                    tester.view.physicalSize.height /
+                        tester.view.devicePixelRatio,
+                  ),
+                  reason: '$reason badge $i bottom clip',
+                );
+              }
+              expect(
+                badgeRect.overlaps(labelRect),
+                isFalse,
+                reason: '$reason badge $i covers its label',
+              );
+              expect(
+                badgeRect.overlaps(iconRect),
+                isTrue,
+                reason: '$reason badge $i sits on its icon',
+              );
+              expect(
+                badgeRect.right,
+                greaterThanOrEqualTo(iconRect.right),
+                reason: '$reason badge $i is right aligned',
+              );
+              expect(
+                badgeRect.top,
+                lessThanOrEqualTo(iconRect.top),
+                reason: '$reason badge $i is top aligned',
+              );
+              expect(
+                find.descendant(of: badgeFinder, matching: find.text(expected)),
+                findsOneWidget,
+                reason: '$reason badge $i text',
+              );
+            }
+          }
+        }
+      }
+    }
+  });
+
+  testWidgets(
+    'tabs keep focus and selected semantics without a selected fill',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        for (final width in [375.0, 700.0]) {
+          await _size(tester, width);
+          var selected = -1;
+          await tester.pumpWidget(
+            _tabsFrame(
+              badge: 0,
+              selectedIndex: 1,
+              onSelected: (index) => selected = index,
+            ),
+          );
+          await tester.pumpAndSettle();
+          final reason = 'w=$width';
+          expect(
+            tester
+                .getSemantics(find.text('Work'))
+                .getSemanticsData()
+                .flagsCollection
+                .isSelected,
+            ui.Tristate.isTrue,
+            reason: '$reason selected tab semantics',
+          );
+          expect(
+            tester
+                .getSemantics(find.text('Chat'))
+                .getSemanticsData()
+                .flagsCollection
+                .isSelected,
+            ui.Tristate.isFalse,
+            reason: '$reason unselected tab semantics',
+          );
+          final focus = Focus.of(tester.element(find.text('Work')));
+          expect(focus.canRequestFocus, isTrue, reason: '$reason focusable');
+          focus.requestFocus();
+          await tester.pump();
+          expect(focus.hasFocus, isTrue, reason: '$reason focus reached');
+          if (width >= 600) {
+            final item = find.ancestor(
+              of: find.text('Work'),
+              matching: find.byType(InkWell),
+            );
+            expect(
+              find.descendant(of: item, matching: find.byType(Container)),
+              findsNothing,
+              reason: '$reason selected rail tab has no fill',
+            );
+          } else {
+            final indicators = tester.widgetList<NavigationIndicator>(
+              find.descendant(
+                of: find.byType(AdaptiveScaffold),
+                matching: find.byType(NavigationIndicator),
+              ),
+            );
+            expect(indicators, isNotEmpty, reason: reason);
+            for (final indicator in indicators) {
+              expect(
+                indicator.color,
+                Colors.transparent,
+                reason: '$reason selected bar has no fill',
+              );
+            }
+          }
+          await tester.tap(find.text('Activity'));
+          await tester.pumpAndSettle();
+          expect(selected, 2, reason: '$reason tap still selects');
+        }
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
 
   testWidgets('dark theme builds the frame', (tester) async {
     await _size(tester, 1000);

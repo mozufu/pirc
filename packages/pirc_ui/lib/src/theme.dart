@@ -681,11 +681,11 @@ abstract final class PircTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         shadowColor: Colors.transparent,
-        indicatorColor: colors['accent.soft'],
+        indicatorColor: Colors.transparent,
         indicatorShape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(PircRadius.tabIndicator),
         ),
-        // `e-tab`/F tab: muted until chosen, then accent ink on the soft pill.
+        // `e-tab`/F tab: muted until chosen, then accent ink; no selected fill.
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => resolvedTextTheme.labelSmall!.copyWith(
             fontSize: PircType.navigationLabel.size,
@@ -713,11 +713,8 @@ abstract final class PircTheme {
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: colors['surface.sidebar'],
         elevation: 0,
-        useIndicator: true,
-        indicatorColor: colors['accent.soft'],
-        indicatorShape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(PircRadius.tabIndicator),
-        ),
+        useIndicator: false,
+        indicatorColor: Colors.transparent,
         selectedIconTheme: IconThemeData(
           color: colors['accent.onSoft'],
           size: PircSize.iconBar,
@@ -764,6 +761,7 @@ abstract final class PircTheme {
           fontWeight: pircFontWeight(PircType.badge.weight),
           letterSpacing: PircType.badge.letterSpacing,
         ),
+        padding: const EdgeInsets.symmetric(horizontal: 3),
         largeSize: PircSize.badgeHeight,
       ),
     );

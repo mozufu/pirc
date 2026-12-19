@@ -20,6 +20,10 @@ final Object _basePaneIdentity = Object();
 /// the list stays bounded as items are opened.
 const int _paneHistoryLimit = 4;
 
+/// Rail labels stop growing at the same scale as Material's navigation bar
+/// labels, so the full tab name stays beside its icon.
+const double _maxTabLabelScale = 1.3;
+
 /// The identity used to decide whether a content change is a real pane
 /// switch. The content's own key is authoritative (including composite keys
 /// used by activity destinations); an unkeyed widget falls back to its type.
@@ -1137,7 +1141,15 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     final count = destination.badge ?? 0;
     final child = Icon(icon);
     if (count <= 0) return child;
-    return Badge(label: Text(count > 99 ? '99+' : '$count'), child: child);
+    // The badge keeps its design size (10/700 in 16) at every text scale,
+    // so 99+ stays beside the icon without clipping.
+    return Badge(
+      label: Text(
+        count > 99 ? '99+' : '$count',
+        textScaler: TextScaler.noScaling,
+      ),
+      child: child,
+    );
   }
 
   @override
@@ -1329,41 +1341,39 @@ class _Rail extends StatelessWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Container(
+                        SizedBox(
                           width: 48,
                           height: 32,
-                          decoration: BoxDecoration(
-                            color: index == selectedIndex
-                                ? colors['accent.soft']
-                                : null,
-                            borderRadius: BorderRadius.circular(
-                              PircRadius.pill,
-                            ),
-                          ),
-                          child: IconTheme.merge(
-                            data: IconThemeData(
-                              size: PircSize.iconBar,
-                              color: index == selectedIndex
-                                  ? colors['accent.onSoft']
-                                  : colors['text.muted'],
-                            ),
-                            child: badged(
-                              destination,
-                              index == selectedIndex
-                                  ? destination.selectedIcon ?? destination.icon
-                                  : destination.icon,
+                          child: Center(
+                            child: IconTheme.merge(
+                              data: IconThemeData(
+                                size: PircSize.iconBar,
+                                color: index == selectedIndex
+                                    ? colors['accent.onSoft']
+                                    : colors['text.muted'],
+                              ),
+                              child: badged(
+                                destination,
+                                index == selectedIndex
+                                    ? destination.selectedIcon ??
+                                          destination.icon
+                                    : destination.icon,
+                              ),
                             ),
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(
-                          destination.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: label?.copyWith(
-                            color: index == selectedIndex
-                                ? colors['accent.onSoft']
-                                : colors['text.muted'],
+                        MediaQuery.withClampedTextScaling(
+                          maxScaleFactor: _maxTabLabelScale,
+                          child: Text(
+                            destination.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: label?.copyWith(
+                              color: index == selectedIndex
+                                  ? colors['accent.onSoft']
+                                  : colors['text.muted'],
+                            ),
                           ),
                         ),
                       ],
