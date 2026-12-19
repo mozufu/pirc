@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 /// `PRAGMA user_version` of the Gateway schema. Databases from releases
 /// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 1137;
+pub const SCHEMA_VERSION: i64 = 1138;
 /// Unreleased M8 builds already used the new state layout.
 pub(super) const M8_DEV_SCHEMA_VERSION: i64 = 1121;
 /// Unreleased M9 step 2 builds: model approvals bound their scope.
@@ -79,6 +79,11 @@ pub(super) const DRAIN_FENCE: &str = include_str!("../updates/drain.sql");
 pub(super) const M10_DRAIN_FENCE_SCHEMA_VERSION: i64 = 1136;
 /// Pot appearance in typed columns (P76, UI stage 4), on top of 1136.
 pub(super) const POT_APPEARANCE: &str = include_str!("../pots/appearance.sql");
+/// Unreleased builds before the reply contract.
+pub(super) const POT_APPEARANCE_SCHEMA_VERSION: i64 = 1137;
+/// Reply rounds, their phases and versions, and the sources of messages and
+/// handovers (P76, UI stage 5), on top of 1137.
+pub(super) const POT_REPLIES: &str = include_str!("../pots/replies.sql");
 pub(super) const SCHEMA: &str = concat!(
     include_str!("../schema.sql"),
     include_str!("../calendar/schema.sql"),
@@ -129,6 +134,7 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         UPDATES,
         DRAIN_FENCE,
         POT_APPEARANCE,
+        POT_REPLIES,
     ],
     steps: &[
         Step {
@@ -194,6 +200,10 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         Step {
             from: M10_DRAIN_FENCE_SCHEMA_VERSION,
             sql: POT_APPEARANCE,
+        },
+        Step {
+            from: POT_APPEARANCE_SCHEMA_VERSION,
+            sql: POT_REPLIES,
         },
     ],
 };

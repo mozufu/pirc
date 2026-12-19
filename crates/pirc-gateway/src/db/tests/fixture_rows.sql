@@ -22,3 +22,12 @@ INSERT INTO pot_activity (id,owner_user,pot_id,pot_name,pot_avatar_kind,pot_avat
  pot_avatar_shape,at,kind,summary)
 VALUES ('a1','alice','p','Pot','creature',1,'blob',8,'created','Pot was created');
 INSERT INTO update_settings (singleton,check_enabled,allow_prereleases,revision) VALUES (1,1,0,2);
+INSERT INTO threads (id,owner_user,kind,name,pot_a,last_seq,created_at,updated_at)
+VALUES ('t','alice','direct','','p',2,8,8);
+INSERT INTO pot_wakes (id,pot_id,owner_user,source,thread_id,content,state,reply,created_at,settled_at,
+ replying_at,expires_at,reply_version)
+VALUES ('w','p','alice','user','t','Hello','settled','Hi there',8,9,9,10,3);
+INSERT INTO messages (id,thread_id,seq,author_kind,author_id,body,created_at,wake_id)
+VALUES ('m1','t',1,'user',NULL,'Hello',8,NULL),('m2','t',2,'pot','p','Hi there',9,'w');
+INSERT INTO pot_handovers (id,owner_user,from_pot_id,to_kind,proposed_by,created_at,thread_id,message_id)
+VALUES ('h','alice','p','user','pot',9,'t','m1');
