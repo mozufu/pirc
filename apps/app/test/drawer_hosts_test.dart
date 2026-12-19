@@ -28,11 +28,22 @@ Map<String, Object?> _offline(String id, String role, [String? machine]) => {
   'machine': ?machine,
 };
 
+/// The answer of `GET /api/nodes`: like the real Gateway, the offline nodes
+/// only for a request that asks with `includeOffline=1`.
+Object? Function(ApiRequest) _listing(List<Map<String, Object?>> nodes) =>
+    (request) => {
+      'nodes': [
+        for (final node in nodes)
+          if (node['online'] != false || request.query['includeOffline'] == '1')
+            node,
+      ],
+    };
+
 FakeGateway _gateway(List<Map<String, Object?>> nodes, {bool lists = false}) {
   final gateway = FakeGateway(
     capabilities: capabilitiesJson(offlineNodes: lists),
   );
-  gateway.json['GET /api/nodes'] = (_) => {'nodes': nodes};
+  gateway.json['GET /api/nodes'] = _listing(nodes);
   gateway.json['GET /api/sessions'] = (_) => {
     'sessions': [
       for (final id in ['a', 'b'])
@@ -66,7 +77,7 @@ Future<void> _change(
   FakeGateway gateway,
   List<Map<String, Object?>> nodes,
 ) async {
-  gateway.json['GET /api/nodes'] = (_) => {'nodes': nodes};
+  gateway.json['GET /api/nodes'] = _listing(nodes);
   container.read(hintRevisionsProvider.notifier).bump('directory_changed');
   await tester.pumpAndSettle();
 }
@@ -75,6 +86,16 @@ final _silent = find.byKey(const ValueKey('drawer-pots-cannot-reply'));
 
 void main() {
   group('Hosts in the drawer (P77)', () {
+    testWidgets('the app does not ask an older Gateway for offline nodes', (
+      tester,
+    ) async {
+      final gateway = _gateway([_node('Laptop', 'node')]);
+      await _open(tester, gateway);
+      final asked = gateway.sent('GET', '/api/nodes').map((r) => r.query);
+      expect(asked, isNotEmpty);
+      expect(asked, everyElement(isEmpty));
+    });
+
     testWidgets('a chat node and a work node on one machine are one row', (
       tester,
     ) async {
@@ -279,6 +300,16 @@ void main() {
   group('Hosts of a Gateway that lists offline nodes (P77)', () {
     // The nodes the Gateway knows are in its listing from the first read,
     // also when the app has just started: it has seen nothing before.
+    testWidgets('the app asks such a Gateway for the offline nodes', (
+      tester,
+    ) async {
+      final gateway = _gateway([_node('Laptop', 'node')], lists: true);
+      await _open(tester, gateway);
+      final asked = gateway.sent('GET', '/api/nodes').map((r) => r.query);
+      expect(asked, isNotEmpty);
+      expect(asked, everyElement({'includeOffline': '1'}));
+    });
+
     testWidgets('an offline work node after a restart is an offline row of '
         'its own', (tester) async {
       await _open(

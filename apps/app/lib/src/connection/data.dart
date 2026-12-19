@@ -18,10 +18,17 @@ class NotConnected implements Exception {
 ApiClient requireApi(Ref ref) =>
     ref.watch(apiProvider) ?? (throw const NotConnected());
 
-/// Connected hosts; read again on `directory_changed`.
+/// Hosts; read again on `directory_changed`. A Gateway that announces
+/// `features.offlineNodes` is asked for the hosts that went offline too
+/// (`online == false`); an older one lists the connected hosts alone.
 final nodesProvider = FutureProvider<List<NodeInfo>>((ref) {
   watchHint(ref, 'directory_changed');
-  return DirectoryApi(requireApi(ref)).nodes();
+  final includeOffline = ref.watch(
+    connectionProvider.select(
+      (status) => status.connection?.capabilities.listsOfflineNodes ?? false,
+    ),
+  );
+  return DirectoryApi(requireApi(ref)).nodes(includeOffline: includeOffline);
 });
 
 /// Workspaces (projects); read again on `directory_changed` and
