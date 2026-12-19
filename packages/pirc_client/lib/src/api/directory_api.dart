@@ -29,12 +29,17 @@ class NodeWorkspace {
   final bool available;
 }
 
-/// A connected node (host). Offline nodes are not listed.
+/// A node (host) as `GET /api/nodes` lists it: one that is connected, or, from
+/// a Gateway that announces `features.offlineNodes`, one that registered since
+/// the Gateway started and is not connected now ([online] is false). An
+/// offline node lists no [modes], [workspaces] or [connectedAt]. Anything that
+/// sends work to a node checks [online] first.
 @immutable
 class NodeInfo {
   const NodeInfo({
     required this.id,
     this.role,
+    this.online = true,
     this.machine,
     this.modes = const [],
     this.workspaces = const [],
@@ -45,6 +50,9 @@ class NodeInfo {
   factory NodeInfo.fromJson(Object? json) => NodeInfo(
     id: text(field(json, 'id')) ?? '',
     role: str(field(json, 'role')),
+    // A Gateway before offline nodes lists connected nodes only, and says
+    // nothing: a node is online unless it says so.
+    online: field(json, 'online') != false,
     machine: str(field(json, 'machine')),
     modes: [
       for (final mode in array(field(json, 'modes')) ?? const [])
@@ -60,6 +68,10 @@ class NodeInfo {
 
   final String id;
   final String? role;
+
+  /// Connected now. False only for a node an offline-listing Gateway names
+  /// after it disconnected; true when the Gateway does not say.
+  final bool online;
 
   /// An opaque hash of the machine the node runs on (P77): two nodes with the
   /// same one share a machine. Null when the node did not say.

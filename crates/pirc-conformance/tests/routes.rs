@@ -410,7 +410,10 @@ async fn session_routes() {
         None
     );
     call!("sessions", "GET", "/api/sessions", None);
-    call!("nodes", "GET", "/api/nodes", None);
+    // The node is connected; the snapshot does not record `online` (P77).
+    let nodes = api.send("GET", "/api/nodes", &browser, None).await;
+    assert_eq!(nodes.body["nodes"][0]["online"], true);
+    t.response("nodes", "GET /api/nodes", &nodes.without_node_online());
     call!("assistant node", "GET", "/api/assistant/node", None);
     call!(
         "delete a directory conversation",

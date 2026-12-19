@@ -114,6 +114,13 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: `GET /api/nodes` also lists the nodes that went
+            // offline since the Gateway started, with `online: false` (P77).
+            "offlineNodes": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             // `/api/updates/plan` (plans/updates.md step 6a): enabled when the
             // Gateway is configured with an updater's control socket.
             "updatePlan": {

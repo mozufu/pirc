@@ -160,7 +160,9 @@ async fn node_link() {
     t.note("heartbeat", receive(&mut node, "heartbeat_ack").await);
 
     let nodes = api.send("GET", "/api/nodes", &browser, None).await;
-    t.response("list nodes", "GET /api/nodes", &nodes);
+    // The snapshot does not record `online` (P77).
+    assert_eq!(nodes.body["nodes"][0]["online"], true);
+    t.response("list nodes", "GET /api/nodes", &nodes.without_node_online());
     let workspaces = api.send("GET", "/api/workspaces", &browser, None).await;
     t.response("list workspaces", "GET /api/workspaces", &workspaces);
 

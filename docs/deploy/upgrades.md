@@ -160,13 +160,13 @@ The Gateway and every node (the chat node, each coding node, local and remote) m
 
 **What happens on a mismatch.** The node connects and sends a `register` message with its protocol. If it differs from the Gateway's, the Gateway closes the link with code `4426` and the reason `node protocol <n> != daemon 22`. For a node that sends no protocol, the reason names protocol 1. The Gateway does not register the node and logs a warning naming the node and both protocols (at most once a minute per node). Until the node is fixed:
 
-- the node is missing from `GET /api/nodes`, and its sessions answer `503 node_offline`;
+- the node is not online in `GET /api/nodes` (missing, or listed with `online: false` if it registered since the Gateway started), and its sessions answer `503 node_offline`;
 - the node logs this line, at level 50 (error) the first time and at level 40 (warn) after that, and tries again after a delay that doubles from 6 seconds up to 5 minutes:
   `daemon rejected this node protocol version; upgrade the daemon and node together: node protocol 21 != daemon 22; retrying in 6 s`
 
 Only the Gateway checks the version; the node does not check the Gateway's. No data changes: when the versions match again, the node registers on its next try.
 
-**The update-only link.** From 0.11.0 a node also announces, in `register`, the versions of the updater envelope it speaks (`updater: { "envelope": [1] }`). When the node protocols differ and the Gateway accepts one of those versions, it does not close the link: it keeps it open for the updater's messages alone, logs that the link is update-only, and registers nothing. The node does no work until it runs the Gateway's node protocol, and it is missing from `GET /api/nodes`, as above. The updater on the node host uses this link to update the node with the Gateway. A node that announces no version the Gateway accepts, which includes every node before 0.11.0, is closed with `4426` as above, and `GET /api/updates` lists it with `manualUpdate: true`: update it by hand, together with the Gateway. The node's updater reaches the node through an owner-only socket, `PIRC_PARTICIPANT_SOCKET` ([Node](node.md#state)).
+**The update-only link.** From 0.11.0 a node also announces, in `register`, the versions of the updater envelope it speaks (`updater: { "envelope": [1] }`). When the node protocols differ and the Gateway accepts one of those versions, it does not close the link: it keeps it open for the updater's messages alone, logs that the link is update-only, and registers nothing. The node does no work until it runs the Gateway's node protocol, and it is not online in `GET /api/nodes`, as above. The updater on the node host uses this link to update the node with the Gateway. A node that announces no version the Gateway accepts, which includes every node before 0.11.0, is closed with `4426` as above, and `GET /api/updates` lists it with `manualUpdate: true`: update it by hand, together with the Gateway. The node's updater reaches the node through an owner-only socket, `PIRC_PARTICIPANT_SOCKET` ([Node](node.md#state)).
 
 **Order.**
 

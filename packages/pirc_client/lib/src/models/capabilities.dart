@@ -97,6 +97,19 @@ class Capabilities {
   /// only the messages and hide the stop.
   Feature get threadReplies => features['threadReplies'] ?? const Feature();
 
+  /// `GET /api/nodes` also lists the nodes that went offline since the Gateway
+  /// started, with `online: false` (P77). Without it, only connected nodes are
+  /// listed and an app that wants to name an offline one keeps its own record.
+  Feature get offlineNodes => features['offlineNodes'] ?? const Feature();
+
+  /// Whether the Gateway lists offline nodes (`features.offlineNodes`
+  /// version 1 or later). A missing, below 1 or malformed version counts as
+  /// no.
+  bool get listsOfflineNodes {
+    final version = offlineNodes.version;
+    return offlineNodes.usable && version != null && version >= 1;
+  }
+
   /// Whether a write may send `profile.appearance` (`features.pots` version 2
   /// or later). A missing, below 2 or malformed version counts as unsupported,
   /// so callers omit the field.

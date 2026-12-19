@@ -274,7 +274,7 @@ fn item(id: &str, content: &str, session: Option<&str>, timestamp: &str) -> Valu
     item
 }
 
-/// Wait until the gateway no longer lists `node`.
+/// Wait until the gateway no longer lists `node` as online.
 async fn offline(api: &Api, node: &str) {
     for _ in 0..400 {
         let nodes = api
@@ -284,7 +284,7 @@ async fn offline(api: &Api, node: &str) {
             .as_array()
             .unwrap()
             .iter()
-            .any(|n| n["id"] == node)
+            .any(|n| n["id"] == node && n["online"] != false)
         {
             return;
         }

@@ -53,6 +53,23 @@ impl Response {
             body,
         }
     }
+
+    /// A `GET /api/nodes` answer without the `online` flag of its entries
+    /// (P77), which the snapshots recorded before it do not have (they come
+    /// only from Linux CI logs). Every entry must carry the flag as a
+    /// boolean; a test that cares about its value reads it before.
+    pub fn without_node_online(mut self) -> Self {
+        let nodes = self.body["nodes"].as_array_mut().expect("a list of nodes");
+        for node in nodes {
+            let node = node.as_object_mut().expect("a node");
+            let online = node.remove("online");
+            assert!(
+                online.as_ref().is_some_and(serde_json::Value::is_boolean),
+                "online: {online:?}"
+            );
+        }
+        self
+    }
 }
 
 #[derive(Clone)]

@@ -213,6 +213,48 @@ impl Serialize for ConnectedNode {
     }
 }
 
+/// What `/api/nodes` keeps of a node that registered since the Gateway
+/// started and is not connected now (P77). In memory only: a Gateway restart
+/// forgets it, and the node is known again when it reconnects.
+#[derive(Clone, Debug)]
+pub struct OfflineNode {
+    pub id: String,
+    pub role: NodeRole,
+    /// The machine hash it registered with ([`ConnectedNode`]); `None` when
+    /// it sent none.
+    pub machine: Option<String>,
+    /// When the Gateway last heard from it (ms).
+    pub last_seen_at: i64,
+}
+
+impl OfflineNode {
+    fn of(node: &ConnectedNode) -> Self {
+        Self {
+            id: node.id.clone(),
+            role: node.role,
+            machine: node.host.as_ref().and_then(|host| host.machine.clone()),
+            last_seen_at: node.last_seen_at,
+        }
+    }
+}
+
+impl Serialize for OfflineNode {
+    /// Only what is still true of a node that is not connected: it has no
+    /// modes, workspaces or connection time to list.
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut node = serializer.serialize_struct("OfflineNode", 5)?;
+        node.serialize_field("id", &self.id)?;
+        node.serialize_field("role", &self.role)?;
+        node.serialize_field("online", &false)?;
+        node.serialize_field("lastSeenAt", &self.last_seen_at)?;
+        if let Some(machine) = &self.machine {
+            node.serialize_field("machine", machine)?;
+        }
+        node.end()
+    }
+}
+
 /// The browser side of a relayed terminal or browser stream.
 pub trait StreamHandlers: Send + Sync {
     fn on_frame(&self, frame: Value);
@@ -283,6 +325,10 @@ struct RunningRead {
 #[derive(Default)]
 struct State {
     connections: HashMap<String, Connection>,
+    /// Every node that registered since the Gateway started, by id, as it
+    /// last was while connected (P77). The ones not in `connections` are
+    /// listed offline.
+    seen: HashMap<String, OfflineNode>,
     #[cfg(test)]
     test_connections: HashMap<String, ConnectedNode>,
     #[cfg(test)]
@@ -416,6 +462,33 @@ impl NodeRegistry {
         #[cfg(test)]
         nodes.extend(state.test_connections.values().cloned());
         nodes.sort_by_key(|node| node.connected_at);
+        nodes
+    }
+
+    /// The nodes that registered since the Gateway started and are not
+    /// connected now, by id, among those `configured` accepts (a node whose
+    /// token was removed is not listed).
+    pub fn offline_list(&self, configured: impl Fn(&str) -> bool) -> Vec<OfflineNode> {
+        let state = self.lock();
+        let connected = |id: &str| {
+            state.connections.contains_key(id) || {
+                #[cfg(test)]
+                {
+                    state.test_connections.contains_key(id)
+                }
+                #[cfg(not(test))]
+                {
+                    false
+                }
+            }
+        };
+        let mut nodes: Vec<_> = state
+            .seen
+            .values()
+            .filter(|node| !connected(&node.id) && configured(&node.id))
+            .cloned()
+            .collect();
+        nodes.sort_by(|a, b| a.id.cmp(&b.id));
         nodes
     }
 
@@ -1642,13 +1715,19 @@ impl LinkSession {
         });
         self.send(frame);
         self.send(json!({"type":"modes", "modes":self.app.public_modes()}));
-        registry.lock().connections.insert(
-            self.node_id.clone(),
-            Connection {
-                link: self.link.clone(),
-                node: node.clone(),
-            },
-        );
+        {
+            let mut state = registry.lock();
+            state
+                .seen
+                .insert(self.node_id.clone(), OfflineNode::of(&node));
+            state.connections.insert(
+                self.node_id.clone(),
+                Connection {
+                    link: self.link.clone(),
+                    node: node.clone(),
+                },
+            );
+        }
         self.app.on_node_register(&node);
         // The Node gates and confines every pot work it hosts, also ones it
         // has no record of.
@@ -1679,13 +1758,21 @@ impl LinkSession {
                 self.touch(true);
                 let changed = {
                     let mut state = app.nodes.lock();
-                    state
+                    let changed = state
                         .connections
                         .get_mut(node_id)
                         .is_some_and(|connection| {
                             connection.node.last_seen_at = now_ms();
                             host.is_some_and(|host| connection.node.follow_chromium(host))
-                        })
+                        });
+                    let heard = state
+                        .connections
+                        .get(node_id)
+                        .map(|connection| connection.node.last_seen_at);
+                    if let (Some(heard), Some(seen)) = (heard, state.seen.get_mut(node_id)) {
+                        seen.last_seen_at = heard;
+                    }
+                    changed
                 };
                 // An open About page reads the new status again.
                 if changed {
@@ -2234,6 +2321,8 @@ pub(crate) async fn run_charged(
     }
 }
 
+#[cfg(test)]
+mod offline_tests;
 #[cfg(test)]
 mod update_only_tests;
 

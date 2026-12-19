@@ -120,14 +120,22 @@ pub async fn health(State(app): State<AppState>) -> Response {
     ok(json!({ "ok": true, "version": 2, "nodes": app.nodes.count() }))
 }
 
+/// `GET /api/nodes`: every node that registered since the Gateway started
+/// (P77). A connected node is listed whole, with `online: true`. One that is
+/// not connected now, and whose token is still configured, is listed after
+/// them with `online: false` and only what stays true of it: `id`, `role`,
+/// `machine` (when it sent one) and `lastSeenAt`. It has no `modes`,
+/// `workspaces`, `connectedAt` or other fields: nothing is routed to it.
+/// A Gateway restart forgets the offline ones until they reconnect.
 pub async fn list_nodes(
     State(app): State<AppState>,
     Extension(identity): Extension<Identity>,
 ) -> Response {
     let mut nodes = json!(app.nodes.list());
     if let Some(nodes) = nodes.as_array_mut() {
-        for node in nodes {
+        for node in nodes.iter_mut() {
             let node_id = node["id"].as_str().unwrap_or_default().to_owned();
+            node["online"] = json!(true);
             if let Some(workspaces) = node["workspaces"].as_array_mut() {
                 workspaces.retain(|workspace| {
                     let Some(local_id) = workspace["id"].as_str() else {
@@ -164,6 +172,10 @@ pub async fn list_nodes(
                 }
             }
         }
+        let offline = app
+            .nodes
+            .offline_list(|id| app.config.node_tokens.contains_key(id));
+        nodes.extend(offline.iter().map(|node| json!(node)));
     }
     ok(json!({ "nodes": nodes }))
 }

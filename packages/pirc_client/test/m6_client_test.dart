@@ -291,6 +291,68 @@ void main() {
       );
     });
 
+    test('a node is online unless the Gateway says it is not', () async {
+      final transport = FakeTransport(
+        onSend: (request) async => reply(200, {
+          'nodes': [
+            {
+              'id': 'a',
+              'role': 'node',
+              'online': true,
+              'modes': ['x'],
+            },
+            {'id': 'b', 'role': 'node', 'online': false, 'lastSeenAt': 5},
+            // A Gateway before offline nodes says nothing.
+            {'id': 'c', 'role': 'node'},
+            {'id': 'd', 'role': 'node', 'online': 'no'},
+          ],
+        }),
+      );
+      final nodes = await DirectoryApi(ApiClient(transport)).nodes();
+      expect(
+        [for (final node in nodes) node.online],
+        [true, false, true, true],
+      );
+      final offline = nodes[1];
+      expect(offline.modes, isEmpty);
+      expect(offline.workspaces, isEmpty);
+      expect(offline.connectedAt, isNull);
+      expect(offline.lastSeenAt, 5);
+    });
+
+    test('the Gateway announces that it lists offline nodes', () {
+      Capabilities of(Object? feature) => Capabilities.fromJson({
+        'apiVersion': 2,
+        'features': {'offlineNodes': ?feature},
+      });
+      expect(
+        of({
+          'supported': true,
+          'enabled': true,
+          'version': 1,
+        }).listsOfflineNodes,
+        isTrue,
+      );
+      expect(
+        of({
+          'supported': true,
+          'enabled': true,
+          'version': 2,
+        }).listsOfflineNodes,
+        isTrue,
+      );
+      for (final feature in <Object?>[
+        null,
+        {'supported': true, 'enabled': true},
+        {'supported': true, 'enabled': true, 'version': 0},
+        {'supported': true, 'enabled': true, 'version': '1'},
+        {'supported': true, 'enabled': false, 'version': 1},
+        {'supported': false, 'enabled': true, 'version': 1},
+      ]) {
+        expect(of(feature).listsOfflineNodes, isFalse, reason: '$feature');
+      }
+    });
+
     test('row actions send what the Gateway reads', () async {
       final transport = FakeTransport(
         onSend: (request) async => reply(200, {
