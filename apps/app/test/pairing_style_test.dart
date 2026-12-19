@@ -815,6 +815,7 @@ void main() {
       width: 375,
       height: 812,
       links: FakeAppLinks(initial: _link),
+      reduceMotion: true,
     );
     expect(
       find.text(
@@ -991,6 +992,7 @@ void main() {
       height: 812,
       links: links,
       scanner: scanner,
+      reduceMotion: true,
     );
     await tester.tap(find.byKey(const Key('pairing-scan')));
     await tester.pump();
@@ -1036,6 +1038,7 @@ void main() {
       width: 375,
       height: 812,
       links: links,
+      reduceMotion: true,
     );
     expect(
       find.text(

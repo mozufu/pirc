@@ -133,6 +133,7 @@ class _Pairing {
     links: links,
     scanner: scanner,
     platformSecrets: secrets != null,
+    reduceMotion: true,
     overrides: [
       if (secrets != null) secretStoreProvider.overrideWithValue(secrets),
       pairingV2EnabledProvider.overrideWithValue(true),
@@ -704,7 +705,13 @@ void main() {
       final gateway = FakeGateway();
       final saved = Saved.unpaired();
       final scanner = FakeScanner([_link]);
-      await pumpApp(tester, gateway: gateway, saved: saved, scanner: scanner);
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        saved: saved,
+        scanner: scanner,
+        reduceMotion: true,
+      );
       await tester.tap(find.byKey(const Key('pairing-scan')));
       await tester.pumpAndSettle();
       expect(scanner.scans, 1);
@@ -801,6 +808,7 @@ void main() {
         gateway: gateway,
         saved: saved,
         links: FakeAppLinks(initial: _link),
+        reduceMotion: true,
       );
       expect(find.text(_link), findsNothing);
       expect(find.textContaining('new-token'), findsNothing);
@@ -825,6 +833,7 @@ void main() {
         gateway: FakeGateway(),
         saved: Saved.unpaired(),
         links: links,
+        reduceMotion: true,
       );
       links.push(_link);
       await tester.pumpAndSettle();

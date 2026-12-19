@@ -402,6 +402,7 @@ void main() {
         gateway: gateway,
         saved: saved,
         links: FakeAppLinks(initial: _link),
+        reduceMotion: true,
       );
       expect(find.byType(WelcomeScreen), findsNothing);
       expect(find.text('Pair this device'), findsOneWidget);
@@ -435,6 +436,7 @@ void main() {
         gateway: gateway,
         saved: saved,
         links: links,
+        reduceMotion: true,
       );
       expect(find.byType(WelcomeScreen), findsOneWidget);
       links.push(_link);
@@ -466,6 +468,7 @@ void main() {
         saved: saved,
         links: links,
         settle: false,
+        reduceMotion: true,
       );
       await _pumpUntil(tester, () => _path(container) == welcomeLocation);
       expect(find.byType(WelcomeScreen), findsNothing);
@@ -524,6 +527,7 @@ void main() {
         saved: saved,
         links: links,
         settle: false,
+        reduceMotion: true,
       );
       await _pumpUntil(tester, () => _path(container) == welcomeLocation);
       expect(find.byType(WelcomeScreen), findsNothing);
@@ -568,6 +572,7 @@ void main() {
         saved: saved,
         links: links,
         settle: false,
+        reduceMotion: true,
       );
       await _pumpUntil(tester, () => _path(container) == welcomeLocation);
       links.push(runtime);
@@ -610,6 +615,7 @@ void main() {
         gateway: gateway,
         saved: saved,
         links: FakeAppLinks(initial: _link),
+        reduceMotion: true,
       );
       await tester.tap(find.byKey(const Key('pairing-submit')));
       await tester.pumpAndSettle();

@@ -9,6 +9,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../first_run/onboarding_avatar.dart';
 import '../first_run/pairing_help.dart';
 import '../format.dart';
 import '../platform/scanner.dart';
@@ -23,6 +24,8 @@ import 'pairing_wait.dart';
 import 'pairing_widgets.dart';
 import 'rotation.dart';
 import 'storage.dart';
+
+const double _pairingAvatarDiameter = 64;
 
 /// The pairing page (M6 step 2, M8 step 2). Pairing v1: the user scans the
 /// Gateway's QR code (Android), pastes the link the Gateway's web page shows,
@@ -577,6 +580,56 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     ),
   ];
 
+  /// The single semantic mood shown by the pairing avatar, resolved from the
+  /// real pairing and connection state. Active work wins over a stale
+  /// expired notice; a pending link confirmation is awaiting; saved
+  /// credentials are thinking while connecting, failed offline and successful
+  /// only once the connection is really online.
+  OnboardingMood _avatarMood({
+    required PairingState pairing,
+    required bool v2,
+    required PairingV2State? flow,
+    required ConnectionPhase connection,
+    required bool expired,
+  }) {
+    if (v2 && _v2Mode && flow != null) {
+      return switch (flow.phase) {
+        PairingV2Phase.address =>
+          _scanProblem != null || flow.problem != null || expired
+              ? OnboardingMood.failed
+              : OnboardingMood.idle,
+        PairingV2Phase.creating ||
+        PairingV2Phase.claiming => OnboardingMood.thinking,
+        PairingV2Phase.waiting ||
+        PairingV2Phase.approved => OnboardingMood.awaiting,
+        PairingV2Phase.wrongCode ||
+        PairingV2Phase.denied ||
+        PairingV2Phase.expired ||
+        PairingV2Phase.failed => OnboardingMood.failed,
+        PairingV2Phase.paired => _savedAvatarMood(connection),
+      };
+    }
+    if (pairing.phase == PairingPhase.paired) {
+      return _savedAvatarMood(connection);
+    }
+    if (pairing.phase == PairingPhase.checking) return OnboardingMood.thinking;
+    if (pairing.phase == PairingPhase.invalid ||
+        pairing.problem != null ||
+        _scanProblem != null) {
+      return OnboardingMood.failed;
+    }
+    if (_pendingLink != null) return OnboardingMood.awaiting;
+    if (expired) return OnboardingMood.failed;
+    return OnboardingMood.idle;
+  }
+
+  static OnboardingMood _savedAvatarMood(ConnectionPhase phase) =>
+      switch (phase) {
+        ConnectionPhase.online => OnboardingMood.success,
+        ConnectionPhase.offline => OnboardingMood.failed,
+        _ => OnboardingMood.thinking,
+      };
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -585,8 +638,10 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     final v2 = ref.watch(pairingV2EnabledProvider);
     final flow = v2 ? ref.watch(pairingV2Provider) : null;
     final scanner = ref.watch(scannerProvider);
-    final expired = ref.watch(
-      connectionProvider.select((status) => status.pairingExpired),
+    final (expired, connectionPhase) = ref.watch(
+      connectionProvider.select(
+        (status) => (status.pairingExpired, status.phase),
+      ),
     );
     ref.listen(pairLinkInboxProvider, (_, link) {
       if (link != null) setState(() => _fill(link));
@@ -635,7 +690,26 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
         problem,
       );
     }
-    return PairingPage(children: children);
+    final mood = _avatarMood(
+      pairing: pairing,
+      v2: v2,
+      flow: flow,
+      connection: connectionPhase,
+      expired: expired,
+    );
+    return PairingPage(
+      children: [
+        Center(
+          child: OnboardingAvatar(
+            key: const Key('pairing-avatar'),
+            mood: mood,
+            diameter: _pairingAvatarDiameter,
+          ),
+        ),
+        const SizedBox(height: PircSpacing.stackLg),
+        ...children,
+      ],
+    );
   }
 }
 
