@@ -316,7 +316,7 @@ void main() {
 
   appTest('limited-height landscape keeps project form reachable above the '
       'IME', (tester) async {
-    final g = await _pumpProject(tester, width: 812, height: 500);
+    final g = await _pumpProject(tester, width: 812, height: 375);
     _expectFullScreen(tester);
     expect(find.byKey(const Key('project-cancel')), findsOneWidget);
     expect(find.byKey(const Key('project-create')), findsOneWidget);
@@ -329,7 +329,7 @@ void main() {
     _expectReachable(
       tester,
       find.byKey(const Key('project-path')),
-      height: 500,
+      height: 375,
       keyboard: 120,
     );
     await tester.tap(find.byKey(const Key('project-cancel')));

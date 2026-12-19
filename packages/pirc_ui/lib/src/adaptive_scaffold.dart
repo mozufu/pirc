@@ -1144,6 +1144,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     // The badge keeps its design size (10/700 in 16) at every text scale,
     // so 99+ stays beside the icon without clipping.
     return Badge(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
       label: Text(
         count > 99 ? '99+' : '$count',
         textScaler: TextScaler.noScaling,

@@ -761,7 +761,6 @@ abstract final class PircTheme {
           fontWeight: pircFontWeight(PircType.badge.weight),
           letterSpacing: PircType.badge.letterSpacing,
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 3),
         largeSize: PircSize.badgeHeight,
       ),
     );
