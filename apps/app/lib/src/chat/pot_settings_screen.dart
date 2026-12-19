@@ -6,6 +6,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../format.dart';
 import '../work/work_data.dart';
@@ -65,6 +66,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
   /// Edited sections the pot changed under since the edit began; a 409's
   /// reread says so on each of them.
   final _stale = <int>{};
+  final _uploads = PotLookUploads();
   final _sectionKeys = [for (var i = 0; i < PotStep.count; i++) GlobalKey()];
   bool _scrolled = false;
 
@@ -88,7 +90,16 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
     return _dirty(PotStep.reach) || (_warn && unconfirmed);
   }
 
-  PotDraft _base(Pot pot) => PotDraft.fromPot(pot, templates: _templates);
+  PotDraft _base(Pot pot) {
+    final draft = PotDraft.fromPot(pot, templates: _templates);
+    if (!ref.read(potAppearanceEnabledProvider)) {
+      // An older Gateway takes neither `appearance` nor role uploads.
+      return draft.look == null ? draft : draft.copyWith(look: null);
+    }
+    // A Gateway at version 2 always stores an appearance; test data or an
+    // older row without one shows the new default creature.
+    return draft.look == null ? draft.copyWith(look: defaultPotLook()) : draft;
+  }
 
   /// Takes [fresh] in: untouched sections follow it, edited ones keep the
   /// user's values. The revision moves on unless the pot changed under an
@@ -163,7 +174,9 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
       _errors.remove(step);
       _conflicts.remove(step);
     });
-    final pots = PotsApi(api);
+    final appearanceEnabled = ref.read(potAppearanceEnabledProvider);
+    final capabilities = ref.read(connectionProvider).connection?.capabilities;
+    final pots = PotsApi(api, capabilities: capabilities);
     // The pot changed this section under the edit (its own review interval
     // and thinking level do not move the revision): the user sees the
     // pot's value first, and saves again to replace it.
@@ -172,10 +185,19 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
       return;
     }
     try {
+      var send = draft;
+      if (!appearanceEnabled) {
+        if (send.look != null) send = send.copyWith(look: null);
+      } else if (step == PotStep.look) {
+        final look = send.look ?? defaultPotLook();
+        final uploaded = await uploadPotLook(look, api: api, uploads: _uploads);
+        send = send.copyWith(look: uploaded);
+      }
+      if (!mounted) return;
       final pot = await pots.update(
         widget.potId,
         revision: _revision,
-        profile: step == PotStep.look ? draft.profile : null,
+        profile: step == PotStep.look ? send.profile : null,
         work: step == PotStep.work ? draft.work : null,
         permissions: step == PotStep.reach ? draft.permissions : null,
         autonomy: step == PotStep.reach ? draft.autonomy : null,
@@ -189,6 +211,9 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
         _busy.remove(step);
         _shown.remove(step);
         _saved.add(step);
+        if (step == PotStep.look) {
+          _draft = _draft?.copyWith(look: send.look);
+        }
         // The Gateway took this revision: move on with the edits of the
         // other sections.
         _conflicts.addAll(_adopt(pot, force: true, saved: step));
@@ -254,7 +279,10 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
     final reset = await showResetTrustDialog(context, pot.name);
     if (reset != true || !mounted) return;
     setState(() => _resetting = true);
-    final pots = PotsApi(api);
+    final pots = PotsApi(
+      api,
+      capabilities: ref.read(connectionProvider).connection?.capabilities,
+    );
     try {
       final fresh = await pots.resetTrust(widget.potId, revision: pot.revision);
       if (!mounted) return;

@@ -8,6 +8,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
@@ -45,6 +46,11 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
   final _errors = <int, String>{};
   bool _busy = false;
   final _scroll = ScrollController();
+  final _uploads = PotLookUploads();
+
+  /// The user changed the look; the automatic stagger from existing pots
+  /// no longer replaces it.
+  bool _lookEdited = false;
 
   /// The Gateway asked to confirm the capability combination.
   bool _combination = false;
@@ -63,6 +69,9 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
   /// step that feeds the combination, is a new configuration: the Gateway
   /// asks again.
   void _update(PotDraft draft) => setState(() {
+    if (_draft != null && !samePotLook(_draft!.look, draft.look)) {
+      _lookEdited = true;
+    }
     _draft = draft;
     if (_step == PotStep.reach) _forgetCombination();
   });
@@ -78,6 +87,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
   }
 
   void _back() {
+    if (_busy) return;
     setState(_forgetCombination);
     if (_step > PotStep.look) {
       _go(_step - 1);
@@ -87,6 +97,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
   }
 
   void _next(PotDraft draft) {
+    if (_busy) return;
     if (draft.issues(_step).isNotEmpty) {
       setState(() => _shown.add(_step));
       return;
@@ -99,6 +110,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
   }
 
   Future<void> _create(PotDraft draft) async {
+    if (_busy) return;
     for (var step = 0; step < PotStep.count; step++) {
       if (draft.issues(step).isNotEmpty) {
         _shown.add(step);
@@ -107,14 +119,36 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
     }
     final api = ref.read(apiProvider);
     if (api == null) return;
+    final appearanceEnabled = ref.read(potAppearanceEnabledProvider);
+    final capabilities = ref.read(connectionProvider).connection?.capabilities;
     setState(() {
       _busy = true;
       _errors.clear();
     });
+    var send = draft;
+    if (appearanceEnabled) {
+      final look = draft.look ?? defaultPotLook();
+      try {
+        final uploaded = await uploadPotLook(look, api: api, uploads: _uploads);
+        send = draft.copyWith(look: uploaded);
+      } on PircException catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _errors[PotStep.look] = error.message;
+        });
+        if (_step != PotStep.look) _go(PotStep.look);
+        return;
+      }
+    } else if (draft.look != null) {
+      // An older Gateway takes neither `appearance` nor role uploads.
+      send = draft.copyWith(look: null);
+    }
     try {
       final pot = await PotsApi(
         api,
-      ).create(draft.toInput(), confirmCombination: _combination && _confirmed);
+        capabilities: capabilities,
+      ).create(send.toInput(), confirmCombination: _combination && _confirmed);
       if (!mounted) return;
       ref.invalidate(potsProvider);
       context.go(chatLocation(potChatKey(pot.id)));
@@ -152,7 +186,17 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
+    final appearanceEnabled = ref.watch(potAppearanceEnabledProvider);
+    final existing = appearanceEnabled
+        ? ref.watch(potsProvider).value ?? const <PotSummary>[]
+        : const <PotSummary>[];
     var draft = _draft ??= _initial(l10n);
+    if (appearanceEnabled && !_lookEdited) {
+      final next = nextPotLook(existing);
+      if (!samePotLook(draft.look, next)) {
+        draft = _draft = draft.copyWith(look: next);
+      }
+    }
     final catalog = ref.watch(modelCatalogProvider).value;
     if (catalog != null && draft.main == null) {
       // The Gateway's default model, once the list arrives.
@@ -224,7 +268,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
                   : widget.showBack
                   ? TextButton(
                       key: const ValueKey('pot-cancel'),
-                      onPressed: _back,
+                      onPressed: _busy ? null : _back,
                       style: TextButton.styleFrom(
                         foregroundColor: colors['text.primary'],
                         minimumSize: const Size(0, 36),

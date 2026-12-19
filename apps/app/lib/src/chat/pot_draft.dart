@@ -6,9 +6,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
+import '../connection/connection.dart';
 import '../platform/files.dart';
 import '../work/composer/model_sheet.dart';
+import 'pot_image_editor.dart';
+import 'pot_look.dart';
 
 /// The personality templates of step ① (E7).
 enum PersonalityTemplate { rigorous, concise, friendly, custom }
@@ -59,6 +63,7 @@ class PotDraft {
     this.avatarColor = 1,
     this.avatarImage,
     this.avatarBytes,
+    this.look,
     this.personality = '',
     this.template = PersonalityTemplate.custom,
     this.intro = '',
@@ -101,6 +106,9 @@ class PotDraft {
       name: pot.profile.name,
       avatarColor: pot.profile.avatarColor,
       avatarImage: pot.profile.avatarImage,
+      look: pot.profile.appearance == null
+          ? null
+          : potLookFromAppearance(pot.profile.appearance!),
       personality: personality,
       template: template,
       intro: pot.work.intro,
@@ -138,6 +146,11 @@ class PotDraft {
 
   /// The picked picture (512 × 512 PNG) for the preview; never sent.
   final Uint8List? avatarBytes;
+
+  /// The appearance draft on a Gateway at `features.pots.version` 2 or
+  /// later; null on an older Gateway, which uses [avatarColor] and
+  /// [avatarImage] instead.
+  final PotLook? look;
   final String personality;
 
   /// The last template chip chosen; picks the speech preview line.
@@ -200,6 +213,7 @@ class PotDraft {
     int? avatarColor,
     Object? avatarImage = _keep,
     Object? avatarBytes = _keep,
+    Object? look = _keep,
     String? personality,
     PersonalityTemplate? template,
     String? intro,
@@ -233,6 +247,7 @@ class PotDraft {
     avatarBytes: identical(avatarBytes, _keep)
         ? this.avatarBytes
         : avatarBytes as Uint8List?,
+    look: identical(look, _keep) ? this.look : look as PotLook?,
     personality: personality ?? this.personality,
     template: template ?? this.template,
     intro: intro ?? this.intro,
@@ -298,12 +313,24 @@ class PotDraft {
 
   bool get mayWork => reach == 'work';
 
-  PotProfile get profile => PotProfile(
-    name: name.trim(),
-    avatarColor: avatarColor,
-    personality: personality.trim(),
-    avatarImage: avatarImage,
-  );
+  PotProfile get profile {
+    final currentLook = look;
+    if (currentLook == null) {
+      return PotProfile(
+        name: name.trim(),
+        avatarColor: avatarColor,
+        personality: personality.trim(),
+        avatarImage: avatarImage,
+      );
+    }
+    final appearance = currentLook.appearance;
+    return PotProfile(
+      name: name.trim(),
+      avatarColor: potLegacyAvatarColor(appearance),
+      personality: personality.trim(),
+      appearance: appearance,
+    );
+  }
 
   PotWorkSection get work => PotWorkSection(
     intro: intro.trim(),
@@ -369,11 +396,33 @@ class PotDraft {
   /// section. Step ③ holds the permissions, the review interval and the
   /// trust settings.
   Object? sectionJson(int step) => switch (step) {
-    PotStep.look => profile.toJson(),
+    PotStep.look => _lookSectionJson(),
     PotStep.work => work.toJson(),
     PotStep.reach => [_permissionsJson(), autonomy.toJson(), trust.toJson()],
     _ => models.toJson(),
   };
+
+  Object? _lookSectionJson() {
+    final json = profile.toJson();
+    final currentLook = look;
+    final edit = currentLook?.kind == PotAppearance.imageKind
+        ? currentLook?.edit
+        : null;
+    if (edit == null) return json;
+    // A picked picture that has not been uploaded yet is part of the
+    // section: it makes the section dirty and survives a re-read, while
+    // never being sent until the final save uploads it.
+    return {
+      ...json,
+      '_pendingImageEdit': {
+        'contentType': edit.contentType,
+        'originalLength': edit.original.length,
+        'thumbnailLength': edit.thumbnail.length,
+        'composition': edit.composition.toJson(),
+        'identity': identityHashCode(edit),
+      },
+    };
+  }
 
   Object? _permissionsJson() {
     try {
@@ -395,6 +444,7 @@ class PotDraft {
       avatarColor: other.avatarColor,
       avatarImage: other.avatarImage,
       avatarBytes: other.avatarBytes,
+      look: other.look,
       personality: other.personality,
       template: other.template,
     ),
@@ -507,6 +557,234 @@ int? potErrorStep(ApiError error) {
     return PotStep.reach;
   }
   return null;
+}
+
+/// Whether the connected Gateway takes a pot's appearance
+/// (`features.pots.version` 2 or later). The form uses it to show the
+/// creature, colour and picture editor; an older Gateway keeps the old
+/// avatar picker and is never sent an `appearance` or role uploads.
+final potAppearanceEnabledProvider = Provider<bool>((ref) {
+  final capabilities = ref.watch(
+    connectionProvider.select((status) => status.connection?.capabilities),
+  );
+  return capabilities?.supportsPotAppearance ?? false;
+});
+
+/// The creature a new pot starts with before the existing pots are read.
+PotLook defaultPotLook() =>
+    const PotLook(creature: PotAppearance.creature(swatch: 1, shape: 'blob'));
+
+/// A saved [appearance] as an editable look. Null for a kind or value this
+/// build cannot edit (a newer Gateway's appearance).
+PotLook? potLookFromAppearance(PotAppearance appearance) {
+  final fallback = defaultPotLook();
+  switch (appearance.kind) {
+    case PotAppearance.creatureKind:
+      final swatch = appearance.swatch;
+      final shape = appearance.shape;
+      if (swatch == null ||
+          swatch < 1 ||
+          swatch > 8 ||
+          shape == null ||
+          shape.isEmpty) {
+        return null;
+      }
+      if (shape != PotAppearance.randomShape && appearance.seed != null) {
+        return null;
+      }
+      if (shape == PotAppearance.randomShape && appearance.seed == null) {
+        return null;
+      }
+      if (!PircPotGeometry.shapesById.containsKey(shape) &&
+          shape != PotAppearance.randomShape) {
+        return null;
+      }
+      return PotLook(
+        creature: appearance,
+        color: potLegacyAvatarColor(appearance),
+        kind: PotAppearance.creatureKind,
+      );
+    case PotAppearance.colorKind:
+      final swatch = appearance.swatch;
+      if (swatch == null || swatch < 1 || swatch > 5) return null;
+      return PotLook(
+        creature: fallback.creature,
+        color: swatch,
+        kind: PotAppearance.colorKind,
+      );
+    case PotAppearance.imageKind:
+      final image = appearance.image;
+      if (image == null) return null;
+      return PotLook(
+        creature: fallback.creature,
+        color: fallback.color,
+        image: image,
+        kind: PotAppearance.imageKind,
+      );
+    default:
+      return null;
+  }
+}
+
+/// The 1 to 5 `avatarColor` an older app reads for [appearance], matching
+/// the Gateway: a creature maps its eight swatches to the nearest of five,
+/// a solid colour is its swatch, and a picture reads 1.
+int potLegacyAvatarColor(PotAppearance appearance) {
+  const creature = [1, 2, 3, 4, 5, 1, 3, 1];
+  switch (appearance.kind) {
+    case PotAppearance.creatureKind:
+      final swatch = appearance.swatch ?? 1;
+      return creature[(swatch < 1
+              ? 1
+              : swatch > 8
+              ? 8
+              : swatch) -
+          1];
+    case PotAppearance.colorKind:
+      final swatch = appearance.swatch ?? 1;
+      return swatch < 1
+          ? 1
+          : swatch > 5
+          ? 5
+          : swatch;
+    default:
+      return 1;
+  }
+}
+
+/// The next creature for a new pot, walking the owner's pots by colour
+/// first and then shape (as the Gateway does): the first combination no
+/// existing pot wears, or the least worn one once all 160 are taken.
+PotLook nextPotLook(Iterable<PotSummary> existing) {
+  final worn = <String, int>{};
+  for (final pot in existing) {
+    final appearance = pot.appearance;
+    if (appearance == null || appearance.kind != PotAppearance.creatureKind) {
+      continue;
+    }
+    final shape = appearance.shape;
+    final swatch = appearance.swatch;
+    if (shape == null ||
+        shape == PotAppearance.randomShape ||
+        !PircPotGeometry.shapesById.containsKey(shape) ||
+        swatch == null ||
+        swatch < 1 ||
+        swatch > 8) {
+      continue;
+    }
+    final key = '$swatch:$shape';
+    worn[key] = (worn[key] ?? 0) + 1;
+  }
+  String? bestShape;
+  var bestSwatch = 1;
+  int? bestCount;
+  for (final shape in PircPotGeometry.shapes) {
+    for (var swatch = 1; swatch <= 8; swatch++) {
+      final count = worn['$swatch:${shape.id}'] ?? 0;
+      if (count == 0) {
+        return PotLook(
+          creature: PotAppearance.creature(swatch: swatch, shape: shape.id),
+        );
+      }
+      if (bestCount == null || count < bestCount) {
+        bestCount = count;
+        bestSwatch = swatch;
+        bestShape = shape.id;
+      }
+    }
+  }
+  return PotLook(
+    creature: PotAppearance.creature(swatch: bestSwatch, shape: bestShape!),
+  );
+}
+
+/// Whether two looks select the same source and draft; the pending image
+/// bytes are compared by identity because a copy keeps the same edit.
+bool samePotLook(PotLook? a, PotLook? b) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null) return false;
+  return a.kind == b.kind &&
+      a.color == b.color &&
+      a.creature == b.creature &&
+      a.image == b.image &&
+      identical(a.edit, b.edit);
+}
+
+/// Remembers the picture IDs already uploaded for one pending image edit,
+/// so a failed thumbnail upload, a refused save or a conflict retry does
+/// not upload the same bytes again. Cancel leaves the uploads unreferenced
+/// for the Gateway to sweep.
+class PotLookUploads {
+  final Map<PotImageEdit, ({String? original, String? thumbnail})> _byEdit =
+      Map<PotImageEdit, ({String? original, String? thumbnail})>.identity();
+
+  String? original(PotImageEdit edit) => _byEdit[edit]?.original;
+  String? thumbnail(PotImageEdit edit) => _byEdit[edit]?.thumbnail;
+
+  void setOriginal(PotImageEdit edit, String id) {
+    final entry = _byEdit[edit];
+    _byEdit[edit] = (original: id, thumbnail: entry?.thumbnail);
+  }
+
+  void setThumbnail(PotImageEdit edit, String id) {
+    final entry = _byEdit[edit];
+    _byEdit[edit] = (original: entry?.original, thumbnail: id);
+  }
+
+  void clear() => _byEdit.clear();
+}
+
+/// Uploads the pending picture of [look] on its final save, using the
+/// original and thumbnail roles, and returns the look with those image IDs
+/// and the stored composition. A look whose source is not a picture, or
+/// that already has its picture stored, is returned unchanged.
+///
+/// Only call this on a Gateway whose `features.pots.version` is 2 or later:
+/// an older Gateway does not know the upload roles.
+Future<PotLook> uploadPotLook(
+  PotLook look, {
+  required ApiClient api,
+  PotLookUploads? uploads,
+}) async {
+  if (look.kind != PotAppearance.imageKind) return look;
+  final edit = look.edit;
+  if (edit == null) return look;
+  final cache = uploads ?? PotLookUploads();
+  final images = ImagesApi(api);
+  var original = cache.original(edit);
+  if (original == null) {
+    original = await images.upload(
+      edit.original,
+      contentType: edit.contentType,
+      role: ImageRole.original,
+    );
+    cache.setOriginal(edit, original);
+  }
+  var thumbnail = cache.thumbnail(edit);
+  if (thumbnail == null) {
+    thumbnail = await images.upload(
+      edit.thumbnail,
+      contentType: 'image/png',
+      role: ImageRole.thumbnail,
+    );
+    cache.setThumbnail(edit, thumbnail);
+  }
+  final composition = edit.composition;
+  final image = PotImageAppearance(
+    original: original,
+    thumbnail: thumbnail,
+    centerX: composition.centerX,
+    centerY: composition.centerY,
+    scale: composition.scale,
+    brightness: composition.brightness,
+  );
+  return PotLook(
+    creature: look.creature,
+    color: look.color,
+    image: image,
+    kind: look.kind,
+    edit: null,
+  );
 }
 
 /// Picks a picture and returns it cropped to a centred square and scaled
