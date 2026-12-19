@@ -9,7 +9,7 @@ import 'onboarding_avatar.dart';
 const double _welcomeMaxWidth = 360;
 const double _brandSize = 96;
 
-/// The lightweight first-launch welcome: a static brand visual, short copy,
+/// The lightweight first-launch welcome: the onboarding avatar, short copy,
 /// one primary action and an optional language/appearance sheet. It is shown
 /// by the native first-run gate, never on Web.
 class WelcomeScreen extends StatelessWidget {

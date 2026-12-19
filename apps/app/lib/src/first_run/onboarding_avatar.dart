@@ -42,11 +42,12 @@ PotPresentation _presentationFor(OnboardingMood mood) => switch (mood) {
 
 /// The fixed pirc creature used by welcome and first-run feedback.
 ///
-/// It is a private appearance: a themed-accent blob on [PotSurface.profile]
-/// with no Gateway pot record or user editor. Only the idle pose blinks
-/// naturally; failure and success are held static, and thinking/awaiting
-/// follow the shared motion policy. The avatar is decorative because every
-/// state is already described by visible text.
+/// It is a private appearance: a fixed pirc accent blob on
+/// [PotSurface.profile] with no Gateway pot record or user editor. Only the
+/// idle pose blinks naturally with the shared nonzero seed; failure and
+/// success are held static, and thinking/awaiting follow the shared motion
+/// policy. The avatar is decorative because every state is already described
+/// by visible text.
 class OnboardingAvatar extends StatelessWidget {
   const OnboardingAvatar({
     super.key,
@@ -59,11 +60,8 @@ class OnboardingAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final route = ModalRoute.of(context);
-    final routeCurrent = route?.isCurrent ?? true;
-    final tickerEnabled = TickerMode.valuesOf(context).enabled;
     return TickerMode(
-      enabled: tickerEnabled && routeCurrent,
+      enabled: ModalRoute.isCurrentOf(context) ?? true,
       child: PircPotAvatar(
         name: 'pirc',
         statusLabel: '',
@@ -71,9 +69,6 @@ class OnboardingAvatar extends StatelessWidget {
         diameter: diameter,
         surface: PotSurface.profile,
         shapeId: 'blob',
-        seed: 1,
-        phaseSeed: 0,
-        mode: PotMode.creature,
         presentation: _presentationFor(mood),
         naturalIdle: mood == OnboardingMood.idle,
         showInitial: false,

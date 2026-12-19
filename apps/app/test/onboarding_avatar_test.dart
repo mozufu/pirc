@@ -133,6 +133,79 @@ Future<void> _dispose(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
 }
 
+const _blinkStep = Duration(milliseconds: 50);
+const _blinkBound = Duration(seconds: 15);
+
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  Duration bound = const Duration(seconds: 8),
+  Duration step = const Duration(milliseconds: 50),
+  required String reason,
+}) async {
+  var elapsed = Duration.zero;
+  while (elapsed < bound) {
+    if (condition()) return;
+    await tester.pump(step);
+    elapsed += step;
+  }
+  fail(reason);
+}
+
+void _expectIdleBodyStill(WidgetTester tester) {
+  final pose = _driver(tester).pose;
+  expect(pose.bodyOffset, Offset.zero);
+  expect(pose.bodyScaleX, closeTo(1, 1e-9));
+  expect(pose.bodyScaleY, closeTo(1, 1e-9));
+}
+
+/// Steps the idle avatar in bounded increments until its natural blink is
+/// observed, without assuming a particular seed's wake phase.
+Future<void> _pumpUntilIdleBlink(WidgetTester tester) async {
+  var elapsed = Duration.zero;
+  var sawTicker = false;
+  while (elapsed < _blinkBound) {
+    final driver = _driver(tester);
+    final pose = driver.pose;
+    final tickers = _scheduledTickers(tester);
+    _expectIdleBodyStill(tester);
+    expect(tickers, lessThanOrEqualTo(1));
+    if (tickers == 1) sawTicker = true;
+    if (sawTicker && pose.leftEye.scaleY < 0.5 && pose.rightEye.scaleY < 0.5) {
+      expect(tickers, 1);
+      expect(driver.needsTicker, isTrue);
+      return;
+    }
+    if (!sawTicker) {
+      expect(driver.needsTicker, isFalse);
+      expect(driver.nextWake, isNotNull);
+    }
+    await tester.pump(_blinkStep);
+    elapsed += _blinkStep;
+  }
+  fail('idle avatar did not blink within $_blinkBound');
+}
+
+/// Steps until the observed blink closes and the sparse wake is scheduled
+/// again, keeping the body still throughout.
+Future<void> _pumpUntilIdleStill(WidgetTester tester) async {
+  var elapsed = Duration.zero;
+  while (elapsed < const Duration(seconds: 2)) {
+    _expectIdleBodyStill(tester);
+    if (_scheduledTickers(tester) == 0) {
+      final driver = _driver(tester);
+      expect(driver.pose.leftEye.scaleY, closeTo(1, 1e-9));
+      expect(driver.pose.rightEye.scaleY, closeTo(1, 1e-9));
+      expect(driver.needsTicker, isFalse);
+      expect(driver.nextWake, isNotNull);
+      return;
+    }
+    await tester.pump(_blinkStep);
+    elapsed += _blinkStep;
+  }
+  fail('idle blink did not finish within 2s');
+}
+
 void main() {
   group('fixed appearance and semantics', () {
     testWidgets('uses the shared profile blob with the fixed pirc accent', (
@@ -149,7 +222,7 @@ void main() {
       expect(avatar.color, _accent);
       expect(avatar.diameter, 24);
       expect(avatar.seed, 1);
-      expect(avatar.phaseSeed, 0);
+      expect(avatar.phaseSeed, isNull);
       expect(avatar.showInitial, isFalse);
       expect(avatar.excludeSemantics, isTrue);
       expect(avatar.background, isNull);
@@ -289,8 +362,7 @@ void main() {
         const _AvatarConfig(mood: OnboardingMood.failed),
       );
       await _expectStopped(tester);
-      final failed = _driver(tester).pose;
-      expect(failed.expression, 'exclaim');
+      expect(_driver(tester).pose.expression, 'exclaim');
       await tester.pump(const Duration(seconds: 6));
       await _expectStopped(tester);
       expect(_driver(tester).pose.expression, 'exclaim');
@@ -301,9 +373,8 @@ void main() {
         const _AvatarConfig(mood: OnboardingMood.success),
       );
       await _expectStopped(tester);
-      final success = _driver(tester).pose;
-      expect(success.leftForm, 'happy');
-      expect(success.rightForm, 'happy');
+      expect(_driver(tester).pose.leftForm, 'happy');
+      expect(_driver(tester).pose.rightForm, 'happy');
       await tester.pump(const Duration(seconds: 6));
       await _expectStopped(tester);
       expect(_driver(tester).pose.leftForm, 'happy');
@@ -319,31 +390,20 @@ void main() {
     ) async {
       await _pumpAvatar(tester, const _AvatarConfig(mood: OnboardingMood.idle));
       await _expectStopped(tester);
-      final initial = _driver(tester).pose;
-      expect(initial.leftEye.scaleY, 1);
-      expect(initial.rightEye.scaleY, 1);
-      expect(initial.bodyOffset, Offset.zero);
-      expect(initial.bodyScaleX, 1);
-      expect(initial.bodyScaleY, 1);
+      expect(_driver(tester).needsTicker, isFalse);
+      expect(_driver(tester).nextWake, isNotNull);
+      _expectIdleBodyStill(tester);
+      expect(_driver(tester).pose.leftEye.scaleY, 1);
+      expect(_driver(tester).pose.rightEye.scaleY, 1);
 
-      await tester.pump(const Duration(milliseconds: 5200));
-      expect(_scheduledTickers(tester), 0);
-      await tester.pump(const Duration(milliseconds: 20));
-      expect(_scheduledTickers(tester), 1);
-      await tester.pump(const Duration(milliseconds: 156));
+      await _pumpUntilIdleBlink(tester);
       final blinking = _driver(tester).pose;
-      expect(blinking.leftEye.scaleY, lessThan(0.2));
-      expect(blinking.rightEye.scaleY, lessThan(0.2));
-      expect(blinking.bodyOffset, Offset.zero);
-      expect(blinking.bodyScaleX, closeTo(1, 1e-9));
-      expect(blinking.bodyScaleY, closeTo(1, 1e-9));
+      expect(blinking.leftEye.scaleY, lessThan(0.5));
+      expect(blinking.rightEye.scaleY, lessThan(0.5));
+      _expectIdleBodyStill(tester);
 
-      await tester.pump(const Duration(milliseconds: 224));
-      expect(_scheduledTickers(tester), 0);
-      final after = _driver(tester).pose;
-      expect(after.leftEye.scaleY, closeTo(1, 1e-9));
-      expect(after.rightEye.scaleY, closeTo(1, 1e-9));
-      expect(after.bodyOffset, Offset.zero);
+      await _pumpUntilIdleStill(tester);
+      await _expectStopped(tester);
       await _dispose(tester);
     });
 
@@ -353,12 +413,16 @@ void main() {
         const _AvatarConfig(mood: OnboardingMood.thinking),
       );
       expect(_scheduledTickers(tester), 1);
-      expect(_driver(tester).pose.eyeGroupOffset, const Offset(-5, -3));
-      await tester.pump(const Duration(milliseconds: 1600));
-      expect(_driver(tester).pose.eyeGroupOffset, const Offset(5, -4));
-      await tester.pump(const Duration(milliseconds: 800));
-      expect(_driver(tester).pose.eyeGroupOffset, const Offset(4, 3));
-      expect(_driver(tester).pose.leftForm, 'base');
+      final first = _driver(tester).pose.eyeGroupOffset;
+      await _pumpUntil(tester, () {
+        final pose = _driver(tester).pose;
+        expect(pose.leftForm, 'base');
+        expect(pose.leftEye.scaleY, closeTo(0.78, 1e-9));
+        expect(pose.rightEye.scaleY, closeTo(0.78, 1e-9));
+        expect(pose.bodyOffset, Offset.zero);
+        return (pose.eyeGroupOffset - first).distance > 1;
+      }, reason: 'thinking did not look around within 8s');
+      expect(_scheduledTickers(tester), 1);
       await _dispose(tester);
     });
 
@@ -370,9 +434,16 @@ void main() {
       expect(_scheduledTickers(tester), 1);
       expect(_driver(tester).pose.eyeGroupOffset, const Offset(0, -7));
       expect(_driver(tester).pose.bodyOffset, Offset.zero);
-      await tester.pump(const Duration(milliseconds: 2752));
-      expect(_driver(tester).pose.bodyOffset.dy, closeTo(-3, 0.01));
-      expect(_driver(tester).pose.eyeGroupOffset, const Offset(0, -7));
+      await _pumpUntil(
+        tester,
+        () {
+          final pose = _driver(tester).pose;
+          expect(pose.eyeGroupOffset, const Offset(0, -7));
+          return pose.bodyOffset.dy < -2;
+        },
+        bound: const Duration(seconds: 5),
+        reason: 'awaiting did not nudge within 5s',
+      );
       await _dispose(tester);
     });
   });
@@ -425,8 +496,12 @@ void main() {
       );
       await tester.pump();
       expect(_scheduledTickers(tester), 1);
-      await tester.pump(const Duration(milliseconds: 1600));
-      expect(_driver(tester).pose.eyeGroupOffset, const Offset(5, -4));
+      final first = _driver(tester).pose.eyeGroupOffset;
+      await _pumpUntil(
+        tester,
+        () => (_driver(tester).pose.eyeGroupOffset - first).distance > 1,
+        reason: 'thinking did not resume looking around within 8s',
+      );
 
       cfg.value = cfg.value.copyWith(systemReduced: true);
       await tester.pump();
@@ -491,24 +566,27 @@ void main() {
         tester,
         const _AvatarConfig(mood: OnboardingMood.idle),
       );
-      await tester.pump(const Duration(milliseconds: 5200));
-      await tester.pump(const Duration(milliseconds: 20));
-      await tester.pump(const Duration(milliseconds: 156));
+      await _expectStopped(tester);
+      await _pumpUntilIdleBlink(tester);
       expect(_scheduledTickers(tester), 1);
-      expect(_driver(tester).pose.leftEye.scaleY, lessThan(0.2));
+      expect(_driver(tester).pose.leftEye.scaleY, lessThan(0.5));
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump();
       await _expectStopped(tester);
-      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 1));
       await _expectStopped(tester);
+      _expectIdleBodyStill(tester);
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
       await tester.pump();
       expect(_scheduledTickers(tester), 0);
+      expect(_driver(tester).needsTicker, isFalse);
+      expect(_driver(tester).nextWake, isNotNull);
       expect(_driver(tester).pose.leftEye.scaleY, closeTo(1, 1e-9));
       expect(_driver(tester).pose.rightEye.scaleY, closeTo(1, 1e-9));
+      _expectIdleBodyStill(tester);
 
       cfg.value = cfg.value.copyWith(mood: OnboardingMood.thinking);
       await tester.pump();
@@ -529,8 +607,12 @@ void main() {
         tester,
         const _AvatarConfig(mood: OnboardingMood.thinking),
       );
-      await tester.pump(const Duration(milliseconds: 1600));
-      expect(_driver(tester).pose.eyeGroupOffset, const Offset(5, -4));
+      final first = _driver(tester).pose.eyeGroupOffset;
+      await _pumpUntil(
+        tester,
+        () => (_driver(tester).pose.eyeGroupOffset - first).distance > 1,
+        reason: 'thinking did not look around within 8s',
+      );
 
       cfg.value = cfg.value.copyWith(tickerEnabled: false);
       await tester.pump();
@@ -557,6 +639,8 @@ void main() {
     ) async {
       await _pumpAvatar(tester, const _AvatarConfig(mood: OnboardingMood.idle));
       await _expectStopped(tester);
+      await _pumpUntilIdleBlink(tester);
+      expect(_scheduledTickers(tester), 1);
 
       final context = tester.element(find.byType(OnboardingAvatar));
       final sheet = showModalBottomSheet<void>(
@@ -566,19 +650,29 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await _expectStopped(tester);
+      _expectIdleBodyStill(tester);
 
-      // Cross the blink window while the non-opaque sheet covers the page.
-      await tester.pump(const Duration(seconds: 6));
-      await _expectStopped(tester);
-      expect(_driver(tester).pose.leftEye.scaleY, closeTo(1, 1e-9));
+      // Cross the interrupted blink window while the non-opaque sheet covers
+      // the page, without starting a ticker or waking a frame.
+      var covered = Duration.zero;
+      while (covered < const Duration(seconds: 1)) {
+        await tester.pump(_blinkStep);
+        covered += _blinkStep;
+        expect(_scheduledTickers(tester), 0);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        _expectIdleBodyStill(tester);
+      }
 
       Navigator.of(context).pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await sheet;
       expect(_scheduledTickers(tester), 0);
+      expect(_driver(tester).needsTicker, isFalse);
+      expect(_driver(tester).nextWake, isNotNull);
       expect(_driver(tester).pose.leftEye.scaleY, closeTo(1, 1e-9));
       expect(_driver(tester).pose.rightEye.scaleY, closeTo(1, 1e-9));
+      _expectIdleBodyStill(tester);
       await _dispose(tester);
     });
 
