@@ -145,11 +145,16 @@ scale, brightness}`.
     refers to. Cancel, read failure, removal and repeated saves must not leak or
     wrongly delete a shared image.
   - On two devices, the same parameters give the same composition.
+  - Units: `centerX` and `centerY` are fractions (0 to 1) of the original's width
+    and height, `scale` is 1 to 3, `brightness` is an integer from -50 to 50. A
+    thumbnail is a 512×512 PNG of at most 2 MiB.
+  - The app sends `appearance` only to a Gateway that announces
+    `features.pots.version` 2 or later.
 - [ ] **Deleted pots.**
-  - Deleting a pot keeps its name and its creature appearance (`swatch`, `shape`,
-    `seed`) for the history.
-  - An image appearance falls back to the default creature in the history, and the
-    images are released as before.
+  - Deleting a pot keeps its name and its creature or colour appearance (`swatch`,
+    `shape`, `seed`) for the history.
+  - An image appearance falls back to the default creature (swatch 1, `blob`) in the
+    history, and the images are released as before.
   - `pot_activity` snapshots the whole appearance instead of only the colour.
   - History and read-only views show this static identity (§4.2).
 - [ ] Check the list summary, the activity snapshot, export, archive and delete, and
@@ -186,19 +191,25 @@ no node protocol change; the features are announced as `features.threadReplies`
   - A reply has an expiry that the running session renews. On expiry the app clears
     the three dots and re-reads; it never shows a failure it was not told about.
 - [ ] **`replying` needs proof of output.**
-  - Before the step starts, confirm that the Gateway sees a pot session's first
-    output.
-  - If it does, the three dots start at `replying`.
-  - If it does not, `thinking` shows the squinting eyes, the message appears when
-    done, and there are no three dots. No fixed delay imitates typing.
+  - Checked 2026-12-19: the node forwards a pot session's `message_start` and
+    `message_update` events with `text_delta`, and the Gateway already subscribes
+    to every event (`pots/runtime.rs`). `replying` starts at the first text delta
+    after the wake was taken; thinking deltas do not count.
+  - The reply is posted when the run ends, so the three dots stay until then, also
+    while tools run after the first text. No fixed delay imitates typing.
 - [ ] **Stop this reply (DM only in this round).**
   - `POST /api/threads/{thread}/replies/{id}/stop` takes the reply's version. It
     sends the existing session `stop` to the pot's session only while that reply is
     the one in flight.
   - A repeated or late stop returns the same result and does not touch the next
     round. Messages already posted stay.
-  - Before the step starts, confirm that the existing session stop is enough for a
-    pot session, without a node protocol change.
+  - Checked 2026-12-19: the node already takes a `stop` command for a session
+    (`pirc-node/src/app.rs`), so no node protocol change is needed. A session stop
+    ends the run in flight, so the reply is marked `stopping` first and the next
+    wake is not delivered until the stop's outcome is known; a stop can never land
+    on the next round.
+  - A stopped round posts no partial answer. It is marked `stopped` and the thread
+    shows a one-line notice. Messages posted before the stop stay.
   - Groups get no stop action in this round.
 - [ ] **`pot.activity`** is derived only from existing work records (for example
       the title of the work in progress). There is no model-written summary, and
@@ -212,8 +223,8 @@ no node protocol change; the features are announced as `features.threadReplies`
   - Once applied, that message shows the handoff label.
   - A handover without a source, including earlier ones, shows no label; the app
     never guesses the message.
-- [ ] **Order.** Stage 4 goes first. Stage 5 starts after the two checks above are
-      reported to the owner.
+- [ ] **Order.** Stage 4 goes first (its Gateway part landed in `8efaae1e`). The two
+      checks above were reported to the owner on 2026-12-19; stage 5 can start.
 
 - [ ] On first entry, reconnect and return to the foreground, first read the current snapshot and version, then apply newer state. Ignore duplicate, expired, older and other-account events. A long reply renews its validity. On expiry, clear the three dots and query the state. Never show a false failure. On disconnect, stop the loops. Leaving the page cancels the subscription. Switching account clears local state. Notifications and re-reads must follow the existing read scope.
 - [ ] `woken` is only wake-up information. `refused` keeps the reason for each one. "Received" does not play without proof. Without this capability, show only the existing messages and the real work state, and hide the unavailable stop-reply action. Never use a fixed delay to simulate received, thinking, done or handoff success.
