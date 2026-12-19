@@ -31,6 +31,168 @@ class BudgetLeft {
   final int? tokens;
 }
 
+/// A real number from JSON (`number` cuts fractions).
+double? _real(Object? value) =>
+    value is num && value.isFinite ? value.toDouble() : null;
+
+/// The picture of an image appearance and the composition the app rendered
+/// its 512 x 512 thumbnail with (`profile.appearance.image`).
+///
+/// [centerX] and [centerY] are the crop centre as a fraction (0 to 1) of the
+/// original's width and height, [scale] the zoom (1 to 3) and [brightness]
+/// an integer from -50 to 50, so two devices draw the same composition. The
+/// IDs come from `ImagesApi.upload` with `ImageRole.original` and
+/// `ImageRole.thumbnail`.
+@immutable
+class PotImageAppearance {
+  const PotImageAppearance({
+    required this.original,
+    required this.thumbnail,
+    this.centerX = 0.5,
+    this.centerY = 0.5,
+    this.scale = 1,
+    this.brightness = 0,
+  });
+
+  static PotImageAppearance? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final original = text(field(json, 'original'));
+    final thumbnail = text(field(json, 'thumbnail'));
+    if (original == null || thumbnail == null) return null;
+    return PotImageAppearance(
+      original: original,
+      thumbnail: thumbnail,
+      centerX: _real(field(json, 'centerX')) ?? 0.5,
+      centerY: _real(field(json, 'centerY')) ?? 0.5,
+      scale: _real(field(json, 'scale')) ?? 1,
+      brightness: number(field(json, 'brightness')) ?? 0,
+    );
+  }
+
+  /// The original picture's image ID.
+  final String original;
+
+  /// The 512 x 512 PNG thumbnail's image ID.
+  final String thumbnail;
+  final double centerX;
+  final double centerY;
+  final double scale;
+  final int brightness;
+
+  Map<String, Object?> toJson() => {
+    'original': original,
+    'thumbnail': thumbnail,
+    'centerX': centerX,
+    'centerY': centerY,
+    'scale': scale,
+    'brightness': brightness,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is PotImageAppearance &&
+      other.original == original &&
+      other.thumbnail == thumbnail &&
+      other.centerX == centerX &&
+      other.centerY == centerY &&
+      other.scale == scale &&
+      other.brightness == brightness;
+
+  @override
+  int get hashCode =>
+      Object.hash(original, thumbnail, centerX, centerY, scale, brightness);
+
+  @override
+  String toString() => 'PotImageAppearance($original, $thumbnail)';
+}
+
+/// How a pot looks (`profile.appearance`): a creature, a solid colour or a
+/// picture. Which fields a [kind] takes is the Gateway's rule, and it
+/// answers `400 invalid_input` with the reason when a write breaks it:
+///
+/// - [creatureKind]: [swatch] 1 to 8 (the `palette.default` order of
+///   `docs/design/data/pot-avatar.json`) and a [shape], one of that file's 20
+///   shape IDs or [randomShape]; a [seed] (0 to 4294967295) exactly when the
+///   shape is [randomShape];
+/// - [colorKind]: [swatch] 1 to 5 and nothing else;
+/// - [imageKind]: [image] and nothing else.
+@immutable
+class PotAppearance {
+  const PotAppearance({
+    required this.kind,
+    this.swatch,
+    this.shape,
+    this.seed,
+    this.image,
+  });
+
+  /// A creature of `swatch` (1 to 8) and `shape` (a shape ID).
+  const PotAppearance.creature({required int swatch, required String shape})
+    : this(kind: creatureKind, swatch: swatch, shape: shape);
+
+  /// A creature whose shape is drawn from `seed`.
+  const PotAppearance.randomCreature({required int swatch, required int seed})
+    : this(kind: creatureKind, swatch: swatch, shape: randomShape, seed: seed);
+
+  /// A solid colour of `swatch` (1 to 5).
+  const PotAppearance.color(int swatch) : this(kind: colorKind, swatch: swatch);
+
+  /// A picture and its composition.
+  const PotAppearance.picture(PotImageAppearance image)
+    : this(kind: imageKind, image: image);
+
+  static const creatureKind = 'creature';
+  static const colorKind = 'color';
+  static const imageKind = 'image';
+
+  /// The shape ID of a creature whose outline comes from its seed.
+  static const randomShape = 'random';
+
+  static PotAppearance? fromJson(Object? json) {
+    final kind = str(field(json, 'kind'));
+    if (kind == null) return null;
+    return PotAppearance(
+      kind: kind,
+      swatch: number(field(json, 'swatch')),
+      shape: str(field(json, 'shape')),
+      seed: number(field(json, 'seed')),
+      image: PotImageAppearance.fromJson(field(json, 'image')),
+    );
+  }
+
+  /// `creature`, `color` or `image`; another value is a kind a newer Gateway
+  /// added.
+  final String kind;
+  final int? swatch;
+  final String? shape;
+  final int? seed;
+  final PotImageAppearance? image;
+
+  /// Only the fields that are set are sent.
+  Map<String, Object?> toJson() => {
+    'kind': kind,
+    'swatch': ?swatch,
+    'shape': ?shape,
+    'seed': ?seed,
+    'image': ?image?.toJson(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is PotAppearance &&
+      other.kind == kind &&
+      other.swatch == swatch &&
+      other.shape == shape &&
+      other.seed == seed &&
+      other.image == image;
+
+  @override
+  int get hashCode => Object.hash(kind, swatch, shape, seed, image);
+
+  @override
+  String toString() => 'PotAppearance(${toJson()})';
+}
+
 /// A pot as the lists need it (`GET /api/pots`).
 @immutable
 class PotSummary {
@@ -40,6 +202,7 @@ class PotSummary {
     this.state = 'active',
     this.avatarColor = 1,
     this.avatarImage,
+    this.appearance,
     this.intro = '',
     this.status = 'idle',
     this.needsYou = 0,
@@ -49,20 +212,24 @@ class PotSummary {
     this.contextExternalSince,
   });
 
-  factory PotSummary.fromJson(Object? json) => PotSummary(
-    id: text(field(json, 'id')) ?? '',
-    name: str(field(field(json, 'profile'), 'name')) ?? '',
-    state: str(field(json, 'state')) ?? 'active',
-    avatarColor: number(field(field(json, 'profile'), 'avatarColor')) ?? 1,
-    avatarImage: str(field(field(json, 'profile'), 'avatarImage')),
-    intro: str(field(field(json, 'work'), 'intro')) ?? '',
-    status: str(field(json, 'status')) ?? 'idle',
-    needsYou: number(field(json, 'needsYou')) ?? 0,
-    budgetLeft: BudgetLeft.fromJson(field(json, 'budgetLeft')),
-    sessionId: text(field(json, 'sessionId')),
-    contextTrust: str(field(json, 'contextTrust')) ?? 'external',
-    contextExternalSince: number(field(json, 'contextExternalSince')),
-  );
+  factory PotSummary.fromJson(Object? json) {
+    final profile = PotProfile.fromJson(field(json, 'profile'));
+    return PotSummary(
+      id: text(field(json, 'id')) ?? '',
+      name: profile.name,
+      state: str(field(json, 'state')) ?? 'active',
+      avatarColor: profile.avatarColor,
+      avatarImage: profile.avatarImage,
+      appearance: profile.appearance,
+      intro: str(field(field(json, 'work'), 'intro')) ?? '',
+      status: str(field(json, 'status')) ?? 'idle',
+      needsYou: number(field(json, 'needsYou')) ?? 0,
+      budgetLeft: BudgetLeft.fromJson(field(json, 'budgetLeft')),
+      sessionId: text(field(json, 'sessionId')),
+      contextTrust: str(field(json, 'contextTrust')) ?? 'external',
+      contextExternalSince: number(field(json, 'contextExternalSince')),
+    );
+  }
 
   final String id;
   final String name;
@@ -70,11 +237,18 @@ class PotSummary {
   /// `active`, `paused` or `archived`.
   final String state;
 
-  /// 1–5 (`avatar.<n>`).
+  /// 1–5 (`avatar.<n>`): derived by the Gateway from [appearance] so an older
+  /// app keeps parsing (a solid colour is its swatch; a creature's swatches
+  /// 1 to 8 read as 1, 2, 3, 4, 5, 1, 3, 1; a picture reads 1).
   final int avatarColor;
 
-  /// An image ID for `GET /api/images/{id}` (provisional, step 0).
+  /// The thumbnail's image ID for `GET /api/images/{id}` when the pot's
+  /// appearance is a picture (the Gateway no longer sends `avatarImage`).
   final String? avatarImage;
+
+  /// How the pot looks; null from a Gateway older than `features.pots`
+  /// version 2.
+  final PotAppearance? appearance;
 
   /// The one-line introduction (`work.intro`).
   final String intro;
@@ -108,29 +282,48 @@ class PotProfile {
     this.avatarColor = 1,
     this.personality = '',
     this.avatarImage,
+    this.appearance,
   });
 
-  factory PotProfile.fromJson(Object? json) => PotProfile(
-    name: str(field(json, 'name')) ?? '',
-    avatarColor: number(field(json, 'avatarColor')) ?? 1,
-    personality: str(field(json, 'personality')) ?? '',
-    avatarImage: str(field(json, 'avatarImage')),
-  );
+  factory PotProfile.fromJson(Object? json) {
+    final appearance = PotAppearance.fromJson(field(json, 'appearance'));
+    return PotProfile(
+      name: str(field(json, 'name')) ?? '',
+      avatarColor: number(field(json, 'avatarColor')) ?? 1,
+      personality: str(field(json, 'personality')) ?? '',
+      avatarImage:
+          str(field(json, 'avatarImage')) ?? appearance?.image?.thumbnail,
+      appearance: appearance,
+    );
+  }
 
   final String name;
 
-  /// 1–5 (`avatar.<n>`).
+  /// 1–5 (`avatar.<n>`), read only: the Gateway derives it from
+  /// [appearance] so an older app keeps parsing (a solid colour is its
+  /// swatch; a creature's swatches 1 to 8 read as 1, 2, 3, 4, 5, 1, 3, 1; a
+  /// picture reads 1). A Gateway at `features.pots` version 2 checks it to be
+  /// 1 to 5 on a write and then ignores it.
   final int avatarColor;
   final String personality;
 
-  /// An image ID (provisional, step 0). It is sent only when set.
+  /// The thumbnail's image ID when [appearance] is a picture, for the
+  /// screens that draw a pot from an image ID. Sent only when set, and
+  /// ignored by a Gateway at `features.pots` version 2; a pot's picture is
+  /// [appearance].
   final String? avatarImage;
+
+  /// How the pot looks. A write without it keeps the stored look (a new pot
+  /// gets the next creature the owner's pots do not wear). Do not send it to
+  /// a Gateway whose `features.pots.version` is below 2.
+  final PotAppearance? appearance;
 
   Map<String, Object?> toJson() => {
     'name': name,
     'avatarColor': avatarColor,
     'personality': personality,
     'avatarImage': ?avatarImage,
+    'appearance': ?appearance?.toJson(),
   };
 }
 

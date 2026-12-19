@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 
 import '../api_client.dart';
 import '../json.dart';
+import 'pots_api.dart';
 
 /// The newest message of a thread, as the chat list shows it.
 ///
@@ -12,6 +13,7 @@ class ThreadLastMessage {
     this.authorKind = '',
     this.authorId,
     this.authorName,
+    this.authorAppearance,
     this.firstLine = '',
     this.createdAt = 0,
   });
@@ -20,6 +22,7 @@ class ThreadLastMessage {
     authorKind: str(field(json, 'authorKind')) ?? '',
     authorId: text(field(json, 'authorId')),
     authorName: str(field(json, 'authorName')),
+    authorAppearance: PotAppearance.fromJson(field(json, 'authorAppearance')),
     firstLine:
         str(field(json, 'body'))?.split('\n').first ??
         str(field(json, 'firstLine')) ??
@@ -33,6 +36,10 @@ class ThreadLastMessage {
 
   /// A deleted pot's name.
   final String? authorName;
+
+  /// A deleted pot's look: a creature or a solid colour as it was, or the
+  /// default creature when it had a picture. Null while the pot exists.
+  final PotAppearance? authorAppearance;
   final String firstLine;
   final int createdAt;
 }
@@ -54,6 +61,7 @@ class PotThread {
     this.revision = 0,
     this.unread = 0,
     this.lastMessage,
+    this.deletedPotAppearance,
   });
 
   factory PotThread.fromJson(Object? json) => PotThread(
@@ -74,6 +82,9 @@ class PotThread {
     lastMessage: field(json, 'lastMessage') is Map
         ? ThreadLastMessage.fromJson(field(json, 'lastMessage'))
         : null,
+    deletedPotAppearance: PotAppearance.fromJson(
+      field(json, 'deletedPotAppearance'),
+    ),
   );
 
   final String id;
@@ -105,6 +116,11 @@ class PotThread {
 
   /// Provisional, step 0.
   final ThreadLastMessage? lastMessage;
+
+  /// A direct thread whose pot was deleted: the look the pot had (a creature
+  /// or a solid colour, or the default creature when it had a picture), for
+  /// the row. Null while the pot exists: its look is the pot's own.
+  final PotAppearance? deletedPotAppearance;
 
   bool get isDirect => kind == 'direct';
   bool get isGroup => kind == 'group';
@@ -205,6 +221,7 @@ class ThreadMessage {
     required this.authorKind,
     this.authorId,
     this.authorName,
+    this.authorAppearance,
     this.body = '',
     this.mentions = const [],
     this.all = false,
@@ -220,6 +237,7 @@ class ThreadMessage {
     authorKind: str(field(json, 'authorKind')) ?? '',
     authorId: text(field(json, 'authorId')),
     authorName: str(field(json, 'authorName')),
+    authorAppearance: PotAppearance.fromJson(field(json, 'authorAppearance')),
     body: str(field(json, 'body')) ?? '',
     mentions: [
       for (final pot in array(field(json, 'mentions')) ?? const []) ?text(pot),
@@ -242,6 +260,10 @@ class ThreadMessage {
 
   /// Set only when the author pot was deleted: its name.
   final String? authorName;
+
+  /// Set only when the author pot was deleted: its look (a creature or a
+  /// solid colour as it was, or the default creature when it had a picture).
+  final PotAppearance? authorAppearance;
   final String body;
 
   /// Pot IDs the user mentioned.

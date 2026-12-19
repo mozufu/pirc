@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 
 import '../api_client.dart';
 import '../json.dart';
+import 'pots_api.dart';
 import 'threads_api.dart';
 
 List<String> _strings(Object? json) => [
@@ -73,6 +74,7 @@ class ActivityEntry {
     this.potId,
     this.potName = '',
     this.potAvatarColor = 1,
+    this.potAppearance,
     this.at = 0,
     this.counterpart,
     this.summary = '',
@@ -88,6 +90,7 @@ class ActivityEntry {
     potId: text(field(json, 'potId')),
     potName: str(field(json, 'potName')) ?? '',
     potAvatarColor: number(field(json, 'potAvatarColor')) ?? 1,
+    potAppearance: PotAppearance.fromJson(field(json, 'potAppearance')),
     at: number(field(json, 'at')) ?? 0,
     counterpart: field(json, 'counterpart') is Map
         ? ActivityCounterpart.fromJson(field(json, 'counterpart'))
@@ -104,10 +107,17 @@ class ActivityEntry {
   /// `created`, `dm`, `work_opened`, `loop_guard` and so on.
   final String kind;
 
-  /// Null once the pot is deleted; its name and colour remain.
+  /// Null once the pot is deleted; its name and look remain.
   final String? potId;
   final String potName;
+
+  /// 1–5, derived by the Gateway from [potAppearance] for older apps.
   final int potAvatarColor;
+
+  /// The pot's look when this happened: a creature or a solid colour (a
+  /// picture is recorded as the default creature, swatch 1 and shape
+  /// `blob`). Null from a Gateway older than `features.pots` version 2.
+  final PotAppearance? potAppearance;
 
   /// Epoch milliseconds.
   final int at;
