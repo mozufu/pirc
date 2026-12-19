@@ -224,6 +224,12 @@ fn development_databases_step_up_to_the_same_schema_as_a_new_one() {
                 "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\n{ORIGIN_RECORDS}\n{DEVICE_REVOCATIONS}\n{UPDATES}"
             ),
         ),
+        (
+            M10_DRAIN_FENCE_SCHEMA_VERSION,
+            format!(
+                "{SCHEMA}\n{MODEL_APPROVAL_SCOPE}\n{POT_TRUST}\n{TOOL_GATE}\n{READER}\n{PROVENANCE}\n{COMBINATION}\n{BROWSER_LOGINS}\n{INSTRUCTION_CLAIMS}\n{APPROVAL_BROWSER_LOGINS}\n{WORK_TOMBSTONES}\n{THINKING_MAX}\n{ORIGIN_RECORDS}\n{DEVICE_REVOCATIONS}\n{UPDATES}\n{DRAIN_FENCE}"
+            ),
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gateway.sqlite");
@@ -577,8 +583,9 @@ fn the_step_to_1133_keeps_rows_and_records_who_made_what() {
          VALUES ('sp1','alice','pot-session',NULL,'{{}}','pending',9,1,'save','external');"
     ))
     .unwrap();
+    // `pots` is not compared: the step to 1137 gives it new columns (see
+    // `the_step_to_1137_...`).
     let tables = [
-        "pots",
         "pot_runtime",
         "pot_works",
         "pot_work_instructions",
@@ -822,8 +829,8 @@ fn upgrades_step_2_state_keeping_activity_and_marking_old_provenance_external() 
         ("external", "standard", "external")
     );
     conn.execute(
-        "INSERT INTO pot_activity (id,owner_user,pot_id,pot_name,pot_avatar_color,at,kind,summary,trust)
-         VALUES ('a3','alice','p','Pot',1,6,'refused','Refused','external')",
+        "INSERT INTO pot_activity (id,owner_user,pot_id,pot_name,at,kind,summary,trust)
+         VALUES ('a3','alice','p','Pot',6,'refused','Refused','external')",
         [],
     )
     .unwrap();
@@ -1612,4 +1619,5 @@ fn the_step_to_1134_keeps_leases_and_records_device_revocations() {
     assert_eq!(nodes, ["node"]);
 }
 
+mod appearance;
 mod fixtures;

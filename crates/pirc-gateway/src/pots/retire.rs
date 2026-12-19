@@ -7,7 +7,9 @@
 //! does not take handed-over items back.
 //!
 //! A deleted pot's activity, messages, direct and DM threads keep its name
-//! until the owner's activity retention removes them.
+//! and its look (a creature or solid colour; a picture falls back to the
+//! default creature, and its pictures are released) until the owner's
+//! activity retention removes them.
 
 use std::collections::BTreeMap;
 
@@ -161,7 +163,7 @@ pub fn preview(conn: &Connection, owner: &str, pot_id: &str, plan: &Plan) -> Api
         |r| r.get(0),
     )?;
     let mut stops = vec![format!("{queued} waiting messages and events are dropped")];
-    let mut kept = vec!["Its activity and its messages in threads, with its name, until your retention removes them".to_owned()];
+    let mut kept = vec!["Its activity and its messages in threads, with its name and look, until your retention removes them".to_owned()];
     match plan.mode {
         Mode::Archive => {
             stops.push(format!(
@@ -340,10 +342,22 @@ pub fn retire(
             // Work that is still open stays open for the user (P25), under
             // the gate: its record outlives the pot's rows.
             super::tombstone::keep_works_of(&tx, owner, pot_id, &name)?;
+            // The history keeps its look (a picture as the default creature)
+            // beside its name; the pictures go with the pot.
+            super::appearance::retain(&tx, owner, pot_id)?;
             tx.execute(
                 "DELETE FROM pots WHERE id=?1 AND owner_user=?2",
                 params![pot_id, owner],
             )?;
+            for image in pot
+                .input
+                .profile
+                .appearance
+                .iter()
+                .flat_map(super::appearance::Appearance::images)
+            {
+                crate::images::release(&tx, Some(image))?;
+            }
             json!({ "deleted": true, "handovers": handovers })
         }
     };
@@ -362,11 +376,14 @@ pub fn retire(
 
 /// Threads left by deleted pots, older than the owner's retention.
 pub fn sweep(conn: &Connection, now: i64) -> rusqlite::Result<usize> {
-    conn.execute(
+    let threads = conn.execute(
         "DELETE FROM threads
          WHERE ((kind='direct' AND pot_a IS NULL) OR (kind='pot_dm' AND (pot_a IS NULL OR pot_b IS NULL)))
            AND updated_at < ?1 - 86400000 * COALESCE(
              (SELECT activity_retention_days FROM pot_settings s WHERE s.owner_user=threads.owner_user), 90)",
         [now],
-    )
+    )?;
+    // The looks of deleted pots that no message names any more go with them.
+    super::appearance::sweep_retained(conn)?;
+    Ok(threads)
 }

@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 use super::activity::{Counterpart, Entry, Kind};
+use super::appearance::{self, Appearance};
 use crate::error::{ApiError, ApiResult};
 use crate::util::{new_id, now_ms};
 
@@ -112,9 +113,19 @@ text_enum!(ModelMode { Direct = "direct", Ask = "ask" });
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Profile {
     pub name: String,
-    pub avatar_color: u8,
-    /// An uploaded picture (images.rs) beside the colour.
+    /// How the pot looks (`appearance.rs`). A read always has it; a write
+    /// without it keeps the stored look (a new pot gets the next unused
+    /// creature).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<Appearance>,
+    /// Read only: the 1 to 5 colour derived from the appearance, for an older
+    /// app ([`Appearance::legacy_color`]). A write may still send it (an older
+    /// app does); it is checked to be 1 to 5 and then ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_color: Option<u8>,
+    /// Sent by an older app, which set a pot's picture this way: accepted and
+    /// ignored. A pot's picture is `appearance.image`.
+    #[serde(default, skip_serializing)]
     pub avatar_image: Option<String>,
     #[serde(default)]
     pub personality: String,
@@ -367,8 +378,14 @@ impl PotInput {
     fn normalize(mut self) -> ApiResult<Self> {
         let p = &mut self.profile;
         p.name = text(&p.name, "name", 1, 40)?;
-        if !(1..=5).contains(&p.avatar_color) {
+        if p.avatar_color.is_some_and(|c| !(1..=5).contains(&c)) {
             return Err(invalid("avatarColor must be 1 to 5"));
+        }
+        // Read only (see `Profile`).
+        p.avatar_color = None;
+        p.avatar_image = None;
+        if let Some(look) = &p.appearance {
+            look.validate()?;
         }
         p.personality = text(&p.personality, "personality", 0, 8000)?;
         let w = &mut self.work;
@@ -445,6 +462,9 @@ fn validate_references(
     pot_id: Option<&str>,
     input: &PotInput,
 ) -> ApiResult<()> {
+    if let Some(look) = &input.profile.appearance {
+        appearance::require_images(conn, owner, look)?;
+    }
     let dm = &input.permissions.dm;
     for peer in dm.send_to.iter().chain(&dm.receive_from) {
         let owned: bool = conn.query_row(
@@ -608,11 +628,17 @@ pub fn create_checked(
     let id = new_id("pot");
     let stamp = now_ms();
     let p = &input.profile;
+    // Before the insert: the new pot must not count as wearing the default.
+    let look = match &p.appearance {
+        Some(look) => look.clone(),
+        None => appearance::next_creature(&tx, owner)?,
+    };
     tx.execute(
-        "INSERT INTO pots(id,owner_user,name,avatar_color,personality,intro,work_description,created_at,updated_at,avatar_upload)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?9)",
-        params![id, owner, p.name, p.avatar_color, p.personality, input.work.intro, input.work.description, stamp, p.avatar_image],
+        "INSERT INTO pots(id,owner_user,name,personality,intro,work_description,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?7)",
+        params![id, owner, p.name, p.personality, input.work.intro, input.work.description, stamp],
     )?;
+    appearance::write(&tx, owner, &id, &look)?;
     write_sections(&tx, &id, &input, false)?;
     // A new pot's context has admitted nothing yet.
     tx.execute(
@@ -638,6 +664,7 @@ pub fn create_checked(
 }
 
 fn base(row: &Row) -> rusqlite::Result<(Pot, String)> {
+    let look = appearance::from_row(row, 22)?;
     Ok((
         Pot {
             id: row.get(0)?,
@@ -649,28 +676,29 @@ fn base(row: &Row) -> rusqlite::Result<(Pot, String)> {
             input: PotInput {
                 profile: Profile {
                     name: row.get(6)?,
-                    avatar_color: row.get(7)?,
-                    avatar_image: row.get(21)?,
-                    personality: row.get(8)?,
+                    avatar_color: Some(look.legacy_color()),
+                    avatar_image: None,
+                    appearance: Some(look),
+                    personality: row.get(7)?,
                 },
                 work: Work {
-                    intro: row.get(9)?,
-                    description: row.get(10)?,
+                    intro: row.get(8)?,
+                    description: row.get(9)?,
                     responsibilities: Vec::new(),
                 },
                 permissions: Permissions {
-                    reach: row.get(11)?,
+                    reach: row.get(10)?,
                     observe: Vec::new(),
                     dm: Dm {
-                        send: row.get(12)?,
-                        receive: row.get(13)?,
+                        send: row.get(11)?,
+                        receive: row.get(12)?,
                         send_to: Vec::new(),
                         receive_from: Vec::new(),
                     },
                     work_locations: Vec::new(),
-                    max_concurrent_works: row.get(14)?,
-                    budget_money_month_micros: row.get::<_, Option<i64>>(15)?.map(|v| v as u64),
-                    budget_tokens_day: row.get::<_, Option<i64>>(16)?.map(|v| v as u64),
+                    max_concurrent_works: row.get(13)?,
+                    budget_money_month_micros: row.get::<_, Option<i64>>(14)?.map(|v| v as u64),
+                    budget_tokens_day: row.get::<_, Option<i64>>(15)?.map(|v| v as u64),
                 },
                 models: Models {
                     main: ModelChoice {
@@ -678,31 +706,38 @@ fn base(row: &Row) -> rusqlite::Result<(Pot, String)> {
                         model: String::new(),
                     },
                     fallbacks: Vec::new(),
-                    thinking: row.get(17)?,
-                    thinking_auto: row.get(18)?,
+                    thinking: row.get(16)?,
+                    thinking_auto: row.get(17)?,
                     work_models: Vec::new(),
                 },
                 autonomy: Autonomy {
-                    interval_s: row.get::<_, Option<i64>>(19)?.map(|s| s as u64),
+                    interval_s: row.get::<_, Option<i64>>(18)?.map(|s| s as u64),
                 },
                 trust: TrustSettings {
                     // The column's CHECK keeps it one of the presets.
-                    preset: super::trust::TrustPreset::parse(&row.get::<_, String>(22)?)
+                    preset: super::trust::TrustPreset::parse(&row.get::<_, String>(20)?)
                         .unwrap_or(super::trust::TrustPreset::Strict),
                     outbound_allowlist: Vec::new(),
-                    keep_browser_logins: row.get(23)?,
+                    keep_browser_logins: row.get(21)?,
                 },
             },
         },
-        row.get(20)?,
+        row.get(19)?,
     ))
 }
 
-const SELECT: &str = "SELECT p.id,p.state,p.revision,p.created_at,p.updated_at,r.session_id,
-  p.name,p.avatar_color,p.personality,p.intro,p.work_description,
+const SELECT: &str = concat!(
+    "SELECT p.id,p.state,p.revision,p.created_at,p.updated_at,r.session_id,
+  p.name,p.personality,p.intro,p.work_description,
   m.reach,m.dm_send,m.dm_receive,m.max_concurrent_works,m.budget_money_month_micros,m.budget_tokens_day,
-  r.thinking,r.thinking_auto,r.autonomy_interval_s,p.owner_user,p.avatar_upload,m.trust_preset,m.keep_browser_logins
-  FROM pots p JOIN pot_permissions m ON m.pot_id=p.id JOIN pot_runtime r ON r.pot_id=p.id";
+  r.thinking,r.thinking_auto,r.autonomy_interval_s,p.owner_user,m.trust_preset,m.keep_browser_logins,
+  ",
+    // The appearance's ten columns (`appearance::from_row`), from index 22.
+    "p.avatar_kind,p.avatar_swatch,p.avatar_shape,p.avatar_seed,
+  p.avatar_image_original,p.avatar_image_thumbnail,p.avatar_image_center_x,
+  p.avatar_image_center_y,p.avatar_image_scale,p.avatar_image_brightness
+  FROM pots p JOIN pot_permissions m ON m.pot_id=p.id JOIN pot_runtime r ON r.pot_id=p.id"
+);
 
 fn fill(conn: &Connection, pot: &mut Pot) -> rusqlite::Result<()> {
     let id = pot.id.clone();
@@ -855,7 +890,11 @@ pub fn update_checked(
         ));
     }
     let mut input = current.input.clone();
-    if let Some(profile) = patch.profile {
+    if let Some(mut profile) = patch.profile {
+        // A save without `appearance` keeps the stored look.
+        if profile.appearance.is_none() {
+            profile.appearance = current.input.profile.appearance.clone();
+        }
         input.profile = profile;
     }
     if let Some(work) = patch.work {
@@ -881,20 +920,21 @@ pub fn update_checked(
     };
     let p = &input.profile;
     tx.execute(
-        "UPDATE pots SET name=?1,avatar_color=?2,personality=?3,intro=?4,work_description=?5,
-          revision=revision+1,updated_at=?6,avatar_upload=?9 WHERE id=?7 AND owner_user=?8",
+        "UPDATE pots SET name=?1,personality=?2,intro=?3,work_description=?4,
+          revision=revision+1,updated_at=?5 WHERE id=?6 AND owner_user=?7",
         params![
             p.name,
-            p.avatar_color,
             p.personality,
             input.work.intro,
             input.work.description,
             now_ms(),
             id,
-            owner,
-            p.avatar_image
+            owner
         ],
     )?;
+    if let Some(look) = &p.appearance {
+        appearance::write(&tx, owner, id, look)?;
+    }
     write_sections(&tx, id, &input, true)?;
     if saves_autonomy {
         tx.execute(
@@ -908,8 +948,19 @@ pub fn update_checked(
             [id],
         )?;
     }
-    if current.input.profile.avatar_image != input.profile.avatar_image {
-        crate::images::release(&tx, current.input.profile.avatar_image.as_deref())?;
+    // A picture the pot no longer shows goes unless something else still
+    // refers to it; the ones it keeps (a repeated save) stay.
+    let kept = input.profile.appearance.as_ref().map(Appearance::images);
+    for old in current
+        .input
+        .profile
+        .appearance
+        .iter()
+        .flat_map(Appearance::images)
+    {
+        if !kept.as_ref().is_some_and(|kept| kept.contains(&old)) {
+            crate::images::release(&tx, Some(old))?;
+        }
     }
     let pot = read(&tx, owner, id)?;
     if let Some(confirmed) = confirmed {

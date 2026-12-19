@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::activity::{self, Counterpart, Entry, Kind, Refs};
+use super::appearance::{self, Appearance};
 use super::effects::{self, Decision, Effect};
 use super::runtime::{self, NewWake, Source};
 use super::store;
@@ -50,6 +51,10 @@ pub struct Thread {
     pub last_message: Option<LastMessage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar_image: Option<String>,
+    /// A direct thread whose pot was deleted: the look the pot had, for the
+    /// row. Absent for a thread whose pot exists (its look is the pot's).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deleted_pot_appearance: Option<Appearance>,
     pub revision: i64,
     pub updated_at: i64,
 }
@@ -64,6 +69,9 @@ pub struct LastMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author_id: Option<String>,
     pub author_name: String,
+    /// The look of an author pot that was deleted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author_appearance: Option<Appearance>,
     pub body: String,
     pub created_at: i64,
 }
@@ -79,6 +87,9 @@ pub struct Message {
     /// A deleted author pot's name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author_name: Option<String>,
+    /// A deleted author pot's look (a creature or a solid colour).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author_appearance: Option<Appearance>,
     pub body: String,
     pub mentions: Vec<String>,
     pub all: bool,
@@ -130,12 +141,27 @@ fn thread_row(row: &Row) -> rusqlite::Result<Thread> {
         unread: 0,
         last_message: None,
         avatar_image: row.get(10)?,
+        deleted_pot_appearance: appearance::parse_retained(row.get(12)?),
         revision: row.get(11)?,
         updated_at: row.get(9)?,
     })
 }
 
-const THREAD: &str = "SELECT id,kind,name,avatar_color,host_pot_id,project_id,pot_a,pot_b,last_seq,updated_at,avatar_image,revision FROM threads";
+/// The `SELECT` list [`message_row`] reads, with the look of a deleted
+/// author pot last.
+fn message_columns() -> String {
+    format!(
+        "id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,created_at,card_json,author_name,sender_trust,{}",
+        appearance::retained_json("pot_id", "messages.author_id")
+    )
+}
+
+fn thread_columns() -> String {
+    format!(
+        "SELECT id,kind,name,avatar_color,host_pot_id,project_id,pot_a,pot_b,last_seq,updated_at,avatar_image,revision,{} FROM threads",
+        appearance::retained_json("direct_thread_id", "threads.id")
+    )
+}
 
 /// Unread count and the newest message of a thread.
 fn summary(conn: &Connection, thread: &mut Thread) -> rusqlite::Result<()> {
@@ -147,10 +173,13 @@ fn summary(conn: &Connection, thread: &mut Thread) -> rusqlite::Result<()> {
     )?;
     thread.last_message = conn
         .query_row(
-            "SELECT m.author_kind, m.author_id, COALESCE(m.author_name,
+            &format!(
+                "SELECT m.author_kind, m.author_id, COALESCE(m.author_name,
                (SELECT p.name FROM pots p WHERE p.id=m.author_id), ''),
-               m.body, m.created_at
+               m.body, m.created_at, {}
              FROM messages m WHERE m.thread_id=?1 ORDER BY m.seq DESC LIMIT 1",
+                appearance::retained_json("pot_id", "m.author_id")
+            ),
             [&thread.id],
             |r| {
                 Ok(LastMessage {
@@ -159,6 +188,7 @@ fn summary(conn: &Connection, thread: &mut Thread) -> rusqlite::Result<()> {
                     author_name: r.get(2)?,
                     body: r.get(3)?,
                     created_at: r.get(4)?,
+                    author_appearance: appearance::parse_retained(r.get(5)?),
                 })
             },
         )
@@ -191,7 +221,7 @@ pub fn is_group_member(conn: &Connection, thread_id: &str, pot_id: &str) -> ApiR
 pub fn get(conn: &Connection, owner: &str, id: &str) -> ApiResult<Thread> {
     let mut thread = conn
         .query_row(
-            &format!("{THREAD} WHERE id=?1 AND owner_user=?2"),
+            &format!("{} WHERE id=?1 AND owner_user=?2", thread_columns()),
             params![id, owner],
             thread_row,
         )
@@ -205,7 +235,8 @@ pub fn get(conn: &Connection, owner: &str, id: &str) -> ApiResult<Thread> {
 pub fn list(conn: &Connection, owner: &str) -> ApiResult<Vec<Thread>> {
     let mut threads: Vec<Thread> = conn
         .prepare(&format!(
-            "{THREAD} WHERE owner_user=?1 ORDER BY updated_at DESC, id"
+            "{} WHERE owner_user=?1 ORDER BY updated_at DESC, id",
+            thread_columns()
         ))?
         .query_map([owner], thread_row)?
         .collect::<Result<_, _>>()?;
@@ -427,6 +458,7 @@ fn message_row(row: &Row) -> rusqlite::Result<Message> {
             .and_then(|card| serde_json::from_str(&card).ok()),
         author_name: row.get(10)?,
         sender_trust: row.get(11)?,
+        author_appearance: appearance::parse_retained(row.get(12)?),
     })
 }
 
@@ -567,11 +599,14 @@ pub fn messages(
 ) -> ApiResult<Vec<Message>> {
     get(conn, owner, thread_id)?;
     let mut page: Vec<Message> = conn
-        .prepare(
-            "SELECT id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,created_at,card_json,author_name,sender_trust
-             FROM messages WHERE thread_id=?1 AND seq<?2 ORDER BY seq DESC LIMIT ?3",
+        .prepare(&format!(
+            "SELECT {} FROM messages WHERE thread_id=?1 AND seq<?2 ORDER BY seq DESC LIMIT ?3",
+            message_columns()
+        ))?
+        .query_map(
+            params![thread_id, before.unwrap_or(i64::MAX), PAGE],
+            message_row,
         )?
-        .query_map(params![thread_id, before.unwrap_or(i64::MAX), PAGE], message_row)?
         .collect::<Result<_, _>>()?;
     page.reverse();
     Ok(page)
@@ -643,7 +678,7 @@ fn append(
 /// One message by id (callers have checked the owner).
 pub fn message(conn: &Connection, id: &str) -> ApiResult<Message> {
     Ok(conn.query_row(
-        "SELECT id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,created_at,card_json,author_name,sender_trust FROM messages WHERE id=?1",
+        &format!("SELECT {} FROM messages WHERE id=?1", message_columns()),
         [id],
         message_row,
     )?)

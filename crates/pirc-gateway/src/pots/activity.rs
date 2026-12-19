@@ -1,11 +1,13 @@
 //! Pot activity (plans/pots.md, Activity and point of view): one row per thing a
 //! pot did or that happened to it, written by the Gateway code that did it
-//! through [`log`]. A row snapshots the pot's name and color, so it still reads
-//! after the pot is deleted; the owner's retention removes old rows.
+//! through [`log`]. A row snapshots the pot's name and look (its creature or
+//! solid colour, a picture as the default creature), so it still reads after
+//! the pot is deleted; the owner's retention removes old rows.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
+use super::appearance::Appearance;
 use crate::app::App;
 use crate::error::{ApiError, ApiResult};
 use crate::util::{new_id, now_ms};
@@ -224,9 +226,13 @@ pub fn log(conn: &Connection, owner: &str, pot_id: &str, entry: Entry) -> ApiRes
     };
     let id = new_id("act");
     let inserted = conn.execute(
-        "INSERT INTO pot_activity(id,owner_user,pot_id,pot_name,pot_avatar_color,at,kind,
+        &format!(
+            "INSERT INTO pot_activity(id,owner_user,pot_id,pot_name,
+           pot_avatar_kind,pot_avatar_swatch,pot_avatar_shape,pot_avatar_seed,at,kind,
            counterpart_kind,counterpart_id,summary,refs_json,causal_root,origin,trust)
-         SELECT ?1,?2,id,name,avatar_color,?4,?5,?6,?7,?8,?9,?10,?11,?12 FROM pots WHERE id=?3 AND owner_user=?2",
+         SELECT ?1,?2,p.id,p.name,{},?4,?5,?6,?7,?8,?9,?10,?11,?12 FROM pots p WHERE p.id=?3 AND p.owner_user=?2",
+            super::appearance::RETAINED_COLUMNS
+        ),
         params![
             id,
             owner,
@@ -263,9 +269,14 @@ impl App {
 #[serde(rename_all = "camelCase")]
 pub struct Activity {
     pub id: String,
-    /// `None` once the pot is deleted; the name and color remain.
+    /// `None` once the pot is deleted; the name and the look remain.
     pub pot_id: Option<String>,
     pub pot_name: String,
+    /// The pot's look when this happened: a creature or a solid colour (a
+    /// picture is recorded as the default creature).
+    pub pot_appearance: Appearance,
+    /// `pot_appearance` as the 1 to 5 colour an older app reads
+    /// ([`Appearance::legacy_color`]).
     pub pot_avatar_color: u8,
     pub at: i64,
     pub kind: String,
@@ -356,24 +367,32 @@ fn invalid(message: &str) -> ApiError {
 }
 
 fn activity_row(r: &rusqlite::Row) -> rusqlite::Result<Activity> {
-    let refs: String = r.get(9)?;
-    let counterpart_kind: Option<String> = r.get(6)?;
+    let refs: String = r.get(8)?;
+    let counterpart_kind: Option<String> = r.get(5)?;
+    let look = Appearance {
+        kind: r.get(12)?,
+        swatch: r.get(13)?,
+        shape: r.get(14)?,
+        seed: r.get(15)?,
+        image: None,
+    };
     Ok(Activity {
         id: r.get(0)?,
         pot_id: r.get(1)?,
         pot_name: r.get(2)?,
-        pot_avatar_color: r.get(3)?,
-        at: r.get(4)?,
-        kind: r.get(5)?,
+        pot_avatar_color: look.legacy_color(),
+        pot_appearance: look,
+        at: r.get(3)?,
+        kind: r.get(4)?,
         counterpart: counterpart_kind.map(|kind| CounterpartView {
             kind,
-            id: r.get(7).ok().flatten(),
+            id: r.get(6).ok().flatten(),
         }),
-        summary: r.get(8)?,
+        summary: r.get(7)?,
         refs: serde_json::from_str(&refs).unwrap_or_default(),
-        causal_root: r.get(10)?,
-        origin: r.get(11)?,
-        trust: r.get(12)?,
+        causal_root: r.get(9)?,
+        origin: r.get(10)?,
+        trust: r.get(11)?,
     })
 }
 
@@ -384,7 +403,8 @@ pub fn list(conn: &Connection, owner: &str, query: &Query) -> ApiResult<Page> {
         return Err(invalid("limit is 1 to 200"));
     }
     let mut sql = String::from(
-        "SELECT id,pot_id,pot_name,pot_avatar_color,at,kind,counterpart_kind,counterpart_id,summary,refs_json,causal_root,origin,trust
+        "SELECT id,pot_id,pot_name,at,kind,counterpart_kind,counterpart_id,summary,refs_json,causal_root,origin,trust,
+           pot_avatar_kind,pot_avatar_swatch,pot_avatar_shape,pot_avatar_seed
          FROM pot_activity WHERE owner_user=?",
     );
     let mut args: Vec<rusqlite::types::Value> = vec![owner.to_owned().into()];
@@ -467,6 +487,9 @@ pub fn start(app: &crate::app::AppState) {
             }
             if let Err(error) = super::retire::sweep(&app.db.lock(), now_ms()) {
                 crate::log::warn(&format!("deleted pots' threads retention: {error}"));
+            }
+            if let Err(error) = crate::images::sweep(&app.db.lock(), now_ms()) {
+                crate::log::warn(&format!("unused pictures: {error}"));
             }
         }
     });

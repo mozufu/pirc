@@ -3,6 +3,7 @@ use crate::db::{Db, Store};
 use serde_json::{Value, json};
 
 mod admission;
+mod appearance;
 mod browser_profiles;
 mod effects;
 mod gate;
@@ -66,6 +67,10 @@ fn a_pot_is_created_with_every_section_and_reads_back_the_same() {
     assert_eq!(pot.input.models.fallbacks[0].model, "gpt-5");
     assert_eq!(pot.input.autonomy.interval_s, Some(172_800));
     let mut expected = input("Tester");
+    // The look is the first creature; the colour an older app sent is not
+    // kept, and the one it reads is derived from the look.
+    expected.profile.appearance = Some(super::appearance::Appearance::creature(1, "blob"));
+    expected.profile.avatar_color = Some(1);
     // Scopes and models come back in a stable order.
     expected
         .permissions
@@ -410,6 +415,7 @@ mod budget {
             author_kind: author.into(),
             author_id: Some(pot.id.clone()),
             author_name: None,
+            author_appearance: None,
             body: "The secret plan".into(),
             mentions: vec![],
             all: false,

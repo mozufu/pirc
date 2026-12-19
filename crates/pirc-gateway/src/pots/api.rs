@@ -115,9 +115,6 @@ fn check(app: &AppState, identity: &Identity, input: &PotInput) -> ApiResult<()>
     for location in &input.permissions.work_locations {
         crate::routes::require_workspace_visible(app, identity, &location.workspace_id)?;
     }
-    if let Some(image) = &input.profile.avatar_image {
-        crate::images::require_owned(&app.db.lock(), &identity.user, image)?;
-    }
     for scope in &input.permissions.observe {
         match scope.kind {
             ScopeKind::Workspace | ScopeKind::Project if !scope.r#ref.is_empty() => {

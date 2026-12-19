@@ -89,10 +89,11 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "version": 2,
                 "attachmentRetentionDays": crate::conversation_submissions::ATTACHMENT_RETENTION_DAYS,
             },
+            // Version 2: `profile.appearance` (pots/appearance.rs).
             "pots": {
                 "supported": true,
                 "enabled": true,
-                "version": 1,
+                "version": 2,
             },
             "environmentSwitching": {
                 "supported": true,

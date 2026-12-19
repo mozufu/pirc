@@ -59,6 +59,36 @@ pub async fn call(
     token: Option<&str>,
     body: Option<Value>,
 ) -> (u16, Value) {
+    let (content_type, bytes) = match body {
+        Some(body) => (Some("application/json"), body.to_string().into_bytes()),
+        None => (None, Vec::new()),
+    };
+    call_with(app, method, path, user, token, content_type, bytes).await
+}
+
+/// A POST of raw `bytes` (an upload) as `user`.
+pub async fn upload(app: &AppState, path: &str, user: &str, bytes: Vec<u8>) -> (u16, Value) {
+    call_with(
+        app,
+        "POST",
+        path,
+        Some(user),
+        None,
+        Some("application/octet-stream"),
+        bytes,
+    )
+    .await
+}
+
+async fn call_with(
+    app: &AppState,
+    method: &str,
+    path: &str,
+    user: Option<&str>,
+    token: Option<&str>,
+    content_type: Option<&str>,
+    bytes: Vec<u8>,
+) -> (u16, Value) {
     use tower::ServiceExt;
     let mut req = axum::http::Request::builder()
         .method(method)
@@ -81,13 +111,9 @@ pub async fn call(
     if let Some(token) = token {
         req = req.header("authorization", format!("Bearer {token}"));
     }
-    let bytes = match body {
-        Some(body) => {
-            req = req.header("content-type", "application/json");
-            body.to_string()
-        }
-        None => String::new(),
-    };
+    if let Some(content_type) = content_type {
+        req = req.header("content-type", content_type);
+    }
     let response = crate::app::router(app.clone())
         .oneshot(req.body(axum::body::Body::from(bytes)).unwrap())
         .await

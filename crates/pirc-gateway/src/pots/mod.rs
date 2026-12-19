@@ -2,6 +2,7 @@
 
 pub mod activity;
 pub mod api;
+pub mod appearance;
 pub mod approvals;
 pub mod autonomy;
 pub mod browser_profiles;

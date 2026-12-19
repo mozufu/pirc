@@ -18,8 +18,10 @@ const ROWS: &str = include_str!("fixture_rows.sql");
 
 /// Tables whose rows a step since the oldest recorded fixture rewrites or
 /// deletes on purpose, or that a step drops; each has a test of its own
-/// (docs/development/releasing.md). No step does today.
-const REWRITTEN: &[&str] = &[];
+/// (docs/development/releasing.md): the step to 1137 gives every pot a new
+/// appearance in new columns (and drops the old ones, here and in
+/// `pot_activity`) and releases the pictures the old pot columns named.
+const REWRITTEN: &[&str] = &["pots", "pot_activity", "images"];
 
 /// Rows at the oldest schema this build opens (1121).
 const OLDEST_ROWS: &str = "

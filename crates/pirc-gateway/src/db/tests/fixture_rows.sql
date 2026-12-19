@@ -18,6 +18,7 @@ INSERT INTO pot_permissions (pot_id) VALUES ('p');
 INSERT INTO pot_runtime (pot_id) VALUES ('p');
 INSERT INTO pot_reminders (id,pot_id,owner_user,note,due_at,created_at)
 VALUES ('r','p','alice','Check the build',9,8);
-INSERT INTO pot_activity (id,owner_user,pot_id,pot_name,pot_avatar_color,at,kind,summary)
-VALUES ('a1','alice','p','Pot',1,8,'created','Pot was created');
+INSERT INTO pot_activity (id,owner_user,pot_id,pot_name,pot_avatar_kind,pot_avatar_swatch,
+ pot_avatar_shape,at,kind,summary)
+VALUES ('a1','alice','p','Pot','creature',1,'blob',8,'created','Pot was created');
 INSERT INTO update_settings (singleton,check_enabled,allow_prereleases,revision) VALUES (1,1,0,2);
