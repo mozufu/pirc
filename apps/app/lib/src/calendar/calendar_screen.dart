@@ -190,8 +190,8 @@ class CalendarScreen extends ConsumerWidget {
   }
 }
 
-/// A mark by shape: dot (timed event), bar (all-day event), diamond (agent
-/// task), yellow diamond (missed run).
+/// A mark by shape: dot (timed event), bar (all-day event), square (agent
+/// task), warning square (missed run).
 class CalendarMark extends StatelessWidget {
   const CalendarMark({super.key, required this.item});
   final CalendarItem item;
@@ -203,15 +203,12 @@ class CalendarMark extends StatelessWidget {
     if (!item.isEvent) {
       return Semantics(
         label: item.missed ? l10n.taskMissed : l10n.taskMark,
-        child: Transform.rotate(
-          angle: 0.785398,
-          child: Container(
-            width: 7,
-            height: 7,
-            color: item.missed
-                ? colors['status.warning']
-                : colors['text.primary'],
-          ),
+        child: Container(
+          width: 7,
+          height: 7,
+          color: item.missed
+              ? colors['status.warning']
+              : colors['text.primary'],
         ),
       );
     }
@@ -244,21 +241,36 @@ class _ItemRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
+    final time = item.allDay
+        ? l10n.eventAllDay
+        : DateFormat.Hm(locale).format(item.start);
+    final state = item.isEvent ? '' : _stateLabel(l10n, item.state);
     return ListTile(
       dense: true,
       visualDensity: dense ? VisualDensity.compact : null,
-      leading: CalendarMark(item: item),
+      // Keep task titles aligned with events in a mixed agenda.
+      leading: item.isEvent
+          ? CalendarMark(item: item)
+          : const SizedBox.shrink(),
       minLeadingWidth: 12,
       title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        [
-          if (item.allDay)
-            l10n.eventAllDay
-          else
-            DateFormat.Hm(locale).format(item.start),
-          if (!item.isEvent) _stateLabel(l10n, item.state),
-        ].join(' · '),
+      subtitle: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(text: time),
+            if (!item.isEvent) ...[
+              const TextSpan(text: ' · '),
+              TextSpan(
+                text: state,
+                style: item.missed
+                    ? TextStyle(color: colors['text.warning'])
+                    : null,
+              ),
+            ],
+          ],
+        ),
       ),
       onTap: () => openCalendarItem(context, item),
     );

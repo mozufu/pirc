@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
@@ -266,6 +267,8 @@ class _TaskDetail extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
+    final warning = TextStyle(color: colors['text.warning']);
     final value = ref.watch(_scheduleProvider(item.sourceId));
     final schedule =
         (value.value?['schedule'] as Map?)?.cast<String, Object?>() ??
@@ -285,8 +288,7 @@ class _TaskDetail extends ConsumerWidget {
         if (item.missed) ...[
           // A missed run never runs again without a choice.
           ListTile(
-            leading: const Icon(LucideIcons.diamond),
-            title: Text(l10n.taskMissed),
+            title: Text(l10n.taskMissed, style: warning),
             subtitle: Text('${run?['result'] ?? ''}'),
           ),
           Wrap(
@@ -326,7 +328,10 @@ class _TaskDetail extends ConsumerWidget {
         ListTile(
           leading: const Icon(LucideIcons.clock),
           title: Text('${schedule?['cron'] ?? ''}'),
-          subtitle: Text(_stateText(l10n, item.state)),
+          subtitle: Text(
+            _stateText(l10n, item.state),
+            style: item.missed ? warning : null,
+          ),
         ),
         if ('${schedule?['prompt'] ?? ''}'.isNotEmpty)
           Padding(

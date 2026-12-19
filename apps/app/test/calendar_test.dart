@@ -2,7 +2,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/src/calendar/calendar_data.dart';
+import 'package:pirc_app/src/calendar/calendar_detail.dart';
 import 'package:pirc_app/src/calendar/calendar_screen.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
@@ -205,6 +207,94 @@ void main() {
     await _tap(tester, find.byKey(const Key('day-2026-11-26')));
     expect(find.text('Holiday'), findsOneWidget);
     expect(find.text('Dentist'), findsNothing);
+  });
+
+  appTest('task rows and details drop the diamond but keep missed state', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await _calendar(tester, items: [_event(), _task(missed: true)]);
+    final colors = PircColorTokens.of(
+      tester.element(find.byType(CalendarScreen)),
+    );
+    final warning = colors['text.warning'];
+    // The month cells and legend mark tasks with an unrotated square, keeping
+    // the planned and missed colors and labels.
+    final taskMarks = tester
+        .widgetList<CalendarMark>(find.byType(CalendarMark))
+        .where((mark) => !mark.item.isEvent)
+        .toList();
+    expect(taskMarks, isNotEmpty);
+    for (final mark in taskMarks) {
+      final box = find.descendant(
+        of: find.byWidget(mark),
+        matching: find.byType(Container),
+      );
+      expect(box, findsOneWidget);
+      expect(tester.getSize(box), const Size(7, 7));
+      expect(
+        tester.widget<Container>(box).color,
+        mark.item.missed ? colors['status.warning'] : colors['text.primary'],
+      );
+      expect(
+        find.descendant(
+          of: find.byWidget(mark),
+          matching: find.byType(Transform),
+        ),
+        findsNothing,
+      );
+    }
+    Finder semanticsLabel(String label) => find.byWidgetPredicate(
+      (widget) => widget is Semantics && widget.properties.label == label,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('day-2026-11-25')),
+        matching: semanticsLabel('Missed'),
+      ),
+      findsOneWidget,
+    );
+    expect(semanticsLabel('Agent task'), findsWidgets);
+    expect(semanticsLabel('Missed'), findsWidgets);
+    // Task rows keep the missed state as warning text, without the decorative
+    // diamond.
+    final row = find.ancestor(
+      of: find.text('Check tests'),
+      matching: find.byType(ListTile),
+    );
+    expect(
+      find.descendant(of: row, matching: find.byType(CalendarMark)),
+      findsNothing,
+    );
+    final subtitle = tester
+        .widgetList<RichText>(
+          find.descendant(of: row, matching: find.byType(RichText)),
+        )
+        .singleWhere((text) => text.text.toPlainText().contains('Missed'));
+    final offset = subtitle.text.toPlainText().indexOf('Missed');
+    final stateSpan = subtitle.text.getSpanForPosition(
+      TextPosition(offset: offset),
+    );
+    expect(stateSpan?.style?.color, warning);
+    expect(
+      tester.getTopLeft(find.text('Check tests')).dx,
+      tester.getTopLeft(find.text('Dentist')).dx,
+    );
+    // The task detail does the same and has no diamond icon.
+    await _tap(tester, find.text('Check tests'));
+    expect(find.byType(CalendarDetail), findsOneWidget);
+    expect(find.byIcon(LucideIcons.diamond), findsNothing);
+    final missed = tester.widgetList<Text>(
+      find.descendant(
+        of: find.byType(CalendarDetail),
+        matching: find.text('Missed'),
+      ),
+    );
+    expect(missed, isNotEmpty);
+    for (final label in missed) {
+      expect(label.style?.color, warning);
+    }
+    semantics.dispose();
   });
 
   appTest('a long press opens a draft; only Save creates the event', (
