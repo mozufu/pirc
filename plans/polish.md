@@ -173,8 +173,8 @@ there before applying any handoff defaults. Keep the G1 stop in 3.1.
 ### 3.3 — First-run onboarding and first usable chat (owner-approved proposal)
 
 [First-run plan](app-ui-f.md#11-first-run-onboarding-and-first-usable-chat)
-(§11, [stage order](app-ui-f.md#2-merged-execution-order)). **Plan only; not
-implemented, verified or accepted.**
+(§11, [stage order](app-ui-f.md#2-merged-execution-order)). **Stage 2b and G2
+accepted by the owner on 2026-12-18. Stage 3b awaits device review.**
 
 - **Stage 1 before G1:** style only existing pairing controls, fields, notices and
   keyboard fit under the UI gate and P0-2d using existing behaviors; keep v1 link
@@ -191,9 +191,9 @@ implemented, verified or accepted.**
   without overriding account data or the first tab. Web has no native pairing gate.
 - **Stage 3b after stage 3/G2:** connect F avatar illustration and motion (gentle
   idle blink, no work breathing; thinking/awaiting/success/failed semantics;
-  reduced/off). Until then use a static brand visual.
+  reduced/off static). Success appears only after the saved pairing connects.
 - **Acceptance:** light/dark, locale, keyboard/resize tests and goldens in the
-  planned new `apps/app/test/first_run_test.dart`, `first_run_golden_test.dart` and
+  existing `apps/app/test/first_run_test.dart`, `first_run_golden_test.dart` and
   the affected existing pairing/connection/chat/locale/preferences tests; no
   protocol, capability or unapproved storage change. Resolve the open questions in
   [§11.5](app-ui-f.md#115-open-questions) where needed before implementation. Do
