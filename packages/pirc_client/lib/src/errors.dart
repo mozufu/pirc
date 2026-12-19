@@ -1,4 +1,5 @@
 import 'api/pots_api.dart';
+import 'api/threads_api.dart';
 import 'models/binding.dart';
 
 /// Base of every failure this package reports.
@@ -64,6 +65,14 @@ class AccountChanged extends ApiError {
 class EnvironmentRequired extends ApiError {
   const EnvironmentRequired(String message, {Object? details})
     : super(409, 'environment_required', message, details: details);
+}
+
+/// 409 `stale_reply`: the reply changed since the version the stop named;
+/// [reply] is its current state from `details.reply`.
+class StaleReply extends ApiError {
+  const StaleReply(String message, {this.reply, Object? details})
+    : super(409, 'stale_reply', message, details: details);
+  final ThreadReply? reply;
 }
 
 /// 409 `taken_over`: the user took the pot work over; for a take-over that

@@ -119,6 +119,8 @@ class Handover {
     this.createdAt = 0,
     this.appliedAt,
     this.contextTrust,
+    this.threadId,
+    this.messageId,
   });
 
   factory Handover.fromJson(Object? json) => Handover(
@@ -136,6 +138,8 @@ class Handover {
     createdAt: number(field(json, 'createdAt')) ?? 0,
     appliedAt: number(field(json, 'appliedAt')),
     contextTrust: str(field(json, 'contextTrust')),
+    threadId: text(field(json, 'threadId')),
+    messageId: text(field(json, 'messageId')),
   );
 
   final String id;
@@ -160,6 +164,12 @@ class Handover {
   /// `clean` or `external`: the trust of the proposer's context; the user's
   /// own proposals are clean (P42).
   final String? contextTrust;
+
+  /// The thread and message the proposal was made from, or null when that
+  /// was not known (every earlier handover): such a handover shows no label
+  /// on any message, and the app never guesses one.
+  final String? threadId;
+  final String? messageId;
 }
 
 /// A time-limited grant from an "allow for" answer: calls of [effectClass]
@@ -561,8 +571,11 @@ class DecisionsApi {
     required HandoverTo to,
     List<HeldItem>? items,
     String? reason,
+    String? threadId,
+    String? messageId,
   }) async {
     assert(to.kind != 'none');
+    assert(messageId == null || threadId != null);
     return Handover.fromJson(
       field(
         await api.post('/api/handovers', {
@@ -570,6 +583,8 @@ class DecisionsApi {
           'to': to.toJson(),
           'items': ?items?.map((item) => item.toRef()).toList(),
           'reason': ?reason,
+          'threadId': ?threadId,
+          'messageId': ?messageId,
         }),
         'handover',
       ),

@@ -82,6 +82,11 @@ class Capabilities {
 
   Feature get firstSend => features['firstSend'] ?? const Feature();
   Feature get pots => features['pots'] ?? const Feature();
+
+  /// Replies of a pot in a thread: their phases, the stop of a direct
+  /// thread's reply and the `thread_replies_changed` hint. Without it, show
+  /// only the messages and hide the stop.
+  Feature get threadReplies => features['threadReplies'] ?? const Feature();
   Feature get environmentSwitching =>
       features['environmentSwitching'] ?? const Feature();
 }

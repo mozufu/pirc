@@ -228,6 +228,7 @@ class ThreadMessage {
     this.createdAt = 0,
     this.card,
     this.senderTrust,
+    this.wakeId,
   });
 
   factory ThreadMessage.fromJson(Object? json) => ThreadMessage(
@@ -246,6 +247,7 @@ class ThreadMessage {
     createdAt: number(field(json, 'createdAt')) ?? 0,
     card: ThreadCard.fromJson(field(json, 'card')),
     senderTrust: str(field(json, 'senderTrust')),
+    wakeId: text(field(json, 'wakeId')),
   );
 
   final String id;
@@ -278,12 +280,199 @@ class ThreadMessage {
   /// `clean` or `external`.
   final String? senderTrust;
 
+  /// The reply (`GET /api/threads/{id}/replies`) that produced this pot
+  /// message; null for every other message and on a Gateway without
+  /// `features.threadReplies`.
+  final String? wakeId;
+
   bool get fromUser => authorKind == 'user';
   bool get fromPot => authorKind == 'pot';
   bool get isSystem => authorKind == 'system';
 
   /// The author pot was deleted; show [authorName] instead of its profile.
   bool get authorDeleted => authorName != null;
+}
+
+/// Where a reply is: the phases of a pot's round for one message.
+///
+/// An open reply is [received], [thinking], [replying] or [stopping]; the
+/// rest are over. A phase this client does not know is [unknown].
+enum ReplyPhase {
+  /// Queued for the pot, or being sent to it.
+  received,
+
+  /// The pot's session took the message; nothing is written yet.
+  thinking,
+
+  /// The session wrote its first text. The reply is posted when the run ends.
+  replying,
+
+  /// A stop was asked and its outcome is not known yet.
+  stopping,
+
+  /// Ended; [ThreadReply.messageIds] are the messages it produced (maybe
+  /// none).
+  done,
+
+  /// Ended without an answer; [ThreadReply.reason] says why.
+  failed,
+
+  /// The Gateway did not deliver it; [ThreadReply.reason] says why.
+  refused,
+
+  /// Ended because the user stopped it; no answer was posted.
+  stopped,
+
+  /// A phase a newer Gateway added.
+  unknown;
+
+  static ReplyPhase parse(String? name) => ReplyPhase.values.firstWhere(
+    (phase) => phase.name == name && phase != unknown,
+    orElse: () => unknown,
+  );
+
+  /// Not over yet.
+  bool get isOpen => switch (this) {
+    received || thinking || replying || stopping => true,
+    _ => false,
+  };
+
+  /// The pot has the message and the run goes on (the three dots, once the
+  /// reply is [replying]).
+  bool get isRunning => this == thinking || this == replying;
+}
+
+/// One reply round of a pot in a thread (`GET /api/threads/{id}/replies`).
+///
+/// A hint only prompts a read: apply a reply only when its [version] is
+/// newer than the one held, and treat one past [expiresAt] (on the
+/// Gateway's clock, see [ThreadReplies.now]) as not in progress.
+@immutable
+class ThreadReply {
+  const ThreadReply({
+    required this.id,
+    required this.threadId,
+    required this.potId,
+    required this.phase,
+    required this.version,
+    this.triggerMessageId,
+    this.createdAt = 0,
+    this.startedAt,
+    this.expiresAt,
+    this.settledAt,
+    this.messageIds = const [],
+    this.reason,
+  });
+
+  factory ThreadReply.fromJson(Object? json) => ThreadReply(
+    id: text(field(json, 'id')) ?? '',
+    threadId: text(field(json, 'threadId')) ?? '',
+    potId: text(field(json, 'potId')) ?? '',
+    triggerMessageId: text(field(json, 'triggerMessageId')),
+    phase: ReplyPhase.parse(str(field(json, 'phase'))),
+    version: number(field(json, 'version')) ?? 0,
+    createdAt: number(field(json, 'createdAt')) ?? 0,
+    startedAt: number(field(json, 'startedAt')),
+    expiresAt: number(field(json, 'expiresAt')),
+    settledAt: number(field(json, 'settledAt')),
+    messageIds: [
+      for (final id in array(field(json, 'messageIds')) ?? const []) ?text(id),
+    ],
+    reason: str(field(json, 'reason')),
+  );
+
+  final String id;
+  final String threadId;
+  final String potId;
+
+  /// The message that caused the round.
+  final String? triggerMessageId;
+  final ReplyPhase phase;
+
+  /// Up by one at every phase change.
+  final int version;
+  final int createdAt;
+
+  /// When the pot's session took the message.
+  final int? startedAt;
+
+  /// While open: when the reply lapses unless the session shows signs of
+  /// life, in the Gateway's clock. Null once over.
+  final int? expiresAt;
+  final int? settledAt;
+
+  /// The pot's messages this round produced (also while it is open: a pot
+  /// can write before it ends), oldest first.
+  final List<String> messageIds;
+
+  /// Why a [ReplyPhase.failed] or [ReplyPhase.refused] reply did not answer.
+  final String? reason;
+
+  /// Whether the reply is still live at [now] (the Gateway's clock).
+  bool liveAt(int now) =>
+      phase.isOpen && (expiresAt == null || expiresAt! > now);
+}
+
+/// A thread's replies and the Gateway's clock when it answered.
+@immutable
+class ThreadReplies {
+  const ThreadReplies({required this.replies, required this.now});
+
+  factory ThreadReplies.fromJson(Object? json) => ThreadReplies(
+    replies: [
+      for (final reply in array(field(json, 'replies')) ?? const [])
+        ThreadReply.fromJson(reply),
+    ],
+    now: number(field(json, 'now')) ?? 0,
+  );
+
+  /// Open and recently settled, oldest first.
+  final List<ThreadReply> replies;
+
+  /// The Gateway's clock (milliseconds): compare [ThreadReply.expiresAt]
+  /// with it, not with the device's.
+  final int now;
+}
+
+/// What a stop request found.
+enum ReplyStopResult {
+  /// Recorded; the session is being stopped.
+  stopping,
+
+  /// The round ended because of the stop.
+  stopped,
+
+  /// The reply had already ended on its own; nothing was stopped.
+  tooLate,
+
+  unknown;
+
+  static ReplyStopResult parse(String? name) => switch (name) {
+    'stopping' => stopping,
+    'stopped' => stopped,
+    'too_late' => tooLate,
+    _ => unknown,
+  };
+}
+
+/// The answer to stopping a reply.
+@immutable
+class ReplyStop {
+  const ReplyStop({
+    required this.reply,
+    required this.result,
+    required this.now,
+  });
+
+  factory ReplyStop.fromJson(Object? json) => ReplyStop(
+    reply: ThreadReply.fromJson(field(json, 'reply')),
+    result: ReplyStopResult.parse(str(field(json, 'result'))),
+    now: number(field(json, 'now')) ?? 0,
+  );
+
+  final ThreadReply reply;
+  final ReplyStopResult result;
+  final int now;
 }
 
 /// A pot that a posted message did not wake, and why.
@@ -424,6 +613,25 @@ class ThreadsApi {
             const [])
       ThreadMessage.fromJson(message),
   ];
+
+  /// The thread's open and recently settled replies (announced as
+  /// `features.threadReplies`; read again after a `thread_replies_changed`
+  /// hint for the thread).
+  Future<ThreadReplies> replies(String id) async =>
+      ThreadReplies.fromJson(await api.get('${path(id)}/replies'));
+
+  /// Stops [replyId] in a direct thread, naming the [version] the user saw.
+  /// A repeated or late stop answers as the reply stands. A group has no
+  /// stop (409 `stop_unsupported`); a changed reply is [StaleReply].
+  Future<ReplyStop> stopReply(
+    String id,
+    String replyId, {
+    required int version,
+  }) async => ReplyStop.fromJson(
+    await api.post('${path(id)}/replies/${Uri.encodeComponent(replyId)}/stop', {
+      'version': version,
+    }),
+  );
 
   /// Posts as the user. In a group the host wakes, plus the [mentions]
   /// (pot IDs), or every member with [all].
