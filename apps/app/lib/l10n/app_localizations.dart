@@ -8713,6 +8713,420 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Completed'**
   String get potDone;
+
+  /// No description provided for @potLookTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Appearance'**
+  String get potLookTitle;
+
+  /// No description provided for @potLookPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview of {name}'**
+  String potLookPreview(String name);
+
+  /// No description provided for @potLookCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get potLookCancel;
+
+  /// No description provided for @potLookDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get potLookDone;
+
+  /// No description provided for @potLookModeSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Source'**
+  String get potLookModeSection;
+
+  /// No description provided for @potLookModeCreature.
+  ///
+  /// In en, this message translates to:
+  /// **'Creature'**
+  String get potLookModeCreature;
+
+  /// No description provided for @potLookModeColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Solid color'**
+  String get potLookModeColor;
+
+  /// No description provided for @potLookModeImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom image'**
+  String get potLookModeImage;
+
+  /// No description provided for @potLookColorSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Color'**
+  String get potLookColorSection;
+
+  /// No description provided for @potLookColorSwatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Color {color}'**
+  String potLookColorSwatch(int color);
+
+  /// No description provided for @potLookColor1.
+  ///
+  /// In en, this message translates to:
+  /// **'Mist blue'**
+  String get potLookColor1;
+
+  /// No description provided for @potLookColor2.
+  ///
+  /// In en, this message translates to:
+  /// **'Sage'**
+  String get potLookColor2;
+
+  /// No description provided for @potLookColor3.
+  ///
+  /// In en, this message translates to:
+  /// **'Clay'**
+  String get potLookColor3;
+
+  /// No description provided for @potLookColor4.
+  ///
+  /// In en, this message translates to:
+  /// **'Lilac'**
+  String get potLookColor4;
+
+  /// No description provided for @potLookColor5.
+  ///
+  /// In en, this message translates to:
+  /// **'Sand'**
+  String get potLookColor5;
+
+  /// No description provided for @potLookColor6.
+  ///
+  /// In en, this message translates to:
+  /// **'Stone'**
+  String get potLookColor6;
+
+  /// No description provided for @potLookColor7.
+  ///
+  /// In en, this message translates to:
+  /// **'Apricot'**
+  String get potLookColor7;
+
+  /// No description provided for @potLookColor8.
+  ///
+  /// In en, this message translates to:
+  /// **'Ink'**
+  String get potLookColor8;
+
+  /// No description provided for @potLookSolidColor1.
+  ///
+  /// In en, this message translates to:
+  /// **'Slate blue'**
+  String get potLookSolidColor1;
+
+  /// No description provided for @potLookSolidColor2.
+  ///
+  /// In en, this message translates to:
+  /// **'Teal'**
+  String get potLookSolidColor2;
+
+  /// No description provided for @potLookSolidColor3.
+  ///
+  /// In en, this message translates to:
+  /// **'Terracotta'**
+  String get potLookSolidColor3;
+
+  /// No description provided for @potLookSolidColor4.
+  ///
+  /// In en, this message translates to:
+  /// **'Plum'**
+  String get potLookSolidColor4;
+
+  /// No description provided for @potLookSolidColor5.
+  ///
+  /// In en, this message translates to:
+  /// **'Olive'**
+  String get potLookSolidColor5;
+
+  /// No description provided for @potLookShapeSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Shape'**
+  String get potLookShapeSection;
+
+  /// No description provided for @potLookMoreShapes.
+  ///
+  /// In en, this message translates to:
+  /// **'More shapes'**
+  String get potLookMoreShapes;
+
+  /// No description provided for @potLookShapesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shapes'**
+  String get potLookShapesTitle;
+
+  /// No description provided for @potLookShapeBasic.
+  ///
+  /// In en, this message translates to:
+  /// **'Basic'**
+  String get potLookShapeBasic;
+
+  /// No description provided for @potLookShapeSpecial.
+  ///
+  /// In en, this message translates to:
+  /// **'Special'**
+  String get potLookShapeSpecial;
+
+  /// No description provided for @potLookShapeRandom.
+  ///
+  /// In en, this message translates to:
+  /// **'Random'**
+  String get potLookShapeRandom;
+
+  /// No description provided for @potLookShapeRandomHint.
+  ///
+  /// In en, this message translates to:
+  /// **'A random shape stays the same for this pot on every device.'**
+  String get potLookShapeRandomHint;
+
+  /// No description provided for @potLookShuffle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shuffle'**
+  String get potLookShuffle;
+
+  /// No description provided for @potLookShuffleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'New random shape'**
+  String get potLookShuffleHint;
+
+  /// No description provided for @potLookRandomize.
+  ///
+  /// In en, this message translates to:
+  /// **'Randomize'**
+  String get potLookRandomize;
+
+  /// No description provided for @potLookRandomizeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Randomize color and shape'**
+  String get potLookRandomizeHint;
+
+  /// No description provided for @potLookRandomizeNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Randomize changes only color and shape.'**
+  String get potLookRandomizeNote;
+
+  /// No description provided for @potLookUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get potLookUndo;
+
+  /// No description provided for @potLookUndoRandom.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo randomize'**
+  String get potLookUndoRandom;
+
+  /// No description provided for @potLookSolidNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Solid color shows the first letter of the pot\'s name.'**
+  String get potLookSolidNote;
+
+  /// No description provided for @potLookImageNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a picture, then adjust its position, zoom and brightness. The picture is clipped to the shape.'**
+  String get potLookImageNote;
+
+  /// No description provided for @potLookImageChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose image'**
+  String get potLookImageChoose;
+
+  /// No description provided for @potLookImageChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Change image'**
+  String get potLookImageChange;
+
+  /// No description provided for @potLookImageRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove image'**
+  String get potLookImageRemove;
+
+  /// No description provided for @potLookImageEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No image yet'**
+  String get potLookImageEmpty;
+
+  /// No description provided for @potLookImageEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a picture to use it as this pot\'s appearance.'**
+  String get potLookImageEmptyHint;
+
+  /// No description provided for @potLookImageFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the image editor.'**
+  String get potLookImageFailed;
+
+  /// No description provided for @potLookCreatureNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick only a color and shape. The creature\'s eyes and motion follow its state.'**
+  String get potLookCreatureNote;
+
+  /// No description provided for @potLookShapeBlob.
+  ///
+  /// In en, this message translates to:
+  /// **'Soft'**
+  String get potLookShapeBlob;
+
+  /// No description provided for @potLookShapeCircle.
+  ///
+  /// In en, this message translates to:
+  /// **'Circle'**
+  String get potLookShapeCircle;
+
+  /// No description provided for @potLookShapeRound.
+  ///
+  /// In en, this message translates to:
+  /// **'Rounded square'**
+  String get potLookShapeRound;
+
+  /// No description provided for @potLookShapePill.
+  ///
+  /// In en, this message translates to:
+  /// **'Capsule'**
+  String get potLookShapePill;
+
+  /// No description provided for @potLookShapeCloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud'**
+  String get potLookShapeCloud;
+
+  /// No description provided for @potLookShapeFlower.
+  ///
+  /// In en, this message translates to:
+  /// **'Flower'**
+  String get potLookShapeFlower;
+
+  /// No description provided for @potLookShapeScallop.
+  ///
+  /// In en, this message translates to:
+  /// **'Cookie'**
+  String get potLookShapeScallop;
+
+  /// No description provided for @potLookShapeStar4.
+  ///
+  /// In en, this message translates to:
+  /// **'Four-point star'**
+  String get potLookShapeStar4;
+
+  /// No description provided for @potLookShapeHexagon.
+  ///
+  /// In en, this message translates to:
+  /// **'Hexagon'**
+  String get potLookShapeHexagon;
+
+  /// No description provided for @potLookShapeTriangle.
+  ///
+  /// In en, this message translates to:
+  /// **'Triangle'**
+  String get potLookShapeTriangle;
+
+  /// No description provided for @potLookShapeDrop.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop'**
+  String get potLookShapeDrop;
+
+  /// No description provided for @potLookShapeTilt.
+  ///
+  /// In en, this message translates to:
+  /// **'Rhombus'**
+  String get potLookShapeTilt;
+
+  /// No description provided for @potLookShapePot.
+  ///
+  /// In en, this message translates to:
+  /// **'Flower pot'**
+  String get potLookShapePot;
+
+  /// No description provided for @potLookShapePudding.
+  ///
+  /// In en, this message translates to:
+  /// **'Pudding'**
+  String get potLookShapePudding;
+
+  /// No description provided for @potLookShapeSlime.
+  ///
+  /// In en, this message translates to:
+  /// **'Slime'**
+  String get potLookShapeSlime;
+
+  /// No description provided for @potLookShapeGhost.
+  ///
+  /// In en, this message translates to:
+  /// **'Ghost'**
+  String get potLookShapeGhost;
+
+  /// No description provided for @potLookShapeSprout.
+  ///
+  /// In en, this message translates to:
+  /// **'Sprout'**
+  String get potLookShapeSprout;
+
+  /// No description provided for @potLookShapeApple.
+  ///
+  /// In en, this message translates to:
+  /// **'Apple'**
+  String get potLookShapeApple;
+
+  /// No description provided for @potLookShapeGummy.
+  ///
+  /// In en, this message translates to:
+  /// **'Gummy'**
+  String get potLookShapeGummy;
+
+  /// No description provided for @potLookShapeCat.
+  ///
+  /// In en, this message translates to:
+  /// **'Cat ears'**
+  String get potLookShapeCat;
+
+  /// No description provided for @potLookImageSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Image'**
+  String get potLookImageSection;
+
+  /// No description provided for @potLookShapeRandomTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Random shape'**
+  String get potLookShapeRandomTitle;
+
+  /// No description provided for @potLookRandomPairingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Random pairing'**
+  String get potLookRandomPairingTitle;
 }
 
 class _AppLocalizationsDelegate

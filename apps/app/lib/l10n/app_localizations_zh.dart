@@ -4879,4 +4879,215 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get potDone => '已完成';
+
+  @override
+  String get potLookTitle => '外觀';
+
+  @override
+  String potLookPreview(String name) {
+    return '$name 的外觀預覽';
+  }
+
+  @override
+  String get potLookCancel => '取消';
+
+  @override
+  String get potLookDone => '完成';
+
+  @override
+  String get potLookModeSection => '外觀來源';
+
+  @override
+  String get potLookModeCreature => '生物';
+
+  @override
+  String get potLookModeColor => '單色';
+
+  @override
+  String get potLookModeImage => '自訂圖片';
+
+  @override
+  String get potLookColorSection => '顏色';
+
+  @override
+  String potLookColorSwatch(int color) {
+    return '顏色 $color';
+  }
+
+  @override
+  String get potLookColor1 => '霧藍';
+
+  @override
+  String get potLookColor2 => '鼠尾草綠';
+
+  @override
+  String get potLookColor3 => '陶土';
+
+  @override
+  String get potLookColor4 => '丁香紫';
+
+  @override
+  String get potLookColor5 => '沙色';
+
+  @override
+  String get potLookColor6 => '石灰';
+
+  @override
+  String get potLookColor7 => '杏色';
+
+  @override
+  String get potLookColor8 => '墨色';
+
+  @override
+  String get potLookSolidColor1 => '石板藍';
+
+  @override
+  String get potLookSolidColor2 => '藍綠';
+
+  @override
+  String get potLookSolidColor3 => '赤陶';
+
+  @override
+  String get potLookSolidColor4 => '梅紫';
+
+  @override
+  String get potLookSolidColor5 => '橄欖';
+
+  @override
+  String get potLookShapeSection => '形狀';
+
+  @override
+  String get potLookMoreShapes => '更多形狀';
+
+  @override
+  String get potLookShapesTitle => '形狀';
+
+  @override
+  String get potLookShapeBasic => '基本';
+
+  @override
+  String get potLookShapeSpecial => '特殊';
+
+  @override
+  String get potLookShapeRandom => '隨機';
+
+  @override
+  String get potLookShapeRandomHint => '同一個 pot 的隨機形狀在每台裝置上都會一樣。';
+
+  @override
+  String get potLookShuffle => '重新產生';
+
+  @override
+  String get potLookShuffleHint => '新的隨機形狀';
+
+  @override
+  String get potLookRandomize => '隨機搭配';
+
+  @override
+  String get potLookRandomizeHint => '隨機搭配顏色和形狀';
+
+  @override
+  String get potLookRandomizeNote => '隨機搭配只會改變顏色和形狀。';
+
+  @override
+  String get potLookUndo => '復原';
+
+  @override
+  String get potLookUndoRandom => '復原隨機搭配';
+
+  @override
+  String get potLookSolidNote => '單色會顯示 pot 名稱的第一個字。';
+
+  @override
+  String get potLookImageNote => '選擇圖片，再調整位置、縮放和亮度。圖片會依形狀裁切。';
+
+  @override
+  String get potLookImageChoose => '選擇圖片';
+
+  @override
+  String get potLookImageChange => '更換圖片';
+
+  @override
+  String get potLookImageRemove => '移除圖片';
+
+  @override
+  String get potLookImageEmpty => '還沒有圖片';
+
+  @override
+  String get potLookImageEmptyHint => '選擇一張圖片作為這個 pot 的外觀。';
+
+  @override
+  String get potLookImageFailed => '無法開啟圖片編輯器。';
+
+  @override
+  String get potLookCreatureNote => '只能選顏色和形狀。生物的眼睛和動作會跟著狀態改變。';
+
+  @override
+  String get potLookShapeBlob => '柔軟';
+
+  @override
+  String get potLookShapeCircle => '圓';
+
+  @override
+  String get potLookShapeRound => '圓角方';
+
+  @override
+  String get potLookShapePill => '膠囊';
+
+  @override
+  String get potLookShapeCloud => '雲';
+
+  @override
+  String get potLookShapeFlower => '花';
+
+  @override
+  String get potLookShapeScallop => '餅乾';
+
+  @override
+  String get potLookShapeStar4 => '四角星';
+
+  @override
+  String get potLookShapeHexagon => '六角';
+
+  @override
+  String get potLookShapeTriangle => '三角';
+
+  @override
+  String get potLookShapeDrop => '水滴';
+
+  @override
+  String get potLookShapeTilt => '斜方塊';
+
+  @override
+  String get potLookShapePot => '花盆';
+
+  @override
+  String get potLookShapePudding => '布丁';
+
+  @override
+  String get potLookShapeSlime => '史萊姆';
+
+  @override
+  String get potLookShapeGhost => '幽靈';
+
+  @override
+  String get potLookShapeSprout => '嫩芽';
+
+  @override
+  String get potLookShapeApple => '蘋果';
+
+  @override
+  String get potLookShapeGummy => '軟糖';
+
+  @override
+  String get potLookShapeCat => '貓耳';
+
+  @override
+  String get potLookImageSection => '圖片';
+
+  @override
+  String get potLookShapeRandomTitle => '隨機形狀';
+
+  @override
+  String get potLookRandomPairingTitle => '隨機配對';
 }

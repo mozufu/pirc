@@ -5140,4 +5140,220 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get potDone => 'Completed';
+
+  @override
+  String get potLookTitle => 'Appearance';
+
+  @override
+  String potLookPreview(String name) {
+    return 'Preview of $name';
+  }
+
+  @override
+  String get potLookCancel => 'Cancel';
+
+  @override
+  String get potLookDone => 'Done';
+
+  @override
+  String get potLookModeSection => 'Source';
+
+  @override
+  String get potLookModeCreature => 'Creature';
+
+  @override
+  String get potLookModeColor => 'Solid color';
+
+  @override
+  String get potLookModeImage => 'Custom image';
+
+  @override
+  String get potLookColorSection => 'Color';
+
+  @override
+  String potLookColorSwatch(int color) {
+    return 'Color $color';
+  }
+
+  @override
+  String get potLookColor1 => 'Mist blue';
+
+  @override
+  String get potLookColor2 => 'Sage';
+
+  @override
+  String get potLookColor3 => 'Clay';
+
+  @override
+  String get potLookColor4 => 'Lilac';
+
+  @override
+  String get potLookColor5 => 'Sand';
+
+  @override
+  String get potLookColor6 => 'Stone';
+
+  @override
+  String get potLookColor7 => 'Apricot';
+
+  @override
+  String get potLookColor8 => 'Ink';
+
+  @override
+  String get potLookSolidColor1 => 'Slate blue';
+
+  @override
+  String get potLookSolidColor2 => 'Teal';
+
+  @override
+  String get potLookSolidColor3 => 'Terracotta';
+
+  @override
+  String get potLookSolidColor4 => 'Plum';
+
+  @override
+  String get potLookSolidColor5 => 'Olive';
+
+  @override
+  String get potLookShapeSection => 'Shape';
+
+  @override
+  String get potLookMoreShapes => 'More shapes';
+
+  @override
+  String get potLookShapesTitle => 'Shapes';
+
+  @override
+  String get potLookShapeBasic => 'Basic';
+
+  @override
+  String get potLookShapeSpecial => 'Special';
+
+  @override
+  String get potLookShapeRandom => 'Random';
+
+  @override
+  String get potLookShapeRandomHint =>
+      'A random shape stays the same for this pot on every device.';
+
+  @override
+  String get potLookShuffle => 'Shuffle';
+
+  @override
+  String get potLookShuffleHint => 'New random shape';
+
+  @override
+  String get potLookRandomize => 'Randomize';
+
+  @override
+  String get potLookRandomizeHint => 'Randomize color and shape';
+
+  @override
+  String get potLookRandomizeNote => 'Randomize changes only color and shape.';
+
+  @override
+  String get potLookUndo => 'Undo';
+
+  @override
+  String get potLookUndoRandom => 'Undo randomize';
+
+  @override
+  String get potLookSolidNote =>
+      'Solid color shows the first letter of the pot\'s name.';
+
+  @override
+  String get potLookImageNote =>
+      'Choose a picture, then adjust its position, zoom and brightness. The picture is clipped to the shape.';
+
+  @override
+  String get potLookImageChoose => 'Choose image';
+
+  @override
+  String get potLookImageChange => 'Change image';
+
+  @override
+  String get potLookImageRemove => 'Remove image';
+
+  @override
+  String get potLookImageEmpty => 'No image yet';
+
+  @override
+  String get potLookImageEmptyHint =>
+      'Choose a picture to use it as this pot\'s appearance.';
+
+  @override
+  String get potLookImageFailed => 'Could not open the image editor.';
+
+  @override
+  String get potLookCreatureNote =>
+      'Pick only a color and shape. The creature\'s eyes and motion follow its state.';
+
+  @override
+  String get potLookShapeBlob => 'Soft';
+
+  @override
+  String get potLookShapeCircle => 'Circle';
+
+  @override
+  String get potLookShapeRound => 'Rounded square';
+
+  @override
+  String get potLookShapePill => 'Capsule';
+
+  @override
+  String get potLookShapeCloud => 'Cloud';
+
+  @override
+  String get potLookShapeFlower => 'Flower';
+
+  @override
+  String get potLookShapeScallop => 'Cookie';
+
+  @override
+  String get potLookShapeStar4 => 'Four-point star';
+
+  @override
+  String get potLookShapeHexagon => 'Hexagon';
+
+  @override
+  String get potLookShapeTriangle => 'Triangle';
+
+  @override
+  String get potLookShapeDrop => 'Drop';
+
+  @override
+  String get potLookShapeTilt => 'Rhombus';
+
+  @override
+  String get potLookShapePot => 'Flower pot';
+
+  @override
+  String get potLookShapePudding => 'Pudding';
+
+  @override
+  String get potLookShapeSlime => 'Slime';
+
+  @override
+  String get potLookShapeGhost => 'Ghost';
+
+  @override
+  String get potLookShapeSprout => 'Sprout';
+
+  @override
+  String get potLookShapeApple => 'Apple';
+
+  @override
+  String get potLookShapeGummy => 'Gummy';
+
+  @override
+  String get potLookShapeCat => 'Cat ears';
+
+  @override
+  String get potLookImageSection => 'Image';
+
+  @override
+  String get potLookShapeRandomTitle => 'Random shape';
+
+  @override
+  String get potLookRandomPairingTitle => 'Random pairing';
 }
