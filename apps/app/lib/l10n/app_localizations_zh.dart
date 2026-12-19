@@ -375,6 +375,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get hostIdle => '沒有執行中的工作';
 
   @override
+  String hostRowTitle(String name) {
+    return 'pirc · $name';
+  }
+
+  @override
+  String get hostWorkOffline => '這台機器的工作已離線';
+
+  @override
+  String get hostRowOffline => '離線';
+
+  @override
+  String get potsCannotReply => 'pots 暫時無法回覆';
+
+  @override
   String hostRunning(int count) {
     return '$count 個工作執行中';
   }

@@ -1,0 +1,148 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pirc_client/pirc_client.dart';
+
+import '../connection/data.dart';
+
+/// What the drawer's Hosts section and its connection status show of the
+/// nodes (P77): the chat node is part of pirc, not a host. A work node that
+/// runs on the chat node's machine is shown with it as one row.
+class HostsView {
+  const HostsView({
+    required this.rows,
+    required this.chatOnline,
+    required this.loaded,
+  });
+
+  /// The merged row first, then the other work nodes as the Gateway lists
+  /// them.
+  final List<HostRow> rows;
+
+  /// A chat node is connected.
+  final bool chatOnline;
+
+  /// The listing has been read; until then nothing is said about the chat
+  /// node.
+  final bool loaded;
+
+  /// The Gateway answered and no chat node is connected: pots cannot reply.
+  bool get potsCannotReply => loaded && !chatOnline;
+}
+
+/// One row under Hosts.
+class HostRow {
+  const HostRow({
+    required this.nodeId,
+    required this.workOnline,
+    this.merged = false,
+    this.chatOnline = true,
+  });
+
+  /// The work node (its name is what the row shows).
+  final String nodeId;
+
+  /// The row is the chat node and this work node on one machine.
+  final bool merged;
+  final bool workOnline;
+
+  /// Only a merged row can be told apart by it.
+  final bool chatOnline;
+}
+
+/// The node of `role == 'chat'` and the work nodes the app has seen with a
+/// machine, kept for this connection. The Gateway lists only the nodes that
+/// are connected, so this is how a row can still name a node that has since
+/// gone offline.
+class SeenNodes {
+  const SeenNodes({this.chat, this.work = const {}});
+
+  /// What [listing] shows, or nothing before it is read.
+  factory SeenNodes.of(List<NodeInfo>? listing) =>
+      listing == null ? const SeenNodes() : const SeenNodes().after(listing);
+
+  /// The chat node seen last, with its machine (null when it named none).
+  final ({String id, String? machine})? chat;
+
+  /// Work nodes seen with a machine, by id.
+  final Map<String, String> work;
+
+  SeenNodes after(List<NodeInfo> listing) {
+    var chat = this.chat;
+    final work = {...this.work};
+    for (final node in listing) {
+      if (node.role == 'chat') {
+        chat = (id: node.id, machine: node.machine);
+      } else if (node.role == 'node' && node.machine != null) {
+        work[node.id] = node.machine!;
+      }
+    }
+    return SeenNodes(chat: chat, work: work);
+  }
+}
+
+class SeenNodesNotifier extends Notifier<SeenNodes> {
+  @override
+  SeenNodes build() {
+    // A new connection starts again: its nodes are not the old one's.
+    ref.watch(apiProvider);
+    ref.listen<AsyncValue<List<NodeInfo>>>(nodesProvider, (_, next) {
+      final listing = next.value;
+      if (listing != null) state = state.after(listing);
+    });
+    return SeenNodes.of(ref.read(nodesProvider).value);
+  }
+}
+
+final seenNodesProvider = NotifierProvider<SeenNodesNotifier, SeenNodes>(
+  SeenNodesNotifier.new,
+);
+
+/// The rows of Hosts and the chat node's state, from the listing and the
+/// nodes seen before it.
+HostsView hostsView(List<NodeInfo>? listing, SeenNodes seen) {
+  if (listing == null) {
+    return const HostsView(rows: [], chatOnline: false, loaded: false);
+  }
+  final chatOnline = listing.any((node) => node.role == 'chat');
+  final chat = listing.where((node) => node.role == 'chat').firstOrNull;
+  final machine = chat?.machine ?? seen.chat?.machine;
+  final online = {for (final node in listing) node.id: node};
+
+  // The work node that shares the chat node's machine: one that is online
+  // first, else one seen before; the first by id among equals, so the same
+  // node is merged every time and the others are listed as they are.
+  String? merged;
+  if (machine != null) {
+    final onlineMatches = [
+      for (final node in listing)
+        if (node.role == 'node' && node.machine == machine) node.id,
+    ]..sort();
+    final seenMatches = [
+      for (final entry in seen.work.entries)
+        if (entry.value == machine && !online.containsKey(entry.key)) entry.key,
+    ]..sort();
+    merged = onlineMatches.firstOrNull ?? seenMatches.firstOrNull;
+  }
+
+  return HostsView(
+    chatOnline: chatOnline,
+    loaded: true,
+    rows: [
+      if (merged != null)
+        HostRow(
+          nodeId: merged,
+          merged: true,
+          workOnline: online.containsKey(merged),
+          chatOnline: chatOnline,
+        ),
+      for (final node in listing)
+        if (node.role != 'chat' && node.id != merged)
+          HostRow(nodeId: node.id, workOnline: true),
+    ],
+  );
+}
+
+/// [hostsView] of the connection's nodes.
+final hostsViewProvider = Provider<HostsView>(
+  (ref) =>
+      hostsView(ref.watch(nodesProvider).value, ref.watch(seenNodesProvider)),
+);

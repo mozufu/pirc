@@ -386,6 +386,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get hostIdle => 'No work running';
 
   @override
+  String hostRowTitle(String name) {
+    return 'pirc · $name';
+  }
+
+  @override
+  String get hostWorkOffline => 'This machine\'s Work is offline';
+
+  @override
+  String get hostRowOffline => 'Offline';
+
+  @override
+  String get potsCannotReply => 'Pots cannot reply right now';
+
+  @override
   String hostRunning(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

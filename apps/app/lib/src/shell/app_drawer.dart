@@ -11,6 +11,7 @@ import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../me/me_screen.dart';
 import '../preferences.dart';
+import 'hosts.dart';
 
 /// Whether the ☰ drawer is open. Opening or closing it never changes the
 /// selected tab or the open item.
@@ -61,6 +62,11 @@ class AppDrawer extends ConsumerWidget {
       ),
       _ => (colors['text.faint'], l10n.gatewayOffline),
     };
+    // The chat node is not a host (P77): while the Gateway is reachable, its
+    // absence is told here, in words.
+    final potsCannotReply =
+        state == AppConnectionState.online &&
+        ref.watch(hostsViewProvider.select((view) => view.potsCannotReply));
     final dark = Theme.of(context).brightness == Brightness.dark;
     void close() => ref.read(drawerOpenProvider.notifier).close();
     return SafeArea(
@@ -96,6 +102,25 @@ class AppDrawer extends ConsumerWidget {
               ],
             ),
           ),
+          if (potsCannotReply)
+            Padding(
+              key: const ValueKey('drawer-pots-cannot-reply'),
+              padding: const EdgeInsets.fromLTRB(
+                PircSpacing.stackXl,
+                0,
+                PircSpacing.stackXl,
+                PircSpacing.stackSm,
+              ),
+              child: Row(
+                children: [
+                  _Dot(color: colors['status.warning']),
+                  const SizedBox(width: PircSpacing.stackLg),
+                  Expanded(
+                    child: Text(l10n.potsCannotReply, style: text.bodySmall),
+                  ),
+                ],
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(
               PircSpacing.stackXl,
@@ -155,35 +180,36 @@ class _Hosts extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final nodes = ref.watch(nodesProvider);
     final sessions = ref.watch(sessionsProvider).value ?? const <Session>[];
-    final list = nodes.value;
-    if (list == null) {
+    final view = ref.watch(hostsViewProvider);
+    if (!view.loaded) {
       return nodes.hasError
           ? _Note(text: l10n.hostsFailed)
           : const SizedBox.shrink();
     }
-    if (list.isEmpty) return _Note(text: l10n.noHosts);
+    if (view.rows.isEmpty) return _Note(text: l10n.noHosts);
     return ListView(
       padding: EdgeInsets.zero,
       children: [
-        for (final node in list)
+        for (final row in view.rows)
           Padding(
+            key: ValueKey('host-${row.nodeId}'),
             padding: const EdgeInsets.symmetric(
               horizontal: PircSpacing.stackXl,
               vertical: PircSpacing.stackSm,
             ),
             child: Row(
               children: [
-                _Dot(color: colors['status.success']),
+                _Dot(color: _dotColor(colors, row)),
                 const SizedBox(width: PircSpacing.stackLg),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(node.id, style: text.bodyLarge),
                       Text(
-                        _running(l10n, sessions, node.id),
-                        style: text.bodySmall,
+                        row.merged ? l10n.hostRowTitle(row.nodeId) : row.nodeId,
+                        style: text.bodyLarge,
                       ),
+                      Text(_state(l10n, sessions, row), style: text.bodySmall),
                     ],
                   ),
                 ),
@@ -194,13 +220,24 @@ class _Hosts extends ConsumerWidget {
     );
   }
 
-  static String _running(
+  /// Online is green; a row that works but whose pots cannot reply is a
+  /// warning; one whose Work is not there is faint. The words say the same.
+  static Color _dotColor(PircColorTokens colors, HostRow row) {
+    if (!row.workOnline) return colors['text.faint'];
+    return row.chatOnline ? colors['status.success'] : colors['status.warning'];
+  }
+
+  static String _state(
     AppLocalizations l10n,
     List<Session> sessions,
-    String nodeId,
+    HostRow row,
   ) {
+    if (!row.workOnline) {
+      return row.chatOnline ? l10n.hostWorkOffline : l10n.hostRowOffline;
+    }
+    if (!row.chatOnline) return l10n.potsCannotReply;
     final count = sessions
-        .where((s) => s.nodeId == nodeId && s.runStatus == 'running')
+        .where((s) => s.nodeId == row.nodeId && s.runStatus == 'running')
         .length;
     return count == 0 ? l10n.hostIdle : l10n.hostRunning(count);
   }

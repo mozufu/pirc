@@ -20,6 +20,7 @@ import 'platform/app_icon.dart';
 import 'preferences.dart';
 import 'render_bridge.dart';
 import 'router.dart';
+import 'shell/hosts.dart';
 import 'web_cjk_fonts.dart';
 
 /// The app's locales: the generated catalogs (`en`, and `zh` in Traditional
@@ -53,6 +54,9 @@ class PircApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Keeps the hint socket open while the app runs.
     ref.watch(hintsProvider);
+    // Remembers which machine each node ran on, so the drawer can still name
+    // one that has gone offline (P77).
+    ref.listen(seenNodesProvider, (_, _) {});
     // Keeps the native first-run marker and its deep-link bypass active.
     ref.watch(firstRunSeenProvider);
     // Takes pairing links (Android) and rotates the device token when the

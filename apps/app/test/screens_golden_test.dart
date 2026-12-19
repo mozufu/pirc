@@ -157,9 +157,24 @@ FakeGateway _notifications() => FakeGateway()
     ],
   };
 
-/// The drawer over Chat (E21): hosts with running work and the user row.
-FakeGateway _drawer() =>
-    ChatFixture().install(WorkFixture().install(MeFixture.e28().install()));
+/// The drawer over Chat (E21): hosts with running work and the user row. The
+/// chat node and the work node `Laptop` run on one machine, so they are one
+/// row (P77).
+FakeGateway _drawer() {
+  final machine = 'ab' * 32;
+  final chat = ChatFixture();
+  chat.workTab.nodes = [
+    {'id': 'pirc-chat', 'role': 'chat', 'machine': machine},
+    {
+      'id': 'Laptop',
+      'role': 'node',
+      'machine': machine,
+      'workspaces': <Object?>[],
+    },
+    {'id': 'CI-runner', 'role': 'node', 'workspaces': <Object?>[]},
+  ];
+  return chat.install(MeFixture.e28().install());
+}
 
 final _screens = <String, (String, FakeGateway Function(), Saved Function())>{
   'conversation': ('/work?open=s2', _conversation, Saved.new),

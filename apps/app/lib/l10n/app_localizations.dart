@@ -770,6 +770,30 @@ abstract class AppLocalizations {
   /// **'No work running'**
   String get hostIdle;
 
+  /// No description provided for @hostRowTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'pirc · {name}'**
+  String hostRowTitle(String name);
+
+  /// No description provided for @hostWorkOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'This machine\'s Work is offline'**
+  String get hostWorkOffline;
+
+  /// No description provided for @hostRowOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get hostRowOffline;
+
+  /// No description provided for @potsCannotReply.
+  ///
+  /// In en, this message translates to:
+  /// **'Pots cannot reply right now'**
+  String get potsCannotReply;
+
   /// No description provided for @hostRunning.
   ///
   /// In en, this message translates to:

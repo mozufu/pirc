@@ -232,6 +232,17 @@
   "hostsFailed": "The hosts could not be loaded.",
   "noHosts": "No host is connected.",
   "hostIdle": "No work running",
+  "hostRowTitle": "pirc · {name}",
+  "@hostRowTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hostWorkOffline": "This machine's Work is offline",
+  "hostRowOffline": "Offline",
+  "potsCannotReply": "Pots cannot reply right now",
   "hostRunning": "{count, plural, =1{1 session running} other{{count} sessions running}}",
   "@hostRunning": {
     "placeholders": {
