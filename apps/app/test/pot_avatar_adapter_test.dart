@@ -30,6 +30,7 @@ PotAvatarResolved _resolve({
   ImageProvider? image,
   PotAvatarFake? fake,
   int avatarColor = 1,
+  PotAppearance? appearance,
   String Function(PotMood)? labelOf,
   bool naturalIdle = true,
   bool connected = true,
@@ -49,6 +50,7 @@ PotAvatarResolved _resolve({
   diameter: 48,
   surface: surface,
   facts: facts,
+  appearance: appearance,
   image: image,
   fake: fake,
   phaseSeed: potAvatarPhaseSeed(potId),
@@ -76,6 +78,28 @@ final _png = base64Decode(
 
 void main() {
   group('resolvePotAvatar', () {
+    test('saved identity wins over legacy colour and cached pictures', () {
+      final creature = _resolve(
+        appearance: const PotAppearance.randomCreature(swatch: 8, seed: 0),
+        image: MemoryImage(_png),
+      );
+      expect(creature.color, PircPot.paletteDefault[7]);
+      expect(creature.shapeId, 'random');
+      expect(creature.seed, 0);
+      expect(creature.image, isNull);
+      final solid = _resolve(appearance: const PotAppearance.color(5));
+      expect(solid.mode, PotMode.solid);
+      expect(solid.color, PircPot.paletteMono[4]);
+      expect(solid.showInitial, isTrue);
+      final loading = _resolve(
+        appearance: const PotAppearance.picture(
+          PotImageAppearance(original: 'o', thumbnail: 't'),
+        ),
+      );
+      expect(loading.mode, PotMode.image);
+      expect(loading.shapeId, 'circle');
+    });
+
     test('missing appearance is the default creature in its F colour', () {
       final resolved = _resolve();
       expect(resolved.mode, PotMode.creature);

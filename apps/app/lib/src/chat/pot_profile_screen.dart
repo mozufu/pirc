@@ -212,6 +212,7 @@ class _ProfileBody extends ConsumerWidget {
               potId: pot.id,
               name: pot.name,
               avatarColor: pot.profile.avatarColor,
+              appearance: pot.profile.appearance,
               surface: PotSurface.profile,
               size: AvatarSize.lg,
               image: watchAvatarImage(ref, pot.profile.avatarImage),

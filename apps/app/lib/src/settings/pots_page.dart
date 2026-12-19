@@ -474,6 +474,7 @@ PotSummary _summary(Pot pot) => PotSummary(
   name: pot.name,
   state: pot.state,
   avatarColor: pot.profile.avatarColor,
+  appearance: pot.profile.appearance,
   avatarImage: pot.profile.avatarImage,
   intro: pot.work.intro,
   status: pot.status,

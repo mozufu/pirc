@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pirc_client/pirc_client.dart' show PotAppearance;
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -181,6 +182,7 @@ PotAvatarResolved resolvePotAvatar({
   required Color solidColor,
   required String Function(PotMood mood) statusLabelOf,
   required bool naturalIdle,
+  PotAppearance? appearance,
   List<PotEvent> events = const <PotEvent>[],
   DateTime? now,
   String? threadId,
@@ -213,6 +215,25 @@ PotAvatarResolved resolvePotAvatar({
     resolvedImage = mode == PotMode.image ? fake.image ?? realImage : null;
     color = fake.color ?? (mode == PotMode.solid ? solidColor : paletteColor);
     showInitial = fake.showInitial;
+  } else if (appearance != null) {
+    mode = switch (appearance.kind) {
+      PotAppearance.colorKind => PotMode.solid,
+      PotAppearance.imageKind => PotMode.image,
+      _ => PotMode.creature,
+    };
+    shapeId = mode == PotMode.creature ? appearance.shape ?? 'blob' : 'circle';
+    seed = appearance.seed ?? 1;
+    resolvedPhaseSeed = phaseSeed;
+    resolvedImage = mode == PotMode.image ? realImage : null;
+    final swatch = appearance.swatch ?? 1;
+    color = switch (mode) {
+      PotMode.creature
+          when swatch > 0 && swatch <= PircPot.paletteDefault.length =>
+        PircPot.paletteDefault[swatch - 1],
+      PotMode.solid => potSolidPaletteColor(swatch),
+      _ => paletteColor,
+    };
+    showInitial = mode == PotMode.solid;
   } else {
     mode = hasRealImage ? PotMode.image : PotMode.creature;
     shapeId = hasRealImage ? 'circle' : 'blob';
@@ -298,6 +319,7 @@ class PotAvatarView extends ConsumerWidget {
     required this.potId,
     required this.name,
     required this.avatarColor,
+    this.appearance,
     required this.surface,
     this.size = AvatarSize.standard,
     this.diameter,
@@ -323,6 +345,7 @@ class PotAvatarView extends ConsumerWidget {
 
   /// The legacy 1–5 avatar colour, indexed into the F palette.
   final int avatarColor;
+  final PotAppearance? appearance;
   final PotSurface surface;
   final AvatarSize size;
   final double? diameter;
@@ -365,6 +388,7 @@ class PotAvatarView extends ConsumerWidget {
       diameter: diameter ?? size.diameter,
       surface: surface,
       facts: facts,
+      appearance: appearance,
       image: image,
       fake: fake,
       phaseSeed: potAvatarPhaseSeed(potId),
