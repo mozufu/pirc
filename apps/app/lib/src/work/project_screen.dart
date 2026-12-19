@@ -422,7 +422,11 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    final nodes = ref.watch(nodesProvider).value ?? const <NodeInfo>[];
+    // A host that is offline cannot take a project.
+    final nodes = [
+      for (final node in ref.watch(nodesProvider).value ?? const <NodeInfo>[])
+        if (node.online) node,
+    ];
     final ready =
         _node != null &&
         _name.text.trim().isNotEmpty &&

@@ -55,7 +55,7 @@ class PircApp extends ConsumerWidget {
     // Keeps the hint socket open while the app runs.
     ref.watch(hintsProvider);
     // Remembers which machine each node ran on, so the drawer can still name
-    // one that has gone offline (P77).
+    // one that has gone offline, for a Gateway that does not list them (P77).
     ref.listen(seenNodesProvider, (_, _) {});
     // Keeps the native first-run marker and its deep-link bypass active.
     ref.watch(firstRunSeenProvider);

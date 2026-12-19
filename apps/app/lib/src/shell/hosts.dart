@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../connection/connection.dart';
 import '../connection/data.dart';
 
 /// What the drawer's Hosts section and its connection status show of the
@@ -14,7 +15,7 @@ class HostsView {
   });
 
   /// The merged row first, then the other work nodes as the Gateway lists
-  /// them.
+  /// them, offline ones included.
   final List<HostRow> rows;
 
   /// A chat node is connected.
@@ -51,9 +52,10 @@ class HostRow {
 }
 
 /// The node of `role == 'chat'` and the work nodes the app has seen with a
-/// machine, kept for this connection. The Gateway lists only the nodes that
-/// are connected, so this is how a row can still name a node that has since
-/// gone offline.
+/// machine, kept for this connection. Only a Gateway before
+/// `features.offlineNodes` needs it: it lists the connected nodes alone, so
+/// this is how a row can still name a node that has since gone offline. A
+/// newer Gateway lists the offline ones itself, also after the app restarts.
 class SeenNodes {
   const SeenNodes({this.chat, this.work = const {}});
 
@@ -98,31 +100,41 @@ final seenNodesProvider = NotifierProvider<SeenNodesNotifier, SeenNodes>(
   SeenNodesNotifier.new,
 );
 
-/// The rows of Hosts and the chat node's state, from the listing and the
-/// nodes seen before it.
+/// The rows of Hosts and the chat node's state, from the listing and, for a
+/// Gateway that does not list offline nodes, the nodes seen before it. A
+/// listed node with `online == false` is one that went offline.
 HostsView hostsView(List<NodeInfo>? listing, SeenNodes seen) {
   if (listing == null) {
     return const HostsView(rows: [], chatOnline: false, loaded: false);
   }
-  final chatOnline = listing.any((node) => node.role == 'chat');
-  final chat = listing.where((node) => node.role == 'chat').firstOrNull;
+  final chats = listing.where((node) => node.role == 'chat').toList();
+  final chatOnline = chats.any((node) => node.online);
+  final chat =
+      chats.where((node) => node.online).firstOrNull ?? chats.firstOrNull;
   final machine = chat?.machine ?? seen.chat?.machine;
-  final online = {for (final node in listing) node.id: node};
+  final listed = {for (final node in listing) node.id: node};
 
   // The work node that shares the chat node's machine: one that is online
-  // first, else one seen before; the first by id among equals, so the same
-  // node is merged every time and the others are listed as they are.
+  // first, then one the Gateway lists as offline, then one seen before; the
+  // first by id among equals, so the same node is merged every time and the
+  // others are listed as they are.
   String? merged;
   if (machine != null) {
-    final onlineMatches = [
+    List<String> matches({required bool online}) => [
       for (final node in listing)
-        if (node.role == 'node' && node.machine == machine) node.id,
+        if (node.role == 'node' &&
+            node.machine == machine &&
+            node.online == online)
+          node.id,
     ]..sort();
     final seenMatches = [
       for (final entry in seen.work.entries)
-        if (entry.value == machine && !online.containsKey(entry.key)) entry.key,
+        if (entry.value == machine && !listed.containsKey(entry.key)) entry.key,
     ]..sort();
-    merged = onlineMatches.firstOrNull ?? seenMatches.firstOrNull;
+    merged =
+        matches(online: true).firstOrNull ??
+        matches(online: false).firstOrNull ??
+        seenMatches.firstOrNull;
   }
 
   return HostsView(
@@ -133,18 +145,26 @@ HostsView hostsView(List<NodeInfo>? listing, SeenNodes seen) {
         HostRow(
           nodeId: merged,
           merged: true,
-          workOnline: online.containsKey(merged),
+          workOnline: listed[merged]?.online ?? false,
           chatOnline: chatOnline,
         ),
       for (final node in listing)
         if (node.role != 'chat' && node.id != merged)
-          HostRow(nodeId: node.id, workOnline: true),
+          HostRow(nodeId: node.id, workOnline: node.online),
     ],
   );
 }
 
-/// [hostsView] of the connection's nodes.
-final hostsViewProvider = Provider<HostsView>(
-  (ref) =>
-      hostsView(ref.watch(nodesProvider).value, ref.watch(seenNodesProvider)),
-);
+/// [hostsView] of the connection's nodes. The app's own record of nodes is
+/// used only with a Gateway that does not list offline ones.
+final hostsViewProvider = Provider<HostsView>((ref) {
+  final listsOffline = ref.watch(
+    connectionProvider.select(
+      (status) => status.connection?.capabilities.listsOfflineNodes ?? false,
+    ),
+  );
+  return hostsView(
+    ref.watch(nodesProvider).value,
+    listsOffline ? const SeenNodes() : ref.watch(seenNodesProvider),
+  );
+});

@@ -230,6 +230,25 @@ void main() {
     expect(find.byType(ProjectScreen), findsOneWidget);
   });
 
+  appTest('a host the Gateway lists as offline is not offered for a new '
+      'project', (tester) async {
+    final g = FakeGateway(capabilities: capabilitiesJson(offlineNodes: true));
+    g.json['GET /api/sessions'] = (_) => {'sessions': <Object?>[]};
+    g.json['GET /api/nodes'] = (_) => {
+      'nodes': [
+        {'id': 'laptop', 'online': true, 'workspaces': <Object?>[]},
+        {'id': 'desktop', 'online': false, 'lastSeenAt': 1},
+      ],
+    };
+    await pumpApp(tester, gateway: g, location: '/work');
+    await tester.tap(find.byTooltip('New project'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('project-host')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(PircOptionRow, 'laptop'), findsOneWidget);
+    expect(find.widgetWithText(PircOptionRow, 'desktop'), findsNothing);
+  });
+
   appTest('project actions cancel with Escape and return focus; selecting '
       'asks for confirmation once', (tester) async {
     final g = await _project(tester);

@@ -37,7 +37,10 @@ final workspaceChoicesProvider =
     Provider<AsyncValue<Map<String, List<WorkspaceChoice>>>>((ref) {
       final workspaces = ref.watch(workspacesProvider);
       final nodes = ref.watch(nodesProvider).value ?? const <NodeInfo>[];
-      final online = {for (final node in nodes) node.id};
+      final online = {
+        for (final node in nodes)
+          if (node.online) node.id,
+      };
       return workspaces.whenData((list) {
         final byHost = <String, List<WorkspaceChoice>>{};
         for (final workspace in list) {

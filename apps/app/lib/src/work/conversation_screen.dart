@@ -151,7 +151,10 @@ class _Title extends ConsumerWidget {
         ?.displayName;
     final hostOnline =
         session.nodeId != null &&
-        (ref.watch(nodesProvider).value?.any((n) => n.id == session.nodeId) ??
+        (ref
+                .watch(nodesProvider)
+                .value
+                ?.any((n) => n.id == session.nodeId && n.online) ??
             true);
     final line = [?project, ?session.nodeId].join(' · ');
     return Column(

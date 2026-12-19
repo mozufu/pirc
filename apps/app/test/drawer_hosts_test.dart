@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/shell/hosts.dart';
+import 'package:pirc_app/src/work/new_conversation/new_conversation_screen.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import 'support/harness.dart';
@@ -17,8 +18,20 @@ Map<String, Object?> _node(String id, String role, [String? machine]) => {
   'machine': ?machine,
 };
 
-FakeGateway _gateway(List<Map<String, Object?>> nodes) {
-  final gateway = FakeGateway();
+/// What a Gateway that lists offline nodes sends for one that is not
+/// connected: no modes, workspaces or connection time.
+Map<String, Object?> _offline(String id, String role, [String? machine]) => {
+  'id': id,
+  'role': role,
+  'online': false,
+  'lastSeenAt': 1,
+  'machine': ?machine,
+};
+
+FakeGateway _gateway(List<Map<String, Object?>> nodes, {bool lists = false}) {
+  final gateway = FakeGateway(
+    capabilities: capabilitiesJson(offlineNodes: lists),
+  );
   gateway.json['GET /api/nodes'] = (_) => {'nodes': nodes};
   gateway.json['GET /api/sessions'] = (_) => {
     'sessions': [
@@ -263,9 +276,152 @@ void main() {
     });
   });
 
+  group('Hosts of a Gateway that lists offline nodes (P77)', () {
+    // The nodes the Gateway knows are in its listing from the first read,
+    // also when the app has just started: it has seen nothing before.
+    testWidgets('an offline work node after a restart is an offline row of '
+        'its own', (tester) async {
+      await _open(
+        tester,
+        _gateway([
+          _node('pirc-chat', 'chat', _machine),
+          _node('CI-runner', 'node', _other),
+          _offline('Laptop', 'node', _other),
+        ], lists: true),
+      );
+      expect(find.text('CI-runner'), findsOneWidget);
+      expect(find.text('Laptop'), findsOneWidget);
+      expect(find.text('Offline'), findsOneWidget);
+      expect(_silent, findsNothing);
+    });
+
+    testWidgets('an offline work node on the chat node\'s machine after a '
+        'restart: the merged row says the Work is offline', (tester) async {
+      await _open(
+        tester,
+        _gateway([
+          _node('pirc-chat', 'chat', _machine),
+          _offline('Laptop', 'node', _machine),
+        ], lists: true),
+      );
+      expect(find.text('pirc · Laptop'), findsOneWidget);
+      expect(find.text("This machine's Work is offline"), findsOneWidget);
+      expect(find.text('Pots cannot reply right now'), findsNothing);
+      expect(_silent, findsNothing);
+    });
+
+    testWidgets('an offline chat node after a restart: the work node on its '
+        'machine says pots cannot reply', (tester) async {
+      await _open(
+        tester,
+        _gateway([
+          _offline('pirc-chat', 'chat', _machine),
+          _node('Laptop', 'node', _machine),
+        ], lists: true),
+      );
+      expect(find.text('pirc · Laptop'), findsOneWidget);
+      // Said once, by the merged row.
+      expect(find.text('Pots cannot reply right now'), findsOneWidget);
+      expect(_silent, findsNothing);
+      // The chat node is not a row of its own, online or not.
+      expect(find.text('pirc-chat'), findsNothing);
+    });
+
+    testWidgets('an offline chat node alone: the status says pots cannot '
+        'reply and no host is listed', (tester) async {
+      await _open(
+        tester,
+        _gateway([_offline('pirc-chat', 'chat', _machine)], lists: true),
+      );
+      expect(find.text('pirc-chat'), findsNothing);
+      expect(find.text('No host is connected.'), findsOneWidget);
+      expect(_silent, findsOneWidget);
+    });
+
+    testWidgets('both offline after a restart: the row says offline', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        _gateway([
+          _offline('pirc-chat', 'chat', _machine),
+          _offline('Laptop', 'node', _machine),
+        ], lists: true),
+      );
+      expect(find.text('pirc · Laptop'), findsOneWidget);
+      expect(find.text('Offline'), findsOneWidget);
+      expect(find.text('Pots cannot reply right now'), findsNothing);
+      expect(_silent, findsNothing);
+    });
+
+    testWidgets('a node that goes offline and comes back follows the '
+        'listing', (tester) async {
+      final chat = _node('pirc-chat', 'chat', _machine);
+      final work = _node('Laptop', 'node', _machine);
+      final gateway = _gateway([chat, work], lists: true);
+      final container = await _open(tester, gateway);
+      expect(find.text('2 sessions running'), findsOneWidget);
+      await _change(tester, container, gateway, [
+        chat,
+        _offline('Laptop', 'node', _machine),
+      ]);
+      expect(find.text("This machine's Work is offline"), findsOneWidget);
+      await _change(tester, container, gateway, [chat, work]);
+      expect(find.text("This machine's Work is offline"), findsNothing);
+      expect(find.text('2 sessions running'), findsOneWidget);
+    });
+
+    testWidgets('the project of an offline host is not offered as a place to '
+        'work', (tester) async {
+      final gateway = _gateway([
+        _node('Laptop', 'node', _machine),
+        _offline('Desk', 'node', _other),
+      ], lists: true);
+      gateway.json['GET /api/workspaces'] = (_) => {
+        'workspaces': [
+          for (final host in ['Laptop', 'Desk'])
+            {
+              'id': '$host:w',
+              'hostId': host,
+              'displayName': 'w',
+              'mode': 'directory',
+            },
+        ],
+      };
+      final container = await _open(tester, gateway);
+      final keep = container.listen(workspaceChoicesProvider, (_, _) {});
+      addTearDown(keep.close);
+      await tester.pumpAndSettle();
+      final choices = container.read(workspaceChoicesProvider).requireValue;
+      expect(choices['Laptop']!.single.pickable, isTrue);
+      expect(choices['Desk']!.single.offline, isTrue);
+      expect(choices['Desk']!.single.pickable, isFalse);
+    });
+
+    testWidgets('a node the Gateway no longer lists is not remembered by the '
+        'app', (tester) async {
+      final nodes = [
+        _node('pirc-chat', 'chat', _machine),
+        _node('Laptop', 'node', _machine),
+      ];
+      final gateway = _gateway(nodes, lists: true);
+      final container = await _open(tester, gateway);
+      expect(find.text('pirc · Laptop'), findsOneWidget);
+      // The Gateway restarted and forgot them.
+      await _change(tester, container, gateway, const []);
+      expect(find.textContaining('pirc ·'), findsNothing);
+      expect(find.text('Laptop'), findsNothing);
+      expect(find.text('No host is connected.'), findsOneWidget);
+    });
+  });
+
   group('hostsView', () {
-    NodeInfo node(String id, String? role, [String? machine]) =>
-        NodeInfo(id: id, role: role, machine: machine);
+    NodeInfo node(
+      String id,
+      String? role, [
+      String? machine,
+      bool online = true,
+    ]) => NodeInfo(id: id, role: role, machine: machine, online: online);
 
     test('says nothing before the nodes are read', () {
       final view = hostsView(null, const SeenNodes());
@@ -305,6 +461,36 @@ void main() {
       final view = hostsView([node('chat', 'chat', _machine)], seen);
       expect(view.rows, isEmpty);
       expect(view.chatOnline, isTrue);
+    });
+
+    test('listed offline nodes are rows without the app having seen them', () {
+      final listing = [
+        node('chat', 'chat', _machine, false),
+        node('b', 'node', _machine, false),
+        node('a', 'node', _machine),
+        node('c', 'node', _other, false),
+      ];
+      final view = hostsView(listing, const SeenNodes());
+      expect(view.chatOnline, isFalse);
+      // The online work node on the machine is merged before an offline one.
+      expect([for (final row in view.rows) row.nodeId], ['a', 'b', 'c']);
+      expect(view.rows.first.merged, isTrue);
+      expect(view.rows.first.workOnline, isTrue);
+      expect(view.rows.first.chatOnline, isFalse);
+      expect(
+        [for (final row in view.rows) row.workOnline],
+        [true, false, false],
+      );
+      expect(view.potsCannotReply, isFalse);
+    });
+
+    test('an offline chat node alone is a status, not a row', () {
+      final view = hostsView([
+        node('chat', 'chat', _machine, false),
+      ], const SeenNodes());
+      expect(view.rows, isEmpty);
+      expect(view.chatOnline, isFalse);
+      expect(view.potsCannotReply, isTrue);
     });
 
     test('a node without a role is a plain host and is never merged', () {

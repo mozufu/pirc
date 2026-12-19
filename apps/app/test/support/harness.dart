@@ -34,6 +34,9 @@ Map<String, Object?> capabilitiesJson({
   int apiVersion = 2,
   bool environmentSwitching = true,
 
+  /// The Gateway lists the nodes that went offline (`features.offlineNodes`).
+  bool offlineNodes = false,
+
   /// `null` leaves the field out, as a Gateway older than it does.
   Set<String>? hintKinds = appHintKinds,
 }) => {
@@ -54,6 +57,8 @@ Map<String, Object?> capabilitiesJson({
       'enabled': environmentSwitching,
       'version': 1,
     },
+    if (offlineNodes)
+      'offlineNodes': {'supported': true, 'enabled': true, 'version': 1},
   },
 };
 

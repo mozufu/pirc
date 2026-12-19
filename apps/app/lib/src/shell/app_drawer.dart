@@ -233,7 +233,10 @@ class _Hosts extends ConsumerWidget {
     HostRow row,
   ) {
     if (!row.workOnline) {
-      return row.chatOnline ? l10n.hostWorkOffline : l10n.hostRowOffline;
+      // Only the merged row can say which of the two is missing.
+      return row.merged && row.chatOnline
+          ? l10n.hostWorkOffline
+          : l10n.hostRowOffline;
     }
     if (!row.chatOnline) return l10n.potsCannotReply;
     final count = sessions
