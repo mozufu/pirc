@@ -1489,7 +1489,7 @@
   "potLookSolidNote": "單色會顯示 pot 名稱的第一個字。",
   "potLookImageNote": "選擇圖片，再調整位置、縮放和亮度。圖片會依形狀裁切。",
   "potLookImageChoose": "選擇圖片",
-  "potLookImageChange": "更換圖片",
+  "potLookImageChange": "調整或更換圖片",
   "potLookImageRemove": "移除圖片",
   "potLookImageEmpty": "還沒有圖片",
   "potLookImageEmptyHint": "選擇一張圖片作為這個 pot 的外觀。",

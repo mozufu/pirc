@@ -5269,7 +5269,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get potLookImageChoose => 'Choose image';
 
   @override
-  String get potLookImageChange => 'Change image';
+  String get potLookImageChange => 'Adjust or replace image';
 
   @override
   String get potLookImageRemove => 'Remove image';

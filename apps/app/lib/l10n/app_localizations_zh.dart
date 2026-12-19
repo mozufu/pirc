@@ -5005,7 +5005,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get potLookImageChoose => '選擇圖片';
 
   @override
-  String get potLookImageChange => '更換圖片';
+  String get potLookImageChange => '調整或更換圖片';
 
   @override
   String get potLookImageRemove => '移除圖片';

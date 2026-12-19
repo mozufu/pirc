@@ -280,9 +280,14 @@ void main() {
       expect(pictureCalls, greaterThan(0));
 
       await _tapKey(tester, 'pot-look-image-remove');
-      expect(_preview(tester).mode, PotMode.image);
+      expect(_preview(tester).mode, PotMode.creature);
       expect(_preview(tester).image, isNull);
+      await _tapKey(tester, 'pot-look-mode-image');
       expect(_key('pot-look-image-choose'), findsOneWidget);
+      expect(
+        tester.widget<TextButton>(_key('pot-look-done')).onPressed,
+        isNull,
+      );
       await _unmount(tester);
     });
 

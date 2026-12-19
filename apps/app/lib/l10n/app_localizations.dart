@@ -8957,7 +8957,7 @@ abstract class AppLocalizations {
   /// No description provided for @potLookImageChange.
   ///
   /// In en, this message translates to:
-  /// **'Change image'**
+  /// **'Adjust or replace image'**
   String get potLookImageChange;
 
   /// No description provided for @potLookImageRemove.

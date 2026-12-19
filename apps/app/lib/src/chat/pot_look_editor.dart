@@ -123,6 +123,9 @@ class _PotLookEditorState extends State<PotLookEditor> {
   String? _imageError;
   bool _closing = false;
   final _random = math.Random();
+  late final int _sampleSeed = _look.creature.seed ?? _newSeed();
+  final _strip = ScrollController();
+  final _tiles = <String, GlobalKey>{};
   final _scrollController = ScrollController();
 
   @override
@@ -130,6 +133,16 @@ class _PotLookEditorState extends State<PotLookEditor> {
     super.initState();
     _look = widget.initial;
     _picture = _pictureFor(_look);
+    _revealShape();
+  }
+
+  void _revealShape() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_strip.hasClients) return;
+      final tile = _tiles[_creatureShape]?.currentContext?.findRenderObject();
+      if (tile == null) return;
+      _strip.position.ensureVisible(tile, alignment: 0.5);
+    });
   }
 
   ImageProvider? _pictureFor(PotLook look) =>
@@ -140,18 +153,24 @@ class _PotLookEditorState extends State<PotLookEditor> {
 
   @override
   void dispose() {
+    _strip.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
-  void _apply(PotLook next, {bool keepUndo = false}) {
+  void _apply(PotLook next) {
     if (!mounted) return;
+    if (next.kind == PotAppearance.creatureKind &&
+        (next.kind != _look.kind ||
+            next.creature.shape != _look.creature.shape)) {
+      _revealShape();
+    }
     final nextPicture = _pictureFor(next);
     setState(() {
       _look = next;
       _picture = nextPicture;
       _imageError = null;
-      if (!keepUndo) _undo = null;
+      _undo = null;
     });
   }
 
@@ -208,7 +227,11 @@ class _PotLookEditorState extends State<PotLookEditor> {
         _creatureShape == PotAppearance.randomShape) {
       return;
     }
-    _apply(_look.copyWith(creature: _creatureWith(shape: shape)));
+    _apply(
+      _look.copyWith(
+        creature: _creatureWith(shape: shape, seed: _sampleSeed),
+      ),
+    );
   }
 
   void _shuffle() {
@@ -269,11 +292,13 @@ class _PotLookEditorState extends State<PotLookEditor> {
       _look = before.copyWith(creature: creature);
       _imageError = null;
     });
+    _revealShape();
   }
 
   void _undoLast() {
     final undo = _undo;
     if (undo == null) return;
+    _revealShape();
     final nextPicture = _pictureFor(undo);
     setState(() {
       _look = undo;
@@ -314,10 +339,14 @@ class _PotLookEditorState extends State<PotLookEditor> {
   }
 
   void _removeImage() {
-    _apply(_look.copyWith(image: null, edit: null));
+    _apply(
+      _look.copyWith(kind: PotAppearance.creatureKind, image: null, edit: null),
+    );
   }
 
   void _cancel() {
+    if (_closing) return;
+    _closing = true;
     Navigator.of(context).pop();
   }
 
@@ -335,7 +364,7 @@ class _PotLookEditorState extends State<PotLookEditor> {
       semanticLabel: l10n.potLookShapesTitle,
       builder: (sheetContext) => _ShapeSheet(
         selected: _creatureShape,
-        seed: _look.creature.seed ?? _newSeed(),
+        seed: _look.creature.seed ?? _sampleSeed,
         color: PircPot.paletteDefault[_creatureSwatch - 1],
         onSelected: (shape) => Navigator.of(sheetContext).pop(shape),
       ),
@@ -356,7 +385,17 @@ class _PotLookEditorState extends State<PotLookEditor> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _TopBar(name: widget.name, onCancel: _cancel, onDone: _done),
+            _TopBar(
+              name: widget.name,
+              onCancel: _cancel,
+              onDone:
+                  _imageBusy ||
+                      (_look.kind == PotAppearance.imageKind &&
+                          _look.image == null &&
+                          _look.edit == null)
+                  ? null
+                  : _done,
+            ),
             Expanded(
               child: CustomScrollView(
                 key: const ValueKey('pot-look-scroll'),
@@ -495,22 +534,26 @@ class _PotLookEditorState extends State<PotLookEditor> {
                 container: true,
                 child: SingleChildScrollView(
                   key: const ValueKey('pot-look-shape-strip'),
+                  controller: _strip,
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(vertical: 2),
                   child: Row(
                     spacing: 8,
                     children: [
                       for (final id in quick)
-                        _ShapeTile(
-                          key: ValueKey('pot-look-shape-$id'),
-                          shapeId: id,
-                          seed: id == PotAppearance.randomShape
-                              ? _look.creature.seed ?? 1
-                              : 1,
-                          color: color,
-                          selected: shape == id,
-                          label: _shapeLabel(l10n, id),
-                          onTap: () => _setCreatureShape(id),
+                        KeyedSubtree(
+                          key: _tiles.putIfAbsent(id, () => GlobalKey()),
+                          child: _ShapeTile(
+                            key: ValueKey('pot-look-shape-$id'),
+                            shapeId: id,
+                            seed: id == PotAppearance.randomShape
+                                ? _look.creature.seed ?? _sampleSeed
+                                : 1,
+                            color: color,
+                            selected: shape == id,
+                            label: _shapeLabel(l10n, id),
+                            onTap: () => _setCreatureShape(id),
+                          ),
                         ),
                     ],
                   ),
@@ -681,7 +724,7 @@ class _TopBar extends StatelessWidget {
 
   final String name;
   final VoidCallback onCancel;
-  final VoidCallback onDone;
+  final VoidCallback? onDone;
 
   @override
   Widget build(BuildContext context) {
