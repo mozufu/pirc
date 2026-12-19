@@ -225,44 +225,47 @@ void main() {
     (1000.0, 396.0),
     (1300.0, 412.0),
   ]) {
-    testWidgets('$width wide: the drawer opens, pushes the page and closes', (
-      tester,
-    ) async {
-      final container = await pumpApp(
-        tester,
-        gateway: _gateway(),
-        width: width,
-        location: '/work',
-      );
-      expect(find.text('Hosts'), findsNothing);
-      final pageBefore = tester.getTopLeft(find.byType(AdaptiveScaffold));
-      await tester.tap(find.byTooltip('Open the menu'));
-      await tester.pumpAndSettle();
-      expect(container.read(drawerOpenProvider), isTrue);
-      expect(find.text('Hosts'), findsOneWidget);
-      expect(find.text('Gateway connected'), findsOneWidget);
-      expect(find.text('Laptop'), findsOneWidget);
-      expect(find.text('2 sessions running'), findsOneWidget);
-      expect(find.text('No work running'), findsOneWidget);
-      expect(find.text('ana'), findsOneWidget, reason: 'the account name');
-      expect(tester.getSize(find.byType(AppDrawer)).width, drawerWidth);
-      final pageAfter = tester.getTopLeft(find.byType(AdaptiveScaffold));
-      expect(pageAfter.dx - pageBefore.dx, drawerWidth, reason: 'pushed');
-      expect(
-        tester.getSize(find.byType(AdaptiveScaffold)).width,
-        width,
-        reason: 'the page keeps its width',
-      );
-      // A tap on the visible part of the page closes it.
-      await tester.tapAt(Offset(width - 10, 450));
-      await tester.pumpAndSettle();
-      expect(container.read(drawerOpenProvider), isFalse);
-      expect(find.text('Hosts'), findsNothing);
-      final scaffold = tester.widget<AdaptiveScaffold>(
-        find.byType(AdaptiveScaffold),
-      );
-      expect(scaffold.selectedIndex, AppTab.work.index, reason: 'kept tab');
-    });
+    testWidgets(
+      '$width wide: the drawer opens over the stationary page and closes',
+      (tester) async {
+        final container = await pumpApp(
+          tester,
+          gateway: _gateway(),
+          width: width,
+          location: '/work',
+        );
+        expect(find.text('Hosts'), findsNothing);
+        final pageBefore = tester.getTopLeft(find.byType(AdaptiveScaffold));
+        await tester.tap(find.byTooltip('Open the menu'));
+        await tester.pumpAndSettle();
+        expect(container.read(drawerOpenProvider), isTrue);
+        expect(find.text('Hosts'), findsOneWidget);
+        expect(find.text('Gateway connected'), findsOneWidget);
+        expect(find.text('Laptop'), findsOneWidget);
+        expect(find.text('2 sessions running'), findsOneWidget);
+        expect(find.text('No work running'), findsOneWidget);
+        expect(find.text('ana'), findsOneWidget, reason: 'the account name');
+        expect(tester.getSize(find.byType(AppDrawer)).width, drawerWidth);
+        final pageAfter = tester.getTopLeft(find.byType(AdaptiveScaffold));
+        expect(pageAfter, pageBefore, reason: 'page stays stationary');
+        expect(pageAfter.dx, 0, reason: 'page is not pushed');
+        expect(
+          tester.getSize(find.byType(AdaptiveScaffold)).width,
+          width,
+          reason: 'the page keeps its width',
+        );
+        expect(tester.getTopLeft(find.byType(AppDrawer)).dx, 0);
+        // A tap on the visible part of the page closes it.
+        await tester.tapAt(Offset(width - 10, 450));
+        await tester.pumpAndSettle();
+        expect(container.read(drawerOpenProvider), isFalse);
+        expect(find.text('Hosts'), findsNothing);
+        final scaffold = tester.widget<AdaptiveScaffold>(
+          find.byType(AdaptiveScaffold),
+        );
+        expect(scaffold.selectedIndex, AppTab.work.index, reason: 'kept tab');
+      },
+    );
   }
 
   testWidgets('Settings opens from the drawer; the switch changes appearance', (
@@ -310,7 +313,7 @@ void main() {
     (1300.0, 73.0, 412.0),
   ]) {
     testWidgets(
-      '$width wide: list edge drag opens, pushes half way and closes',
+      '$width wide: list edge drag opens over the stationary page and closes',
       (tester) async {
         final container = await pumpApp(
           tester,
@@ -338,9 +341,11 @@ void main() {
         expect(tester.getSize(find.byType(AppDrawer)).width, drawerWidth);
         expect(
           tester.getTopLeft(find.byType(AdaptiveScaffold)).dx,
-          drawerWidth,
+          0,
+          reason: 'page stays stationary',
         );
         expect(tester.getSize(find.byType(AdaptiveScaffold)).width, width);
+        expect(tester.getTopLeft(find.byType(AppDrawer)).dx, 0);
         // Tapping the visible page strip closes it.
         await tester.tapAt(Offset(width - 10, 450));
         await tester.pumpAndSettle();
@@ -480,9 +485,11 @@ void main() {
     final gesture = await tester.startGesture(const Offset(73 + 8, 400));
     await gesture.moveBy(const Offset(206, 0));
     await tester.pump();
+    expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
     expect(
-      tester.getTopLeft(find.byType(AdaptiveScaffold)).dx,
+      tester.getRect(find.byType(AppDrawer)).right,
       closeTo(206, 1),
+      reason: 'the drawer follows the finger over the page',
     );
     tester.view.physicalSize = const Size(375, 900);
     await tester.pump();
@@ -522,7 +529,8 @@ void main() {
     );
     await _slowHorizontalDrag(tester, const Offset(8, 300), 180);
     expect(container.read(drawerOpenProvider), isTrue);
-    expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 310);
+    expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
+    expect(tester.getRect(find.byType(AppDrawer)).left, 0);
     await _slowHorizontalDrag(tester, const Offset(200, 300), -160);
     expect(container.read(drawerOpenProvider), isFalse);
     expect(find.byType(AppDrawer), findsNothing);
@@ -542,10 +550,8 @@ void main() {
     final gesture = await tester.startGesture(const Offset(8, 400));
     await gesture.moveBy(const Offset(180, 0));
     await tester.pump();
-    expect(
-      tester.getTopLeft(find.byType(AdaptiveScaffold)).dx,
-      closeTo(180, 1),
-    );
+    expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
+    expect(tester.getRect(find.byType(AppDrawer)).right, closeTo(180, 1));
     await tester.binding.handlePopRoute();
     await tester.pump();
     await tester.pump();
@@ -569,10 +575,8 @@ void main() {
     final gesture = await tester.startGesture(const Offset(73 + 8, 400));
     await gesture.moveBy(const Offset(200, 0));
     await tester.pump();
-    expect(
-      tester.getTopLeft(find.byType(AdaptiveScaffold)).dx,
-      closeTo(200, 1),
-    );
+    expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
+    expect(tester.getRect(find.byType(AppDrawer)).right, closeTo(200, 1));
     unawaited(container.read(routerProvider).push('/settings'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -798,10 +802,8 @@ void main() {
     final gesture = await tester.startGesture(const Offset(8, 400));
     await gesture.moveBy(const Offset(160, 0));
     await tester.pump();
-    expect(
-      tester.getTopLeft(find.byType(AdaptiveScaffold)).dx,
-      closeTo(160, 1),
-    );
+    expect(tester.getTopLeft(find.byType(AdaptiveScaffold)).dx, 0);
+    expect(tester.getRect(find.byType(AppDrawer)).right, closeTo(160, 1));
     container.read(routerProvider).go('/chat');
     await tester.pumpAndSettle();
     expect(

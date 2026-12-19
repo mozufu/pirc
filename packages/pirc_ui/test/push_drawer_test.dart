@@ -117,18 +117,21 @@ Future<void> _size(
 double _dx(WidgetTester tester, Key key) =>
     tester.getTopLeft(find.byKey(key)).dx;
 
+Finder _scrimBox() => find.descendant(
+  of: find.byWidgetPredicate(
+    (w) => w is Semantics && w.properties.label == 'Close drawer',
+  ),
+  matching: find.byType(ColoredBox),
+);
+
 double _scrimRatio(WidgetTester tester) {
-  final box = tester.widget<ColoredBox>(
-    find.descendant(
-      of: find.byWidgetPredicate(
-        (w) => w is Semantics && w.properties.label == 'Close drawer',
-      ),
-      matching: find.byType(ColoredBox),
-    ),
-  );
+  final box = tester.widget<ColoredBox>(_scrimBox());
   final token = PircColorTokens(PircTheme.colors(Brightness.light))['scrim'];
   return box.color.a / token.a;
 }
+
+Rect _scrimRect(WidgetTester tester) => tester.getRect(_scrimBox());
+double _scrimLeft(WidgetTester tester) => _scrimRect(tester).left;
 
 double _drawerOpacity(WidgetTester tester) {
   final opacity = tester.widget<Opacity>(
@@ -214,23 +217,29 @@ void main() {
     (1000.0, 396.0),
     (1300.0, 412.0),
   ]) {
-    testWidgets('$width: fixed page size, drawer width and narrow cap', (
-      tester,
-    ) async {
-      await _size(tester, width, height: 900);
-      final open = ValueNotifier(false);
-      final preference = ValueNotifier(PircMotionPreference.full);
-      await tester.pumpWidget(
-        _Harness(open: open, counts: _Counts(), preference: preference),
-      );
-      open.value = true;
-      await tester.pumpAndSettle();
-      expect(tester.getSize(find.byKey(const Key('page'))).width, width);
-      expect(tester.getSize(find.byKey(const Key('page'))).height, 900);
-      expect(tester.getSize(find.byKey(const Key('drawer'))).width, expected);
-      expect(_dx(tester, const Key('page')), expected);
-      expect(_dx(tester, const Key('drawer')), 0);
-    });
+    testWidgets(
+      '$width: stationary page, overlay drawer width and narrow cap',
+      (tester) async {
+        await _size(tester, width, height: 900);
+        final open = ValueNotifier(false);
+        final preference = ValueNotifier(PircMotionPreference.full);
+        await tester.pumpWidget(
+          _Harness(open: open, counts: _Counts(), preference: preference),
+        );
+        open.value = true;
+        await tester.pumpAndSettle();
+        expect(tester.getSize(find.byKey(const Key('page'))).width, width);
+        expect(tester.getSize(find.byKey(const Key('page'))).height, 900);
+        expect(_dx(tester, const Key('page')), 0);
+        expect(tester.getSize(find.byKey(const Key('drawer'))).width, expected);
+        expect(_dx(tester, const Key('drawer')), 0);
+        final scrim = _scrimRect(tester);
+        expect(scrim.left, expected);
+        expect(scrim.right, width);
+        expect(scrim.top, 0);
+        expect(scrim.bottom, 900);
+      },
+    );
   }
 
   testWidgets('narrow window caps the drawer leaving 56 px of page', (
@@ -246,7 +255,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byKey(const Key('drawer'))).width, 264);
     expect(tester.getSize(find.byKey(const Key('page'))).width, 320);
-    expect(_dx(tester, const Key('page')), 264);
+    expect(_dx(tester, const Key('page')), 0);
+    expect(_dx(tester, const Key('drawer')), 0);
+    final scrim = _scrimRect(tester);
+    expect(scrim.left, 264);
+    expect(scrim.right, 320);
+    expect(scrim.width, 56);
   });
 
   testWidgets('open uses enter, close uses exit at the half frame', (
@@ -262,25 +276,31 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 150));
     final enter = PircMotion.enterCurve.transform(0.5);
-    expect(_dx(tester, const Key('page')), closeTo(310 * enter, 0.3));
+    expect(_dx(tester, const Key('page')), 0);
     expect(_dx(tester, const Key('drawer')), closeTo(310 * (enter - 1), 0.3));
     expect(_scrimRatio(tester), closeTo(enter, 0.01));
+    expect(_scrimRect(tester).left, closeTo(310 * enter, 0.5));
+    expect(_scrimRect(tester).right, 375);
     expect(tester.getSize(find.byKey(const Key('page'))).width, 375);
-    expect(_hasTransform(tester, const Key('page')), isTrue);
+    expect(_hasTransform(tester, const Key('page')), isFalse);
     expect(_hasTransform(tester, const Key('drawer')), isTrue);
     await tester.pumpAndSettle();
-    expect(_dx(tester, const Key('page')), 310);
+    expect(_dx(tester, const Key('page')), 0);
     expect(_dx(tester, const Key('drawer')), 0);
+    expect(_scrimRect(tester).left, 310);
+    expect(_scrimRatio(tester), 1);
 
     open.value = false;
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     final exit = PircMotion.exitCurve.transform(0.5);
-    expect(_dx(tester, const Key('page')), closeTo(310 * (1 - exit), 0.3));
+    expect(_dx(tester, const Key('page')), 0);
     expect(_dx(tester, const Key('drawer')), closeTo(-310 * exit, 0.3));
     expect(_scrimRatio(tester), closeTo(1 - exit, 0.01));
+    expect(_scrimRect(tester).left, closeTo(310 * (1 - exit), 0.5));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('drawer')), findsNothing);
+    expect(_scrimBox(), findsNothing);
     expect(_dx(tester, const Key('page')), 0);
   });
 
@@ -297,17 +317,20 @@ void main() {
       final gesture = await tester.startGesture(const Offset(8, 300));
       await gesture.moveBy(const Offset(155, 0));
       await tester.pump();
-      expect(_dx(tester, const Key('page')), closeTo(155, 0.5));
+      expect(_dx(tester, const Key('page')), 0);
       expect(_dx(tester, const Key('drawer')), closeTo(155 - 310, 0.5));
       expect(_scrimRatio(tester), closeTo(0.5, 0.01));
+      expect(_scrimRect(tester).left, closeTo(155, 0.5));
+      expect(_scrimRect(tester).right, 375);
       expect(counts.opens, 0);
 
       // Reverse without lifting the finger; the position follows it back.
       await gesture.moveBy(const Offset(-93, 0));
       await tester.pump();
-      expect(_dx(tester, const Key('page')), closeTo(62, 0.5));
+      expect(_dx(tester, const Key('page')), 0);
       expect(_dx(tester, const Key('drawer')), closeTo(62 - 310, 0.5));
       expect(_scrimRatio(tester), closeTo(0.2, 0.01));
+      expect(_scrimRect(tester).left, closeTo(62, 0.5));
       await tester.pump(const Duration(milliseconds: 300));
       await gesture.up();
       await tester.pump();
@@ -315,6 +338,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(open.value, isFalse);
       expect(find.byKey(const Key('drawer')), findsNothing);
+      expect(_scrimBox(), findsNothing);
       expect(_dx(tester, const Key('page')), 0);
     },
   );
@@ -386,7 +410,10 @@ void main() {
     expect(counts.opens, 1);
     await tester.pumpAndSettle();
     expect(open.value, isTrue);
-    expect(_dx(tester, const Key('page')), 310);
+    expect(_dx(tester, const Key('page')), 0);
+    expect(_dx(tester, const Key('drawer')), 0);
+    expect(_scrimRect(tester).left, 310);
+    expect(_scrimRatio(tester), 1);
   });
 
   testWidgets('short fast leftward fling closes below the distance threshold', (
@@ -491,8 +518,10 @@ void main() {
     final gesture = await tester.startGesture(const Offset(120, 300));
     await gesture.moveBy(const Offset(-160, 0));
     await tester.pump();
-    expect(_dx(tester, const Key('page')), lessThan(310));
-    expect(_scrimRatio(tester), lessThan(1));
+    expect(_dx(tester, const Key('page')), 0);
+    expect(_dx(tester, const Key('drawer')), closeTo(-160, 0.5));
+    expect(_scrimRect(tester).left, closeTo(150, 0.5));
+    expect(_scrimRatio(tester), closeTo(150 / 310, 0.01));
     await tester.pump(const Duration(milliseconds: 300));
     await gesture.up();
     await tester.pump();
@@ -552,10 +581,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 75));
     expect(_drawerOpacity(tester), closeTo(0.5, 0.03));
     expect(_scrimRatio(tester), closeTo(0.5, 0.03));
-    expect(_dx(tester, const Key('page')), 310);
+    expect(_dx(tester, const Key('page')), 0);
     expect(_dx(tester, const Key('drawer')), 0);
+    expect(_scrimRect(tester).left, 310);
+    expect(_scrimRect(tester).right, 375);
     await tester.pump(const Duration(milliseconds: 75));
     expect(_drawerOpacity(tester), closeTo(1, 0.01));
+    expect(_dx(tester, const Key('page')), 0);
     await tester.pumpAndSettle();
 
     open.value = false;
@@ -565,8 +597,10 @@ void main() {
     expect(_scrimRatio(tester), closeTo(0.5, 0.03));
     expect(_dx(tester, const Key('page')), 0);
     expect(_dx(tester, const Key('drawer')), 0);
+    expect(_scrimRect(tester).left, 310);
     await tester.pump(const Duration(milliseconds: 75));
     expect(find.byKey(const Key('drawer')), findsNothing);
+    expect(_scrimBox(), findsNothing);
     expect(_dx(tester, const Key('page')), 0);
   });
 
@@ -583,9 +617,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 75));
     expect(_drawerOpacity(tester), closeTo(0.5, 0.03));
-    expect(_dx(tester, const Key('page')), 310);
+    expect(_scrimRatio(tester), closeTo(0.5, 0.03));
+    expect(_dx(tester, const Key('page')), 0);
+    expect(_dx(tester, const Key('drawer')), 0);
+    expect(_scrimRect(tester).left, 310);
     await tester.pumpAndSettle();
-    expect(_dx(tester, const Key('page')), 310);
+    expect(_drawerOpacity(tester), 1);
+    expect(_dx(tester, const Key('page')), 0);
 
     open.value = false;
     await tester.pumpAndSettle();
@@ -595,10 +633,14 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('drawer')), findsOneWidget);
     expect(_drawerOpacity(tester), 1);
-    expect(_dx(tester, const Key('page')), 310);
+    expect(_scrimRatio(tester), 1);
+    expect(_dx(tester, const Key('page')), 0);
+    expect(_dx(tester, const Key('drawer')), 0);
+    expect(_scrimRect(tester).left, 310);
     open.value = false;
     await tester.pump();
     expect(find.byKey(const Key('drawer')), findsNothing);
+    expect(_scrimBox(), findsNothing);
     expect(_dx(tester, const Key('page')), 0);
   });
 
@@ -614,15 +656,24 @@ void main() {
     open.value = true;
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    expect(_dx(tester, const Key('page')), lessThan(310));
+    expect(_dx(tester, const Key('page')), 0);
+    expect(_scrimRect(tester).left, lessThan(310));
     preference.value = PircMotionPreference.reduced;
     await tester.pump();
+    expect(_dx(tester, const Key('page')), 0);
+    expect(_dx(tester, const Key('drawer')), 0);
+    expect(_scrimRect(tester).left, 310);
     await tester.pump(const Duration(milliseconds: 75));
-    expect(_dx(tester, const Key('page')), 310);
+    expect(_dx(tester, const Key('page')), 0);
+    expect(_dx(tester, const Key('drawer')), 0);
     expect(_drawerOpacity(tester), greaterThan(0.5));
+    expect(_scrimRatio(tester), greaterThan(0.5));
+    expect(_scrimRect(tester).left, 310);
     await tester.pumpAndSettle();
     expect(_drawerOpacity(tester), 1);
-    expect(_dx(tester, const Key('page')), 310);
+    expect(_dx(tester, const Key('page')), 0);
+    expect(_dx(tester, const Key('drawer')), 0);
+    expect(_scrimRect(tester).left, 310);
   });
 
   testWidgets('reverse during open and close animations converges', (
@@ -637,16 +688,15 @@ void main() {
     open.value = true;
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 150));
-    final halfOpen = _dx(tester, const Key('page'));
+    final halfOpen = _scrimLeft(tester);
     expect(halfOpen, greaterThan(0));
+    expect(_dx(tester, const Key('page')), 0);
     open.value = false;
     await tester.pump();
     final exit = PircMotion.exitCurve.transform(0.5);
     await tester.pump(const Duration(milliseconds: 100));
-    expect(
-      _dx(tester, const Key('page')),
-      closeTo(310 * (halfOpen / 310) * (1 - exit), 0.5),
-    );
+    expect(_scrimLeft(tester), closeTo(halfOpen * (1 - exit), 0.5));
+    expect(_dx(tester, const Key('page')), 0);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('drawer')), findsNothing);
 
@@ -655,16 +705,18 @@ void main() {
     open.value = false;
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    final halfClose = _dx(tester, const Key('page'));
+    final halfClose = _scrimLeft(tester);
     expect(halfClose, greaterThan(0));
     open.value = true;
     await tester.pump();
     final enter = PircMotion.enterCurve.transform(0.5);
     await tester.pump(const Duration(milliseconds: 150));
-    final expected = 310 * ((halfClose / 310) + (1 - halfClose / 310) * enter);
-    expect(_dx(tester, const Key('page')), closeTo(expected, 0.5));
+    final expected = halfClose + (310 - halfClose) * enter;
+    expect(_scrimLeft(tester), closeTo(expected, 0.5));
+    expect(_dx(tester, const Key('page')), 0);
     await tester.pumpAndSettle();
-    expect(_dx(tester, const Key('page')), 310);
+    expect(_scrimLeft(tester), 310);
+    expect(_dx(tester, const Key('page')), 0);
   });
 
   testWidgets(
@@ -680,18 +732,22 @@ void main() {
       final gesture = await tester.startGesture(const Offset(8, 300));
       await gesture.moveBy(const Offset(155, 0));
       await tester.pump();
-      expect(_dx(tester, const Key('page')), closeTo(155, 0.5));
+      expect(_dx(tester, const Key('page')), 0);
+      expect(_scrimLeft(tester), closeTo(155, 0.5));
       open.value = true;
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
-      expect(_dx(tester, const Key('page')), greaterThan(155));
+      expect(_scrimLeft(tester), greaterThan(155));
+      expect(_dx(tester, const Key('page')), 0);
       await gesture.moveBy(const Offset(80, 0));
       await tester.pump();
       await gesture.up();
       await tester.pumpAndSettle();
       expect(counts.opens, 0);
       expect(open.value, isTrue);
-      expect(_dx(tester, const Key('page')), 310);
+      expect(_dx(tester, const Key('page')), 0);
+      expect(_dx(tester, const Key('drawer')), 0);
+      expect(_scrimLeft(tester), 310);
     },
   );
 
@@ -706,7 +762,9 @@ void main() {
     final gesture = await tester.startGesture(const Offset(73 + 8, 300));
     await gesture.moveBy(const Offset(206, 0));
     await tester.pump();
-    expect(_dx(tester, const Key('page')), closeTo(206, 0.5));
+    expect(_dx(tester, const Key('page')), 0);
+    expect(_dx(tester, const Key('drawer')), closeTo(206 - 412, 0.5));
+    expect(_scrimLeft(tester), closeTo(206, 0.5));
     await _size(tester, 600, height: 800);
     await tester.pump();
     await gesture.moveBy(const Offset(40, 0));
@@ -716,6 +774,7 @@ void main() {
     expect(counts.opens, 0);
     expect(open.value, isFalse);
     expect(find.byKey(const Key('drawer')), findsNothing);
+    expect(_scrimBox(), findsNothing);
     expect(_dx(tester, const Key('page')), 0);
   });
 
@@ -892,7 +951,8 @@ void main() {
         final gesture = await tester.startGesture(const Offset(8, 300));
         await gesture.moveBy(const Offset(180, 0));
         await tester.pump();
-        expect(_dx(tester, const Key('page')), closeTo(180, 0.5));
+        expect(_dx(tester, const Key('page')), 0);
+        expect(_scrimLeft(tester), closeTo(180, 0.5));
         expect(counts.opens, 0);
         if (mode == 'escape') {
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -901,7 +961,8 @@ void main() {
         }
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 60));
-        expect(_dx(tester, const Key('page')), lessThan(180));
+        expect(_scrimLeft(tester), lessThan(180), reason: mode);
+        expect(_dx(tester, const Key('page')), 0, reason: mode);
         await gesture.moveBy(const Offset(100, 0));
         await tester.pump();
         await gesture.up();
@@ -937,7 +998,8 @@ void main() {
         final gesture = await tester.startGesture(const Offset(8, 300));
         await gesture.moveBy(const Offset(160, 0));
         await tester.pump();
-        expect(_dx(tester, const Key('page')), closeTo(160, 0.5));
+        expect(_dx(tester, const Key('page')), 0);
+        expect(_scrimLeft(tester), closeTo(160, 0.5));
         if (mode == 'gate') {
           allow.value = false;
           await tester.pump();
@@ -947,7 +1009,8 @@ void main() {
         }
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 60));
-        expect(_dx(tester, const Key('page')), lessThan(160), reason: mode);
+        expect(_scrimLeft(tester), lessThan(160), reason: mode);
+        expect(_dx(tester, const Key('page')), 0, reason: mode);
         await gesture.moveBy(const Offset(100, 0));
         await tester.pump();
         await gesture.up();
@@ -985,6 +1048,14 @@ void main() {
             ),
           )
           .any((w) => w.excluding);
+      bool pageIgnored() => tester
+          .widgetList<IgnorePointer>(
+            find.ancestor(
+              of: find.byKey(const Key('page')),
+              matching: find.byType(IgnorePointer),
+            ),
+          )
+          .any((w) => w.ignoring);
       bool drawerIgnored() => tester
           .widgetList<IgnorePointer>(
             find.ancestor(
@@ -1003,10 +1074,12 @@ void main() {
           .any((w) => w.excluding);
 
       expect(pageSemanticsExcluded(), isFalse);
+      expect(pageIgnored(), isFalse);
       open.value = true;
       await tester.pumpAndSettle();
       expect(pageSemanticsExcluded(), isTrue);
       expect(pageFocusExcluded(), isTrue);
+      expect(pageIgnored(), isTrue);
       expect(drawerIgnored(), isFalse);
       expect(drawerSemanticsExcluded(), isFalse);
 
@@ -1018,10 +1091,12 @@ void main() {
       expect(drawerSemanticsExcluded(), isTrue);
       expect(pageSemanticsExcluded(), isTrue);
       expect(pageFocusExcluded(), isTrue);
+      expect(pageIgnored(), isTrue);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('drawer')), findsNothing);
       expect(pageSemanticsExcluded(), isFalse);
       expect(pageFocusExcluded(), isFalse);
+      expect(pageIgnored(), isFalse);
     },
   );
 
@@ -1122,7 +1197,8 @@ void main() {
       final gesture = await tester.startGesture(const Offset(8, 300));
       await gesture.moveBy(const Offset(170, 0));
       await tester.pump();
-      expect(_dx(tester, const Key('page')), closeTo(170, 0.5));
+      expect(_dx(tester, const Key('page')), 0);
+      expect(_scrimLeft(tester), closeTo(170, 0.5));
       setHostState(() => activeTab = true);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -1155,13 +1231,16 @@ void main() {
     final gesture = await tester.startGesture(const Offset(120, 300));
     await gesture.moveBy(const Offset(-80, 0));
     await tester.pump();
-    expect(_dx(tester, const Key('page')), lessThan(310));
-    final dragged = _dx(tester, const Key('page'));
+    expect(_dx(tester, const Key('page')), 0);
+    expect(_scrimLeft(tester), lessThan(310));
+    expect(_dx(tester, const Key('drawer')), closeTo(-80, 0.5));
+    final dragged = _scrimLeft(tester);
     allowDrag.value = false;
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
-    expect(_dx(tester, const Key('page')), greaterThan(dragged));
+    expect(_scrimLeft(tester), greaterThan(dragged));
+    expect(_dx(tester, const Key('page')), 0);
     await gesture.moveBy(const Offset(-100, 0));
     await tester.pump();
     await gesture.up();
@@ -1169,6 +1248,120 @@ void main() {
     expect(counts.closes, 0);
     expect(open.value, isTrue);
     expect(find.byKey(const Key('drawer')), findsOneWidget);
-    expect(_dx(tester, const Key('page')), 310);
+    expect(_dx(tester, const Key('page')), 0);
+    expect(_scrimLeft(tester), 310);
   });
+
+  testWidgets(
+    'open blocks hidden page taps while only uncovered scrim closes',
+    (tester) async {
+      await _size(tester, 375);
+      final open = ValueNotifier(false);
+      final counts = _Counts();
+      final preference = ValueNotifier(PircMotionPreference.full);
+      var pageTaps = 0;
+      await tester.pumpWidget(
+        _Harness(
+          open: open,
+          counts: counts,
+          preference: preference,
+          child: GestureDetector(
+            key: const Key('page'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => pageTaps++,
+            child: const SizedBox.expand(),
+          ),
+        ),
+      );
+      await tester.tapAt(const Offset(8, 300));
+      await tester.pump();
+      expect(pageTaps, 1, reason: 'edge strip keeps page taps working');
+
+      open.value = true;
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(100, 300));
+      await tester.pump();
+      expect(pageTaps, 1, reason: 'covered page is blocked');
+      expect(counts.closes, 0);
+      await tester.tapAt(const Offset(350, 300));
+      await tester.pumpAndSettle();
+      expect(
+        pageTaps,
+        1,
+        reason: 'uncovered tap closes instead of reaching page',
+      );
+      expect(counts.closes, 1);
+      expect(open.value, isFalse);
+    },
+  );
+
+  testWidgets(
+    'left edge drag wins over page swipes and other swipes still work',
+    (tester) async {
+      await _size(tester, 375);
+      final open = ValueNotifier(false);
+      final counts = _Counts();
+      final preference = ValueNotifier(PircMotionPreference.full);
+      var swipes = 0;
+      var taps = 0;
+      await tester.pumpWidget(
+        _Harness(
+          open: open,
+          counts: counts,
+          preference: preference,
+          child: GestureDetector(
+            key: const Key('page'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => taps++,
+            onHorizontalDragEnd: (_) => swipes++,
+            child: const SizedBox.expand(),
+          ),
+        ),
+      );
+
+      // A rightward edge drag opens the drawer instead of swiping the page.
+      final edge = await tester.startGesture(const Offset(8, 300));
+      await edge.moveBy(const Offset(160, 0));
+      await tester.pump();
+      expect(_dx(tester, const Key('page')), 0);
+      expect(_scrimLeft(tester), closeTo(160, 0.5));
+      expect(swipes, 0);
+      await tester.pump(const Duration(milliseconds: 300));
+      await edge.up();
+      await tester.pumpAndSettle();
+      expect(counts.opens, 1);
+      expect(open.value, isTrue);
+      expect(swipes, 0);
+
+      open.value = false;
+      await tester.pumpAndSettle();
+
+      // A leftward edge drag is rejected by the drawer and reaches the page.
+      final away = await tester.startGesture(const Offset(8, 300));
+      await away.moveBy(const Offset(-160, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await away.up();
+      await tester.pumpAndSettle();
+      expect(swipes, 1);
+      expect(counts.opens, 1);
+      expect(open.value, isFalse);
+
+      // A rightward drag outside the edge band belongs to the page.
+      final inside = await tester.startGesture(const Offset(200, 300));
+      await inside.moveBy(const Offset(160, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await inside.up();
+      await tester.pumpAndSettle();
+      expect(swipes, 2);
+      expect(counts.opens, 1);
+      expect(open.value, isFalse);
+
+      // A tap on the edge still reaches the page.
+      await tester.tapAt(const Offset(8, 300));
+      await tester.pump();
+      expect(taps, 1);
+    },
+  );
 }

@@ -206,9 +206,9 @@ void main() {
 
     container.read(drawerOpenProvider.notifier).open();
     await tester.pumpAndSettle();
-    // The tablet drawer pushes the page by 396 logical px; the side rests
-    // open at its new position instead of staying dragged.
-    expect(sideLeft(tester), closeTo(260 + PircSize.drawerWidthTablet, 0.5));
+    // The tablet drawer opens over the stationary page; the side rests open
+    // at its current position instead of staying dragged.
+    expect(sideLeft(tester), closeTo(260, 0.5));
 
     await gesture.moveBy(const Offset(40, 0));
     await tester.pump();
@@ -219,7 +219,7 @@ void main() {
       'open': 't-mobile',
       'side': 'group-info',
     });
-    expect(sideLeft(tester), closeTo(260 + PircSize.drawerWidthTablet, 0.5));
+    expect(sideLeft(tester), closeTo(260, 0.5));
   });
 
   appTest('system Back during a side drag closes the pane once and release '

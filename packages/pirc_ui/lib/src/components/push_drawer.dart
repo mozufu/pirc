@@ -9,14 +9,16 @@ import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
 
-/// The ☰ drawer (E21): it pushes the page to the right instead of covering
-/// it, so no icon is cut in half. The page keeps its width and its state; a
-/// tap on the visible part of the page, Escape or Back closes the drawer.
+/// The ☰ drawer: it opens over the stationary page from the left edge. The
+/// page keeps its width, position and state; a scrim covers only the uncovered
+/// part of the page and fades with the drawer. A tap on the uncovered part of
+/// the page, Escape or Back closes the drawer.
 ///
 /// The open state is held by the host through [open], [onOpen] and [onClose];
 /// only an in-progress drag is kept here. While closed, a rightward drag from
-/// the left edge of the list opens the drawer; while open, a leftward drag on
-/// the page or the sidebar closes it.
+/// the left edge of the list opens the drawer and takes priority over the
+/// page's own horizontal gestures; while open, a leftward drag on the page or
+/// the sidebar closes it.
 class PushDrawer extends StatefulWidget {
   const PushDrawer({
     super.key,
@@ -288,23 +290,20 @@ class _PushDrawerState extends State<PushDrawer>
     return true;
   }
 
-  bool _allowPointer(PointerDownEvent event) {
+  bool _allowRootPointer(PointerDownEvent _) {
     if (_drawerWidth <= 0) return false;
-    if (widget.open) {
-      if (!_allowedForDrag(false)) {
-        _pointerOpening = false;
-        return false;
-      }
+    if (!widget.open) return false;
+    if (!_allowedForDrag(false)) {
       _pointerOpening = false;
-      return true;
-    }
-    if (!_allowedForDrag(true)) return false;
-    final x = event.localPosition.dx;
-    final y = event.localPosition.dy;
-    if (x < _listLeft || x > _listLeft + PircThresholds.gestureEdge) {
       return false;
     }
-    if (y < _listTop || y > _listBottom) return false;
+    _pointerOpening = false;
+    return true;
+  }
+
+  bool _allowEdgePointer(PointerDownEvent _) {
+    if (_drawerWidth <= 0 || widget.open) return false;
+    if (!_allowedForDrag(true)) return false;
     _pointerOpening = true;
     return true;
   }
@@ -502,33 +501,9 @@ class _PushDrawerState extends State<PushDrawer>
               _markStaleDrag();
             }
             final gestureSettings = MediaQuery.maybeGestureSettingsOf(context);
-            return RawGestureDetector(
-              behavior: HitTestBehavior.translucent,
-              gestures: <Type, GestureRecognizerFactory>{
-                _PushDrawerDragGestureRecognizer:
-                    GestureRecognizerFactoryWithHandlers<
-                      _PushDrawerDragGestureRecognizer
-                    >(
-                      () => _PushDrawerDragGestureRecognizer(debugOwner: this),
-                      (recognizer) {
-                        recognizer.acceptPointer = _allowPointer;
-                        recognizer.isOpening = () => _pointerOpening;
-                        recognizer.dragStartBehavior = DragStartBehavior.start;
-                        recognizer.gestureSettings = gestureSettings;
-                        recognizer.onDown = _handleDown;
-                        recognizer.onStart = _handleStart;
-                        recognizer.onUpdate = _handleUpdate;
-                        recognizer.onEnd = (details) {
-                          if (recognizer._cancelledByPointerCancel) {
-                            _handleCancel();
-                          } else {
-                            _handleEnd(details);
-                          }
-                        };
-                        recognizer.onCancel = _handleCancel;
-                      },
-                    ),
-              },
+            return _dragDetector(
+              acceptPointer: _allowRootPointer,
+              gestureSettings: gestureSettings,
               child: ClipRect(
                 child: AnimatedBuilder(
                   animation: _controller,
@@ -539,6 +514,7 @@ class _PushDrawerState extends State<PushDrawer>
                       policy: policy,
                       width: width,
                       shown: shown,
+                      gestureSettings: gestureSettings,
                     );
                   },
                 ),
@@ -550,52 +526,61 @@ class _PushDrawerState extends State<PushDrawer>
     );
   }
 
+  RawGestureDetector _dragDetector({
+    required bool Function(PointerDownEvent) acceptPointer,
+    required DeviceGestureSettings? gestureSettings,
+    required Widget child,
+  }) => RawGestureDetector(
+    behavior: HitTestBehavior.translucent,
+    gestures: <Type, GestureRecognizerFactory>{
+      _PushDrawerDragGestureRecognizer:
+          GestureRecognizerFactoryWithHandlers<
+            _PushDrawerDragGestureRecognizer
+          >(() => _PushDrawerDragGestureRecognizer(debugOwner: this), (
+            recognizer,
+          ) {
+            recognizer.acceptPointer = acceptPointer;
+            recognizer.isOpening = () => _pointerOpening;
+            recognizer.dragStartBehavior = DragStartBehavior.start;
+            recognizer.gestureSettings = gestureSettings;
+            recognizer.onDown = _handleDown;
+            recognizer.onStart = _handleStart;
+            recognizer.onUpdate = _handleUpdate;
+            recognizer.onEnd = (details) {
+              if (recognizer._cancelledByPointerCancel) {
+                _handleCancel();
+              } else {
+                _handleEnd(details);
+              }
+            };
+            recognizer.onCancel = _handleCancel;
+          }),
+    },
+    child: child,
+  );
+
   Widget _buildScene(
     BuildContext context, {
     required PircMotionPolicy policy,
     required double width,
     required double shown,
+    required DeviceGestureSettings? gestureSettings,
   }) {
     final colors = PircColorTokens.of(context);
     final open = widget.open;
     final following = policy.moves || _dragging;
-    final target = _animationTarget;
-    final pending = _pendingExternalTarget;
-    final targetOpen = target != null
-        ? target > 0.5
-        : pending != null
-        ? pending > 0.5
-        : open;
     final pageExcluded =
         open || _closingFromOpen || (_dragging && !_dragOpening);
     final pageSemanticsExcluded = pageExcluded || _dragging;
-    final page = Stack(
-      fit: StackFit.expand,
-      children: [
-        ExcludeFocus(
-          excluding: pageExcluded,
-          child: ExcludeSemantics(
-            excluding: pageSemanticsExcluded,
-            child: widget.child,
-          ),
+    final page = IgnorePointer(
+      ignoring: pageSemanticsExcluded,
+      child: ExcludeFocus(
+        excluding: pageExcluded,
+        child: ExcludeSemantics(
+          excluding: pageSemanticsExcluded,
+          child: widget.child,
         ),
-        if (shown > 0)
-          Positioned.fill(
-            child: Semantics(
-              button: true,
-              label: widget.closeLabel,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: open ? widget.onClose : null,
-                child: ColoredBox(
-                  color: colors['scrim'].withValues(
-                    alpha: colors['scrim'].a * shown,
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
+      ),
     );
 
     final drawerInteractive =
@@ -621,22 +606,39 @@ class _PushDrawerState extends State<PushDrawer>
       ),
     );
 
-    final pageOffset = following ? width * shown : (targetOpen ? width : 0.0);
     final drawerOffset = following ? width * (shown - 1) : 0.0;
     final drawerOpacity = following ? 1.0 : shown;
+    final scrimLeft = drawerOffset + width;
     // One wrapper shape for every motion policy so changing the preference
     // never remounts the page or the drawer state.
     return Stack(
       fit: StackFit.expand,
       children: [
-        Positioned.fill(
-          child: Transform.translate(
-            offset: Offset(pageOffset, 0),
-            child: page,
-          ),
-        ),
+        Positioned.fill(key: const ValueKey('pirc-drawer-page'), child: page),
         if (shown > 0)
           Positioned(
+            key: const ValueKey('pirc-drawer-scrim'),
+            left: scrimLeft,
+            top: 0,
+            bottom: 0,
+            right: 0,
+            child: Semantics(
+              button: true,
+              label: widget.closeLabel,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: open ? widget.onClose : null,
+                child: ColoredBox(
+                  color: colors['scrim'].withValues(
+                    alpha: colors['scrim'].a * shown,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (shown > 0)
+          Positioned(
+            key: const ValueKey('pirc-drawer-panel'),
             left: 0,
             top: 0,
             bottom: 0,
@@ -649,6 +651,18 @@ class _PushDrawerState extends State<PushDrawer>
               ),
             ),
           ),
+        Positioned(
+          key: const ValueKey('pirc-drawer-edge'),
+          left: _listLeft,
+          top: _listTop,
+          width: PircThresholds.gestureEdge,
+          height: math.max(0.0, _listBottom - _listTop),
+          child: _dragDetector(
+            acceptPointer: _allowEdgePointer,
+            gestureSettings: gestureSettings,
+            child: const SizedBox.expand(),
+          ),
+        ),
       ],
     );
   }
