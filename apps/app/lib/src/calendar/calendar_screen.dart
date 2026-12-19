@@ -11,6 +11,8 @@ import '../connection/data.dart';
 import '../shell/app_drawer.dart';
 import 'calendar_data.dart';
 import 'calendar_forms.dart';
+import 'calendar_month_chooser.dart';
+import 'calendar_month_swipe.dart';
 
 /// Opens [item] in the content pane.
 void openCalendarItem(BuildContext context, CalendarItem item) => context.go(
@@ -66,10 +68,22 @@ Future<void> newTask(BuildContext context, WidgetRef ref) async {
 class CalendarScreen extends ConsumerWidget {
   const CalendarScreen({super.key});
 
+  Future<void> _chooseMonth(BuildContext context, WidgetRef ref) async {
+    final chosen = await showCalendarMonthChooser(
+      context,
+      initial: ref.read(calendarPositionProvider).anchor,
+    );
+    if (chosen == null || !context.mounted) return;
+    ref
+        .read(calendarPositionProvider.notifier)
+        .showMonth(chosen.year, chosen.month);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
+    final colors = PircColorTokens.of(context);
     final position = ref.watch(calendarPositionProvider);
     final moves = ref.read(calendarPositionProvider.notifier);
     final items = ref.watch(calendarItemsProvider);
@@ -113,7 +127,50 @@ class CalendarScreen extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
             child: Row(
               children: [
-                Expanded(child: Text(title, style: text.titleLarge)),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Tooltip(
+                      message: l10n.calendarChooseMonth,
+                      child: Semantics(
+                        button: true,
+                        label: title,
+                        hint: l10n.calendarChooseMonth,
+                        onTap: () => _chooseMonth(context, ref),
+                        excludeSemantics: true,
+                        child: InkWell(
+                          key: const ValueKey('calendar-heading'),
+                          borderRadius: BorderRadius.circular(PircRadius.sm),
+                          onTap: () => _chooseMonth(context, ref),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minHeight: PircSize.touchTargetMin,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: PircSpacing.stackXs,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(title, style: text.titleLarge),
+                                  ),
+                                  const SizedBox(width: PircSpacing.stackXs),
+                                  Icon(
+                                    LucideIcons.chevronDown,
+                                    size: PircSize.iconInline,
+                                    color: colors['text.muted'],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 IconButton(
                   tooltip: l10n.calendarPrevious,
                   icon: const Icon(LucideIcons.chevronLeft),
@@ -153,28 +210,45 @@ class CalendarScreen extends ConsumerWidget {
             ),
           ),
           Expanded(
-            child: switch (items) {
-              AsyncValue(:final value?) => switch (position.view) {
-                CalendarView.month => _Month(position: position, items: value),
-                CalendarView.week => _Days(
-                  days: _daysOf(position),
-                  items: value,
-                ),
-                CalendarView.day => _Day(day: position.anchor, items: value),
-                CalendarView.list => _Days(
-                  days: _daysOf(position),
-                  items: value,
-                  skipEmpty: true,
-                ),
-              },
-              AsyncValue(:final error?) when error is! NotConnected => Center(
-                child: TextButton(
-                  onPressed: () => ref.invalidate(calendarItemsProvider),
-                  child: Text('${l10n.listFailed} ${l10n.retry}'),
-                ),
+            child: CalendarMonthSwipe(
+              key: const ValueKey('calendar-swipe'),
+              enabled: position.view != CalendarView.list,
+              onSwipe: moves.shiftMonth,
+              child: CalendarMonthPage(
+                month: position.anchor,
+                child: switch (items) {
+                  AsyncValue(:final value?) => switch (position.view) {
+                    CalendarView.month => _Month(
+                      position: position,
+                      items: value,
+                    ),
+                    CalendarView.week => _Days(
+                      days: _daysOf(position),
+                      items: value,
+                      skipEmpty: true,
+                      emptyLabel: l10n.calendarWeekEmpty,
+                    ),
+                    CalendarView.day => _Day(
+                      day: position.anchor,
+                      items: value,
+                    ),
+                    CalendarView.list => _Days(
+                      days: _daysOf(position),
+                      items: value,
+                      skipEmpty: true,
+                    ),
+                  },
+                  AsyncValue(:final error?) when error is! NotConnected =>
+                    Center(
+                      child: TextButton(
+                        onPressed: () => ref.invalidate(calendarItemsProvider),
+                        child: Text('${l10n.listFailed} ${l10n.retry}'),
+                      ),
+                    ),
+                  _ => const Center(child: CircularProgressIndicator()),
+                },
               ),
-              _ => const Center(child: CircularProgressIndicator()),
-            },
+            ),
           ),
         ],
       ),
@@ -461,10 +535,12 @@ class _Days extends StatelessWidget {
     required this.days,
     required this.items,
     this.skipEmpty = false,
+    this.emptyLabel,
   });
   final List<DateTime> days;
   final List<CalendarItem> items;
   final bool skipEmpty;
+  final String? emptyLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -474,7 +550,16 @@ class _Days extends StatelessWidget {
       for (final day in days) (day, items.where((i) => i.on(day)).toList()),
     ].where((s) => !skipEmpty || s.$2.isNotEmpty).toList();
     if (sections.isEmpty) {
-      return Center(child: Text(l10n.emptyCalendar));
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(PircSpacing.stackXl),
+          child: Text(
+            emptyLabel ?? l10n.emptyCalendar,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      );
     }
     return ListView(
       children: [

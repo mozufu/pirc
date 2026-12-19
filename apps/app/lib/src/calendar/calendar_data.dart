@@ -44,6 +44,27 @@ class CalendarPositionNotifier extends Notifier<CalendarPosition> {
     DateUtils.dateOnly(ref.read(calendarZoneProvider).now()),
   );
 
+  /// Shows [year]/[month] in the current view, keeping the current day where
+  /// that month has it and clamping it to the month's last day otherwise.
+  void showMonth(int year, int month) {
+    final a = state.anchor;
+    final first = DateTime(year, month, 1);
+    final day = a.day > _daysInMonth(first.year, first.month)
+        ? _daysInMonth(first.year, first.month)
+        : a.day;
+    state = CalendarPosition(
+      state.view,
+      DateTime(first.year, first.month, day),
+    );
+  }
+
+  /// Moves [months] months from the shown month in the current view, keeping
+  /// the day where possible and clamping it at the end of the target month.
+  void shiftMonth(int months) {
+    final a = state.anchor;
+    showMonth(a.year, a.month + months);
+  }
+
   /// The next (or, with [back], the previous) range.
   void step({bool back = false}) {
     final a = state.anchor;
@@ -57,6 +78,8 @@ class CalendarPositionNotifier extends Notifier<CalendarPosition> {
     state = CalendarPosition(state.view, DateUtils.dateOnly(next));
   }
 }
+
+int _daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;
 
 /// The first and last+1 day a view shows. Weeks start on Sunday.
 (DateTime, DateTime) viewRange(CalendarPosition position) {

@@ -2022,6 +2022,24 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get calendarWeekEmpty => '這週沒有排程';
+
+  @override
+  String get calendarChooseMonth => '選擇月份';
+
+  @override
+  String get calendarPreviousYear => '上一年';
+
+  @override
+  String get calendarNextYear => '下一年';
+
+  @override
+  String get calendarPreviousYears => '往前 10 年';
+
+  @override
+  String get calendarNextYears => '往後 10 年';
+
+  @override
   String get projectRemove => '移除專案…';
 
   @override

@@ -2111,6 +2111,24 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get calendarWeekEmpty => 'Nothing scheduled this week';
+
+  @override
+  String get calendarChooseMonth => 'Choose month';
+
+  @override
+  String get calendarPreviousYear => 'Previous year';
+
+  @override
+  String get calendarNextYear => 'Next year';
+
+  @override
+  String get calendarPreviousYears => 'Previous 10 years';
+
+  @override
+  String get calendarNextYears => 'Next 10 years';
+
+  @override
   String get projectRemove => 'Remove project…';
 
   @override

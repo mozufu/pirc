@@ -3818,6 +3818,42 @@ abstract class AppLocalizations {
   /// **'{day} · {count, plural, =1{1 item} other{{count} items}}'**
   String calendarDayCount(String day, int count);
 
+  /// No description provided for @calendarWeekEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing scheduled this week'**
+  String get calendarWeekEmpty;
+
+  /// No description provided for @calendarChooseMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose month'**
+  String get calendarChooseMonth;
+
+  /// No description provided for @calendarPreviousYear.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous year'**
+  String get calendarPreviousYear;
+
+  /// No description provided for @calendarNextYear.
+  ///
+  /// In en, this message translates to:
+  /// **'Next year'**
+  String get calendarNextYear;
+
+  /// No description provided for @calendarPreviousYears.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous 10 years'**
+  String get calendarPreviousYears;
+
+  /// No description provided for @calendarNextYears.
+  ///
+  /// In en, this message translates to:
+  /// **'Next 10 years'**
+  String get calendarNextYears;
+
   /// No description provided for @projectRemove.
   ///
   /// In en, this message translates to:

@@ -1,0 +1,712 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pirc_app/src/calendar/calendar_data.dart';
+import 'package:pirc_app/src/calendar/calendar_month_swipe.dart';
+import 'package:pirc_app/src/calendar/calendar_screen.dart';
+import 'package:pirc_app/src/connection/storage.dart';
+import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_app/src/shell/app_drawer.dart';
+import 'package:pirc_ui/pirc_ui.dart';
+
+import 'support/harness.dart';
+
+final _now = DateTime(2026, 11, 25, 11);
+
+Map<String, Object?> _event(int day, {String title = 'Dentist'}) => {
+  'id': 'event:e1:2026-11-${day.toString().padLeft(2, '0')}T14:00',
+  'type': 'event',
+  'sourceId': 'e1',
+  'title': title,
+  'startAt': DateTime(2026, 11, day, 14).millisecondsSinceEpoch,
+  'endAt': DateTime(2026, 11, day, 15).millisecondsSinceEpoch,
+  'allDay': false,
+  'timezone': zoneOffset(_now),
+  'revision': 1,
+  'originalStart': '2026-11-${day.toString().padLeft(2, '0')}T14:00',
+};
+
+String _monthKey(int year, int month) =>
+    'calendar-month-$year-${month.toString().padLeft(2, '0')}';
+
+Future<(FakeGateway, ProviderContainer)> _calendar(
+  WidgetTester tester, {
+  List<Map<String, Object?>>? items,
+  double width = 1300,
+  double height = 900,
+  bool reduceMotion = false,
+  Map<String, Object> prefs = const {},
+}) async {
+  final g = FakeGateway();
+  g.json['GET /api/calendar'] = (_) => {
+    'items': items ?? const <Object?>[],
+    'nextCursor': null,
+  };
+  g.json['GET /api/schedules'] = (_) => {'schedules': <Object?>[]};
+  final container = await pumpApp(
+    tester,
+    gateway: g,
+    width: width,
+    height: height,
+    location: '/calendar',
+    saved: Saved(
+      prefs: {PrefKeys.gatewayUrl: 'https://gateway.test/', ...prefs},
+    ),
+    overrides: [clockProvider.overrideWithValue(() => _now)],
+    reduceMotion: reduceMotion,
+  );
+  return (g, container);
+}
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _setPosition(
+  WidgetTester tester,
+  ProviderContainer container,
+  CalendarView view,
+  DateTime anchor,
+) async {
+  final moves = container.read(calendarPositionProvider.notifier);
+  moves.show(view);
+  moves.select(anchor);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _swipeGesture(
+  WidgetTester tester, {
+  required bool left,
+  bool settle = true,
+}) async {
+  final finder = find.byKey(const ValueKey('calendar-swipe'));
+  final rect = tester.getRect(finder);
+  final start = Offset(rect.center.dx + (left ? 60 : -60), rect.center.dy);
+  final direction = left ? -1.0 : 1.0;
+  final gesture = await tester.startGesture(start);
+  await gesture.moveBy(Offset(20 * direction, 0));
+  await tester.pump(const Duration(milliseconds: 16));
+  await gesture.moveBy(Offset(100 * direction, 0));
+  await tester.pump(const Duration(milliseconds: 16));
+  await gesture.up();
+  await tester.pump();
+  if (settle) await tester.pumpAndSettle();
+}
+
+Future<void> _swipeLeft(WidgetTester tester) =>
+    _swipeGesture(tester, left: true);
+
+Future<void> _swipeRight(WidgetTester tester) =>
+    _swipeGesture(tester, left: false);
+
+const _sheetKey = ValueKey('pirc-sheet');
+const _headingKey = ValueKey('calendar-heading');
+const _chooserKey = ValueKey('calendar-month-chooser');
+
+void main() {
+  appTest('empty week has a localized state and no empty day headers', (
+    tester,
+  ) async {
+    final (_, container) = await _calendar(tester);
+    container.read(calendarPositionProvider.notifier).show(CalendarView.week);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Nothing scheduled this week'), findsOneWidget);
+    for (var day = 22; day <= 28; day++) {
+      final header = DateFormat.MMMEd('en').format(DateTime(2026, 11, day));
+      expect(find.text(header), findsNothing, reason: 'no empty header $day');
+    }
+    expect(find.byType(CalendarMark), findsNothing);
+  });
+
+  appTest('week shows a header only for days with items', (tester) async {
+    final (_, container) = await _calendar(tester, items: [_event(25)]);
+    container.read(calendarPositionProvider.notifier).show(CalendarView.week);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Nothing scheduled this week'), findsNothing);
+    expect(find.text('Dentist'), findsOneWidget);
+    final nov25 = DateFormat.MMMEd('en').format(DateTime(2026, 11, 25));
+    expect(find.text(nov25), findsOneWidget);
+    for (var day = 22; day <= 28; day++) {
+      if (day == 25) continue;
+      final header = DateFormat.MMMEd('en').format(DateTime(2026, 11, day));
+      expect(find.text(header), findsNothing, reason: 'no empty header $day');
+    }
+  });
+
+  appTest('the heading opens the sheet chooser in every view; cancel keeps '
+      'the view, date and selection', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final (_, container) = await _calendar(tester);
+    final colors = PircColorTokens.of(
+      tester.element(find.byType(CalendarScreen)),
+    );
+    final selectedLabel = DateFormat.yMMMM('en').format(DateTime(2026, 11, 25));
+
+    for (final view in CalendarView.values) {
+      container.read(calendarPositionProvider.notifier).show(view);
+      await tester.pumpAndSettle();
+      expect(find.byKey(_headingKey).hitTestable(), findsOneWidget);
+
+      await _tap(tester, find.byKey(_headingKey));
+      expect(find.byKey(_sheetKey), findsOneWidget);
+      expect(find.byKey(_chooserKey), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(_sheetKey),
+          matching: find.text('Choose month'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byIcon(LucideIcons.check), findsNothing);
+
+      final selectedCell = find.byKey(const ValueKey('calendar-month-2026-11'));
+      expect(
+        tester.getSemantics(selectedCell),
+        isSemantics(
+          label: selectedLabel,
+          isButton: true,
+          isEnabled: true,
+          isSelected: true,
+          hasTapAction: true,
+        ),
+      );
+      final selectedBox = tester.widget<AnimatedContainer>(
+        find.descendant(
+          of: selectedCell,
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      expect(
+        (selectedBox.decoration! as BoxDecoration).color,
+        colors['action.primary'],
+      );
+      final otherCell = find.byKey(const ValueKey('calendar-month-2026-12'));
+      final otherBox = tester.widget<AnimatedContainer>(
+        find.descendant(
+          of: otherCell,
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      expect(
+        (otherBox.decoration! as BoxDecoration).color,
+        colors['surface.subtle'],
+      );
+
+      // A large year jump does not move the current selection.
+      await _tap(tester, find.byKey(const ValueKey('calendar-year-jump-next')));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('calendar-chooser-year')),
+          matching: find.text('2036'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.getSemantics(
+          find.byKey(const ValueKey('calendar-month-2036-11')),
+        ),
+        isSemantics(
+          label: DateFormat.yMMMM('en').format(DateTime(2036, 11)),
+          isButton: true,
+          isEnabled: true,
+          hasTapAction: true,
+        ),
+      );
+
+      await _tap(tester, find.byKey(const ValueKey('calendar-cancel')));
+      expect(find.byKey(_sheetKey), findsNothing);
+      expect(container.read(calendarPositionProvider).view, view);
+      expect(
+        container.read(calendarPositionProvider).anchor,
+        DateTime(2026, 11, 25),
+      );
+    }
+    semantics.dispose();
+  });
+
+  appTest('year jump, month grid pick and end-of-month clamp keep the view', (
+    tester,
+  ) async {
+    final (g, container) = await _calendar(tester);
+    final moves = container.read(calendarPositionProvider.notifier);
+
+    // Rapid year jump and picking a month in the month view.
+    await _tap(tester, find.byKey(_headingKey));
+    await _tap(tester, find.byKey(const ValueKey('calendar-year-jump-next')));
+    await _tap(tester, find.byKey(const ValueKey('calendar-year-prev')));
+    await _tap(tester, find.byKey(const ValueKey('calendar-year-next')));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('calendar-chooser-year')),
+        matching: find.text('2036'),
+      ),
+      findsOneWidget,
+    );
+    await _tap(tester, find.byKey(ValueKey(_monthKey(2036, 2))));
+    expect(find.byKey(_sheetKey), findsNothing);
+    expect(container.read(calendarPositionProvider).view, CalendarView.month);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2036, 2, 25),
+    );
+    expect(find.text('February 2036'), findsOneWidget);
+    expect(g.sent('GET', '/api/calendar'), isNotEmpty);
+
+    final cases = <(CalendarView, DateTime, int, int, DateTime)>[
+      (
+        CalendarView.month,
+        DateTime(2026, 1, 31),
+        2026,
+        2,
+        DateTime(2026, 2, 28),
+      ),
+      (
+        CalendarView.week,
+        DateTime(2026, 3, 31),
+        2026,
+        4,
+        DateTime(2026, 4, 30),
+      ),
+      (CalendarView.day, DateTime(2024, 3, 31), 2024, 2, DateTime(2024, 2, 29)),
+      (
+        CalendarView.list,
+        DateTime(2026, 7, 31),
+        2026,
+        6,
+        DateTime(2026, 6, 30),
+      ),
+    ];
+    for (final (view, anchor, year, month, expected) in cases) {
+      moves.show(view);
+      moves.select(anchor);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(_headingKey));
+      if (year < anchor.year) {
+        await _tap(tester, find.byKey(const ValueKey('calendar-year-prev')));
+        if (anchor.year - year > 1) {
+          await _tap(tester, find.byKey(const ValueKey('calendar-year-prev')));
+        }
+      }
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('calendar-chooser-year')),
+          matching: find.text('$year'),
+        ),
+        findsOneWidget,
+      );
+      await _tap(tester, find.byKey(ValueKey(_monthKey(year, month))));
+      final state = container.read(calendarPositionProvider);
+      expect(state.view, view);
+      expect(state.anchor, expected);
+      if (view == CalendarView.day) {
+        expect(find.byKey(const Key('hour-0')), findsOneWidget);
+        expect(
+          find.text(DateFormat.yMMMEd('en').format(expected)),
+          findsOneWidget,
+        );
+      } else if (view == CalendarView.list) {
+        expect(
+          find.text(DateFormat.yMMMM('en').format(expected)),
+          findsOneWidget,
+        );
+      }
+    }
+  });
+
+  appTest('swipe changes the month in month, week and day views and clamps '
+      'the day at month end', (tester) async {
+    final (_, container) = await _calendar(tester);
+
+    await _setPosition(
+      tester,
+      container,
+      CalendarView.month,
+      DateTime(2026, 1, 31),
+    );
+    await _swipeLeft(tester);
+    expect(container.read(calendarPositionProvider).view, CalendarView.month);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 2, 28),
+    );
+    expect(find.text('February 2026'), findsOneWidget);
+    await _swipeRight(tester);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 1, 28),
+    );
+    expect(find.text('January 2026'), findsOneWidget);
+
+    await _setPosition(
+      tester,
+      container,
+      CalendarView.week,
+      DateTime(2026, 1, 31),
+    );
+    await _swipeLeft(tester);
+    expect(container.read(calendarPositionProvider).view, CalendarView.week);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 2, 28),
+    );
+    expect(find.text('February 2026'), findsOneWidget);
+
+    await _setPosition(
+      tester,
+      container,
+      CalendarView.day,
+      DateTime(2026, 1, 31),
+    );
+    await _swipeLeft(tester);
+    expect(container.read(calendarPositionProvider).view, CalendarView.day);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 2, 28),
+    );
+    expect(find.byKey(const Key('hour-0')), findsOneWidget);
+    expect(
+      find.text(DateFormat.yMMMEd('en').format(DateTime(2026, 2, 28))),
+      findsOneWidget,
+    );
+
+    await _setPosition(
+      tester,
+      container,
+      CalendarView.list,
+      DateTime(2026, 1, 31),
+    );
+    await _swipeLeft(tester);
+    expect(container.read(calendarPositionProvider).view, CalendarView.list);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 1, 31),
+    );
+  });
+
+  appTest('existing arrows keep their step behavior in every view', (
+    tester,
+  ) async {
+    final (_, container) = await _calendar(tester);
+    final moves = container.read(calendarPositionProvider.notifier);
+    final anchor = DateTime(2026, 1, 31);
+    final cases = <(CalendarView, DateTime, DateTime)>[
+      (CalendarView.month, DateTime(2026, 2, 1), DateTime(2025, 12, 1)),
+      (CalendarView.week, DateTime(2026, 2, 7), DateTime(2026, 1, 24)),
+      (CalendarView.day, DateTime(2026, 2, 1), DateTime(2026, 1, 30)),
+      (CalendarView.list, DateTime(2026, 3, 2), DateTime(2026, 1, 1)),
+    ];
+    for (final (view, next, previous) in cases) {
+      moves.show(view);
+      moves.select(anchor);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Next'));
+      expect(container.read(calendarPositionProvider).anchor, next);
+      await _setPosition(tester, container, view, anchor);
+      await _tap(tester, find.byTooltip('Previous'));
+      expect(container.read(calendarPositionProvider).anchor, previous);
+    }
+  });
+
+  appTest('month swipe follows full, reduced and off motion', (tester) async {
+    final (_, container) = await _calendar(tester);
+    await _setPosition(
+      tester,
+      container,
+      CalendarView.month,
+      DateTime(2026, 11, 25),
+    );
+    await _swipeGesture(tester, left: true, settle: false);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 12, 25),
+    );
+    expect(find.byKey(const ValueKey('calendar-month-slide')), findsOneWidget);
+    expect(find.byKey(const ValueKey('calendar-month-fade')), findsOneWidget);
+    final fullTween = tester.widget<TweenAnimationBuilder<double>>(
+      find.descendant(
+        of: find.byType(CalendarMonthPage),
+        matching: find.byType(TweenAnimationBuilder<double>),
+      ),
+    );
+    expect(fullTween.duration, PircMotion.standard);
+    expect(fullTween.curve, PircMotion.ease);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('calendar-month-slide')), findsOneWidget);
+  });
+
+  appTest('month swipe under reduced motion fades only', (tester) async {
+    final (_, container) = await _calendar(tester, reduceMotion: true);
+    await _setPosition(
+      tester,
+      container,
+      CalendarView.month,
+      DateTime(2026, 11, 25),
+    );
+    await _swipeGesture(tester, left: true, settle: false);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 12, 25),
+    );
+    expect(find.byKey(const ValueKey('calendar-month-slide')), findsNothing);
+    expect(find.byKey(const ValueKey('calendar-month-fade')), findsOneWidget);
+    final reducedTween = tester.widget<TweenAnimationBuilder<double>>(
+      find.descendant(
+        of: find.byType(CalendarMonthPage),
+        matching: find.byType(TweenAnimationBuilder<double>),
+      ),
+    );
+    expect(reducedTween.duration, PircMotion.fast);
+    expect(reducedTween.curve, Curves.linear);
+    await tester.pumpAndSettle();
+  });
+
+  appTest('month swipe with motion off changes instantly', (tester) async {
+    final (_, container) = await _calendar(tester);
+    container
+        .read(motionPreferenceProvider.notifier)
+        .select(PircMotionPreference.off);
+    await _setPosition(
+      tester,
+      container,
+      CalendarView.month,
+      DateTime(2026, 11, 25),
+    );
+    await _swipeGesture(tester, left: true, settle: false);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 12, 25),
+    );
+    expect(find.text('December 2026'), findsOneWidget);
+    expect(find.byKey(const ValueKey('calendar-month-slide')), findsNothing);
+    expect(find.byKey(const ValueKey('calendar-month-fade')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(CalendarMonthPage),
+        matching: find.byType(TweenAnimationBuilder<double>),
+      ),
+      findsNothing,
+    );
+    await tester.pumpAndSettle();
+  });
+
+  appTest('swipe does not take the drawer or back edge gestures', (
+    tester,
+  ) async {
+    final (_, container) = await _calendar(tester, width: 375, height: 812);
+    final before = container.read(calendarPositionProvider).anchor;
+    final swipeRect = tester.getRect(
+      find.byKey(const ValueKey('calendar-swipe')),
+    );
+
+    await tester.flingFrom(
+      Offset(369, swipeRect.center.dy),
+      const Offset(-160, 0),
+      1200,
+    );
+    await tester.pumpAndSettle();
+    expect(container.read(calendarPositionProvider).anchor, before);
+    expect(container.read(drawerOpenProvider), isFalse);
+
+    await tester.flingFrom(
+      Offset(8, swipeRect.center.dy),
+      const Offset(160, 0),
+      1200,
+    );
+    await tester.pumpAndSettle();
+    expect(container.read(drawerOpenProvider), isTrue);
+    expect(container.read(calendarPositionProvider).anchor, before);
+  });
+
+  appTest('vertical scroll and day long-press drag stay with the content', (
+    tester,
+  ) async {
+    final (g, container) = await _calendar(tester);
+    await _setPosition(
+      tester,
+      container,
+      CalendarView.day,
+      DateTime(2026, 11, 25),
+    );
+    final scrollable = find.descendant(
+      of: find.byType(CalendarScreen),
+      matching: find.byType(Scrollable),
+    );
+    expect(scrollable, findsOneWidget);
+    await tester.drag(
+      find.byKey(const ValueKey('calendar-swipe')),
+      const Offset(0, -220),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 11, 25),
+    );
+    expect(
+      tester.state<ScrollableState>(scrollable).position.pixels,
+      greaterThan(0),
+    );
+
+    // A day long press drag still drafts the picked hour range.
+    final from = tester.getCenter(find.byKey(const Key('hour-10')));
+    final to = tester.getCenter(find.byKey(const Key('hour-12')));
+    final gesture = await tester.startGesture(from);
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+    await gesture.moveTo(Offset(from.dx, (from.dy + to.dy) / 2));
+    await tester.pump();
+    await gesture.moveTo(to);
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('New event'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(g.sent('POST', '/api/calendar/events'), isEmpty);
+  });
+
+  appTest('full phone screen shows the chooser, swipe and empty week', (
+    tester,
+  ) async {
+    final (_, container) = await _calendar(
+      tester,
+      width: 375,
+      height: 812,
+      items: [],
+    );
+    expect(find.byKey(_headingKey).hitTestable(), findsOneWidget);
+    await _tap(tester, find.byKey(_headingKey));
+    expect(find.byKey(_chooserKey).hitTestable(), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('calendar-cancel')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await _tap(tester, find.byKey(const ValueKey('calendar-year-jump-next')));
+    await _tap(tester, find.byKey(ValueKey(_monthKey(2036, 3))));
+    expect(find.byKey(_sheetKey), findsNothing);
+    expect(find.text('March 2036'), findsOneWidget);
+
+    container.read(calendarPositionProvider.notifier).show(CalendarView.week);
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing scheduled this week'), findsOneWidget);
+    await _swipeLeft(tester);
+    expect(container.read(calendarPositionProvider).view, CalendarView.week);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2036, 4, 25),
+    );
+    expect(find.text('April 2036'), findsOneWidget);
+    expect(find.text('Nothing scheduled this week'), findsOneWidget);
+  });
+
+  appTest('chooser follows reduced and off motion without checks', (
+    tester,
+  ) async {
+    final (_, container) = await _calendar(tester, reduceMotion: true);
+    await _tap(tester, find.byKey(_headingKey));
+    expect(find.byKey(_chooserKey), findsOneWidget);
+    expect(find.byIcon(LucideIcons.check), findsNothing);
+    final reducedCell = tester.widget<AnimatedContainer>(
+      find.descendant(
+        of: find.byKey(const ValueKey('calendar-month-2026-11')),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    expect(reducedCell.duration, PircMotion.fast);
+    await _tap(tester, find.byKey(const ValueKey('calendar-year-next')));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('calendar-chooser-year')),
+        matching: find.text('2027'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(_chooserKey),
+        matching: find.byType(SlideTransition),
+      ),
+      findsNothing,
+    );
+    await _tap(tester, find.byKey(const ValueKey('calendar-cancel')));
+
+    container
+        .read(motionPreferenceProvider.notifier)
+        .select(PircMotionPreference.off);
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byKey(_headingKey));
+    expect(find.byKey(_chooserKey), findsOneWidget);
+    final offCell = tester.widget<AnimatedContainer>(
+      find.descendant(
+        of: find.byKey(const ValueKey('calendar-month-2026-11')),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    expect(offCell.duration, Duration.zero);
+    await _tap(tester, find.byKey(const ValueKey('calendar-year-next')));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('calendar-chooser-year')),
+        matching: find.text('2027'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(_chooserKey),
+        matching: find.byType(SlideTransition),
+      ),
+      findsNothing,
+    );
+  });
+
+  appTest('zh-TW localizes the empty week and month chooser', (tester) async {
+    final (_, container) = await _calendar(
+      tester,
+      width: 375,
+      height: 812,
+      items: [],
+    );
+    container.read(languageProvider.notifier).select('zh-TW');
+    container.read(calendarPositionProvider.notifier).show(CalendarView.week);
+    await tester.pumpAndSettle();
+
+    expect(find.text('這週沒有排程'), findsOneWidget);
+    for (var day = 22; day <= 28; day++) {
+      final header = DateFormat.MMMEd('zh_TW').format(DateTime(2026, 11, day));
+      expect(find.text(header), findsNothing, reason: 'no empty header $day');
+    }
+
+    await _tap(tester, find.byKey(_headingKey));
+    expect(
+      find.descendant(of: find.byKey(_sheetKey), matching: find.text('選擇月份')),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('上一年'), findsOneWidget);
+    expect(find.byTooltip('下一年'), findsOneWidget);
+    expect(find.byTooltip('往前 10 年'), findsOneWidget);
+    expect(find.byTooltip('往後 10 年'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('calendar-month-2026-11')),
+        matching: find.text('11月'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byIcon(LucideIcons.check), findsNothing);
+    await _tap(tester, find.text('取消'));
+    expect(find.byKey(_sheetKey), findsNothing);
+    expect(container.read(calendarPositionProvider).view, CalendarView.week);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 11, 25),
+    );
+  });
+}
