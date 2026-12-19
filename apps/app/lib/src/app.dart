@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -15,6 +14,7 @@ import 'connection/pairing.dart';
 import 'connection/rotation.dart';
 import 'document_host.dart' if (dart.library.io) 'document_host_io.dart';
 import 'first_run/first_run.dart';
+import 'first_run/onboarding_avatar.dart';
 import 'notifications/notification_open.dart';
 import 'platform/app_icon.dart';
 import 'preferences.dart';
@@ -327,10 +327,10 @@ class _PairingSuccessToast extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  LucideIcons.circleCheck,
-                  size: PircSize.iconInline,
-                  color: colors['surface.page'],
+                const OnboardingAvatar(
+                  key: Key('pairing-success-avatar'),
+                  mood: OnboardingMood.success,
+                  diameter: 24,
                 ),
                 const SizedBox(width: PircSpacing.stackSm),
                 Flexible(

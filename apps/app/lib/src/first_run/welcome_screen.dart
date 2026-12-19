@@ -4,6 +4,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../preferences.dart';
+import 'onboarding_avatar.dart';
 
 const double _welcomeMaxWidth = 360;
 const double _brandSize = 96;
@@ -62,7 +63,13 @@ class WelcomeScreen extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Center(child: _WelcomeBrandMark()),
+                          const Center(
+                            child: OnboardingAvatar(
+                              key: Key('welcome-brand-mark'),
+                              mood: OnboardingMood.idle,
+                              diameter: _brandSize,
+                            ),
+                          ),
                           const SizedBox(height: PircSpacing.stackXl),
                           Semantics(
                             header: true,
@@ -103,37 +110,6 @@ class WelcomeScreen extends StatelessWidget {
             );
           },
         ),
-      ),
-    );
-  }
-}
-
-/// The latest pirc app mark, outlined so its rounded edge reads on the
-/// grouped background in both themes. Static until stage 3b connects the F
-/// avatar painter.
-class _WelcomeBrandMark extends StatelessWidget {
-  const _WelcomeBrandMark();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    final radius = BorderRadius.circular(
-      _brandSize *
-          PircBrandMarkPainter.cornerRadius /
-          PircBrandMarkPainter.viewBox,
-    );
-    return DecoratedBox(
-      key: const Key('welcome-brand-mark'),
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        border: Border.all(
-          color: colors['line.strong'],
-          width: PircSize.strokeBorder,
-        ),
-      ),
-      child: PircBrandMark(
-        size: _brandSize,
-        brightness: Theme.of(context).brightness,
       ),
     );
   }

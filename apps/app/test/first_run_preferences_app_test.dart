@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pirc_app/src/first_run/onboarding_avatar.dart';
 import 'package:pirc_app/src/first_run/welcome_screen.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -111,15 +112,21 @@ void main() {
     expect(closeIcon.color, dark['text.secondary']);
     expect(_sheetRoute(tester).barrierColor, dark['scrim']);
     expect(_barrierWidgetColor(tester), dark['scrim']);
-    final brandPaint = tester.widget<CustomPaint>(
-      find.descendant(
-        of: find.byType(PircBrandMark),
-        matching: find.byType(CustomPaint),
-      ),
+    expect(find.byType(OnboardingAvatar), findsOneWidget);
+    expect(
+      tester.widget<OnboardingAvatar>(find.byType(OnboardingAvatar)).mood,
+      OnboardingMood.idle,
     );
     expect(
-      (brandPaint.painter! as PircBrandMarkPainter).brightness,
-      Brightness.dark,
+      tester
+          .widget<PircPotAvatar>(
+            find.descendant(
+              of: find.byType(OnboardingAvatar),
+              matching: find.byType(PircPotAvatar),
+            ),
+          )
+          .surface,
+      PotSurface.profile,
     );
 
     // Language change rebuilds the open sheet's title, rows and welcome

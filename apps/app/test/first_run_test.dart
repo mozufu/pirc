@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/first_run/first_run.dart';
+import 'package:pirc_app/src/first_run/onboarding_avatar.dart';
 import 'package:pirc_app/src/first_run/welcome_screen.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/platform/links.dart';
@@ -743,6 +744,12 @@ void main() {
         expect(_path(container), '/calendar');
         expect(find.byKey(const Key('pairing-success')), findsOneWidget);
         expect(find.text('已配對並連線'), findsOneWidget);
+        expect(find.byType(OnboardingAvatar), findsOneWidget);
+        final successAvatar = tester.widget<OnboardingAvatar>(
+          find.byKey(const Key('pairing-success-avatar')),
+        );
+        expect(successAvatar.mood, OnboardingMood.success);
+        expect(successAvatar.diameter, 24);
         final material = tester.widget<Material>(
           find.byKey(const Key('pairing-success')),
         );

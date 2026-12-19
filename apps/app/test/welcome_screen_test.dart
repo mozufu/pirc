@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/src/connection/storage.dart';
+import 'package:pirc_app/src/first_run/onboarding_avatar.dart';
 import 'package:pirc_app/src/first_run/welcome_screen.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -34,8 +36,32 @@ Future<void> _openPreferences(WidgetTester tester) async {
 bool _selected(WidgetTester tester, Key key) =>
     tester.widget<PircOptionRow>(find.byKey(key)).selected;
 
+double _contrast(Color a, Color b) {
+  double linear(double channel) => channel <= 0.03928
+      ? channel / 12.92
+      : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
+  double luminance(Color color) =>
+      0.2126 * linear(color.r) +
+      0.7152 * linear(color.g) +
+      0.0722 * linear(color.b);
+  final la = luminance(a);
+  final lb = luminance(b);
+  final hi = la > lb ? la : lb;
+  final lo = la > lb ? lb : la;
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+Color _avatarColor(WidgetTester tester) => tester
+    .widget<PircPotAvatar>(
+      find.descendant(
+        of: find.byType(OnboardingAvatar),
+        matching: find.byType(PircPotAvatar),
+      ),
+    )
+    .color;
+
 void main() {
-  testWidgets('welcome shows the static brand mark, short copy and one '
+  testWidgets('welcome shows the onboarding avatar, short copy and one '
       'primary action', (tester) async {
     var starts = 0;
     await pumpFirstRunApp(tester, WelcomeScreen(onStart: () => starts++));
@@ -46,17 +72,29 @@ void main() {
     );
     expect(find.text('Get started'), findsOneWidget);
     expect(find.text('Language & appearance'), findsOneWidget);
-    expect(find.byType(PircBrandMark), findsOneWidget);
-    expect(tester.getSize(find.byType(PircBrandMark)), const Size(96, 96));
-    final custom = tester.widget<CustomPaint>(
+    expect(find.byType(OnboardingAvatar), findsOneWidget);
+    expect(tester.getSize(find.byType(OnboardingAvatar)), const Size(96, 96));
+    expect(
+      tester.widget<OnboardingAvatar>(find.byType(OnboardingAvatar)).mood,
+      OnboardingMood.idle,
+    );
+    expect(find.byType(PircBrandMark), findsNothing);
+    final avatar = tester.widget<PircPotAvatar>(
       find.descendant(
-        of: find.byType(PircBrandMark),
-        matching: find.byType(CustomPaint),
+        of: find.byType(OnboardingAvatar),
+        matching: find.byType(PircPotAvatar),
       ),
     );
+    expect(avatar.surface, PotSurface.profile);
+    expect(avatar.shapeId, 'blob');
+    expect(avatar.mode, PotMode.creature);
+    expect(avatar.excludeSemantics, isTrue);
     expect(
-      (custom.painter! as PircBrandMarkPainter).brightness,
-      Brightness.light,
+      _contrast(
+        avatar.color,
+        PircTheme.colors(Brightness.light)['surface.grouped']!,
+      ),
+      greaterThanOrEqualTo(3),
     );
     expect(tester.binding.transientCallbackCount, 0);
     expect(find.byKey(_sheetKey), findsNothing);
@@ -99,15 +137,13 @@ void main() {
       ).brightness,
       Brightness.dark,
     );
-    final brandPaint = tester.widget<CustomPaint>(
-      find.descendant(
-        of: find.byType(PircBrandMark),
-        matching: find.byType(CustomPaint),
-      ),
-    );
+    expect(find.byType(OnboardingAvatar), findsOneWidget);
     expect(
-      (brandPaint.painter! as PircBrandMarkPainter).brightness,
-      Brightness.dark,
+      _contrast(
+        _avatarColor(tester),
+        PircTheme.colors(Brightness.dark)['surface.grouped']!,
+      ),
+      greaterThanOrEqualTo(3),
     );
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString(PrefKeys.appearance), 'dark');
@@ -254,6 +290,7 @@ void main() {
       expect(titleData.flagsCollection.isHeader, isTrue);
       expect(find.bySemanticsLabel('Get started'), findsOneWidget);
       expect(find.bySemanticsLabel('Language & appearance'), findsOneWidget);
+      expect(find.bySemanticsLabel('pirc'), findsNothing);
 
       await _openPreferences(tester);
       expect(find.semantics.byLabel('Get started'), findsNothing);
