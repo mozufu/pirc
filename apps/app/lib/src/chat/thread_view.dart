@@ -1,4 +1,6 @@
-import 'package:flutter/foundation.dart' show listEquals;
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show Listenable, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -392,6 +394,10 @@ class _DayLine extends StatelessWidget {
 /// `c-composer`): the field over the tools row with the send button.
 /// [onSend] gets the trimmed text and answers whether it was sent (the
 /// field is then emptied; otherwise the draft stays).
+///
+/// With [onStop], the send arrow becomes a stop button while a reply can be
+/// stopped; [stopping] disables that button while the host confirms. The
+/// field, focus and draft stay as they are either way.
 class ThreadComposer extends StatefulWidget {
   const ThreadComposer({
     super.key,
@@ -401,6 +407,8 @@ class ThreadComposer extends StatefulWidget {
     this.above,
     this.tools = const [],
     this.controller,
+    this.onStop,
+    this.stopping = false,
   });
 
   final String hint;
@@ -420,11 +428,19 @@ class ThreadComposer extends StatefulWidget {
   /// Shown inside the composer above the field (group targets).
   final Widget? above;
 
+  /// Stops the reply in flight; null shows the send arrow.
+  final VoidCallback? onStop;
+
+  /// True while a stop request waits for the host: the stop button is
+  /// disabled and reads "Stopping reply…".
+  final bool stopping;
+
   @override
   State<ThreadComposer> createState() => _ThreadComposerState();
 }
 
-class _ThreadComposerState extends State<ThreadComposer> {
+class _ThreadComposerState extends State<ThreadComposer>
+    with TickerProviderStateMixin {
   TextEditingController? _own;
   TextEditingController get _text =>
       widget.controller ?? (_own ??= TextEditingController());
@@ -434,6 +450,15 @@ class _ThreadComposerState extends State<ThreadComposer> {
   TextRange _lastComposing = TextRange.empty;
   int _textVersion = 0;
 
+  late final AnimationController _arrow;
+  late final AnimationController _stop;
+  late final Listenable _icons;
+  PircMotionPolicy _policy = const PircMotionPolicy(PircMotionLevel.full);
+  Duration _arrowDuration = PircMotion.fast;
+  Duration _stopDuration = PircMotion.standard;
+  Curve _arrowCurve = PircMotion.ease;
+  Curve _stopCurve = PircMotion.springCurve;
+
   @override
   void initState() {
     super.initState();
@@ -442,6 +467,33 @@ class _ThreadComposerState extends State<ThreadComposer> {
     _lastComposing = controller.value.composing;
     _hasText = controller.text.trim().isNotEmpty;
     controller.addListener(_onTextChanged);
+    final showStop = _showsStop;
+    _arrow = AnimationController(
+      vsync: this,
+      duration: _arrowDuration,
+      value: showStop ? 0 : 1,
+      animationBehavior: AnimationBehavior.preserve,
+    );
+    _stop = AnimationController(
+      vsync: this,
+      duration: _stopDuration,
+      value: showStop ? 1 : 0,
+      animationBehavior: AnimationBehavior.preserve,
+    );
+    _icons = Listenable.merge([_arrow, _stop]);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = PircMotionPolicy.of(context);
+    final changed = next != _policy;
+    _policy = next;
+    _arrowDuration = next.transition(PircMotion.fast);
+    _stopDuration = next.transition(PircMotion.standard);
+    _arrowCurve = next.transitionCurve(PircMotion.ease);
+    _stopCurve = next.transitionCurve(PircMotion.springCurve);
+    if (changed) _syncIcons();
   }
 
   @override
@@ -457,13 +509,46 @@ class _ThreadComposerState extends State<ThreadComposer> {
       _textVersion++;
       _hasText = next.text.trim().isNotEmpty;
     }
+    final wasStop = old.stopping || old.onStop != null;
+    final isStop = widget.stopping || widget.onStop != null;
+    if (wasStop != isStop) _syncIcons();
   }
 
   @override
   void dispose() {
+    _arrow.dispose();
+    _stop.dispose();
     _text.removeListener(_onTextChanged);
     _own?.dispose();
     super.dispose();
+  }
+
+  bool get _showsStop => widget.stopping || widget.onStop != null;
+
+  void _syncIcons() {
+    final arrowTarget = _showsStop ? 0.0 : 1.0;
+    final stopTarget = _showsStop ? 1.0 : 0.0;
+    if (_policy.isOff) {
+      _arrow.stop();
+      _arrow.value = arrowTarget;
+      _stop.stop();
+      _stop.value = stopTarget;
+      return;
+    }
+    if (_arrow.value != arrowTarget || _arrow.isAnimating) {
+      _arrow.animateTo(
+        arrowTarget,
+        duration: _arrowDuration,
+        curve: Curves.linear,
+      );
+    }
+    if (_stop.value != stopTarget || _stop.isAnimating) {
+      _stop.animateTo(
+        stopTarget,
+        duration: _stopDuration,
+        curve: Curves.linear,
+      );
+    }
   }
 
   void _onTextChanged() {
@@ -481,6 +566,7 @@ class _ThreadComposerState extends State<ThreadComposer> {
   }
 
   Future<void> _send() async {
+    if (widget.stopping || widget.onStop != null) return;
     final controller = _text;
     final version = _textVersion;
     final body = controller.text.trim();
@@ -499,12 +585,74 @@ class _ThreadComposerState extends State<ThreadComposer> {
     });
   }
 
+  Widget _buildIcon({required bool sendMode, required bool sending}) {
+    final policy = _policy;
+    return AnimatedBuilder(
+      animation: _icons,
+      builder: (context, _) {
+        if (sendMode && sending && _stop.value == 0) {
+          return const SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          );
+        }
+        final arrow = _arrowCurve.transform(_arrow.value);
+        final stop = _stopCurve.transform(_stop.value);
+        final moves = policy.moves;
+        final arrowLayer = Opacity(
+          key: const ValueKey('thread-send-arrow'),
+          opacity: arrow.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: moves ? Offset(0, -8 * (1 - arrow)) : Offset.zero,
+            child: Transform.scale(
+              scale: moves ? 0.6 + 0.4 * arrow : 1.0,
+              child: const Icon(LucideIcons.arrowUp, size: 18),
+            ),
+          ),
+        );
+        final stopLayer = Opacity(
+          key: const ValueKey('thread-stop-icon'),
+          opacity: stop.clamp(0.0, 1.0),
+          child: Transform.rotate(
+            angle: moves ? -math.pi / 4 * (1 - stop) : 0,
+            child: Transform.scale(
+              scale: moves ? 0.5 + 0.5 * stop : 1.0,
+              child: const _ComposerStopGlyph(),
+            ),
+          ),
+        );
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            if (_arrow.value > 0)
+              IgnorePointer(child: ExcludeSemantics(child: arrowLayer)),
+            if (_stop.value > 0)
+              IgnorePointer(child: ExcludeSemantics(child: stopLayer)),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final elevation = Theme.of(context).extension<PircElevationTokens>();
-    final canSend = widget.enabled && !_sending && _hasText;
+    final showStop = _showsStop;
+    final isStopping = widget.stopping;
+    final sendMode = !showStop;
+    final canSend = sendMode && widget.enabled && !_sending && _hasText;
+    final canStop =
+        showStop && !isStopping && widget.enabled && widget.onStop != null;
+    final onPressed = sendMode
+        ? (canSend ? _send : null)
+        : (canStop ? widget.onStop : null);
+    final tooltip = isStopping
+        ? l10n.replyStopping
+        : showStop
+        ? l10n.stopThisReply
+        : l10n.send;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         PircSpacing.composerSideInset,
@@ -526,6 +674,7 @@ class _ThreadComposerState extends State<ThreadComposer> {
               key: const ValueKey('thread-composer-field'),
               controller: _text,
               enabled: widget.enabled,
+              onEditingComplete: showStop ? () {} : null,
               minLines: 1,
               maxLines: 8,
               style: TextStyle(
@@ -559,7 +708,7 @@ class _ThreadComposerState extends State<ThreadComposer> {
                     dimension: PircSize.composerButton,
                     child: IconButton(
                       key: const ValueKey('thread-send'),
-                      tooltip: l10n.send,
+                      tooltip: tooltip,
                       padding: EdgeInsets.zero,
                       style: IconButton.styleFrom(
                         minimumSize: const Size.square(PircSize.composerButton),
@@ -568,13 +717,8 @@ class _ThreadComposerState extends State<ThreadComposer> {
                         disabledBackgroundColor: colors['surface.subtle'],
                         disabledForegroundColor: colors['text.faint'],
                       ),
-                      onPressed: canSend ? _send : null,
-                      icon: _sending
-                          ? const SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(LucideIcons.arrowUp, size: 18),
+                      onPressed: onPressed,
+                      icon: _buildIcon(sendMode: sendMode, sending: _sending),
                     ),
                   ),
                 ],
@@ -585,4 +729,24 @@ class _ThreadComposerState extends State<ThreadComposer> {
       ),
     );
   }
+}
+
+/// The filled stop square of the chat composer (F §6.2: 12 of 24 units in
+/// the 18 px icon box), in the button's icon colour so disabling dims it.
+class _ComposerStopGlyph extends StatelessWidget {
+  const _ComposerStopGlyph();
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 18,
+    child: Center(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: IconTheme.of(context).color,
+          borderRadius: BorderRadius.circular(1.9),
+        ),
+        child: const SizedBox.square(dimension: 9),
+      ),
+    ),
+  );
 }
