@@ -639,6 +639,17 @@ void main() {
       expect(container.read(pairingSuccessProvider), isFalse);
       expect(find.text(_pairingSuccess), findsNothing);
       expect(_path(container), '/pair');
+      // Saving credentials alone must not produce the success crescent.
+      await tester.pumpAndSettle();
+      expect(find.byType(PircPotAvatar), findsOneWidget);
+      expect(
+        tester
+            .widget<PircPotAvatar>(find.byType(PircPotAvatar))
+            .presentation
+            .mood,
+        PotMood.thinking,
+      );
+      await _capture(tester, 'pairing_connecting', 375, mode);
 
       gateway.release();
       await tester.pumpAndSettle();
@@ -650,6 +661,15 @@ void main() {
       expect(find.text('Work'), findsWidgets);
       expect(find.byKey(const Key('pairing-success')), findsOneWidget);
       expect(find.text(_pairingSuccess), findsOneWidget);
+      final successFace = find.descendant(
+        of: find.byKey(const Key('pairing-success')),
+        matching: find.byType(PircPotAvatar),
+      );
+      expect(successFace, findsOneWidget);
+      expect(
+        tester.widget<PircPotAvatar>(successFace).presentation.mood,
+        PotMood.done,
+      );
       // The compact bottom tabs stay clear of the toast.
       expect(
         tester.getRect(find.byKey(const Key('pairing-success'))).bottom,

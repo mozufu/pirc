@@ -1263,7 +1263,18 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
         !hadConnection &&
         !restoringSession;
     if (freshConnecting) {
-      return LoadingOverlay(title: l10n.loadingTitle, note: l10n.loadingNote);
+      // This blocking page replaces the pairing route while a newly saved
+      // token connects. Keep thinking until the connection is really online.
+      return LoadingOverlay(
+        title: l10n.loadingTitle,
+        note: l10n.loadingNote,
+        indicator: connection.pairingInProgress && !ref.watch(isWebProvider)
+            ? const OnboardingAvatar(
+                mood: OnboardingMood.thinking,
+                diameter: _pairingAvatarDiameter,
+              )
+            : null,
+      );
     }
 
     // A retry after a real session exists may pass through connecting with

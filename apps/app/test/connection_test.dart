@@ -327,6 +327,14 @@ void main() {
     );
     expect(container.read(routerProvider).state.uri.path, '/pair');
     expect(find.byType(LoadingOverlay), findsOneWidget);
+    expect(
+      tester
+          .widget<PircPotAvatar>(find.byType(PircPotAvatar))
+          .presentation
+          .mood,
+      PotMood.thinking,
+    );
+    expect(find.byType(PircProgress), findsNothing);
     expect(find.byKey(const Key('pairing-submit')), findsNothing);
     expect(
       find.byKey(const Key('pairing-link'), skipOffstage: false),
@@ -964,6 +972,8 @@ void main() {
       );
       await tester.pump();
       expect(find.byType(LoadingOverlay), findsOneWidget);
+      expect(find.byType(PircPotAvatar), findsNothing);
+      expect(find.byType(PircProgress), findsOneWidget);
       expect(
         find.text('Reconnecting and fetching the latest state…'),
         findsOneWidget,

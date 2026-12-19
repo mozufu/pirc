@@ -71,10 +71,18 @@ class ConnectionBanner extends StatelessWidget {
 /// (`c-loading`). It shows no buttons: nothing can be acted on until the
 /// state is known.
 class LoadingOverlay extends StatelessWidget {
-  const LoadingOverlay({super.key, required this.title, this.note});
+  const LoadingOverlay({
+    super.key,
+    required this.title,
+    this.note,
+    this.indicator,
+  });
 
   final String title;
   final String? note;
+
+  /// An optional status illustration in place of the progress indicator.
+  final Widget? indicator;
 
   @override
   Widget build(BuildContext context) {
@@ -88,10 +96,11 @@ class LoadingOverlay extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              PircProgress(
-                size: PircProgressSize.block,
-                color: colors['accent.default'],
-              ),
+              indicator ??
+                  PircProgress(
+                    size: PircProgressSize.block,
+                    color: colors['accent.default'],
+                  ),
               const SizedBox(height: PircSpacing.stackLg),
               Text(title, style: text.titleSmall, textAlign: TextAlign.center),
               if (note != null) ...[
