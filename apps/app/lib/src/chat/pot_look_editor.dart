@@ -1084,22 +1084,17 @@ class _ModeChipState extends State<_ModeChip> {
                 width: PircSize.strokeFocus,
               ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 6,
-              children: [
-                if (selected)
-                  Icon(LucideIcons.check, size: 16, color: foreground),
-                Text(
-                  widget.label,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontSize: 14,
-                    height: 20 / 14,
-                    fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
-                    color: foreground,
-                  ),
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                widget.label,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontSize: 14,
+                  height: 20 / 14,
+                  fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+                  color: foreground,
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -1109,7 +1104,7 @@ class _ModeChipState extends State<_ModeChip> {
 }
 
 /// A 48 px hit target around a 32 px color swatch, with a selected ring and
-/// check mark and a visible keyboard focus ring.
+/// a visible keyboard focus ring.
 class _SwatchButton extends StatefulWidget {
   const _SwatchButton({
     super.key,
@@ -1139,15 +1134,6 @@ class _SwatchButtonState extends State<_SwatchButton> {
   }
 
   void _activate() => widget.onTap();
-
-  Color _checkColor() {
-    final background = widget.color;
-    final luminance =
-        0.299 * background.r + 0.587 * background.g + 0.114 * background.b;
-    return luminance < PircPot.eyeLuminanceThreshold
-        ? PircPot.eyeLight
-        : PircPot.eyeDark;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1208,15 +1194,6 @@ class _SwatchButtonState extends State<_SwatchButton> {
                     color: widget.color,
                     shape: BoxShape.circle,
                   ),
-                  child: selected
-                      ? Center(
-                          child: Icon(
-                            LucideIcons.check,
-                            size: 16,
-                            color: _checkColor(),
-                          ),
-                        )
-                      : null,
                 ),
               ),
             ),
@@ -1227,8 +1204,8 @@ class _SwatchButtonState extends State<_SwatchButton> {
   }
 }
 
-/// A shape picture with a selected inner frame and check mark. Used both in
-/// the horizontal main strip and in the labeled grid sheet.
+/// A shape picture with a selected inner frame. Used both in the horizontal
+/// main strip and in the labeled grid sheet.
 class _ShapeTile extends StatefulWidget {
   const _ShapeTile({
     super.key,
@@ -1331,39 +1308,13 @@ class _ShapeTileState extends State<_ShapeTile> {
                   ),
                 ),
                 padding: const EdgeInsets.all(4),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.center,
-                  children: [
-                    _ShapePreview(
-                      shapeId: widget.shapeId,
-                      seed: widget.seed,
-                      color: widget.color,
-                      diameter: widget.showLabel ? 44 : 38,
-                    ),
-                    if (selected)
-                      Positioned(
-                        top: 0,
-                        right: 0,
-                        child: Container(
-                          width: 16,
-                          height: 16,
-                          decoration: BoxDecoration(
-                            color: colors['accent.default'],
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: colors['surface.layer'],
-                              width: 1.5,
-                            ),
-                          ),
-                          child: Icon(
-                            LucideIcons.check,
-                            size: 10,
-                            color: colors['accent.on'],
-                          ),
-                        ),
-                      ),
-                  ],
+                child: Center(
+                  child: _ShapePreview(
+                    shapeId: widget.shapeId,
+                    seed: widget.seed,
+                    color: widget.color,
+                    diameter: widget.showLabel ? 44 : 38,
+                  ),
                 ),
               ),
               if (widget.showLabel) ...[
