@@ -31,9 +31,13 @@ Widget _tabsFrame({
   required int badge,
   required int selectedIndex,
   double textScale = 1,
+  double keyboardInset = 0,
   ValueChanged<int>? onSelected,
 }) => MediaQuery(
-  data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+  data: MediaQueryData(
+    textScaler: TextScaler.linear(textScale),
+    viewInsets: EdgeInsets.only(bottom: keyboardInset),
+  ),
   child: MaterialApp(
     theme: PircTheme.of(Brightness.light),
     home: AdaptiveScaffold(
@@ -604,5 +608,94 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'rail scrolls to every tab when the keyboard reduces the height',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(812, 375);
+      addTearDown(tester.view.reset);
+      var selected = -1;
+      await tester.pumpWidget(
+        _tabsFrame(
+          badge: 100,
+          selectedIndex: 0,
+          keyboardInset: 120,
+          onSelected: (index) => selected = index,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final scroll = find.descendant(
+        of: find.byType(AdaptiveScaffold),
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(scroll, findsOneWidget);
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(of: scroll, matching: find.byType(Scrollable)),
+          )
+          .position;
+      final viewport = tester.getRect(scroll);
+      expect(viewport.height, closeTo(255, 0.01));
+      expect(position.maxScrollExtent, closeTo(9, 0.01));
+      expect(
+        tester.getRect(find.text('Calendar')).bottom,
+        greaterThan(viewport.bottom),
+        reason: 'the last tab starts clipped in the reduced rail',
+      );
+      for (var index = 0; index < _tabLabels.length; index++) {
+        await tester.ensureVisible(find.text(_tabLabels[index]));
+        await tester.pumpAndSettle();
+        final label = tester.getRect(find.text(_tabLabels[index]));
+        expect(label.top, greaterThanOrEqualTo(viewport.top - 0.01));
+        expect(label.bottom, lessThanOrEqualTo(viewport.bottom + 0.01));
+        await tester.tap(find.text(_tabLabels[index]));
+        await tester.pumpAndSettle();
+        expect(selected, index);
+      }
+    },
+  );
+
+  testWidgets('rail scrolls when its height is directly constrained', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(812, 900);
+    addTearDown(tester.view.reset);
+    var selected = -1;
+    await tester.pumpWidget(
+      _tabsFrame(
+        badge: 12,
+        selectedIndex: 0,
+        onSelected: (index) => selected = index,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scroll = find.descendant(
+      of: find.byType(AdaptiveScaffold),
+      matching: find.byType(SingleChildScrollView),
+    );
+    final state = tester.state<ScrollableState>(
+      find.descendant(of: scroll, matching: find.byType(Scrollable)),
+    );
+    expect(state.position.maxScrollExtent, 0);
+    tester.view.physicalSize = const Size(812, 180);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final viewport = tester.getRect(scroll);
+    expect(viewport.height, closeTo(180, 0.01));
+    expect(state.position.maxScrollExtent, closeTo(84, 0.01));
+    for (var index = 0; index < _tabLabels.length; index++) {
+      await tester.ensureVisible(find.text(_tabLabels[index]));
+      await tester.pumpAndSettle();
+      final label = tester.getRect(find.text(_tabLabels[index]));
+      expect(label.top, greaterThanOrEqualTo(viewport.top - 0.01));
+      expect(label.bottom, lessThanOrEqualTo(viewport.bottom + 0.01));
+      await tester.tap(find.text(_tabLabels[index]));
+      await tester.pumpAndSettle();
+      expect(selected, index);
+    }
   });
 }

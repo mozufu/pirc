@@ -1328,60 +1328,68 @@ class _Rail extends StatelessWidget {
         width: width,
         child: Column(
           children: [
-            const SizedBox(height: PircSpacing.stackSm),
-            for (final (index, destination) in destinations.indexed)
-              Semantics(
-                selected: index == selectedIndex,
-                button: true,
-                child: InkWell(
-                  onTap: () => onSelected(index),
-                  child: SizedBox(
-                    width: width,
-                    height: 64,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        SizedBox(
-                          width: 48,
-                          height: 32,
-                          child: Center(
-                            child: IconTheme.merge(
-                              data: IconThemeData(
-                                size: PircSize.iconBar,
-                                color: index == selectedIndex
-                                    ? colors['accent.onSoft']
-                                    : colors['text.muted'],
-                              ),
-                              child: badged(
-                                destination,
-                                index == selectedIndex
-                                    ? destination.selectedIcon ??
-                                          destination.icon
-                                    : destination.icon,
-                              ),
+            Expanded(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(height: PircSpacing.stackSm),
+                    for (final (index, destination) in destinations.indexed)
+                      Semantics(
+                        selected: index == selectedIndex,
+                        button: true,
+                        child: InkWell(
+                          onTap: () => onSelected(index),
+                          child: SizedBox(
+                            width: width,
+                            height: 64,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                SizedBox(
+                                  width: 48,
+                                  height: 32,
+                                  child: Center(
+                                    child: IconTheme.merge(
+                                      data: IconThemeData(
+                                        size: PircSize.iconBar,
+                                        color: index == selectedIndex
+                                            ? colors['accent.onSoft']
+                                            : colors['text.muted'],
+                                      ),
+                                      child: badged(
+                                        destination,
+                                        index == selectedIndex
+                                            ? destination.selectedIcon ??
+                                                  destination.icon
+                                            : destination.icon,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                MediaQuery.withClampedTextScaling(
+                                  maxScaleFactor: _maxTabLabelScale,
+                                  child: Text(
+                                    destination.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: label?.copyWith(
+                                      color: index == selectedIndex
+                                          ? colors['accent.onSoft']
+                                          : colors['text.muted'],
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        MediaQuery.withClampedTextScaling(
-                          maxScaleFactor: _maxTabLabelScale,
-                          child: Text(
-                            destination.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: label?.copyWith(
-                              color: index == selectedIndex
-                                  ? colors['accent.onSoft']
-                                  : colors['text.muted'],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                      ),
+                  ],
                 ),
               ),
-            const Spacer(),
+            ),
             ?trailing,
           ],
         ),
