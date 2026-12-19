@@ -587,12 +587,16 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   /// only once the connection is really online.
   OnboardingMood _avatarMood({
     required PairingState pairing,
-    required bool v2,
     required PairingV2State? flow,
     required ConnectionPhase connection,
     required bool expired,
   }) {
-    if (v2 && _v2Mode && flow != null) {
+    if (_v2Mode && flow != null) {
+      if (flow.phase != PairingV2Phase.address &&
+          flow.phase != PairingV2Phase.paired &&
+          flow.problem != null) {
+        return OnboardingMood.failed;
+      }
       return switch (flow.phase) {
         PairingV2Phase.address =>
           _scanProblem != null || flow.problem != null || expired
@@ -692,7 +696,6 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     }
     final mood = _avatarMood(
       pairing: pairing,
-      v2: v2,
       flow: flow,
       connection: connectionPhase,
       expired: expired,

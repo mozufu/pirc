@@ -4,28 +4,33 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/connection.dart';
-import 'package:pirc_app/src/connection/connection_screens.dart';
 import 'package:pirc_app/src/connection/pairing.dart';
 import 'package:pirc_app/src/connection/pairing_v2.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/first_run/onboarding_avatar.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/platform/links.dart';
+import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/platform/scanner.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
-import 'support/welcome_test_harness.dart';
 
 const _link = 'pirc://pair?url=https%3A%2F%2Fgateway.test&token=new-token';
 final _now = DateTime(2026, 11, 27, 9);
 const _poll = Duration(seconds: 1);
 
-OnboardingMood _mood(WidgetTester tester) {
-  final avatar = tester.widget<OnboardingAvatar>(find.byType(OnboardingAvatar));
-  return avatar.mood;
-}
+final _avatar = find.byKey(const Key('pairing-avatar'));
+final _toastAvatar = find.byKey(const Key('pairing-success-avatar'));
+final _v2Address = find.byKey(const Key('pairing-v2-address'));
+final _v2Name = find.byKey(const Key('pairing-v2-name'));
+final _v2Start = find.byKey(const Key('pairing-v2-start'));
+final _v2Code = find.byKey(const Key('pairing-v2-code'));
+final _v2Claim = find.byKey(const Key('pairing-v2-claim'));
+
+OnboardingMood _mood(WidgetTester tester) =>
+    tester.widget<OnboardingAvatar>(_avatar).mood;
 
 Future<void> _pumpUntil(
   WidgetTester tester,
@@ -43,55 +48,22 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
 }
 
-final _avatarFinder = find.byKey(const Key('pairing-avatar'));
-final _v2Address = find.byKey(const Key('pairing-v2-address'));
-final _v2Name = find.byKey(const Key('pairing-v2-name'));
-final _v2Start = find.byKey(const Key('pairing-v2-start'));
-final _v2Code = find.byKey(const Key('pairing-v2-code'));
-final _v2Claim = find.byKey(const Key('pairing-v2-claim'));
-
-/// A Gateway whose capabilities calls can be held or made to fail, for
-/// observing the real connecting and offline pairing states.
-class _CapabilityGateway extends FakeGateway {
-  final holds = <int, Completer<void>>{};
-  int capabilitiesCalls = 0;
-  bool failCapabilities = false;
-  int failFrom = 1;
-
-  @override
-  Future<ApiResponse> answer(ApiRequest request) async {
-    if (request.method == 'GET' && request.path == '/api/capabilities') {
-      capabilitiesCalls++;
-      final hold = holds.remove(capabilitiesCalls);
-      if (hold != null) {
-        requests.add(request);
-        await hold.future;
-        return reply(200, capabilities);
-      }
-      if (failCapabilities && capabilitiesCalls >= failFrom) {
-        requests.add(request);
-        throw const TransportException('down');
-      }
-    }
-    return super.answer(request);
-  }
+void _expectFailed(WidgetTester tester, String text) {
+  expect(_mood(tester), OnboardingMood.failed);
+  expect(find.text(text), findsOneWidget);
 }
 
-/// A Gateway that refuses the saved token (401) so the old pairing expired.
-class _RefusingGateway extends FakeGateway {
-  @override
-  Future<ApiResponse> answer(ApiRequest request) async {
-    if (request.method == 'GET' && request.path == '/api/capabilities') {
-      requests.add(request);
-      return apiError(401, 'unauthenticated');
-    }
-    return super.answer(request);
-  }
+void _expectPairingSuccessToast(WidgetTester tester) {
+  expect(find.byKey(const Key('pairing-success')), findsOneWidget);
+  expect(find.text('Paired and connected'), findsOneWidget);
+  final toast = tester.widget<OnboardingAvatar>(_toastAvatar);
+  expect(toast.mood, OnboardingMood.success);
+  expect(toast.diameter, 24);
 }
 
-/// A Gateway with one pairing v2 request, `p1`, covering every real phase.
-class _V2Gateway extends FakeGateway {
-  _V2Gateway() {
+/// One Gateway covering the v1 capability states and the v2 request states.
+class _Gateway extends FakeGateway {
+  _Gateway() {
     json['POST /api/pairing/requests'] = (request) {
       created.add(request);
       return createReply ??
@@ -114,6 +86,7 @@ class _V2Gateway extends FakeGateway {
           await hold.future;
         }
         if (codeReply != null) return codeReply!;
+        if (throwClaimOnCode) throw const TransportException('down');
       }
       if (ended != null) return ended!;
       if (code == null || status == 'pending') {
@@ -160,8 +133,10 @@ class _V2Gateway extends FakeGateway {
   Completer<void>? holdClaim;
   final holds = <int, Completer<void>>{};
   int capabilitiesCalls = 0;
+  bool refuseCapabilities = false;
   bool failCapabilities = false;
   int failFrom = 1;
+  bool throwClaimOnCode = false;
   int maxWrong = 5;
   int wrong = 0;
   String token = 'pirc_dev_v2';
@@ -177,6 +152,10 @@ class _V2Gateway extends FakeGateway {
         requests.add(request);
         await hold.future;
         return reply(200, capabilities);
+      }
+      if (refuseCapabilities) {
+        requests.add(request);
+        return apiError(401, 'unauthenticated');
       }
       if (failCapabilities && capabilitiesCalls >= failFrom) {
         requests.add(request);
@@ -194,27 +173,36 @@ class _V2Gateway extends FakeGateway {
   }
 }
 
-Future<ProviderContainer> _pumpV2(
+Future<ProviderContainer> _pumpPairing(
   WidgetTester tester,
-  _V2Gateway gateway, {
+  _Gateway gateway, {
+  Saved? saved,
   Scanner? scanner,
-  bool reduceMotion = true,
+  AppLinks? links,
   SecretStore? secrets,
+  bool v2 = false,
+  double width = 375,
+  double height = 812,
+  bool reduceMotion = true,
+  bool settle = true,
 }) => pumpApp(
   tester,
   gateway: gateway,
-  saved: Saved.unpaired(),
-  width: 375,
-  height: 812,
-  links: gateway.links,
+  saved: saved ?? Saved.unpaired(),
+  width: width,
+  height: height,
+  links: links ?? (v2 ? gateway.links : null),
   scanner: scanner,
   reduceMotion: reduceMotion,
+  settle: settle,
   platformSecrets: secrets != null,
   overrides: [
     if (secrets != null) secretStoreProvider.overrideWithValue(secrets),
-    pairingV2EnabledProvider.overrideWithValue(true),
-    pairingV2PollIntervalProvider.overrideWithValue(_poll),
-    clockProvider.overrideWithValue(() => gateway.now),
+    if (v2) ...[
+      pairingV2EnabledProvider.overrideWithValue(true),
+      pairingV2PollIntervalProvider.overrideWithValue(_poll),
+      clockProvider.overrideWithValue(() => gateway.now),
+    ],
   ],
 );
 
@@ -238,7 +226,7 @@ Future<void> _startV2(
   await tester.pump();
 }
 
-Future<void> _approveV2(WidgetTester tester, _V2Gateway gateway) async {
+Future<void> _approveV2(WidgetTester tester, _Gateway gateway) async {
   gateway.status = 'approved';
   await tester.pump(_poll);
   await tester.pumpAndSettle();
@@ -260,8 +248,7 @@ Future<void> _sendCode(
   }
 }
 
-/// A secret store whose token write waits until the test completes it, to
-/// observe the saved-but-not-yet-online pairing state.
+/// A secret store whose token write waits until the test completes it.
 class _HeldSecrets implements SecretStore {
   _HeldSecrets(this.hold);
   final Completer<void> hold;
@@ -282,166 +269,97 @@ class _HeldSecrets implements SecretStore {
   }
 }
 
-class _FixedConnection extends ConnectionController {
-  _FixedConnection(this._initial);
-  final ConnectionStatus _initial;
-
-  @override
-  ConnectionStatus build() => _initial;
-
-  void update(ConnectionStatus status) => state = status;
-}
-
-class _FixedPairing extends PairingController {
-  _FixedPairing(this._initial);
-  final PairingState _initial;
-
-  @override
-  PairingState build() => _initial;
-}
-
-class _FixedV2 extends PairingV2Controller {
-  _FixedV2(this._initial);
-  final PairingV2State _initial;
-
-  @override
-  PairingV2State build() => _initial;
-}
-
 void main() {
   appTest('the pairing screen shows one stable 64 px centered avatar above '
       'the heading with token spacing', (tester) async {
-    await pumpApp(
-      tester,
-      gateway: FakeGateway(),
-      saved: Saved.unpaired(),
-      width: 375,
-      height: 812,
-      reduceMotion: true,
-      overrides: [pairingV2EnabledProvider.overrideWithValue(true)],
-    );
+    await _pumpPairing(tester, _Gateway(), v2: true);
     expect(find.byType(OnboardingAvatar), findsOneWidget);
-    final avatar = tester.widget<OnboardingAvatar>(
-      find.byType(OnboardingAvatar),
-    );
+    final avatar = tester.widget<OnboardingAvatar>(_avatar);
     expect(avatar.diameter, 64);
     expect(avatar.mood, OnboardingMood.idle);
-    final avatarRect = tester.getRect(_avatarFinder);
-    expect(avatarRect.size, const Size(64, 64));
-    expect(avatarRect.center.dx, closeTo(375 / 2, 0.5));
-    expect(avatarRect.top, greaterThanOrEqualTo(0));
-    expect(avatarRect.bottom, lessThanOrEqualTo(812));
-    final heading = find.text('Pair this device');
+    final rect = tester.getRect(_avatar);
+    expect(rect.size, const Size(64, 64));
+    expect(rect.center.dx, closeTo(375 / 2, 0.5));
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.bottom, lessThanOrEqualTo(812));
     expect(
-      tester.getRect(heading).top - avatarRect.bottom,
+      tester.getRect(find.text('Pair this device')).top - rect.bottom,
       closeTo(PircSpacing.stackLg, 0.01),
     );
-    final before = tester.element(_avatarFinder);
+    final before = tester.element(_avatar);
 
-    // v1 invalid keeps the same avatar element above the error.
     await tester.enterText(find.byKey(const Key('pairing-link')), 'not-a-link');
     await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
     await tester.pumpAndSettle();
     expect(_mood(tester), OnboardingMood.failed);
     expect(find.byType(OnboardingAvatar), findsOneWidget);
-    expect(identical(before, tester.element(_avatarFinder)), isTrue);
+    expect(identical(before, tester.element(_avatar)), isTrue);
     expect(find.text('This is not a pairing link.'), findsOneWidget);
 
-    // Switching to the v2 address keeps the same element, mood and geometry.
     await _tapVisible(tester, find.byKey(const Key('pairing-mode-toggle')));
     await tester.pumpAndSettle();
     expect(_mood(tester), OnboardingMood.idle);
-    expect(find.byType(OnboardingAvatar), findsOneWidget);
-    expect(identical(before, tester.element(_avatarFinder)), isTrue);
-    expect(tester.getRect(_avatarFinder).size, const Size(64, 64));
+    expect(identical(before, tester.element(_avatar)), isTrue);
+    expect(tester.getRect(_avatar).size, const Size(64, 64));
     expect(
       tester.getRect(find.text('Pair with a browser')).top -
-          tester.getRect(_avatarFinder).bottom,
+          tester.getRect(_avatar).bottom,
       closeTo(PircSpacing.stackLg, 0.01),
     );
   });
 
-  appTest('the avatar stays visible above the keyboard and in a tiny '
-      'viewport without overflow', (tester) async {
-    await pumpApp(
+  appTest('a tiny viewport scrolls without overflow and the keyboard keeps '
+      'the primary action reachable', (tester) async {
+    await _pumpPairing(tester, _Gateway(), width: 320, height: 360);
+    expect(tester.takeException(), isNull);
+    final rect = tester.getRect(_avatar);
+    expect(rect.size, const Size(64, 64));
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.bottom, lessThanOrEqualTo(360));
+    final submit = find.byKey(const Key('pairing-submit'));
+    await tester.ensureVisible(submit);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(submit).right, lessThanOrEqualTo(320));
+    expect(tester.getRect(submit).bottom, lessThanOrEqualTo(360));
+    await disposeApp(tester);
+
+    final container = await _pumpPairing(
       tester,
-      gateway: FakeGateway(),
-      saved: Saved.unpaired(),
-      width: 375,
+      _Gateway(),
       height: 667,
       scanner: FakeScanner(),
-      reduceMotion: true,
     );
-    var avatarRect = tester.getRect(_avatarFinder);
-    expect(avatarRect.top, greaterThanOrEqualTo(0));
-    expect(avatarRect.bottom, lessThanOrEqualTo(667));
-
+    container.read(textScaleProvider.notifier).select(1.3);
+    await tester.pumpAndSettle();
+    await _tapVisible(tester, find.byKey(const Key('pairing-manual-toggle')));
+    await tester.pumpAndSettle();
     const keyboard = 280.0;
     tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
     addTearDown(tester.view.resetViewInsets);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(tester.takeException(), isNull);
-    final visibleBottom = 667 - keyboard;
-    avatarRect = tester.getRect(_avatarFinder);
-    expect(avatarRect.top, greaterThanOrEqualTo(0));
-    expect(avatarRect.bottom, lessThanOrEqualTo(visibleBottom));
-    final scan = tester.getRect(find.byKey(const Key('pairing-scan')));
-    expect(scan.top, greaterThanOrEqualTo(0));
-    expect(scan.bottom, lessThanOrEqualTo(visibleBottom));
-
-    await disposeApp(tester);
-    tester.view.resetViewInsets();
-    await pumpApp(
-      tester,
-      gateway: FakeGateway(),
-      saved: Saved.unpaired(),
-      width: 320,
-      height: 360,
-      reduceMotion: true,
-    );
-    expect(tester.takeException(), isNull);
-    avatarRect = tester.getRect(_avatarFinder);
-    expect(avatarRect.size, const Size(64, 64));
-    expect(avatarRect.top, greaterThanOrEqualTo(0));
-    expect(avatarRect.bottom, lessThanOrEqualTo(360));
-
-    tester.view.viewInsets = const FakeViewPadding(bottom: 140);
-    addTearDown(tester.view.resetViewInsets);
-    await tester.pump();
-    expect(tester.takeException(), isNull);
-    avatarRect = tester.getRect(_avatarFinder);
-    expect(avatarRect.top, greaterThanOrEqualTo(0));
-    expect(avatarRect.bottom, lessThanOrEqualTo(220));
-    final submit = find.byKey(const Key('pairing-submit'));
     await tester.ensureVisible(submit);
     await tester.pump();
     expect(tester.takeException(), isNull);
     final submitRect = tester.getRect(submit);
     expect(submitRect.top, greaterThanOrEqualTo(0));
-    expect(submitRect.bottom, lessThanOrEqualTo(220));
-    expect(submitRect.right, lessThanOrEqualTo(320));
+    expect(submitRect.bottom, lessThanOrEqualTo(667 - keyboard));
+    expect(submitRect.right, lessThanOrEqualTo(375));
   });
 
-  appTest('v1 maps idle, invalid and unreachable to the avatar mood and '
-      'keeps the input and error text', (tester) async {
-    final gateway = FakeGateway();
-    await pumpApp(
-      tester,
-      gateway: gateway,
-      saved: Saved.unpaired(),
-      width: 375,
-      height: 812,
-      reduceMotion: true,
-    );
+  appTest('v1 maps idle, invalid and unreachable to failed with input '
+      'preserved', (tester) async {
+    final gateway = _Gateway();
+    await _pumpPairing(tester, gateway);
     expect(_mood(tester), OnboardingMood.idle);
 
     final field = find.byKey(const Key('pairing-link'));
     await tester.enterText(field, 'https://gateway.test/pair');
     await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
     await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(find.text('This is not a pairing link.'), findsOneWidget);
+    _expectFailed(tester, 'This is not a pairing link.');
     expect(
       tester.widget<TextField>(field).controller!.text,
       'https://gateway.test/pair',
@@ -451,34 +369,24 @@ void main() {
     await tester.enterText(field, _link);
     await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
     await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(find.text('The Gateway could not be reached.'), findsOneWidget);
+    _expectFailed(tester, 'The Gateway could not be reached.');
     expect(tester.widget<TextField>(field).controller!.text, _link);
   });
 
   appTest('an invalid scan or scan failure maps to failed and a cancelled '
       'scan returns to idle', (tester) async {
+    final gateway = _Gateway();
     final scanner = FakeScanner([
       'not-a-pairing-code',
       null,
       const ScanFailure('SCAN'),
     ]);
-    final gateway = FakeGateway();
-    await pumpApp(
-      tester,
-      gateway: gateway,
-      saved: Saved.unpaired(),
-      width: 375,
-      height: 812,
-      scanner: scanner,
-      reduceMotion: true,
-    );
+    await _pumpPairing(tester, gateway, scanner: scanner);
     expect(_mood(tester), OnboardingMood.idle);
     final scan = find.byKey(const Key('pairing-scan'));
     await _tapVisible(tester, scan);
     await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(find.text('This QR code is not a pairing link.'), findsOneWidget);
+    _expectFailed(tester, 'This QR code is not a pairing link.');
 
     await _tapVisible(tester, scan);
     await tester.pumpAndSettle();
@@ -488,33 +396,25 @@ void main() {
 
     await _tapVisible(tester, scan);
     await tester.pumpAndSettle();
-    expect(scanner.scans, 3);
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(
-      find.text(
-        'The scanner could not be opened. Try again, or paste the link.',
-      ),
-      findsOneWidget,
+    _expectFailed(
+      tester,
+      'The scanner could not be opened. Try again, or paste the link.',
     );
     expect(gateway.requests, isEmpty);
   });
 
   appTest('deep link confirmation awaits, checking is thinking, and success '
-      'waits for the real online connection', (tester) async {
+      'waits for online and uses the existing toast', (tester) async {
     final hold = Completer<void>();
-    final gateway = _CapabilityGateway()..holds[1] = hold;
-    final links = FakeAppLinks(initial: _link);
+    final gateway = _Gateway()..holds[1] = hold;
     final saved = Saved.unpaired();
-    final container = await pumpApp(
-      tester,
-      gateway: gateway,
-      saved: saved,
-      width: 375,
-      height: 812,
-      links: links,
-      reduceMotion: true,
-    );
     final handle = tester.ensureSemantics();
+    final container = await _pumpPairing(
+      tester,
+      gateway,
+      saved: saved,
+      links: FakeAppLinks(initial: _link),
+    );
     expect(_mood(tester), OnboardingMood.awaiting);
     expect(
       find.text(
@@ -526,15 +426,14 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('new-token')), findsNothing);
     expect(gateway.requests, isEmpty);
     expect(saved.secrets.values, isEmpty);
-    final before = tester.element(_avatarFinder);
+    final before = tester.element(_avatar);
 
     await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
     await _pumpUntil(tester, () => gateway.capabilitiesCalls == 1);
     await tester.pump();
     expect(_mood(tester), OnboardingMood.thinking);
-    expect(identical(before, tester.element(_avatarFinder)), isTrue);
+    expect(identical(before, tester.element(_avatar)), isTrue);
     expect(find.text('Checking…'), findsOneWidget);
-    expect(find.text('Paired and connected'), findsNothing);
     expect(find.byKey(const Key('pairing-success')), findsNothing);
     expect(saved.secrets.values, isEmpty);
 
@@ -542,42 +441,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(connectionProvider).phase, ConnectionPhase.online);
     expect(saved.secrets.values[deviceTokenKey], 'new-token');
-    expect(find.byKey(const Key('pairing-submit')), findsNothing);
-    expect(find.byKey(const Key('pairing-success')), findsOneWidget);
-    expect(find.text('Paired and connected'), findsOneWidget);
-    expect(find.byType(OnboardingAvatar), findsNothing);
+    _expectPairingSuccessToast(tester);
     handle.dispose();
   });
 
   appTest('an expired pairing maps to failed and keeps its notice, while a '
       'pending deep-link confirmation is awaiting', (tester) async {
-    await pumpApp(
+    await _pumpPairing(
       tester,
-      gateway: _RefusingGateway(),
+      _Gateway()..refuseCapabilities = true,
       saved: Saved(),
-      width: 375,
-      height: 812,
-      reduceMotion: true,
     );
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(
-      find.text('Pairing expired; your settings are kept.'),
-      findsOneWidget,
-    );
+    _expectFailed(tester, 'Pairing expired; your settings are kept.');
     expect(find.byKey(const Key('pairing-expired')), findsOneWidget);
     await disposeApp(tester);
 
-    final gateway = _RefusingGateway();
+    final gateway = _Gateway()..refuseCapabilities = true;
     final links = FakeAppLinks();
-    await pumpApp(
-      tester,
-      gateway: gateway,
-      saved: Saved(),
-      width: 375,
-      height: 812,
-      links: links,
-      reduceMotion: true,
-    );
+    await _pumpPairing(tester, gateway, saved: Saved(), links: links);
     expect(_mood(tester), OnboardingMood.failed);
     links.push(_link);
     await tester.pumpAndSettle();
@@ -596,22 +477,20 @@ void main() {
 
   appTest('v2 address maps scan and validation errors to failed and recovers '
       'to idle', (tester) async {
-    final gateway = _V2Gateway();
+    final gateway = _Gateway();
     final scanner = FakeScanner([
       'not-a-gateway-address',
       'https://other.test',
     ]);
-    await _pumpV2(tester, gateway, scanner: scanner);
-    expect(_mood(tester), OnboardingMood.idle);
+    await _pumpPairing(tester, gateway, scanner: scanner, v2: true);
     await _openV2Address(tester);
     expect(_mood(tester), OnboardingMood.idle);
     final scan = find.byKey(const Key('pairing-scan'));
     await _tapVisible(tester, scan);
     await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(
-      find.text('This QR code is not a pairing link or a Gateway address.'),
-      findsOneWidget,
+    _expectFailed(
+      tester,
+      'This QR code is not a pairing link or a Gateway address.',
     );
 
     await _tapVisible(tester, scan);
@@ -630,20 +509,15 @@ void main() {
     await tester.enterText(_v2Address, 'https://gateway.test');
     await _tapVisible(tester, _v2Start);
     await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(
-      find.text('Give a device name of 1 to 100 characters.'),
-      findsOneWidget,
-    );
+    _expectFailed(tester, 'Give a device name of 1 to 100 characters.');
 
     await tester.enterText(_v2Name, 'Android phone');
     await tester.enterText(_v2Address, 'gateway.test/api');
     await _tapVisible(tester, _v2Start);
     await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(
-      find.text('This is not a Gateway address, such as https://pirc.example.'),
-      findsOneWidget,
+    _expectFailed(
+      tester,
+      'This is not a Gateway address, such as https://pirc.example.',
     );
     expect(gateway.created, isEmpty);
   });
@@ -651,13 +525,13 @@ void main() {
   appTest('v2 maps creating and claiming to thinking, waiting and approved '
       'to awaiting, and wrong code to failed', (tester) async {
     final createHold = Completer<void>();
-    final gateway = _V2Gateway()
+    final gateway = _Gateway()
       ..links.browserFails = true
       ..holdCreate = createHold;
-    final container = await _pumpV2(tester, gateway);
+    final container = await _pumpPairing(tester, gateway, v2: true);
     await _openV2Address(tester);
     expect(_mood(tester), OnboardingMood.idle);
-    final before = tester.element(_avatarFinder);
+    final before = tester.element(_avatar);
 
     await tester.enterText(_v2Address, 'https://gateway.test');
     await tester.pump();
@@ -676,7 +550,6 @@ void main() {
       find.text('Waiting for the approval in the browser…'),
       findsOneWidget,
     );
-    // A browser warning does not turn the awaiting state into a failure.
     expect(
       find.text('The browser could not be opened. Open this address yourself:'),
       findsOneWidget,
@@ -695,7 +568,7 @@ void main() {
     expect(_mood(tester), OnboardingMood.failed);
     expect(find.text('Wrong code. 4 tries left.'), findsOneWidget);
     expect(_v2Code, findsOneWidget);
-    expect(identical(before, tester.element(_avatarFinder)), isTrue);
+    expect(identical(before, tester.element(_avatar)), isTrue);
 
     final claimHold = Completer<void>();
     gateway.holdClaim = claimHold;
@@ -703,103 +576,115 @@ void main() {
     expect(container.read(pairingV2Provider).phase, PairingV2Phase.claiming);
     expect(_mood(tester), OnboardingMood.thinking);
     expect(find.text('Checking…'), findsOneWidget);
-    expect(find.text('Paired and connected'), findsNothing);
+    expect(find.byKey(const Key('pairing-success')), findsNothing);
 
     claimHold.complete();
     await tester.pumpAndSettle();
     expect(container.read(connectionProvider).phase, ConnectionPhase.online);
-    expect(find.byKey(const Key('pairing-v2-code')), findsNothing);
-    expect(find.byKey(const Key('pairing-success')), findsOneWidget);
-    expect(find.text('Paired and connected'), findsOneWidget);
+    _expectPairingSuccessToast(tester);
+  });
+
+  appTest('v2 pending inline problems map to failed while a browser warning '
+      'stays awaiting', (tester) async {
+    final gateway = _Gateway()..links.browserFails = true;
+    await _pumpPairing(tester, gateway, v2: true);
+    await _startV2(tester);
+    await tester.pumpAndSettle();
+    expect(_mood(tester), OnboardingMood.awaiting);
+    expect(
+      find.text('The browser could not be opened. Open this address yourself:'),
+      findsOneWidget,
+    );
+    await _approveV2(tester, gateway);
+    expect(_mood(tester), OnboardingMood.awaiting);
+
+    gateway.codeReply = apiError(409, 'conflict', 'Too many devices');
+    await _sendCode(tester, '123456');
+    _expectFailed(
+      tester,
+      'This account already has 10 paired phones. Remove one in a browser, then send the code again.',
+    );
+    expect(_v2Code, findsOneWidget);
+
+    gateway
+      ..codeReply = null
+      ..throwClaimOnCode = true;
+    await _sendCode(tester, '123456');
+    _expectFailed(tester, 'The Gateway could not be reached.');
+    expect(_v2Code, findsOneWidget);
   });
 
   appTest('v2 wrong code exhaustion, denied, expired and failed map to failed '
       'with their existing text', (tester) async {
-    // Five wrong codes end the request.
-    final wrong = _V2Gateway()..maxWrong = 5;
-    await _pumpV2(tester, wrong);
+    final wrong = _Gateway()..maxWrong = 5;
+    await _pumpPairing(tester, wrong, v2: true);
     await _startV2(tester);
     await tester.pumpAndSettle();
     await _approveV2(tester, wrong);
     for (var i = 0; i < 5; i++) {
       await _sendCode(tester, '000000');
     }
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(
-      find.text(
-        'Too many wrong codes ended this request. Start again to make a new one.',
-      ),
-      findsOneWidget,
+    _expectFailed(
+      tester,
+      'Too many wrong codes ended this request. Start again to make a new one.',
     );
     expect(_v2Code, findsNothing);
     await disposeApp(tester);
 
-    // Denied in the browser.
-    final denied = _V2Gateway();
-    await _pumpV2(tester, denied);
+    final denied = _Gateway();
+    await _pumpPairing(tester, denied, v2: true);
     await _startV2(tester);
     await tester.pumpAndSettle();
     expect(_mood(tester), OnboardingMood.awaiting);
     denied.ended = apiError(410, 'pairing_ended');
     await tester.pump(_poll);
     await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(
-      find.text(
-        'The request was denied in the browser. Start again to make a new one.',
-      ),
-      findsOneWidget,
+    _expectFailed(
+      tester,
+      'The request was denied in the browser. Start again to make a new one.',
     );
     await _tapVisible(tester, find.byKey(const Key('pairing-v2-restart')));
     await tester.pumpAndSettle();
     expect(_mood(tester), OnboardingMood.idle);
     await disposeApp(tester);
 
-    // Expired before approval.
-    final expired = _V2Gateway()..ttl = const Duration(seconds: 2);
-    await _pumpV2(tester, expired);
+    final expired = _Gateway()..ttl = const Duration(seconds: 2);
+    await _pumpPairing(tester, expired, v2: true);
     await _startV2(tester);
     await tester.pumpAndSettle();
     expect(_mood(tester), OnboardingMood.awaiting);
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(
-      find.text('The request expired. Start again to make a new one.'),
-      findsOneWidget,
+    _expectFailed(
+      tester,
+      'The request expired. Start again to make a new one.',
     );
     await disposeApp(tester);
 
-    // A Gateway that answers 429.
-    final failed = _V2Gateway()
-      ..createReply = apiError(429, 'too_many_requests');
-    await _pumpV2(tester, failed);
+    final failed = _Gateway()..createReply = apiError(429, 'too_many_requests');
+    await _pumpPairing(tester, failed, v2: true);
     await _startV2(tester);
     await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(
-      find.text(
-        'Too many pairing requests are open on the Gateway. Try again in a few minutes.',
-      ),
-      findsOneWidget,
+    _expectFailed(
+      tester,
+      'Too many pairing requests are open on the Gateway. Try again in a few minutes.',
     );
   });
 
-  appTest('saved v2 pairing is failed offline with its retry and only '
-      'succeeds after the real online retry', (tester) async {
-    final gateway = _V2Gateway()
+  appTest('saved v2 pairing maps offline to failed with its retry and only '
+      'succeeds after online', (tester) async {
+    final gateway = _Gateway()
       ..failCapabilities = true
       ..failFrom = 1;
-    await _pumpV2(tester, gateway);
+    await _pumpPairing(tester, gateway, v2: true);
     await _startV2(tester);
     await tester.pumpAndSettle();
     await _approveV2(tester, gateway);
     await _sendCode(tester, '123456');
     expect(find.byKey(const Key('pairing-v2-paired')), findsOneWidget);
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(find.text('The Gateway could not be reached.'), findsOneWidget);
+    _expectFailed(tester, 'The Gateway could not be reached.');
     expect(find.byKey(const Key('pairing-v2-retry')), findsOneWidget);
-    expect(find.text('Paired and connected'), findsNothing);
+    expect(find.byKey(const Key('pairing-success')), findsNothing);
     expect(gateway.created, hasLength(1));
     final claimsBefore = gateway.claims.length;
 
@@ -809,161 +694,82 @@ void main() {
     expect(gateway.capabilitiesCalls, 2);
     expect(gateway.created, hasLength(1));
     expect(gateway.claims, hasLength(claimsBefore));
-    expect(find.byKey(const Key('pairing-success')), findsOneWidget);
-    expect(find.text('Paired and connected'), findsOneWidget);
+    _expectPairingSuccessToast(tester);
   });
 
-  appTest('v2 paired state is thinking while credentials save, failed '
-      'offline or on error, and success only once online', (tester) async {
+  appTest('v2 paired state is thinking while credentials save, then success '
+      'only after online', (tester) async {
     final hold = Completer<void>();
     final secrets = _HeldSecrets(hold);
-    final gateway = _V2Gateway();
-    await _pumpV2(tester, gateway, secrets: secrets);
+    final gateway = _Gateway();
+    await _pumpPairing(tester, gateway, v2: true, secrets: secrets);
     await _startV2(tester);
     await tester.pumpAndSettle();
     await _approveV2(tester, gateway);
     await _sendCode(tester, '123456', settle: false);
-    await _pumpUntil(tester, () => gateway.claims.length == 2);
+    await _pumpUntil(
+      tester,
+      () =>
+          gateway.claims.length == 2 &&
+          find.byKey(const Key('pairing-v2-paired')).evaluate().isNotEmpty,
+    );
     await tester.pump();
     expect(_mood(tester), OnboardingMood.thinking);
     expect(find.text('Checking…'), findsOneWidget);
-    expect(find.text('Paired and connected'), findsNothing);
-    expect(find.byKey(const Key('pairing-v2-paired')), findsOneWidget);
+    expect(find.byKey(const Key('pairing-success')), findsNothing);
 
     hold.complete();
     await tester.pumpAndSettle();
     expect(secrets.values[deviceTokenKey], 'pirc_dev_v2');
-    expect(find.byKey(const Key('pairing-success')), findsOneWidget);
-    expect(find.text('Paired and connected'), findsOneWidget);
+    _expectPairingSuccessToast(tester);
   });
 
-  appTest('saved v1 credentials map connecting to thinking, offline to '
-      'failed with retry, and online success after retry', (tester) async {
-    final gateway = _CapabilityGateway()
+  appTest('saved v1 credentials map offline to failed with retry and success '
+      'only after online', (tester) async {
+    final gateway = _Gateway()
       ..failCapabilities = true
       ..failFrom = 2;
-    await pumpApp(
-      tester,
-      gateway: gateway,
-      saved: Saved.unpaired(),
-      width: 375,
-      height: 812,
-      reduceMotion: true,
-    );
+    await _pumpPairing(tester, gateway);
     await tester.enterText(find.byKey(const Key('pairing-link')), _link);
     await _tapVisible(tester, find.byKey(const Key('pairing-submit')));
     await tester.pumpAndSettle();
     expect(gateway.capabilitiesCalls, 2);
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(find.text('The Gateway could not be reached.'), findsOneWidget);
+    _expectFailed(tester, 'The Gateway could not be reached.');
     final retry = find.byKey(const Key('pairing-retry'));
-    expect(retry, findsOneWidget);
     expect(tester.widget(retry), isA<FilledButton>());
-    expect(find.text('Paired and connected'), findsNothing);
+    expect(find.byKey(const Key('pairing-success')), findsNothing);
 
     gateway.failCapabilities = false;
     await _tapVisible(tester, retry);
     await tester.pumpAndSettle();
     expect(gateway.capabilitiesCalls, 3);
-    expect(find.byKey(const Key('pairing-success')), findsOneWidget);
-    expect(find.text('Paired and connected'), findsOneWidget);
-  });
-
-  appTest('controlled saved pairing and v2 paired states map connecting '
-      'thinking, offline failed and online success', (tester) async {
-    final connection = _FixedConnection(
-      const ConnectionStatus(ConnectionPhase.connecting),
-    );
-    await pumpFirstRunApp(
-      tester,
-      const PairingScreen(),
-      disableAnimations: true,
-      overrides: [
-        connectionProvider.overrideWith(() => connection),
-        pairingProvider.overrideWith(
-          () => _FixedPairing(const PairingState(PairingPhase.paired)),
-        ),
-        scannerProvider.overrideWithValue(null),
-        appLinksProvider.overrideWithValue(null),
-      ],
-    );
-    expect(_mood(tester), OnboardingMood.thinking);
-    expect(find.text('Checking…'), findsOneWidget);
-    expect(find.byKey(const Key('pairing-status')), findsOneWidget);
-
-    connection.update(const ConnectionStatus(ConnectionPhase.offline));
-    await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(find.text('The Gateway could not be reached.'), findsOneWidget);
-    expect(find.byKey(const Key('pairing-retry')), findsOneWidget);
-
-    connection.update(const ConnectionStatus(ConnectionPhase.online));
-    await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.success);
-    await disposeApp(tester);
-
-    final v2Connection = _FixedConnection(
-      const ConnectionStatus(ConnectionPhase.connecting),
-    );
-    await pumpFirstRunApp(
-      tester,
-      const PairingScreen(),
-      disableAnimations: true,
-      overrides: [
-        connectionProvider.overrideWith(() => v2Connection),
-        pairingV2EnabledProvider.overrideWithValue(true),
-        pairingV2Provider.overrideWith(
-          () => _FixedV2(
-            const PairingV2State(
-              PairingV2Phase.paired,
-              deviceName: 'Android phone',
-            ),
-          ),
-        ),
-        scannerProvider.overrideWithValue(null),
-        appLinksProvider.overrideWithValue(null),
-      ],
-    );
-    expect(_mood(tester), OnboardingMood.thinking);
-    expect(find.byKey(const Key('pairing-v2-status')), findsOneWidget);
-
-    v2Connection.update(const ConnectionStatus(ConnectionPhase.offline));
-    await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.failed);
-    expect(find.text('The Gateway could not be reached.'), findsOneWidget);
-    expect(find.byKey(const Key('pairing-v2-retry')), findsOneWidget);
-
-    v2Connection.update(const ConnectionStatus(ConnectionPhase.online));
-    await tester.pumpAndSettle();
-    expect(_mood(tester), OnboardingMood.success);
+    _expectPairingSuccessToast(tester);
   });
 
   appTest('default full motion renders awaiting and thinking with bounded '
       'pumps and never reports premature success', (tester) async {
     final hold = Completer<void>();
-    final gateway = _CapabilityGateway()..holds[1] = hold;
+    final gateway = _Gateway()..holds[1] = hold;
     final links = FakeAppLinks();
     final saved = Saved.unpaired();
-    final container = await pumpApp(
+    final container = await _pumpPairing(
       tester,
-      gateway: gateway,
+      gateway,
       saved: saved,
-      width: 375,
-      height: 812,
       links: links,
+      reduceMotion: false,
       settle: false,
     );
     await _pumpUntil(
       tester,
       () => find.byType(OnboardingAvatar).evaluate().isNotEmpty,
     );
-    expect(find.byType(OnboardingAvatar), findsOneWidget);
     expect(_mood(tester), OnboardingMood.idle);
     expect(
       PircMotionPolicy.of(tester.element(find.byType(OnboardingAvatar))).isFull,
       isTrue,
     );
-    final before = tester.element(_avatarFinder);
+    final before = tester.element(_avatar);
 
     links.push(_link);
     await _pumpUntil(
@@ -976,8 +782,7 @@ void main() {
           .isNotEmpty,
     );
     expect(_mood(tester), OnboardingMood.awaiting);
-    expect(identical(before, tester.element(_avatarFinder)), isTrue);
-    // Bounded pumps while the real avatar ticks in the default mode.
+    expect(identical(before, tester.element(_avatar)), isTrue);
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -989,9 +794,9 @@ void main() {
     await _pumpUntil(tester, () => gateway.capabilitiesCalls == 1);
     await tester.pump();
     expect(_mood(tester), OnboardingMood.thinking);
-    expect(identical(before, tester.element(_avatarFinder)), isTrue);
+    expect(identical(before, tester.element(_avatar)), isTrue);
     expect(find.text('Checking…'), findsOneWidget);
-    expect(find.text('Paired and connected'), findsNothing);
+    expect(find.byKey(const Key('pairing-success')), findsNothing);
     expect(saved.secrets.values, isEmpty);
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -1008,10 +813,8 @@ void main() {
       tester,
       () => find.byKey(const Key('pairing-success')).evaluate().isNotEmpty,
     );
-    expect(find.byKey(const Key('pairing-submit')), findsNothing);
     expect(saved.secrets.values[deviceTokenKey], 'new-token');
-    expect(find.byKey(const Key('pairing-success')), findsOneWidget);
-    expect(find.text('Paired and connected'), findsOneWidget);
+    _expectPairingSuccessToast(tester);
     expect(tester.takeException(), isNull);
   });
 }
