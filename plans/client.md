@@ -258,7 +258,7 @@ Marked **done** below; the rest stays for M11.
 | 600–899  | Rail 76, one pane; opening an item replaces the list; info slides in from the right at 440   |
 | < 600    | One screen and a bottom tab bar (56)                                                         |
 
-- The drawer (☰) pushes the page instead of covering it. Badges on tabs are yellow.
+- The drawer (☰) slides over a stationary page. Tab badges are yellow and do not move the icons.
 
 ## Inherited from the Flutter 0.5 prototype
 

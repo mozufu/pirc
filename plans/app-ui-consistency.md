@@ -13,6 +13,8 @@ Compared with the original list's `d608714f`, `packages/pirc_ui` and `docs/desig
 
 **Stage 4 appearance review**: Open Appearance from New pot (E7) and settings (E24). Compare the editor, expanded shape grid and selection feedback with F appearance lab 01, 02 and 08. Apply P72: only shape and colour are editable for creatures. Compare image framing, drag guides, brightness and previews with F image adjustment 01–04. The current Gateway accepts `shape` only on creatures, so image previews use the circular mask and thumbnails stay square. The original and thumbnail are uploaded on Create or section Save, not when leaving the crop screen. Check cancel at each level, retry after a failed upload and reread before replacing a conflicting revision. On a Gateway without pots version 2 or later, exercise the earlier five-colour and picture picker and inspect both POST and PATCH for an absent `appearance` key.
 
+**List and navigation review**: Use E1, E2, E18 and the portrait list as layout references. Omit separators between conversations and between work items. Use warning text without a leading diamond for pending actions, including work cards. In D21 the calendar date cells and legend use a small square for a task, gold for a missed run. Check the four tabs with and without counts: selection changes icon and label color only, and each icon stays centered over its label.
+
 The first batch solves shared styles, connection switching, and entering and leaving a conversation. The biggest risks are handling one back action twice, and keeping the outer key but rebuilding the inner content when the layout changes.
 
 ## 1. Check results
@@ -143,7 +145,7 @@ The Dart analyzer parsed the calls and named arguments in both `lib/src` trees. 
 
 **Status: implemented pending final acceptance; checklist unchecked.**
 
-- [ ] `components/push_drawer.dart:29–137` currently changes `Positioned.left` with `sheet/ease`. Add `onOpen` connected to `drawerOpenProvider` at `app/shell/app_drawer.dart:17–24`. The open state is held externally, and only the drag progress is kept internally. Fix the page size, move the page and the sidebar with `Transform.translate`, and keep the clipping, focus exclusion and scrim.
+- [ ] `components/push_drawer.dart` uses `onOpen` connected to `drawerOpenProvider` at `app/shell/app_drawer.dart`. The open state is held externally, and only the drag progress is kept internally. Keep the page stationary and slide the drawer over it. Keep clipping, focus exclusion and the scrim over the exposed part of the page.
 - [ ] The widths keep 310/396/412 and the narrow-window cap, converted to corresponding size tokens. The 318 in `size.drawer.width` is an old value and must not be applied directly. A rightward drag from the left edge of the list opens it. When it is open, a leftward drag on the page or the sidebar closes it. Judge 40%/700 using the actual drawer width and direction. Open uses `enter`, close uses `exit`. Content back, the system gesture, the panel and the drawer: only one of them takes over at a time.
 - [ ] `drawer_test.dart` + UI component tests: the half-drag displacement and the scrim stay in sync; short fling in both directions, cancel, Esc, Back, tap outside, reduced motion, resize, and the draft and sheet before and after open/close. Compare to E21 light and dark, and E desktop ⑦.
 

@@ -650,7 +650,7 @@ handover, which is M7.
      Done when: tests cover pairing (valid, wrong link, 401, 426), token removal on
      4401, saved language and appearance after a restart, and `HintStream` (a hint
      arrives, a reconnect asks for a new read, close code 1013).
-3. **Drawer and shell (E21).** The ☰ button opens a drawer that pushes the page
+3. **Drawer and shell (E21).** The ☰ button opens a drawer over the stationary page
    (widths 310, 396 and 412). It shows the connection state, one row for each host
    from `GET /api/nodes`, the Settings entry and the light/dark switch. The user row
    shows the account name only; usage is M7. Tab badges are yellow.
@@ -807,7 +807,10 @@ handover, which is M7.
       offline host.
 13. **Calendar (D21–D30).**
     - Month, week, day and list views over `GET /api/calendar`; the time zone under
-      the title; marks by shape (dot, bar, diamond, yellow diamond for missed).
+      the title; marks by shape (dot, bar, square, yellow square for missed).
+      Tap the date heading to choose a year and month. In month, week and day views,
+      a horizontal swipe changes the month; arrows step by the current view.
+      An empty week shows one message instead of seven empty date headings.
     - Personal events: `POST|PATCH|DELETE /api/calendar/events`, with the repeat
       scope sheet (this one, this and later, the series). A drag opens a draft; only
       Save changes the event.
