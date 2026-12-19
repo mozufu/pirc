@@ -8816,6 +8816,36 @@ abstract class AppLocalizations {
   /// **'Replying'**
   String get potReplying;
 
+  /// No description provided for @replyingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Replying now'**
+  String get replyingTitle;
+
+  /// No description provided for @replyingNames.
+  ///
+  /// In en, this message translates to:
+  /// **'Replying now: {names}'**
+  String replyingNames(String names);
+
+  /// No description provided for @stopThisReply.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop this reply'**
+  String get stopThisReply;
+
+  /// No description provided for @replyStopping.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping reply…'**
+  String get replyStopping;
+
+  /// No description provided for @replyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} could not reply'**
+  String replyFailed(String name);
+
   /// No description provided for @potWaiting.
   ///
   /// In en, this message translates to:

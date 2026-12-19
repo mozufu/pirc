@@ -5194,6 +5194,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get potReplying => 'Replying';
 
   @override
+  String get replyingTitle => 'Replying now';
+
+  @override
+  String replyingNames(String names) {
+    return 'Replying now: $names';
+  }
+
+  @override
+  String get stopThisReply => 'Stop this reply';
+
+  @override
+  String get replyStopping => 'Stopping reply…';
+
+  @override
+  String replyFailed(String name) {
+    return '$name could not reply';
+  }
+
+  @override
   String get potWaiting => 'Waiting for you';
 
   @override

@@ -4932,6 +4932,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get potReplying => '回覆中';
 
   @override
+  String get replyingTitle => '正在回覆';
+
+  @override
+  String replyingNames(String names) {
+    return '$names正在回覆';
+  }
+
+  @override
+  String get stopThisReply => '停止這次回覆';
+
+  @override
+  String get replyStopping => '正在停止回覆…';
+
+  @override
+  String replyFailed(String name) {
+    return '$name無法回覆';
+  }
+
+  @override
   String get potWaiting => '等你處理';
 
   @override

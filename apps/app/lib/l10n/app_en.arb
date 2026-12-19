@@ -3427,6 +3427,21 @@
   "potReceived": "Message received",
   "potThinking": "Thinking",
   "potReplying": "Replying",
+  "replyingTitle": "Replying now",
+  "replyingNames": "Replying now: {names}",
+  "@replyingNames": {
+    "placeholders": {
+      "names": { "type": "String" }
+    }
+  },
+  "stopThisReply": "Stop this reply",
+  "replyStopping": "Stopping reply…",
+  "replyFailed": "{name} could not reply",
+  "@replyFailed": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
   "potWaiting": "Waiting for you",
   "potIdle": "Idle",
   "potDone": "Completed",
