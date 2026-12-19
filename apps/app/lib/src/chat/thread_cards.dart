@@ -625,22 +625,26 @@ class WorkCardView extends ConsumerWidget {
         : work.state == 'taken_over'
         ? l10n.cardWorkTakenOver
         : l10n.cardWorkCoordinatedBy(potById(ref, work.potId)?.name ?? '');
-    final muted = PircColorTokens.of(context)['text.muted'];
-    // E spec § 3: ◐ running, ◆ waiting for you, ◷ queued.
-    final (Widget? symbol, String? state) = switch (session?.runStatus) {
-      'waiting_input' => (
-        WaitingDiamond(color: muted, size: 7.5),
-        l10n.stateWaiting,
-      ),
-      'running' => (const StateDot(DotState.running), l10n.stateRunning),
+    final colors = PircColorTokens.of(context);
+    final muted = colors['text.muted'];
+    final warning = colors['text.warning'];
+    // E spec § 3: running and queued carry a mark; waiting is warning text.
+    final (
+      Widget? symbol,
+      String? state,
+      Color? stateColor,
+    ) = switch (session?.runStatus) {
+      'waiting_input' => (null, l10n.stateWaiting, warning),
+      'running' => (const StateDot(DotState.running), l10n.stateRunning, null),
       'queued' => (
         Icon(LucideIcons.clock, size: 12, color: muted),
         l10n.stateQueued,
+        null,
       ),
-      'stopping' => (null, l10n.stateStopping),
+      'stopping' => (null, l10n.stateStopping, null),
       _ => switch (session) {
-        null => (null, null),
-        final s => (null, s.settled ? l10n.stateSettled : l10n.stateIdle),
+        null => (null, null, null),
+        final s => (null, s.settled ? l10n.stateSettled : l10n.stateIdle, null),
       },
     };
     final lead = [?coordinator, ?session?.nodeId].join(' · ');
@@ -658,7 +662,10 @@ class WorkCardView extends ConsumerWidget {
               WidgetSpan(alignment: PlaceholderAlignment.middle, child: symbol),
               const TextSpan(text: ' '),
             ],
-            TextSpan(text: state),
+            TextSpan(
+              text: state,
+              style: stateColor == null ? null : TextStyle(color: stateColor),
+            ),
           ],
         ],
       ),

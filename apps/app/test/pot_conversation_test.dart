@@ -760,6 +760,24 @@ void main() {
         ),
         findsOneWidget,
       );
+      final workCard = tester.widget<WorkCard>(
+        find.byKey(const ValueKey('card-work-w1')),
+      );
+      final subtitle = workCard.subtitle as TextSpan;
+      expect(
+        subtitle.toPlainText(),
+        'Coordinated by Tester · CI-runner · Waiting for your answer',
+      );
+      expect(subtitle.children!.whereType<WidgetSpan>(), isEmpty);
+      final waiting = subtitle.children!.cast<TextSpan>().singleWhere(
+        (span) => span.text == 'Waiting for your answer',
+      );
+      expect(
+        waiting.style?.color,
+        PircColorTokens.of(
+          tester.element(find.byKey(const ValueKey('card-work-w1'))),
+        )['text.warning'],
+      );
       await _tap(tester, find.byKey(const ValueKey('card-work-w1')));
       expect(_location(container).path, '/work');
       expect(_location(container).queryParameters['open'], 's-nightly');
