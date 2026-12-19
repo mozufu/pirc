@@ -11,6 +11,8 @@ Compared with the original list's `d608714f`, `packages/pirc_ui` and `docs/desig
 
 **Stage 3b UI gate**: Keep the stage 2b welcome, preferences sheet, native pairing forms, Help sheet and non-blocking success toast. Use the shared `PircPotAvatar` and `PircMotionPolicy` with the states and expressions in F appearance lab 04–05 and motion language 01. The illustration follows the visible status text. Check scanner/manual entry, deep-link confirmation, browser approval, code entry, errors and retries, saved credentials while connecting, and the online toast. P1-1e's pairing route exemption still applies; the Web approval page has no native pairing gate.
 
+**Stage 4 appearance review**: Open Appearance from New pot (E7) and settings (E24). Compare the editor, expanded shape grid and selection feedback with F appearance lab 01, 02 and 08. Apply P72: only shape and colour are editable for creatures. Compare image framing, drag guides, brightness and previews with F image adjustment 01–04. The current Gateway accepts `shape` only on creatures, so image previews use the circular mask and thumbnails stay square. The original and thumbnail are uploaded on Create or section Save, not when leaving the crop screen. Check cancel at each level, retry after a failed upload and reread before replacing a conflicting revision. On a Gateway without pots version 2 or later, exercise the earlier five-colour and picture picker and inspect both POST and PATCH for an absent `appearance` key.
+
 The first batch solves shared styles, connection switching, and entering and leaving a conversation. The biggest risks are handling one back action twice, and keeping the outer key but rebuilding the inner content when the layout changes.
 
 ## 1. Check results
@@ -254,6 +256,9 @@ flutter test --run-skipped -t golden test/components_golden_test.dart
 ```sh
 # apps/app/
 flutter analyze
+# Stage 4: use an absolute PIRC_REVIEW_DIR outside the repository for captures.
+flutter test test/pot_appearance_save_test.dart test/pot_avatar_adapter_test.dart
+flutter test --run-skipped -t golden test/pot_avatar_golden_test.dart --plain-name 'appearance editor'
 flutter test test/connection_test.dart test/app_shell_test.dart test/drawer_test.dart test/app_update_test.dart
 # Pairing surface regressions (stage 1 styling; stage 2b updates/extensions):
 flutter test test/connection_test.dart test/pairing_v2_test.dart test/pairing_approval_test.dart test/chat_test.dart test/locale_test.dart test/interaction_preferences_test.dart test/app_shell_test.dart test/rotation_test.dart test/settings_test.dart
