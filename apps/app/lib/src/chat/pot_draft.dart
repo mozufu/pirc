@@ -396,33 +396,14 @@ class PotDraft {
   /// section. Step ③ holds the permissions, the review interval and the
   /// trust settings.
   Object? sectionJson(int step) => switch (step) {
-    PotStep.look => _lookSectionJson(),
+    PotStep.look => profile.toJson(),
     PotStep.work => work.toJson(),
     PotStep.reach => [_permissionsJson(), autonomy.toJson(), trust.toJson()],
     _ => models.toJson(),
   };
 
-  Object? _lookSectionJson() {
-    final json = profile.toJson();
-    final currentLook = look;
-    final edit = currentLook?.kind == PotAppearance.imageKind
-        ? currentLook?.edit
-        : null;
-    if (edit == null) return json;
-    // A picked picture that has not been uploaded yet is part of the
-    // section: it makes the section dirty and survives a re-read, while
-    // never being sent until the final save uploads it.
-    return {
-      ...json,
-      '_pendingImageEdit': {
-        'contentType': edit.contentType,
-        'originalLength': edit.original.length,
-        'thumbnailLength': edit.thumbnail.length,
-        'composition': edit.composition.toJson(),
-        'identity': identityHashCode(edit),
-      },
-    };
-  }
+  PotImageEdit? get _pendingImage =>
+      look?.kind == PotAppearance.imageKind ? look?.edit : null;
 
   Object? _permissionsJson() {
     try {
@@ -434,6 +415,7 @@ class PotDraft {
 
   /// Whether [step] sends the same as in [other].
   bool sameSection(int step, PotDraft other) =>
+      (step != PotStep.look || identical(_pendingImage, other._pendingImage)) &&
       _equalJson(sectionJson(step), other.sectionJson(step));
 
   /// This draft with [step]'s fields taken from [other] (a pot read again
@@ -634,19 +616,10 @@ int potLegacyAvatarColor(PotAppearance appearance) {
   switch (appearance.kind) {
     case PotAppearance.creatureKind:
       final swatch = appearance.swatch ?? 1;
-      return creature[(swatch < 1
-              ? 1
-              : swatch > 8
-              ? 8
-              : swatch) -
-          1];
+      return creature[swatch.clamp(1, 8) - 1];
     case PotAppearance.colorKind:
       final swatch = appearance.swatch ?? 1;
-      return swatch < 1
-          ? 1
-          : swatch > 5
-          ? 5
-          : swatch;
+      return swatch.clamp(1, 5);
     default:
       return 1;
   }
@@ -698,40 +671,14 @@ PotLook nextPotLook(Iterable<PotSummary> existing) {
   );
 }
 
-/// Whether two looks select the same source and draft; the pending image
-/// bytes are compared by identity because a copy keeps the same edit.
-bool samePotLook(PotLook? a, PotLook? b) {
-  if (identical(a, b)) return true;
-  if (a == null || b == null) return false;
-  return a.kind == b.kind &&
-      a.color == b.color &&
-      a.creature == b.creature &&
-      a.image == b.image &&
-      identical(a.edit, b.edit);
-}
-
 /// Remembers the picture IDs already uploaded for one pending image edit,
 /// so a failed thumbnail upload, a refused save or a conflict retry does
 /// not upload the same bytes again. Cancel leaves the uploads unreferenced
 /// for the Gateway to sweep.
 class PotLookUploads {
-  final Map<PotImageEdit, ({String? original, String? thumbnail})> _byEdit =
-      Map<PotImageEdit, ({String? original, String? thumbnail})>.identity();
-
-  String? original(PotImageEdit edit) => _byEdit[edit]?.original;
-  String? thumbnail(PotImageEdit edit) => _byEdit[edit]?.thumbnail;
-
-  void setOriginal(PotImageEdit edit, String id) {
-    final entry = _byEdit[edit];
-    _byEdit[edit] = (original: id, thumbnail: entry?.thumbnail);
-  }
-
-  void setThumbnail(PotImageEdit edit, String id) {
-    final entry = _byEdit[edit];
-    _byEdit[edit] = (original: entry?.original, thumbnail: id);
-  }
-
-  void clear() => _byEdit.clear();
+  // Replacing the draft releases the original bytes, even on a long-lived
+  // settings screen. A retry can reuse IDs only on the same connection.
+  final _ids = Expando<({ApiClient api, String original, String? thumbnail})>();
 }
 
 /// Uploads the pending picture of [look] on its final save, using the
@@ -751,23 +698,25 @@ Future<PotLook> uploadPotLook(
   if (edit == null) return look;
   final cache = uploads ?? PotLookUploads();
   final images = ImagesApi(api);
-  var original = cache.original(edit);
+  final cached = cache._ids[edit];
+  final reuse = identical(cached?.api, api);
+  var original = reuse ? cached?.original : null;
   if (original == null) {
     original = await images.upload(
       edit.original,
       contentType: edit.contentType,
       role: ImageRole.original,
     );
-    cache.setOriginal(edit, original);
+    cache._ids[edit] = (api: api, original: original, thumbnail: null);
   }
-  var thumbnail = cache.thumbnail(edit);
+  var thumbnail = reuse ? cached?.thumbnail : null;
   if (thumbnail == null) {
     thumbnail = await images.upload(
       edit.thumbnail,
       contentType: 'image/png',
       role: ImageRole.thumbnail,
     );
-    cache.setThumbnail(edit, thumbnail);
+    cache._ids[edit] = (api: api, original: original, thumbnail: thumbnail);
   }
   final composition = edit.composition;
   final image = PotImageAppearance(

@@ -14,6 +14,9 @@ import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'pot_avatar_adapter.dart';
 import 'pot_draft.dart';
+import 'pot_image_editor.dart';
+import 'pot_look.dart';
+import 'pot_look_editor.dart';
 
 /// The four sections of a pot (E7–E10), each editing a [PotDraft]: the
 /// New pot steps show one at a time, the pot's settings (E24) all on one
@@ -249,7 +252,7 @@ class _SheetTitle extends StatelessWidget {
 
 // ① Look and personality (E7).
 
-/// Step ①: the avatar (five colours or an uploaded picture), the name and
+/// Step ①: the pot's appearance, the name and
 /// the personality with its templates and speech preview.
 class PotLookForm extends ConsumerStatefulWidget {
   const PotLookForm({
@@ -258,6 +261,7 @@ class PotLookForm extends ConsumerStatefulWidget {
     required this.onChanged,
     this.issues = const {},
     this.potId,
+    this.onLookConflict,
   });
 
   final PotDraft draft;
@@ -267,6 +271,9 @@ class PotLookForm extends ConsumerStatefulWidget {
   /// The existing pot being edited; null for a new pot, which has no
   /// avatar endpoint yet.
   final String? potId;
+
+  /// A remote refresh changed the look while the editor held a local copy.
+  final VoidCallback? onLookConflict;
 
   @override
   ConsumerState<PotLookForm> createState() => _PotLookFormState();
@@ -278,6 +285,91 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
     text: widget.draft.personality,
   );
   PotDraft get _draft => widget.draft;
+  bool _editing = false;
+
+  Future<PotLook?> _editImage(BuildContext context, PotLook look) async {
+    if (!mounted || !ref.read(potAppearanceEnabledProvider)) return null;
+    final api = ref.read(apiProvider);
+    if (api == null) return null;
+    var original = look.edit?.original;
+    final saved = look.image;
+    if (original == null && saved != null) {
+      try {
+        original = Uint8List.fromList(
+          await ImagesApi(api).read(saved.original),
+        );
+      } on Object {
+        if (!context.mounted) return null;
+        final l10n = AppLocalizations.of(context);
+        final replace = await showPircSheet<bool>(
+          context,
+          grouped: true,
+          titleBuilder: (_) => l10n.pictureNotRead,
+          builder: (context) => GroupedList(
+            children: [
+              GroupedRow(
+                title: l10n.potAvatarChoose,
+                onTap: () => Navigator.pop(context, true),
+              ),
+              GroupedRow(
+                title: l10n.cancel,
+                onTap: () => Navigator.pop(context, false),
+              ),
+            ],
+          ),
+        );
+        if (replace != true) return null;
+      }
+    }
+    if (!mounted || !context.mounted || ref.read(apiProvider) != api) {
+      return null;
+    }
+    final edit = await editPotImage(
+      context,
+      original: original,
+      initial: original == null ? null : look.edit?.composition ?? saved,
+    );
+    if (edit == null) return null;
+    return look.copyWith(
+      kind: PotAppearance.imageKind,
+      image: edit.composition,
+      edit: edit,
+    );
+  }
+
+  Future<void> _editLook(PotLook initial, ImageProvider? savedPicture) async {
+    if (_editing) return;
+    _editing = true;
+    final potId = widget.potId;
+    final api = ref.read(apiProvider);
+    try {
+      final result = await editPotLook(
+        context,
+        initial: initial,
+        name: potNameOrThis(AppLocalizations.of(context), _draft),
+        editImage: _editImage,
+        picture: (look) => look.edit == null
+            ? savedPicture
+            : MemoryImage(look.edit!.thumbnail),
+      );
+      if (mounted &&
+          result != null &&
+          widget.potId == potId &&
+          ref.read(apiProvider) == api &&
+          ref.read(potAppearanceEnabledProvider)) {
+        if (initial.appearance != _draft.look?.appearance) {
+          if (initial.appearance == result.appearance &&
+              initial.edit == result.edit) {
+            return;
+          }
+          widget.onLookConflict?.call();
+        }
+        widget.onChanged(_draft.copyWith(look: result));
+      }
+    } finally {
+      _editing = false;
+    }
+  }
 
   @override
   void didUpdateWidget(PotLookForm old) {
@@ -302,12 +394,21 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final picture = avatarPicture(ref, _draft.avatarImage, _draft.avatarBytes);
+    final look = ref.watch(potAppearanceEnabledProvider) ? _draft.look : null;
+    final savedPicture = look == null
+        ? null
+        : watchAvatarImage(ref, look.image?.thumbnail);
+    final picture = look == null
+        ? avatarPicture(ref, _draft.avatarImage, _draft.avatarBytes)
+        : look.edit == null
+        ? savedPicture
+        : MemoryImage(look.edit!.thumbnail);
     final potId = widget.potId;
     final avatar = PotAvatarView(
       potId: potId ?? '',
       name: _draft.name,
       avatarColor: _draft.avatarColor,
+      appearance: look?.appearance,
       surface: PotSurface.profile,
       size: AvatarSize.lg,
       image: picture,
@@ -327,18 +428,30 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
                   ),
           ),
         ),
-        AvatarPicker(
-          color: _draft.avatarColor,
-          image: _draft.avatarImage,
-          bytes: _draft.avatarBytes,
-          note: l10n.potAvatarNote,
-          palette: potCreaturePalette,
-          onColor: (color) =>
-              widget.onChanged(_draft.copyWith(avatarColor: color)),
-          onPicture: (id, bytes) => widget.onChanged(
-            _draft.copyWith(avatarImage: id, avatarBytes: bytes),
+        if (look != null)
+          GroupedList(
+            children: [
+              GroupedRow(
+                key: const ValueKey('pot-edit-look'),
+                title: l10n.appearance,
+                trailing: _chevron(context),
+                onTap: () => _editLook(look, savedPicture),
+              ),
+            ],
+          )
+        else
+          AvatarPicker(
+            color: _draft.avatarColor,
+            image: _draft.avatarImage,
+            bytes: _draft.avatarBytes,
+            note: l10n.potAvatarNote,
+            palette: potCreaturePalette,
+            onColor: (color) =>
+                widget.onChanged(_draft.copyWith(avatarColor: color)),
+            onPicture: (id, bytes) => widget.onChanged(
+              _draft.copyWith(avatarImage: id, avatarBytes: bytes),
+            ),
           ),
-        ),
         GroupLabel(l10n.potGroupBasic),
         GroupedList(
           children: [
@@ -396,6 +509,7 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
             potId: potId ?? '',
             name: _draft.name,
             avatarColor: _draft.avatarColor,
+            appearance: look?.appearance,
             surface: PotSurface.profile,
             size: AvatarSize.sm,
             image: picture,

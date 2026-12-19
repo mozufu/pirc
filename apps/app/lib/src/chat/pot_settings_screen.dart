@@ -184,6 +184,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
       await _reload(pots, step);
       return;
     }
+    final revision = _revision;
     try {
       var send = draft;
       if (!appearanceEnabled) {
@@ -194,9 +195,13 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
         send = send.copyWith(look: uploaded);
       }
       if (!mounted) return;
+      if (ref.read(apiProvider) != api) {
+        setState(() => _busy.remove(step));
+        return;
+      }
       final pot = await pots.update(
         widget.potId,
-        revision: _revision,
+        revision: revision,
         profile: step == PotStep.look ? send.profile : null,
         work: step == PotStep.work ? draft.work : null,
         permissions: step == PotStep.reach ? draft.permissions : null,
@@ -211,8 +216,8 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
         _busy.remove(step);
         _shown.remove(step);
         _saved.add(step);
-        if (step == PotStep.look) {
-          _draft = _draft?.copyWith(look: send.look);
+        if (step == PotStep.look && identical(_draft?.look, draft.look)) {
+          _draft = _draft?.copyWith(look: _base(pot).look);
         }
         // The Gateway took this revision: move on with the edits of the
         // other sections.
@@ -401,6 +406,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                       onChanged: (d) => _update(step, d),
                       issues: issues(step),
                       potId: widget.potId,
+                      onLookConflict: () => _stale.add(PotStep.look),
                     ),
                     PotStep.work => PotWorkForm(
                       key: const ValueKey('pot-step-work'),

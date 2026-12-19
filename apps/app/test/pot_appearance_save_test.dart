@@ -458,6 +458,28 @@ void main() {
   });
 
   group('creating with appearance', () {
+    appTest('the editor keeps a pairing local until Create', (tester) async {
+      final create = _CreateFixture();
+      final gateway = await _pumpCreate(tester, create);
+      final before = _formDraft(tester).look;
+      await _tapKey(tester, 'pot-edit-look');
+      await _tapKey(tester, 'pot-look-randomize');
+      await _tapKey(tester, 'pot-look-cancel');
+      expect(_formDraft(tester).look, before);
+      await _tapKey(tester, 'pot-edit-look');
+      await _tapKey(tester, 'pot-look-color-8');
+      await _tapKey(tester, 'pot-look-more-shapes');
+      await _tapKey(tester, 'pot-look-sheet-shape-cat');
+      await _tapKey(tester, 'pot-look-done');
+      expect(gateway.sent('POST', '/api/pots'), isEmpty);
+      await _createWithName(tester, 'Milo');
+      final body = gateway.sent('POST', '/api/pots').single.json as Map;
+      expect((body['profile'] as Map)['appearance'], {
+        'kind': 'creature',
+        'shape': 'cat',
+        'swatch': 8,
+      });
+    });
     appTest(
       'staggers from existing pots, edits the look and sends appearance',
       (tester) async {
@@ -826,10 +848,26 @@ void main() {
       await tester.pump();
       expect(uploads, 1);
       expect(fixture.patches, isEmpty);
+      // An editor result arriving while the request is in flight must not
+      // be replaced by the earlier image once its upload finishes.
+      const newer = PotLook(
+        creature: PotAppearance.creature(swatch: 8, shape: 'cat'),
+      );
+      final form = tester.widget<PotLookForm>(find.byType(PotLookForm));
+      form.onChanged(form.draft.copyWith(look: newer));
+      await tester.pump();
       original.complete(reply(200, {'imageId': 'o1'}));
       await tester.pumpAndSettle();
       expect(uploads, 2);
       expect(fixture.patches, hasLength(1));
+      expect(_formDraft(tester).look?.appearance, newer.appearance);
+      await _tapKey(tester, 'save-look');
+      expect(fixture.patches.last['revision'], 8);
+      expect(
+        (fixture.patches.last['profile'] as Map)['appearance'],
+        newer.appearance.toJson(),
+      );
+      expect(uploads, 2);
     });
 
     appTest('an older Gateway strips appearance and never uses role uploads', (

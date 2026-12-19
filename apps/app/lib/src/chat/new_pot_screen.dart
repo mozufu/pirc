@@ -69,7 +69,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
   /// step that feeds the combination, is a new configuration: the Gateway
   /// asks again.
   void _update(PotDraft draft) => setState(() {
-    if (_draft != null && !samePotLook(_draft!.look, draft.look)) {
+    if (_draft != null && _draft!.look != draft.look) {
       _lookEdited = true;
     }
     _draft = draft;
@@ -144,6 +144,11 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
       // An older Gateway takes neither `appearance` nor role uploads.
       send = draft.copyWith(look: null);
     }
+    if (!mounted) return;
+    if (ref.read(apiProvider) != api) {
+      setState(() => _busy = false);
+      return;
+    }
     try {
       final pot = await PotsApi(
         api,
@@ -193,7 +198,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
     var draft = _draft ??= _initial(l10n);
     if (appearanceEnabled && !_lookEdited) {
       final next = nextPotLook(existing);
-      if (!samePotLook(draft.look, next)) {
+      if (draft.look != next) {
         draft = _draft = draft.copyWith(look: next);
       }
     }

@@ -514,6 +514,68 @@ Future<void> _captureScreen(
 }
 
 void main() {
+  for (final width in goldenWidths) {
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      appTest('appearance editor ${width.toInt()} ${mode.name}', (
+        tester,
+      ) async {
+        await _loadFonts(tester);
+        final fixture = PotProfileFixture();
+        (fixture.pot['profile'] as Map)['appearance'] = {
+          'kind': 'creature',
+          'shape': 'cat',
+          'swatch': 8,
+        };
+        final gateway = fixture.install();
+        ((gateway.capabilities['features'] as Map)['pots'] as Map)['version'] =
+            2;
+        await pumpApp(
+          tester,
+          gateway: gateway,
+          width: width,
+          height: goldenHeight(width),
+          location: _settings,
+          saved: _saved(width <= 375 ? 'zh-TW' : 'en', mode),
+          overrides: _overrides({}),
+          reduceMotion: true,
+        );
+        final entry = find.byKey(const ValueKey('pot-edit-look'));
+        final sample = find.descendant(
+          of: find.byType(PotLookForm),
+          matching: find.byType(PircPotAvatar),
+        );
+        final avatar = tester.widget<PircPotAvatar>(sample.first);
+        expect(avatar.shapeId, 'cat');
+        expect(avatar.color, PircPot.paletteDefault.last);
+        await tester.ensureVisible(entry);
+        await tester.tap(entry);
+        await tester.pumpAndSettle();
+        expect(entry, findsNothing);
+        await _captureReview(tester, 'editor_${width.toInt()}_${mode.name}');
+        final more = find.byKey(const ValueKey('pot-look-more-shapes'));
+        await tester.ensureVisible(more);
+        await tester.pumpAndSettle();
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+        if (width >= 1000) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pumpAndSettle();
+        }
+        expect(
+          find.byKey(const ValueKey('pot-look-shape-sheet')),
+          findsOneWidget,
+        );
+        await _captureReview(tester, 'grid_${width.toInt()}_${mode.name}');
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(entry, findsOneWidget);
+        expect(gateway.sent('PATCH', '/api/pots/p-butler'), isEmpty);
+        expect(gateway.sent('POST', '/api/images'), isEmpty);
+      }, tags: const ['golden']);
+    }
+  }
   group('pot avatar acceptance', () {
     for (final screen in _screens) {
       for (final width in goldenWidths) {
