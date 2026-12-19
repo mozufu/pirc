@@ -246,6 +246,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(field).controller!.text, _pairLink);
       expect(find.text(_pairingTitleZh), findsOneWidget);
+      final submit = find.byKey(const Key('pairing-submit'));
+      expect(submit.hitTestable(), findsOneWidget);
+      expect(tester.getRect(submit).bottom, lessThanOrEqualTo(667 - 280 + 1));
       expect(tester.takeException(), isNull);
       await _capture(
         tester,

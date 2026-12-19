@@ -548,6 +548,9 @@ void main() {
     expect(field.hitTestable(), findsOneWidget);
     final rect = tester.getRect(field);
     expect(rect.bottom, lessThanOrEqualTo(667 - 280 + 1));
+    final submit = find.byKey(const Key('pairing-submit'));
+    expect(submit.hitTestable(), findsOneWidget);
+    expect(tester.getRect(submit).bottom, lessThanOrEqualTo(667 - 280 + 1));
     expect(tester.takeException(), isNull);
     await _capture(tester, 'pairing_keyboard_large', width, mode);
   }, widths: [375]);

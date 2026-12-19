@@ -699,16 +699,37 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     );
     return PairingPage(
       children: [
-        Center(
-          child: OnboardingAvatar(
-            key: const Key('pairing-avatar'),
-            mood: mood,
-            diameter: _pairingAvatarDiameter,
-          ),
-        ),
-        const SizedBox(height: PircSpacing.stackLg),
+        _PairingIllustration(mood: mood),
         ...children,
       ],
+    );
+  }
+}
+
+/// Keep keyboard metrics local to the illustration, not the form. On short
+/// viewports the input, its status and the primary action take priority.
+class _PairingIllustration extends StatelessWidget {
+  const _PairingIllustration({required this.mood});
+
+  final OnboardingMood mood;
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    if (keyboard > 0 &&
+        MediaQuery.sizeOf(context).height - keyboard <
+            PircBreakpoints.portrait) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: PircSpacing.stackLg),
+      child: Center(
+        child: OnboardingAvatar(
+          key: const Key('pairing-avatar'),
+          mood: mood,
+          diameter: _pairingAvatarDiameter,
+        ),
+      ),
     );
   }
 }
