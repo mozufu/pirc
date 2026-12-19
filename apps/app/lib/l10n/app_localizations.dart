@@ -140,6 +140,144 @@ abstract class AppLocalizations {
   /// **'Back'**
   String get back;
 
+  /// No description provided for @potCropTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust image'**
+  String get potCropTitle;
+
+  /// No description provided for @potCropHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag to move · Pinch or scroll to zoom'**
+  String get potCropHint;
+
+  /// No description provided for @potCropHintDragging.
+  ///
+  /// In en, this message translates to:
+  /// **'Release to place'**
+  String get potCropHintDragging;
+
+  /// No description provided for @potCropCanvasLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag to move; pinch, scroll or use the slider to zoom'**
+  String get potCropCanvasLabel;
+
+  /// No description provided for @potCropShapes.
+  ///
+  /// In en, this message translates to:
+  /// **'Shape'**
+  String get potCropShapes;
+
+  /// No description provided for @potCropShapeCircle.
+  ///
+  /// In en, this message translates to:
+  /// **'Circle'**
+  String get potCropShapeCircle;
+
+  /// No description provided for @potCropShapeRound.
+  ///
+  /// In en, this message translates to:
+  /// **'Rounded square'**
+  String get potCropShapeRound;
+
+  /// No description provided for @potCropShapeBlob.
+  ///
+  /// In en, this message translates to:
+  /// **'Soft'**
+  String get potCropShapeBlob;
+
+  /// No description provided for @potCropShapeDrop.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop'**
+  String get potCropShapeDrop;
+
+  /// No description provided for @potCropShapeHexagon.
+  ///
+  /// In en, this message translates to:
+  /// **'Hexagon'**
+  String get potCropShapeHexagon;
+
+  /// No description provided for @potCropShapeCloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud'**
+  String get potCropShapeCloud;
+
+  /// No description provided for @potCropZoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom'**
+  String get potCropZoom;
+
+  /// No description provided for @potCropBrightness.
+  ///
+  /// In en, this message translates to:
+  /// **'Brightness'**
+  String get potCropBrightness;
+
+  /// No description provided for @potCropPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get potCropPreview;
+
+  /// No description provided for @potCropPreviewList.
+  ///
+  /// In en, this message translates to:
+  /// **'48 · List'**
+  String get potCropPreviewList;
+
+  /// No description provided for @potCropPreviewDark.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark'**
+  String get potCropPreviewDark;
+
+  /// No description provided for @potCropReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get potCropReset;
+
+  /// No description provided for @potCropChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Change image'**
+  String get potCropChange;
+
+  /// No description provided for @potCropErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not use this picture'**
+  String get potCropErrorTitle;
+
+  /// No description provided for @potCropPickFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The file picker could not open.'**
+  String get potCropPickFailed;
+
+  /// No description provided for @potCropPictureNotRead.
+  ///
+  /// In en, this message translates to:
+  /// **'This picture could not be read.'**
+  String get potCropPictureNotRead;
+
+  /// No description provided for @potCropPictureTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'This picture is too large.'**
+  String get potCropPictureTooLarge;
+
+  /// No description provided for @potCropPictureUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a PNG, JPEG or WebP picture.'**
+  String get potCropPictureUnsupported;
+
   /// No description provided for @emptyChat.
   ///
   /// In en, this message translates to:

@@ -30,6 +30,75 @@ class AppLocalizationsZh extends AppLocalizations {
   String get back => '返回';
 
   @override
+  String get potCropTitle => '調整圖片';
+
+  @override
+  String get potCropHint => '拖曳移動 · 雙指或滾輪縮放';
+
+  @override
+  String get potCropHintDragging => '放開就好';
+
+  @override
+  String get potCropCanvasLabel => '拖曳移動，滾輪或下方滑桿縮放';
+
+  @override
+  String get potCropShapes => '範圍形狀';
+
+  @override
+  String get potCropShapeCircle => '圓';
+
+  @override
+  String get potCropShapeRound => '圓角方';
+
+  @override
+  String get potCropShapeBlob => '柔軟';
+
+  @override
+  String get potCropShapeDrop => '水滴';
+
+  @override
+  String get potCropShapeHexagon => '六角';
+
+  @override
+  String get potCropShapeCloud => '雲';
+
+  @override
+  String get potCropZoom => '縮放';
+
+  @override
+  String get potCropBrightness => '亮度';
+
+  @override
+  String get potCropPreview => '預覽';
+
+  @override
+  String get potCropPreviewList => '48 · 列表';
+
+  @override
+  String get potCropPreviewDark => '深色';
+
+  @override
+  String get potCropReset => '重設';
+
+  @override
+  String get potCropChange => '換一張圖片';
+
+  @override
+  String get potCropErrorTitle => '無法使用這張圖片';
+
+  @override
+  String get potCropPickFailed => '無法開啟檔案選擇器。';
+
+  @override
+  String get potCropPictureNotRead => '無法讀取這張圖片。';
+
+  @override
+  String get potCropPictureTooLarge => '這張圖片太大。';
+
+  @override
+  String get potCropPictureUnsupported => '請選擇 PNG、JPEG 或 WebP 圖片。';
+
+  @override
   String get emptyChat => '還沒有 pot 或群組';
 
   @override

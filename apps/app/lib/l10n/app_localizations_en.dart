@@ -30,6 +30,76 @@ class AppLocalizationsEn extends AppLocalizations {
   String get back => 'Back';
 
   @override
+  String get potCropTitle => 'Adjust image';
+
+  @override
+  String get potCropHint => 'Drag to move · Pinch or scroll to zoom';
+
+  @override
+  String get potCropHintDragging => 'Release to place';
+
+  @override
+  String get potCropCanvasLabel =>
+      'Drag to move; pinch, scroll or use the slider to zoom';
+
+  @override
+  String get potCropShapes => 'Shape';
+
+  @override
+  String get potCropShapeCircle => 'Circle';
+
+  @override
+  String get potCropShapeRound => 'Rounded square';
+
+  @override
+  String get potCropShapeBlob => 'Soft';
+
+  @override
+  String get potCropShapeDrop => 'Drop';
+
+  @override
+  String get potCropShapeHexagon => 'Hexagon';
+
+  @override
+  String get potCropShapeCloud => 'Cloud';
+
+  @override
+  String get potCropZoom => 'Zoom';
+
+  @override
+  String get potCropBrightness => 'Brightness';
+
+  @override
+  String get potCropPreview => 'Preview';
+
+  @override
+  String get potCropPreviewList => '48 · List';
+
+  @override
+  String get potCropPreviewDark => 'Dark';
+
+  @override
+  String get potCropReset => 'Reset';
+
+  @override
+  String get potCropChange => 'Change image';
+
+  @override
+  String get potCropErrorTitle => 'Could not use this picture';
+
+  @override
+  String get potCropPickFailed => 'The file picker could not open.';
+
+  @override
+  String get potCropPictureNotRead => 'This picture could not be read.';
+
+  @override
+  String get potCropPictureTooLarge => 'This picture is too large.';
+
+  @override
+  String get potCropPictureUnsupported => 'Choose a PNG, JPEG or WebP picture.';
+
+  @override
   String get emptyChat => 'No pots or groups yet';
 
   @override
