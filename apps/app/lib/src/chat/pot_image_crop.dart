@@ -37,16 +37,6 @@ const Color potCropAreaColor = Color(0xFF18191C);
 /// The dark veil outside the mask: `rgba(10, 11, 13, 0.62)`.
 const Color potCropOverlayColor = Color.fromRGBO(10, 11, 13, 0.62);
 
-/// The six mask shapes offered while adjusting a picture, in design order.
-const List<String> potCropShapes = <String>[
-  'circle',
-  'round',
-  'blob',
-  'drop',
-  'hexagon',
-  'cloud',
-];
-
 /// The original's content type from its file signature: PNG, JPEG or WebP,
 /// the three formats the Gateway accepts. Null for anything else.
 String? potImageContentType(Uint8List bytes) {

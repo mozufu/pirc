@@ -33,14 +33,12 @@ class _PotCropPainter extends CustomPainter {
   const _PotCropPainter({
     required this.image,
     required this.metrics,
-    required this.shapeId,
     required this.brightness,
     required this.guideOpacity,
   });
 
   final ui.Image image;
   final PotCropMetrics metrics;
-  final String shapeId;
   final int brightness;
   final double guideOpacity;
 
@@ -52,11 +50,8 @@ class _PotCropPainter extends CustomPainter {
     canvas.drawRect(bounds, Paint()..color = potCropAreaColor);
 
     final mask = metrics.maskRect;
-    final scale = mask.width / 100;
-    final matrix = Matrix4.identity()
-      ..translateByDouble(mask.left, mask.top, 0, 1)
-      ..scaleByDouble(scale, scale, 1, 1);
-    final maskPath = PotPaths.resolve(shapeId).body.transform(matrix.storage);
+    // The circular avatar occupies 88 of the painter's 100 logical units.
+    final maskPath = Path()..addOval(mask.deflate(mask.width * 0.06));
 
     if (metrics.displayWidth > 0 && metrics.displayHeight > 0) {
       canvas.drawImageRect(
@@ -110,93 +105,8 @@ class _PotCropPainter extends CustomPainter {
   bool shouldRepaint(covariant _PotCropPainter oldDelegate) =>
       !identical(oldDelegate.image, image) ||
       oldDelegate.metrics != metrics ||
-      oldDelegate.shapeId != shapeId ||
       oldDelegate.brightness != brightness ||
       oldDelegate.guideOpacity != guideOpacity;
-}
-
-class _PotCropShapeChip extends StatelessWidget {
-  const _PotCropShapeChip({
-    super.key,
-    required this.shapeId,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String shapeId;
-  final String label;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    final foreground = selected
-        ? colors['action.onPrimary']
-        : colors['text.muted'];
-    return Semantics(
-      label: label,
-      button: true,
-      selected: selected,
-      inMutuallyExclusiveGroup: true,
-      excludeSemantics: true,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(PircRadius.md),
-          focusColor: colors['fill.hover'],
-          child: SizedBox(
-            height: PircSize.touchTargetMin,
-            child: Center(
-              child: Container(
-                width: 40,
-                height: 40,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: selected
-                      ? colors['action.primary']
-                      : colors['surface.subtle'],
-                  borderRadius: BorderRadius.circular(PircRadius.md),
-                ),
-                child: SizedBox.square(
-                  dimension: 22,
-                  child: CustomPaint(
-                    painter: _PotCropShapeGlyphPainter(
-                      shapeId: shapeId,
-                      color: foreground,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PotCropShapeGlyphPainter extends CustomPainter {
-  const _PotCropShapeGlyphPainter({required this.shapeId, required this.color});
-
-  final String shapeId;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final side = size.shortestSide;
-    if (side <= 0) return;
-    final scale = side / 100;
-    final matrix = Matrix4.identity()..scaleByDouble(scale, scale, 1, 1);
-    final path = PotPaths.resolve(shapeId).body.transform(matrix.storage);
-    canvas.drawPath(path, Paint()..color = color);
-  }
-
-  @override
-  bool shouldRepaint(covariant _PotCropShapeGlyphPainter oldDelegate) =>
-      oldDelegate.shapeId != shapeId || oldDelegate.color != color;
 }
 
 class _PotCropTrackShape extends SliderTrackShape with BaseSliderTrackShape {

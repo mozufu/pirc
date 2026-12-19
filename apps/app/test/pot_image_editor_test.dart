@@ -211,6 +211,31 @@ Future<ui.Image> _decode(Uint8List bytes) async {
 }
 
 void main() {
+  testWidgets('a short landscape window keeps crop and controls reachable', (
+    tester,
+  ) async {
+    final image = await tester.runAsync(() => _makePng(40, 40, _quadrants));
+    final (:host, container: _) = await _pump(
+      tester,
+      original: image!,
+      size: const Size(812, 375),
+    );
+    await _openEditor(tester, host);
+    expect(
+      find.byKey(const ValueKey('pot-crop-area')).hitTestable(),
+      findsOneWidget,
+    );
+    final reset = find.byKey(const ValueKey('pot-crop-reset'));
+    await tester.ensureVisible(reset);
+    await tester.pumpAndSettle();
+    expect(reset.hitTestable(), findsOneWidget);
+    await _tapAndWait(
+      tester,
+      find.byKey(const ValueKey('pot-crop-cancel')),
+      host,
+    );
+    expect(host.currentState!.result, isNull);
+  });
   testWidgets('a cancelled pick returns null without opening the editor', (
     tester,
   ) async {
@@ -245,7 +270,6 @@ void main() {
     expect(find.text('Adjust image'), findsOneWidget);
     expect(find.byTooltip('Cancel'), findsOneWidget);
     expect(find.text('Done'), findsOneWidget);
-    expect(find.text('Shape'), findsOneWidget);
     expect(find.text('Zoom'), findsOneWidget);
     expect(find.text('Brightness'), findsOneWidget);
     expect(find.text('Preview'), findsOneWidget);
@@ -272,9 +296,6 @@ void main() {
     expect(find.text('1.4×'), findsOneWidget);
     expect(find.text('0'), findsOneWidget);
 
-    for (final shape in potCropShapes) {
-      expect(find.byKey(ValueKey('pot-crop-shape-$shape')), findsOneWidget);
-    }
     expect(find.byKey(const ValueKey('pot-crop-preview-88')), findsOneWidget);
     expect(find.byKey(const ValueKey('pot-crop-preview-list')), findsOneWidget);
     expect(find.byKey(const ValueKey('pot-crop-preview-28')), findsOneWidget);
@@ -318,14 +339,6 @@ void main() {
       previews[0].background,
       PircTheme.colors(Brightness.light)['surface.page'],
     );
-
-    await tester.tap(find.byKey(const ValueKey('pot-crop-shape-drop')));
-    await tester.pump();
-    for (final preview in tester.widgetList<PircPotAvatar>(
-      find.byType(PircPotAvatar),
-    )) {
-      expect(preview.shapeId, 'drop');
-    }
 
     await _tapAndWait(
       tester,
@@ -455,9 +468,7 @@ void main() {
     expect(edit.composition.brightness, 50);
   });
 
-  testWidgets('slider changes, brightness and shape are live and reset', (
-    tester,
-  ) async {
+  testWidgets('zoom and brightness are live and reset', (tester) async {
     final bytes = (await tester.runAsync(() => _makePng(40, 40, _quadrants)))!;
     final files = FakeFilesPlatform(picks: [_pick(bytes)]);
     final (:host, container: _) = await _pump(tester, files: files);
@@ -475,17 +486,6 @@ void main() {
     expect(find.text('+22'), findsOneWidget);
     expect(tester.widget<Slider>(brightnessFinder).value, 22);
 
-    await tester.tap(find.byKey(const ValueKey('pot-crop-shape-hexagon')));
-    await tester.pump();
-    expect(
-      tester
-          .widget<PircPotAvatar>(
-            find.byKey(const ValueKey('pot-crop-preview-88-avatar')),
-          )
-          .shapeId,
-      'hexagon',
-    );
-
     tester.widget<Slider>(brightnessFinder).onChanged!(-13);
     await tester.pump();
     expect(find.text('-13'), findsOneWidget);
@@ -502,8 +502,7 @@ void main() {
             find.byKey(const ValueKey('pot-crop-preview-88-avatar')),
           )
           .shapeId,
-      'hexagon',
-      reason: 'reset keeps the preview mask shape',
+      'circle',
     );
 
     await _tapAndWait(
@@ -837,7 +836,6 @@ void main() {
     expect(find.text('調整圖片'), findsOneWidget);
     expect(find.byTooltip('取消'), findsOneWidget);
     expect(find.text('完成'), findsOneWidget);
-    expect(find.text('範圍形狀'), findsOneWidget);
     expect(find.text('縮放'), findsOneWidget);
     expect(find.text('亮度'), findsOneWidget);
     expect(find.text('預覽'), findsOneWidget);
@@ -850,7 +848,6 @@ void main() {
       find.byKey(const ValueKey('pot-crop-screen')),
     );
     final l10n = AppLocalizations.of(context);
-    expect(l10n.potCropShapeDrop, '水滴');
     expect(l10n.potCropPictureUnsupported, '請選擇 PNG、JPEG 或 WebP 圖片。');
     expect(l10n.potCropErrorTitle, '無法使用這張圖片');
   });

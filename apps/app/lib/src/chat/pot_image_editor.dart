@@ -10,12 +10,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
-// The crop mask and shape chips reuse the generated F shape paths.
-// ignore: implementation_imports
-import 'package:pirc_ui/src/components/pot_paths.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../platform/files.dart';
+import 'pot_editor_route.dart';
 import 'pot_image_crop.dart';
 
 part 'pot_image_editor_parts.dart';
@@ -94,18 +92,18 @@ Future<PotImageEdit?> editPotImage(
     if (context.mounted) await _showPotCropError(context, error.message);
     return null;
   }
-  if (!context.mounted) {
+  if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) {
     decoded.image.dispose();
     return null;
   }
-  return Navigator.of(context, rootNavigator: true).push<PotImageEdit>(
-    MaterialPageRoute<PotImageEdit>(
-      builder: (_) => _PotImageEditorScreen(
-        originalBytes: sourceBytes,
-        sourceImage: decoded.image,
-        contentType: decoded.contentType,
-        initial: composition,
-      ),
+  return pushPotEditor<PotImageEdit>(
+    context,
+    'pot-image-editor',
+    _PotImageEditorScreen(
+      originalBytes: sourceBytes,
+      sourceImage: decoded.image,
+      contentType: decoded.contentType,
+      initial: composition,
     ),
   );
 }
@@ -162,7 +160,12 @@ Future<Uint8List?> _pickPotImageBytes(
       ],
     );
     if (file == null) return null;
+    if (await file.length() > potImageMaxBytes) {
+      throw _PotCropFailure(l10n.potCropPictureTooLarge);
+    }
     return await file.readAsBytes();
+  } on _PotCropFailure {
+    rethrow;
   } on Object {
     throw _PotCropFailure(l10n.potCropPickFailed);
   }
@@ -181,7 +184,18 @@ Future<({ui.Image image, String contentType})> _decodePotImage(
   }
   final ui.Codec codec;
   try {
-    codec = await ui.instantiateImageCodec(bytes);
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    codec = await ui.instantiateImageCodecWithSize(
+      buffer,
+      getTargetSize: (width, height) {
+        if (width > potImageMaxSide || height > potImageMaxSide) {
+          throw _PotCropFailure(l10n.potCropPictureTooLarge);
+        }
+        return const ui.TargetImageSize();
+      },
+    );
+  } on _PotCropFailure {
+    rethrow;
   } on Object {
     throw _PotCropFailure(l10n.potCropPictureNotRead);
   }
@@ -285,7 +299,6 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
   late int _brightness;
   late String _originalId;
   late String _thumbnailId;
-  String _shape = potCropShapes.first;
   bool _dragging = false;
   bool _saving = false;
 
@@ -568,7 +581,7 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
   }
 
   void _cancel() {
-    if (_saving) return;
+    if (_saving || ModalRoute.of(context)?.isCurrent != true) return;
     Navigator.of(context, rootNavigator: true).pop();
   }
 
@@ -592,7 +605,7 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
         scale: metrics.scale,
         brightness: _brightness,
       );
-      if (!mounted) return;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       final edit = PotImageEdit(
         original: _sourceBytes,
         thumbnail: thumbnail,
@@ -618,15 +631,6 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
 
   String _brightnessLabel(int value) => value > 0 ? '+$value' : '$value';
 
-  String _shapeLabel(AppLocalizations l10n, String id) => switch (id) {
-    'circle' => l10n.potCropShapeCircle,
-    'round' => l10n.potCropShapeRound,
-    'blob' => l10n.potCropShapeBlob,
-    'drop' => l10n.potCropShapeDrop,
-    'hexagon' => l10n.potCropShapeHexagon,
-    _ => l10n.potCropShapeCloud,
-  };
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -644,9 +648,22 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
               Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 640),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: _cropArea(context, l10n),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final viewport = MediaQuery.sizeOf(context);
+                      if (viewport.height >= 600) {
+                        return _cropArea(context, l10n);
+                      }
+                      return SizedBox(
+                        height: viewport.height * 0.48,
+                        child: FittedBox(
+                          child: SizedBox(
+                            width: constraints.maxWidth,
+                            child: _cropArea(context, l10n),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -855,7 +872,6 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
                               painter: _PotCropPainter(
                                 image: _sourceImage,
                                 metrics: metrics,
-                                shapeId: _shape,
                                 brightness: _brightness,
                                 guideOpacity: _guidesCurve.transform(
                                   _guides.value,
@@ -910,7 +926,6 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
     final direction = Directionality.of(context);
     var width = 64.0;
     for (final text in [
-      l10n.potCropShapes,
       l10n.potCropZoom,
       l10n.potCropBrightness,
       l10n.potCropPreview,
@@ -957,38 +972,6 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
         spacing: 2,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 46),
-            child: Row(
-              spacing: 10,
-              children: [
-                _rowLabel(
-                  l10n.potCropShapes,
-                  colors['text.primary'],
-                  labelWidth,
-                ),
-                Expanded(
-                  child: Row(
-                    key: const ValueKey('pot-crop-shapes'),
-                    children: [
-                      for (final shape in potCropShapes)
-                        Expanded(
-                          child: _PotCropShapeChip(
-                            key: ValueKey('pot-crop-shape-$shape'),
-                            shapeId: shape,
-                            label: _shapeLabel(l10n, shape),
-                            selected: _shape == shape,
-                            onTap: _saving
-                                ? null
-                                : () => setState(() => _shape = shape),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
           ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 46),
             child: Row(
@@ -1121,7 +1104,7 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
       diameter: diameter,
       badge: badge,
       dark: dark,
-      shapeId: _shape,
+      shapeId: 'circle',
       provider: _previewProvider,
     );
     final gutter = _gutter(context);

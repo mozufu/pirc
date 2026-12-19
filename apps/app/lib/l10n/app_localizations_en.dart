@@ -43,27 +43,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Drag to move; pinch, scroll or use the slider to zoom';
 
   @override
-  String get potCropShapes => 'Shape';
-
-  @override
-  String get potCropShapeCircle => 'Circle';
-
-  @override
-  String get potCropShapeRound => 'Rounded square';
-
-  @override
-  String get potCropShapeBlob => 'Soft';
-
-  @override
-  String get potCropShapeDrop => 'Drop';
-
-  @override
-  String get potCropShapeHexagon => 'Hexagon';
-
-  @override
-  String get potCropShapeCloud => 'Cloud';
-
-  @override
   String get potCropZoom => 'Zoom';
 
   @override

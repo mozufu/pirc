@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'pot_editor_route.dart';
 import 'pot_look.dart';
 
 /// Opens the full-screen pot appearance editor (F-04, `plans/app-ui-f.md`
@@ -29,46 +30,16 @@ Future<PotLook?> editPotLook(
   required Future<PotLook?> Function(BuildContext, PotLook) editImage,
   required ImageProvider? Function(PotLook) picture,
 }) {
-  final policy = PircMotionPolicy.of(context);
-  final route = PageRouteBuilder<PotLook?>(
-    settings: const RouteSettings(name: 'pot-look-editor'),
-    fullscreenDialog: true,
-    transitionDuration: policy.isOff
-        ? Duration.zero
-        : policy.moves
-        ? PircMotion.enter
-        : PircMotion.fast,
-    reverseTransitionDuration: policy.isOff
-        ? Duration.zero
-        : policy.moves
-        ? PircMotion.exit
-        : PircMotion.fast,
-    pageBuilder: (context, animation, secondaryAnimation) => PotLookEditor(
+  return pushPotEditor<PotLook>(
+    context,
+    'pot-look-editor',
+    PotLookEditor(
       initial: initial,
       name: name,
       editImage: editImage,
       picture: picture,
     ),
-    transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      if (policy.isOff) return child;
-      final forward = policy.moves ? PircMotion.enterCurve : Curves.linear;
-      final reverse = policy.moves ? PircMotion.exitCurve : Curves.linear;
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: forward,
-        reverseCurve: reverse,
-      );
-      if (!policy.moves) return FadeTransition(opacity: curved, child: child);
-      return SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(0, 0.04),
-          end: Offset.zero,
-        ).animate(curved),
-        child: FadeTransition(opacity: curved, child: child),
-      );
-    },
   );
-  return Navigator.of(context, rootNavigator: true).push<PotLook?>(route);
 }
 
 /// The shared full-screen pot appearance editor.

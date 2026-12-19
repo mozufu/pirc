@@ -164,48 +164,6 @@ abstract class AppLocalizations {
   /// **'Drag to move; pinch, scroll or use the slider to zoom'**
   String get potCropCanvasLabel;
 
-  /// No description provided for @potCropShapes.
-  ///
-  /// In en, this message translates to:
-  /// **'Shape'**
-  String get potCropShapes;
-
-  /// No description provided for @potCropShapeCircle.
-  ///
-  /// In en, this message translates to:
-  /// **'Circle'**
-  String get potCropShapeCircle;
-
-  /// No description provided for @potCropShapeRound.
-  ///
-  /// In en, this message translates to:
-  /// **'Rounded square'**
-  String get potCropShapeRound;
-
-  /// No description provided for @potCropShapeBlob.
-  ///
-  /// In en, this message translates to:
-  /// **'Soft'**
-  String get potCropShapeBlob;
-
-  /// No description provided for @potCropShapeDrop.
-  ///
-  /// In en, this message translates to:
-  /// **'Drop'**
-  String get potCropShapeDrop;
-
-  /// No description provided for @potCropShapeHexagon.
-  ///
-  /// In en, this message translates to:
-  /// **'Hexagon'**
-  String get potCropShapeHexagon;
-
-  /// No description provided for @potCropShapeCloud.
-  ///
-  /// In en, this message translates to:
-  /// **'Cloud'**
-  String get potCropShapeCloud;
-
   /// No description provided for @potCropZoom.
   ///
   /// In en, this message translates to:

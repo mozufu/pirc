@@ -42,27 +42,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get potCropCanvasLabel => '拖曳移動，滾輪或下方滑桿縮放';
 
   @override
-  String get potCropShapes => '範圍形狀';
-
-  @override
-  String get potCropShapeCircle => '圓';
-
-  @override
-  String get potCropShapeRound => '圓角方';
-
-  @override
-  String get potCropShapeBlob => '柔軟';
-
-  @override
-  String get potCropShapeDrop => '水滴';
-
-  @override
-  String get potCropShapeHexagon => '六角';
-
-  @override
-  String get potCropShapeCloud => '雲';
-
-  @override
   String get potCropZoom => '縮放';
 
   @override

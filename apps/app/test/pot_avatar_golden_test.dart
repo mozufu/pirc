@@ -12,6 +12,7 @@ import 'package:pirc_app/src/chat/pot_conversation_screen.dart';
 import 'package:pirc_app/src/chat/pot_form.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/platform/files.dart';
 import 'package:pirc_app/src/web_cjk_fonts.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -513,7 +514,119 @@ Future<void> _captureScreen(
   );
 }
 
+Future<Uint8List> _landscape() async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawColor(const Color(0xffcddfec), BlendMode.src);
+  canvas.drawCircle(
+    const Offset(305, 84),
+    32,
+    Paint()..color = const Color(0xfff3ce75),
+  );
+  canvas.drawCircle(
+    const Offset(100, 550),
+    380,
+    Paint()..color = const Color(0xff97bfa9),
+  );
+  canvas.drawCircle(
+    const Offset(390, 530),
+    340,
+    Paint()..color = const Color(0xff497769),
+  );
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(480, 320);
+  picture.dispose();
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return png!.buffer.asUint8List();
+}
+
+Future<void> _waitForRoute(WidgetTester tester, String key) async {
+  final target = find.byKey(ValueKey(key));
+  for (var i = 0; i < 100 && target.evaluate().isEmpty; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  await tester.pumpAndSettle();
+  expect(target, findsOneWidget);
+}
+
 void main() {
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    appTest('appearance editor crop and save ${mode.name}', (tester) async {
+      await _loadFonts(tester);
+      final bytes = (await tester.runAsync(_landscape))!;
+      final fixture = PotProfileFixture();
+      final gateway = fixture.install();
+      ((gateway.capabilities['features'] as Map)['pots'] as Map)['version'] = 2;
+      gateway.json['POST /api/images'] = (request) => {
+        'imageId': request.query['role'],
+      };
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        files: FakeFilesPlatform(
+          picks: [
+            FilePick(
+              files: [
+                PickedFile(
+                  name: 'hill.png',
+                  mimeType: 'image/png',
+                  bytes: bytes,
+                ),
+              ],
+            ),
+          ],
+        ),
+        width: 375,
+        height: 812,
+        location: _settings,
+        saved: _saved('zh-TW', mode),
+        overrides: _overrides({}),
+        reduceMotion: true,
+      );
+      Future<void> tap(String key) async {
+        final button = find.byKey(ValueKey(key));
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('pot-edit-look');
+      await tap('pot-look-mode-image');
+      await tester.tap(find.byKey(const ValueKey('pot-look-image-choose')));
+      await _waitForRoute(tester, 'pot-crop-screen');
+      tester
+          .widget<Slider>(find.byKey(const ValueKey('pot-crop-brightness')))
+          .onChanged!(22);
+      tester
+          .widget<Slider>(find.byKey(const ValueKey('pot-crop-zoom')))
+          .onChanged!(2.1);
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+      );
+      await tester.pumpAndSettle();
+      await _captureReview(tester, 'crop_${mode.name}');
+      await tester.tap(find.byKey(const ValueKey('pot-crop-done')));
+      await _waitForRoute(tester, 'pot-look-image-change');
+      await tap('pot-look-done');
+      expect(gateway.sent('POST', '/api/images'), isEmpty);
+      await tap('save-look');
+      final uploads = gateway.sent('POST', '/api/images');
+      expect(uploads.map((r) => r.query['role']), ['original', 'thumbnail']);
+      expect(uploads.first.bytes, bytes);
+      final profile = fixture.patches.single['profile'] as Map;
+      final image = (profile['appearance'] as Map)['image'] as Map;
+      expect(image['scale'], 2.1);
+      expect(image['brightness'], 22);
+      expect(image['original'], 'original');
+      expect(image['thumbnail'], 'thumbnail');
+    }, tags: const ['golden']);
+  }
   for (final width in goldenWidths) {
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
       appTest('appearance editor ${width.toInt()} ${mode.name}', (
