@@ -808,7 +808,9 @@ handover, which is M7.
 13. **Calendar (D21–D30).**
     - Month, week, day and list views over `GET /api/calendar`; the time zone under
       the title; marks by shape (dot, bar, square, yellow square for missed).
-      Tap the date heading to choose a year and month. In month, week and day views,
+      Tap the date heading to choose a year and month with two wheels. The month
+      wheel wraps in both directions without moving the year. Confirm to jump.
+      In month, week and day views,
       a horizontal swipe changes the month; arrows step by the current view.
       An empty week shows one message instead of seven empty date headings.
     - Personal events: `POST|PATCH|DELETE /api/calendar/events`, with the repeat
