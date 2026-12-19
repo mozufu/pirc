@@ -3830,29 +3830,17 @@ abstract class AppLocalizations {
   /// **'Choose month'**
   String get calendarChooseMonth;
 
-  /// No description provided for @calendarPreviousYear.
+  /// No description provided for @calendarYearLabel.
   ///
   /// In en, this message translates to:
-  /// **'Previous year'**
-  String get calendarPreviousYear;
+  /// **'Year'**
+  String get calendarYearLabel;
 
-  /// No description provided for @calendarNextYear.
+  /// No description provided for @calendarMonthLabel.
   ///
   /// In en, this message translates to:
-  /// **'Next year'**
-  String get calendarNextYear;
-
-  /// No description provided for @calendarPreviousYears.
-  ///
-  /// In en, this message translates to:
-  /// **'Previous 10 years'**
-  String get calendarPreviousYears;
-
-  /// No description provided for @calendarNextYears.
-  ///
-  /// In en, this message translates to:
-  /// **'Next 10 years'**
-  String get calendarNextYears;
+  /// **'Month'**
+  String get calendarMonthLabel;
 
   /// No description provided for @projectRemove.
   ///

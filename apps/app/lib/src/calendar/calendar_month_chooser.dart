@@ -1,7 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -21,8 +22,9 @@ Future<DateTime?> showCalendarMonthChooser(
   );
 }
 
-/// Year and month chooser body: quick year arrows, a month grid with the
-/// current selection filled (no check marks), and Cancel.
+/// Year and month scroll wheels on a shared centered band. The month wheel
+/// loops from December to January and January to December without changing the
+/// year; nothing is applied until Done is pressed.
 class CalendarMonthChooser extends StatefulWidget {
   const CalendarMonthChooser({super.key, required this.initial});
 
@@ -33,21 +35,79 @@ class CalendarMonthChooser extends StatefulWidget {
 }
 
 class _CalendarMonthChooserState extends State<CalendarMonthChooser> {
+  static const _minYear = 1;
+  static const _maxYear = 9999;
   static const _yearJump = 10;
+  static const _monthJump = 3;
 
+  late final int _firstYear;
+  late final int _yearCount;
   late int _year;
   late int _month;
+  late final FixedExtentScrollController _yearController;
+  late final FixedExtentScrollController _monthController;
 
   @override
   void initState() {
     super.initState();
     _year = widget.initial.year;
     _month = widget.initial.month;
+    _firstYear = math.min(_minYear, _year);
+    final lastYear = math.max(_maxYear, _year);
+    _yearCount = lastYear - _firstYear + 1;
+    _yearController = FixedExtentScrollController(
+      initialItem: _year - _firstYear,
+    );
+    _monthController = FixedExtentScrollController(initialItem: _month - 1);
   }
 
-  void _shiftYear(int delta) => setState(() => _year += delta);
+  @override
+  void dispose() {
+    _yearController.dispose();
+    _monthController.dispose();
+    super.dispose();
+  }
 
-  void _pick(int month) => Navigator.of(context).pop(DateTime(_year, month));
+  void _onYearChanged(int index) {
+    final year = _firstYear + index;
+    if (year == _year) return;
+    setState(() => _year = year);
+  }
+
+  void _onMonthChanged(int index) {
+    final month = index + 1;
+    if (month == _month) return;
+    setState(() => _month = month);
+  }
+
+  void _moveYear(int delta) {
+    if (!_yearController.hasClients) return;
+    final current = _yearController.selectedItem;
+    final target = (current + delta).clamp(0, _yearCount - 1);
+    _moveWheel(_yearController, target);
+  }
+
+  void _moveMonth(int delta) {
+    if (!_monthController.hasClients) return;
+    _moveWheel(_monthController, _monthController.selectedItem + delta);
+  }
+
+  void _moveWheel(FixedExtentScrollController controller, int target) {
+    if (!controller.hasClients || target == controller.selectedItem) return;
+    final policy = PircMotionPolicy.of(context);
+    final duration = policy.snap(PircMotion.fast);
+    if (duration == Duration.zero) {
+      controller.jumpToItem(target);
+    } else {
+      controller.animateToItem(
+        target,
+        duration: duration,
+        curve: policy.snapCurve(PircMotion.ease),
+      );
+    }
+  }
+
+  void _confirm() => Navigator.of(context).pop(DateTime(_year, _month));
 
   void _cancel() => Navigator.of(context).pop();
 
@@ -56,24 +116,26 @@ class _CalendarMonthChooserState extends State<CalendarMonthChooser> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
-    final policy = PircMotionPolicy.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
+    final shortMonth = DateFormat.MMM(locale);
+    final longMonth = DateFormat.MMMM(locale);
+    String monthLabel(int month, {bool full = false}) =>
+        (full ? longMonth : shortMonth).format(DateTime(2000, month));
 
-    Widget yearTransition(Widget child, Animation<double> animation) {
-      if (policy.isOff) return child;
-      final fade = FadeTransition(opacity: animation, child: child);
-      if (!policy.moves) return fade;
-      return FadeTransition(
-        opacity: animation,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0, -0.15),
-            end: Offset.zero,
-          ).animate(animation),
-          child: child,
-        ),
-      );
-    }
+    const maxWheelTextScale = 1.5;
+    final wheelScaler = MediaQuery.textScalerOf(
+      context,
+    ).clamp(maxScaleFactor: maxWheelTextScale);
+    final itemExtent = math.max(
+      52.0,
+      wheelScaler.scale(20) * 1.4 + PircSpacing.stackLg,
+    );
+    final wheelHeight = itemExtent * 5;
+    final lastYear = _firstYear + _yearCount - 1;
+    final canStepYearBack = _year > _firstYear;
+    final canStepYearForward = _year < lastYear;
+    final previousMonth = _month == 1 ? 12 : _month - 1;
+    final nextMonth = _month == 12 ? 1 : _month + 1;
 
     return Padding(
       key: const ValueKey('calendar-month-chooser'),
@@ -87,119 +149,144 @@ class _CalendarMonthChooserState extends State<CalendarMonthChooser> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors['surface.subtle'],
-              borderRadius: BorderRadius.circular(PircRadius.lg),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: PircSpacing.stackXs,
-              ),
-              child: Row(
+          const SizedBox(height: PircSpacing.stackSm),
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: maxWheelTextScale,
+            child: SizedBox(
+              height: wheelHeight,
+              child: Stack(
                 children: [
-                  IconButton(
-                    key: const ValueKey('calendar-year-jump-prev'),
-                    tooltip: l10n.calendarPreviousYears,
-                    icon: const Icon(
-                      LucideIcons.chevronsLeft,
-                      size: PircSize.iconRow,
-                    ),
-                    onPressed: () => _shiftYear(-_yearJump),
-                  ),
-                  IconButton(
-                    key: const ValueKey('calendar-year-prev'),
-                    tooltip: l10n.calendarPreviousYear,
-                    icon: const Icon(
-                      LucideIcons.chevronLeft,
-                      size: PircSize.iconRow,
-                    ),
-                    onPressed: () => _shiftYear(-1),
-                  ),
-                  Expanded(
-                    child: SizedBox(
-                      key: const ValueKey('calendar-chooser-year'),
-                      child: Center(
-                        child: AnimatedSwitcher(
-                          duration: policy.transition(PircMotion.standard),
-                          switchInCurve: policy.transitionCurve(
-                            PircMotion.ease,
-                          ),
-                          switchOutCurve: policy.transitionCurve(
-                            PircMotion.ease,
-                          ),
-                          transitionBuilder: yearTransition,
-                          child: Text(
-                            '$_year',
-                            key: ValueKey<int>(_year),
-                            style: text.titleMedium,
-                          ),
-                        ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: (wheelHeight - itemExtent) / 2,
+                    height: itemExtent,
+                    child: DecoratedBox(
+                      key: const ValueKey('calendar-chooser-band'),
+                      decoration: BoxDecoration(
+                        color: colors['surface.subtle'],
+                        borderRadius: BorderRadius.circular(PircRadius.lg),
                       ),
                     ),
                   ),
-                  IconButton(
-                    key: const ValueKey('calendar-year-next'),
-                    tooltip: l10n.calendarNextYear,
-                    icon: const Icon(
-                      LucideIcons.chevronRight,
-                      size: PircSize.iconRow,
+                  Positioned.fill(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: _WheelColumn(
+                            key: const ValueKey('calendar-chooser-year-wheel'),
+                            focusRingKey: const ValueKey(
+                              'calendar-chooser-year-focus',
+                            ),
+                            controller: _yearController,
+                            itemExtent: itemExtent,
+                            height: wheelHeight,
+                            physics: const FixedExtentScrollPhysics(),
+                            childDelegate: ListWheelChildBuilderDelegate(
+                              childCount: _yearCount,
+                              builder: (context, index) {
+                                final year = _firstYear + index;
+                                final selected = year == _year;
+                                return _WheelItem(
+                                  label: '$year',
+                                  selected: selected,
+                                  labelStyle: selected
+                                      ? text.titleLarge
+                                      : text.bodyLarge,
+                                  color: selected
+                                      ? colors['text.primary']
+                                      : colors['text.secondary'],
+                                );
+                              },
+                            ),
+                            onSelectedItemChanged: _onYearChanged,
+                            onStep: _moveYear,
+                            pageStep: _yearJump,
+                            semanticLabel: l10n.calendarYearLabel,
+                            semanticValue: '$_year',
+                            increasedValue: canStepYearForward
+                                ? '${_year + 1}'
+                                : null,
+                            decreasedValue: canStepYearBack
+                                ? '${_year - 1}'
+                                : null,
+                            onIncrease: canStepYearForward
+                                ? () => _moveYear(1)
+                                : null,
+                            onDecrease: canStepYearBack
+                                ? () => _moveYear(-1)
+                                : null,
+                          ),
+                        ),
+                        const SizedBox(width: PircSpacing.stackSm),
+                        Expanded(
+                          flex: 3,
+                          child: _WheelColumn(
+                            key: const ValueKey('calendar-chooser-month-wheel'),
+                            focusRingKey: const ValueKey(
+                              'calendar-chooser-month-focus',
+                            ),
+                            controller: _monthController,
+                            itemExtent: itemExtent,
+                            height: wheelHeight,
+                            physics: const FixedExtentScrollPhysics(),
+                            childDelegate: ListWheelChildLoopingListDelegate(
+                              children: [
+                                for (var month = 1; month <= 12; month++)
+                                  _WheelItem(
+                                    label: monthLabel(month),
+                                    selected: month == _month,
+                                    labelStyle: month == _month
+                                        ? text.titleLarge
+                                        : text.bodyLarge,
+                                    color: month == _month
+                                        ? colors['text.primary']
+                                        : colors['text.secondary'],
+                                  ),
+                              ],
+                            ),
+                            onSelectedItemChanged: _onMonthChanged,
+                            onStep: _moveMonth,
+                            pageStep: _monthJump,
+                            semanticLabel: l10n.calendarMonthLabel,
+                            semanticValue: monthLabel(_month, full: true),
+                            increasedValue: monthLabel(nextMonth, full: true),
+                            decreasedValue: monthLabel(
+                              previousMonth,
+                              full: true,
+                            ),
+                            onIncrease: () => _moveMonth(1),
+                            onDecrease: () => _moveMonth(-1),
+                          ),
+                        ),
+                      ],
                     ),
-                    onPressed: () => _shiftYear(1),
-                  ),
-                  IconButton(
-                    key: const ValueKey('calendar-year-jump-next'),
-                    tooltip: l10n.calendarNextYears,
-                    icon: const Icon(
-                      LucideIcons.chevronsRight,
-                      size: PircSize.iconRow,
-                    ),
-                    onPressed: () => _shiftYear(_yearJump),
                   ),
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: PircSpacing.stackMd),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final spacing = PircSpacing.stackSm;
-              final cellWidth = (constraints.maxWidth - spacing * 2) / 3;
-              return Wrap(
-                key: const ValueKey('calendar-month-grid'),
-                spacing: spacing,
-                runSpacing: spacing,
-                children: [
-                  for (var month = 1; month <= 12; month++)
-                    SizedBox(
-                      width: cellWidth,
-                      child: _MonthCell(
-                        key: ValueKey(
-                          'calendar-month-$_year-${month.toString().padLeft(2, '0')}',
-                        ),
-                        label: DateFormat.MMM(
-                          locale,
-                        ).format(DateTime(_year, month)),
-                        semanticLabel: DateFormat.yMMMM(
-                          locale,
-                        ).format(DateTime(_year, month)),
-                        selected:
-                            _year == widget.initial.year && month == _month,
-                        onTap: () => _pick(month),
-                      ),
-                    ),
-                ],
-              );
-            },
           ),
           const SizedBox(height: PircSpacing.stackLg),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton(
-              key: const ValueKey('calendar-cancel'),
-              onPressed: _cancel,
-              child: Text(l10n.cancel),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  key: const ValueKey('calendar-cancel'),
+                  onPressed: _cancel,
+                  child: Text(l10n.cancel),
+                ),
+              ),
+              const SizedBox(width: PircSpacing.stackSm),
+              Expanded(
+                child: FilledButton(
+                  key: const ValueKey('calendar-confirm'),
+                  onPressed: _confirm,
+                  child: Text(l10n.done),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -207,116 +294,182 @@ class _CalendarMonthChooserState extends State<CalendarMonthChooser> {
   }
 }
 
-class _MonthCell extends StatefulWidget {
-  const _MonthCell({
+class _WheelColumn extends StatefulWidget {
+  const _WheelColumn({
     super.key,
-    required this.label,
+    required this.focusRingKey,
+    required this.controller,
+    required this.itemExtent,
+    required this.height,
+    required this.physics,
+    required this.childDelegate,
+    required this.onSelectedItemChanged,
+    required this.onStep,
+    required this.pageStep,
     required this.semanticLabel,
-    required this.selected,
-    required this.onTap,
+    required this.semanticValue,
+    required this.increasedValue,
+    required this.decreasedValue,
+    required this.onIncrease,
+    required this.onDecrease,
   });
 
-  final String label;
+  final Key focusRingKey;
+  final FixedExtentScrollController controller;
+  final double itemExtent;
+  final double height;
+  final ScrollPhysics physics;
+  final ListWheelChildDelegate childDelegate;
+  final ValueChanged<int> onSelectedItemChanged;
+  final ValueChanged<int> onStep;
+  final int pageStep;
   final String semanticLabel;
-  final bool selected;
-  final VoidCallback onTap;
+  final String semanticValue;
+  final String? increasedValue;
+  final String? decreasedValue;
+  final VoidCallback? onIncrease;
+  final VoidCallback? onDecrease;
 
   @override
-  State<_MonthCell> createState() => _MonthCellState();
+  State<_WheelColumn> createState() => _WheelColumnState();
 }
 
-class _MonthCellState extends State<_MonthCell> {
-  bool _hover = false;
-  bool _focus = false;
-  bool _pressed = false;
+class _WheelColumnState extends State<_WheelColumn> {
+  final FocusNode _focusNode = FocusNode(debugLabel: 'calendar-wheel');
+  bool _focused = false;
 
-  void _activate() => widget.onTap();
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
 
-  void _setPressed(bool value) {
-    if (_pressed == value || !mounted) return;
-    setState(() => _pressed = value);
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.arrowLeft) {
+      widget.onStep(-1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowRight) {
+      widget.onStep(1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.pageUp) {
+      widget.onStep(-widget.pageStep);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.pageDown) {
+      widget.onStep(widget.pageStep);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    final text = Theme.of(context).textTheme;
     final policy = PircMotionPolicy.of(context);
-    final selected = widget.selected;
-    final background = selected
-        ? colors['action.primary']
-        : _pressed
-        ? colors['fill.hoverStrong']
-        : _hover
-        ? colors['fill.hover']
-        : colors['surface.subtle'];
-    final foreground = selected
-        ? colors['action.onPrimary']
-        : colors['text.primary'];
-    return FocusableActionDetector(
-      enabled: true,
-      mouseCursor: SystemMouseCursors.click,
-      shortcuts: const {
-        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-      },
-      actions: {
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            _activate();
-            return null;
-          },
+    return Semantics(
+      container: true,
+      slider: true,
+      focusable: true,
+      focused: _focused,
+      label: widget.semanticLabel,
+      value: widget.semanticValue,
+      increasedValue: widget.increasedValue,
+      decreasedValue: widget.decreasedValue,
+      onIncrease: widget.onIncrease,
+      onDecrease: widget.onDecrease,
+      excludeSemantics: true,
+      child: Focus(
+        focusNode: _focusNode,
+        onFocusChange: (value) {
+          if (!mounted || value == _focused) return;
+          setState(() => _focused = value);
+        },
+        onKeyEvent: _handleKey,
+        child: Listener(
+          onPointerDown: (_) => _focusNode.requestFocus(),
+          onPointerSignal: (_) => _focusNode.requestFocus(),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: ListWheelScrollView.useDelegate(
+                  controller: widget.controller,
+                  physics: widget.physics,
+                  itemExtent: widget.itemExtent,
+                  diameterRatio: 1.8,
+                  perspective: 0.003,
+                  squeeze: 1,
+                  useMagnifier: true,
+                  magnification: 1.04,
+                  overAndUnderCenterOpacity: 0.65,
+                  onSelectedItemChanged: widget.onSelectedItemChanged,
+                  childDelegate: widget.childDelegate,
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                top: (widget.height - widget.itemExtent) / 2,
+                height: widget.itemExtent,
+                child: IgnorePointer(
+                  child: AnimatedContainer(
+                    key: widget.focusRingKey,
+                    duration: policy.fadeDuration,
+                    curve: policy.fadeCurve,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(PircRadius.lg),
+                      border: Border.all(
+                        color: _focused
+                            ? colors['accent.default']
+                            : Colors.transparent,
+                        width: PircSize.strokeFocus,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      },
-      onShowHoverHighlight: (value) {
-        if (_hover != value) setState(() => _hover = value);
-      },
-      onShowFocusHighlight: (value) {
-        if (_focus != value) setState(() => _focus = value);
-      },
-      child: Semantics(
-        button: true,
-        enabled: true,
-        selected: selected,
-        label: widget.semanticLabel,
-        onTap: _activate,
-        excludeSemantics: true,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _activate,
-          onTapDown: (_) => _setPressed(true),
-          onTapUp: (_) => _setPressed(false),
-          onTapCancel: () => _setPressed(false),
-          child: AnimatedContainer(
-            duration: policy.fadeDuration,
-            curve: policy.fadeCurve,
-            constraints: const BoxConstraints(
-              minHeight: PircSize.touchTargetPreferred,
-            ),
-            padding: const EdgeInsets.symmetric(
-              horizontal: PircSpacing.stackSm,
-              vertical: PircSpacing.stackMd,
-            ),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: background,
-              borderRadius: BorderRadius.circular(PircRadius.md),
-              border: Border.all(
-                color: _focus ? colors['accent.default'] : Colors.transparent,
-                width: PircSize.strokeFocus,
-              ),
-            ),
-            child: Text(
-              widget.label,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-              style: text.bodyMedium?.copyWith(
-                color: foreground,
-                fontWeight: selected ? FontWeight.w600 : null,
-              ),
-            ),
+      ),
+    );
+  }
+}
+
+class _WheelItem extends StatelessWidget {
+  const _WheelItem({
+    required this.label,
+    required this.selected,
+    required this.labelStyle,
+    required this.color,
+  });
+
+  final String label;
+  final bool selected;
+  final TextStyle? labelStyle;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: PircSpacing.stackSm),
+        child: Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: labelStyle?.copyWith(
+            color: color,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
           ),
         ),
       ),

@@ -2028,16 +2028,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get calendarChooseMonth => '選擇月份';
 
   @override
-  String get calendarPreviousYear => '上一年';
+  String get calendarYearLabel => '年份';
 
   @override
-  String get calendarNextYear => '下一年';
-
-  @override
-  String get calendarPreviousYears => '往前 10 年';
-
-  @override
-  String get calendarNextYears => '往後 10 年';
+  String get calendarMonthLabel => '月份';
 
   @override
   String get projectRemove => '移除專案…';

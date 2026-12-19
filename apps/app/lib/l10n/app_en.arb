@@ -1181,10 +1181,8 @@
   },
   "calendarWeekEmpty": "Nothing scheduled this week",
   "calendarChooseMonth": "Choose month",
-  "calendarPreviousYear": "Previous year",
-  "calendarNextYear": "Next year",
-  "calendarPreviousYears": "Previous 10 years",
-  "calendarNextYears": "Next 10 years",
+  "calendarYearLabel": "Year",
+  "calendarMonthLabel": "Month",
   "projectRemove": "Remove project…",
   "projectRemoveTitle": "Remove {name}?",
   "@projectRemoveTitle": {

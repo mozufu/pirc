@@ -2117,16 +2117,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calendarChooseMonth => 'Choose month';
 
   @override
-  String get calendarPreviousYear => 'Previous year';
+  String get calendarYearLabel => 'Year';
 
   @override
-  String get calendarNextYear => 'Next year';
-
-  @override
-  String get calendarPreviousYears => 'Previous 10 years';
-
-  @override
-  String get calendarNextYears => 'Next 10 years';
+  String get calendarMonthLabel => 'Month';
 
   @override
   String get projectRemove => 'Remove project…';

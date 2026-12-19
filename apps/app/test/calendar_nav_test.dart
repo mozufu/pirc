@@ -1,11 +1,14 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/calendar/calendar_data.dart';
+import 'package:pirc_app/src/calendar/calendar_month_chooser.dart';
 import 'package:pirc_app/src/calendar/calendar_month_swipe.dart';
 import 'package:pirc_app/src/calendar/calendar_screen.dart';
 import 'package:pirc_app/src/connection/storage.dart';
@@ -31,8 +34,16 @@ Map<String, Object?> _event(int day, {String title = 'Dentist'}) => {
   'originalStart': '2026-11-${day.toString().padLeft(2, '0')}T14:00',
 };
 
-String _monthKey(int year, int month) =>
-    'calendar-month-$year-${month.toString().padLeft(2, '0')}';
+String _monthLabel(int month, {String locale = 'en', bool full = false}) =>
+    (full ? DateFormat.MMMM(locale) : DateFormat.MMM(locale)).format(
+      DateTime(2000, month),
+    );
+
+int _monthNumber(String fullLabel) => [
+  for (var month = 1; month <= 12; month++)
+    _monthLabel(month, full: true),
+].indexOf(fullLabel) +
+    1;
 
 Future<(FakeGateway, ProviderContainer)> _calendar(
   WidgetTester tester, {
@@ -110,6 +121,74 @@ Future<void> _swipeRight(WidgetTester tester) =>
 const _sheetKey = ValueKey('pirc-sheet');
 const _headingKey = ValueKey('calendar-heading');
 const _chooserKey = ValueKey('calendar-month-chooser');
+const _bandKey = ValueKey('calendar-chooser-band');
+const _yearWheelKey = ValueKey('calendar-chooser-year-wheel');
+const _monthWheelKey = ValueKey('calendar-chooser-month-wheel');
+const _cancelKey = ValueKey('calendar-cancel');
+const _confirmKey = ValueKey('calendar-confirm');
+
+double _wheelExtent(WidgetTester tester, Key key) {
+  final wheel = tester.widget<ListWheelScrollView>(
+    find.descendant(
+      of: find.byKey(key),
+      matching: find.byType(ListWheelScrollView),
+    ),
+  );
+  return wheel.itemExtent;
+}
+
+Future<void> _focusWheel(WidgetTester tester, Key key) async {
+  await tester.tap(find.byKey(key));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pressKey(
+  WidgetTester tester,
+  LogicalKeyboardKey key, {
+  int times = 1,
+  bool settle = true,
+}) async {
+  for (var i = 0; i < times; i++) {
+    await tester.sendKeyEvent(key);
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+    }
+  }
+}
+
+Future<void> _scrollWheel(WidgetTester tester, Key key, int steps) async {
+  final extent = _wheelExtent(tester, key);
+  await tester.sendEventToBinding(
+    PointerScrollEvent(
+      position: tester.getCenter(find.byKey(key)),
+      scrollDelta: Offset(0, extent * steps),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+String _wheelValue(WidgetTester tester, Key key) =>
+    tester.getSemantics(find.byKey(key)).value;
+
+Future<void> _selectYearByKeys(WidgetTester tester, int delta) async {
+  await _focusWheel(tester, _yearWheelKey);
+  await _pressKey(
+    tester,
+    delta > 0 ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.arrowUp,
+    times: delta.abs(),
+  );
+}
+
+Future<void> _selectMonthByKeys(WidgetTester tester, int delta) async {
+  await _focusWheel(tester, _monthWheelKey);
+  await _pressKey(
+    tester,
+    delta > 0 ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.arrowUp,
+    times: delta.abs(),
+  );
+}
 
 void main() {
   appTest('empty week has a localized state and no empty day headers', (
@@ -296,14 +375,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  appTest('the heading opens the sheet chooser in every view; cancel keeps '
+  appTest('the heading opens the wheel chooser in every view; cancel keeps '
       'the view, date and selection', (tester) async {
     final semantics = tester.ensureSemantics();
     final (_, container) = await _calendar(tester);
     final colors = PircColorTokens.of(
       tester.element(find.byType(CalendarScreen)),
     );
-    final selectedLabel = DateFormat.yMMMM('en').format(DateTime(2026, 11, 25));
 
     for (final view in CalendarView.values) {
       container.read(calendarPositionProvider.notifier).show(view);
@@ -322,61 +400,51 @@ void main() {
       );
       expect(find.byIcon(LucideIcons.check), findsNothing);
 
-      final selectedCell = find.byKey(const ValueKey('calendar-month-2026-11'));
-      expect(
-        tester.getSemantics(selectedCell),
-        isSemantics(
-          label: selectedLabel,
-          isButton: true,
-          isEnabled: true,
-          isSelected: true,
-          hasTapAction: true,
-        ),
-      );
-      final selectedBox = tester.widget<AnimatedContainer>(
-        find.descendant(
-          of: selectedCell,
-          matching: find.byType(AnimatedContainer),
-        ),
-      );
-      expect(
-        (selectedBox.decoration! as BoxDecoration).color,
-        colors['action.primary'],
-      );
-      final otherCell = find.byKey(const ValueKey('calendar-month-2026-12'));
-      final otherBox = tester.widget<AnimatedContainer>(
-        find.descendant(
-          of: otherCell,
-          matching: find.byType(AnimatedContainer),
-        ),
-      );
-      expect(
-        (otherBox.decoration! as BoxDecoration).color,
-        colors['surface.subtle'],
-      );
+      // The shared band sits behind both wheels at their centered selection.
+      final band = find.byKey(_bandKey);
+      final bandDecoration =
+          tester.widget<DecoratedBox>(band).decoration as BoxDecoration;
+      expect(bandDecoration.color, colors['surface.subtle']);
+      expect(bandDecoration.borderRadius, BorderRadius.circular(PircRadius.lg));
+      final bandRect = tester.getRect(band);
+      final yearRect = tester.getRect(find.byKey(_yearWheelKey));
+      final monthRect = tester.getRect(find.byKey(_monthWheelKey));
+      expect(bandRect.left, lessThanOrEqualTo(yearRect.left));
+      expect(bandRect.right, greaterThanOrEqualTo(monthRect.right));
+      expect(bandRect.center.dy, closeTo(yearRect.center.dy, 0.5));
+      expect(bandRect.center.dy, closeTo(monthRect.center.dy, 0.5));
+      expect(yearRect.right, lessThanOrEqualTo(monthRect.left));
 
-      // A large year jump does not move the current selection.
-      await _tap(tester, find.byKey(const ValueKey('calendar-year-jump-next')));
+      // Both wheels start on the current selection and expose adjustable
+      // semantics with the next and previous values.
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('calendar-chooser-year')),
-          matching: find.text('2036'),
+        tester.getSemantics(find.byKey(_yearWheelKey)),
+        isSemantics(
+          label: 'Year',
+          value: '2026',
+          increasedValue: '2027',
+          decreasedValue: '2025',
+          isSlider: true,
+          isFocusable: true,
+          hasIncreaseAction: true,
+          hasDecreaseAction: true,
         ),
-        findsOneWidget,
       );
       expect(
-        tester.getSemantics(
-          find.byKey(const ValueKey('calendar-month-2036-11')),
-        ),
+        tester.getSemantics(find.byKey(_monthWheelKey)),
         isSemantics(
-          label: DateFormat.yMMMM('en').format(DateTime(2036, 11)),
-          isButton: true,
-          isEnabled: true,
-          hasTapAction: true,
+          label: 'Month',
+          value: _monthLabel(11, full: true),
+          increasedValue: _monthLabel(12, full: true),
+          decreasedValue: _monthLabel(10, full: true),
+          isSlider: true,
+          isFocusable: true,
+          hasIncreaseAction: true,
+          hasDecreaseAction: true,
         ),
       );
 
-      await _tap(tester, find.byKey(const ValueKey('calendar-cancel')));
+      await _tap(tester, find.byKey(_cancelKey));
       expect(find.byKey(_sheetKey), findsNothing);
       expect(container.read(calendarPositionProvider).view, view);
       expect(
@@ -387,25 +455,175 @@ void main() {
     semantics.dispose();
   });
 
-  appTest('year jump, month grid pick and end-of-month clamp keep the view', (
-    tester,
-  ) async {
+  appTest('month wheel loops across both boundaries without changing the '
+      'year; only Done applies the pick', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final (_, container) = await _calendar(tester);
+    final moves = container.read(calendarPositionProvider.notifier);
+
+    await _setPosition(
+      tester,
+      container,
+      CalendarView.month,
+      DateTime(2026, 12, 15),
+    );
+    await _tap(tester, find.byKey(_headingKey));
+    expect(_wheelValue(tester, _yearWheelKey), '2026');
+    expect(_wheelValue(tester, _monthWheelKey), _monthLabel(12, full: true));
+
+    await _focusWheel(tester, _monthWheelKey);
+    expect(
+      tester.getSemantics(find.byKey(_monthWheelKey)),
+      isSemantics(isFocused: true),
+    );
+    // December steps forward to January and keeps the same year.
+    await _pressKey(tester, LogicalKeyboardKey.arrowDown);
+    expect(_wheelValue(tester, _yearWheelKey), '2026');
+    expect(_wheelValue(tester, _monthWheelKey), _monthLabel(1, full: true));
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 12, 15),
+    );
+
+    // January steps back to December, still without changing the year.
+    await _pressKey(tester, LogicalKeyboardKey.arrowUp);
+    expect(_wheelValue(tester, _yearWheelKey), '2026');
+    expect(_wheelValue(tester, _monthWheelKey), _monthLabel(12, full: true));
+    await _pressKey(tester, LogicalKeyboardKey.arrowDown);
+    expect(_wheelValue(tester, _monthWheelKey), _monthLabel(1, full: true));
+
+    await _tap(tester, find.byKey(_cancelKey));
+    expect(find.byKey(_sheetKey), findsNothing);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 12, 15),
+    );
+    expect(find.text('December 2026'), findsOneWidget);
+
+    // Confirming the forward wrap applies January in the same year.
+    await _tap(tester, find.byKey(_headingKey));
+    await _focusWheel(tester, _monthWheelKey);
+    await _pressKey(tester, LogicalKeyboardKey.arrowDown);
+    expect(_wheelValue(tester, _yearWheelKey), '2026');
+    expect(_wheelValue(tester, _monthWheelKey), _monthLabel(1, full: true));
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 12, 15),
+    );
+    await _tap(tester, find.byKey(_confirmKey));
+    expect(find.byKey(_sheetKey), findsNothing);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 1, 15),
+    );
+    expect(find.text('January 2026'), findsOneWidget);
+
+    // And the backward wrap applies December in the same year.
+    moves.select(DateTime(2026, 1, 15));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byKey(_headingKey));
+    await _focusWheel(tester, _monthWheelKey);
+    await _pressKey(tester, LogicalKeyboardKey.arrowUp);
+    expect(_wheelValue(tester, _yearWheelKey), '2026');
+    expect(_wheelValue(tester, _monthWheelKey), _monthLabel(12, full: true));
+    await _tap(tester, find.byKey(_confirmKey));
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 12, 15),
+    );
+    expect(find.text('December 2026'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  appTest('wheel drag, fling, mouse wheel and keyboard move year and month '
+      'independently', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final (_, container) = await _calendar(tester);
+    await _tap(tester, find.byKey(_headingKey));
+    expect(_wheelValue(tester, _yearWheelKey), '2026');
+    expect(_wheelValue(tester, _monthWheelKey), _monthLabel(11, full: true));
+
+    // Desktop mouse wheel: one item on month, then one on year.
+    await _scrollWheel(tester, _monthWheelKey, 1);
+    expect(_wheelValue(tester, _monthWheelKey), _monthLabel(12, full: true));
+    expect(_wheelValue(tester, _yearWheelKey), '2026');
+    await _scrollWheel(tester, _yearWheelKey, 1);
+    expect(_wheelValue(tester, _yearWheelKey), '2027');
+    expect(_wheelValue(tester, _monthWheelKey), _monthLabel(12, full: true));
+
+    // Drag the year wheel and fling the month wheel.
+    final yearExtent = _wheelExtent(tester, _yearWheelKey);
+    await tester.drag(find.byKey(_yearWheelKey), Offset(0, yearExtent * 1.5));
+    await tester.pumpAndSettle();
+    final draggedYear = _wheelValue(tester, _yearWheelKey);
+    expect(int.parse(draggedYear), isNot(2027));
+    expect(_wheelValue(tester, _monthWheelKey), _monthLabel(12, full: true));
+
+    await tester.fling(find.byKey(_monthWheelKey), const Offset(0, 160), 1200);
+    await tester.pumpAndSettle();
+    expect(_wheelValue(tester, _yearWheelKey), draggedYear);
+    expect(
+      _wheelValue(tester, _monthWheelKey),
+      isNot(_monthLabel(12, full: true)),
+    );
+
+    // Keyboard arrows step each wheel without moving the other.
+    final beforeYear = int.parse(_wheelValue(tester, _yearWheelKey));
+    await _focusWheel(tester, _yearWheelKey);
+    await _pressKey(tester, LogicalKeyboardKey.arrowUp);
+    expect(int.parse(_wheelValue(tester, _yearWheelKey)), beforeYear - 1);
+    final yearBeforeMonthKey = _wheelValue(tester, _yearWheelKey);
+    final monthBefore = _wheelValue(tester, _monthWheelKey);
+    await _focusWheel(tester, _monthWheelKey);
+    await _pressKey(tester, LogicalKeyboardKey.arrowDown);
+    expect(_wheelValue(tester, _monthWheelKey), isNot(monthBefore));
+    expect(_wheelValue(tester, _yearWheelKey), yearBeforeMonthKey);
+
+    // Page keys jump ten years and three months without moving the other
+    // wheel.
+    final yearBeforeJump = int.parse(_wheelValue(tester, _yearWheelKey));
+    await _focusWheel(tester, _yearWheelKey);
+    await _pressKey(tester, LogicalKeyboardKey.pageDown);
+    expect(
+      int.parse(_wheelValue(tester, _yearWheelKey)),
+      yearBeforeJump + 10,
+    );
+    await _pressKey(tester, LogicalKeyboardKey.pageUp);
+    expect(int.parse(_wheelValue(tester, _yearWheelKey)), yearBeforeJump);
+    final monthBeforeJump = _monthNumber(_wheelValue(tester, _monthWheelKey));
+    final yearBeforeMonthJump = _wheelValue(tester, _yearWheelKey);
+    await _focusWheel(tester, _monthWheelKey);
+    await _pressKey(tester, LogicalKeyboardKey.pageDown);
+    expect(
+      _monthNumber(_wheelValue(tester, _monthWheelKey)),
+      ((monthBeforeJump - 1 + 3) % 12) + 1,
+    );
+    await _pressKey(tester, LogicalKeyboardKey.pageUp);
+    expect(
+      _monthNumber(_wheelValue(tester, _monthWheelKey)),
+      monthBeforeJump,
+    );
+    expect(_wheelValue(tester, _yearWheelKey), yearBeforeMonthJump);
+    expect(
+      container.read(calendarPositionProvider).anchor,
+      DateTime(2026, 11, 25),
+    );
+    await _tap(tester, find.byKey(_cancelKey));
+    semantics.dispose();
+  });
+
+  appTest('wheel pick and end-of-month clamp keep the view', (tester) async {
     final (g, container) = await _calendar(tester);
     final moves = container.read(calendarPositionProvider.notifier);
 
-    // Rapid year jump and picking a month in the month view.
+    // Pick February 2036 with keyboard steps across the month loop boundary.
     await _tap(tester, find.byKey(_headingKey));
-    await _tap(tester, find.byKey(const ValueKey('calendar-year-jump-next')));
-    await _tap(tester, find.byKey(const ValueKey('calendar-year-prev')));
-    await _tap(tester, find.byKey(const ValueKey('calendar-year-next')));
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('calendar-chooser-year')),
-        matching: find.text('2036'),
-      ),
-      findsOneWidget,
-    );
-    await _tap(tester, find.byKey(ValueKey(_monthKey(2036, 2))));
+    await _selectYearByKeys(tester, 10);
+    expect(_wheelValue(tester, _yearWheelKey), '2036');
+    expect(_wheelValue(tester, _monthWheelKey), _monthLabel(11, full: true));
+    await _selectMonthByKeys(tester, 3);
+    expect(_wheelValue(tester, _monthWheelKey), _monthLabel(2, full: true));
+    await _tap(tester, find.byKey(_confirmKey));
     expect(find.byKey(_sheetKey), findsNothing);
     expect(container.read(calendarPositionProvider).view, CalendarView.month);
     expect(
@@ -440,24 +658,19 @@ void main() {
       ),
     ];
     for (final (view, anchor, year, month, expected) in cases) {
+      final semantics = tester.ensureSemantics();
       moves.show(view);
       moves.select(anchor);
       await tester.pumpAndSettle();
       await _tap(tester, find.byKey(_headingKey));
-      if (year < anchor.year) {
-        await _tap(tester, find.byKey(const ValueKey('calendar-year-prev')));
-        if (anchor.year - year > 1) {
-          await _tap(tester, find.byKey(const ValueKey('calendar-year-prev')));
-        }
-      }
+      await _selectYearByKeys(tester, year - anchor.year);
+      await _selectMonthByKeys(tester, month - anchor.month);
+      expect(_wheelValue(tester, _yearWheelKey), '$year');
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('calendar-chooser-year')),
-          matching: find.text('$year'),
-        ),
-        findsOneWidget,
+        _wheelValue(tester, _monthWheelKey),
+        _monthLabel(month, full: true),
       );
-      await _tap(tester, find.byKey(ValueKey(_monthKey(year, month))));
+      await _tap(tester, find.byKey(_confirmKey));
       final state = container.read(calendarPositionProvider);
       expect(state.view, view);
       expect(state.anchor, expected);
@@ -473,6 +686,7 @@ void main() {
           findsOneWidget,
         );
       }
+      semantics.dispose();
     }
   });
 
@@ -737,13 +951,12 @@ void main() {
     expect(find.byKey(_headingKey).hitTestable(), findsOneWidget);
     await _tap(tester, find.byKey(_headingKey));
     expect(find.byKey(_chooserKey).hitTestable(), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('calendar-cancel')).hitTestable(),
-      findsOneWidget,
-    );
+    expect(find.byKey(_cancelKey).hitTestable(), findsOneWidget);
+    expect(find.byKey(_confirmKey).hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
-    await _tap(tester, find.byKey(const ValueKey('calendar-year-jump-next')));
-    await _tap(tester, find.byKey(ValueKey(_monthKey(2036, 3))));
+    await _selectYearByKeys(tester, 10);
+    await _selectMonthByKeys(tester, 4);
+    await _tap(tester, find.byKey(_confirmKey));
     expect(find.byKey(_sheetKey), findsNothing);
     expect(find.text('March 2036'), findsOneWidget);
 
@@ -760,28 +973,85 @@ void main() {
     expect(find.text('Nothing scheduled this week'), findsOneWidget);
   });
 
+  testWidgets('month chooser fits a small screen with large text and dark '
+      'theme', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 480);
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PircTheme.of(Brightness.dark),
+        locale: const Locale('en'),
+        supportedLocales: const [Locale('en'), Locale('zh', 'TW')],
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: FilledButton(
+                key: const ValueKey('open-chooser'),
+                onPressed: () => showCalendarMonthChooser(
+                  context,
+                  initial: DateTime(2026, 11, 25),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('open-chooser')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_chooserKey), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    final chooser = tester.element(find.byKey(_chooserKey));
+    expect(Theme.of(chooser).brightness, Brightness.dark);
+    final colors = PircColorTokens.of(chooser);
+    final bandDecoration =
+        tester.widget<DecoratedBox>(find.byKey(_bandKey)).decoration
+            as BoxDecoration;
+    expect(bandDecoration.color, colors['surface.subtle']);
+    final yearRect = tester.getRect(find.byKey(_yearWheelKey));
+    final monthRect = tester.getRect(find.byKey(_monthWheelKey));
+    expect(yearRect.right, lessThanOrEqualTo(monthRect.left));
+    expect(monthRect.right, lessThanOrEqualTo(320));
+    expect(find.byKey(_monthWheelKey).hitTestable(), findsOneWidget);
+
+    // At 200% text on a 320x480 window the sheet scrolls to its actions.
+    await tester.ensureVisible(find.byKey(_confirmKey));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_confirmKey).hitTestable(), findsOneWidget);
+    expect(find.byKey(_cancelKey).hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _tap(tester, find.byKey(_cancelKey));
+    expect(find.byKey(_sheetKey), findsNothing);
+  });
+
   appTest('chooser follows reduced and off motion without checks', (
     tester,
   ) async {
+    final semantics = tester.ensureSemantics();
     final (_, container) = await _calendar(tester, reduceMotion: true);
     await _tap(tester, find.byKey(_headingKey));
     expect(find.byKey(_chooserKey), findsOneWidget);
     expect(find.byIcon(LucideIcons.check), findsNothing);
-    final reducedCell = tester.widget<AnimatedContainer>(
-      find.descendant(
-        of: find.byKey(const ValueKey('calendar-month-2026-11')),
-        matching: find.byType(AnimatedContainer),
-      ),
+    final reducedFocus = tester.widget<AnimatedContainer>(
+      find.byKey(const ValueKey('calendar-chooser-year-focus')),
     );
-    expect(reducedCell.duration, PircMotion.fast);
-    await _tap(tester, find.byKey(const ValueKey('calendar-year-next')));
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('calendar-chooser-year')),
-        matching: find.text('2027'),
-      ),
-      findsOneWidget,
-    );
+    expect(reducedFocus.duration, PircMotion.fast);
+    expect(reducedFocus.curve, Curves.linear);
+    await _focusWheel(tester, _yearWheelKey);
+    await _pressKey(tester, LogicalKeyboardKey.arrowDown, settle: false);
+    expect(_wheelValue(tester, _yearWheelKey), '2027');
     expect(
       find.descendant(
         of: find.byKey(_chooserKey),
@@ -789,7 +1059,7 @@ void main() {
       ),
       findsNothing,
     );
-    await _tap(tester, find.byKey(const ValueKey('calendar-cancel')));
+    await _tap(tester, find.byKey(_cancelKey));
 
     container
         .read(motionPreferenceProvider.notifier)
@@ -797,21 +1067,13 @@ void main() {
     await tester.pumpAndSettle();
     await _tap(tester, find.byKey(_headingKey));
     expect(find.byKey(_chooserKey), findsOneWidget);
-    final offCell = tester.widget<AnimatedContainer>(
-      find.descendant(
-        of: find.byKey(const ValueKey('calendar-month-2026-11')),
-        matching: find.byType(AnimatedContainer),
-      ),
+    final offFocus = tester.widget<AnimatedContainer>(
+      find.byKey(const ValueKey('calendar-chooser-year-focus')),
     );
-    expect(offCell.duration, Duration.zero);
-    await _tap(tester, find.byKey(const ValueKey('calendar-year-next')));
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('calendar-chooser-year')),
-        matching: find.text('2027'),
-      ),
-      findsOneWidget,
-    );
+    expect(offFocus.duration, Duration.zero);
+    await _focusWheel(tester, _yearWheelKey);
+    await _pressKey(tester, LogicalKeyboardKey.arrowDown, settle: false);
+    expect(_wheelValue(tester, _yearWheelKey), '2027');
     expect(
       find.descendant(
         of: find.byKey(_chooserKey),
@@ -819,9 +1081,11 @@ void main() {
       ),
       findsNothing,
     );
+    semantics.dispose();
   });
 
   appTest('zh-TW localizes the empty week and month chooser', (tester) async {
+    final semantics = tester.ensureSemantics();
     final (_, container) = await _calendar(
       tester,
       width: 375,
@@ -843,17 +1107,27 @@ void main() {
       find.descendant(of: find.byKey(_sheetKey), matching: find.text('選擇月份')),
       findsOneWidget,
     );
-    expect(find.byTooltip('上一年'), findsOneWidget);
-    expect(find.byTooltip('下一年'), findsOneWidget);
-    expect(find.byTooltip('往前 10 年'), findsOneWidget);
-    expect(find.byTooltip('往後 10 年'), findsOneWidget);
+    expect(find.byTooltip('上一年'), findsNothing);
+    expect(find.byTooltip('下一年'), findsNothing);
+    expect(
+      tester.getSemantics(find.byKey(_yearWheelKey)),
+      isSemantics(label: '年份', value: '2026'),
+    );
+    expect(
+      tester.getSemantics(find.byKey(_monthWheelKey)),
+      isSemantics(
+        label: '月份',
+        value: _monthLabel(11, locale: 'zh_TW', full: true),
+      ),
+    );
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('calendar-month-2026-11')),
-        matching: find.text('11月'),
+        of: find.byKey(_monthWheelKey),
+        matching: find.text(_monthLabel(11, locale: 'zh_TW')),
       ),
       findsOneWidget,
     );
+    expect(find.text('完成'), findsOneWidget);
     expect(find.byIcon(LucideIcons.check), findsNothing);
     await _tap(tester, find.text('取消'));
     expect(find.byKey(_sheetKey), findsNothing);
@@ -862,5 +1136,6 @@ void main() {
       container.read(calendarPositionProvider).anchor,
       DateTime(2026, 11, 25),
     );
+    semantics.dispose();
   });
 }
