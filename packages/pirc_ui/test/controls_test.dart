@@ -140,6 +140,10 @@ void main() {
           bar.overlayColor!.resolve({WidgetState.disabled}),
           Colors.transparent,
         );
+        expect(
+          bar.overlayColor!.resolve({WidgetState.pressed}),
+          colors['fill.hoverStrong'],
+        );
         final rail = theme.navigationRailTheme;
         expect(rail.backgroundColor, colors['surface.sidebar']);
         expect(rail.useIndicator, isFalse);

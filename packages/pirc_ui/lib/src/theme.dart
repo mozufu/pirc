@@ -686,7 +686,7 @@ abstract final class PircTheme {
           borderRadius: BorderRadius.circular(PircRadius.tabIndicator),
         ),
         // `e-tab`/F tab: muted until chosen, then accent ink with a heavier
-        // label and the short line above the icon; no selected fill.
+        // selected label; no selected fill.
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => resolvedTextTheme.labelSmall!.copyWith(
             fontSize: PircType.navigationLabel.size,

@@ -24,17 +24,6 @@ const int _paneHistoryLimit = 4;
 /// labels, so the full tab name stays beside its icon.
 const double _maxTabLabelScale = 1.3;
 
-/// The selected bottom-tab indicator: a short rounded accent line above the
-/// icon. It moves between slots only under full motion.
-const double _tabIndicatorWidth = 20;
-const double _tabIndicatorHeight = 3;
-
-/// Stable keys for the compact bottom navigation bar used by tests and hosts.
-abstract final class PircNavigationKeys {
-  /// The selected tab's accent line in the compact bottom bar.
-  static const indicator = ValueKey('navigation-indicator');
-}
-
 /// The identity used to decide whether a content change is a real pane
 /// switch. The content's own key is authoritative (including composite keys
 /// used by activity destinations); an unkeyed widget falls back to its type.
@@ -1148,22 +1137,13 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     }
   }
 
-  Widget _badged(
-    PircDestination destination,
-    IconData icon, {
-    bool clearTopIndicator = false,
-  }) {
+  Widget _badged(PircDestination destination, IconData icon) {
     final count = destination.badge ?? 0;
     final child = Icon(icon);
     if (count <= 0) return child;
     // The badge keeps its design size (10/700 in 16) at every text scale,
     // so 99+ stays beside the icon without clipping.
     return Badge(
-      // Keep the badge clear of the 3 px selection line at the top of the
-      // bottom bar even when a large label scale lifts the icon group.
-      offset: clearTopIndicator
-          ? Offset(Directionality.of(context) == TextDirection.rtl ? -4 : 4, -2)
-          : null,
       padding: const EdgeInsets.symmetric(horizontal: 3),
       label: Text(
         count > 99 ? '99+' : '$count',
@@ -1235,12 +1215,17 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
           if (layout == PircLayout.compact) {
             scaffold = Scaffold(
               body: SafeArea(bottom: false, child: body),
-              bottomNavigationBar: _BottomNavigationBar(
-                destinations: widget.destinations,
+              bottomNavigationBar: NavigationBar(
                 selectedIndex: widget.selectedIndex,
                 onDestinationSelected: widget.onDestinationSelected,
-                badged: (destination, icon) =>
-                    _badged(destination, icon, clearTopIndicator: true),
+                destinations: [
+                  for (final d in widget.destinations)
+                    NavigationDestination(
+                      icon: _badged(d, d.icon),
+                      selectedIcon: _badged(d, d.selectedIcon ?? d.icon),
+                      label: d.label,
+                    ),
+                ],
               ),
             );
           } else if (layout == PircLayout.portrait) {
@@ -1256,7 +1241,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
                       selectedIndex: widget.selectedIndex,
                       onSelected: widget.onDestinationSelected,
                       trailing: widget.trailing,
-                      badged: (destination, icon) => _badged(destination, icon),
+                      badged: _badged,
                     ),
                     divider,
                     Expanded(child: body),
@@ -1313,148 +1298,6 @@ class _SideKeyboardWatcherState extends State<_SideKeyboardWatcher> {
     if (open && !_open) widget.onOpened();
     _open = open;
     return const SizedBox.shrink();
-  }
-}
-
-/// The compact bottom bar: Material's [NavigationBar] with a short accent line
-/// over the selected destination. The line sits inside the bar's own safe
-/// area and slides between tab centers under full motion; reduced and off
-/// motion jump to the selected tab.
-class _BottomNavigationBar extends StatefulWidget {
-  const _BottomNavigationBar({
-    required this.destinations,
-    required this.selectedIndex,
-    required this.onDestinationSelected,
-    required this.badged,
-  });
-
-  final List<PircDestination> destinations;
-  final int selectedIndex;
-  final ValueChanged<int> onDestinationSelected;
-  final Widget Function(PircDestination, IconData) badged;
-
-  @override
-  State<_BottomNavigationBar> createState() => _BottomNavigationBarState();
-}
-
-class _BottomNavigationBarState extends State<_BottomNavigationBar>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _slide = AnimationController.unbounded(
-    vsync: this,
-    duration: PircMotion.enter,
-    value: widget.selectedIndex.toDouble(),
-  );
-  PircMotionPolicy? _policy;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final policy = PircMotionPolicy.of(context);
-    final previous = _policy;
-    _policy = policy;
-    if (previous != null && previous != policy && !policy.moves) {
-      _slide.stop();
-      _slide.value = widget.selectedIndex.toDouble();
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _BottomNavigationBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedIndex == widget.selectedIndex) return;
-    final target = widget.selectedIndex.toDouble();
-    final policy = _policy ?? PircMotionPolicy.of(context);
-    if (!policy.moves) {
-      _slide.stop();
-      _slide.value = target;
-      return;
-    }
-    _slide.animateTo(
-      target,
-      duration: PircMotion.enter,
-      curve: PircMotion.ease,
-    );
-  }
-
-  @override
-  void dispose() {
-    _slide.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    final indicator = SizedBox(
-      key: PircNavigationKeys.indicator,
-      width: _tabIndicatorWidth,
-      height: _tabIndicatorHeight,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colors['accent.default'],
-          borderRadius: BorderRadius.circular(_tabIndicatorHeight / 2),
-        ),
-      ),
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final padding = MediaQuery.paddingOf(context);
-        final direction = Directionality.of(context);
-        final count = widget.destinations.length;
-        final contentWidth = (constraints.maxWidth - padding.horizontal).clamp(
-          0.0,
-          double.infinity,
-        );
-        final slotWidth = count == 0 ? 0.0 : contentWidth / count;
-        return Stack(
-          children: [
-            NavigationBar(
-              selectedIndex: widget.selectedIndex,
-              onDestinationSelected: widget.onDestinationSelected,
-              destinations: [
-                for (final destination in widget.destinations)
-                  NavigationDestination(
-                    icon: widget.badged(destination, destination.icon),
-                    selectedIcon: widget.badged(
-                      destination,
-                      destination.selectedIcon ?? destination.icon,
-                    ),
-                    label: destination.label,
-                  ),
-              ],
-            ),
-            if (count > 0 && contentWidth > 0)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: AnimatedBuilder(
-                      animation: _slide,
-                      child: indicator,
-                      builder: (context, child) {
-                        final index = _slide.value;
-                        final offset = slotWidth * (index + 0.5);
-                        final centerX = direction == TextDirection.rtl
-                            ? padding.left + contentWidth - offset
-                            : padding.left + offset;
-                        return Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Positioned(
-                              left: centerX - _tabIndicatorWidth / 2,
-                              top: padding.top,
-                              child: child!,
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        );
-      },
-    );
   }
 }
 

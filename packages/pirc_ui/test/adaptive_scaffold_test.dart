@@ -33,34 +33,22 @@ Widget _tabsFrame({
   double textScale = 1,
   double keyboardInset = 0,
   ValueChanged<int>? onSelected,
-  PircMotionPreference motion = PircMotionPreference.full,
-  bool disableAnimations = false,
-  TextDirection textDirection = TextDirection.ltr,
-  EdgeInsets padding = EdgeInsets.zero,
   Brightness brightness = Brightness.light,
-}) {
-  final frame = MediaQuery(
-    data: MediaQueryData(
-      textScaler: TextScaler.linear(textScale),
-      viewInsets: EdgeInsets.only(bottom: keyboardInset),
-      disableAnimations: disableAnimations,
-      padding: padding,
+}) => MediaQuery(
+  data: MediaQueryData(
+    textScaler: TextScaler.linear(textScale),
+    viewInsets: EdgeInsets.only(bottom: keyboardInset),
+  ),
+  child: MaterialApp(
+    theme: PircTheme.of(brightness),
+    home: AdaptiveScaffold(
+      destinations: _tabsWithBadge(badge),
+      selectedIndex: selectedIndex,
+      onDestinationSelected: onSelected ?? (_) {},
+      list: const SizedBox(),
     ),
-    child: MaterialApp(
-      theme: PircTheme.of(brightness),
-      home: Directionality(
-        textDirection: textDirection,
-        child: AdaptiveScaffold(
-          destinations: _tabsWithBadge(badge),
-          selectedIndex: selectedIndex,
-          onDestinationSelected: onSelected ?? (_) {},
-          list: const SizedBox(),
-        ),
-      ),
-    ),
-  );
-  return PircMotionScope(preference: motion, child: frame);
-}
+  ),
+);
 
 Widget _frame({
   bool open = false,
@@ -351,6 +339,30 @@ void main() {
     }
   });
 
+  testWidgets('bottom bar keeps colors only and a heavier selected label', (
+    tester,
+  ) async {
+    await _size(tester, 375);
+    for (final brightness in Brightness.values) {
+      final colors = PircColorTokens(PircTheme.colors(brightness));
+      await tester.pumpWidget(
+        _tabsFrame(badge: 0, selectedIndex: 0, brightness: brightness),
+      );
+      await tester.pumpAndSettle();
+      final selectedIcon = tester.element(
+        find.byIcon(Icons.chat_bubble_outline).first,
+      );
+      expect(IconTheme.of(selectedIcon).color, colors['accent.onSoft']);
+      final selectedLabel = tester.widget<Text>(find.text('Chat'));
+      expect(selectedLabel.style?.color, colors['accent.onSoft']);
+      expect(selectedLabel.style?.fontWeight, FontWeight.w600);
+      final unselectedLabel = tester.widget<Text>(find.text('Work'));
+      expect(unselectedLabel.style?.color, colors['text.muted']);
+      expect(unselectedLabel.style?.fontWeight, isNot(FontWeight.w600));
+      expect(find.byKey(const ValueKey('navigation-indicator')), findsNothing);
+    }
+  });
+
   testWidgets('tab counts keep icons and labels centered inside every width, '
       'selected tab and text scale', (tester) async {
     for (final width in [320.0, 375.0, 700.0, 1300.0]) {
@@ -606,213 +618,6 @@ void main() {
       }
     },
   );
-
-  testWidgets(
-    'bottom tab indicator is a 20x3 accent line above the selected icon',
-    (tester) async {
-      await _size(tester, 375);
-      for (final brightness in Brightness.values) {
-        final colors = PircColorTokens(PircTheme.colors(brightness));
-        await tester.pumpWidget(
-          _tabsFrame(badge: 100, selectedIndex: 1, brightness: brightness),
-        );
-        await tester.pumpAndSettle();
-        final indicatorFinder = find.byKey(PircNavigationKeys.indicator);
-        expect(indicatorFinder, findsOneWidget);
-        final indicator = tester.getRect(indicatorFinder);
-        expect(indicator.size, const Size(20, 3));
-        final scaffold = find.byType(AdaptiveScaffold);
-        final icon = tester.getRect(
-          find.descendant(of: scaffold, matching: find.byIcon(_tabIcons[1])),
-        );
-        expect(indicator.center.dx, closeTo(icon.center.dx, 0.001));
-        expect(indicator.bottom, lessThanOrEqualTo(icon.top));
-        final badges = find.descendant(
-          of: scaffold,
-          matching: find.byType(Badge),
-        );
-        final badge = tester.getRect(
-          find.descendant(of: badges.at(1), matching: find.byType(Container)),
-        );
-        expect(
-          indicator.overlaps(badge),
-          isFalse,
-          reason: '$brightness indicator clears the badge',
-        );
-        expect(indicator.bottom, lessThan(badge.top));
-        final decorated = tester.widget<DecoratedBox>(
-          find.descendant(
-            of: indicatorFinder,
-            matching: find.byType(DecoratedBox),
-          ),
-        );
-        final decoration = decorated.decoration as BoxDecoration;
-        expect(decoration.color, colors['accent.default']);
-        expect(decoration.borderRadius, BorderRadius.circular(1.5));
-        final selectedLabel = tester.widget<Text>(find.text('Work'));
-        final unselectedLabel = tester.widget<Text>(find.text('Chat'));
-        expect(selectedLabel.style?.fontWeight, FontWeight.w600);
-        expect(unselectedLabel.style?.fontWeight, FontWeight.w500);
-        expect(
-          selectedLabel.style!.fontWeight!.value,
-          greaterThan(unselectedLabel.style!.fontWeight!.value),
-        );
-      }
-    },
-  );
-
-  testWidgets('indicator clears badges at every text scale and stays off '
-      'the rail', (tester) async {
-    for (final width in [320.0, 375.0]) {
-      await _size(tester, width);
-      for (final scale in [1.0, 1.3, 2.0]) {
-        for (final badge in [1, 12, 100]) {
-          await tester.pumpWidget(
-            _tabsFrame(badge: badge, selectedIndex: 0, textScale: scale),
-          );
-          await tester.pumpAndSettle();
-          final reason = 'w=$width scale=$scale badge=$badge';
-          expect(tester.takeException(), isNull, reason: reason);
-          final indicatorFinder = find.byKey(PircNavigationKeys.indicator);
-          final indicator = tester.getRect(indicatorFinder);
-          expect(indicator.size, const Size(20, 3), reason: reason);
-          final scaffold = find.byType(AdaptiveScaffold);
-          final icon = tester.getRect(
-            find.descendant(of: scaffold, matching: find.byIcon(_tabIcons[0])),
-          );
-          expect(
-            indicator.center.dx,
-            closeTo(icon.center.dx, 0.001),
-            reason: reason,
-          );
-          final badges = find.descendant(
-            of: scaffold,
-            matching: find.byType(Badge),
-          );
-          final badgeRect = tester.getRect(
-            find.descendant(of: badges.first, matching: find.byType(Container)),
-          );
-          expect(
-            indicator.overlaps(badgeRect),
-            isFalse,
-            reason: '$reason badge overlap',
-          );
-          expect(
-            indicator.bottom,
-            lessThan(badgeRect.top),
-            reason: '$reason badge gap',
-          );
-        }
-      }
-    }
-    await _size(tester, 700);
-    await tester.pumpWidget(_tabsFrame(badge: 12, selectedIndex: 1));
-    await tester.pumpAndSettle();
-    expect(find.byKey(PircNavigationKeys.indicator), findsNothing);
-    expect(
-      tester.widget<Text>(find.text('Work')).style?.fontWeight,
-      FontWeight.w400,
-      reason: 'the rail keeps its existing label weight',
-    );
-  });
-
-  testWidgets('indicator follows RTL slot centers inside safe area padding', (
-    tester,
-  ) async {
-    await _size(tester, 375);
-    const padding = EdgeInsets.fromLTRB(8, 0, 12, 34);
-    final slotWidth = (375 - padding.horizontal) / 4;
-    for (final index in [0, 3]) {
-      await tester.pumpWidget(
-        _tabsFrame(
-          badge: 12,
-          selectedIndex: index,
-          textDirection: TextDirection.rtl,
-          padding: padding,
-        ),
-      );
-      await tester.pumpAndSettle();
-      final nav = tester.getRect(find.byType(NavigationBar));
-      expect(nav.bottom, closeTo(800, 0.01));
-      expect(nav.height, closeTo(PircSize.tabBarHeight + 34, 0.01));
-      final indicator = tester.getRect(
-        find.byKey(PircNavigationKeys.indicator),
-      );
-      final icon = tester.getRect(
-        find.descendant(
-          of: find.byType(AdaptiveScaffold),
-          matching: find.byIcon(_tabIcons[index]),
-        ),
-      );
-      expect(
-        indicator.center.dx,
-        closeTo(icon.center.dx, 0.001),
-        reason: 'rtl selected $index',
-      );
-      final expectedCenter =
-          padding.left + (375 - padding.horizontal) - slotWidth * (index + 0.5);
-      expect(indicator.center.dx, closeTo(expectedCenter, 0.001));
-      expect(indicator.top, greaterThanOrEqualTo(nav.top));
-    }
-  });
-
-  testWidgets('indicator slides between tabs only with full motion', (
-    tester,
-  ) async {
-    await _size(tester, 375);
-    final indicator = find.byKey(PircNavigationKeys.indicator);
-    double centerX() => tester.getCenter(indicator).dx;
-    double slotCenter(int index) => 375 * (index + 0.5) / 4;
-    Future<void> pumpAt(
-      PircMotionPreference motion,
-      int selected, {
-      bool disableAnimations = false,
-    }) => tester.pumpWidget(
-      _tabsFrame(
-        badge: 0,
-        selectedIndex: selected,
-        motion: motion,
-        disableAnimations: disableAnimations,
-      ),
-    );
-
-    await pumpAt(PircMotionPreference.full, 0);
-    await tester.pumpAndSettle();
-    expect(centerX(), closeTo(slotCenter(0), 0.001));
-    await pumpAt(PircMotionPreference.full, 2);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
-    final middle = centerX();
-    expect(middle, greaterThan(slotCenter(0)));
-    expect(middle, lessThan(slotCenter(2)));
-    await tester.pumpAndSettle();
-    expect(centerX(), closeTo(slotCenter(2), 0.001));
-
-    for (final (motion, disable) in [
-      (PircMotionPreference.reduced, false),
-      (PircMotionPreference.off, false),
-      (PircMotionPreference.full, true),
-    ]) {
-      await pumpAt(motion, 0, disableAnimations: disable);
-      await tester.pumpAndSettle();
-      await pumpAt(motion, 3, disableAnimations: disable);
-      await tester.pump();
-      final reason = '$motion disableAnimations=$disable';
-      expect(centerX(), closeTo(slotCenter(3), 0.001), reason: reason);
-      await tester.pump(const Duration(milliseconds: 150));
-      expect(centerX(), closeTo(slotCenter(3), 0.001), reason: reason);
-    }
-
-    await pumpAt(PircMotionPreference.full, 0);
-    await tester.pumpAndSettle();
-    await pumpAt(PircMotionPreference.full, 2);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(centerX(), lessThan(slotCenter(2)));
-    await pumpAt(PircMotionPreference.off, 2);
-    await tester.pump();
-    expect(centerX(), closeTo(slotCenter(2), 0.001));
-  });
 
   testWidgets('dark theme builds the frame', (tester) async {
     await _size(tester, 1000);
