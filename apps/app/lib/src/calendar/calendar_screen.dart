@@ -154,7 +154,14 @@ class CalendarScreen extends ConsumerWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Flexible(
-                                    child: Text(title, style: text.titleLarge),
+                                    child: LayoutBuilder(
+                                      builder: (context, space) => Text(
+                                        title,
+                                        style: space.maxWidth < 120
+                                            ? text.titleSmall
+                                            : text.titleLarge,
+                                      ),
+                                    ),
                                   ),
                                   const SizedBox(width: PircSpacing.stackXs),
                                   Icon(
@@ -225,7 +232,6 @@ class CalendarScreen extends ConsumerWidget {
                     CalendarView.week => _Days(
                       days: _daysOf(position),
                       items: value,
-                      skipEmpty: true,
                       emptyLabel: l10n.calendarWeekEmpty,
                     ),
                     CalendarView.day => _Day(
@@ -549,7 +555,7 @@ class _Days extends StatelessWidget {
     final sections = [
       for (final day in days) (day, items.where((i) => i.on(day)).toList()),
     ].where((s) => !skipEmpty || s.$2.isNotEmpty).toList();
-    if (sections.isEmpty) {
+    if (sections.every((section) => section.$2.isEmpty)) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(PircSpacing.stackXl),

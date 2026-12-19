@@ -126,19 +126,16 @@ void main() {
     expect(find.byType(CalendarMark), findsNothing);
   });
 
-  appTest('week shows a header only for days with items', (tester) async {
+  appTest('a populated week keeps its daily headings', (tester) async {
     final (_, container) = await _calendar(tester, items: [_event(25)]);
     container.read(calendarPositionProvider.notifier).show(CalendarView.week);
     await tester.pumpAndSettle();
 
     expect(find.text('Nothing scheduled this week'), findsNothing);
     expect(find.text('Dentist'), findsOneWidget);
-    final nov25 = DateFormat.MMMEd('en').format(DateTime(2026, 11, 25));
-    expect(find.text(nov25), findsOneWidget);
     for (var day = 22; day <= 28; day++) {
-      if (day == 25) continue;
       final header = DateFormat.MMMEd('en').format(DateTime(2026, 11, day));
-      expect(find.text(header), findsNothing, reason: 'no empty header $day');
+      expect(find.text(header), findsOneWidget);
     }
   });
 
