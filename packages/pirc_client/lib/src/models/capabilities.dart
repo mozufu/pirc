@@ -18,7 +18,7 @@ class Feature {
     return Feature(
       supported: map['supported'] == true,
       enabled: map['enabled'] == true,
-      version: number(map['version']),
+      version: _version(map['version']),
       extra: {
         for (final entry in map.entries)
           if (!const {'supported', 'enabled', 'version'}.contains(entry.key))
@@ -36,6 +36,15 @@ class Feature {
 
   bool get usable => supported && enabled;
 }
+
+/// A feature version is a whole number; anything else is malformed and counts
+/// as absent.
+int? _version(Object? value) => switch (value) {
+  int() => value,
+  double() when value.isFinite && value == value.truncateToDouble() =>
+    value.toInt(),
+  _ => null,
+};
 
 /// `GET /api/capabilities`.
 @immutable
@@ -87,6 +96,15 @@ class Capabilities {
   /// thread's reply and the `thread_replies_changed` hint. Without it, show
   /// only the messages and hide the stop.
   Feature get threadReplies => features['threadReplies'] ?? const Feature();
+
+  /// Whether a write may send `profile.appearance` (`features.pots` version 2
+  /// or later). A missing, below 2 or malformed version counts as unsupported,
+  /// so callers omit the field.
+  bool get supportsPotAppearance {
+    final version = pots.version;
+    return version != null && version >= 2;
+  }
+
   Feature get environmentSwitching =>
       features['environmentSwitching'] ?? const Feature();
 }

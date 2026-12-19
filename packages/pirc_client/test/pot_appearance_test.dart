@@ -34,6 +34,34 @@ Map<String, Object?> _potJson(Map<String, Object?> profile) => {
   },
 };
 
+Capabilities _withPots(Object? pots) => Capabilities.fromJson({
+  'apiVersion': 2,
+  'features': {'pots': pots},
+});
+
+PotInput _input(PotProfile profile) => PotInput(
+  profile: profile,
+  work: const PotWorkSection(),
+  permissions: const PotPermissions(),
+  models: const PotModels(
+    main: PotModelChoice(provider: 'p', model: 'm'),
+  ),
+);
+
+const _legacyLook = PotProfile(
+  name: 'Ada',
+  avatarColor: 3,
+  avatarImage: 'img-legacy',
+  appearance: PotAppearance.creature(swatch: 3, shape: 'pot'),
+);
+
+const _legacyJson = {
+  'name': 'Ada',
+  'avatarColor': 3,
+  'personality': '',
+  'avatarImage': 'img-legacy',
+};
+
 void main() {
   group('pot appearance', () {
     test('a creature, a random creature, a colour and a picture parse', () {
@@ -215,6 +243,90 @@ void main() {
       });
     });
 
+    test('supportsPotAppearance needs a well-formed version 2 or later', () {
+      expect(
+        _withPots({
+          'supported': true,
+          'enabled': true,
+          'version': 2,
+        }).supportsPotAppearance,
+        isTrue,
+      );
+      expect(_withPots({'version': 3}).supportsPotAppearance, isTrue);
+      expect(_withPots({'version': 2.0}).supportsPotAppearance, isTrue);
+      for (final feature in <Object?>[
+        {'supported': true, 'enabled': true, 'version': 1},
+        {'supported': true, 'enabled': true, 'version': 0},
+        {'version': -1},
+        {'supported': true, 'enabled': true},
+        {'version': null},
+        {'version': '2'},
+        {'version': true},
+        {'version': 2.5},
+        'pots',
+        <String, Object?>{},
+        null,
+      ]) {
+        expect(
+          _withPots(feature).supportsPotAppearance,
+          isFalse,
+          reason: '$feature',
+        );
+      }
+      expect(
+        Capabilities.fromJson({'apiVersion': 2}).supportsPotAppearance,
+        isFalse,
+      );
+      expect(
+        Capabilities.fromJson({
+          'apiVersion': 2,
+          'features': 'broken',
+        }).supportsPotAppearance,
+        isFalse,
+      );
+    });
+
+    test('create sends the appearance at features.pots.version 2', () async {
+      final (api, transport) = _answering({
+        'pot': _potJson({
+          'appearance': {'kind': 'color', 'swatch': 5},
+          'avatarColor': 5,
+        }),
+      }, status: 201);
+      await PotsApi(
+        api,
+        capabilities: _withPots({
+          'supported': true,
+          'enabled': true,
+          'version': 2,
+        }),
+      ).create(
+        _input(
+          const PotProfile(
+            name: 'Ada',
+            avatarColor: 2,
+            avatarImage: 'img-legacy',
+            appearance: PotAppearance.randomCreature(swatch: 6, seed: 11),
+          ),
+        ),
+      );
+      final request = transport.requests.single;
+      expect(request.method, 'POST');
+      expect(request.path, '/api/pots');
+      expect((request.json! as Map)['profile'], {
+        'name': 'Ada',
+        'avatarColor': 2,
+        'personality': '',
+        'avatarImage': 'img-legacy',
+        'appearance': {
+          'kind': 'creature',
+          'swatch': 6,
+          'shape': 'random',
+          'seed': 11,
+        },
+      });
+    });
+
     test('update sends the new appearance with the revision', () async {
       final (api, transport) = _answering({
         'pot': _potJson({
@@ -222,25 +334,93 @@ void main() {
           'avatarColor': 5,
         }),
       });
-      final pot = await PotsApi(api).update(
-        'pot1',
-        revision: 2,
-        profile: const PotProfile(
-          name: 'Ada',
-          appearance: PotAppearance.color(5),
-        ),
-      );
+      final pot =
+          await PotsApi(
+            api,
+            capabilities: _withPots({
+              'supported': true,
+              'enabled': true,
+              'version': 2,
+            }),
+          ).update(
+            'pot1',
+            revision: 2,
+            profile: const PotProfile(
+              name: 'Ada',
+              appearance: PotAppearance.color(5),
+            ),
+          );
       final request = transport.requests.single;
       expect(request.method, 'PATCH');
       expect(request.path, '/api/pots/pot1');
-      expect((request.json! as Map)['profile'], {
-        'name': 'Ada',
-        'avatarColor': 1,
-        'personality': '',
-        'appearance': {'kind': 'color', 'swatch': 5},
+      expect(request.json, {
+        'revision': 2,
+        'profile': {
+          'name': 'Ada',
+          'avatarColor': 1,
+          'personality': '',
+          'appearance': {'kind': 'color', 'swatch': 5},
+        },
       });
       expect(pot.profile.appearance, const PotAppearance.color(5));
       expect(pot.profile.avatarColor, 5);
+    });
+
+    test('create and update omit the appearance without version 2', () async {
+      final unsupported = <String, Capabilities?>{
+        'no capabilities': null,
+        'no pots feature': Capabilities.fromJson({'apiVersion': 2}),
+        'version 1': _withPots({
+          'supported': true,
+          'enabled': true,
+          'version': 1,
+        }),
+        'missing version': _withPots({'supported': true, 'enabled': true}),
+        'malformed feature': _withPots('pots'),
+        'malformed version': _withPots({'version': '2'}),
+        'fractional version': _withPots({'version': 2.5}),
+      };
+      for (final entry in unsupported.entries) {
+        final (createApi, createTransport) = _answering({
+          'pot': _potJson(const {}),
+        }, status: 201);
+        await PotsApi(
+          createApi,
+          capabilities: entry.value,
+        ).create(_input(_legacyLook));
+        final createRequest = createTransport.requests.single;
+        expect(createRequest.method, 'POST', reason: entry.key);
+        expect(createRequest.path, '/api/pots', reason: entry.key);
+        final createBody = createRequest.json! as Map;
+        expect(createBody['profile'], _legacyJson, reason: entry.key);
+        expect(
+          (createBody['profile']! as Map).containsKey('appearance'),
+          isFalse,
+          reason: entry.key,
+        );
+
+        final (updateApi, updateTransport) = _answering({
+          'pot': _potJson(const {}),
+        });
+        await PotsApi(
+          updateApi,
+          capabilities: entry.value,
+        ).update('pot1', revision: 2, profile: _legacyLook);
+        final updateRequest = updateTransport.requests.single;
+        expect(updateRequest.method, 'PATCH', reason: entry.key);
+        expect(updateRequest.path, '/api/pots/pot1', reason: entry.key);
+        expect(updateRequest.json, {
+          'revision': 2,
+          'profile': _legacyJson,
+        }, reason: entry.key);
+        expect(
+          ((updateRequest.json! as Map)['profile']! as Map).containsKey(
+            'appearance',
+          ),
+          isFalse,
+          reason: entry.key,
+        );
+      }
     });
 
     test(

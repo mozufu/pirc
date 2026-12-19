@@ -4,6 +4,7 @@ import 'package:meta/meta.dart';
 
 import '../api_client.dart';
 import '../json.dart';
+import '../models/capabilities.dart';
 import 'decisions_api.dart';
 
 List<String> _strings(Object? json) => [
@@ -318,12 +319,12 @@ class PotProfile {
   /// a Gateway whose `features.pots.version` is below 2.
   final PotAppearance? appearance;
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toJson({bool includeAppearance = true}) => {
     'name': name,
     'avatarColor': avatarColor,
     'personality': personality,
     'avatarImage': ?avatarImage,
-    'appearance': ?appearance?.toJson(),
+    if (includeAppearance) 'appearance': ?appearance?.toJson(),
   };
 }
 
@@ -805,8 +806,8 @@ class PotInput {
   final PotAutonomy? autonomy;
   final PotTrust trust;
 
-  Map<String, Object?> toJson() => {
-    'profile': profile.toJson(),
+  Map<String, Object?> toJson({bool includeAppearance = true}) => {
+    'profile': profile.toJson(includeAppearance: includeAppearance),
     'work': work.toJson(),
     'permissions': permissions.toJson(),
     'models': models.toJson(),
@@ -1351,8 +1352,15 @@ class ModelApproval {
 
 /// Pots, the works they open and their model approvals.
 class PotsApi {
-  const PotsApi(this.api);
+  const PotsApi(this.api, {this.capabilities});
   final ApiClient api;
+
+  /// The Gateway's capabilities. Unless [Capabilities.supportsPotAppearance]
+  /// is true, create and update omit `profile.appearance`; null counts as
+  /// unsupported.
+  final Capabilities? capabilities;
+
+  bool get _supportsAppearance => capabilities?.supportsPotAppearance ?? false;
 
   static String path(String id) => '/api/pots/${Uri.encodeComponent(id)}';
 
@@ -1376,7 +1384,7 @@ class PotsApi {
       Pot.fromJson(
         field(
           await api.post('/api/pots', {
-            ...input.toJson(),
+            ...input.toJson(includeAppearance: _supportsAppearance),
             if (confirmCombination) 'confirmCombination': true,
           }),
           'pot',
@@ -1405,7 +1413,7 @@ class PotsApi {
       await api.patch(path(id), {
         'revision': revision,
         if (confirmCombination) 'confirmCombination': true,
-        'profile': ?profile?.toJson(),
+        'profile': ?profile?.toJson(includeAppearance: _supportsAppearance),
         'work': ?work?.toJson(),
         'permissions': ?permissions?.toJson(),
         'models': ?models?.toJson(),
