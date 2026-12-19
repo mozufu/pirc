@@ -447,53 +447,58 @@ class _WorkspaceSheet extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
     final choices = ref.watch(workspaceChoicesProvider);
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
-        ),
-        child: switch (choices) {
-          AsyncValue(:final value?) when value.isEmpty => Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(l10n.noWorkspaces),
+    return SizedBox(
+      key: const ValueKey<String>('workspace-sheet'),
+      width: double.infinity,
+      child: SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.8,
           ),
-          AsyncValue(:final value?) => ListView(
-            shrinkWrap: true,
-            children: [
-              for (final MapEntry(key: host, value: list) in value.entries) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
-                  child: Text(
-                    list.first.offline ? l10n.hostOffline(host) : host,
-                    style: text.labelMedium,
+          child: switch (choices) {
+            AsyncValue(:final value?) when value.isEmpty => Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(l10n.noWorkspaces),
+            ),
+            AsyncValue(:final value?) => ListView(
+              shrinkWrap: true,
+              children: [
+                for (final MapEntry(key: host, value: list)
+                    in value.entries) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
+                    child: Text(
+                      list.first.offline ? l10n.hostOffline(host) : host,
+                      style: text.labelMedium,
+                    ),
                   ),
-                ),
-                for (final choice in list)
-                  ListTile(
-                    enabled: choice.pickable,
-                    leading: const Icon(LucideIcons.folder),
-                    title: Text(choice.workspace.displayName),
-                    subtitle: choice.pickable
-                        ? null
-                        : Text(
-                            choice.offline
-                                ? l10n.workspaceHostOffline
-                                : l10n.workspaceUnavailable,
-                          ),
-                    onTap: () => Navigator.pop(context, choice.workspace),
-                  ),
+                  for (final choice in list)
+                    ListTile(
+                      enabled: choice.pickable,
+                      leading: const Icon(LucideIcons.folder),
+                      title: Text(choice.workspace.displayName),
+                      subtitle: choice.pickable
+                          ? null
+                          : Text(
+                              choice.offline
+                                  ? l10n.workspaceHostOffline
+                                  : l10n.workspaceUnavailable,
+                            ),
+                      onTap: () => Navigator.pop(context, choice.workspace),
+                    ),
+                ],
               ],
-            ],
-          ),
-          AsyncValue(:final error?) when error is! NotConnected => Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(l10n.listFailed),
-          ),
-          _ => const Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(child: CircularProgressIndicator()),
-          ),
-        },
+            ),
+            AsyncValue(:final error?) when error is! NotConnected => Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(l10n.listFailed),
+            ),
+            _ => const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          },
+        ),
       ),
     );
   }
