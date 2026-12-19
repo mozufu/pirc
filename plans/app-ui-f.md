@@ -2,7 +2,7 @@
 
 [M13](polish.md) · [P72](README.md) · [3.1 Shared UI plan](app-ui-consistency.md) · [Whole-app style acceptance](app-ui-consistency.md#ui-gate) · [Client](client.md) · [pots](pots.md)
 
-**2026-12-19 | G1, G2 and stage 2b owner-accepted; stage 3b awaits device review.** The owner accepted the stage 2b and G2 look and feel on 2026-12-18 (owner-attested; merged in `02fdfce1`), and the performance fixes followed in `cfd44724`. Decisions confirmed 2026-12-17. G1 acceptance is owner-attested; device details and recording were not provided. E decides layout and flow. F adds appearance, motion and feedback. State is conveyed by motion and expression. Text is kept for content, confirmed progress, risks that need a human decision, and next steps. The interface stays quiet. The pot that is being interacted with is the motion focus.
+**2026-12-19 | G1, G2, stage 2b and stage 3b owner-accepted.** The owner checked stage 3b on a device on 2026-12-19 (owner-attested). The owner accepted the stage 2b and G2 look and feel on 2026-12-18 (owner-attested; merged in `02fdfce1`), and the performance fixes followed in `cfd44724`. Decisions confirmed 2026-12-17. G1 acceptance is owner-attested; device details and recording were not provided. E decides layout and flow. F adds appearance, motion and feedback. State is conveyed by motion and expression. Text is kept for content, confirmed progress, risks that need a human decision, and next steps. The interface stays quiet. The pot that is being interacted with is the motion focus.
 
 ## 1. Read first: decisions and overrides
 
@@ -340,7 +340,7 @@ Follow [3.1 §7 command and test rules](app-ui-consistency.md) and run only the 
 ## 11. First-run onboarding and first usable chat
 
 **Status: owner-approved plan; G1 owner-accepted 2026-12-18 (owner-attested; device details and recording
-not provided). Stage 2b and G2 owner-accepted 2026-12-18 (owner-attested); stage 3b awaits device review.** No new P row; no protocol, capability or backend/account-storage change. M11's v2-only
+not provided). Stage 2b and G2 owner-accepted 2026-12-18 (owner-attested); stage 3b owner-accepted 2026-12-19 (owner-attested).** No new P row; no protocol, capability or backend/account-storage change. M11's v2-only
 cutover and stage 3/G2 F avatar availability are dependencies, not open decisions.
 
 ### 11.1 Approved flow and boundaries
@@ -474,7 +474,7 @@ M11's v2-only cutover is a separate dependency; until then keep v1 and optional 
       cascade; first-usable Chat empty state after real load uses existing new-pot flow and preserves
       data/first tab; Web has no native gate; no protocol/capability/backend-storage change; new
       light/dark/locale/keyboard/resize tests and goldens pass.
-- [ ] Stage 3b post-stage 3/G2 (implemented; pending device review): F avatar illustration (gentle idle blink, no
+- [x] Stage 3b post-stage 3/G2 (owner-accepted on a device 2026-12-19, owner-attested): F avatar illustration (gentle idle blink, no
       work breathing; thinking/awaiting/success/failed tied to real states); reduced/off static, no late
       replay or off-screen/background ticker; tests/goldens reviewed on device.
 
