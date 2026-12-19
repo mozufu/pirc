@@ -101,6 +101,10 @@ pub struct Message {
     /// or `external`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sender_trust: Option<String>,
+    /// The reply (a `pot_wakes` round, `GET /api/threads/{id}/replies`) that
+    /// produced this pot message; absent for every other message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wake_id: Option<String>,
 }
 
 /// What a card points at. The item's own route has its current state.
@@ -151,7 +155,7 @@ fn thread_row(row: &Row) -> rusqlite::Result<Thread> {
 /// author pot last.
 fn message_columns() -> String {
     format!(
-        "id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,created_at,card_json,author_name,sender_trust,{}",
+        "id,thread_id,seq,author_kind,author_id,body,mentions_json,all_mention,created_at,card_json,author_name,sender_trust,{},wake_id",
         appearance::retained_json("pot_id", "messages.author_id")
     )
 }
@@ -459,6 +463,7 @@ fn message_row(row: &Row) -> rusqlite::Result<Message> {
         author_name: row.get(10)?,
         sender_trust: row.get(11)?,
         author_appearance: appearance::parse_retained(row.get(12)?),
+        wake_id: row.get(13)?,
     })
 }
 
@@ -682,6 +687,16 @@ pub fn message(conn: &Connection, id: &str) -> ApiResult<Message> {
         [id],
         message_row,
     )?)
+}
+
+/// Say which reply (wake round) a pot's message belongs to.
+fn link_wake(conn: &Connection, mut message: Message, wake_id: &str) -> ApiResult<Message> {
+    conn.execute(
+        "UPDATE messages SET wake_id=?2 WHERE id=?1",
+        params![message.id, wake_id],
+    )?;
+    message.wake_id = Some(wake_id.to_owned());
+    Ok(message)
 }
 
 pub(crate) fn pot_name(conn: &Connection, pot: &str) -> String {
@@ -1092,6 +1107,14 @@ pub fn post_pot(
         None,
         Some(sender_trust),
     )?;
+    // A message written while the pot handles a message of this very thread
+    // belongs to that reply.
+    let message = match &handling.wake_id {
+        Some(wake_id) if handling.thread_id.as_deref() == Some(thread.id.as_str()) => {
+            link_wake(conn, message, wake_id)?
+        }
+        _ => message,
+    };
     // A message the user reads is progress; a pot DM is part of a possible
     // no-progress exchange and counts as a message.
     if let Some(root_id) = &root
@@ -1324,6 +1347,39 @@ pub fn post_wake_failure(conn: &Connection, wake_id: &str) -> ApiResult<Option<M
     .map(Some)
 }
 
+/// A reply the user stopped says so where the user wrote: one Gateway line,
+/// never a partial answer. It wakes no one.
+pub fn post_stop_notice(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>> {
+    let found: Option<(String, String, Option<String>)> = conn
+        .query_row(
+            "SELECT owner_user,pot_id,thread_id FROM pot_wakes
+             WHERE id=?1 AND stop_state='stopped'",
+            [wake_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((owner, pot, Some(thread_id))) = found else {
+        return Ok(None);
+    };
+    let thread = match get(conn, &owner, &thread_id) {
+        Ok(thread) => thread,
+        Err(error) if error.status == 404 => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    append(
+        conn,
+        &thread,
+        &Author::System,
+        &format!("You stopped {}'s reply.", pot_name(conn, &pot)),
+        &[],
+        false,
+        None,
+        None,
+        None,
+    )
+    .map(Some)
+}
+
 /// A settled wake's answer becomes the pot's message in the wake's thread.
 /// Replies wake no one: a pot addresses others only by sending.
 pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>> {
@@ -1400,6 +1456,7 @@ pub fn post_reply(conn: &Connection, wake_id: &str) -> ApiResult<Option<Message>
         None,
         Some(sender_trust),
     )?;
+    let message = link_wake(conn, message, wake_id)?;
     if let Some(root_id) = &root {
         // A reply the user reads is progress; a reply into a pot DM is another
         // message in a possible no-progress exchange.

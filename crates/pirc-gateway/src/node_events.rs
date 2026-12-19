@@ -48,6 +48,11 @@ impl App {
         self.hints.threads.notify(&user.to_owned());
     }
 
+    /// A reply in `thread_id` changed phase or was created (`threadReplies=1`).
+    pub fn thread_replies_changed(&self, user: &str, thread_id: &str) {
+        self.hints.thread_replies.notify(user, thread_id);
+    }
+
     pub fn approvals_changed(&self, user: &str) {
         self.hints.approvals.notify(&user.to_owned());
     }

@@ -731,6 +731,9 @@ pub async fn run_op(app: &AppState, context: &OpContext, op: PotOp) -> ApiResult
             for pot in &attempted.woken {
                 super::runtime::kick(app, owner, pot);
             }
+            if !attempted.woken.is_empty() {
+                app.thread_replies_changed(owner, &attempted.message.thread_id);
+            }
             app.threads_changed(owner);
             app.activity_changed(owner);
             app.causal_roots_changed(owner);

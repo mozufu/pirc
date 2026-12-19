@@ -213,7 +213,21 @@ fn open_events(
             send_frame(&outbox, max, json!({ "type": kind }).to_string(), watermark);
         }) as crate::hints::Hint
     };
-    let hints = subscribe_hints(app, &identity.user, &flags, hint);
+    let named = |kind: &'static str, key: &'static str| {
+        let outbox = outbox.clone();
+        let events = app.events.clone();
+        let (session_id, epoch) = (session.id.clone(), session.runner_epoch);
+        Arc::new(move |name: &str| {
+            let watermark = events.watermark(&session_id, epoch);
+            send_frame(
+                &outbox,
+                max,
+                json!({ "type": kind, key: name }).to_string(),
+                watermark,
+            );
+        }) as crate::hints::NamedHint
+    };
+    let hints = subscribe_hints(app, &identity.user, &flags, hint, named);
     Ok(EventSocket {
         _subscription: subscription,
         _hints: hints,
@@ -250,9 +264,9 @@ fn track_device(
 }
 
 /// The change hints a socket asked for (`directory=1`, `pots=1`, …).
-type HintFlags = [bool; 13];
+type HintFlags = [bool; 14];
 
-pub(crate) const HINT_NAMES: [&str; 13] = [
+pub(crate) const HINT_NAMES: [&str; 14] = [
     "directory",
     "memory",
     "schedules",
@@ -266,10 +280,11 @@ pub(crate) const HINT_NAMES: [&str; 13] = [
     "causalRoots",
     "updates",
     "devices",
+    "threadReplies",
 ];
 
 fn hint_flags(query: &std::collections::HashMap<String, Vec<String>>) -> ApiResult<HintFlags> {
-    let mut flags = [false; 13];
+    let mut flags = [false; 14];
     for (index, name) in HINT_NAMES.iter().enumerate() {
         match single(query, name)? {
             None => {}
@@ -286,6 +301,7 @@ fn subscribe_hints(
     user: &str,
     flags: &HintFlags,
     make: impl Fn(&'static str) -> crate::hints::Hint,
+    make_named: impl Fn(&'static str, &'static str) -> crate::hints::NamedHint,
 ) -> Vec<HintGuard> {
     let user = user.to_owned();
     let mut hints = Vec::new();
@@ -354,7 +370,14 @@ fn subscribe_hints(
         hints.push(app.hints.updates.add((), make("updates_changed")));
     }
     if flags[12] {
-        hints.push(app.hints.devices.add(user, make("devices_changed")));
+        hints.push(app.hints.devices.add(user.clone(), make("devices_changed")));
+    }
+    if flags[13] {
+        hints.push(
+            app.hints
+                .thread_replies
+                .add(user, make_named("thread_replies_changed", "threadId")),
+        );
     }
     hints
 }
@@ -429,8 +452,21 @@ fn open_hints(
             outbox.send(json!({ "type": kind }).to_string());
         }) as crate::hints::Hint
     };
+    let named = |kind: &'static str, key: &'static str| {
+        let outbox = outbox.clone();
+        Arc::new(move |name: &str| {
+            if !outbox.is_open() {
+                return;
+            }
+            if outbox.buffered() > max {
+                outbox.close(1013, "resync required");
+                return;
+            }
+            outbox.send(json!({ "type": kind, key: name }).to_string());
+        }) as crate::hints::NamedHint
+    };
     Ok(HintSocket {
-        _hints: subscribe_hints(app, &identity.user, &flags, hint),
+        _hints: subscribe_hints(app, &identity.user, &flags, hint, named),
         _tracked: track_device(app, &identity, headers, outbox),
     })
 }

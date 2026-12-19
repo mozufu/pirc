@@ -12,6 +12,7 @@ mod laundering;
 mod observe_reads;
 mod provenance;
 mod quoted_text;
+mod replies;
 mod results;
 mod self_settings;
 mod session_ops;
@@ -422,6 +423,7 @@ mod budget {
             created_at: 0,
             card: None,
             sender_trust: None,
+            wake_id: None,
         };
         let card = message(&direct.id, "system");
         let handover = super::super::notify::handover(&conn, &pot.id, &card);
@@ -7357,6 +7359,32 @@ mod hints {
                 other => panic!("{query}: expected a close, got {other:?}"),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn the_thread_replies_hint_names_the_thread_and_only_the_owners() {
+        let (app, _dir) = app_with_models(json!({}));
+        let address = serve(app.clone()).await;
+        let mut alice = connect(address, "threadReplies=1&pots=1", "alice").await;
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        app.thread_replies_changed("bob", "thread-of-bob");
+        app.thread_replies_changed("alice", "thread-1");
+        let Message::Text(text) = next(&mut alice).await else {
+            panic!("a text frame")
+        };
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap(),
+            json!({ "type": "thread_replies_changed", "threadId": "thread-1" })
+        );
+        // Kinds that name nothing keep their plain frame.
+        app.pots_changed("alice");
+        let Message::Text(text) = next(&mut alice).await else {
+            panic!("a text frame")
+        };
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap(),
+            json!({ "type": "pots_changed" })
+        );
     }
 
     #[tokio::test]

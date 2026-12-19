@@ -1,7 +1,7 @@
 //! Hint frames for `/api/events` sockets that opt in (`directory=1`,
 //! `memory=1`, `schedules=1`, `sessions=1`, `pots=1`, `threads=1`,
 //! `approvals=1`, `activity=1`, `budgetRequests=1`, `notifications=1`,
-//! `causalRoots=1`, `updates=1`, `devices=1`): sent outside the session's sequence and never replayed, so
+//! `causalRoots=1`, `updates=1`, `devices=1`, `threadReplies=1`): sent outside the session's sequence and never replayed, so
 //! clients that treat an unknown event as a reset are unaffected
 //! (`daemon/app.ts`).
 
@@ -62,6 +62,62 @@ impl<K: Eq + Hash + Clone + Send + Sync + 'static> Listeners<K> {
     }
 }
 
+/// A hint that names what changed (a thread ID, never any content).
+pub type NamedHint = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Listeners by user whose hint carries a name.
+pub struct NamedListeners {
+    inner: Mutex<HashMap<String, HashMap<u64, NamedHint>>>,
+    next: AtomicU64,
+}
+
+impl NamedListeners {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            inner: Mutex::new(HashMap::new()),
+            next: AtomicU64::new(0),
+        })
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, HashMap<u64, NamedHint>>> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn add(self: &Arc<Self>, user: String, hint: NamedHint) -> HintGuard {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        self.lock()
+            .entry(user.clone())
+            .or_default()
+            .insert(id, hint);
+        let weak: Weak<Self> = Arc::downgrade(self);
+        HintGuard(Some(Box::new(move || {
+            if let Some(listeners) = weak.upgrade() {
+                let mut inner = listeners.lock();
+                if let Some(set) = inner.get_mut(&user) {
+                    set.remove(&id);
+                    if set.is_empty() {
+                        inner.remove(&user);
+                    }
+                }
+            }
+        })))
+    }
+
+    /// Call every listener of `user` with `name` (outside the lock).
+    pub fn notify(&self, user: &str, name: &str) {
+        let hints: Vec<NamedHint> = self
+            .lock()
+            .get(user)
+            .map(|set| set.values().cloned().collect())
+            .unwrap_or_default();
+        for hint in hints {
+            hint(name);
+        }
+    }
+}
+
 /// Removes its listener when dropped.
 pub struct HintGuard(Option<Box<dyn FnOnce() + Send + Sync>>);
 
@@ -100,6 +156,9 @@ pub struct Hints {
     /// changed (`devices=1`): `GET /api/devices` has a different
     /// `pendingRevocations`.
     pub devices: Arc<Listeners<String>>,
+    /// A reply in one of the owner's threads changed (`threadReplies=1`);
+    /// the hint names the thread.
+    pub thread_replies: Arc<NamedListeners>,
 }
 
 impl Hints {
@@ -118,6 +177,7 @@ impl Hints {
             causal_roots: Listeners::new(),
             updates: Listeners::new(),
             devices: Listeners::new(),
+            thread_replies: NamedListeners::new(),
         }
     }
 }

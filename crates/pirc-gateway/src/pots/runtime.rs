@@ -182,8 +182,8 @@ pub fn enqueue(conn: &Connection, owner: &str, pot_id: &str, wake: NewWake) -> A
     details.insert("inputTrust".into(), json!(wake.trust));
     conn.execute(
         "INSERT INTO pot_wakes(id,pot_id,owner_user,source,thread_id,causal_root,depth,from_pot,
-           caused_by,purpose_json,content,details_json,created_at,origin,input_trust)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+           caused_by,purpose_json,content,details_json,created_at,origin,input_trust,expires_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
         params![
             id,
             pot_id,
@@ -200,6 +200,7 @@ pub fn enqueue(conn: &Connection, owner: &str, pot_id: &str, wake: NewWake) -> A
             now_ms(),
             super::trust::origin_str(origin),
             wake.trust.as_str(),
+            now_ms() + super::replies::EXPIRY_MS,
         ],
     )?;
     if let Some(root_id) = wake.causal_root
@@ -292,6 +293,8 @@ struct Claim {
     notice: Option<super::budget::ExhaustionNotice>,
     /// A queued wake was refused at delivery; its refusal is recorded.
     refused: bool,
+    /// The wakes refused (their replies changed).
+    refused_wakes: Vec<String>,
 }
 
 /// Claim the pot's next queued wake, unless one is in flight or the pot is
@@ -307,10 +310,12 @@ fn claim(conn: &Connection, owner: &str, pot_id: &str, zone: &str) -> ApiResult<
         return Ok(Claim::default());
     }
     let mut refused = false;
+    let mut refused_wakes = Vec::new();
     let (id, source, content, details, root, from_pot) = loop {
         let Some(next) = next_queued(conn, pot_id)? else {
             return Ok(Claim {
                 refused,
+                refused_wakes,
                 ..Claim::default()
             });
         };
@@ -318,10 +323,12 @@ fn claim(conn: &Connection, owner: &str, pot_id: &str, zone: &str) -> ApiResult<
             // Refused at delivery: the wake leaves the queue, so it never
             // blocks the wakes behind it.
             conn.execute(
-                "UPDATE pot_wakes SET state='failed',settled_at=?2,error=?3 WHERE id=?1 AND state='queued'",
+                "UPDATE pot_wakes SET state='failed',settled_at=?2,error=?3,refused=1
+                 WHERE id=?1 AND state='queued'",
                 params![next.0, now_ms(), refusal.message],
             )?;
             refused = true;
+            refused_wakes.push(next.0.clone());
             continue;
         }
         break next;
@@ -335,12 +342,14 @@ fn claim(conn: &Connection, owner: &str, pot_id: &str, zone: &str) -> ApiResult<
             wake: None,
             notice: Some(notice),
             refused,
+            refused_wakes,
         });
     }
     // Rate ceilings delay delivery: the oldest wake stays queued until the
     // root or the pair is allowed again.
     let waiting = Claim {
         refused,
+        refused_wakes: refused_wakes.clone(),
         ..Claim::default()
     };
     if super::guard::delivery_blocked(conn, root.as_deref(), from_pot.as_deref(), pot_id)? {
@@ -372,6 +381,7 @@ fn claim(conn: &Connection, owner: &str, pot_id: &str, zone: &str) -> ApiResult<
         wake: Some((id, content, details)),
         notice: None,
         refused,
+        refused_wakes,
     })
 }
 
@@ -502,6 +512,9 @@ pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
     if claimed.refused {
         app.activity_changed(owner);
     }
+    for wake_id in &claimed.refused_wakes {
+        super::replies::changed(app, wake_id);
+    }
     if let Some(notice) = claimed.notice {
         if notice.recorded {
             app.activity_changed(owner);
@@ -532,33 +545,46 @@ pub async fn pump(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
         message["thinking"] = json!(thinking);
     }
     let sent = super::delivery::send(app, &session, owner, message).await;
-    let conn = app.db.lock();
-    match sent {
-        Sent::Delivered => {
-            if let Some((model, thinking)) = &settings {
-                super::autonomy::mark_applied(&conn, pot_id, model, thinking)?;
+    let stop_asked = {
+        let conn = app.db.lock();
+        match sent {
+            Sent::Delivered => {
+                if let Some((model, thinking)) = &settings {
+                    super::autonomy::mark_applied(&conn, pot_id, model, thinking)?;
+                }
+                conn.execute(
+                    "UPDATE pot_wakes SET state='delivered',delivered_at=?2,error=NULL,expires_at=?3 WHERE id=?1",
+                    params![id, now_ms(), now_ms() + super::replies::EXPIRY_MS],
+                )?;
             }
-            conn.execute(
-                "UPDATE pot_wakes SET state='delivered',delivered_at=?2,error=NULL WHERE id=?1",
-                params![id, now_ms()],
-            )?;
+            // It may have run: followed like a delivered wake, never sent again;
+            // if the session never shows it, it is failed later.
+            Sent::Uncertain(reason) => {
+                conn.execute(
+                    "UPDATE pot_wakes SET state='delivered',delivered_at=?2,error=?3,expires_at=?4 WHERE id=?1",
+                    params![id, now_ms(), reason, now_ms() + super::replies::EXPIRY_MS],
+                )?;
+            }
+            Sent::Refused(reason) => {
+                // The Node refused or was never asked: the message did not run.
+                conn.execute(
+                    "UPDATE pot_wakes SET attempts=attempts+1,error=?2,
+                      state=CASE WHEN attempts+1>=?3 THEN 'failed' ELSE 'queued' END WHERE id=?1",
+                    params![id, reason, MAX_ATTEMPTS],
+                )?;
+            }
         }
-        // It may have run: followed like a delivered wake, never sent again;
-        // if the session never shows it, it is failed later.
-        Sent::Uncertain(reason) => {
-            conn.execute(
-                "UPDATE pot_wakes SET state='delivered',delivered_at=?2,error=?3 WHERE id=?1",
-                params![id, now_ms(), reason],
-            )?;
-        }
-        Sent::Refused(reason) => {
-            // The Node refused or was never asked: the message did not run.
-            conn.execute(
-                "UPDATE pot_wakes SET attempts=attempts+1,error=?2,
-                  state=CASE WHEN attempts+1>=?3 THEN 'failed' ELSE 'queued' END WHERE id=?1",
-                params![id, reason, MAX_ATTEMPTS],
-            )?;
-        }
+        // The user asked to stop it while it was being sent.
+        conn.query_row(
+            "SELECT stop_state='stopping' AND state='delivered' FROM pot_wakes WHERE id=?1",
+            [&id],
+            |r| r.get::<_, Option<bool>>(0),
+        )?
+        .unwrap_or(false)
+    };
+    super::replies::changed(app, &id);
+    if stop_asked {
+        kick(app, owner, pot_id);
     }
     Ok(())
 }
@@ -586,80 +612,235 @@ fn user_in_thread(conn: &Connection, thread_id: &str) -> ApiResult<bool> {
     Ok(matches!(kind.as_deref(), Some("direct" | "group")))
 }
 
+/// One look at a pot at a time: a stop, a settlement and a delivery of the
+/// same pot never interleave, so a stop is never mistaken for a natural end.
+#[derive(Default)]
+struct PotLocks(
+    std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>,
+);
+
+impl PotLocks {
+    fn of(&self, pot_id: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(pot_id.to_owned())
+            .or_default()
+            .clone()
+    }
+}
+
+/// How long to wait before sending a stop again that the Node did not accept.
+const STOP_RETRY_MS: i64 = 5_000;
+
+/// What the Node answered to a session `stop`.
+enum StopSent {
+    /// The Node took the stop: the run in flight ends.
+    Accepted,
+    /// Not accepted (nothing to stop, the Node refused, or the answer was
+    /// lost): the round's own outcome decides unless it is sent again.
+    NotAccepted,
+}
+
+/// The session's `stop` command, the one the apps send, as the Gateway's own
+/// client. Only [`check`] calls it, for the round in flight that has a stop
+/// recorded.
+async fn send_stop(app: &AppState, session: &Session, owner: &str) -> StopSent {
+    let (Some(node_id), Some(remote)) = (&session.node_id, &session.pi_session_id) else {
+        return StopSent::NotAccepted;
+    };
+    let request = pirc_protocol::NodeHttpRequest {
+        method: pirc_protocol::HttpMethod::Post,
+        url: format!(
+            "/api/sessions/{}/commands",
+            crate::routes::urlencoding_component(remote)
+        ),
+        user: owner.to_owned(),
+        payload: Some(json!({
+            "commandId": new_id("cmd"),
+            "clientId": "gateway",
+            "generation": 0,
+            "payload": { "type": "stop" },
+        })),
+        body_base64: None,
+        content_type: None,
+    };
+    match app.nodes.request(node_id, request).await {
+        Ok(response) if response.status == 202 || response.status == 200 => StopSent::Accepted,
+        _ => StopSent::NotAccepted,
+    }
+}
+
 /// Follow the pot's delivered wake; when its run is over, keep the answer and
 /// move on to the next wake.
 pub async fn check(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
-    let found: Option<(String, i64, Option<String>)> = {
+    let lock = app.slots.get_or_init(PotLocks::default).of(pot_id);
+    let _one_at_a_time = lock.lock().await;
+    check_locked(app, owner, pot_id).await
+}
+
+/// The wake in flight: id, when it was delivered, the pot's session, its stop
+/// state, its state, whether a stop was accepted and when one was last sent.
+type InFlight = (
+    String,
+    i64,
+    Option<String>,
+    Option<String>,
+    String,
+    bool,
+    i64,
+);
+
+async fn check_locked(app: &AppState, owner: &str, pot_id: &str) -> ApiResult<()> {
+    let found: Option<InFlight> = {
         let conn = app.db.lock();
         conn.query_row(
-            "SELECT w.id, COALESCE(w.delivered_at,w.created_at), r.session_id FROM pot_wakes w
+            "SELECT w.id, COALESCE(w.delivered_at,w.created_at), r.session_id, w.stop_state,
+                    w.state, w.stop_acked_at IS NOT NULL, COALESCE(w.stop_sent_at,0)
+             FROM pot_wakes w
              JOIN pot_runtime r ON r.pot_id=w.pot_id
              WHERE w.pot_id=?1 AND w.state IN ('delivering','delivered')",
             [pot_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            },
         )
         .optional()?
     };
-    let Some((id, delivered_at, Some(session_id))) = found else {
+    let Some((id, delivered_at, Some(session_id), stop_state, state, acked, stop_sent_at)) = found
+    else {
         return pump(app, owner, pot_id).await;
     };
+    // A round still being sent waits for its delivery outcome.
+    let stopping = stop_state.as_deref() == Some("stopping");
+    if stopping && state == "delivering" {
+        return Ok(());
+    }
     let session = app.db.lock().get_session(&session_id)?;
-    let progress = read_progress(app, &session, owner, delivered_at, |message| {
+    let is_ours = |message: &Value| {
         message
             .get("details")
             .and_then(|details| details.get("wakeId"))
             .and_then(Value::as_str)
             == Some(id.as_str())
-    })
-    .await
-    .map_err(|failure| ApiError::new(503, "node_unavailable", failure.0))?;
-    let settled = {
-        let conn = app.db.lock();
-        match progress {
-            Progress::Over {
-                answer,
-                failure_reason,
-                ..
-            } => {
-                conn.execute(
+    };
+    let mut progress = read_progress(app, &session, owner, delivered_at, is_ours)
+        .await
+        .map_err(|failure| ApiError::new(503, "node_unavailable", failure.0))?;
+    let mut stopped = false;
+    // A stop is recorded for the round in flight: it is carried out before
+    // anything else is decided about the round.
+    if stopping {
+        let over = matches!(progress, Progress::Over { .. } | Progress::Dropped);
+        let mut accepted = acked;
+        // A run that ended on its own before the stop landed keeps its own
+        // result; otherwise the stop goes out (again, if the Node did not
+        // take it a moment ago).
+        if !accepted && !over && now_ms() - stop_sent_at >= STOP_RETRY_MS {
+            let sent = send_stop(app, &session, owner).await;
+            accepted = matches!(sent, StopSent::Accepted);
+            let now = now_ms();
+            app.db.lock().execute(
+                "UPDATE pot_wakes SET stop_sent_at=?2,
+                   stop_acked_at=CASE WHEN ?3 THEN ?2 ELSE stop_acked_at END
+                 WHERE id=?1 AND state='delivered' AND stop_state='stopping'",
+                params![id, now, accepted],
+            )?;
+            progress = read_progress(app, &session, owner, delivered_at, is_ours)
+                .await
+                .map_err(|failure| ApiError::new(503, "node_unavailable", failure.0))?;
+        }
+        let over = matches!(progress, Progress::Over { .. } | Progress::Dropped);
+        if accepted {
+            match progress {
+                // The stop landed: whatever the run says now, the round ends
+                // as stopped, without its answer. A stop clears the queue, so
+                // a message the session never took is gone too.
+                Progress::Over { .. } | Progress::Dropped | Progress::Queued => {
+                    let conn = app.db.lock();
+                    stopped = conn.execute(
+                        "UPDATE pot_wakes SET state='settled',settled_at=?2,reply=NULL,error=NULL,
+                           stop_state='stopped'
+                         WHERE id=?1 AND state='delivered' AND stop_state='stopping'",
+                        params![id, now_ms()],
+                    )? == 1;
+                    if stopped {
+                        super::threads::post_stop_notice(&conn, &id)?;
+                        app.threads_changed(owner);
+                    }
+                }
+                // Still ending: the next wake stays held.
+                Progress::Working | Progress::Waiting(_) | Progress::Unknown => {
+                    super::replies::renew(&app.db.lock(), pot_id, now_ms())?;
+                    return Ok(());
+                }
+            }
+        } else if !over {
+            // The stop is not through yet and the run goes on: hold.
+            super::replies::renew(&app.db.lock(), pot_id, now_ms())?;
+            return Ok(());
+        }
+    }
+    let settled = stopped
+        || {
+            let conn = app.db.lock();
+            match progress {
+                Progress::Over {
+                    answer,
+                    failure_reason,
+                    ..
+                } => {
+                    conn.execute(
                     "UPDATE pot_wakes SET state='settled',settled_at=?2,reply=?3,error=?4 WHERE id=?1",
                     params![id, now_ms(), answer, failure_reason],
                 )?;
-                if let Some(message) = super::threads::post_reply(&conn, &id)? {
-                    app.threads_changed(owner);
-                    app.causal_roots_changed(owner);
-                    if let Some(push) = reply_push(&conn, pot_id, &message)? {
-                        crate::push::notify(app, owner, push);
+                    if let Some(message) = super::threads::post_reply(&conn, &id)? {
+                        app.threads_changed(owner);
+                        app.causal_roots_changed(owner);
+                        if let Some(push) = reply_push(&conn, pot_id, &message)? {
+                            crate::push::notify(app, owner, push);
+                        }
+                    } else if super::threads::post_wake_failure(&conn, &id)?.is_some() {
+                        // A run that failed without an answer says so where the
+                        // user wrote, instead of staying silent.
+                        app.threads_changed(owner);
                     }
-                } else if super::threads::post_wake_failure(&conn, &id)?.is_some() {
-                    // A run that failed without an answer says so where the
-                    // user wrote, instead of staying silent.
-                    app.threads_changed(owner);
+                    true
                 }
-                true
-            }
-            Progress::Dropped => {
-                conn.execute(
+                Progress::Dropped => {
+                    conn.execute(
                     "UPDATE pot_wakes SET state='failed',settled_at=?2,error='The pot stopped before it took the message' WHERE id=?1",
                     params![id, now_ms()],
                 )?;
-                true
-            }
-            // Never seen in the session: the delivery outcome is unknown. It is
-            // not re-sent; after a while it is given up.
-            Progress::Queued if now_ms() - delivered_at > UNSEEN_LIMIT_MS => {
-                conn.execute(
+                    true
+                }
+                // Never seen in the session: the delivery outcome is unknown. It is
+                // not re-sent; after a while it is given up.
+                Progress::Queued if now_ms() - delivered_at > UNSEEN_LIMIT_MS => {
+                    conn.execute(
                     "UPDATE pot_wakes SET state='failed',settled_at=?2,error='Delivery could not be confirmed' WHERE id=?1",
                     params![id, now_ms()],
                 )?;
-                true
+                    true
+                }
+                // Alive: its replies live on.
+                Progress::Queued | Progress::Working | Progress::Waiting(_) => {
+                    super::replies::renew(&conn, pot_id, now_ms())?;
+                    false
+                }
+                Progress::Unknown => false,
             }
-            Progress::Queued | Progress::Working | Progress::Waiting(_) | Progress::Unknown => {
-                false
-            }
-        }
-    };
+        };
     if settled {
+        super::replies::changed(app, &id);
         app.pots_changed(owner);
         pump(app, owner, pot_id).await?;
     }
@@ -720,6 +901,10 @@ pub fn start(app: &AppState) {
     let noting = observed.clone();
     let (ended, mut ended_calls) =
         tokio::sync::mpsc::unbounded_channel::<(String, String, String)>();
+    // Output a pot's session shows for the wake it took (`replying`).
+    let replying = app.slots.get_or_init(super::replies::Observed::default);
+    let (shown, mut shown_signals) =
+        tokio::sync::mpsc::unbounded_channel::<super::replies::Signal>();
     let subscription = app.events.subscribe_all(std::sync::Arc::new(move |event| {
         if crate::dispatch::is_watched_event(event) {
             let _ = sender.send(event.session_id.clone());
@@ -728,6 +913,9 @@ pub fn start(app: &AppState) {
         // work session that ran it (plans/security.md, Step 3).
         if event.kind == "pi_event" && noting.note(&event.session_id, event.data.as_ref()) {
             let _ = noted.send(event.session_id.clone());
+        }
+        if let Some(signal) = replying.note(event) {
+            let _ = shown.send(signal);
         }
         // A gated tool's call that ended: it must have been allowed.
         if event.kind == "pi_event"
@@ -755,6 +943,14 @@ pub fn start(app: &AppState) {
                     "session {session_id}: checking {tool} against the gate: {}",
                     error.message
                 )),
+            }
+        }
+    });
+    let marker = app.clone();
+    tokio::spawn(async move {
+        while let Some(signal) = shown_signals.recv().await {
+            if let Err(error) = super::replies::apply(&marker, signal) {
+                crate::log::warn(&format!("reply phase: {}", error.message));
             }
         }
     });

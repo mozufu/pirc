@@ -95,6 +95,14 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 2,
             },
+            // Version 1: `GET /api/threads/{id}/replies`, the stop of a direct
+            // thread's reply and the `thread_replies_changed` hint
+            // (pots/replies.rs).
+            "threadReplies": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             "environmentSwitching": {
                 "supported": true,
                 "enabled": app.config.environment_switching,

@@ -46,6 +46,8 @@ pub fn routes() -> Router<AppState> {
             get(read_thread).patch(update_thread).delete(delete_thread),
         )
         .route("/api/threads/{id}/read", post(read_thread_now))
+        .route("/api/threads/{id}/replies", get(list_replies))
+        .route("/api/threads/{id}/replies/{reply}/stop", post(stop_reply))
         .route(
             "/api/threads/{id}/messages",
             get(list_messages).post(post_message),
@@ -613,6 +615,9 @@ async fn post_message(
     for pot in &posted.woken {
         super::runtime::kick(&app, &identity.user, pot);
     }
+    if !posted.woken.is_empty() {
+        app.thread_replies_changed(&identity.user, &posted.message.thread_id);
+    }
     app.threads_changed(&identity.user);
     app.causal_roots_changed(&identity.user);
     Ok((
@@ -917,7 +922,9 @@ async fn retire_pot(
     ReqBody(body): ReqBody,
 ) -> ApiResult<axum::Json<Value>> {
     let input: super::retire::Retire = body.parse()?;
+    let open = super::replies::open_threads(&app.db.lock(), "pot_id", &id);
     let retired = super::retire::retire(&mut app.db.lock(), &identity.user, &id, input)?;
+    super::replies::changed_in(&app, &identity.user, &open);
     for pot in &retired.woken {
         super::runtime::kick(&app, &identity.user, pot);
     }
@@ -1011,7 +1018,9 @@ async fn stop_causal_root(
     Extension(identity): Extension<Identity>,
     Path(id): Path<String>,
 ) -> ApiResult<axum::Json<Value>> {
+    let open = super::replies::open_threads(&app.db.lock(), "causal_root", &id);
     let root = super::roots::stop(&app.db.lock(), &identity.user, &id)?;
+    super::replies::changed_in(&app, &identity.user, &open);
     app.causal_roots_changed(&identity.user);
     app.activity_changed(&identity.user);
     Ok(axum::Json(json!({ "causalRoot": root })))
@@ -1106,6 +1115,57 @@ async fn delete_thread(
 #[serde(deny_unknown_fields)]
 struct ReadPosition {
     seq: i64,
+}
+
+/// The thread's open and recently settled replies (`pots/replies.rs`).
+async fn list_replies(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path(id): Path<String>,
+) -> ApiResult<axum::Json<Value>> {
+    let now = crate::util::now_ms();
+    let replies = super::replies::list(&app.db.lock(), &identity.user, &id, now)?;
+    Ok(axum::Json(json!({ "replies": replies, "now": now })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StopReply {
+    version: i64,
+}
+
+/// Stop one reply of a direct thread (`pots/replies.rs`, `stop`).
+async fn stop_reply(
+    State(app): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path((thread, reply)): Path<(String, String)>,
+    ReqBody(body): ReqBody,
+) -> ApiResult<axum::Json<Value>> {
+    let StopReply { version } = body.parse()?;
+    let (found, result, send) =
+        super::replies::stop(&app.db.lock(), &identity.user, &thread, &reply, version)?;
+    app.thread_replies_changed(&identity.user, &thread);
+    if result == super::replies::StopResult::Stopped {
+        app.threads_changed(&identity.user);
+    }
+    // The session's stop is sent, and the round settled, by the one look at
+    // the pot that decides a round's end.
+    let reply = if send {
+        if let Err(error) = super::runtime::check(&app, &identity.user, &found.pot_id).await {
+            crate::log::warn(&format!("pot {}: {}", found.pot_id, error.message));
+        }
+        super::replies::get(&app.db.lock(), &identity.user, &thread, &reply)?
+    } else {
+        found
+    };
+    let result = match reply.phase.as_str() {
+        "stopping" => super::replies::StopResult::Stopping,
+        "stopped" => super::replies::StopResult::Stopped,
+        _ => super::replies::StopResult::TooLate,
+    };
+    Ok(axum::Json(
+        json!({ "reply": reply, "result": result, "now": crate::util::now_ms() }),
+    ))
 }
 
 async fn read_thread_now(

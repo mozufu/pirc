@@ -286,24 +286,27 @@ pub fn start(
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Handling {
     pub wake_id: Option<String>,
+    /// The thread that wake answers, when it is for one.
+    pub thread_id: Option<String>,
     pub root: Option<String>,
     pub depth: i64,
 }
 
 /// The wake the pot is handling (`delivering` or `delivered`), with its root.
 pub fn handling(conn: &Connection, owner: &str, pot_id: &str) -> ApiResult<Handling> {
-    let found: Option<(String, Option<String>, i64)> = conn
+    let found: Option<(String, Option<String>, i64, Option<String>)> = conn
         .query_row(
-            "SELECT id,causal_root,depth FROM pot_wakes
+            "SELECT id,causal_root,depth,thread_id FROM pot_wakes
              WHERE pot_id=?1 AND owner_user=?2 AND state IN ('delivering','delivered')
              ORDER BY COALESCE(delivered_at,created_at) DESC, rowid DESC LIMIT 1",
             params![pot_id, owner],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
     Ok(match found {
-        Some((id, root, depth)) => Handling {
+        Some((id, root, depth, thread_id)) => Handling {
             wake_id: Some(id),
+            thread_id,
             root,
             depth,
         },
