@@ -268,6 +268,29 @@ void main() {
       expect(workspace.deleting, isTrue);
     });
 
+    test('a node names its machine only when the Gateway lists one', () async {
+      final hash = 'ab' * 32;
+      final transport = FakeTransport(
+        onSend: (request) async => reply(200, {
+          'nodes': [
+            {'id': 'chat', 'role': 'chat', 'machine': hash},
+            {'id': 'work', 'role': 'node', 'machine': hash},
+            {'id': 'old', 'role': 'node'},
+            {'id': 'odd', 'role': 'node', 'machine': 7},
+          ],
+        }),
+      );
+      final nodes = await DirectoryApi(ApiClient(transport)).nodes();
+      expect(
+        [for (final node in nodes) node.machine],
+        [hash, hash, null, null],
+      );
+      expect(
+        [for (final node in nodes) node.role],
+        ['chat', 'node', 'node', 'node'],
+      );
+    });
+
     test('row actions send what the Gateway reads', () async {
       final transport = FakeTransport(
         onSend: (request) async => reply(200, {

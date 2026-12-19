@@ -176,6 +176,19 @@ async fn node_side_link() {
             .contains(&chromium["status"].as_str().unwrap_or("")),
         "{chromium:?}"
     );
+    // The machine hash (P77) exists only where the OS has a machine ID, and is
+    // different on each: its shape is checked and it is left out of the record.
+    if let Some(machine) = host.remove("machine") {
+        assert!(
+            machine.as_str().is_some_and(|machine| {
+                machine.len() == 64
+                    && machine
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            }),
+            "{machine:?}"
+        );
+    }
     host.insert("chromium".into(), json!("<chromium>"));
     for (key, placeholder) in [
         ("version", "<version>"),

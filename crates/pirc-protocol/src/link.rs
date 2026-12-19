@@ -195,6 +195,28 @@ pub struct HostReport {
         deserialize_with = "lenient_chromium"
     )]
     pub chromium: Option<ChromiumReport>,
+    /// Which machine the node runs on (P77): the lowercase hex SHA-256 of a
+    /// pirc-specific prefix and the OS machine ID, never the ID itself. The
+    /// Gateway uses it only to tell that two nodes share a machine. Absent
+    /// from nodes before it, and from a node that cannot read an ID; a value
+    /// that is not a string reads as absent and never costs the rest of the
+    /// report.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_machine"
+    )]
+    pub machine: Option<String>,
+}
+
+/// A machine hash that is a string, else `None`. Whether it has the shape of
+/// a hash is for the Gateway to check.
+fn lenient_machine<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 /// A Chromium report that is a valid [`ChromiumReport`], else `None`.
@@ -217,11 +239,18 @@ impl HostReport {
             schema,
             install_kind: crate::host::install_kind().to_owned(),
             chromium: None,
+            machine: None,
         }
     }
 
     pub fn with_chromium(mut self, chromium: ChromiumReport) -> Self {
         self.chromium = Some(chromium);
+        self
+    }
+
+    /// Adds the machine hash (P77), if one could be made.
+    pub fn with_machine(mut self, machine: Option<String>) -> Self {
+        self.machine = machine;
         self
     }
 }
@@ -534,6 +563,7 @@ mod tests {
                 schema: 7,
                 install_kind: "archive".to_owned(),
                 chromium: None,
+                machine: None,
             })
         );
         // A field a later version adds is ignored, not an error.
@@ -586,6 +616,32 @@ mod tests {
         ] {
             let parsed = registered_host(register_with_host(Some(host(bad.clone()))));
             assert_eq!(parsed.map(|host| host.chromium), Some(None), "{bad}");
+        }
+    }
+
+    /// The machine hash (P77) is optional, additive and read leniently like
+    /// `chromium`: no protocol bump, and a bad value never costs the report.
+    #[test]
+    fn a_machine_hash_is_optional_and_a_bad_one_costs_only_itself() {
+        let hash = "a".repeat(64);
+        let host = |machine: Value| {
+            json!({ "version": "0.11.0", "platform": "linux-x86_64", "schema": 7,
+                "installKind": "archive", "machine": machine })
+        };
+        let sent = HostReport::this_binary(7).with_machine(Some(hash.clone()));
+        let wire = serde_json::to_value(&sent).unwrap();
+        assert_eq!(wire["machine"], json!(hash));
+        let parsed = registered_host(register_with_host(Some(wire)));
+        assert_eq!(parsed.and_then(|host| host.machine), Some(hash));
+        // Without one nothing is sent, and the report reads as before.
+        let plain = serde_json::to_value(HostReport::this_binary(7)).unwrap();
+        assert!(plain.get("machine").is_none(), "{plain}");
+        let parsed = registered_host(register_with_host(Some(plain))).expect("kept");
+        assert_eq!(parsed.machine, None);
+        // Whatever else it is, the rest of the report is kept.
+        for bad in [json!(null), json!(7), json!(["a"]), json!({ "id": "a" })] {
+            let parsed = registered_host(register_with_host(Some(host(bad.clone()))));
+            assert_eq!(parsed.map(|host| host.machine), Some(None), "{bad}");
         }
     }
 

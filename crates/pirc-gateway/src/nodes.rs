@@ -196,7 +196,7 @@ impl Serialize for ConnectedNode {
                 value
             })
             .collect();
-        let mut node = serializer.serialize_struct("ConnectedNode", 6)?;
+        let mut node = serializer.serialize_struct("ConnectedNode", 7)?;
         node.serialize_field("id", &self.id)?;
         node.serialize_field("role", &self.role)?;
         // The mode ids this node accepts (`PIRC_MODES`), for create dialogs.
@@ -204,6 +204,11 @@ impl Serialize for ConnectedNode {
         node.serialize_field("workspaces", &workspaces)?;
         node.serialize_field("connectedAt", &self.connected_at)?;
         node.serialize_field("lastSeenAt", &self.last_seen_at)?;
+        // Which machine it runs on (P77): an opaque hash, so a client can
+        // tell that two nodes share one. Left out when the node sent none.
+        if let Some(machine) = self.host.as_ref().and_then(|host| host.machine.as_ref()) {
+            node.serialize_field("machine", machine)?;
+        }
         node.end()
     }
 }
@@ -1176,12 +1181,23 @@ impl ConnectedNode {
     }
 }
 
-/// The report as registered: its Chromium part kept only when valid.
+/// A machine hash the Gateway keeps (P77): 64 lowercase hex digits, as a
+/// SHA-256 is written. Anything else is dropped alone.
+fn valid_machine(machine: &str) -> bool {
+    machine.len() == 64
+        && machine
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The report as registered: its Chromium and machine parts kept only when
+/// valid.
 fn sanitized_host(mut host: pirc_protocol::HostReport) -> Option<pirc_protocol::HostReport> {
     if !valid_host(&host) {
         return None;
     }
     host.chromium = host.chromium.filter(valid_chromium);
+    host.machine = host.machine.filter(|machine| valid_machine(machine));
     Some(host)
 }
 
@@ -2318,6 +2334,91 @@ mod tests {
         }
         let node = register_with_host(&app, "node-silent", None).expect("registered");
         assert_eq!(node.host, None);
+    }
+
+    /// The machine hash (P77) is listed as the node sent it when it has the
+    /// shape of a SHA-256, and left out otherwise; the rest of the report
+    /// stays. A signed-in user reads it from `/api/nodes`, nobody else.
+    #[tokio::test]
+    async fn a_machine_hash_is_listed_only_when_it_has_the_shape_of_one() {
+        use axum::body::to_bytes;
+        use tower::ServiceExt;
+        let (app, _dir) = crate::request_shape::tests::fixture();
+        let hash = "0123456789abcdef".repeat(4);
+        let host = |machine: Value| {
+            let mut host = serde_json::to_value(pirc_protocol::HostReport::this_binary(7)).unwrap();
+            host["machine"] = machine;
+            host
+        };
+        let node =
+            register_with_host(&app, "machine-good", Some(host(json!(hash)))).expect("registered");
+        assert_eq!(node.host.and_then(|host| host.machine), Some(hash.clone()));
+        for (index, bad) in [
+            json!("0123"),
+            json!("A".repeat(64)),
+            json!(format!("{hash}0")),
+            json!("g".repeat(64)),
+            json!(7),
+            Value::Null,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let node = register_with_host(&app, &format!("machine-bad-{index}"), Some(host(bad)))
+                .expect("registered");
+            let kept = node.host.expect("the rest of the report is kept");
+            assert_eq!(kept.machine, None);
+            assert_eq!(kept.platform, pirc_protocol::host::platform());
+        }
+        let plain = serde_json::to_value(pirc_protocol::HostReport::this_binary(7)).unwrap();
+        register_with_host(&app, "machine-none", Some(plain)).expect("registered");
+        register_with_host(&app, "machine-silent", None).expect("registered");
+
+        let get = |user: Option<&str>| {
+            let request = axum::http::Request::builder()
+                .header(crate::capabilities::HEADER, "test/2")
+                .uri("/api/nodes")
+                .header("host", "a.example")
+                .header("origin", "https://a.example")
+                .extension(axum::extract::ConnectInfo(
+                    "127.0.0.1:40000".parse::<std::net::SocketAddr>().unwrap(),
+                ));
+            let request = match user {
+                Some(user) => request.header("x-pirc-user", user),
+                None => request,
+            };
+            crate::app::router(app.clone())
+                .oneshot(request.body(axum::body::Body::empty()).unwrap())
+        };
+        let response = get(Some(crate::request_shape::tests::USER)).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        let listed: Value = serde_json::from_slice(&bytes).unwrap();
+        let machine = |id: &str| {
+            listed["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|node| node["id"] == id)
+                .unwrap_or_else(|| panic!("{id} is listed"))
+                .get("machine")
+                .cloned()
+        };
+        assert_eq!(machine("machine-good"), Some(json!(hash)));
+        for id in [
+            "machine-bad-0",
+            "machine-bad-1",
+            "machine-bad-2",
+            "machine-bad-3",
+            "machine-bad-4",
+            "machine-bad-5",
+            "machine-none",
+            "machine-silent",
+        ] {
+            assert_eq!(machine(id), None, "{id}");
+        }
+        let anonymous = get(None).await.unwrap();
+        assert!(!anonymous.status().is_success(), "{}", anonymous.status());
     }
 
     /// The Chromium part of the host report (P53) is kept when it is valid

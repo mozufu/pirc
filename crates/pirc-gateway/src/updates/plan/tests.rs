@@ -758,6 +758,7 @@ async fn an_update_that_would_leave_a_node_behind_is_refused() {
                 schema: 2104,
                 install_kind: "archive".to_owned(),
                 chromium: None,
+                machine: None,
             }),
             id: "gpu".into(),
             role: pirc_protocol::NodeRole::Node,

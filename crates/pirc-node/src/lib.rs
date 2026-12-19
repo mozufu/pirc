@@ -61,6 +61,7 @@ mod host_commands;
 pub mod inference;
 pub mod link;
 pub mod log;
+pub mod machine;
 pub mod memory_mirror;
 pub mod models;
 pub mod node;

@@ -35,6 +35,7 @@ class NodeInfo {
   const NodeInfo({
     required this.id,
     this.role,
+    this.machine,
     this.modes = const [],
     this.workspaces = const [],
     this.connectedAt,
@@ -44,6 +45,7 @@ class NodeInfo {
   factory NodeInfo.fromJson(Object? json) => NodeInfo(
     id: text(field(json, 'id')) ?? '',
     role: str(field(json, 'role')),
+    machine: str(field(json, 'machine')),
     modes: [
       for (final mode in array(field(json, 'modes')) ?? const [])
         if (mode is String) mode,
@@ -58,6 +60,10 @@ class NodeInfo {
 
   final String id;
   final String? role;
+
+  /// An opaque hash of the machine the node runs on (P77): two nodes with the
+  /// same one share a machine. Null when the node did not say.
+  final String? machine;
   final List<String> modes;
   final List<NodeWorkspace> workspaces;
   final int? connectedAt;

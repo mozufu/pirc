@@ -1038,9 +1038,12 @@ async fn handle(node: &Node, id: u64, registered: &mut bool, message: GatewayMes
 }
 
 /// What this node tells the Gateway about itself, with the host Chromium
-/// against this release's minimum (P53) so About can show it.
+/// against this release's minimum (P53) so About can show it, and which
+/// machine it runs on (P77), for a chat node and a work node on one machine to
+/// be shown as one host.
 async fn host_report(node: &Node) -> HostReport {
-    let report = HostReport::this_binary(crate::store::SCHEMA_VERSION);
+    let report = HostReport::this_binary(crate::store::SCHEMA_VERSION)
+        .with_machine(crate::machine::report().await);
     match node.browser.chromium().await {
         Some(chromium) => report.with_chromium(chromium),
         None => report,
