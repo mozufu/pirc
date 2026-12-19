@@ -39,10 +39,10 @@ String _monthLabel(int month, {String locale = 'en', bool full = false}) =>
       DateTime(2000, month),
     );
 
-int _monthNumber(String fullLabel) => [
-  for (var month = 1; month <= 12; month++)
-    _monthLabel(month, full: true),
-].indexOf(fullLabel) +
+int _monthNumber(String fullLabel) =>
+    [
+      for (var month = 1; month <= 12; month++) _monthLabel(month, full: true),
+    ].indexOf(fullLabel) +
     1;
 
 Future<(FakeGateway, ProviderContainer)> _calendar(
@@ -584,10 +584,7 @@ void main() {
     final yearBeforeJump = int.parse(_wheelValue(tester, _yearWheelKey));
     await _focusWheel(tester, _yearWheelKey);
     await _pressKey(tester, LogicalKeyboardKey.pageDown);
-    expect(
-      int.parse(_wheelValue(tester, _yearWheelKey)),
-      yearBeforeJump + 10,
-    );
+    expect(int.parse(_wheelValue(tester, _yearWheelKey)), yearBeforeJump + 10);
     await _pressKey(tester, LogicalKeyboardKey.pageUp);
     expect(int.parse(_wheelValue(tester, _yearWheelKey)), yearBeforeJump);
     final monthBeforeJump = _monthNumber(_wheelValue(tester, _monthWheelKey));
@@ -599,10 +596,7 @@ void main() {
       ((monthBeforeJump - 1 + 3) % 12) + 1,
     );
     await _pressKey(tester, LogicalKeyboardKey.pageUp);
-    expect(
-      _monthNumber(_wheelValue(tester, _monthWheelKey)),
-      monthBeforeJump,
-    );
+    expect(_monthNumber(_wheelValue(tester, _monthWheelKey)), monthBeforeJump);
     expect(_wheelValue(tester, _yearWheelKey), yearBeforeMonthJump);
     expect(
       container.read(calendarPositionProvider).anchor,
@@ -1025,6 +1019,13 @@ void main() {
     expect(yearRect.right, lessThanOrEqualTo(monthRect.left));
     expect(monthRect.right, lessThanOrEqualTo(320));
     expect(find.byKey(_monthWheelKey).hitTestable(), findsOneWidget);
+
+    // Touch drags still turn the wheel while the sheet itself can scroll.
+    final monthBefore = _wheelValue(tester, _monthWheelKey);
+    await tester.drag(find.byKey(_monthWheelKey), const Offset(0, 90));
+    await tester.pumpAndSettle();
+    expect(_wheelValue(tester, _monthWheelKey), isNot(monthBefore));
+    expect(tester.takeException(), isNull);
 
     // At 200% text on a 320x480 window the sheet scrolls to its actions.
     await tester.ensureVisible(find.byKey(_confirmKey));
