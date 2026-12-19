@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
@@ -137,6 +138,162 @@ void main() {
       final header = DateFormat.MMMEd('en').format(DateTime(2026, 11, day));
       expect(find.text(header), findsOneWidget);
     }
+  });
+
+  appTest('the view switch has no dividers and keeps rounded selected '
+      'semantics and keyboard focus', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final (_, container) = await _calendar(tester);
+    final colors = PircColorTokens.of(
+      tester.element(find.byType(CalendarScreen)),
+    );
+    final track = tester.widget<Container>(
+      find.byKey(const ValueKey('calendar-view-switch')),
+    );
+    final trackDecoration = track.decoration! as BoxDecoration;
+    expect(trackDecoration.color, colors['fill.hover']);
+    expect(trackDecoration.borderRadius, BorderRadius.circular(PircRadius.md));
+    expect(track.padding, const EdgeInsets.all(3));
+    final screen = find.byType(CalendarScreen);
+    expect(
+      find.descendant(
+        of: screen,
+        matching: find.byType(SegmentedButton<CalendarView>),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: screen, matching: find.byType(Divider)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: screen, matching: find.byType(VerticalDivider)),
+      findsNothing,
+    );
+    expect(find.byIcon(LucideIcons.check), findsNothing);
+
+    BoxDecoration segmentDecoration(String view) =>
+        tester
+                .widget<AnimatedContainer>(
+                  find.descendant(
+                    of: find.byKey(ValueKey('calendar-view-$view')),
+                    matching: find.byType(AnimatedContainer),
+                  ),
+                )
+                .decoration!
+            as BoxDecoration;
+
+    final selected = segmentDecoration('month');
+    expect(selected.color, colors['surface.layer']);
+    expect(selected.borderRadius, BorderRadius.circular(PircRadius.md - 2));
+    expect(selected.boxShadow, hasLength(1));
+    final unselected = segmentDecoration('week');
+    expect(unselected.color, Colors.transparent);
+    expect(unselected.boxShadow, isNull);
+
+    final month = find.byKey(const ValueKey('calendar-view-month'));
+    expect(
+      tester.getSemantics(month),
+      isSemantics(
+        label: 'Month',
+        isButton: true,
+        isEnabled: true,
+        isSelected: true,
+        isInMutuallyExclusiveGroup: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('calendar-view-week'))),
+      isSemantics(
+        label: 'Week',
+        isButton: true,
+        isEnabled: true,
+        isInMutuallyExclusiveGroup: true,
+        hasTapAction: true,
+      ),
+    );
+
+    final fullBox = tester.widget<AnimatedContainer>(
+      find.descendant(
+        of: find.byKey(const ValueKey('calendar-view-month')),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    expect(fullBox.duration, PircMotion.standard);
+    expect(fullBox.curve, PircMotion.ease);
+
+    Focus.of(tester.element(find.text('Week'))).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(Focus.of(tester.element(find.text('Day'))).hasPrimaryFocus, isTrue);
+    expect(
+      segmentDecoration('day').border!.top.color,
+      colors['accent.default'],
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(container.read(calendarPositionProvider).view, CalendarView.day);
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('calendar-view-day'))),
+      isSemantics(
+        label: 'Day',
+        isButton: true,
+        isEnabled: true,
+        isSelected: true,
+        isInMutuallyExclusiveGroup: true,
+        hasTapAction: true,
+      ),
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(container.read(calendarPositionProvider).view, CalendarView.day);
+    Focus.of(tester.element(find.text('List'))).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(container.read(calendarPositionProvider).view, CalendarView.list);
+    semantics.dispose();
+  });
+
+  appTest('the view switch follows motion and fits a narrow large-text '
+      'screen', (tester) async {
+    final (_, container) = await _calendar(
+      tester,
+      width: 375,
+      height: 812,
+      reduceMotion: true,
+    );
+    container.read(textScaleProvider.notifier).select(1.3);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    AnimatedContainer reducedBox() => tester.widget<AnimatedContainer>(
+      find.descendant(
+        of: find.byKey(const ValueKey('calendar-view-month')),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    expect(reducedBox().duration, PircMotion.fast);
+    expect(reducedBox().curve, Curves.linear);
+    for (final label in ['Month', 'Week', 'Day', 'List']) {
+      final segment = find.byKey(
+        ValueKey('calendar-view-${label.toLowerCase()}'),
+      );
+      expect(segment.hitTestable(), findsOneWidget);
+      expect(tester.getRect(segment).right, lessThanOrEqualTo(375));
+    }
+    await _tap(tester, find.text('Week'));
+    expect(container.read(calendarPositionProvider).view, CalendarView.week);
+
+    container
+        .read(motionPreferenceProvider.notifier)
+        .select(PircMotionPreference.off);
+    await tester.pumpAndSettle();
+    expect(reducedBox().duration, Duration.zero);
+    expect(reducedBox().curve, Curves.linear);
+    expect(tester.takeException(), isNull);
   });
 
   appTest('the heading opens the sheet chooser in every view; cancel keeps '
