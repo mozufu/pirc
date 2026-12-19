@@ -15,6 +15,7 @@ import 'chat_data.dart';
 import 'chat_list_screen.dart';
 import 'group_data.dart';
 import 'pot_conversation_screen.dart';
+import 'reply_presentation.dart';
 import 'thread_cards.dart';
 import 'thread_data.dart';
 import 'thread_view.dart';
@@ -173,6 +174,15 @@ class _GroupConversationScreenState
     } else {
       list = ThreadMessageList(
         view: view,
+        replies: TickerMode.valuesOf(context).enabled
+            ? watchReplies(
+                ref,
+                view,
+                l10n,
+                (id) =>
+                    pots.where((pot) => pot.id == id).firstOrNull?.name ?? id,
+              )
+            : const ReplyPresentation(),
         avatarOf: _avatarOf!,
         nameOf: _nameOf,
         hostLabelOf: _hostLabelOf,

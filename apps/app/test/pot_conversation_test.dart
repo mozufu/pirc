@@ -97,6 +97,39 @@ ConversationFixture _withCard(Map<String, Object?> card) =>
       ..messages.add(messageJson(6, '', authorKind: 'system', card: card));
 
 void main() {
+  appTest('only running work of this pot in this DM reaches the header', (
+    tester,
+  ) async {
+    final fixture = ConversationFixture();
+    final gateway = fixture.install();
+    var status = 'running';
+    gateway.json['GET /api/sessions'] = (_) => {
+      'sessions': [
+        sessionJson('s-nightly', 'Nightly', runStatus: status),
+        sessionJson('unrelated', 'Elsewhere', runStatus: 'running'),
+      ],
+    };
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      location: '/chat?open=pot:p-butler',
+      width: 320,
+      reduceMotion: true,
+    );
+    String? header() =>
+        tester.widget<Text>(find.byKey(const ValueKey('thread-status'))).data;
+    final title = fixture.work['title'];
+    expect(header(), isNot(title)); // Another pot's work in the same thread.
+    fixture.work['potId'] = 'p-butler';
+    _hint(gateway, 'pots_changed');
+    await tester.pumpAndSettle();
+    expect(header(), title);
+    status = 'idle';
+    _hint(gateway, 'sessions_changed');
+    await tester.pumpAndSettle();
+    expect(header(), isNot(title));
+  });
+
   group('the conversation', () {
     appTest('bubbles: mine on the right without an avatar, the pot\'s on '
         'the left with its avatar; a system message is a notice', (

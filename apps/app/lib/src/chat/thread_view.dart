@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show Listenable, listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -11,6 +12,8 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../format.dart';
 import '../ime_anchor.dart';
+import 'reply_indicator.dart';
+import 'reply_presentation.dart';
 import 'thread_cards.dart';
 import 'thread_data.dart';
 
@@ -23,6 +26,7 @@ class ThreadMessageList extends ConsumerStatefulWidget {
   const ThreadMessageList({
     super.key,
     required this.view,
+    this.replies = const ReplyPresentation(),
     required this.avatarOf,
     required this.onLoadOlder,
     required this.onNewestShown,
@@ -33,6 +37,7 @@ class ThreadMessageList extends ConsumerStatefulWidget {
   });
 
   final ThreadView view;
+  final ReplyPresentation replies;
 
   /// A point of view (E18–E20) builds every author's bubble itself and is
   /// read only: system messages and cards show as notices, without
@@ -70,6 +75,35 @@ class _ThreadEntry {
 /// How close to an end counts as being there.
 const _nearEnd = 48.0;
 
+/// The reverse list measures offsets from the bottom. When the reader is
+/// looking at history, inserting or retracting the dots below the viewport
+/// must not move the message being read, even for one frame.
+class _ReplyTail extends SingleChildRenderObjectWidget {
+  const _ReplyTail({required super.child});
+
+  @override
+  RenderSliverToBoxAdapter createRenderObject(BuildContext context) =>
+      _RenderReplyTail();
+}
+
+class _RenderReplyTail extends RenderSliverToBoxAdapter {
+  double? _previousExtent;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final extent = geometry!.scrollExtent;
+    final previous = _previousExtent;
+    _previousExtent = extent;
+    if (previous != null &&
+        previous != extent &&
+        constraints.scrollOffset > _nearEnd &&
+        constraints.scrollOffset >= previous) {
+      geometry = SliverGeometry(scrollOffsetCorrection: extent - previous);
+    }
+  }
+}
+
 /// A mounted row reuses its built child while its message instance and
 /// callback revision stay unchanged. Rows disposed out of view release their
 /// widgets; nothing is retained in a thread-wide cache.
@@ -79,10 +113,12 @@ class _ThreadRow extends StatefulWidget {
     required this.message,
     required this.revision,
     required this.builder,
+    required this.notices,
   });
 
   final ThreadMessage message;
   final int revision;
+  final List<String> notices;
   final Widget Function(BuildContext context, ThreadMessage message) builder;
 
   @override
@@ -117,11 +153,18 @@ class _ThreadRowState extends State<_ThreadRow> {
     // side pane covers the conversation). Rebuild the child on a parent
     // rebuild there so paused consumers pick up their loaded values;
     // active rows reuse the child.
-    final cached = _child;
-    if (cached != null && TickerMode.valuesOf(context).enabled) return cached;
-    final child = widget.builder(context, widget.message);
-    _child = child;
-    return child;
+    if (_child == null || !TickerMode.valuesOf(context).enabled) {
+      _child = widget.builder(context, widget.message);
+    }
+    if (widget.notices.isEmpty) return _child!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        _child!,
+        for (final text in widget.notices) ThreadNotice(text: text),
+      ],
+    );
   }
 }
 
@@ -238,6 +281,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
     return _ThreadRow(
       key: ValueKey('message-${message.seq}'),
       message: message,
+      notices: widget.replies.notices[message.id] ?? const [],
       revision: _rowRevision,
       builder: _rowBuilder,
     );
@@ -258,25 +302,46 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
     }
     final ordered = _entries(messages, now);
     final older = widget.view.hasOlder;
-    return ListView.separated(
+    return CustomScrollView(
       key: const ValueKey('thread-list'),
       controller: _scroll,
       physics: _imePhysics,
       reverse: true,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-      findItemIndexCallback: _findItemIndex,
-      itemCount: ordered.length + (older ? 1 : 0),
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) => index < ordered.length
-          ? _entryWidget(context, ordered[index], now)
-          : Center(
-              child: SizedBox.square(
-                dimension: 20,
-                child: widget.view.loadingOlder
-                    ? const CircularProgressIndicator(strokeWidth: 2)
-                    : null,
-              ),
-            ),
+      semanticChildCount: ordered.length,
+      slivers: [
+        // Keep the threshold timers independent of lazy message rows. A
+        // zero-height message row would skew scroll extent estimates.
+        _ReplyTail(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+            child: widget.view.thread == null || widget.bubbleOf != null
+                ? null
+                : ReplyIndicator(
+                    key: ValueKey(widget.view.thread!.id),
+                    replies: widget.replies.typing,
+                    group: widget.view.thread!.isGroup,
+                  ),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          sliver: SliverList.separated(
+            findItemIndexCallback: _findItemIndex,
+            itemCount: ordered.length + (older ? 1 : 0),
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, index) => index < ordered.length
+                ? _entryWidget(context, ordered[index], now)
+                : Center(
+                    child: SizedBox.square(
+                      dimension: 20,
+                      child: widget.view.loadingOlder
+                          ? const CircularProgressIndicator(strokeWidth: 2)
+                          : null,
+                    ),
+                  ),
+          ),
+        ),
+      ],
     );
   }
 

@@ -1,0 +1,534 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/l10n/app_localizations.dart';
+import 'package:pirc_app/src/chat/chat_list_screen.dart';
+import 'package:pirc_app/src/chat/reply_indicator.dart';
+import 'package:pirc_app/src/format.dart';
+import 'package:pirc_ui/pirc_ui.dart';
+
+import 'support/chat_fixtures.dart';
+import 'support/harness.dart';
+import 'support/work_fixtures.dart';
+
+const _stoppedNotice = "You stopped Butler's reply.";
+
+Future<void> _reveal(WidgetTester tester) async {
+  // ReplyIndicator owns the 250 ms first-round threshold; pump past it and
+  // settle the resulting frame.
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pumpAndSettle();
+}
+
+AppLocalizations _l10n(WidgetTester tester) =>
+    AppLocalizations.of(tester.element(find.byType(Scaffold).first));
+
+void _supportReplies(FakeGateway gateway) {
+  final features = Map<String, Object?>.from(
+    gateway.capabilities['features']! as Map,
+  );
+  features['threadReplies'] = {
+    'supported': true,
+    'enabled': true,
+    'version': 1,
+  };
+  final hintKinds = <String>{
+    ...(gateway.capabilities['hintKinds']! as List).cast<String>(),
+    'threadReplies',
+  };
+  gateway.capabilities = {
+    ...gateway.capabilities,
+    'features': features,
+    'hintKinds': hintKinds.toList(),
+  };
+}
+
+Map<String, Object?> _replyJson({
+  String id = 'r1',
+  String threadId = 't-butler',
+  String potId = 'p-butler',
+  String phase = 'replying',
+  int version = 2,
+  String? triggerMessageId = 'm1',
+  List<String> messageIds = const [],
+  int? expiresAt,
+  int? startedAt,
+  int? settledAt,
+  String? reason,
+}) {
+  final open = const {
+    'received',
+    'thinking',
+    'replying',
+    'stopping',
+  }.contains(phase);
+  return {
+    'id': id,
+    'threadId': threadId,
+    'potId': potId,
+    'triggerMessageId': triggerMessageId,
+    'phase': phase,
+    'version': version,
+    'createdAt': at(10, 50),
+    'startedAt': startedAt ?? (phase == 'received' ? null : at(10, 51)),
+    'expiresAt': open ? (expiresAt ?? at(11, 30)) : null,
+    'settledAt': settledAt ?? (open ? null : at(11)),
+    'messageIds': messageIds,
+    'reason': reason,
+  };
+}
+
+/// Butler's DM with a mutable reply snapshot, for the flow tests.
+class _DmReplyFixture extends ConversationFixture {
+  _DmReplyFixture({this.supportsReplies = true});
+
+  final bool supportsReplies;
+  final List<Map<String, Object?>> replies = [];
+  int gatewayNow = at(11);
+
+  @override
+  FakeGateway install([FakeGateway? gateway]) {
+    final g = super.install(gateway);
+    if (supportsReplies) {
+      _supportReplies(g);
+    } else {
+      final features = Map<String, Object?>.from(
+        g.capabilities['features']! as Map,
+      );
+      final hintKinds = [
+        for (final kind
+            in (g.capabilities['hintKinds']! as List).cast<String>())
+          if (kind != 'threadReplies') kind,
+      ];
+      g.capabilities = {
+        ...g.capabilities,
+        'features': features,
+        'hintKinds': hintKinds,
+      };
+    }
+    g.json['GET /api/threads/t-butler/replies'] = (_) => {
+      'replies': replies,
+      'now': gatewayNow,
+    };
+    g.json['POST /api/threads/t-butler/replies/r1/stop'] = (request) {
+      final body = request.json! as Map;
+      final current = replies.firstWhere((reply) => reply['id'] == 'r1');
+      if (body['version'] != current['version']) {
+        return apiError(409, 'stale_reply', 'The reply changed');
+      }
+      final next = {
+        ...current,
+        'phase': 'stopping',
+        'version': (current['version']! as int) + 1,
+      };
+      replies[0] = next;
+      return {'reply': next, 'result': 'stopping', 'now': gatewayNow};
+    };
+    return g;
+  }
+}
+
+/// Mobile team group with mutable replies.
+class _GroupReplyFixture extends GroupFixture {
+  final List<Map<String, Object?>> replies = [];
+  int gatewayNow = at(11);
+
+  @override
+  FakeGateway install([FakeGateway? gateway]) {
+    final g = super.install(gateway);
+    _supportReplies(g);
+    g.json['GET /api/threads/t-mobile/replies'] = (_) => {
+      'replies': replies,
+      'now': gatewayNow,
+    };
+    return g;
+  }
+}
+
+Future<FakeGateway> _pumpDm(
+  WidgetTester tester,
+  _DmReplyFixture fixture,
+) async {
+  final gateway = fixture.install();
+  await pumpApp(
+    tester,
+    gateway: gateway,
+    width: 375,
+    height: 2000,
+    location: '/chat?open=pot:p-butler',
+    overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+    reduceMotion: true,
+  );
+  return gateway;
+}
+
+ReplyIndicator _indicator(WidgetTester tester) =>
+    tester.widget<ReplyIndicator>(find.byType(ReplyIndicator));
+
+PotAvatar _headerAvatar(WidgetTester tester) => tester
+    .widgetList<PotAvatar>(
+      find.byWidgetPredicate(
+        (widget) => widget is PotAvatar && widget.surface == PotSurface.dm,
+      ),
+    )
+    .single;
+
+List<HandoffLine> _stoppedNotices(WidgetTester tester) => tester
+    .widgetList<HandoffLine>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is HandoffLine &&
+            widget.parts.any((part) => part.text.contains('stopped')),
+      ),
+    )
+    .toList();
+
+void main() {
+  appTest('dots appearing and ending below history keep the reading position', (
+    tester,
+  ) async {
+    final fixture = _DmReplyFixture()
+      ..messages = [
+        for (var i = 1; i < 50; i++)
+          messageJson(i, 'Message $i', authorKind: 'user'),
+      ];
+    final gateway = await _pumpDm(tester, fixture);
+    final list = find.byKey(const ValueKey('thread-list'));
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(of: list, matching: find.byType(Scrollable)),
+        )
+        .position;
+    position.jumpTo(260);
+    await tester.pumpAndSettle();
+    final anchor = find.text('Message 30');
+    final before = tester.getTopLeft(anchor);
+    for (final phase in ['replying', 'done']) {
+      fixture.replies
+        ..clear()
+        ..add(_replyJson(phase: phase, version: phase == 'done' ? 3 : 2));
+      gateway.socket('/api/hints')!.push({
+        'type': 'thread_replies_changed',
+        'threadId': 't-butler',
+      });
+      await tester.pumpAndSettle();
+      await _reveal(tester);
+      expect(position.pixels, phase == 'done' ? 260 : greaterThan(260));
+      expect(tester.getTopLeft(anchor), before);
+    }
+  });
+
+  appTest(
+    'DM: a real reply hint drives the dots, header PotTypingEvent and stop; '
+    'the exact reply and version are sent once, draft and messages stay, and '
+    'the Gateway stop notice appears once',
+    (tester) async {
+      final fixture = _DmReplyFixture();
+      final gateway = await _pumpDm(tester, fixture);
+      final hints = gateway.socket('/api/hints')!;
+      expect(hints.target.queryParameters, contains('threadReplies'));
+      final field = find.byKey(const ValueKey('thread-composer-field'));
+      final send = find.byKey(const ValueKey('thread-send'));
+      final l10n = _l10n(tester);
+
+      // With messages loaded and no replies, the indicator is already in the
+      // list, empty, and there is nothing to stop.
+      expect(find.byType(ReplyIndicator), findsOneWidget);
+      expect(_indicator(tester).replies, isEmpty);
+      expect(_indicator(tester).group, isFalse);
+      expect(_headerAvatar(tester).events, isEmpty);
+      expect(find.byTooltip(l10n.send), findsOneWidget);
+      expect(find.byTooltip(l10n.stopThisReply), findsNothing);
+
+      final readsBefore = gateway
+          .sent('GET', '/api/threads/t-butler/replies')
+          .length;
+
+      // A hint for another thread does not read this thread's replies.
+      hints.push({'type': 'thread_replies_changed', 'threadId': 't-elsewhere'});
+      await tester.pumpAndSettle();
+      expect(
+        gateway.sent('GET', '/api/threads/t-butler/replies'),
+        hasLength(readsBefore),
+      );
+
+      fixture.replies.add(
+        _replyJson(
+          id: 'r1',
+          threadId: 't-butler',
+          potId: 'p-butler',
+          phase: 'replying',
+          version: 2,
+          triggerMessageId: 'm1',
+        ),
+      );
+      hints.push({'type': 'thread_replies_changed', 'threadId': 't-butler'});
+      await tester.pumpAndSettle();
+      expect(
+        gateway.sent('GET', '/api/threads/t-butler/replies'),
+        hasLength(readsBefore + 1),
+      );
+      await _reveal(tester);
+
+      expect(_indicator(tester).replies.map((reply) => reply.id), ['r1']);
+      expect(find.byKey(const ValueKey('reply-bubble')), findsOneWidget);
+      expect(find.byTooltip(l10n.stopThisReply), findsOneWidget);
+      expect(find.byTooltip(l10n.send), findsNothing);
+      final typing = _headerAvatar(tester).events.single as PotTypingEvent;
+      expect(typing.threadId, 't-butler');
+      expect(typing.potId, 'p-butler');
+      expect(typing.replyId, 'r1');
+      expect(typing.version, 2);
+      expect(typing.stage, PotTypingStage.replying);
+
+      // Keep a draft through the stop and its confirmation.
+      await tester.enterText(field, 'Keep this draft');
+      await tester.pump();
+
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+
+      final stopRequests = gateway.sent(
+        'POST',
+        '/api/threads/t-butler/replies/r1/stop',
+      );
+      expect(stopRequests, hasLength(1));
+      expect(stopRequests.single.json, {'version': 2});
+      expect(
+        gateway.requests.where(
+          (request) =>
+              request.method == 'POST' && request.path.endsWith('/stop'),
+        ),
+        hasLength(1),
+      );
+      expect(gateway.sent('POST', '/api/threads/t-butler/messages'), isEmpty);
+      expect(gateway.sent('POST', '/api/pots/p-butler/pause'), isEmpty);
+
+      // Locked while the host confirms: no dots, no header reply state, a
+      // disabled stop control and the same draft.
+      expect(find.byTooltip(l10n.replyStopping), findsOneWidget);
+      expect(find.byTooltip(l10n.stopThisReply), findsNothing);
+      expect(tester.widget<IconButton>(send).onPressed, isNull);
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'Keep this draft',
+      );
+      expect(tester.widget<TextField>(field).enabled, isTrue);
+      expect(find.byType(ReplyIndicator), findsOneWidget);
+      expect(_indicator(tester).replies, isEmpty);
+      expect(find.byKey(const ValueKey('reply-bubble')), findsNothing);
+      expect(_headerAvatar(tester).events, isEmpty);
+      await tester.tap(send);
+      await tester.pump();
+      expect(stopRequests, hasLength(1));
+
+      // The Gateway settles the round, posts its system message and hints
+      // both lists; the app renders that message once and keeps the history.
+      fixture.replies
+        ..clear()
+        ..add(
+          _replyJson(
+            id: 'r1',
+            threadId: 't-butler',
+            potId: 'p-butler',
+            phase: 'stopped',
+            version: 4,
+            triggerMessageId: 'm1',
+            settledAt: at(11),
+          ),
+        );
+      fixture.messages.add(
+        messageJson(6, _stoppedNotice, authorKind: 'system', createdAt: at(11)),
+      );
+      hints.push({'type': 'threads_changed'});
+      hints.push({'type': 'thread_replies_changed', 'threadId': 't-butler'});
+      await tester.pumpAndSettle();
+      await _reveal(tester);
+
+      final notices = _stoppedNotices(tester);
+      expect(notices, hasLength(1));
+      expect(
+        [for (final part in notices.single.parts) (part.text, part.strong)],
+        [('You stopped', false), ('Butler', true), ("'s reply.", false)],
+      );
+      expect(find.text('Anything from last night?'), findsOneWidget);
+      expect(
+        find.text(
+          "Good morning. Last night's nightly had 3 failures; Tester is "
+          'already looking. One thing needs your decision.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(ReplyIndicator), findsOneWidget);
+      expect(_indicator(tester).replies, isEmpty);
+      expect(find.byKey(const ValueKey('reply-bubble')), findsNothing);
+      expect(_headerAvatar(tester).events, isEmpty);
+      expect(find.byTooltip(l10n.send), findsOneWidget);
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'Keep this draft',
+      );
+
+      // Reading the same history again does not duplicate the notice.
+      hints.push({'type': 'threads_changed'});
+      await tester.pumpAndSettle();
+      expect(_stoppedNotices(tester), hasLength(1));
+    },
+  );
+
+  appTest('DM: a formal message that arrives before the reply snapshot '
+      'suppresses the dots while keeping the message', (tester) async {
+    final fixture = _DmReplyFixture();
+    final gateway = await _pumpDm(tester, fixture);
+    final hints = gateway.socket('/api/hints')!;
+
+    expect(_indicator(tester).replies, isEmpty);
+    expect(_headerAvatar(tester).events, isEmpty);
+
+    final posted = {
+      ...messageJson(
+        6,
+        'The reply is already here.',
+        authorId: 'p-butler',
+        createdAt: at(10, 56),
+      ),
+      'wakeId': 'r1',
+    };
+    fixture.messages.add(posted);
+    hints.push({'type': 'threads_changed'});
+    await tester.pumpAndSettle();
+    expect(find.text('The reply is already here.'), findsOneWidget);
+
+    // The reply snapshot still says replying, without messageIds, and its
+    // formal message has wakeId r1: no three-dot bubble or header typing.
+    fixture.replies.add(
+      _replyJson(
+        id: 'r1',
+        phase: 'replying',
+        version: 2,
+        triggerMessageId: 'm1',
+      ),
+    );
+    hints.push({'type': 'thread_replies_changed', 'threadId': 't-butler'});
+    await tester.pumpAndSettle();
+    await _reveal(tester);
+
+    expect(find.byType(ReplyIndicator), findsOneWidget);
+    expect(_indicator(tester).replies, isEmpty);
+    expect(find.byKey(const ValueKey('reply-bubble')), findsNothing);
+    expect(_headerAvatar(tester).events, isEmpty);
+    expect(find.text('The reply is already here.'), findsOneWidget);
+
+    // A reply snapshot that names its posted message is likewise filtered.
+    fixture.replies
+      ..clear()
+      ..add(
+        _replyJson(
+          id: 'r1',
+          phase: 'replying',
+          version: 3,
+          triggerMessageId: 'm1',
+          messageIds: const ['m6'],
+        ),
+      );
+    hints.push({'type': 'thread_replies_changed', 'threadId': 't-butler'});
+    await tester.pumpAndSettle();
+    await _reveal(tester);
+    expect(_indicator(tester).replies, isEmpty);
+    expect(find.byKey(const ValueKey('reply-bubble')), findsNothing);
+    expect(_headerAvatar(tester).events, isEmpty);
+  });
+
+  appTest('DM: without features.threadReplies the app reads no replies, '
+      'shows no dots and hides the stop action', (tester) async {
+    final fixture = _DmReplyFixture(supportsReplies: false);
+    fixture.replies.add(_replyJson(id: 'r1', phase: 'replying', version: 2));
+    final gateway = await _pumpDm(tester, fixture);
+    final l10n = _l10n(tester);
+    final hints = gateway.socket('/api/hints')!;
+
+    expect(hints.target.queryParameters, isNot(contains('threadReplies')));
+    expect(gateway.sent('GET', '/api/threads/t-butler/replies'), isEmpty);
+    expect(find.byType(ReplyIndicator), findsOneWidget);
+    expect(_indicator(tester).replies, isEmpty);
+    expect(find.byKey(const ValueKey('reply-bubble')), findsNothing);
+    expect(_headerAvatar(tester).events, isEmpty);
+    expect(find.byTooltip(l10n.stopThisReply), findsNothing);
+    expect(find.byTooltip(l10n.replyStopping), findsNothing);
+    expect(find.byTooltip(l10n.send), findsOneWidget);
+
+    // Even a reply hint cannot turn the unavailable feature on.
+    hints.push({'type': 'thread_replies_changed', 'threadId': 't-butler'});
+    await tester.pumpAndSettle();
+    expect(gateway.sent('GET', '/api/threads/t-butler/replies'), isEmpty);
+    expect(find.byTooltip(l10n.stopThisReply), findsNothing);
+  });
+
+  appTest('group: replying members show the shared dots and avatars, but a '
+      'group has no stop action', (tester) async {
+    final fixture = _GroupReplyFixture();
+    final gateway = fixture.install();
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 375,
+      height: 2000,
+      location: '/chat?open=t-mobile',
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      reduceMotion: true,
+    );
+    final l10n = _l10n(tester);
+    final hints = gateway.socket('/api/hints')!;
+    final field = find.byKey(const ValueKey('thread-composer-field'));
+
+    expect(find.byType(ReplyIndicator), findsOneWidget);
+    expect(_indicator(tester).group, isTrue);
+    expect(_indicator(tester).replies, isEmpty);
+
+    fixture.replies.addAll([
+      _replyJson(
+        id: 'g1',
+        threadId: 't-mobile',
+        potId: 'p-butler',
+        phase: 'replying',
+        version: 2,
+        triggerMessageId: 'm1',
+      ),
+      _replyJson(
+        id: 'g2',
+        threadId: 't-mobile',
+        potId: 'p-tester',
+        phase: 'replying',
+        version: 2,
+        triggerMessageId: 'm5',
+      ),
+    ]);
+    hints.push({'type': 'thread_replies_changed', 'threadId': 't-mobile'});
+    await tester.pumpAndSettle();
+    await _reveal(tester);
+
+    expect(_indicator(tester).group, isTrue);
+    expect(_indicator(tester).replies.map((reply) => reply.id), ['g1', 'g2']);
+    expect(find.byKey(const ValueKey('reply-bubble')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reply-avatars')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reply-avatar-p-butler')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reply-avatar-p-tester')), findsOneWidget);
+
+    await tester.enterText(field, 'Group draft');
+    await tester.pump();
+    expect(find.byTooltip(l10n.send), findsOneWidget);
+    expect(find.byTooltip(l10n.stopThisReply), findsNothing);
+    expect(find.byTooltip(l10n.replyStopping), findsNothing);
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const ValueKey('thread-send')))
+          .onPressed,
+      isNotNull,
+    );
+    expect(
+      gateway.requests.where(
+        (request) => request.method == 'POST' && request.path.endsWith('/stop'),
+      ),
+      isEmpty,
+    );
+  });
+}

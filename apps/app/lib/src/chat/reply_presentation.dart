@@ -1,0 +1,113 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
+
+import '../../l10n/app_localizations.dart';
+import 'thread_data.dart';
+import 'thread_replies.dart';
+
+/// The message and reply snapshots can arrive in either order. A posted
+/// message ends the dots, but does not necessarily end the run.
+class ReplyPresentation {
+  const ReplyPresentation({
+    this.current,
+    this.typing = const [],
+    this.notices = const {},
+  });
+
+  final ThreadReply? current;
+  final List<ThreadReply> typing;
+  final Map<String, List<String>> notices;
+
+  List<PotTypingEvent> events(DateTime now) {
+    final reply = current;
+    if (reply == null) return const [];
+    final stage = switch (reply.phase) {
+      ReplyPhase.received => PotTypingStage.received,
+      ReplyPhase.thinking => PotTypingStage.thinking,
+      ReplyPhase.replying when typing.contains(reply) =>
+        PotTypingStage.replying,
+      _ => null,
+    };
+    if (stage == null) return const [];
+    return [
+      PotTypingEvent(
+        eventId: '${reply.id}:${reply.version}',
+        at: now,
+        threadId: reply.threadId,
+        potId: reply.potId,
+        replyId: reply.id,
+        version: reply.version,
+        stage: stage,
+      ),
+    ];
+  }
+}
+
+ReplyPresentation watchReplies(
+  WidgetRef ref,
+  ThreadView view,
+  AppLocalizations l10n,
+  String Function(String) nameOf,
+) {
+  final thread = view.thread;
+  if (thread == null || (!thread.isDirect && !thread.isGroup)) {
+    return const ReplyPresentation();
+  }
+  final rounds = ref.watch(threadRepliesProvider(thread.id));
+  return presentReplies(thread, view.messages, rounds, l10n, nameOf);
+}
+
+ReplyPresentation presentReplies(
+  PotThread thread,
+  List<ThreadMessage> messages,
+  List<ThreadReply> rounds,
+  AppLocalizations l10n,
+  String Function(String) nameOf,
+) {
+  if (rounds.isEmpty) return const ReplyPresentation();
+  final typing = <ThreadReply>[];
+  final notices = <String, List<String>>{};
+  ThreadReply? current;
+  // Snapshots are oldest first. A queued wake must never displace a run
+  // that is already in flight, including a pending stop.
+  for (final reply in rounds) {
+    if (reply.threadId != thread.id) continue;
+    if (reply.phase.isOpen) {
+      if (!thread.pots.contains(reply.potId)) continue;
+      if (thread.isDirect &&
+          (current == null ||
+              (current.phase == ReplyPhase.received &&
+                  reply.phase != ReplyPhase.received))) {
+        current = reply;
+      }
+      if (reply.phase == ReplyPhase.replying && reply.messageIds.isEmpty) {
+        typing.add(reply);
+      }
+      continue;
+    }
+    // The Gateway posts its own system messages for stopped and failed
+    // runs. Delivery failures instead live on the reply itself, including
+    // when the pot left the group while its wake was queued.
+    final trigger = reply.triggerMessageId;
+    if (trigger == null) continue;
+    final failedDelivery =
+        reply.phase == ReplyPhase.failed && reply.startedAt == null;
+    if (!failedDelivery && reply.phase != ReplyPhase.refused) continue;
+    final reason = reply.reason ?? '';
+    final name = nameOf(reply.potId);
+    (notices[trigger] ??= []).add(
+      reason.isEmpty
+          ? l10n.replyFailed(name)
+          : l10n.threadRefused(name, reason),
+    );
+  }
+  if (typing.isNotEmpty) {
+    final posted = {
+      for (final message in messages)
+        if (message.fromPot) ?message.wakeId,
+    };
+    typing.removeWhere((reply) => posted.contains(reply.id));
+  }
+  return ReplyPresentation(current: current, typing: typing, notices: notices);
+}

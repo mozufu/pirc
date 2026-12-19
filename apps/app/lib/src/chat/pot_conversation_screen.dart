@@ -9,12 +9,15 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../format.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
 import 'effect_sheet.dart';
+import 'reply_presentation.dart';
 import 'thread_cards.dart';
 import 'thread_data.dart';
+import 'thread_replies.dart';
 import 'thread_view.dart';
 
 /// A pot's conversation (E11): its direct thread with the header (avatar,
@@ -89,6 +92,10 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     final name = pot?.name ?? _deletedName(view);
     final online =
         ref.watch(appConnectionStateProvider) == AppConnectionState.online;
+    final replies = !deleted && TickerMode.valuesOf(context).enabled
+        ? watchReplies(ref, view, l10n, (_) => name)
+        : const ReplyPresentation();
+    final current = replies.current;
     final threadColor = thread?.avatarColor;
     if (_avatarOf == null ||
         _avatarName != name ||
@@ -109,6 +116,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     } else {
       body = ThreadMessageList(
         view: view,
+        replies: replies,
         avatarOf: _avatarOf!,
         onLoadOlder: _controller.loadOlder,
         onNewestShown: _controller.markNewestRead,
@@ -163,6 +171,15 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
           ThreadComposer(
             hint: l10n.threadComposerHint(name),
             enabled: online && view.loaded,
+            stopping: current?.phase == ReplyPhase.stopping,
+            onStop:
+                current == null ||
+                    !online ||
+                    current.phase == ReplyPhase.stopping
+                ? null
+                : () => ref
+                      .read(threadRepliesProvider(current.threadId).notifier)
+                      .stop(current),
             onSend: _send,
           ),
         ],
@@ -176,6 +193,9 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
         children: [
           _Header(
             pot: pot,
+            messages: view.messages,
+            online: online,
+            events: replies.events(ref.read(clockProvider)()),
             name: name,
             deletedColor: thread?.avatarColor,
             showBack: widget.showBack,
@@ -237,6 +257,9 @@ class MessageAvatar extends ConsumerWidget {
 class _Header extends ConsumerWidget {
   const _Header({
     required this.pot,
+    required this.messages,
+    required this.online,
+    required this.events,
     required this.name,
     required this.showBack,
     required this.onOpen,
@@ -244,10 +267,40 @@ class _Header extends ConsumerWidget {
   });
 
   final PotSummary? pot;
+  final List<ThreadMessage> messages;
+  final bool online;
+  final List<PotTypingEvent> events;
   final String name;
   final int? deletedColor;
   final bool showBack;
   final VoidCallback? onOpen;
+
+  // A pot can work in several threads. A running session alone is not
+  // evidence that its title belongs in this conversation.
+  String? _activity(WidgetRef ref) {
+    if (!online || pot == null) return null;
+    final cards = messages.reversed
+        .map((m) => m.card)
+        .whereType<WorkSessionCard>();
+    if (cards.isEmpty) return null;
+    final running = {
+      for (final session
+          in ref.watch(sessionsProvider).value ?? const <Session>[])
+        if (session.runStatus == 'running') session.id,
+    };
+    for (final card in cards) {
+      if (!running.contains(card.sessionId)) continue;
+      final work = ref.watch(potWorkProvider(card.workId)).value;
+      if (work != null &&
+          work.sessionId == card.sessionId &&
+          work.potId == pot!.id &&
+          work.state == 'open' &&
+          work.title.trim().isNotEmpty) {
+        return work.title;
+      }
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -270,7 +323,9 @@ class _Header extends ConsumerWidget {
               pot: summary,
               size: AvatarSize.md,
               surface: PotSurface.dm,
-              excludeSemantics: true,
+              threadId: events.firstOrNull?.threadId,
+              events: events,
+              excludeSemantics: events.isEmpty,
             ),
           )
         : Avatar(name: name, color: deletedColor ?? 1, size: AvatarSize.md);
@@ -278,6 +333,7 @@ class _Header extends ConsumerWidget {
       avatar: avatar,
       name: name,
       line: line,
+      activity: _activity(ref),
       // P42: a neutral label, never a warning; a clean context shows none.
       badge: summary != null && summary.external
           ? TrustLabel(
@@ -301,6 +357,7 @@ class ThreadHeader extends StatelessWidget {
     this.avatar,
     required this.name,
     required this.line,
+    this.activity,
     required this.showBack,
     required this.onOpen,
     required this.openTooltip,
@@ -311,6 +368,7 @@ class ThreadHeader extends StatelessWidget {
   final Widget? avatar;
   final String name;
   final String line;
+  final String? activity;
 
   /// Under the bar: a pot's trust label.
   final Widget? badge;
@@ -325,8 +383,8 @@ class ThreadHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    final bar = SizedBox(
-      height: PircSize.topBar,
+    final bar = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: PircSize.topBar),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: Row(
@@ -366,17 +424,38 @@ class ThreadHeader extends StatelessWidget {
                               color: colors['text.primary'],
                             ),
                           ),
-                          if (line.isNotEmpty)
-                            Text(
-                              line,
-                              key: const ValueKey('thread-status'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                height: 16 / 12,
-                                color: colors['text.muted'],
-                              ),
+                          if (activity != null || line.isNotEmpty)
+                            Row(
+                              children: [
+                                if (activity != null) ...[
+                                  SizedBox.square(
+                                    dimension: 12,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 1.5,
+                                      value:
+                                          PircMotionPolicy.of(
+                                            context,
+                                          ).allowsLoops
+                                          ? null
+                                          : .65,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                Flexible(
+                                  child: Text(
+                                    activity ?? line,
+                                    key: const ValueKey('thread-status'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      height: 16 / 12,
+                                      color: colors['text.muted'],
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                         ],
                       ),
