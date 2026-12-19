@@ -76,7 +76,11 @@ class AppDrawer extends ConsumerWidget {
             ),
             child: Row(
               children: [
-                const _Mark(),
+                // Inverted on purpose: the matching variant blends into the drawer.
+                PircBrandMark(
+                  size: 36,
+                  brightness: dark ? Brightness.light : Brightness.dark,
+                ),
                 const SizedBox(width: PircSpacing.stackMd),
                 Text(l10n.appTitle, style: text.titleLarge),
                 const Spacer(),
@@ -223,31 +227,4 @@ class _Dot extends StatelessWidget {
     height: PircSize.stateDot + 1,
     decoration: BoxDecoration(color: color, shape: BoxShape.circle),
   );
-}
-
-/// The π mark.
-class _Mark extends StatelessWidget {
-  const _Mark();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    return Container(
-      width: 36,
-      height: 36,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: colors['accent.default'],
-        borderRadius: BorderRadius.circular(PircRadius.sm),
-      ),
-      child: Text(
-        'π',
-        style: TextStyle(
-          color: colors['accent.on'],
-          fontWeight: FontWeight.w600,
-          fontSize: 17,
-        ),
-      ),
-    );
-  }
 }
