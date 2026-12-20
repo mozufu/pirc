@@ -96,17 +96,21 @@ def main():
     found = re.search(r"pub const SCHEMA_VERSION: i64 = (\d+);", text)
     current = int(found.group(1))
     text = replaced(text, found.group(0), "pub const SCHEMA_VERSION: i64 = %d;" % (current + 1))
+    # The anchors are the shape of the schema, not the name of its newest step,
+    # so a schema step added later does not break them: the constant goes right
+    # before the concatenated `SCHEMA` (after every step's constant), the new
+    # entry closes the `fresh` list and the new step closes `steps`.
     text = replaced(
         text,
-        'pub(super) const DRAIN_FENCE: &str = include_str!("../updates/drain.sql");\n',
-        'pub(super) const DRAIN_FENCE: &str = include_str!("../updates/drain.sql");\n'
-        'pub(super) const COMPOSE_TEST: &str = include_str!("../updates/compose_test.sql");\n',
+        "pub(super) const SCHEMA: &str = concat!(\n",
+        'pub(super) const COMPOSE_TEST: &str = include_str!("../updates/compose_test.sql");\n'
+        "pub(super) const SCHEMA: &str = concat!(\n",
     )
-    text = replaced(text, "        DRAIN_FENCE,\n    ],\n    steps: &[", "        DRAIN_FENCE,\n        COMPOSE_TEST,\n    ],\n    steps: &[")
+    text = replaced(text, "\n    ],\n    steps: &[", "\n        COMPOSE_TEST,\n    ],\n    steps: &[")
     text = replaced(
         text,
-        "            sql: DRAIN_FENCE,\n        },\n    ],\n};",
-        "            sql: DRAIN_FENCE,\n        },\n        Step {\n            from: %d,\n            sql: COMPOSE_TEST,\n        },\n    ],\n};" % current,
+        "\n    ],\n};",
+        "\n        Step {\n            from: %d,\n            sql: COMPOSE_TEST,\n        },\n    ],\n};" % current,
     )
     write(schema, text)
     write(os.path.join(dest, "crates/pirc-gateway/src/updates/compose_test.sql"), MIGRATION)
