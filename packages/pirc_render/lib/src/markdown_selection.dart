@@ -606,6 +606,9 @@ class SelectionMarkdownBody extends MarkdownBody {
     super.styleSheet,
     this.documentStart = true,
     this.documentEnd = true,
+    this.parsedNodes,
+    this.parseRevision,
+    this.reportParse = true,
   }) : super(selectable: false);
 
   final bool documentStart, documentEnd;
@@ -613,6 +616,12 @@ class SelectionMarkdownBody extends MarkdownBody {
   final ValueChanged<NativeHtmlFormSubmission>? onFormSubmit;
   final ValueChanged<NativeHtmlLink>? onHtmlNavigate;
   final NativeHtmlMediaBuilder? mediaBuilder;
+
+  /// Already parsed and prepared nodes (a block of a larger document). The
+  /// caller reports the parse once and gives each update a new revision.
+  final List<md.Node>? parsedNodes;
+  final Object? parseRevision;
+  final bool reportParse;
 
   @override
   State<SelectionMarkdownBody> createState() => _SelectionMarkdownBodyState();
@@ -630,6 +639,15 @@ class SelectionMarkdownBody extends MarkdownBody {
 @visibleForTesting
 void Function(String source)? debugOnMarkdownParse;
 
+/// Reports one completed parse through the debug hook from another library
+/// in this package.
+void debugNotifyMarkdownParse(String source) {
+  assert(() {
+    debugOnMarkdownParse?.call(source);
+    return true;
+  }());
+}
+
 class _ParsedMarkdown {
   _ParsedMarkdown({
     required this.data,
@@ -639,6 +657,7 @@ class _ParsedMarkdown {
     required this.nodes,
     required this.hasNativeHtml,
     required this.imageSources,
+    required this.parseRevision,
   });
 
   factory _ParsedMarkdown.capture(
@@ -672,6 +691,7 @@ class _ParsedMarkdown {
       nodes: nodes,
       hasNativeHtml: containsNativeHtml(nodes),
       imageSources: images,
+      parseRevision: widget.parseRevision,
     );
   }
 
@@ -682,9 +702,11 @@ class _ParsedMarkdown {
   final List<md.Node> nodes;
   final bool hasNativeHtml;
   final List<(md.Element, String)> imageSources;
+  final Object? parseRevision;
 
   bool matches(SelectionMarkdownBody widget) =>
       data == widget.data &&
+      parseRevision == widget.parseRevision &&
       extensionSet == widget.extensionSet &&
       _sameSyntaxList(blockSyntaxes, widget.blockSyntaxes) &&
       _sameSyntaxList(inlineSyntaxes, widget.inlineSyntaxes);
@@ -808,6 +830,11 @@ class _SelectionMarkdownBodyState extends State<SelectionMarkdownBody>
 
   void _parse() {
     _disposeRecognizers();
+    final parsedNodes = widget.parsedNodes;
+    if (parsedNodes != null) {
+      _parsed = _ParsedMarkdown.capture(widget, parsedNodes);
+      return;
+    }
     final document = md.Document(
       blockSyntaxes: widget.blockSyntaxes,
       inlineSyntaxes: widget.inlineSyntaxes,
@@ -817,11 +844,10 @@ class _SelectionMarkdownBodyState extends State<SelectionMarkdownBody>
     final nodes = document.parseLines(
       const LineSplitter().convert(widget.data),
     );
-    _trimListBlockSeparators(nodes);
-    _restoreCheckboxSpaces(nodes);
+    prepareNativeMarkdownNodes(nodes);
     _parsed = _ParsedMarkdown.capture(widget, nodes);
     assert(() {
-      debugOnMarkdownParse?.call(widget.data);
+      if (widget.reportParse) debugOnMarkdownParse?.call(widget.data);
       return true;
     }());
   }
@@ -965,6 +991,44 @@ class _SelectionMarkdownBodyState extends State<SelectionMarkdownBody>
 
   @override
   Widget build(BuildContext context) => widget.build(context, _children);
+}
+
+/// One top-level Markdown block: its source nodes and the flow element the
+/// document margins use for it.
+class NativeMarkdownBlock {
+  const NativeMarkdownBlock(this.nodes, this.flow);
+  final List<md.Node> nodes;
+  final md.Element flow;
+}
+
+/// Apply the document-level node preparation once before splitting a
+/// document into blocks.
+void prepareNativeMarkdownNodes(List<md.Node> nodes) {
+  _trimListBlockSeparators(nodes);
+  _restoreCheckboxSpaces(nodes);
+}
+
+/// Split top-level nodes the same way the document the widget builder lays
+/// out wraps anonymous inline content.
+List<NativeMarkdownBlock> splitNativeMarkdownBlocks(List<md.Node> nodes) {
+  final blocks = <NativeMarkdownBlock>[];
+  var inline = <md.Node>[];
+  void flush() {
+    if (inline.isEmpty) return;
+    blocks.add(NativeMarkdownBlock(inline, md.Element('pirc-inline', inline)));
+    inline = [];
+  }
+
+  for (final node in nodes) {
+    if (node is md.Element && _blockTags.contains(node.tag)) {
+      flush();
+      blocks.add(NativeMarkdownBlock([node], node));
+    } else {
+      inline.add(node);
+    }
+  }
+  flush();
+  return blocks;
 }
 
 const _blockTags = {

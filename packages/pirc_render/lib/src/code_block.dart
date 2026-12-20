@@ -1,5 +1,6 @@
 import 'render_l10n.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import 'code_tabs.dart';
 import 'code_lines.dart';
 import 'package:flutter/material.dart';
@@ -366,15 +367,51 @@ String? _scopeGroup(String scope) {
   }
 }
 
+/// Keep only the first [maxLines] visible source lines for a bounded preview.
+String nativeCodePreviewSource(String source, int maxLines) {
+  if (source.isEmpty || maxLines <= 0) return '';
+  final lines = source.split('\n');
+  final trailingNewline = source.endsWith('\n');
+  final visible = trailingNewline ? lines.length - 1 : lines.length;
+  if (visible <= maxLines) return source;
+  return lines.take(maxLines).join('\n');
+}
+
 class NativeCodeBlock extends StatefulWidget {
   const NativeCodeBlock({
     super.key,
     required this.source,
     required this.language,
     this.headerLineHeight = 1.65,
+    this.maxHeight,
   });
   final String source, language;
   final double headerLineHeight;
+
+  /// When set, the code area is capped to whole lines that fit this height.
+  /// The header and actions stay visible and the cap clips the tail.
+  final double? maxHeight;
+
+  static double previewHeaderHeight(
+    TextScaler textScaler,
+    double headerLineHeight,
+  ) => 8.0 + math.max(36.0, textScaler.scale(12) * headerLineHeight + 8.0);
+
+  static double previewLineHeight(TextScaler textScaler) =>
+      textScaler.scale(13) * 1.6;
+
+  static int previewLineLimit({
+    required double maxHeight,
+    required TextScaler textScaler,
+    double headerLineHeight = 1.65,
+  }) {
+    final available =
+        maxHeight - previewHeaderHeight(textScaler, headerLineHeight) - 24.0;
+    final lineHeight = previewLineHeight(textScaler);
+    if (available <= 0 || lineHeight <= 0) return 1;
+    return math.max(1, (available / lineHeight).floor());
+  }
+
   @override
   State<NativeCodeBlock> createState() => _NativeCodeBlockState();
 }
@@ -427,17 +464,27 @@ class _NativeCodeBlockState extends State<NativeCodeBlock> {
   Widget build(BuildContext context) {
     RenderL10n.watch(context);
     final colors = Theme.of(context).extension<RenderColors>()!;
-    if (lastSource != widget.source ||
-        lastLanguage != widget.language ||
-        lastColors != colors) {
-      lastSource = widget.source;
-      lastLanguage = widget.language;
-      lastColors = colors;
-      span = highlightCodeBlock(widget.source, widget.language, colors);
-    }
     final textScaler = MediaQuery.textScalerOf(context);
     final textDirection = Directionality.of(context);
     final locale = Localizations.maybeLocaleOf(context);
+    final previewLimit = widget.maxHeight == null
+        ? null
+        : NativeCodeBlock.previewLineLimit(
+            maxHeight: widget.maxHeight!,
+            textScaler: textScaler,
+            headerLineHeight: widget.headerLineHeight,
+          );
+    final displaySource = previewLimit == null
+        ? widget.source
+        : nativeCodePreviewSource(widget.source, previewLimit);
+    if (lastSource != displaySource ||
+        lastLanguage != widget.language ||
+        lastColors != colors) {
+      lastSource = displaySource;
+      lastLanguage = widget.language;
+      lastColors = colors;
+      span = highlightCodeBlock(displaySource, widget.language, colors);
+    }
     final displaySpan = nativeCodeTabStops(
       span!,
       textScaler: textScaler,
@@ -450,7 +497,8 @@ class _NativeCodeBlockState extends State<NativeCodeBlock> {
       textDirection: textDirection,
       locale: locale,
     );
-    return NativeSelection(
+    final cappedLines = visibleLines;
+    final block = NativeSelection(
       child: NativeSelectionGroup(
         separator: '\n',
         child: Container(
@@ -551,7 +599,7 @@ class _NativeCodeBlockState extends State<NativeCodeBlock> {
                     ? const SizedBox.shrink()
                     : Text.rich(
                         displaySpan,
-                        maxLines: visibleLines,
+                        maxLines: cappedLines,
                         overflow: TextOverflow.visible,
                         softWrap: false,
                         // Invisible tab advances must not enlarge line metrics.
@@ -569,5 +617,6 @@ class _NativeCodeBlockState extends State<NativeCodeBlock> {
         ),
       ),
     );
+    return widget.maxHeight == null ? block : ClipRect(child: block);
   }
 }

@@ -1,6 +1,7 @@
 import 'html_form_submission.dart';
 import 'html_media_box.dart';
 import 'native_html.dart' show NativeHtmlLink, NativeHtmlMediaBuilder;
+import 'dart:convert' show LineSplitter;
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -46,6 +47,8 @@ class NativeMarkdown extends StatefulWidget {
     this.alignment = WrapAlignment.start,
     this.inlineOnly = false,
     this.linkReferences = const {},
+    this.previewMaxHeight,
+    this.onPreviewOverflowChanged,
   });
   final String source;
   final void Function(String)? onLink;
@@ -60,6 +63,25 @@ class NativeMarkdown extends StatefulWidget {
   final Map<String, md.LinkReference> linkReferences;
   final FontWeight fontWeight;
   final WrapAlignment alignment;
+
+  /// When set, the document is laid out lazily by block inside this height.
+  /// Overlong first blocks show a bounded, whole-line preview; later blocks
+  /// are only included whole. Reports whether the document exceeds the budget.
+  final double? previewMaxHeight;
+  final ValueChanged<bool>? onPreviewOverflowChanged;
+
+  /// The body line height the widget uses for the current context.
+  static double lineHeightFor(
+    BuildContext context, {
+    double fontSize = 15,
+    double? lineHeight,
+    bool compact = false,
+  }) {
+    final phone = MediaQuery.sizeOf(context).width <= 650;
+    final height = lineHeight ?? (compact ? 1.6 : (phone ? 1.65 : 1.75));
+    return MediaQuery.textScalerOf(context).scale(fontSize) * height;
+  }
+
   @override
   State<NativeMarkdown> createState() => _NativeMarkdownState();
 }
@@ -86,12 +108,129 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
   NativeCursorPlacement? _resolvedCursor;
   final _blockEdges = <String, ({md.Element? first, md.Element? last})>{};
 
+  // Block preview state. It is separate from the streaming cache and only
+  // lives while previewMaxHeight is set.
+  String? _previewSource;
+  List<md.Node> _previewNodes = const [];
+  List<NativeMarkdownBlock> _previewBlocks = const [];
+  bool _previewHasHtml = false;
+  int _previewRevision = 0;
+  int _previewVisible = 0;
+  bool _previewOverflow = false;
+  bool? _previewReportedOverflow;
+  double? _previewLayoutWidth;
+  bool _previewCodeTruncated = false;
+  bool _previewParagraphTruncated = false;
+  bool _previewFirstBounded = false;
+  bool _previewFirstBlockSafe = false;
+  bool _previewFirstGuarded = false;
+  String? _previewFrozenSource;
+  String? _previewLastFittingSource;
+  bool _previewCheckScheduled = false;
+  final _previewContentKey = GlobalKey();
+  final _previewMeasureKey = GlobalKey();
+  ThemeData? _previewTheme;
+  TextScaler? _previewTextScaler;
+  Locale? _previewLocale;
+  TextDirection? _previewDirection;
+  bool? _previewPhone;
+
+  bool _previewStyleChanged(NativeMarkdown old) =>
+      old.fontSize != widget.fontSize ||
+      old.lineHeight != widget.lineHeight ||
+      old.textColor != widget.textColor ||
+      old.compact != widget.compact ||
+      old.fontWeight != widget.fontWeight ||
+      old.alignment != widget.alignment ||
+      old.inlineOnly != widget.inlineOnly ||
+      old.linkReferences != widget.linkReferences ||
+      old.imageBuilder != widget.imageBuilder ||
+      old.mediaBuilder != widget.mediaBuilder;
+
+  void _resetPreviewLayout({bool clearFrozen = true}) {
+    _previewVisible = 1;
+    _previewOverflow = false;
+    _previewCodeTruncated = false;
+    _previewParagraphTruncated = false;
+    _previewFirstBounded = false;
+    _previewFirstGuarded = false;
+    _previewLayoutWidth = null;
+    if (clearFrozen) _previewFrozenSource = null;
+    _schedulePreviewCheck();
+  }
+
   @override
   void didUpdateWidget(covariant NativeMarkdown oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.streaming || !widget.source.startsWith(oldWidget.source)) {
       _clearStreamingCaches();
     }
+    if (widget.previewMaxHeight == null) return;
+    if (oldWidget.previewMaxHeight == null ||
+        oldWidget.previewMaxHeight != widget.previewMaxHeight) {
+      _previewSource = null;
+      _resetPreviewLayout();
+      return;
+    }
+    if (_previewStyleChanged(oldWidget)) {
+      _resetPreviewLayout();
+    }
+    if (oldWidget.streaming && !widget.streaming) {
+      // Completion renders the full final document once, even when its text
+      // equals the last streamed delta. A frozen preview keeps its
+      // already-fitting snapshot.
+      if (_previewFrozenSource == null) {
+        _previewSource = null;
+      } else if (!widget.source.startsWith(_previewFrozenSource!)) {
+        _previewFrozenSource = null;
+        _previewSource = null;
+      }
+    }
+    if (widget.source != oldWidget.source) {
+      if (_previewFrozenSource != null &&
+          widget.source.startsWith(_previewFrozenSource!)) {
+        return;
+      }
+      if (!widget.source.startsWith(oldWidget.source)) {
+        _previewSource = null;
+        _previewFrozenSource = null;
+        _resetPreviewLayout();
+      } else {
+        _previewSource = null;
+        if (_previewVisible < 1) _previewVisible = 1;
+      }
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final theme = Theme.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final phone = MediaQuery.sizeOf(context).width <= 650;
+    final direction = Directionality.maybeOf(context);
+    final locale = Localizations.maybeLocaleOf(context);
+    final themeChanged =
+        _previewTheme != null &&
+        (theme.brightness != _previewTheme!.brightness ||
+            theme.textTheme.bodyMedium?.fontFamily !=
+                _previewTheme!.textTheme.bodyMedium?.fontFamily);
+    final scalerChanged =
+        _previewTextScaler != null && textScaler != _previewTextScaler;
+    if (widget.previewMaxHeight != null &&
+        _previewTheme != null &&
+        (themeChanged ||
+            scalerChanged ||
+            phone != _previewPhone ||
+            direction != _previewDirection ||
+            locale != _previewLocale)) {
+      _resetPreviewLayout();
+    }
+    _previewTheme = theme;
+    _previewTextScaler = textScaler;
+    _previewPhone = phone;
+    _previewDirection = direction;
+    _previewLocale = locale;
   }
 
   void _clearStreamingCaches() {
@@ -112,34 +251,690 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
   WrapAlignment get alignment => widget.alignment;
   void onLink(String href) => widget.onLink?.call(href);
   @override
-  Widget build(BuildContext context) => NativeEquationNumberDocument.ensure(
-    context,
-    NativeSelection(
-      child: NativeSelectionGroup(
-        blockSeparation: true,
-        child: MarkdownStream(
-          source: source,
-          streaming: streaming,
-          configuration: (
-            fontSize,
-            lineHeight,
-            textColor,
-            compact,
-            inlineOnly,
-            linkReferences,
-            fontWeight,
-            alignment,
-            widget.imageBuilder != null,
+  Widget build(BuildContext context) {
+    if (widget.previewMaxHeight != null) {
+      return NativeEquationNumberDocument.ensure(
+        context,
+        NativeSelection(
+          child: NativeSelectionGroup(
+            blockSeparation: true,
+            child: _buildPreview(context),
           ),
-          spacing: (fontSize ?? 15) * (compact ? .55 : .85),
-          boundarySpacing: (previous, next) =>
-              _boundarySpacing(context, previous, next),
-          builder: (part, cursor, first, last) =>
-              _body(context, part, cursor, first, last),
+        ),
+      );
+    }
+    return NativeEquationNumberDocument.ensure(
+      context,
+      NativeSelection(
+        child: NativeSelectionGroup(
+          blockSeparation: true,
+          child: MarkdownStream(
+            source: source,
+            streaming: streaming,
+            configuration: (
+              fontSize,
+              lineHeight,
+              textColor,
+              compact,
+              inlineOnly,
+              linkReferences,
+              fontWeight,
+              alignment,
+              widget.imageBuilder != null,
+            ),
+            spacing: (fontSize ?? 15) * (compact ? .55 : .85),
+            boundarySpacing: (previous, next) =>
+                _boundarySpacing(context, previous, next),
+            builder: (part, cursor, first, last) =>
+                _body(context, part, cursor, first, last),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
+
+  double _phoneHeight(BuildContext context) =>
+      lineHeight ??
+      (compact ? 1.6 : (MediaQuery.sizeOf(context).width <= 650 ? 1.65 : 1.75));
+
+  NativeMarkdownMargins _previewMargins(BuildContext context) {
+    final size = fontSize ?? 15.0;
+    return NativeMarkdownMargins(
+      fontSize: size,
+      paragraphSpacing: size * (compact ? .55 : .85),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+  }
+
+  String _previewRenderSource() => _previewFrozenSource ?? widget.source;
+
+  void _ensurePreviewParsed() {
+    final source = _previewRenderSource();
+    if (_previewSource == source) return;
+    _previewSource = source;
+    final document = md.Document(
+      blockSyntaxes: inlineOnly
+          ? [NativeInlineBlockSyntax(linkReferences)]
+          : _blockSyntaxes,
+      inlineSyntaxes: _inlineSyntaxes,
+      extensionSet: md.ExtensionSet.gitHubFlavored,
+      encodeHtml: false,
+    );
+    final nodes = document.parseLines(const LineSplitter().convert(source));
+    prepareNativeMarkdownNodes(nodes);
+    _previewRevision++;
+    _previewNodes = nodes;
+    _previewHasHtml = containsNativeHtml(nodes);
+    _previewBlocks = _previewHasHtml
+        ? const []
+        : splitNativeMarkdownBlocks(nodes);
+    _previewCodeTruncated = false;
+    _previewParagraphTruncated = false;
+    _previewFirstBounded = false;
+    _previewFirstGuarded = false;
+    if (_previewFrozenSource != null) {
+      _previewVisible = _previewBlocks.isEmpty ? 0 : _previewBlocks.length;
+    } else {
+      if (_previewVisible < 1) _previewVisible = 1;
+      if (_previewVisible > _previewBlocks.length) {
+        _previewVisible = _previewBlocks.length;
+      }
+    }
+    debugNotifyMarkdownParse(source);
+  }
+
+  void _schedulePreviewCheck() {
+    if (_previewCheckScheduled) return;
+    _previewCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _previewCheckScheduled = false;
+      if (!mounted || widget.previewMaxHeight == null) return;
+      _checkPreview();
+    });
+  }
+
+  void _reportPreviewOverflow(bool value) {
+    if (_previewReportedOverflow == value) {
+      _previewOverflow = value;
+      return;
+    }
+    _previewReportedOverflow = value;
+    _previewOverflow = value;
+    if (value && widget.streaming && _previewFrozenSource == null) {
+      final last = _previewLastFittingSource;
+      if (last != null && last != _previewSource) {
+        _previewFrozenSource = last;
+        _previewSource = null;
+        _previewOverflow = true;
+        if (mounted) setState(() {});
+      } else if (last == null && _previewSource != null) {
+        _previewFrozenSource = _previewSource;
+      }
+    }
+    if (!value && widget.streaming && _previewSource != null) {
+      _previewLastFittingSource = _previewSource;
+    }
+    widget.onPreviewOverflowChanged?.call(value);
+  }
+
+  void _reportPreviewOverflowFromBlock() {
+    if (_previewOverflow) return;
+    _reportPreviewOverflow(true);
+  }
+
+  double _blockLineHeight(BuildContext context, NativeMarkdownBlock block) {
+    final size = fontSize ?? 15.0;
+    final scaler = MediaQuery.textScalerOf(context);
+    final base = _phoneHeight(context);
+    final node = block.nodes.length == 1 && block.nodes.single is md.Element
+        ? block.nodes.single as md.Element
+        : null;
+    return switch (node?.tag) {
+      'h1' => scaler.scale(size * 1.35) * 1.35,
+      'h2' => scaler.scale(size * 1.2) * 1.35,
+      'h3' => scaler.scale(size * 1.08) * 1.35,
+      'h4' || 'h5' || 'h6' => scaler.scale(size) * 1.35,
+      'pirc-table' => scaler.scale(size * .92) * 1.5,
+      _ => scaler.scale(size) * base,
+    };
+  }
+
+  int _sourceLineCount(String text) {
+    if (text.isEmpty) return 0;
+    final lines = text.split(RegExp(r'\r\n|\r|\n|\u2028|\u2029'));
+    if (lines.isNotEmpty &&
+        lines.last.isEmpty &&
+        (text.endsWith('\n') ||
+            text.endsWith('\r') ||
+            text.endsWith('\u2028') ||
+            text.endsWith('\u2029'))) {
+      lines.removeLast();
+    }
+    return lines.length;
+  }
+
+  static const _simpleInlineTags = {
+    'a',
+    'em',
+    'strong',
+    'del',
+    's',
+    'b',
+    'i',
+    'u',
+  };
+
+  String _normalizeInlineText(String text) =>
+      text.replaceFirst(RegExp(r'^ *'), '').replaceAll(RegExp(r' ?\n *'), ' ');
+
+  String? _inlinePlainString(md.Node node) {
+    if (node is md.Text) return _normalizeInlineText(node.text);
+    if (node is md.Element) {
+      if (node.tag == 'br') return '\n';
+      if (!_simpleInlineTags.contains(node.tag) || node.children == null) {
+        return null;
+      }
+      final buffer = StringBuffer();
+      for (final child in node.children!) {
+        final text = _inlinePlainString(child);
+        if (text == null) return null;
+        buffer.write(text);
+      }
+      return buffer.toString();
+    }
+    return null;
+  }
+
+  String? _plainParagraphText(md.Element node) {
+    if (node.tag != 'p') return null;
+    final buffer = StringBuffer();
+    for (final child in node.children ?? const <md.Node>[]) {
+      final text = _inlinePlainString(child);
+      if (text == null) return null;
+      buffer.write(text);
+    }
+    return buffer.toString();
+  }
+
+  TextSpan _inlineMeasureSpan(
+    md.Node node,
+    TextStyle parentStyle,
+    MarkdownStyleSheet styles,
+  ) {
+    if (node is md.Text) {
+      return TextSpan(
+        text: _normalizeInlineText(node.text),
+        style: parentStyle,
+      );
+    }
+    if (node is md.Element) {
+      if (node.tag == 'br') return TextSpan(text: '\n', style: parentStyle);
+      final tagStyle = styles.styles[node.tag];
+      final next = tagStyle == null ? parentStyle : parentStyle.merge(tagStyle);
+      return TextSpan(
+        style: next,
+        children: [
+          for (final child in node.children ?? const <md.Node>[])
+            _inlineMeasureSpan(child, next, styles),
+        ],
+      );
+    }
+    return const TextSpan();
+  }
+
+  md.Node? _sliceInlineNode(md.Node node, int start, int end) {
+    final plain = _inlinePlainString(node);
+    if (plain == null) return node;
+    final length = plain.length;
+    final a = start.clamp(0, length);
+    final b = end.clamp(0, length);
+    if (b <= a) return null;
+    if (a == 0 && b == length) return node;
+    if (node is md.Text) return md.Text(plain.substring(a, b));
+    if (node is md.Element) {
+      if (node.tag == 'br') return b > a ? md.Element.empty('br') : null;
+      final children = <md.Node>[];
+      var position = 0;
+      for (final child in node.children ?? const <md.Node>[]) {
+        final childPlain = _inlinePlainString(child);
+        if (childPlain == null) continue;
+        final childLength = childPlain.length;
+        final from = (a - position).clamp(0, childLength);
+        final to = (b - position).clamp(0, childLength);
+        if (to > from) {
+          final sliced = _sliceInlineNode(child, from, to);
+          if (sliced != null) children.add(sliced);
+        }
+        position += childLength;
+        if (position >= b) break;
+      }
+      if (children.isEmpty) return null;
+      final copy = md.Element(node.tag, children);
+      copy.attributes.addAll(node.attributes);
+      copy.generatedId = node.generatedId;
+      copy.footnoteLabel = node.footnoteLabel;
+      return copy;
+    }
+    return null;
+  }
+
+  md.Element? _slicePlainParagraph(md.Element original, int cut) {
+    final children = <md.Node>[];
+    var position = 0;
+    for (final child in original.children ?? const <md.Node>[]) {
+      final childPlain = _inlinePlainString(child);
+      if (childPlain == null) return null;
+      final childLength = childPlain.length;
+      final take = (cut - position).clamp(0, childLength);
+      if (take > 0) {
+        final sliced = _sliceInlineNode(child, 0, take);
+        if (sliced != null) children.add(sliced);
+      }
+      position += childLength;
+      if (position >= cut) break;
+    }
+    final node = md.Element('p', children);
+    node.attributes.addAll(original.attributes);
+    return node;
+  }
+
+  TextAlign _previewTextAlign(WrapAlignment wrap) => switch (wrap) {
+    WrapAlignment.start => TextAlign.start,
+    WrapAlignment.center => TextAlign.center,
+    WrapAlignment.end => TextAlign.end,
+    WrapAlignment.spaceAround => TextAlign.justify,
+    WrapAlignment.spaceBetween => TextAlign.justify,
+    WrapAlignment.spaceEvenly => TextAlign.justify,
+  };
+
+  ({bool overflow, int cut}) _limitPlainParagraph(
+    BuildContext context,
+    md.Element paragraph,
+    String text,
+    double width,
+    int limit,
+  ) {
+    final colors = Theme.of(context).extension<RenderColors>()!;
+    final size = fontSize ?? 15.0;
+    final phone = MediaQuery.sizeOf(context).width <= 650;
+    final height = lineHeight ?? (compact ? 1.6 : (phone ? 1.65 : 1.75));
+    final styles = _markdownStyleSheet(context, size, height, colors);
+    final pStyle = styles.p!;
+    final effective = DefaultTextStyle.of(context).style.merge(pStyle);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
+    final locale = Localizations.maybeLocaleOf(context);
+    final span = TextSpan(
+      style: effective,
+      children: [
+        for (final child in paragraph.children ?? const <md.Node>[])
+          _inlineMeasureSpan(child, effective, styles),
+      ],
+    );
+    final painter = TextPainter(
+      text: span,
+      textAlign: _previewTextAlign(styles.textAlign),
+      textDirection: textDirection,
+      textScaler: textScaler,
+      locale: locale,
+      strutStyle: StrutStyle(
+        fontFamily: pStyle.fontFamily,
+        fontSize: pStyle.fontSize,
+        height: pStyle.height,
+        leading: 0,
+        forceStrutHeight: true,
+      ),
+      maxLines: limit + 1,
+    )..layout(maxWidth: math.max(0, width));
+    final metrics = painter.computeLineMetrics();
+    if (metrics.length <= limit) {
+      painter.dispose();
+      return (overflow: false, cut: text.length);
+    }
+    final last = metrics[math.min(limit, metrics.length) - 1];
+    final baselineY = last.baseline + (last.descent - last.ascent) / 2;
+    final position = painter.getPositionForOffset(
+      Offset(last.left + last.width / 2, baselineY),
+    );
+    final boundary = painter.getLineBoundary(position);
+    painter.dispose();
+    var cut = boundary.end.clamp(0, text.length).toInt();
+    if (cut > 0 && cut < text.length) {
+      final previous = text.codeUnitAt(cut - 1);
+      if (previous == 0x0A) {
+        cut--;
+        if (cut > 0 && text.codeUnitAt(cut - 1) == 0x0D) cut--;
+      } else if (previous == 0x0D || previous == 0x2028 || previous == 0x2029) {
+        cut--;
+      }
+    }
+    return (overflow: true, cut: cut);
+  }
+
+  void _noteFirstBlockMeasured(bool value) {
+    _previewFirstBounded = value;
+    final guard = value && !_previewFirstBlockSafe;
+    if (guard != _previewFirstGuarded) {
+      _previewFirstGuarded = guard;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  Widget _previewBlockWidget(
+    BuildContext context,
+    int index,
+    NativeMarkdownMargins margins,
+    double maxHeight,
+    double width,
+  ) {
+    final blocks = _previewBlocks;
+    final block = blocks[index];
+    final top = index == 0
+        ? margins.startEdge(block.flow)
+        : margins.gap(blocks[index - 1].flow, block.flow);
+    final bottom = index == blocks.length - 1
+        ? margins.endEdge(block.flow)
+        : 0.0;
+    Widget child;
+    final isFirst = index == 0;
+    final single = block.nodes.length == 1 && block.nodes.single is md.Element
+        ? block.nodes.single as md.Element
+        : null;
+    final isCode =
+        single != null &&
+        single.tag == 'pirc-code' &&
+        single.attributes['language'] != 'mermaid';
+    final plainText = isFirst && single != null
+        ? _plainParagraphText(single)
+        : null;
+    if (isFirst) _previewFirstBlockSafe = false;
+    if (isFirst && isCode) {
+      _previewFirstBlockSafe = true;
+      final available = math.max(0.0, maxHeight - top - bottom);
+      final scaler = MediaQuery.textScalerOf(context);
+      final limit = NativeCodeBlock.previewLineLimit(
+        maxHeight: available,
+        textScaler: scaler,
+        headerLineHeight: _phoneHeight(context),
+      );
+      if (_sourceLineCount(single.textContent) > limit) {
+        _previewCodeTruncated = true;
+      }
+      child = NativeCodeBlock(
+        source: single.textContent,
+        language: single.attributes['language'] ?? '',
+        headerLineHeight: _phoneHeight(context),
+        maxHeight: available,
+      );
+    } else if (isFirst && plainText != null) {
+      _previewFirstBlockSafe = true;
+      final lineHeight = _blockLineHeight(context, block);
+      final available = math.max(lineHeight, maxHeight - top - bottom);
+      final limit = math.max(1, (available / lineHeight + 0.001).floor());
+      final limited = _limitPlainParagraph(
+        context,
+        single!,
+        plainText,
+        width,
+        limit,
+      );
+      final truncated = limited.overflow
+          ? _slicePlainParagraph(single, limited.cut)
+          : null;
+      if (truncated != null) {
+        _previewParagraphTruncated = true;
+        child = _body(
+          context,
+          widget.source,
+          false,
+          false,
+          false,
+          parsedNodes: [truncated],
+          parseRevision:
+              '$_previewRevision:p:$limit:${limited.cut}:${limited.cut > 0 ? plainText.substring(0, limited.cut).hashCode : 0}',
+          documentStart: false,
+          documentEnd: false,
+          reportParse: false,
+          codePreviewReady: false,
+        );
+      } else {
+        child = _body(
+          context,
+          widget.source,
+          false,
+          false,
+          false,
+          parsedNodes: block.nodes,
+          parseRevision: _previewRevision,
+          documentStart: false,
+          documentEnd: false,
+          reportParse: false,
+          codePreviewReady: false,
+        );
+      }
+    } else {
+      final body = _body(
+        context,
+        widget.source,
+        false,
+        false,
+        false,
+        parsedNodes: block.nodes,
+        parseRevision: _previewRevision,
+        documentStart: false,
+        documentEnd: false,
+        reportParse: false,
+        codePreviewReady: isFirst,
+      );
+      if (isFirst) {
+        final lineHeight = _blockLineHeight(context, block);
+        final available = math.max(lineHeight, maxHeight - top - bottom);
+        child = _BoundedBlock(
+          maxHeight: available,
+          lineHeight: lineHeight,
+          onMeasured: _noteFirstBlockMeasured,
+          onOverflowChanged: (value) {
+            _noteFirstBlockMeasured(value);
+            if (value) _reportPreviewOverflowFromBlock();
+          },
+          child: body,
+        );
+      } else {
+        child = body;
+      }
+    }
+    Widget padded = Padding(
+      padding: EdgeInsets.only(top: top, bottom: bottom),
+      child: child,
+    );
+    if (isFirst) {
+      Widget wrapped = padded;
+      if (_previewFirstGuarded && !_previewFirstBlockSafe) {
+        wrapped = ExcludeFocus(
+          excluding: true,
+          child: ExcludeSemantics(
+            excluding: true,
+            child: SelectionContainer.disabled(
+              child: IgnorePointer(child: padded),
+            ),
+          ),
+        );
+      }
+      padded = _BoundedBlock(
+        maxHeight: maxHeight,
+        lineHeight: _blockLineHeight(context, block),
+        onMeasured: (_) {},
+        onOverflowChanged: (_) {},
+        child: wrapped,
+      );
+    }
+    return KeyedSubtree(key: ValueKey('native-preview-$index'), child: padded);
+  }
+
+  Widget _buildPreview(BuildContext context) {
+    final maxHeight = widget.previewMaxHeight!;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        if (_previewLayoutWidth != null && _previewLayoutWidth != width) {
+          _resetPreviewLayout();
+        }
+        _previewLayoutWidth = width;
+        _ensurePreviewParsed();
+        _previewCodeTruncated = false;
+        _previewParagraphTruncated = false;
+        _previewFirstBlockSafe = false;
+        _schedulePreviewCheck();
+        if (_previewHasHtml) {
+          final body = _body(
+            context,
+            _previewRenderSource(),
+            false,
+            true,
+            true,
+            parsedNodes: _previewNodes,
+            parseRevision: _previewRevision,
+            reportParse: false,
+          );
+          Widget wrapped = body;
+          if (_previewFirstGuarded) {
+            wrapped = ExcludeFocus(
+              excluding: true,
+              child: ExcludeSemantics(
+                excluding: true,
+                child: SelectionContainer.disabled(
+                  child: IgnorePointer(child: body),
+                ),
+              ),
+            );
+          }
+          return _BoundedBlock(
+            maxHeight: maxHeight,
+            lineHeight: _blockLineHeight(
+              context,
+              NativeMarkdownBlock(_previewNodes, md.Element('p', const [])),
+            ),
+            onMeasured: _noteFirstBlockMeasured,
+            onOverflowChanged: (value) {
+              _noteFirstBlockMeasured(value);
+              if (value) _reportPreviewOverflowFromBlock();
+            },
+            child: wrapped,
+          );
+        }
+        final blocks = _previewBlocks;
+        if (blocks.isEmpty) {
+          if (_previewReportedOverflow != false) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _reportPreviewOverflow(false);
+            });
+          }
+          return const SizedBox.shrink();
+        }
+        final visible = _previewVisible.clamp(0, blocks.length);
+        final margins = _previewMargins(context);
+        final children = <Widget>[
+          for (var index = 0; index < visible; index++)
+            _previewBlockWidget(context, index, margins, maxHeight, width),
+        ];
+        if (!_previewOverflow && visible < blocks.length) {
+          final next = _previewBlockWidget(
+            context,
+            visible,
+            margins,
+            maxHeight,
+            width,
+          );
+          children.add(
+            Offstage(
+              offstage: true,
+              child: ExcludeFocus(
+                excluding: true,
+                child: ExcludeSemantics(
+                  excluding: true,
+                  child: IgnorePointer(
+                    child: SelectionContainer.disabled(
+                      child: SizedBox(key: _previewMeasureKey, child: next),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+        final column = SizedBox(
+          key: _previewContentKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: children,
+          ),
+        );
+        if (_previewOverflow) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _reportPreviewOverflow(true);
+          });
+        } else if (_previewCodeTruncated || _previewParagraphTruncated) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _reportPreviewOverflow(true);
+          });
+        }
+        return column;
+      },
+    );
+  }
+
+  void _checkPreview() {
+    if (!mounted || widget.previewMaxHeight == null) return;
+    if (_previewHasHtml) return;
+    final blocks = _previewBlocks;
+    if (blocks.isEmpty) {
+      if (_previewReportedOverflow != false) _reportPreviewOverflow(false);
+      return;
+    }
+    if (_previewCodeTruncated ||
+        _previewParagraphTruncated ||
+        _previewFirstBounded) {
+      if (!_previewOverflow) _reportPreviewOverflow(true);
+      return;
+    }
+    if (_previewOverflow) {
+      if (_previewReportedOverflow != true) _reportPreviewOverflow(true);
+      return;
+    }
+    final maxHeight = widget.previewMaxHeight!;
+    final content = _previewContentKey.currentContext?.findRenderObject();
+    if (content is! RenderBox || !content.hasSize) return;
+    final contentHeight = content.size.height;
+    final visible = _previewVisible.clamp(1, blocks.length);
+    if (visible < blocks.length) {
+      final measure = _previewMeasureKey.currentContext?.findRenderObject();
+      if (measure is! RenderBox || !measure.hasSize) return;
+      // The measured next block includes its own top gap and end margin.
+      final needed = contentHeight + measure.size.height;
+      if (needed <= maxHeight + 0.05) {
+        setState(() => _previewVisible = visible + 1);
+      } else {
+        _reportPreviewOverflow(true);
+      }
+      return;
+    }
+    if (contentHeight > maxHeight + 0.05) {
+      _reportPreviewOverflow(true);
+    } else {
+      if (widget.streaming && _previewSource != null) {
+        _previewLastFittingSource = _previewSource;
+      }
+      if (_previewReportedOverflow != false) {
+        _reportPreviewOverflow(false);
+      }
+    }
+  }
+
   ({md.Element? first, md.Element? last}) _blockEdge(String value) {
     if (_blockEdges.containsKey(value)) {
       final cached = _blockEdges.remove(value)!;
@@ -183,17 +978,111 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
     );
   }
 
+  MarkdownStyleSheet _markdownStyleSheet(
+    BuildContext context,
+    double size,
+    double height,
+    RenderColors colors,
+  ) {
+    final em = MediaQuery.textScalerOf(context).scale(size);
+    TextStyle heading(double scale) => TextStyle(
+      fontSize: size * scale,
+      height: 1.35,
+      fontWeight: FontWeight.w700,
+      color: colors['text.primary'],
+    );
+    return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+      textAlign: alignment,
+      p: TextStyle(
+        letterSpacing: 0,
+        fontWeight: fontWeight,
+        fontSize: size,
+        height: height,
+        color: textColor ?? colors['text.primary'],
+      ),
+      a: TextStyle(
+        color: colors['accent.default'],
+        decoration: TextDecoration.underline,
+        decorationColor: colors['accent.default'].withValues(alpha: .35),
+      ),
+      strong: TextStyle(
+        fontWeight: FontWeight.w700,
+        color: colors['text.primary'],
+      ),
+      h1: heading(1.35),
+      h2: heading(1.2),
+      h3: heading(1.08),
+      h4: heading(1),
+      h5: heading(1),
+      h6: heading(1),
+      blockSpacing: size * (compact ? .55 : .85),
+      listIndent: em * 1.5,
+      listBulletPadding: EdgeInsets.zero,
+      code: TextStyle(
+        fontFamily: 'monospace',
+        fontSize: size * .87,
+        color: colors['text.primary'],
+        backgroundColor: colors['surface.subtle'],
+      ),
+      codeblockDecoration: BoxDecoration(
+        color: colors['code.bg'],
+        borderRadius: BorderRadius.circular(12),
+      ),
+      blockquote: TextStyle(
+        color: colors['text.muted'],
+        fontSize: size,
+        height: height,
+      ),
+      blockquotePadding: EdgeInsets.fromLTRB(3 + em * .95, em * .1, 0, em * .1),
+      blockquoteDecoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(color: colors['line.strong'], width: 3),
+        ),
+      ),
+      tableHead: TextStyle(
+        fontSize: size * .92,
+        height: 1.5,
+        fontWeight: FontWeight.w600,
+      ),
+      tableBody: TextStyle(fontSize: size * .92, height: 1.5),
+      tableColumnWidth: const IntrinsicColumnWidth(),
+      tableHeadAlign: TextAlign.left,
+      tableCellsPadding: const EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: 6,
+      ),
+      tableHeadCellsDecoration: BoxDecoration(color: colors['surface.subtle']),
+      tableBorder: TableBorder(
+        horizontalInside: BorderSide(color: colors['line.default']),
+        top: BorderSide(color: colors['line.default']),
+        bottom: BorderSide(color: colors['line.default']),
+        left: BorderSide(color: colors['line.default']),
+        right: BorderSide(color: colors['line.default']),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      horizontalRuleDecoration: BoxDecoration(
+        border: Border(top: BorderSide(color: colors['line.default'])),
+      ),
+    );
+  }
+
   Widget _body(
     BuildContext context,
     String part,
     bool cursor,
     bool first,
-    bool last,
-  ) {
+    bool last, {
+    List<md.Node>? parsedNodes,
+    Object? parseRevision,
+    bool documentStart = true,
+    bool documentEnd = true,
+    bool reportParse = true,
+    double? codePreviewMaxHeight,
+    bool codePreviewReady = true,
+  }) {
     final colors = Theme.of(context).extension<RenderColors>()!;
     final phone = MediaQuery.sizeOf(context).width <= 650;
     final size = fontSize ?? 15.0;
-    final em = MediaQuery.textScalerOf(context).scale(size);
     final height = lineHeight ?? (compact ? 1.6 : (phone ? 1.65 : 1.75));
     // Without a caller-supplied builder, images still go through the hold-back
     // for remote sources; the package default would fetch them on display.
@@ -204,19 +1093,16 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
           title,
           alt,
         );
-    TextStyle heading(double scale) => TextStyle(
-      fontSize: size * scale,
-      height: 1.35,
-      fontWeight: FontWeight.w700,
-      color: colors['text.primary'],
-    );
     return SelectionMarkdownBody(
       data: part,
       onFormSubmit: widget.onFormSubmit,
       onHtmlNavigate: widget.onHtmlNavigate,
       mediaBuilder: widget.mediaBuilder,
-      documentStart: first,
-      documentEnd: last,
+      documentStart: first && documentStart,
+      documentEnd: last && documentEnd,
+      parsedNodes: parsedNodes,
+      parseRevision: parseRevision,
+      reportParse: reportParse,
       extensionSet: md.ExtensionSet.gitHubFlavored,
       blockSyntaxes: inlineOnly
           ? [NativeInlineBlockSyntax(linkReferences)]
@@ -234,9 +1120,11 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
           lineHeight: height,
         ),
         'pirc-code': _CodeBuilder(
-          ready: !streaming,
+          ready: codePreviewReady && !streaming,
           fontSize: size,
           lineHeight: height,
+          maxHeight: codePreviewMaxHeight,
+          headerLineHeight: height,
         ),
         'code': _InlineCodeBuilder(size: size, onLink: onLink),
         'pirc-table': _TableBuilder(
@@ -254,86 +1142,7 @@ class _NativeMarkdownState extends State<NativeMarkdown> {
       onTapLink: (_, href, _) {
         if (href != null) onLink(href);
       },
-      styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-        textAlign: alignment,
-        p: TextStyle(
-          letterSpacing: 0,
-          fontWeight: fontWeight,
-          fontSize: size,
-          height: height,
-          color: textColor ?? colors['text.primary'],
-        ),
-        a: TextStyle(
-          color: colors['accent.default'],
-          decoration: TextDecoration.underline,
-          decorationColor: colors['accent.default'].withValues(alpha: .35),
-        ),
-        strong: TextStyle(
-          fontWeight: FontWeight.w700,
-          color: colors['text.primary'],
-        ),
-        h1: heading(1.35),
-        h2: heading(1.2),
-        h3: heading(1.08),
-        h4: heading(1),
-        h5: heading(1),
-        h6: heading(1),
-        blockSpacing: size * (compact ? .55 : .85),
-        listIndent: em * 1.5,
-        listBulletPadding: EdgeInsets.zero,
-        code: TextStyle(
-          fontFamily: 'monospace',
-          fontSize: size * .87,
-          color: colors['text.primary'],
-          backgroundColor: colors['surface.subtle'],
-        ),
-        codeblockDecoration: BoxDecoration(
-          color: colors['code.bg'],
-          borderRadius: BorderRadius.circular(12),
-        ),
-        blockquote: TextStyle(
-          color: colors['text.muted'],
-          fontSize: size,
-          height: height,
-        ),
-        blockquotePadding: EdgeInsets.fromLTRB(
-          3 + em * .95,
-          em * .1,
-          0,
-          em * .1,
-        ),
-        blockquoteDecoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(color: colors['line.strong'], width: 3),
-          ),
-        ),
-        tableHead: TextStyle(
-          fontSize: size * .92,
-          height: 1.5,
-          fontWeight: FontWeight.w600,
-        ),
-        tableBody: TextStyle(fontSize: size * .92, height: 1.5),
-        tableColumnWidth: const IntrinsicColumnWidth(),
-        tableHeadAlign: TextAlign.left,
-        tableCellsPadding: const EdgeInsets.symmetric(
-          horizontal: 10,
-          vertical: 6,
-        ),
-        tableHeadCellsDecoration: BoxDecoration(
-          color: colors['surface.subtle'],
-        ),
-        tableBorder: TableBorder(
-          horizontalInside: BorderSide(color: colors['line.default']),
-          top: BorderSide(color: colors['line.default']),
-          bottom: BorderSide(color: colors['line.default']),
-          left: BorderSide(color: colors['line.default']),
-          right: BorderSide(color: colors['line.default']),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        horizontalRuleDecoration: BoxDecoration(
-          border: Border(top: BorderSide(color: colors['line.default'])),
-        ),
-      ),
+      styleSheet: _markdownStyleSheet(context, size, height, colors),
     );
   }
 }
@@ -488,9 +1297,13 @@ class _CodeBuilder extends MarkdownElementBuilder {
     required this.ready,
     required this.fontSize,
     required this.lineHeight,
+    this.maxHeight,
+    this.headerLineHeight,
   });
   final bool ready;
   final double fontSize, lineHeight;
+  final double? maxHeight;
+  final double? headerLineHeight;
   @override
   bool isBlockElement() => true;
   @override
@@ -509,7 +1322,8 @@ class _CodeBuilder extends MarkdownElementBuilder {
       : NativeCodeBlock(
           source: element.textContent,
           language: element.attributes['language'] ?? '',
-          headerLineHeight: lineHeight,
+          headerLineHeight: headerLineHeight ?? lineHeight,
+          maxHeight: maxHeight,
         );
 }
 
@@ -1249,4 +2063,110 @@ class _TaskCheckboxPainter extends CustomPainter {
   @override
   bool shouldRepaint(_TaskCheckboxPainter oldDelegate) =>
       checked != oldDelegate.checked || dark != oldDelegate.dark;
+}
+
+/// Lays its child out at full width and paints only whole [lineHeight] rows up
+/// to [maxHeight], reporting when the child is taller. Used for the first
+/// block of a long document so its preview ends on a line boundary.
+class _BoundedBlock extends SingleChildRenderObjectWidget {
+  const _BoundedBlock({
+    required this.maxHeight,
+    required this.lineHeight,
+    required this.onMeasured,
+    required this.onOverflowChanged,
+    required super.child,
+  });
+
+  final double maxHeight, lineHeight;
+  final ValueChanged<bool> onMeasured;
+  final ValueChanged<bool> onOverflowChanged;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderBoundedBlock(
+    maxHeight: maxHeight,
+    lineHeight: lineHeight,
+    onMeasured: onMeasured,
+    onOverflowChanged: onOverflowChanged,
+  );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderBoundedBlock renderObject,
+  ) {
+    renderObject
+      ..maxHeight = maxHeight
+      ..lineHeight = lineHeight
+      ..onMeasured = onMeasured
+      ..onOverflowChanged = onOverflowChanged;
+  }
+}
+
+class _RenderBoundedBlock extends RenderProxyBox {
+  _RenderBoundedBlock({
+    required this.maxHeight,
+    required this.lineHeight,
+    required this.onMeasured,
+    required this.onOverflowChanged,
+  });
+
+  double maxHeight, lineHeight;
+  ValueChanged<bool> onMeasured;
+  ValueChanged<bool> onOverflowChanged;
+  bool? _reported;
+  bool _scheduled = false;
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(
+      BoxConstraints(
+        minWidth: constraints.minWidth,
+        maxWidth: constraints.maxWidth,
+        minHeight: 0,
+        maxHeight: double.infinity,
+      ),
+      parentUsesSize: true,
+    );
+    final natural = child.size.height;
+    final lines = lineHeight > 0
+        ? math.max(1, (maxHeight / lineHeight + 0.001).floor())
+        : 1;
+    final cap = lineHeight > 0
+        ? math.min(maxHeight, math.max(lineHeight, lines * lineHeight))
+        : maxHeight;
+    final bounded = natural > cap + 0.01;
+    onMeasured(bounded);
+    final height = math.min(natural, cap);
+    size = constraints.constrain(Size(child.size.width, height));
+    final notify = bounded || _reported == true;
+    if (bounded != _reported) _reported = bounded;
+    if (notify && !_scheduled) {
+      _scheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _scheduled = false;
+        if (attached) onOverflowChanged(bounded);
+      });
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child == null) return;
+    if (child.size.height > size.height + 0.01) {
+      context.pushClipRect(
+        needsCompositing,
+        offset,
+        Offset.zero & size,
+        (context, offset) => context.paintChild(child, offset),
+      );
+    } else {
+      context.paintChild(child, offset);
+    }
+  }
 }
