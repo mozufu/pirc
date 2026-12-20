@@ -103,15 +103,28 @@ class ConversationScreen extends ConsumerWidget {
       );
     }
     final banner = state == null ? null : parts.banner?.call(context, view);
+    final searchAtStart =
+        showBack &&
+        state != null &&
+        MediaQuery.sizeOf(context).width < PircBreakpoints.portrait;
+    final back = IconButton(
+      tooltip: l10n.back,
+      icon: const Icon(LucideIcons.chevronLeft),
+      onPressed: () => context.go(workBackLocation(context)),
+    );
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leading: showBack
-            ? IconButton(
-                tooltip: l10n.back,
-                icon: const Icon(LucideIcons.chevronLeft),
-                onPressed: () => context.go(workBackLocation(context)),
+        leadingWidth: searchAtStart ? 96 : null,
+        leading: searchAtStart
+            ? Row(
+                children: [
+                  back,
+                  ConversationSearchButton(onPressed: search.open),
+                ],
               )
+            : showBack
+            ? back
             : null,
         title: session == null
             ? null
@@ -123,7 +136,8 @@ class ConversationScreen extends ConsumerWidget {
         actions: state == null
             ? null
             : [
-                ConversationSearchButton(onPressed: search.open),
+                if (!searchAtStart)
+                  ConversationSearchButton(onPressed: search.open),
                 ...?parts.actions?.call(context, view),
               ],
       ),
