@@ -1,9 +1,106 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
 import 'avatar.dart';
+import 'buttons.dart';
+import 'selection_toolbar.dart';
+
+part 'bubble_fold.dart';
+part 'bubble_reading_body.dart';
+
+/// Reading state for a [Bubble] row (plan F §7 and §6.2.5).
+///
+/// Wrap a message row with this inherited widget to opt into the long-message
+/// fold, selection, whole-message actions and character-by-character reveal.
+/// Without a [BubbleReading] ancestor a [Bubble] is completely unchanged.
+///
+/// The app owns the fold choice by stable message ID and the stable viewport
+/// height. This widget only measures the body, renders the preview or the full
+/// text, exposes selection and reports a fold request. Actions, warnings and
+/// [Bubble.meta] stay outside the collapsed body.
+class BubbleReading extends InheritedWidget {
+  const BubbleReading({
+    super.key,
+    required super.child,
+    required this.viewportHeight,
+    required this.expanded,
+    required this.onExpandedChanged,
+    required this.expandLabel,
+    required this.collapseLabel,
+    required this.reveal,
+    this.onPreviewMeasured,
+    this.onCopyWhole,
+    this.copyWholeLabel,
+    this.shareLabel,
+    this.onShareWhole,
+  });
+
+  /// The stable visible height of the conversation, excluding the keyboard,
+  /// banners, toasts and a growing composer.
+  final double viewportHeight;
+
+  /// Whether this message is currently expanded.
+  final bool expanded;
+
+  /// Called when the reader taps "Show full message" or "Collapse".
+  final ValueChanged<bool> onExpandedChanged;
+
+  /// Localized label for the collapsed-body action (usually "Show full
+  /// message").
+  final String expandLabel;
+
+  /// Localized label for the expanded-body action (usually "Collapse").
+  final String collapseLabel;
+
+  /// True only for a new pot reply that should reveal its already-received
+  /// text in grapheme-cluster batches. The motion policy still decides:
+  /// reduced motion and off show the whole received text immediately.
+  final bool reveal;
+
+  /// Reports overflow during layout so the next entry animation frame can
+  /// fade a long preview without scaling it. Must not trigger a rebuild.
+  final ValueChanged<bool>? onPreviewMeasured;
+
+  /// Copies the complete original source of this message. It is offered from
+  /// the pirc selection toolbar; partial selection continues to copy only the
+  /// selected range.
+  final VoidCallback? onCopyWhole;
+
+  /// Localized label for [onCopyWhole]. When null, the platform's copy label
+  /// is used; the app should pass its "Copy whole message" l10n string.
+  final String? copyWholeLabel;
+
+  /// Localized label for [onShareWhole]. When null, the platform's share
+  /// label is used. An empty label hides the share action.
+  final String? shareLabel;
+
+  /// Shares the complete original source of this message from the selection
+  /// toolbar, independent of the visible preview.
+  final VoidCallback? onShareWhole;
+
+  static BubbleReading? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BubbleReading>();
+
+  @override
+  bool updateShouldNotify(BubbleReading oldWidget) =>
+      viewportHeight != oldWidget.viewportHeight ||
+      expanded != oldWidget.expanded ||
+      onExpandedChanged != oldWidget.onExpandedChanged ||
+      expandLabel != oldWidget.expandLabel ||
+      collapseLabel != oldWidget.collapseLabel ||
+      reveal != oldWidget.reveal ||
+      onCopyWhole != oldWidget.onCopyWhole ||
+      copyWholeLabel != oldWidget.copyWholeLabel ||
+      shareLabel != oldWidget.shareLabel ||
+      onShareWhole != oldWidget.onShareWhole;
+}
 
 /// `e-msg` / `e-bub` / `e-me`: one message in a pot conversation or a pot's
 /// point of view (work conversations keep the document style).
@@ -73,27 +170,34 @@ class Bubble extends StatelessWidget {
       height: 22 / 15,
       color: colors['text.primary'],
     );
-    Widget content() => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        text is InlineSpan
-            ? Text.rich(text as InlineSpan, style: body)
-            : Text('$text', style: body),
-        if (meta != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              meta!,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 18 / 12.5,
-                color: colors['text.muted'],
+    Widget content() {
+      final reading = BubbleReading.maybeOf(context);
+      if (reading != null) {
+        return _BubbleReadingBody(text: text, style: body, meta: meta);
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          text is InlineSpan
+              ? Text.rich(text as InlineSpan, style: body)
+              : Text('$text', style: body),
+          if (meta != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                meta!,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 18 / 12.5,
+                  color: colors['text.muted'],
+                ),
               ),
             ),
-          ),
-      ],
-    );
+        ],
+      );
+    }
+
     if (mine) {
       return Align(
         alignment: Alignment.centerRight,
