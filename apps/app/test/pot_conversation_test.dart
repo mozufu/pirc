@@ -482,7 +482,82 @@ void main() {
       expect(tester.widget<TextField>(field).controller!.text, 'Hello');
     });
 
-    appTest('sending is disabled while offline', (tester) async {
+    appTest('an unreachable Gateway: not sent, the draft stays, retry sends', (
+      tester,
+    ) async {
+      final fixture = ConversationFixture();
+      final gateway = fixture.install();
+      Iterable<ApiRequest> posts() =>
+          gateway.sent('POST', '/api/threads/t-butler/messages');
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: _height,
+        location: '/chat?open=pot:p-butler',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      final field = find.byKey(const ValueKey('thread-composer-field'));
+      await tester.enterText(field, 'Hello');
+      await tester.pump();
+      gateway.sendError = const TransportException('down');
+      await _tap(tester, find.byKey(const ValueKey('thread-send')));
+      expect(
+        find.text('Not sent · Not connected to the Gateway'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('not-sent-retry')), findsOneWidget);
+      expect(tester.widget<TextField>(field).controller!.text, 'Hello');
+      final attempts = posts().length;
+
+      // Nothing goes out by itself; Retry sends the kept draft.
+      gateway.sendError = null;
+      await tester.pump(const Duration(seconds: 5));
+      expect(posts(), hasLength(attempts));
+      await _tap(tester, find.byKey(const ValueKey('not-sent-retry')));
+      expect(posts(), hasLength(attempts + 1));
+      expect(find.byKey(const ValueKey('not-sent')), findsNothing);
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    });
+
+    appTest('with no network the reason says so', (tester) async {
+      final fixture = ConversationFixture();
+      final gateway = fixture.install();
+      final hint = FakeNetworkHint();
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: _height,
+        location: '/chat?open=pot:p-butler',
+        network: hint,
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('thread-composer-field')),
+        'Hello',
+      );
+      await tester.pump();
+      hint.set(false);
+      gateway.sendError = const TransportException('down');
+      await tester.pump();
+      await _tap(tester, find.byKey(const ValueKey('thread-send')));
+      expect(find.text('Not sent · No internet connection'), findsOneWidget);
+      // The device's report is a hint for the words: Retry is not held back.
+      gateway.sendError = null;
+      expect(
+        tester
+            .widget<TextButton>(find.byKey(const ValueKey('not-sent-retry')))
+            .onPressed,
+        isNotNull,
+      );
+    });
+
+    appTest('offline, the composer stays open and a send is not sent', (
+      tester,
+    ) async {
       final (gateway, _) = await _pump(tester, ConversationFixture());
       final field = find.byKey(const ValueKey('thread-composer-field'));
       await tester.enterText(field, 'Hello');
@@ -490,13 +565,8 @@ void main() {
       gateway.socket('/api/hints')!.serverClose(1006);
       await tester.pump();
       await tester.pump();
-      expect(tester.widget<TextField>(field).enabled, isFalse);
-      expect(
-        tester
-            .widget<IconButton>(find.byKey(const ValueKey('thread-send')))
-            .onPressed,
-        isNull,
-      );
+      // Typing and sending stay possible: nothing is queued, the draft stays.
+      expect(tester.widget<TextField>(field).enabled, isTrue);
       expect(find.text('Offline. Your draft is kept.'), findsOneWidget);
     });
   });

@@ -15,6 +15,7 @@ import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
 import 'group_data.dart';
+import 'not_sent.dart';
 import 'pot_conversation_screen.dart';
 import 'reply_presentation.dart';
 import 'thread_cards.dart';
@@ -47,6 +48,10 @@ class GroupConversationScreen extends ConsumerStatefulWidget {
 class _GroupConversationScreenState
     extends ConsumerState<GroupConversationScreen> {
   String? _postError;
+
+  /// The last send did not reach the Gateway; the draft stays in [_draft].
+  bool _notSent = false;
+  final _draft = TextEditingController();
   List<RefusedWake> _refused = const [];
   GroupTargets _targets = const GroupTargets();
   bool _mentionOpen = false;
@@ -70,9 +75,23 @@ class _GroupConversationScreenState
   /// shown and not sent).
   List<String> _memberIds = const [];
 
+  @override
+  void dispose() {
+    _draft.dispose();
+    super.dispose();
+  }
+
+  /// Sends the kept draft again (never automatically).
+  Future<void> _retry() async {
+    final body = _draft.text.trim();
+    if (body.isEmpty) return;
+    if (await _send(body)) _draft.clear();
+  }
+
   Future<bool> _send(String body) async {
     final targets = _targets.within(_memberIds);
     setState(() {
+      _notSent = false;
       _postError = null;
       _refused = const [];
       _mentionOpen = false;
@@ -91,9 +110,18 @@ class _GroupConversationScreenState
       }
       return true;
     } on PircException catch (error) {
-      if (mounted) setState(() => _postError = error.message);
+      if (mounted) {
+        setState(() {
+          if (notReachedGateway(error)) {
+            _notSent = true;
+          } else {
+            _postError = error.message;
+          }
+        });
+      }
       return false;
     } on NotConnected {
+      if (mounted) setState(() => _notSent = true);
       return false;
     }
   }
@@ -237,7 +265,7 @@ class _GroupConversationScreenState
           potById(ref, wake.potId)?.name ?? wake.potId,
           wake.reason.isNotEmpty ? wake.reason : wake.code,
         ),
-      if (!online) l10n.composerOffline,
+      if (!online && !_notSent) l10n.composerOffline,
     ];
     final bottom = Column(
       mainAxisSize: MainAxisSize.min,
@@ -257,9 +285,13 @@ class _GroupConversationScreenState
               ),
             ),
           ),
+        if (_notSent) NotSentNote(onRetry: _retry),
         ThreadComposer(
           hint: hint,
-          enabled: online && view.loaded,
+          controller: _draft,
+          // Typing and sending stay possible while offline: a send that
+          // cannot reach the Gateway keeps the draft and says "Not sent".
+          enabled: view.loaded,
           onSend: _send,
           above: targets.isEmpty
               ? null

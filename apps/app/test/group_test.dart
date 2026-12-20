@@ -9,6 +9,7 @@ import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/platform/links.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -227,6 +228,28 @@ void main() {
   });
 
   group('the group conversation (E33)', () {
+    appTest('a send the Gateway never got is not sent, the draft stays, '
+        'retry sends it', (tester) async {
+      final fixture = GroupFixture();
+      final (gateway, _) = await _pump(tester, fixture);
+      await _type(tester, 'thread-composer-field', 'Anyone there?');
+      gateway.sendError = const TransportException('down');
+      await _key(tester, 'thread-send');
+      expect(
+        find.text('Not sent · Not connected to the Gateway'),
+        findsOneWidget,
+      );
+      expect(fixture.posts, isEmpty);
+      final field = find.byKey(const ValueKey('thread-composer-field'));
+      expect(tester.widget<TextField>(field).controller!.text, 'Anyone there?');
+
+      gateway.sendError = null;
+      await _key(tester, 'not-sent-retry');
+      expect(fixture.posts.single['body'], 'Anyone there?');
+      expect(find.byKey(const ValueKey('not-sent')), findsNothing);
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    });
+
     appTest('a group opened by its thread ID shows its conversation, not '
         'the placeholder', (tester) async {
       await _pump(tester, GroupFixture());

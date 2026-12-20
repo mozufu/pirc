@@ -15,6 +15,7 @@ import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
 import 'effect_sheet.dart';
+import 'not_sent.dart';
 import 'reply_presentation.dart';
 import 'thread_cards.dart';
 import 'thread_data.dart';
@@ -48,6 +49,10 @@ class PotConversationScreen extends ConsumerStatefulWidget {
 
 class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
   String? _postError;
+
+  /// The last send did not reach the Gateway; the draft stays in [_draft].
+  bool _notSent = false;
+  final _draft = TextEditingController();
   List<RefusedWake> _refused = const [];
   String? _avatarName;
   int? _avatarColor;
@@ -56,8 +61,22 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
   ThreadController get _controller =>
       ref.read(threadControllerProvider(widget.chatKey).notifier);
 
+  @override
+  void dispose() {
+    _draft.dispose();
+    super.dispose();
+  }
+
+  /// Sends the kept draft again (never automatically).
+  Future<void> _retry() async {
+    final body = _draft.text.trim();
+    if (body.isEmpty) return;
+    if (await _send(body)) _draft.clear();
+  }
+
   Future<bool> _send(String body) async {
     setState(() {
+      _notSent = false;
       _postError = null;
       _refused = const [];
     });
@@ -66,9 +85,18 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
       if (mounted) setState(() => _refused = posted.refused);
       return true;
     } on PircException catch (error) {
-      if (mounted) setState(() => _postError = error.message);
+      if (mounted) {
+        setState(() {
+          if (notReachedGateway(error)) {
+            _notSent = true;
+          } else {
+            _postError = error.message;
+          }
+        });
+      }
       return false;
     } on NotConnected {
+      if (mounted) setState(() => _notSent = true);
       return false;
     }
   }
@@ -149,7 +177,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
             potById(ref, wake.potId)?.name ?? name,
             wake.reason.isNotEmpty ? wake.reason : wake.code,
           ),
-        if (!online) l10n.composerOffline,
+        if (!online && !_notSent) l10n.composerOffline,
       ];
       bottom = Column(
         mainAxisSize: MainAxisSize.min,
@@ -169,9 +197,13 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
                 ),
               ),
             ),
+          if (_notSent) NotSentNote(onRetry: _retry),
           ThreadComposer(
             hint: l10n.threadComposerHint(name),
-            enabled: online && view.loaded,
+            controller: _draft,
+            // Typing and sending stay possible while offline: a send that
+            // cannot reach the Gateway keeps the draft and says "Not sent".
+            enabled: view.loaded,
             stopping: current?.phase == ReplyPhase.stopping,
             onStop:
                 current == null ||
