@@ -6,6 +6,7 @@ import 'package:pirc_client/pirc_client.dart';
 
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/startup_timings.dart';
 import 'chat_data.dart';
 
 /// A page of messages, as the Gateway sends it.
@@ -172,6 +173,9 @@ class ThreadController extends Notifier<ThreadView> {
         hasOlder: hasOlder,
         clearError: true,
       );
+      ref
+          .read(startupTimingsProvider)
+          .mark(StartupMetric.thread, StartupSource.fresh);
     } on PircException catch (error) {
       if (ref.mounted) state = state.copyWith(error: error);
     } finally {

@@ -12,6 +12,7 @@ import 'connection/connection_screens.dart';
 import 'connection/hints.dart';
 import 'connection/pairing.dart';
 import 'connection/rotation.dart';
+import 'diagnostics/startup_timings.dart';
 import 'document_host.dart' if (dart.library.io) 'document_host_io.dart';
 import 'first_run/first_run.dart';
 import 'first_run/onboarding_avatar.dart';
@@ -54,6 +55,8 @@ class PircApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Keeps the hint socket open while the app runs.
     ref.watch(hintsProvider);
+    // Times the first content of each list (Settings → About).
+    ref.watch(startupTimingsProvider);
     // Remembers which machine each node ran on, so the drawer can still name
     // one that has gone offline, for a Gateway that does not list them (P77).
     ref.listen(seenNodesProvider, (_, _) {});

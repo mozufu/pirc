@@ -4,6 +4,7 @@ import 'package:pirc_client/pirc_client.dart';
 
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/startup_timings.dart';
 
 /// The user's pots, for names ("From `pot`"); read again on `pots_changed`.
 final potsProvider = FutureProvider<List<PotSummary>>((ref) {
@@ -306,6 +307,11 @@ class WorkQueryNotifier extends Notifier<String> {
 /// sessions without names or approvals rather than nothing.
 final workListProvider = Provider<AsyncValue<WorkList>>((ref) {
   final sessions = ref.watch(sessionsProvider);
+  if (sessions.hasValue) {
+    ref
+        .read(startupTimingsProvider)
+        .mark(StartupMetric.workList, StartupSource.fresh);
+  }
   return sessions.whenData(
     (sessions) => buildWorkList(
       sessions: sessions,

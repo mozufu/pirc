@@ -2672,6 +2672,54 @@ abstract class AppLocalizations {
   /// **'Licences'**
   String get aboutLicences;
 
+  /// No description provided for @aboutStartupTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Startup timings'**
+  String get aboutStartupTitle;
+
+  /// No description provided for @aboutStartupChatList.
+  ///
+  /// In en, this message translates to:
+  /// **'First chat list'**
+  String get aboutStartupChatList;
+
+  /// No description provided for @aboutStartupThread.
+  ///
+  /// In en, this message translates to:
+  /// **'First conversation'**
+  String get aboutStartupThread;
+
+  /// No description provided for @aboutStartupWorkList.
+  ///
+  /// In en, this message translates to:
+  /// **'First work list'**
+  String get aboutStartupWorkList;
+
+  /// No description provided for @aboutStartupCold.
+  ///
+  /// In en, this message translates to:
+  /// **'Cold start · saved {cached} · from the Gateway {fresh}'**
+  String aboutStartupCold(String cached, String fresh);
+
+  /// No description provided for @aboutStartupWarm.
+  ///
+  /// In en, this message translates to:
+  /// **'Warm start · saved {cached} · from the Gateway {fresh}'**
+  String aboutStartupWarm(String cached, String fresh);
+
+  /// No description provided for @aboutStartupMs.
+  ///
+  /// In en, this message translates to:
+  /// **'{ms} ms'**
+  String aboutStartupMs(int ms);
+
+  /// No description provided for @aboutStartupNone.
+  ///
+  /// In en, this message translates to:
+  /// **'not yet'**
+  String get aboutStartupNone;
+
   /// No description provided for @settingsAi.
   ///
   /// In en, this message translates to:

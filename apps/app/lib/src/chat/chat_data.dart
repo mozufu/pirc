@@ -5,6 +5,7 @@ import 'package:pirc_client/pirc_client.dart';
 
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../diagnostics/startup_timings.dart';
 import '../work/work_data.dart';
 
 /// The Chat tab's `open` values besides a thread ID.
@@ -257,6 +258,9 @@ final chatListProvider = Provider<AsyncValue<ChatList>>((ref) {
   if (pots.hasError) return AsyncError(pots.error!, pots.stackTrace!);
   final t = threads.value, p = pots.value;
   if (t == null || p == null) return const AsyncLoading();
+  ref
+      .read(startupTimingsProvider)
+      .mark(StartupMetric.chatList, StartupSource.fresh);
   return AsyncData(ChatList.build(t, p));
 });
 

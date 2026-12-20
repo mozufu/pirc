@@ -8,6 +8,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../diagnostics/startup_timings.dart';
 import '../format.dart';
 import '../platform/web_page.dart';
 import '../settings/settings_widgets.dart';
@@ -100,6 +101,7 @@ class AboutPage extends ConsumerWidget {
             ],
           ),
         if (report != null) _Settings(settings: report.settings),
+        const _StartupTimingsGroup(),
         SettingsGroup(
           children: [
             ListTile(
@@ -460,6 +462,61 @@ class _SettingsState extends ConsumerState<_Settings> {
           onTap: () => unawaited(_run((api) => api.checkNow())),
         ),
       ],
+    );
+  }
+}
+
+/// How long the first chat list, conversation and work list took, split
+/// into cold and warm start and into saved and fresh content. Read from
+/// memory; opening this page asks the Gateway for nothing.
+class _StartupTimingsGroup extends ConsumerWidget {
+  const _StartupTimingsGroup();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final timings = ref.watch(startupTimingsProvider);
+    return ListenableBuilder(
+      listenable: timings,
+      builder: (context, _) {
+        String ms(Duration? value) => value == null
+            ? l10n.aboutStartupNone
+            : l10n.aboutStartupMs(value.inMilliseconds);
+        Widget row(StartupMetric metric, String title) {
+          String line(
+            StartupPhase phase,
+            String Function(String cached, String fresh) text,
+          ) => text(
+            ms(timings.of(phase, metric, StartupSource.cached)),
+            ms(timings.of(phase, metric, StartupSource.fresh)),
+          );
+          return ListTile(
+            key: ValueKey('about-startup-${metric.name}'),
+            title: Text(title),
+            subtitle: Text(
+              [
+                line(
+                  StartupPhase.cold,
+                  (cached, fresh) => l10n.aboutStartupCold(cached, fresh),
+                ),
+                line(
+                  StartupPhase.warm,
+                  (cached, fresh) => l10n.aboutStartupWarm(cached, fresh),
+                ),
+              ].join('\n'),
+            ),
+          );
+        }
+
+        return SettingsGroup(
+          title: l10n.aboutStartupTitle,
+          children: [
+            row(StartupMetric.chatList, l10n.aboutStartupChatList),
+            row(StartupMetric.thread, l10n.aboutStartupThread),
+            row(StartupMetric.workList, l10n.aboutStartupWorkList),
+          ],
+        );
+      },
     );
   }
 }

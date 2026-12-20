@@ -1475,6 +1475,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutLicences => 'Licences';
 
   @override
+  String get aboutStartupTitle => 'Startup timings';
+
+  @override
+  String get aboutStartupChatList => 'First chat list';
+
+  @override
+  String get aboutStartupThread => 'First conversation';
+
+  @override
+  String get aboutStartupWorkList => 'First work list';
+
+  @override
+  String aboutStartupCold(String cached, String fresh) {
+    return 'Cold start · saved $cached · from the Gateway $fresh';
+  }
+
+  @override
+  String aboutStartupWarm(String cached, String fresh) {
+    return 'Warm start · saved $cached · from the Gateway $fresh';
+  }
+
+  @override
+  String aboutStartupMs(int ms) {
+    return '$ms ms';
+  }
+
+  @override
+  String get aboutStartupNone => 'not yet';
+
+  @override
   String get settingsAi => 'AI';
 
   @override

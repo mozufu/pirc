@@ -6,8 +6,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'src/app.dart';
 import 'src/build_variant.dart';
 import 'src/connection/storage.dart';
+import 'src/diagnostics/startup_timings.dart';
 
 Future<void> main() async {
+  // Starts the launch clock before anything else runs.
+  launchClock.start();
   resolveBuildVariant();
   WidgetsFlutterBinding.ensureInitialized();
   installRenderer();

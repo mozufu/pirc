@@ -888,6 +888,41 @@
   "aboutApp": "App version",
   "aboutGateway": "Gateway version",
   "aboutLicences": "Licences",
+  "aboutStartupTitle": "Startup timings",
+  "aboutStartupChatList": "First chat list",
+  "aboutStartupThread": "First conversation",
+  "aboutStartupWorkList": "First work list",
+  "aboutStartupCold": "Cold start · saved {cached} · from the Gateway {fresh}",
+  "@aboutStartupCold": {
+    "placeholders": {
+      "cached": {
+        "type": "String"
+      },
+      "fresh": {
+        "type": "String"
+      }
+    }
+  },
+  "aboutStartupWarm": "Warm start · saved {cached} · from the Gateway {fresh}",
+  "@aboutStartupWarm": {
+    "placeholders": {
+      "cached": {
+        "type": "String"
+      },
+      "fresh": {
+        "type": "String"
+      }
+    }
+  },
+  "aboutStartupMs": "{ms} ms",
+  "@aboutStartupMs": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "aboutStartupNone": "not yet",
   "settingsAi": "AI",
   "settingsProviders": "Model providers and default model",
   "settingsMemory": "Memory",

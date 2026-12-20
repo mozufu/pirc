@@ -1420,6 +1420,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutLicences => '授權';
 
   @override
+  String get aboutStartupTitle => '啟動時間';
+
+  @override
+  String get aboutStartupChatList => '第一次顯示聊天列表';
+
+  @override
+  String get aboutStartupThread => '第一次顯示對話';
+
+  @override
+  String get aboutStartupWorkList => '第一次顯示工作列表';
+
+  @override
+  String aboutStartupCold(String cached, String fresh) {
+    return '冷啟動 · 已存內容 $cached · Gateway 回應 $fresh';
+  }
+
+  @override
+  String aboutStartupWarm(String cached, String fresh) {
+    return '熱啟動 · 已存內容 $cached · Gateway 回應 $fresh';
+  }
+
+  @override
+  String aboutStartupMs(int ms) {
+    return '$ms 毫秒';
+  }
+
+  @override
+  String get aboutStartupNone => '尚無';
+
+  @override
   String get settingsAi => 'AI';
 
   @override
