@@ -61,6 +61,11 @@ pub mod reason {
     pub const GATEWAY_RESTARTED: &str = "gateway_restarted";
     /// No report came before the round's deadline.
     pub const NO_ANSWER: &str = "no_answer";
+    /// The session started a new run, so the round was stopped: the agent
+    /// would be changing the workspace under the commands.
+    pub const SUPERSEDED: &str = "superseded";
+    /// The session was stopped, and the round with it.
+    pub const STOPPED: &str = "stopped";
 }
 
 /// A result that counts as a pass: the command ran and exited 0.

@@ -88,7 +88,9 @@ async fn get_settings(
     routes::require_workspace_visible(&app, &identity, &workspace_id)?;
     let conn = app.db.lock();
     conn.get_workspace(&workspace_id)?;
-    Ok(ok(store::settings(&conn, &workspace_id)?.to_json()))
+    Ok(ok(
+        store::settings(&conn, &workspace_id, &identity.user)?.to_json()
+    ))
 }
 
 #[derive(Deserialize)]
@@ -166,7 +168,7 @@ async fn list_rounds(
         Some(run) => store::rounds_of(&conn, &claimed.session.id, run)?,
         None => Vec::new(),
     };
-    let settings = store::settings(&conn, &claimed.session.workspace_id)?;
+    let settings = store::settings(&conn, &claimed.session.workspace_id, &identity.user)?;
     let mut body = json!({
         "rounds": rounds.iter().map(|round| round.to_json(true)).collect::<Vec<_>>(),
         "settings": settings.to_json(),
@@ -361,7 +363,7 @@ async fn begin(
         return Err(ApiError::not_found("Session not found"));
     };
     let again = trigger == Trigger::Again;
-    let settings = store::settings(&app.db.lock(), &session.workspace_id)?;
+    let settings = store::settings(&app.db.lock(), &session.workspace_id, &owner)?;
     if settings.checks.is_empty() {
         return if again {
             Err(ApiError::new(
@@ -501,6 +503,15 @@ pub fn on_report(app: &App, session: &Session, data: Option<Value>) {
     if round.session_id != session.id || round.run_id != report.run_id {
         return;
     }
+    // A round the node stopped has no result: it is `unknown` for the reason.
+    if let Some(why) = report.cancelled {
+        let why = match why {
+            pirc_protocol::run_checks::Cancelled::Superseded => reason::SUPERSEDED,
+            pirc_protocol::run_checks::Cancelled::Stopped => reason::STOPPED,
+        };
+        end(app, &round.id, &Ending::unknown(why));
+        return;
+    }
     let ending = match (report.error, verdict::accept(report.results, &round.checks)) {
         (None, Some(results)) => Ending {
             outcome: verdict::outcome(&results),
@@ -589,7 +600,10 @@ pub async fn attach(app: &AppState, session: &Session, body: &mut Map<String, Va
     let (round, settings) = {
         let conn = app.db.lock();
         let round = store::newest(&conn, &session.id, &id);
-        let settings = store::settings(&conn, &session.workspace_id);
+        let settings = match &session.owner_user {
+            Some(owner) => store::settings(&conn, &session.workspace_id, owner),
+            None => Err(ApiError::not_found("Session not found")),
+        };
         (round, settings)
     };
     let verification = match (round, settings) {

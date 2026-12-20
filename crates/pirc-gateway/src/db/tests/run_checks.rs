@@ -60,7 +60,7 @@ fn a_projects_checks_are_bounded_and_go_with_the_project() {
     let (_dir, db) = open_1139();
     let conn = db.lock();
     conn.execute(
-        "INSERT INTO workspace_checks (workspace_id,updated_by,updated_at) VALUES ('n:w','alice',1)",
+        "INSERT INTO workspace_checks (workspace_id,owner_user,updated_at) VALUES ('n:w','alice',1)",
         [],
     )
     .unwrap();
@@ -83,6 +83,26 @@ fn a_projects_checks_are_bounded_and_go_with_the_project() {
     }
     conn.execute(
         "UPDATE workspace_checks SET timeout_seconds=10, checks_json='[1,2,3,4,5,6,7,8,9,10]'",
+        [],
+    )
+    .unwrap();
+    // Each account has its own row for a project, once.
+    assert!(
+        conn.execute(
+            "INSERT INTO workspace_checks (workspace_id,owner_user,updated_at) VALUES ('n:w','alice',2)",
+            [],
+        )
+        .is_err()
+    );
+    assert!(
+        conn.execute(
+            "INSERT INTO workspace_checks (workspace_id,owner_user,updated_at) VALUES ('n:w','',2)",
+            [],
+        )
+        .is_err()
+    );
+    conn.execute(
+        "INSERT INTO workspace_checks (workspace_id,owner_user,updated_at) VALUES ('n:w','bob',2)",
         [],
     )
     .unwrap();

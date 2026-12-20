@@ -4,17 +4,20 @@
 -- an agent ran: a round records only what the node's own run of the declared
 -- commands returned.
 
--- A project's declared checks. The row stays when the owner clears them (an
--- empty list), so `revision` only ever goes up and a stale edit is refused.
+-- The checks an account declares for a project: each account has its own, and a
+-- session's rounds use only those of the session's owner. The row stays when
+-- the owner clears them (an empty list), so `revision` only ever goes up and a
+-- stale edit is refused.
 CREATE TABLE workspace_checks (
- workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+ workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+ owner_user TEXT NOT NULL CHECK(length(owner_user)>0),
  revision INTEGER NOT NULL DEFAULT 1 CHECK(typeof(revision)='integer' AND revision>=1),
  timeout_seconds INTEGER NOT NULL DEFAULT 600
   CHECK(typeof(timeout_seconds)='integer' AND timeout_seconds BETWEEN 10 AND 3600),
  checks_json TEXT NOT NULL DEFAULT '[]'
   CHECK(json_valid(checks_json) AND json_type(checks_json)='array' AND json_array_length(checks_json)<=10),
- updated_by TEXT NOT NULL,
- updated_at INTEGER NOT NULL
+ updated_at INTEGER NOT NULL,
+ PRIMARY KEY(workspace_id, owner_user)
 );
 
 -- One round of checks for one run of a session. `run_id` is the node's run;

@@ -121,16 +121,11 @@ fn host() -> Host {
 
 impl Host {
     fn declare(&self, checks: &[CheckSpec]) {
-        store::put_settings(
-            &self.app.db.lock(),
-            "node:repo",
-            "alice",
-            None,
-            checks,
-            600,
-            1,
-        )
-        .unwrap();
+        self.declare_as("alice", checks);
+    }
+
+    fn declare_as(&self, user: &str, checks: &[CheckSpec]) {
+        store::put_settings(&self.app.db.lock(), "node:repo", user, None, checks, 600, 1).unwrap();
     }
 
     fn run(&self, id: &str, status: &str) {
@@ -221,6 +216,7 @@ fn report(round: &Value, results: Vec<CheckResult>) -> Report {
         run_id: round["runId"].as_str().unwrap().into(),
         results,
         error: None,
+        cancelled: None,
     }
 }
 
@@ -324,7 +320,7 @@ async fn a_declaration_outside_the_bounds_is_refused_and_stores_nothing() {
         assert_eq!(status, 400, "{body} {answer}");
     }
     assert_eq!(
-        store::settings(&host.app.db.lock(), "node:repo")
+        store::settings(&host.app.db.lock(), "node:repo", "alice")
             .unwrap()
             .revision,
         0
@@ -823,7 +819,7 @@ async fn rounds_still_open_are_given_up_on_by_deadline_restart_and_node_loss() {
         &host.session,
         "run-1",
         Trigger::Again,
-        &store::settings(&conn, "node:repo").unwrap(),
+        &store::settings(&conn, "node:repo", "alice").unwrap(),
         late,
     )
     .unwrap()
@@ -861,7 +857,7 @@ async fn only_the_newest_rounds_of_a_session_are_kept() {
     let host = host();
     host.declare(&[spec("Tests", "cargo test")]);
     let conn = host.app.db.lock();
-    let settings = store::settings(&conn, "node:repo").unwrap();
+    let settings = store::settings(&conn, "node:repo", "alice").unwrap();
     for n in 0..(store::ROUNDS_KEPT + 5) {
         store::open_round(&conn, &host.session, "run-1", Trigger::Again, &settings, n).unwrap();
     }
@@ -894,4 +890,193 @@ async fn the_feature_is_announced_and_its_hint_is_a_kind_clients_may_ask_for() {
             .contains(&json!("runChecks"))
     );
     assert_eq!(body["apiVersion"], crate::capabilities::API_VERSION);
+}
+
+// ---- checks are declared per account and project ---------------------------
+
+#[tokio::test]
+async fn checks_are_declared_per_account_and_project() {
+    let host = host();
+    let path = "/api/workspaces/node:repo/checks";
+    let alice =
+        json!({ "checks": [{ "name": "Alice", "command": "cargo test" }], "timeoutSeconds": 90 });
+    let (status, body) = call(&host.app, "PUT", path, Some("alice"), None, Some(alice)).await;
+    assert_eq!(status, 200, "{body}");
+    // Another account reads its own declaration, not alice's.
+    let (status, body) = call(&host.app, "GET", path, Some("bob"), None, None).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["revision"], 0);
+    assert_eq!(body["checks"], json!([]));
+    assert_eq!(body["timeoutSeconds"], 600);
+    // Saving its own changes nothing of alice's, and the revisions are separate.
+    let bob = json!({ "checks": [{ "name": "Bob", "command": "make test" }], "revision": 0 });
+    let (status, body) = call(&host.app, "PUT", path, Some("bob"), None, Some(bob)).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["revision"], 1);
+    let (_, alices) = call(&host.app, "GET", path, Some("alice"), None, None).await;
+    assert_eq!(
+        alices["checks"],
+        json!([{ "name": "Alice", "command": "cargo test" }])
+    );
+    assert_eq!(
+        (alices["revision"].clone(), alices["timeoutSeconds"].clone()),
+        (json!(1), json!(90))
+    );
+    let (_, bobs) = call(&host.app, "GET", path, Some("bob"), None, None).await;
+    assert_eq!(
+        bobs["checks"],
+        json!([{ "name": "Bob", "command": "make test" }])
+    );
+    // The rounds route shows the caller's declaration too.
+    let rounds = host.rounds().await;
+    assert_eq!(rounds["settings"]["checks"], alices["checks"]);
+}
+
+#[tokio::test]
+async fn another_accounts_declaration_never_runs_in_a_session() {
+    let host = host();
+    // Only bob declared checks; the session is alice's.
+    host.declare_as("bob", &[spec("Bob's", "make bobs")]);
+    assert!(begin_automatic(&host).await.is_none());
+    assert!(host.started().is_empty(), "nothing of bob's is sent");
+    assert!(host.snapshot().await["run"].get("verification").is_none());
+    let (code, body) = host.again(json!({})).await;
+    assert_eq!(code, 409);
+    assert_eq!(body["error"]["code"], "no_checks_configured");
+    // Alice declares her own: only hers run.
+    host.declare_as("alice", &[spec("Alice's", "make alices")]);
+    let round = begin_automatic(&host).await.unwrap();
+    assert_eq!(round.checks, [spec("Alice's", "make alices")]);
+    let sent = host.started();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].payload.as_ref().unwrap()["checks"],
+        json!([spec("Alice's", "make alices")])
+    );
+}
+
+#[tokio::test]
+async fn a_host_without_checks_is_reported_for_the_owners_declaration_only() {
+    let host = host();
+    host.node.lock().unwrap().supported = false;
+    host.declare_as("bob", &[spec("Bob's", "make bobs")]);
+    assert!(host.snapshot().await["run"].get("verification").is_none());
+    host.declare_as("alice", &[spec("Alice's", "make alices")]);
+    let verification = host.snapshot().await["run"]["verification"].clone();
+    assert_eq!(verification["reason"], reason::HOST_UNSUPPORTED);
+    assert_eq!(
+        verification["checks"],
+        json!([spec("Alice's", "make alices")])
+    );
+}
+
+#[tokio::test]
+async fn a_session_without_an_owner_runs_no_checks() {
+    let host = host();
+    host.declare_as("bob", &[spec("Bob's", "make bobs")]);
+    host.app
+        .db
+        .lock()
+        .execute("UPDATE sessions SET owner_user=NULL", [])
+        .unwrap();
+    assert!(
+        begin(&host.app, &host.session, Trigger::RunEnded, None)
+            .await
+            .is_err()
+    );
+    assert!(host.started().is_empty());
+}
+
+// ---- a round the session replaced or stopped --------------------------------
+
+fn stopped(round: &Value, why: pirc_protocol::run_checks::Cancelled) -> Report {
+    Report {
+        cancelled: Some(why),
+        ..report(round, vec![])
+    }
+}
+
+#[tokio::test]
+async fn a_round_stopped_by_a_new_run_or_a_stop_is_unknown_and_stays_so() {
+    use pirc_protocol::run_checks::Cancelled;
+    let check = spec("Tests", "cargo test");
+    for (why, code) in [
+        (Cancelled::Superseded, reason::SUPERSEDED),
+        (Cancelled::Stopped, reason::STOPPED),
+    ] {
+        let host = host();
+        host.declare(std::slice::from_ref(&check));
+        let round = begin_automatic(&host).await.unwrap();
+        let id = json!({ "roundId": round.id, "runId": "run-1" });
+        host.report(&stopped(&id, why));
+        let verification = host.snapshot().await["run"]["verification"].clone();
+        assert_eq!(verification["outcome"], "unknown", "{code}");
+        assert_eq!(verification["reason"], code);
+        assert_eq!(verification["results"], json!([]));
+        // A late report of the commands cannot make it a pass, or a failure.
+        host.report(&report(&id, vec![passed(&check)]));
+        host.report(&report(
+            &id,
+            vec![result(&check, CheckState::Failed, Some(1))],
+        ));
+        host.report(&stopped(&id, Cancelled::Stopped));
+        host.report(&stopped(&id, Cancelled::Superseded));
+        let verification = host.snapshot().await["run"]["verification"].clone();
+        assert_eq!(verification["outcome"], "unknown", "{code}");
+        assert_eq!(verification["reason"], code);
+        assert_eq!(verification["results"], json!([]));
+        // The owner may check again; the old round stays as it was.
+        let (status, body) = host.again(json!({})).await;
+        assert_eq!(status, 202, "{body}");
+        assert_eq!(body["round"]["seq"], 2);
+        let rounds = host.rounds().await;
+        assert_eq!(rounds["rounds"][1]["reason"], code);
+    }
+}
+
+#[tokio::test]
+async fn a_round_lost_with_the_link_still_takes_what_the_node_says_it_did() {
+    use pirc_protocol::run_checks::Cancelled;
+    let check = spec("Tests", "cargo test");
+    let host = host();
+    host.declare(std::slice::from_ref(&check));
+    // Lost with the link: the real result may still arrive.
+    let first = begin_automatic(&host).await.unwrap();
+    host.app.on_node_disconnect("node");
+    let id = json!({ "roundId": first.id, "runId": "run-1" });
+    host.report(&report(&id, vec![passed(&check)]));
+    assert_eq!(
+        host.snapshot().await["run"]["verification"]["outcome"],
+        "verified"
+    );
+    // Lost with the link, then it turns out the node had stopped it.
+    let (_, body) = host.again(json!({})).await;
+    let second = body["round"].clone();
+    host.app.on_node_disconnect("node");
+    assert_eq!(
+        host.snapshot().await["run"]["verification"]["reason"],
+        reason::NODE_LOST
+    );
+    host.report(&stopped(&second, Cancelled::Superseded));
+    assert_eq!(
+        host.snapshot().await["run"]["verification"]["reason"],
+        reason::SUPERSEDED
+    );
+    // A round given up on for other reasons is not changed by a report either.
+    let (_, body) = host.again(json!({})).await;
+    let third = body["round"].clone();
+    {
+        let conn = host.app.db.lock();
+        store::finish_round(
+            &conn,
+            third["roundId"].as_str().unwrap(),
+            &Ending::unknown(reason::REFUSED),
+            1,
+        )
+        .unwrap();
+    }
+    host.report(&report(&third, vec![passed(&check)]));
+    let verification = host.snapshot().await["run"]["verification"].clone();
+    assert_eq!(verification["outcome"], "unknown");
+    assert_eq!(verification["reason"], reason::REFUSED);
 }

@@ -48,12 +48,13 @@ impl Settings {
     }
 }
 
-/// The declared checks of a workspace (none, until the owner declares some).
-pub fn settings(conn: &Connection, workspace_id: &str) -> ApiResult<Settings> {
+/// The checks `owner` declared for a workspace (none, until they declare
+/// some). Each account has its own.
+pub fn settings(conn: &Connection, workspace_id: &str, owner: &str) -> ApiResult<Settings> {
     let row = conn
         .query_row(
-            "SELECT revision, timeout_seconds, checks_json, updated_at FROM workspace_checks WHERE workspace_id=?1",
-            [workspace_id],
+            "SELECT revision, timeout_seconds, checks_json, updated_at FROM workspace_checks WHERE workspace_id=?1 AND owner_user=?2",
+            params![workspace_id, owner],
             |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
@@ -80,20 +81,20 @@ pub fn settings(conn: &Connection, workspace_id: &str) -> ApiResult<Settings> {
     })
 }
 
-/// Replace a workspace's declared checks (already validated). With
+/// Replace the checks `owner` declared for a workspace (already validated). With
 /// `expected`, the revision the editor read: a different one is 409
 /// `stale_checks`, so two editors never overwrite each other unseen.
 pub fn put_settings(
     conn: &Connection,
     workspace_id: &str,
-    user: &str,
+    owner: &str,
     expected: Option<i64>,
     checks: &[CheckSpec],
     timeout_seconds: u32,
     now: i64,
 ) -> ApiResult<Settings> {
     atomic(conn, |conn| {
-        let current = settings(conn, workspace_id)?;
+        let current = settings(conn, workspace_id, owner)?;
         if expected.is_some_and(|revision| revision != current.revision) {
             return Err(ApiError::new(
                 409,
@@ -103,21 +104,21 @@ pub fn put_settings(
         }
         let revision = current.revision + 1;
         conn.execute(
-            "INSERT INTO workspace_checks(workspace_id, revision, timeout_seconds, checks_json, updated_by, updated_at)
+            "INSERT INTO workspace_checks(workspace_id, owner_user, revision, timeout_seconds, checks_json, updated_at)
              VALUES(?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(workspace_id) DO UPDATE SET revision=excluded.revision,
+             ON CONFLICT(workspace_id, owner_user) DO UPDATE SET revision=excluded.revision,
                timeout_seconds=excluded.timeout_seconds, checks_json=excluded.checks_json,
-               updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+               updated_at=excluded.updated_at",
             params![
                 workspace_id,
+                owner,
                 revision,
                 timeout_seconds,
                 serde_json::to_string(checks).map_err(|_| ApiError::internal())?,
-                user,
                 now
             ],
         )?;
-        settings(conn, workspace_id)
+        settings(conn, workspace_id, owner)
     })
 }
 
@@ -324,9 +325,11 @@ impl Ending {
     }
 }
 
-/// End a round that is `checking`, or `unknown` (a report that came after the
-/// round was given up on is still what that round returned). A round that has
-/// a real outcome is never changed. The new state of the round, or `None`.
+/// End a round that is `checking`, or `unknown` because its result was lost
+/// (`node_lost`, `no_answer` or `gateway_restarted`: a report that came after
+/// the round was given up on is still what that round returned). A round that has
+/// a real outcome, or that was stopped, is never changed. The new state of
+/// the round, or `None`.
 pub fn finish_round(
     conn: &Connection,
     id: &str,
@@ -340,7 +343,8 @@ pub fn finish_round(
     };
     let changed = conn.execute(
         "UPDATE run_check_rounds SET outcome=?2, reason=?3, results_json=?4, finished_at=?5
-         WHERE id=?1 AND outcome IN ('checking','unknown')",
+         WHERE id=?1 AND (outcome='checking'
+           OR (outcome='unknown' AND reason IN ('node_lost','no_answer','gateway_restarted')))",
         params![id, ending.outcome.as_str(), ending.reason, results, now],
     )?;
     if changed == 0 {
