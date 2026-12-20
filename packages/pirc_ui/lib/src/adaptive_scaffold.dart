@@ -10,6 +10,7 @@ part 'pane_transition.dart';
 part 'pane_edge_gesture.dart';
 part 'pane_side.dart';
 part 'pane_presentation.dart';
+part 'pane_flight.dart';
 
 /// The base content identity (no open item). Content identities never equal
 /// this object because they come from widget keys or runtime types.
@@ -144,6 +145,7 @@ class AdaptiveScaffold extends StatefulWidget {
     this.onBack,
     this.backPreview,
     this.paneController,
+    this.avatarMovement = true,
   });
 
   final List<PircDestination> destinations;
@@ -212,6 +214,11 @@ class AdaptiveScaffold extends StatefulWidget {
   /// endpoint anchors.
   final PircPaneController? paneController;
 
+  /// Whether a pot's avatar flies between visible pane anchors during a pane
+  /// transition. Independent of normal page navigation: turning it off only
+  /// skips the overlay.
+  final bool avatarMovement;
+
   @override
   State<AdaptiveScaffold> createState() => _AdaptiveScaffoldState();
 }
@@ -238,6 +245,18 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     value: 0,
     animationBehavior: AnimationBehavior.preserve,
   );
+  late final AnimationController _flightAnim = AnimationController(
+    vsync: this,
+    duration: PircMotion.flight,
+    value: 0,
+    animationBehavior: AnimationBehavior.preserve,
+  );
+  _ActivePaneFlight? _flight;
+  _PendingPaneFlight? _pendingFlight;
+  int _flightToken = 0;
+  bool _flightSuppressed = false;
+  bool _flightEndpointCheckScheduled = false;
+
   _SidePhase _sidePhase = _SidePhase.hidden;
   double _sideProgress = 0;
   double? _sideAnimationTarget;
@@ -250,6 +269,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
   FocusNode? _sideGestureFocus;
   FocusNode? _sideReturnFocus;
   double _currentHostWidth = 0;
+  double _currentHostHeight = 0;
   double _sideGestureHostWidth = 0;
   Object? _sideGestureTarget;
   bool _sideRouteActive = true;
@@ -304,6 +324,8 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     _anim.value = 1;
     _anim.addListener(_onAnimTick);
     _anim.addStatusListener(_onAnimStatus);
+    _flightAnim.addListener(_onFlightAnimTick);
+    _flightAnim.addStatusListener(_onFlightAnimStatus);
     _sideWidget = widget.side;
     _sideProgress = widget.side != null ? 1 : 0;
     _sidePhase = widget.side != null ? _SidePhase.open : _SidePhase.hidden;
@@ -321,6 +343,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     final previous = _policy;
     _policy = policy;
     if (previous != null && previous != policy) {
+      _onFlightPolicyChange(policy);
       _applyMotionChange(policy);
       _applySideMotionChange(policy);
     }
@@ -334,6 +357,22 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       _attachController(widget.paneController);
       _publish();
     }
+    if (oldWidget.avatarMovement && !widget.avatarMovement) {
+      final pendingPane =
+          _pendingFlight != null &&
+          _pendingFlight!.kind == _PaneFlightKind.transition;
+      _retractPaneFlight(
+        suppressUntilIdle: _phase != PircPanePhase.idle || pendingPane,
+        rebuild: false,
+      );
+    }
+    final oldId = _contentId;
+    final content = widget.content;
+    final newId = _paneIdentityOf(content);
+    final contentChanged = newId != oldId;
+    if (!contentChanged) {
+      _maybeScheduleSideFlight(oldWidget.side, widget.side);
+    }
     _onSideWidgetUpdated(oldWidget.side, widget.side);
     _scheduleSideGestureGateCheck();
     if (_phase == PircPanePhase.dragging &&
@@ -341,13 +380,11 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
         (!widget.canGoBack || widget.onBack == null)) {
       _markStaleBackGesture();
     }
-    final oldId = _contentId;
-    final content = widget.content;
-    final newId = _paneIdentityOf(content);
-    if (newId == oldId) {
+    if (!contentChanged) {
       _updateEntryWidget(oldId, content);
       return;
     }
+    _onPaneContentChangedForFlight(newId);
     _contentId = newId;
     switch (_phase) {
       case PircPanePhase.idle:
@@ -367,6 +404,9 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     _anim.removeListener(_onAnimTick);
     _anim.removeStatusListener(_onAnimStatus);
     _anim.dispose();
+    _flightAnim.removeListener(_onFlightAnimTick);
+    _flightAnim.removeStatusListener(_onFlightAnimStatus);
+    _flightAnim.dispose();
     _sideAnim.removeListener(_onSideAnimTick);
     _sideAnim.removeStatusListener(_onSideAnimStatus);
     _sideAnim.dispose();
@@ -406,6 +446,10 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     if (mounted) setState(() {});
   }
 
+  void _flightRebuild() {
+    if (mounted) setState(() {});
+  }
+
   // ---------------------------------------------------------------------------
   // Back gesture / predictive hook.
 
@@ -438,6 +482,11 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     if (_phase == PircPanePhase.idle) {
       final source = _active;
       if (source == null) return false;
+      if (_flight != null || _pendingFlight != null) {
+        _retractPaneFlight(suppressUntilIdle: true, rebuild: false);
+      } else {
+        _schedulePaneFlight(PircPaneDirection.back);
+      }
       _outgoing = source;
       _active = null;
       _preview = null;
@@ -459,6 +508,11 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     if (_phase == PircPanePhase.forward) {
       final source = _active;
       if (source == null) return false;
+      if (_flight != null || _pendingFlight != null) {
+        _retractPaneFlight(suppressUntilIdle: true, rebuild: false);
+      } else {
+        _flightSuppressed = true;
+      }
       final previous = _outgoing;
       final topFraction = 1 - _progress.clamp(0.0, 1.0);
       _anim.stop();
@@ -529,6 +583,8 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
   }
 
   void _completeCancelNow() {
+    _retractPaneFlight(rebuild: false);
+    _flightSuppressed = false;
     if (_outgoing != null) _active = _outgoing;
     _outgoing = null;
     _preview = null;
@@ -561,11 +617,13 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     _backCommitted = true;
     _direction = PircPaneDirection.back;
     _phase = PircPanePhase.back;
-    _progress = _progress.clamp(0.0, 1.0);
+    final resumeProgress = _progress.clamp(0.0, 1.0).toDouble();
+    _progress = resumeProgress;
     _anim.stop();
     _anim.value = _progress;
     _publish();
     _beginAnimationTo(1);
+    _startFlightBackFromDrag(resumeProgress);
     if (mounted) setState(() {});
     onBack();
   }
@@ -729,6 +787,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       if (source != null && currentId == source.identity) {
         // The app's back callback did not move away from the source; keep the
         // current content instead of losing it behind the list.
+        _completePaneFlight(rebuild: false);
         _active = source;
         _outgoing = null;
         _preview = null;
@@ -744,6 +803,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
         _recordBackDestination(currentId);
       }
     } else if (wasPhase == PircPanePhase.cancelling) {
+      _retractPaneFlight(rebuild: false);
       if (_outgoing != null) _active = _outgoing;
       _outgoing = null;
       _preview = null;
@@ -751,6 +811,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       _direction = PircPaneDirection.forward;
       _progress = 1;
     }
+    _flightSuppressed = false;
     _backCommitted = false;
     _staleBackGesture = false;
     _gesturePaneWidth = null;
@@ -796,6 +857,8 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
   }
 
   void _settleOffIdle(_PaneEntry? active, Object destinationId) {
+    _retractPaneFlight(rebuild: false);
+    _flightSuppressed = false;
     _active = active;
     _outgoing = null;
     _preview = null;
@@ -863,6 +926,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       _backCommitted = false;
       _anim.stop();
       _anim.value = 0;
+      _schedulePaneFlight(PircPaneDirection.back);
       _publish();
       _beginAnimationTo(1);
       return;
@@ -886,6 +950,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     _backCommitted = false;
     _anim.stop();
     _anim.value = 0;
+    _schedulePaneFlight(PircPaneDirection.forward);
     _publish();
     _beginAnimationTo(1);
   }
@@ -1165,6 +1230,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       final previous = _policy;
       _policy = policy;
       if (previous != null && previous != policy) {
+        _onFlightPolicyChange(policy);
         _applyMotionChange(policy);
         _applySideMotionChange(policy);
       }
@@ -1176,6 +1242,11 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
           final layout = PircLayout.forWidth(constraints.maxWidth);
           _currentLayout = layout;
           _currentHostWidth = constraints.maxWidth;
+          _currentHostHeight = constraints.maxHeight;
+          _checkFlightLayout(
+            layout,
+            Size(constraints.maxWidth, constraints.maxHeight),
+          );
           _checkSideGestureLayout(layout);
           _checkSideGestureInternalState();
           final colors = PircColorTokens.of(context);
@@ -1256,19 +1327,25 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
               !widget.sideFullPage &&
               widget.side != null &&
               widget.onSideDismiss != null;
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              scaffold,
-              if (sideActionable)
-                Positioned(
-                  left: 0,
-                  top: 0,
-                  width: 0,
-                  height: 0,
-                  child: _SideKeyboardWatcher(onOpened: _onSideKeyboardOpened),
-                ),
-            ],
+          return _PircPaneFlightScope(
+            flight: _flight,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                scaffold,
+                if (sideActionable)
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    width: 0,
+                    height: 0,
+                    child: _SideKeyboardWatcher(
+                      onOpened: _onSideKeyboardOpened,
+                    ),
+                  ),
+                ?_buildPaneFlightOverlay(context),
+              ],
+            ),
           );
         },
       ),

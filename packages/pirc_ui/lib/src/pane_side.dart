@@ -499,6 +499,7 @@ extension _PaneSideState on _AdaptiveScaffoldState {
 
   bool _beginSideDismiss() {
     if (!_canStartSideDismiss()) return false;
+    _beginSidePanelDragFlight();
     _sideAnim.stop();
     _sidePhase = _SidePhase.dragging;
     _sideProgress = 1;
@@ -602,6 +603,7 @@ extension _PaneSideState on _AdaptiveScaffoldState {
     _sidePhase = _SidePhase.closing;
     _sideDragCommitted = true;
     _sideDragStale = false;
+    _startSideFlightCloseFromDrag(1 - _sideProgress.clamp(0.0, 1.0));
     if (_currentPolicy.isOff) {
       _sideAnim.stop();
       _sideAnim.value = 0;

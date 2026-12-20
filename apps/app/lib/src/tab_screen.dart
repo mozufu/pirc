@@ -28,6 +28,7 @@ import 'chat/pot_settings_screen.dart';
 import 'chat/retire_screen.dart';
 import 'chat/thread_data.dart';
 import 'connection/connection.dart';
+import 'preferences.dart';
 import 'router.dart';
 import 'shell/app_drawer.dart';
 import 'work/new_conversation/new_conversation_screen.dart';
@@ -212,6 +213,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
     final back = open == null ? null : resolveBack();
     final canGoBack = content != null && back != null;
     final drawerOpen = ref.watch(drawerOpenProvider);
+    final avatarMovement = ref.watch(avatarMovementProvider);
     final blocked = ref.watch(connectionProvider.select(isBackInputBlocked));
     // Establish inherited-route/TickerMode dependencies so hiding the branch
     // or pushing a route on its navigator rebuilds this tab and disables its
@@ -392,6 +394,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
             onBack: paneBackEnabled ? localBack : null,
             backPreview: preview,
             paneController: _pane,
+            avatarMovement: avatarMovement,
             placeholder: _Empty(text: l10n.nothingOpen),
           ),
         ),
