@@ -12,6 +12,7 @@ import 'package:pirc_app/src/platform/app_icon.dart';
 import 'package:pirc_app/src/platform/files.dart';
 import 'package:pirc_app/src/platform/links.dart';
 import 'package:pirc_app/src/platform/media.dart';
+import 'package:pirc_app/src/platform/network_hint.dart';
 import 'package:pirc_app/src/platform/notifications.dart';
 import 'package:pirc_app/src/platform/push.dart';
 import 'package:pirc_app/src/platform/scanner.dart';
@@ -188,6 +189,26 @@ class _Transport implements Transport {
   void close() {}
 }
 
+/// What the device says about its network, by hand. Online until [set] says
+/// otherwise.
+class FakeNetworkHint implements NetworkHint {
+  FakeNetworkHint({this.online = true});
+
+  bool online;
+  final _changes = StreamController<bool>.broadcast();
+
+  void set(bool value) {
+    online = value;
+    _changes.add(value);
+  }
+
+  @override
+  Future<bool> current() async => online;
+
+  @override
+  Stream<bool> get changes => _changes.stream;
+}
+
 /// Saved state for [pumpApp].
 class Saved {
   Saved({Map<String, Object>? prefs, Map<String, String>? secrets})
@@ -269,6 +290,7 @@ Future<ProviderContainer> pumpApp(
   NotificationsPlatform? notifications,
   FilesPlatform? files,
   AppIconPlatform? appIcon,
+  FakeNetworkHint? network,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, height);
@@ -298,6 +320,7 @@ Future<ProviderContainer> pumpApp(
       notificationsPlatformProvider.overrideWithValue(notifications),
       filesPlatformProvider.overrideWithValue(files),
       appIconPlatformProvider.overrideWithValue(appIcon),
+      networkHintProvider.overrideWithValue(network ?? FakeNetworkHint()),
       webOriginProvider.overrideWithValue(
         webOrigin ?? Uri.parse('https://gateway.test/'),
       ),
