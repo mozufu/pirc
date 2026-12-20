@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/gallery.dart';
@@ -573,6 +574,43 @@ void main() {
         const HandoverItem(kind: 'Duty', title: 'Watch', subtitle: 'Daily'),
       );
       expect(tester.getSize(find.byKey(const Key('handover-to'))).height, 36);
+    });
+  });
+
+  group('NeedsYouIcon', () {
+    testWidgets('is an outlined alert mark with tooltip and one name', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pump(tester, const NeedsYouIcon('Needs you'));
+      final icon = tester.widget<Icon>(find.byIcon(LucideIcons.circleAlert));
+      expect(
+        tester.getSize(find.byType(NeedsYouIcon)),
+        const Size.square(PircSize.iconInline),
+      );
+      expect(icon.size, PircSize.iconInline);
+      expect(icon.color, light['text.warning']);
+      expect(find.text('Needs you'), findsNothing);
+      expect(find.byTooltip('Needs you'), findsOneWidget);
+      expect(find.bySemanticsLabel('Needs you'), findsOneWidget);
+      final data = tester
+          .getSemantics(find.bySemanticsLabel('Needs you'))
+          .getSemanticsData();
+      expect(data.label, 'Needs you');
+      expect(data.tooltip, isEmpty);
+
+      final dark = PircTheme.colors(Brightness.dark);
+      await _pump(
+        tester,
+        const NeedsYouIcon('Needs you'),
+        brightness: Brightness.dark,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Icon>(find.byIcon(LucideIcons.circleAlert)).color,
+        dark['text.warning'],
+      );
+      handle.dispose();
     });
   });
 

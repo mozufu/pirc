@@ -382,7 +382,7 @@ class WorkRow extends ConsumerWidget {
                 ),
                 if (item.needsYou) ...[
                   const SizedBox(height: 4),
-                  NeedsYouPill(l10n.needsYouPill),
+                  NeedsYouIcon(l10n.needsYouPill),
                 ],
               ],
             ),

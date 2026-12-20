@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
@@ -254,7 +255,7 @@ void main() {
       ),
       findsNothing,
     );
-    expect(find.text('Needs you'), findsWidgets);
+    expect(find.text('Needs you'), findsOneWidget);
     expect(find.text('10:42'), findsOneWidget);
     expect(find.text('Yesterday'), findsOneWidget);
     // The Work tab badge counts Needs you.
@@ -576,6 +577,81 @@ void main() {
         isEmpty,
       );
     });
+  });
+
+  testWidgets(
+    'needs-you rows show one compact alert icon, tooltip and accessible name',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pumpWork(tester);
+      final warning = PircTheme.colors(Brightness.light)['text.warning'];
+      final marks = find.byType(NeedsYouIcon);
+      expect(marks, findsNWidgets(2));
+      expect(
+        find.text('Needs you'),
+        findsOneWidget,
+        reason: 'filter chip only',
+      );
+      expect(find.byTooltip('Needs you'), findsNWidgets(2));
+      for (final element in marks.evaluate()) {
+        final mark = find.byElementPredicate(
+          (candidate) => candidate == element,
+        );
+        expect(tester.getSize(mark), const Size.square(PircSize.iconInline));
+        expect(
+          find.descendant(of: mark, matching: find.byType(Text)),
+          findsNothing,
+        );
+        final icon = tester.widget<Icon>(
+          find.descendant(of: mark, matching: find.byType(Icon)),
+        );
+        expect(icon.icon, LucideIcons.circleAlert);
+        expect(icon.size, PircSize.iconInline);
+        expect(icon.color, warning);
+      }
+      for (final title in [
+        'Check the nightly test  From Tester',
+        'Compare three API specs  From Butler',
+      ]) {
+        final row = find.ancestor(
+          of: find.text(title, findRichText: true),
+          matching: find.byType(WorkRow),
+        );
+        final data = tester.getSemantics(row).getSemanticsData();
+        expect('Needs you'.allMatches(data.label).length, 1, reason: title);
+        expect(data.tooltip, isEmpty, reason: title);
+      }
+      handle.dispose();
+    },
+  );
+
+  testWidgets('the needs-you icon keeps its localized tooltip and name', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await pumpApp(
+      tester,
+      gateway: WorkFixture().install(),
+      width: 375,
+      location: '/work',
+      saved: Saved(
+        prefs: {
+          PrefKeys.gatewayUrl: 'https://gateway.test/',
+          PrefKeys.language: 'zh-TW',
+        },
+      ),
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+    );
+    expect(find.byTooltip('待你'), findsNWidgets(2));
+    expect(find.text('待你'), findsNothing);
+    final row = find.ancestor(
+      of: find.textContaining('Check the nightly test', findRichText: true),
+      matching: find.byType(WorkRow),
+    );
+    final data = tester.getSemantics(row).getSemanticsData();
+    expect('待你'.allMatches(data.label).length, 1);
+    expect(data.tooltip, isEmpty);
+    handle.dispose();
   });
 
   group('golden images', () {

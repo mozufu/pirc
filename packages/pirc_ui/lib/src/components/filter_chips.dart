@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../theme.dart';
 import '../tokens.g.dart';
@@ -132,26 +133,23 @@ class StateDot extends StatelessWidget {
   }
 }
 
-/// The small "Needs you" pill at the end of a row (`status.warningSoft`).
-class NeedsYouPill extends StatelessWidget {
-  const NeedsYouPill(this.label, {super.key});
+/// The compact "Needs you" mark at the end of a row: an outlined alert icon
+/// in `text.warning`, with [label] as its tooltip and accessible name.
+class NeedsYouIcon extends StatelessWidget {
+  const NeedsYouIcon(this.label, {super.key});
   final String label;
 
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: colors['status.warningSoft'],
-        borderRadius: BorderRadius.circular(PircRadius.pill),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: colors['text.warning'],
-          fontWeight: FontWeight.w600,
-        ),
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: Icon(
+        LucideIcons.circleAlert,
+        size: PircSize.iconInline,
+        color: colors['text.warning'],
+        semanticLabel: label,
       ),
     );
   }
