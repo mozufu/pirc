@@ -111,6 +111,8 @@ class ThreadController extends Notifier<ThreadView> {
 
   bool _reading = false;
   bool _again = false;
+  int _historyRun = 0;
+  bool _historyLoading = false;
 
   /// The read position the Gateway has, as far as this device knows.
   int _readSeq = 0;
@@ -125,8 +127,10 @@ class ThreadController extends Notifier<ThreadView> {
       (_, _) => refresh(),
     );
     ref.listen(apiProvider, (before, now) {
+      if (!identical(before, now)) cancelHistoryLoad();
       if (before == null && now != null) refresh();
     });
+    ref.onDispose(cancelHistoryLoad);
     Future.microtask(refresh);
     return const ThreadView();
   }
@@ -179,6 +183,81 @@ class ThreadController extends Notifier<ThreadView> {
     }
   }
 
+  /// Whether [loadAllHistory] is paging older messages.
+  bool get loadingAllHistory => _historyLoading;
+
+  /// Stops [loadAllHistory] after the request in flight and drops its
+  /// result. Starting a new read supersedes the previous one too.
+  void cancelHistoryLoad() {
+    _historyRun++;
+    _historyLoading = false;
+  }
+
+  /// Loads every page before the oldest loaded message, merging each page
+  /// as it arrives so a search sees the whole history.
+  ///
+  /// Returns true when no older page remains. Returns false when cancelled
+  /// or when the connection changed (another account or Gateway), dropping
+  /// a late page. Throws when a page fails; pages already merged stay.
+  Future<bool> loadAllHistory() async {
+    final run = ++_historyRun;
+    _historyLoading = true;
+    bool stale() => !ref.mounted || run != _historyRun;
+    try {
+      while (true) {
+        if (stale()) return false;
+        final view = state;
+        final thread = view.thread;
+        final api = ref.read(apiProvider);
+        if (thread == null) return false;
+        if (!view.hasOlder || view.messages.isEmpty) return true;
+        if (api == null) throw const NotConnected();
+        final before = view.messages.first.seq;
+        final List<ThreadMessage> page;
+        try {
+          page = await ThreadsApi(api).messages(thread.id, before: before);
+        } on Object {
+          if (stale()) return false;
+          rethrow;
+        }
+        if (stale()) return false;
+        if (!identical(ref.read(apiProvider), api)) return false;
+        final current = state;
+        if (current.thread?.id != thread.id) return false;
+        if (page.isEmpty) {
+          state = current.copyWith(hasOlder: false, loadingOlder: false);
+          return true;
+        }
+        final older = [
+          for (final message in page)
+            if (message.seq < before) message,
+        ];
+        if (older.isEmpty) {
+          // A page that does not move `before` cannot advance the read.
+          state = current.copyWith(hasOlder: false, loadingOlder: false);
+          return true;
+        }
+        // The Gateway returns each page oldest first, strictly before the
+        // cursor. Only a concurrent refresh can cause an overlap or gap.
+        if (current.messages.isEmpty || current.messages.first.seq != before) {
+          continue;
+        }
+        state = current.copyWith(
+          messages: [...older, ...current.messages],
+          hasOlder: page.length >= threadPageSize,
+          loadingOlder: false,
+        );
+        if (page.length < threadPageSize) return true;
+        if (state.messages.isEmpty || state.messages.first.seq >= before) {
+          state = state.copyWith(hasOlder: false);
+          return true;
+        }
+      }
+    } finally {
+      if (run == _historyRun) _historyLoading = false;
+    }
+  }
+
   /// Loads the page before the oldest loaded message.
   Future<void> loadOlder() async {
     final view = state;
@@ -188,18 +267,26 @@ class ThreadController extends Notifier<ThreadView> {
         api == null ||
         !view.hasOlder ||
         view.loadingOlder ||
+        _historyLoading ||
         view.messages.isEmpty) {
       return;
     }
+    final before = view.messages.first.seq;
     state = view.copyWith(loadingOlder: true);
     try {
-      final page = await ThreadsApi(
-        api,
-      ).messages(thread.id, before: view.messages.first.seq);
+      final page = await ThreadsApi(api).messages(thread.id, before: before);
       if (!ref.mounted) return;
+      if (!identical(ref.read(apiProvider), api)) {
+        state = state.copyWith(loadingOlder: false);
+        return;
+      }
+      final older = [
+        for (final message in page)
+          if (message.seq < before) message,
+      ];
       state = state.copyWith(
-        messages: _merge(page, state.messages),
-        hasOlder: page.length >= threadPageSize,
+        messages: _merge(older, state.messages),
+        hasOlder: page.length >= threadPageSize && older.isNotEmpty,
         loadingOlder: false,
       );
     } on PircException {

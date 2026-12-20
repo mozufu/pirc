@@ -5205,6 +5205,41 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stopThisReply => 'Stop this reply';
 
   @override
+  String get showFullMessage => 'Show full message';
+
+  @override
+  String get collapseMessage => 'Collapse';
+
+  @override
+  String get copyWholeMessage => 'Copy whole message';
+
+  @override
+  String get jumpToNewMessages => 'New messages';
+
+  @override
+  String get searchMessages => 'Search messages';
+
+  @override
+  String get searchHistoryFailed => 'Could not search all messages.';
+
+  @override
+  String get searchNoMatches => 'No matches';
+
+  @override
+  String get previousMatch => 'Previous match';
+
+  @override
+  String get nextMatch => 'Next match';
+
+  @override
+  String get searchHistoryLoading => 'Searching older messages…';
+
+  @override
+  String searchMatchCount(int current, int total) {
+    return '$current of $total';
+  }
+
+  @override
   String get replyStopping => 'Stopping reply…';
 
   @override

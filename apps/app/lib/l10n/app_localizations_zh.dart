@@ -4943,6 +4943,41 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stopThisReply => '停止這次回覆';
 
   @override
+  String get showFullMessage => '顯示完整訊息';
+
+  @override
+  String get collapseMessage => '收合';
+
+  @override
+  String get copyWholeMessage => '複製整則';
+
+  @override
+  String get jumpToNewMessages => '新訊息';
+
+  @override
+  String get searchMessages => '搜尋訊息';
+
+  @override
+  String get searchHistoryFailed => '無法搜尋全部訊息。';
+
+  @override
+  String get searchNoMatches => '找不到符合的訊息';
+
+  @override
+  String get previousMatch => '上一筆';
+
+  @override
+  String get nextMatch => '下一筆';
+
+  @override
+  String get searchHistoryLoading => '正在搜尋較早的訊息…';
+
+  @override
+  String searchMatchCount(int current, int total) {
+    return '第 $current 筆，共 $total 筆';
+  }
+
+  @override
   String get replyStopping => '正在停止回覆…';
 
   @override

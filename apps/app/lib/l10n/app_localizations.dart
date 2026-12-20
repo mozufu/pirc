@@ -8834,6 +8834,72 @@ abstract class AppLocalizations {
   /// **'Stop this reply'**
   String get stopThisReply;
 
+  /// No description provided for @showFullMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Show full message'**
+  String get showFullMessage;
+
+  /// No description provided for @collapseMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Collapse'**
+  String get collapseMessage;
+
+  /// No description provided for @copyWholeMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy whole message'**
+  String get copyWholeMessage;
+
+  /// No description provided for @jumpToNewMessages.
+  ///
+  /// In en, this message translates to:
+  /// **'New messages'**
+  String get jumpToNewMessages;
+
+  /// No description provided for @searchMessages.
+  ///
+  /// In en, this message translates to:
+  /// **'Search messages'**
+  String get searchMessages;
+
+  /// No description provided for @searchHistoryFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not search all messages.'**
+  String get searchHistoryFailed;
+
+  /// No description provided for @searchNoMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No matches'**
+  String get searchNoMatches;
+
+  /// No description provided for @previousMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous match'**
+  String get previousMatch;
+
+  /// No description provided for @nextMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Next match'**
+  String get nextMatch;
+
+  /// No description provided for @searchHistoryLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Searching older messages…'**
+  String get searchHistoryLoading;
+
+  /// No description provided for @searchMatchCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{current} of {total}'**
+  String searchMatchCount(int current, int total);
+
   /// No description provided for @replyStopping.
   ///
   /// In en, this message translates to:

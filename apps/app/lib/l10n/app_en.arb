@@ -3435,6 +3435,23 @@
     }
   },
   "stopThisReply": "Stop this reply",
+  "showFullMessage": "Show full message",
+  "collapseMessage": "Collapse",
+  "copyWholeMessage": "Copy whole message",
+  "jumpToNewMessages": "New messages",
+  "searchMessages": "Search messages",
+  "searchHistoryFailed": "Could not search all messages.",
+  "searchNoMatches": "No matches",
+  "previousMatch": "Previous match",
+  "nextMatch": "Next match",
+  "searchHistoryLoading": "Searching older messages…",
+  "searchMatchCount": "{current} of {total}",
+  "@searchMatchCount": {
+    "placeholders": {
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
   "replyStopping": "Stopping reply…",
   "replyFailed": "{name} could not reply",
   "@replyFailed": {
