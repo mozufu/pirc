@@ -49,19 +49,62 @@ class HandoffLabelEntry {
 
   /// Stable identity across refreshes and backfill pages.
   String get key => '$handoverId:$kind:$ref';
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HandoffLabelEntry &&
+          other.handoverId == handoverId &&
+          other.threadId == threadId &&
+          other.messageId == messageId &&
+          other.fromPotId == fromPotId &&
+          other.toKind == toKind &&
+          other.toPotId == toPotId &&
+          other.createdAt == createdAt &&
+          other.appliedAt == appliedAt &&
+          other.revision == revision &&
+          other.kind == kind &&
+          other.ref == ref &&
+          other.title == title;
+
+  @override
+  int get hashCode => Object.hash(
+    handoverId,
+    threadId,
+    messageId,
+    fromPotId,
+    toKind,
+    toPotId,
+    createdAt,
+    appliedAt,
+    revision,
+    kind,
+    ref,
+    title,
+  );
 }
 
 /// The confirmed handoff labels of [threadId], oldest handover first, in the
-/// handover's item order. Duplicate occurrences of one handoff ID merge to its
-/// latest revision, and stopped items (those that did not move) show nothing.
+/// handover's item order. Duplicate records for one handoff ID merge to the
+/// latest revision first, before state, thread or source filtering, so a late
+/// older applied copy can never revive a rejected or re-sourced handover.
+/// Stopped items (those that did not move) show nothing.
 List<HandoffLabelEntry> handoffLabelsForThread(
   Iterable<Handover> handovers, {
   required String threadId,
 }) {
   if (threadId.isEmpty) return const [];
-  final byId = <String, Handover>{};
+  final latestById = <String, Handover>{};
   for (final handover in handovers) {
-    if (handover.id.isEmpty || handover.state != 'applied') continue;
+    if (handover.id.isEmpty) continue;
+    final previous = latestById[handover.id];
+    if (previous == null || handover.revision >= previous.revision) {
+      latestById[handover.id] = handover;
+    }
+  }
+  final applied = <Handover>[];
+  for (final handover in latestById.values) {
+    if (handover.state != 'applied') continue;
     final sourceThread = handover.threadId;
     final sourceMessage = handover.messageId;
     if (sourceThread == null ||
@@ -70,18 +113,14 @@ List<HandoffLabelEntry> handoffLabelsForThread(
       continue;
     }
     if (sourceMessage == null || sourceMessage.isEmpty) continue;
-    final previous = byId[handover.id];
-    if (previous == null || handover.revision >= previous.revision) {
-      byId[handover.id] = handover;
-    }
+    applied.add(handover);
   }
-  final ordered = byId.values.toList()
-    ..sort((a, b) {
-      final byTime = a.createdAt.compareTo(b.createdAt);
-      return byTime != 0 ? byTime : a.id.compareTo(b.id);
-    });
+  applied.sort((a, b) {
+    final byTime = a.createdAt.compareTo(b.createdAt);
+    return byTime != 0 ? byTime : a.id.compareTo(b.id);
+  });
   final entries = <HandoffLabelEntry>[];
-  for (final handover in ordered) {
+  for (final handover in applied) {
     final seen = <String>{};
     for (final item in handover.items) {
       if (item.fit == 'stop') continue;

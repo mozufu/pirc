@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -10,6 +12,7 @@ import '../format.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'handoff_data.dart';
+import 'handoff_index.dart';
 import 'pot_avatar_adapter.dart';
 import 'thread_data.dart';
 import 'work_card_state.dart';
@@ -25,11 +28,11 @@ import 'work_card_state.dart';
 class MessageHandoffLabels extends ConsumerStatefulWidget {
   const MessageHandoffLabels({
     super.key,
-    required this.threadId,
+    required this.handoffKey,
     required this.messageId,
   });
 
-  final String threadId;
+  final ThreadHandoffKey handoffKey;
   final String messageId;
 
   @override
@@ -39,22 +42,29 @@ class MessageHandoffLabels extends ConsumerStatefulWidget {
 
 class _MessageHandoffLabelsState extends ConsumerState<MessageHandoffLabels> {
   Set<String>? _seen;
-  List<Handover>? _lastLoaded;
 
   @override
   Widget build(BuildContext context) {
-    final async = ref.watch(handoversProvider);
-    final loaded = async.value;
-    if (loaded != null) _lastLoaded = loaded;
-    final handovers = loaded ?? _lastLoaded;
-    if (handovers == null) return const SizedBox.shrink();
-    final entries = [
-      for (final entry in handoffLabelsForThread(
-        handovers,
-        threadId: widget.threadId,
-      ))
-        if (entry.messageId == widget.messageId) entry,
-    ];
+    final selection = ref.watch(
+      handoffLabelIndexProvider(widget.handoffKey).select((value) {
+        final index = value.value;
+        if (index == null) {
+          return HandoffMessageSelection(
+            ready: value.hasError && !value.isLoading,
+            labels: const [],
+          );
+        }
+        return HandoffMessageSelection(
+          ready: true,
+          labels: index.forMessage(widget.messageId),
+        );
+      }),
+    );
+    if (!selection.ready) {
+      _seen = null;
+      return const SizedBox.shrink();
+    }
+    final entries = selection.labels;
     final keys = {for (final entry in entries) entry.key};
     final added = <String>{};
     final seen = _seen;
@@ -91,13 +101,55 @@ class _MessageHandoffLabelsState extends ConsumerState<MessageHandoffLabels> {
 /// read-only run facts) and the shared [ResultIndicator]. A succeeded run is
 /// a neutral completion, never a success check; an applied handover alone
 /// never implies success.
-class HandoffLabel extends ConsumerWidget {
+///
+/// The receiver's brief "received" acknowledgement times out on its own
+/// timer, so it does not wait for an unrelated rebuild. Stopping never maps
+/// to a running work fact, and a work re-handed to another pot no longer
+/// applies to the old receiver.
+class HandoffLabel extends ConsumerStatefulWidget {
   const HandoffLabel({super.key, required this.entry});
 
   final HandoffLabelEntry entry;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HandoffLabel> createState() => _HandoffLabelState();
+}
+
+class _HandoffLabelState extends ConsumerState<HandoffLabel> {
+  bool _receivedExpired = false;
+  Timer? _receivedTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _receivedTimer = Timer(PircMotion.react, () {
+      if (!mounted) return;
+      setState(() => _receivedExpired = true);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant HandoffLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.entry.handoverId != widget.entry.handoverId) {
+      _receivedTimer?.cancel();
+      _receivedExpired = false;
+      _receivedTimer = Timer(PircMotion.react, () {
+        if (!mounted) return;
+        setState(() => _receivedExpired = true);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _receivedTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final entry = widget.entry;
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final pots = ref.watch(potsProvider).value ?? const <PotSummary>[];
@@ -118,35 +170,58 @@ class HandoffLabel extends ConsumerWidget {
       final workValue = ref.watch(potWorkProvider(entry.ref));
       final sessionsValue = ref.watch(sessionsProvider);
       work = workValue.value;
-      if (work != null) {
-        for (final candidate in sessionsValue.value ?? const <Session>[]) {
-          if (candidate.id == work.sessionId) {
-            session = candidate;
-            break;
+      final belongsToReceiver =
+          work != null &&
+          (entry.toKind == 'user' ||
+              (work.potId == entry.toPotId && work.state == 'open'));
+      if (work != null && !belongsToReceiver) {
+        // The work was re-handed to another pot or taken over; the old
+        // receiver no longer owns its live state.
+        workState = const WorkCardState(phase: WorkCardPhase.unknown);
+      } else {
+        if (work != null) {
+          for (final candidate in sessionsValue.value ?? const <Session>[]) {
+            if (candidate.id == work.sessionId) {
+              session = candidate;
+              break;
+            }
           }
         }
+        final liveStatus = session?.runStatus;
+        final needsRun =
+            sessionsValue.hasValue &&
+            session != null &&
+            (liveStatus == null || liveStatus.isEmpty);
+        final AsyncValue<WorkRunFacts>? runValue = needsRun
+            ? ref.watch(workRunFactsProvider(session.id))
+            : null;
+        final WorkRunFacts? run;
+        final bool waitingForRun;
+        if (!needsRun) {
+          run = null;
+          waitingForRun = false;
+        } else if (runValue == null || runValue.hasError) {
+          run = null;
+          waitingForRun = false;
+        } else if (runValue.hasValue) {
+          run = runValue.value;
+          waitingForRun = false;
+        } else {
+          run = null;
+          waitingForRun = runValue.isLoading;
+        }
+        final sessionsResolved =
+            sessionsValue.hasValue || sessionsValue.hasError;
+        final loading =
+            (workValue.isLoading && work == null) ||
+            (sessionsValue.isLoading && !sessionsResolved);
+        workState = resolveWorkCardState(
+          liveStatus: liveStatus,
+          run: run,
+          waitingForRun: waitingForRun,
+          loading: loading,
+        );
       }
-      final liveStatus = session?.runStatus;
-      final needsRun =
-          sessionsValue.hasValue &&
-          session != null &&
-          (liveStatus == null || liveStatus.isEmpty);
-      final AsyncValue<WorkRunFacts>? runValue = needsRun
-          ? ref.watch(workRunFactsProvider(session.id))
-          : null;
-      final run = runValue?.value;
-      final waitingForRun =
-          needsRun && run == null && (runValue?.isLoading ?? true);
-      final sessionsResolved = sessionsValue.hasValue || sessionsValue.hasError;
-      final loading =
-          (workValue.isLoading && work == null) ||
-          (sessionsValue.isLoading && !sessionsResolved);
-      workState = resolveWorkCardState(
-        liveStatus: liveStatus,
-        run: run,
-        waitingForRun: waitingForRun,
-        loading: loading,
-      );
     }
     final phase = workState?.phase;
     final resultStatus = phase == null
@@ -164,7 +239,13 @@ class HandoffLabel extends ConsumerWidget {
           };
     final user = entry.toKind == 'user';
     final name = user ? l10n.chatAuthorYou : (receiver?.name ?? '');
-    final events = _avatarEvents(entry, receiver, workState, now);
+    final events = _avatarEvents(
+      entry,
+      receiver,
+      workState,
+      now,
+      receivedExpired: _receivedExpired,
+    );
     final stateLabel = phase == null
         ? (user ? null : potAvatarStateLabel(l10n, PotMood.received))
         : switch (phase) {
@@ -297,9 +378,23 @@ class HandoffLabel extends ConsumerWidget {
     HandoffLabelEntry entry,
     PotSummary? receiver,
     WorkCardState? workState,
-    DateTime now,
-  ) {
+    DateTime now, {
+    required bool receivedExpired,
+  }) {
     if (receiver == null) return const [];
+    final workStateEvent = entry.isWork
+        ? switch (workState?.phase) {
+            WorkCardPhase.running => PotWorkState.running,
+            WorkCardPhase.waiting => PotWorkState.waiting,
+            WorkCardPhase.completed => PotWorkState.completed,
+            WorkCardPhase.failed => PotWorkState.failed,
+            WorkCardPhase.cancelled => PotWorkState.cancelled,
+            // Queued/stopping/loading/unknown are not running; stopping must
+            // not keep the old owner breathing.
+            _ => null,
+          }
+        : null;
+    if (workStateEvent == null && receivedExpired) return const [];
     final nowMs = now.millisecondsSinceEpoch;
     final applied = entry.appliedAt ?? entry.createdAt;
     final at = DateTime.fromMillisecondsSinceEpoch(
@@ -319,28 +414,18 @@ class HandoffLabel extends ConsumerWidget {
         version: entry.revision,
       ),
     ];
-    if (entry.isWork) {
-      final state = switch (workState?.phase) {
-        WorkCardPhase.running || WorkCardPhase.stopping => PotWorkState.running,
-        WorkCardPhase.waiting => PotWorkState.waiting,
-        WorkCardPhase.completed => PotWorkState.completed,
-        WorkCardPhase.failed => PotWorkState.failed,
-        WorkCardPhase.cancelled => PotWorkState.cancelled,
-        _ => null,
-      };
-      if (state != null) {
-        events.add(
-          PotWorkEvent(
-            eventId: 'handoff-work:${entry.handoverId}:${entry.ref}',
-            at: at,
-            potId: receiver.id,
-            threadId: entry.threadId,
-            workId: entry.ref,
-            state: state,
-            version: 1,
-          ),
-        );
-      }
+    if (workStateEvent != null) {
+      events.add(
+        PotWorkEvent(
+          eventId: 'handoff-work:${entry.handoverId}:${entry.ref}',
+          at: at,
+          potId: receiver.id,
+          threadId: entry.threadId,
+          workId: entry.ref,
+          state: workStateEvent,
+          version: 1,
+        ),
+      );
     }
     return events;
   }

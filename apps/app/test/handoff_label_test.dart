@@ -335,11 +335,69 @@ void main() {
     _hint(gateway, 'sessions_changed');
     await tester.pumpAndSettle();
     expect(find.byType(HandoffLabel), findsOneWidget);
-    expect(_avatar(tester).presentation.mood, PotMood.received);
-    expect(_avatar(tester).statusLabel, 'Message received');
+    // The brief received acknowledgement is over; no unrelated rebuild
+    // revived it.
+    expect(_avatar(tester).presentation.mood, PotMood.idle);
+    expect(_avatar(tester).statusLabel, 'Idle');
     expect(_result(tester).status, ResultStatus.unknown);
     expect(_opacity(tester), 1);
     handle.dispose();
+  });
+
+  appTest('received times out on its own timer and is not replayed by an '
+      'unrelated rebuild', (tester) async {
+    final fixture = HandoffFixture(sessionStatus: 'idle');
+    final (gateway, _) = await _pump(tester, fixture);
+    expect(_avatar(tester).presentation.mood, PotMood.received);
+    await tester.pump(PircMotion.react + const Duration(milliseconds: 1));
+    await tester.pump();
+    expect(_avatar(tester).presentation.mood, PotMood.idle);
+    expect(_avatar(tester).statusLabel, 'Idle');
+    _hint(gateway, 'sessions_changed');
+    await tester.pumpAndSettle();
+    expect(_avatar(tester).presentation.mood, PotMood.idle);
+    expect(_result(tester).status, ResultStatus.unknown);
+  });
+
+  appTest('stopping keeps its result mark without implying the receiver is '
+      'running', (tester) async {
+    final fixture = HandoffFixture();
+    final (gateway, _) = await _pump(tester, fixture);
+    expect(_avatar(tester).presentation.mood, PotMood.working);
+    expect(_result(tester).status, ResultStatus.running);
+
+    fixture.setSessionStatus('s-rerun', 'stopping');
+    _hint(gateway, 'sessions_changed');
+    await tester.pumpAndSettle();
+    expect(find.byType(HandoffLabel), findsOneWidget);
+    expect(_result(tester).status, ResultStatus.stopping);
+    expect(_avatar(tester).presentation.mood, isNot(PotMood.working));
+    expect(_avatar(tester).statusLabel, isNot('Working'));
+
+    await tester.pump(PircMotion.react + const Duration(milliseconds: 1));
+    await tester.pump();
+    expect(_avatar(tester).presentation.mood, PotMood.idle);
+    expect(_result(tester).status, ResultStatus.stopping);
+  });
+
+  appTest('a work re-handed to another pot stops the old receiver breathing', (
+    tester,
+  ) async {
+    final fixture = HandoffFixture();
+    final (gateway, _) = await _pump(tester, fixture);
+    expect(_avatar(tester).presentation.mood, PotMood.working);
+    expect(_result(tester).status, ResultStatus.running);
+
+    fixture.works[0]['potId'] = 'p-research';
+    _hint(gateway, 'pots_changed');
+    await tester.pumpAndSettle();
+    expect(find.byType(HandoffLabel), findsOneWidget);
+    expect(_result(tester).status, ResultStatus.unknown);
+    expect(_avatar(tester).presentation.mood, isNot(PotMood.working));
+    expect(_avatar(tester).statusLabel, isNot('Working'));
+    await tester.pump(PircMotion.react + const Duration(milliseconds: 1));
+    await tester.pump();
+    expect(_avatar(tester).presentation.mood, PotMood.idle);
   });
 
   appTest('terminal run facts update the label in place; applied never '
@@ -370,6 +428,7 @@ void main() {
       status: 'failed',
       failureReason: 'Exit code 1',
     );
+    fixture.touchSession('s-rerun');
     _hint(gateway, 'sessions_changed');
     await tester.pumpAndSettle();
     expect(find.byType(HandoffLabel), findsOneWidget);
@@ -380,6 +439,7 @@ void main() {
     );
 
     fixture.snapshots['s-rerun'] = snapshotJson(status: 'cancelled');
+    fixture.touchSession('s-rerun');
     _hint(gateway, 'sessions_changed');
     await tester.pumpAndSettle();
     expect(_result(tester).status, ResultStatus.cancelled);
@@ -389,6 +449,7 @@ void main() {
     );
 
     fixture.snapshots['s-rerun'] = snapshotJson(status: 'interrupted');
+    fixture.touchSession('s-rerun');
     _hint(gateway, 'sessions_changed');
     await tester.pumpAndSettle();
     expect(_result(tester).status, ResultStatus.cancelled);
@@ -403,11 +464,13 @@ void main() {
         {'id': 'q1', 'status': 'pending'},
       ],
     );
+    fixture.touchSession('s-rerun');
     _hint(gateway, 'sessions_changed');
     await tester.pumpAndSettle();
     expect(_result(tester).status, ResultStatus.needsInput);
 
     fixture.snapshots['s-rerun'] = snapshotJson(status: 'something_new');
+    fixture.touchSession('s-rerun');
     _hint(gateway, 'sessions_changed');
     await tester.pumpAndSettle();
     expect(_result(tester).status, ResultStatus.unknown);
@@ -617,10 +680,11 @@ void main() {
     expect(find.text('Handover rejected'), findsOneWidget);
   });
 
-  appTest('a backfill page attaches the label by handoff ID once, without '
+  appTest('a backfill page attaches a label by handoff ID once, without '
       'inserting a duplicate card or replaying', (tester) async {
     final fixture = HandoffFixture(sessionStatus: 'idle');
     fixture.handovers = [handoverJson(messageId: 'm50')];
+    fixture.handoverList = [handoverJson(messageId: 'm50')];
     fixture.messages = [
       for (var seq = 51; seq <= 100; seq++)
         messageJson(
@@ -675,6 +739,47 @@ void main() {
     expect(find.byType(HandoffLabel), findsOneWidget);
     expect(_opacity(tester), 1);
     expect(_entryFinder().hitTestable(), findsOneWidget);
+  });
+
+  appTest('an older handover whose card ID is in the loaded messages is '
+      'supplemented once through the existing handover provider', (
+    tester,
+  ) async {
+    final fixture = HandoffFixture();
+    fixture.handovers = [
+      handoverJson(id: 'h-old', messageId: 'm2'),
+      handoverJson(id: 'h-newer', messageId: 'm99'),
+    ];
+    // The latest-200 owner-wide list does not include the old handover.
+    fixture.handoverList = [handoverJson(id: 'h-newer', messageId: 'm99')];
+    fixture.messages.add(
+      messageJson(
+        3,
+        '',
+        authorKind: 'system',
+        threadId: 't-mobile',
+        card: {'kind': 'handover', 'handoverId': 'h-old'},
+      ),
+    );
+    final (gateway, _) = await _pump(tester, fixture);
+    expect(find.byType(HandoffLabel), findsOneWidget);
+    final label = tester.widget<HandoffLabel>(find.byType(HandoffLabel));
+    expect(label.entry.handoverId, 'h-old');
+    expect(label.entry.messageId, 'm2');
+    expect(gateway.sent('GET', '/api/handovers/h-old'), hasLength(1));
+    expect(gateway.sent('GET', '/api/handovers/h-newer'), isEmpty);
+    expect(gateway.sent('GET', '/api/handovers'), hasLength(1));
+  });
+
+  appTest('an older handover with no loaded card ID is neither fetched nor '
+      'guessed', (tester) async {
+    final fixture = HandoffFixture();
+    fixture.handovers = [handoverJson(id: 'h-old', messageId: 'm2')];
+    fixture.handoverList = [];
+    final (gateway, _) = await _pump(tester, fixture);
+    expect(find.byType(HandoffLabel), findsNothing);
+    expect(gateway.sent('GET', '/api/handovers/h-old'), isEmpty);
+    expect(gateway.sent('GET', '/api/handovers'), hasLength(1));
   });
 
   appTest('a live confirmation grows and fades over 300 ms and snaps under '

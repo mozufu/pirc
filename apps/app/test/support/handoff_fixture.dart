@@ -120,9 +120,13 @@ class HandoffFixture extends GroupFixture {
     ];
   }
 
-  /// Confirmed (or proposed/rejected) handovers returned by
-  /// `GET /api/handovers`.
+  /// Confirmed (or proposed/rejected) handovers returned by single-ID reads
+  /// and by the list when [handoverList] is not set.
   late List<Map<String, Object?>> handovers;
+
+  /// The `GET /api/handovers` list response when set, to model the Gateway's
+  /// latest-200 owner-wide limit while older IDs remain readable one by one.
+  List<Map<String, Object?>>? handoverList;
 
   /// Works returned by `GET /api/pot-works/{id}`.
   late List<Map<String, Object?>> works;
@@ -132,6 +136,15 @@ class HandoffFixture extends GroupFixture {
 
   /// Snapshot responses by session ID; a session without one has no run yet.
   final snapshots = <String, Map<String, Object?>>{};
+
+  /// Moves a session's stamp so `sessions_changed` re-reads its run facts.
+  void touchSession(String sessionId) {
+    for (final session in workTab.sessions) {
+      if (session['id'] != sessionId) continue;
+      final updated = session['updatedAt'];
+      session['updatedAt'] = (updated is int ? updated : 0) + 1;
+    }
+  }
 
   /// Replaces the session status of [sessionId] (`running`, `waiting_input`
   /// or null for no open run).
@@ -154,9 +167,10 @@ class HandoffFixture extends GroupFixture {
     };
     g.json['GET /api/handovers'] = (request) {
       final state = request.query['state'];
+      final source = handoverList ?? handovers;
       return {
         'handovers': [
-          for (final handover in handovers)
+          for (final handover in source)
             if (state == null || handover['state'] == state) handover,
         ],
       };
@@ -226,6 +240,7 @@ class DmHandoffFixture extends ConversationFixture {
   }
 
   late List<Map<String, Object?>> handovers;
+  List<Map<String, Object?>>? handoverList;
   final snapshots = <String, Map<String, Object?>>{};
 
   void setSessionStatus(String sessionId, String? status) {
@@ -256,9 +271,10 @@ class DmHandoffFixture extends ConversationFixture {
     };
     g.json['GET /api/handovers'] = (request) {
       final state = request.query['state'];
+      final source = handoverList ?? handovers;
       return {
         'handovers': [
-          for (final handover in handovers)
+          for (final handover in source)
             if (state == null || handover['state'] == state) handover,
         ],
       };

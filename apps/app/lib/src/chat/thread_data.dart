@@ -46,15 +46,21 @@ final handoverProvider = FutureProvider.autoDispose.family<Handover, String>((
   return DecisionsApi(requireApi(ref)).handover(id);
 });
 
-/// Applied handovers for confirmed handoff labels under messages. Handovers
-/// have no hint of their own: read again on `pots_changed` and
-/// `threads_changed`. Kept while the chat is open so scrolling back and
-/// backfill pages reuse the same facts.
-final handoversProvider = FutureProvider<List<Handover>>((ref) {
-  watchHint(ref, 'pots_changed');
-  watchHint(ref, 'threads_changed');
-  return DecisionsApi(requireApi(ref)).handovers(state: 'applied');
-});
+/// Handovers for confirmed handoff labels under messages. Handovers have no
+/// hint of their own: read again on `pots_changed` and `threads_changed`.
+/// Auto-disposed with the thread. The Gateway limits this owner-wide list to
+/// the latest 200, so older loaded card IDs are read by ID through
+/// [handoverProvider]. Keyed by the client identity so an account switch
+/// never reuses the previous account's list.
+final handoversProvider = FutureProvider.autoDispose
+    .family<List<Handover>, ApiClient>((ref, api) {
+      watchHint(ref, 'pots_changed');
+      watchHint(ref, 'threads_changed');
+      if (!identical(ref.watch(apiProvider), api)) {
+        throw const NotConnected();
+      }
+      return DecisionsApi(api).handovers();
+    });
 
 /// A conversation as the screen shows it: the thread and the messages
 /// loaded so far, oldest first.

@@ -15,6 +15,7 @@ import '../format.dart';
 import '../ime_anchor.dart';
 import '../message_search.dart';
 import '../message_share.dart';
+import 'handoff_index.dart';
 import 'handoff_label.dart';
 import 'reply_indicator.dart';
 import 'reply_presentation.dart';
@@ -356,6 +357,9 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   final _tailKey = GlobalKey();
   final _messagesSliverKey = GlobalKey();
   final _anchorKeys = <String, GlobalKey>{};
+  ThreadHandoffKey? _handoffKey;
+  List<ThreadMessage>? _handoffMessages;
+  String? _handoffThreadId;
 
   // Stable reading state.
   String _scope = '';
@@ -784,6 +788,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         ref.watch(characterRevealEnabledProvider) &&
         PircMotionPolicy.of(context).allowsCharacterReveal;
     _revealAllowed = revealAllowed;
+    _currentHandoffKey();
     final size = MediaQuery.sizeOf(context);
     // Explicit navigation to a queued reply must make the target buildable.
     if (_pendingIds.any((id) => MessageSearchScope.shouldExpand(context, id))) {
@@ -929,11 +934,33 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         : content(null);
   }
 
-  Widget _handoffFooter(ThreadMessage message) => MessageHandoffLabels(
-    key: ValueKey('handoff-slot-${message.id}'),
-    threadId: widget.view.thread?.id ?? message.threadId,
-    messageId: message.id,
-  );
+  ThreadHandoffKey _currentHandoffKey() {
+    final messages = widget.view.messages;
+    final threadId =
+        widget.view.thread?.id ??
+        (messages.isNotEmpty ? messages.first.threadId : '');
+    final cached = _handoffKey;
+    if (cached != null &&
+        identical(_handoffMessages, messages) &&
+        _handoffThreadId == threadId) {
+      return cached;
+    }
+    final next = ThreadHandoffKey.of(threadId: threadId, messages: messages);
+    _handoffMessages = messages;
+    _handoffThreadId = threadId;
+    if (next != cached) {
+      _handoffKey = next;
+      _rowRevision++;
+    }
+    return next;
+  }
+
+  Widget _handoffFooter(ThreadMessage message, ThreadHandoffKey key) =>
+      MessageHandoffLabels(
+        key: ValueKey('handoff-slot-${message.id}'),
+        handoffKey: key,
+        messageId: message.id,
+      );
 
   Widget _messageFor(
     BuildContext context,
@@ -942,6 +969,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
     required bool reveal,
     required bool expanded,
   }) {
+    final handoffKey = _handoffKey ?? _currentHandoffKey();
     final bubbleOf = widget.bubbleOf;
     if (bubbleOf != null) {
       if (message.fromUser || message.fromPot) {
@@ -962,7 +990,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         message,
         Bubble.mine(
           text: widget.mineTextOf?.call(message) ?? message.body,
-          footer: _handoffFooter(message),
+          footer: _handoffFooter(message, handoffKey),
         ),
         animate: animate,
         reveal: reveal,
@@ -978,7 +1006,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
           avatar: widget.avatarOf(message),
           name: widget.nameOf?.call(message),
           hostLabel: widget.hostLabelOf?.call(message),
-          footer: _handoffFooter(message),
+          footer: _handoffFooter(message, handoffKey),
         ),
         animate: animate,
         reveal: reveal,

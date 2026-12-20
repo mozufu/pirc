@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/chat/handoff_data.dart';
+import 'package:pirc_app/src/chat/handoff_index.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 Handover _handover({
@@ -33,6 +34,21 @@ Handover _handover({
 
 void main() {
   group('handoff label association', () {
+    test(
+      'supplemental card IDs skip listed and duplicate IDs and stay capped',
+      () {
+        expect(supplementalHandoverIds(['a', 'b', 'a', 'c'], {'b'}), [
+          'a',
+          'c',
+        ]);
+        final many = [for (var i = 0; i < 30; i++) 'h$i'];
+        expect(supplementalHandoverIds(many, {'h29'}), [
+          for (var i = 9; i < 29; i++) 'h$i',
+        ]);
+        expect(supplementalHandoverIds(const [], const {}), isEmpty);
+      },
+    );
+
     test('only applied handovers with the exact source thread and message', () {
       final labels = handoffLabelsForThread([
         _handover(id: 'ok'),
@@ -102,6 +118,55 @@ void main() {
       );
       expect([for (final label in labels) label.revision], [2, 2]);
       expect(labels[1].isWork, isFalse);
+    });
+
+    test('dedupes the latest revision before state, thread or source '
+        'filtering', () {
+      final old = _handover(
+        id: 'h1',
+        revision: 1,
+        messageId: 'm-old',
+        state: 'applied',
+      );
+      for (final (reason, newer) in [
+        ('rejected', _handover(id: 'h1', revision: 2, state: 'rejected')),
+        ('thread changed', _handover(id: 'h1', revision: 2, threadId: 't2')),
+        (
+          'no source message',
+          _handover(id: 'h1', revision: 2, messageId: null),
+        ),
+      ]) {
+        expect(
+          handoffLabelsForThread([old, newer], threadId: 't1'),
+          isEmpty,
+          reason: reason,
+        );
+        expect(
+          handoffLabelsForThread([newer, old], threadId: 't1'),
+          isEmpty,
+          reason: '$reason (late older record)',
+        );
+      }
+      final resourced = _handover(
+        id: 'h1',
+        revision: 2,
+        messageId: 'm-new',
+        state: 'applied',
+      );
+      expect(
+        handoffLabelsForThread([
+          old,
+          resourced,
+        ], threadId: 't1').single.messageId,
+        'm-new',
+      );
+      expect(
+        handoffLabelsForThread([
+          _handover(id: 'h1', revision: 3, state: 'rejected'),
+          old,
+        ], threadId: 't1'),
+        isEmpty,
+      );
     });
 
     test('multiple handovers on one message keep a stable order', () {
