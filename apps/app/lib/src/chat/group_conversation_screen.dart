@@ -10,6 +10,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../conversation_search.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
@@ -312,6 +313,13 @@ class _GroupConversationScreenState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ThreadHeader(
+              onSearch: view.loaded
+                  ? ref
+                        .watch(
+                          conversationSearchProvider('chat:${widget.threadId}'),
+                        )
+                        .open
+                  : null,
               avatar: thread == null
                   ? const SizedBox.square(dimension: 36)
                   : GroupThreadAvatar.of(
@@ -328,7 +336,13 @@ class _GroupConversationScreenState
             Expanded(
               child: Stack(
                 children: [
-                  Positioned.fill(child: list),
+                  Positioned.fill(
+                    child: ThreadSearch(
+                      chatKey: widget.threadId,
+                      messages: view.messages,
+                      child: list,
+                    ),
+                  ),
                   if (_mentionOpen) ...[
                     Positioned.fill(
                       child: GestureDetector(

@@ -12,6 +12,7 @@ import '../chat/thread_cards.dart';
 import '../chat/thread_data.dart';
 import '../chat/thread_view.dart';
 import '../connection/data.dart';
+import '../conversation_search.dart';
 import '../format.dart';
 import '../me/me_screen.dart';
 import '../work/work_data.dart';
@@ -426,6 +427,11 @@ class PovThreadScreen extends ConsumerWidget {
             avatar: avatar,
             name: title,
             line: line,
+            onSearch: view.loaded
+                ? ref
+                      .watch(conversationSearchProvider('pov:$potId:$threadId'))
+                      .open
+                : null,
             showBack: showBack,
             onBack: onBack ?? () => context.go(povLocation(potId)),
             onOpen: null,
@@ -437,7 +443,14 @@ class PovThreadScreen extends ConsumerWidget {
                 : PotAvatar(pot: pot, size: AvatarSize.sm),
             note: boldName(context, l10n.povThreadNote(name), name),
           ),
-          Expanded(child: body),
+          Expanded(
+            child: ThreadSearch(
+              chatKey: threadId,
+              viewpoint: potId,
+              messages: view.messages,
+              child: body,
+            ),
+          ),
           SafeArea(
             top: false,
             child: PovReadOnlyBar(

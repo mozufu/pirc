@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show Listenable, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -12,10 +14,13 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../format.dart';
 import '../ime_anchor.dart';
+import '../message_search.dart';
+import '../message_share.dart';
 import 'reply_indicator.dart';
 import 'reply_presentation.dart';
 import 'thread_cards.dart';
 import 'thread_data.dart';
+import 'thread_reading.dart';
 
 /// The messages of a pot conversation or a group (`e-thread`), newest at
 /// the bottom: the user's bubbles on the right without an avatar, the
@@ -79,7 +84,7 @@ const _nearEnd = 48.0;
 /// looking at history, inserting or retracting the dots below the viewport
 /// must not move the message being read, even for one frame.
 class _ReplyTail extends SingleChildRenderObjectWidget {
-  const _ReplyTail({required super.child});
+  const _ReplyTail({super.key, required super.child});
 
   @override
   RenderSliverToBoxAdapter createRenderObject(BuildContext context) =>
@@ -104,9 +109,18 @@ class _RenderReplyTail extends RenderSliverToBoxAdapter {
   }
 }
 
-/// A mounted row reuses its built child while its message instance and
-/// callback revision stay unchanged. Rows disposed out of view release their
-/// widgets; nothing is retained in a thread-wide cache.
+typedef _ThreadRowBuilder =
+    Widget Function(
+      BuildContext context,
+      ThreadMessage message, {
+      required bool animate,
+      required bool reveal,
+      required bool expanded,
+    });
+
+/// A mounted row reuses its built child while its message instance,
+/// callbacks, fold choice and revision stay unchanged. Rows disposed out of
+/// view release their widgets; nothing is retained in a thread-wide cache.
 class _ThreadRow extends StatefulWidget {
   const _ThreadRow({
     super.key,
@@ -114,12 +128,22 @@ class _ThreadRow extends StatefulWidget {
     required this.revision,
     required this.builder,
     required this.notices,
+    required this.manualExpanded,
+    required this.animate,
+    required this.reveal,
+    required this.revealAllowed,
+    required this.anchorKey,
   });
 
   final ThreadMessage message;
   final int revision;
   final List<String> notices;
-  final Widget Function(BuildContext context, ThreadMessage message) builder;
+  final bool manualExpanded;
+  final bool animate;
+  final bool reveal;
+  final bool revealAllowed;
+  final GlobalKey anchorKey;
+  final _ThreadRowBuilder builder;
 
   @override
   State<_ThreadRow> createState() => _ThreadRowState();
@@ -127,6 +151,8 @@ class _ThreadRow extends StatefulWidget {
 
 class _ThreadRowState extends State<_ThreadRow> {
   Widget? _child;
+  late bool _animate = widget.animate;
+  late bool _reveal = widget.reveal;
 
   @override
   void didChangeDependencies() {
@@ -140,11 +166,22 @@ class _ThreadRowState extends State<_ThreadRow> {
   @override
   void didUpdateWidget(_ThreadRow old) {
     super.didUpdateWidget(old);
-    if (old.revision != widget.revision ||
+    final differentMessage =
+        old.message.id != widget.message.id ||
+        old.message.threadId != widget.message.threadId;
+    var dirty =
+        old.revision != widget.revision ||
         !identical(old.message, widget.message) ||
-        old.builder != widget.builder) {
-      _child = null;
+        old.builder != widget.builder ||
+        old.manualExpanded != widget.manualExpanded;
+    if (differentMessage) {
+      _animate = widget.animate;
+      _reveal = widget.reveal;
+    } else if (!widget.revealAllowed && _reveal) {
+      _reveal = false;
+      dirty = true;
     }
+    if (dirty) _child = null;
   }
 
   @override
@@ -153,19 +190,155 @@ class _ThreadRowState extends State<_ThreadRow> {
     // side pane covers the conversation). Rebuild the child on a parent
     // rebuild there so paused consumers pick up their loaded values;
     // active rows reuse the child.
+    final searchExpanded = MessageSearchScope.shouldExpand(
+      context,
+      widget.message.id,
+    );
     if (_child == null || !TickerMode.valuesOf(context).enabled) {
-      _child = widget.builder(context, widget.message);
+      _child = widget.builder(
+        context,
+        widget.message,
+        animate: _animate,
+        reveal: _reveal && widget.revealAllowed,
+        expanded: searchExpanded || widget.manualExpanded,
+      );
     }
-    if (widget.notices.isEmpty) return _child!;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 10,
-      children: [
-        _child!,
-        for (final text in widget.notices) ThreadNotice(text: text),
-      ],
+    final anchored = KeyedSubtree(key: widget.anchorKey, child: _child!);
+    final Widget body;
+    if (widget.notices.isEmpty) {
+      body = anchored;
+    } else {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          anchored,
+          for (final text in widget.notices) ThreadNotice(text: text),
+        ],
+      );
+    }
+    return MessageSearchRow(id: widget.message.id, child: body);
+  }
+}
+
+/// Entry motion for a newly arrived message only: the user's own message
+/// rises from below (18 -> 0, scale 0.98 -> 1, fade, 300 ms), and a pot's
+/// reply grows from its bottom-left origin (scale 0.9 -> 1, fade, 250 ms).
+/// Reduced motion keeps only the 150 ms linear fade; off shows the end state.
+class _MessageEntry extends StatefulWidget {
+  const _MessageEntry({required this.own, required this.builder});
+
+  final bool own;
+  final Widget Function(ValueChanged<bool> onPreviewMeasured) builder;
+
+  @override
+  State<_MessageEntry> createState() => _MessageEntryState();
+}
+
+class _MessageEntryState extends State<_MessageEntry>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    animationBehavior: AnimationBehavior.preserve,
+  );
+  PircMotionPolicy _policy = const PircMotionPolicy(PircMotionLevel.full);
+  Curve _curve = PircMotion.enterCurve;
+  bool _started = false;
+  bool _preview = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = PircMotionPolicy.of(context);
+    final tickerEnabled = TickerMode.valuesOf(context).enabled;
+    final first = !_started;
+    _policy = next;
+    if (next.isOff || !tickerEnabled) {
+      _controller.stop();
+      _controller.value = 1;
+      _started = true;
+      return;
+    }
+    if (first) {
+      _started = true;
+      final full = widget.own ? PircMotion.enter : PircMotion.bubbleIn;
+      _curve = next.transitionCurve(PircMotion.enterCurve);
+      _controller.duration = next.transition(full);
+      _controller.forward(from: 0);
+    } else if (!next.moves && _controller.isAnimating) {
+      _curve = Curves.linear;
+      _controller.animateTo(
+        1,
+        duration: next.fadeDuration,
+        curve: Curves.linear,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.builder((overflow) => _preview = overflow),
+      builder: (context, child) {
+        final progress = _curve
+            .transform(_controller.value.clamp(0.0, 1.0))
+            .clamp(0.0, 1.0);
+        // Keep the same subtree at completion: replacing it would restart
+        // a reveal or discard a selection made during the entry.
+        final Widget faded = Opacity(opacity: progress, child: child);
+        final motion = _policy.moves && !_preview ? progress : 1.0;
+        if (widget.own) {
+          return Transform.translate(
+            offset: Offset(0, 18 * (1 - motion)),
+            child: Transform.scale(
+              scale:
+                  PircGeometry.messageInScale +
+                  (1 - PircGeometry.messageInScale) * motion,
+              alignment: Alignment.bottomRight,
+              child: faded,
+            ),
+          );
+        }
+        return ClipRect(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: PircSize.typingBubbleHeight,
+            ),
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              heightFactor: motion,
+              child: Transform.scale(
+                scale:
+                    PircGeometry.bubbleInScale +
+                    (1 - PircGeometry.bubbleInScale) * motion,
+                alignment: Alignment.bottomLeft,
+                child: faded,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
+}
+
+class _ReadingAnchor {
+  const _ReadingAnchor({
+    required this.key,
+    required this.pinBottom,
+    required this.targetY,
+  });
+
+  final GlobalKey key;
+  final bool pinBottom;
+  final double targetY;
 }
 
 class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
@@ -178,8 +351,35 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   List<ThreadMessage>? _entriesSource;
   int? _entriesDay;
   int _rowRevision = 0;
-  late final Widget Function(BuildContext, ThreadMessage) _rowBuilder =
-      _messageFor;
+  late final _ThreadRowBuilder _rowBuilder = _messageFor;
+
+  final _tailKey = GlobalKey();
+  final _messagesSliverKey = GlobalKey();
+  final _anchorKeys = <String, GlobalKey>{};
+
+  // Stable reading state.
+  String _scope = '';
+  final _knownIds = <String>{};
+  int _maxKnownSeq = 0;
+  final _pendingIds = <String>{};
+  final _entryIds = <String>{};
+  final _revealIds = <String>{};
+  List<ThreadMessage> _visible = const [];
+  bool _revealAllowed = false;
+  bool _pendingReleaseScheduled = false;
+
+  // Stable conversation height: grows with the list, never shrinks for the
+  // keyboard, banner or growing composer; a real window resize resets it.
+  Size? _lastWindowSize;
+  double? _stableViewportHeight;
+  double _viewportHeight = 0;
+
+  // Expansion/collapse scroll anchoring and optional top space that mirrors
+  // the previously blank area above a short conversation.
+  _ReadingAnchor? _anchor;
+  bool _anchorTickScheduled = false;
+  Timer? _anchorTimer;
+  double _extraTopSpace = 0;
 
   @override
   void initState() {
@@ -188,6 +388,10 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
     _scroll = ImeAnchorScrollController(tracker: _imeAnchor);
     _imePhysics = ImeAnchorScrollPhysics(tracker: _imeAnchor);
     _scroll.addListener(_check);
+    _scope = _scopeOf(widget.view);
+    _knownIds.addAll(widget.view.messages.map((message) => message.id));
+    _maxKnownSeq = _maxSeq(widget.view.messages);
+    _visible = widget.view.messages;
     _afterFrame();
   }
 
@@ -200,7 +404,18 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   @override
   void didUpdateWidget(ThreadMessageList old) {
     super.didUpdateWidget(old);
-    if (old.view.messages != widget.view.messages) _afterFrame();
+    if (old.view.messages != widget.view.messages) {
+      if (widget.view.messages.isNotEmpty &&
+          old.view.messages.isNotEmpty &&
+          widget.view.messages.first.seq < old.view.messages.first.seq) {
+        _extraTopSpace = 0;
+      }
+      final nextScope = _scopeOf(widget.view);
+      final scopeChanged = nextScope != _scope && old.view.messages.isNotEmpty;
+      _scope = nextScope;
+      _syncMessages(reset: scopeChanged);
+      _afterFrame();
+    }
     if (old.bubbleOf != widget.bubbleOf ||
         old.avatarOf != widget.avatarOf ||
         old.nameOf != widget.nameOf ||
@@ -213,8 +428,96 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
 
   @override
   void dispose() {
+    _anchorTimer?.cancel();
     _scroll.dispose();
     super.dispose();
+  }
+
+  static String _scopeOf(ThreadView view) {
+    final id = view.thread?.id;
+    if (id != null && id.isNotEmpty) return id;
+    for (final message in view.messages) {
+      if (message.threadId.isNotEmpty) return message.threadId;
+    }
+    return '';
+  }
+
+  static int _maxSeq(List<ThreadMessage> messages) {
+    var max = 0;
+    for (final message in messages) {
+      if (message.seq > max) max = message.seq;
+    }
+    return max;
+  }
+
+  void _recomputeVisible() {
+    final messages = widget.view.messages;
+    if (_pendingIds.isEmpty) {
+      _visible = messages;
+      return;
+    }
+    final visible = <ThreadMessage>[];
+    for (final message in messages) {
+      if (!_pendingIds.contains(message.id)) visible.add(message);
+    }
+    _visible = List<ThreadMessage>.unmodifiable(visible);
+  }
+
+  void _syncMessages({required bool reset}) {
+    final messages = widget.view.messages;
+    if (reset) {
+      _knownIds
+        ..clear()
+        ..addAll(messages.map((message) => message.id));
+      _maxKnownSeq = _maxSeq(messages);
+      _pendingIds.clear();
+      _entryIds.clear();
+      _revealIds.clear();
+      _extraTopSpace = 0;
+      _clearAnchor();
+      _visible = messages;
+      return;
+    }
+    final oldMax = _maxKnownSeq;
+    final currentIds = <String>{};
+    final added = <ThreadMessage>[];
+    for (final message in messages) {
+      currentIds.add(message.id);
+      if (_knownIds.add(message.id) && message.seq > oldMax) {
+        added.add(message);
+      }
+    }
+    _maxKnownSeq = math.max(_maxKnownSeq, _maxSeq(messages));
+    _pendingIds.removeWhere((id) => !currentIds.contains(id));
+    if (added.isEmpty) {
+      _recomputeVisible();
+      return;
+    }
+    final following =
+        !_scroll.hasClients || _scroll.position.pixels <= _nearEnd;
+    if (following) _pendingIds.clear();
+    var ownAdded = false;
+    for (final message in added) {
+      if (!following && !message.fromUser) {
+        _pendingIds.add(message.id);
+      } else {
+        _entryIds.add(message.id);
+        if (message.fromPot && following && _revealAllowed) {
+          _revealIds.add(message.id);
+        }
+      }
+      if (message.fromUser) ownAdded = true;
+    }
+    if (!following && ownAdded) {
+      // Sending a message always brings the reader to their new message.
+      _pendingIds.clear();
+    }
+    _recomputeVisible();
+    if (!following && ownAdded) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _jumpToNew();
+      });
+    }
   }
 
   void _afterFrame() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -234,11 +537,49 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
   void _check() {
     if (!_scroll.hasClients) return;
     final position = _scroll.position;
-    if (position.pixels <= _nearEnd) widget.onNewestShown();
+    if (position.pixels <= _nearEnd) {
+      if (_pendingIds.isNotEmpty) {
+        _schedulePendingRelease();
+      } else {
+        widget.onNewestShown();
+      }
+    }
     if (widget.view.hasOlder &&
         position.pixels >= position.maxScrollExtent - 300) {
       widget.onLoadOlder();
     }
+  }
+
+  void _schedulePendingRelease() {
+    if (_pendingReleaseScheduled) return;
+    _pendingReleaseScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pendingReleaseScheduled = false;
+      if (!mounted || _pendingIds.isEmpty) return;
+      if (!_scroll.hasClients || _scroll.position.pixels > _nearEnd) return;
+      _releasePending();
+    });
+  }
+
+  void _releasePending() {
+    if (_pendingIds.isEmpty) return;
+    setState(() {
+      _pendingIds.clear();
+      _recomputeVisible();
+    });
+    _afterFrame();
+  }
+
+  void _jumpToNew() {
+    _clearAnchor();
+    _releasePending();
+    if (!_scroll.hasClients) return;
+    final policy = PircMotionPolicy.of(context);
+    if (!policy.moves) {
+      _scroll.jumpTo(0);
+      return;
+    }
+    _scroll.animateTo(0, duration: PircMotion.standard, curve: PircMotion.ease);
   }
 
   List<_ThreadEntry> _entries(List<ThreadMessage> messages, DateTime now) {
@@ -270,7 +611,19 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
 
   int? _findItemIndex(Key key) => _entryIndex[key];
 
-  Widget _entryWidget(BuildContext context, _ThreadEntry entry, DateTime now) {
+  String _readingKey(ThreadMessage message) {
+    final threadId = message.threadId.isNotEmpty
+        ? message.threadId
+        : (widget.view.thread?.id ?? '');
+    return threadReadingKey(threadId, message.id);
+  }
+
+  Widget _entryWidget(
+    BuildContext context,
+    _ThreadEntry entry,
+    DateTime now,
+    Map<String, bool> reading,
+  ) {
     final message = entry.message;
     if (entry.isDay) {
       return _DayLine(
@@ -278,13 +631,138 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         text: dayLine(context, message.createdAt, now),
       );
     }
+    final key = _readingKey(message);
+    final manual = reading[key] ?? false;
+    final animate = _entryIds.remove(message.id);
+    final reveal = _revealIds.remove(message.id);
     return _ThreadRow(
       key: ValueKey('message-${message.seq}'),
       message: message,
       notices: widget.replies.notices[message.id] ?? const [],
       revision: _rowRevision,
+      manualExpanded: manual,
+      animate: animate,
+      reveal: reveal,
+      revealAllowed: _revealAllowed,
+      anchorKey: _anchorKeys.putIfAbsent(key, GlobalKey.new),
       builder: _rowBuilder,
     );
+  }
+
+  void _onExpandedChanged(ThreadMessage message, bool expanded) {
+    if (!expanded) _extraTopSpace = 0;
+    final key = _readingKey(message);
+    final anchorKey = _anchorKeys[key];
+    final box = anchorKey?.currentContext?.findRenderObject() as RenderBox?;
+    if (anchorKey != null && box != null && box.hasSize && _scroll.hasClients) {
+      final top = box.localToGlobal(Offset.zero).dy;
+      final bottom = top + box.size.height;
+      _startAnchor(
+        anchorKey,
+        pinBottom: !expanded,
+        targetY: expanded ? top : bottom,
+      );
+    }
+    ref.read(threadReadingProvider.notifier).setExpanded(key, expanded);
+  }
+
+  void _startAnchor(
+    GlobalKey key, {
+    required bool pinBottom,
+    required double targetY,
+  }) {
+    _anchor = _ReadingAnchor(key: key, pinBottom: pinBottom, targetY: targetY);
+    _anchorTimer?.cancel();
+    _anchorTimer = Timer(const Duration(milliseconds: 800), () {
+      _anchorTimer = null;
+      _anchor = null;
+    });
+    _scheduleAnchorTick();
+  }
+
+  void _scheduleAnchorTick() {
+    if (_anchorTickScheduled) return;
+    _anchorTickScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback(_anchorTick);
+  }
+
+  void _clearAnchor() {
+    _anchor = null;
+    _anchorTimer?.cancel();
+    _anchorTimer = null;
+  }
+
+  void _anchorTick(Duration _) {
+    _anchorTickScheduled = false;
+    final anchor = _anchor;
+    if (!mounted || anchor == null) return;
+    if (!_scroll.hasClients) return;
+    final box = anchor.key.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) {
+      _clearAnchor();
+      return;
+    }
+    final origin = box.localToGlobal(Offset.zero);
+    final position = _scroll.position;
+    // A short expansion at the end can stay entirely visible. Forcing its
+    // previous top would instead push the avatar and action under the input.
+    // Keep observing until the animation settles in case it grows taller.
+    if (!anchor.pinBottom &&
+        position.pixels <= position.minScrollExtent &&
+        position.maxScrollExtent == position.minScrollExtent) {
+      _scheduleAnchorTick();
+      return;
+    }
+    final currentY = anchor.pinBottom ? origin.dy + box.size.height : origin.dy;
+    final diff = anchor.targetY - currentY;
+    if (diff.abs() > 0.05) {
+      final desired = position.pixels + diff;
+      if (desired > position.maxScrollExtent + 0.05 &&
+          _ensureTopSpace(desired, position)) {
+        _scheduleAnchorTick();
+        return;
+      }
+      final next = desired.clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if ((next - position.pixels).abs() > 0.01) position.jumpTo(next);
+    }
+    if (_anchor != null) _scheduleAnchorTick();
+  }
+
+  /// Adds the minimal trailing (top) space so [desired] is a valid offset.
+  /// This mirrors the blank area above a short conversation; it keeps the
+  /// message's first line in place instead of moving it when the new height
+  /// reaches below the viewport.
+  bool _ensureTopSpace(double desired, ScrollPosition position) {
+    final tail = _tailKey.currentContext?.findRenderObject() as RenderSliver?;
+    final messages =
+        _messagesSliverKey.currentContext?.findRenderObject() as RenderSliver?;
+    if (tail == null || messages == null) return false;
+    final contentExtent =
+        (tail.geometry?.scrollExtent ?? 0) +
+        (messages.geometry?.scrollExtent ?? 0);
+    var required = desired + position.viewportDimension - contentExtent;
+    if (required <= _extraTopSpace + 0.05) {
+      required = _extraTopSpace + (desired - position.maxScrollExtent) + 0.1;
+    }
+    if (required <= _extraTopSpace + 0.01) return false;
+    setState(() {
+      _extraTopSpace = required;
+    });
+    return true;
+  }
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      _clearAnchor();
+    } else if (notification is UserScrollNotification &&
+        notification.direction != ScrollDirection.idle) {
+      _clearAnchor();
+    }
+    return false;
   }
 
   @override
@@ -300,70 +778,210 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         ),
       );
     }
-    final ordered = _entries(messages, now);
+    final l10n = AppLocalizations.of(context);
+    final reading = ref.watch(threadReadingProvider);
+    final revealAllowed =
+        ref.watch(characterRevealEnabledProvider) &&
+        PircMotionPolicy.of(context).allowsCharacterReveal;
+    _revealAllowed = revealAllowed;
+    final size = MediaQuery.sizeOf(context);
+    // Explicit navigation to a queued reply must make the target buildable.
+    if (_pendingIds.any((id) => MessageSearchScope.shouldExpand(context, id))) {
+      _pendingIds.clear();
+      _recomputeVisible();
+      _afterFrame();
+    }
+    final ordered = _entries(_visible, now);
     final older = widget.view.hasOlder;
-    return CustomScrollView(
-      key: const ValueKey('thread-list'),
-      controller: _scroll,
-      physics: _imePhysics,
-      reverse: true,
-      semanticChildCount: ordered.length,
-      slivers: [
-        // Keep the threshold timers independent of lazy message rows. A
-        // zero-height message row would skew scroll extent estimates.
-        _ReplyTail(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-            child: widget.view.thread == null || widget.bubbleOf != null
-                ? null
-                : ReplyIndicator(
-                    key: ValueKey(widget.view.thread!.id),
-                    replies: widget.replies.typing,
-                    stopping:
-                        widget.replies.current?.phase == ReplyPhase.stopping,
-                    group: widget.view.thread!.isGroup,
-                  ),
-          ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          sliver: SliverList.separated(
-            findItemIndexCallback: _findItemIndex,
-            itemCount: ordered.length + (older ? 1 : 0),
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (context, index) => index < ordered.length
-                ? _entryWidget(context, ordered[index], now)
-                : Center(
-                    child: SizedBox.square(
-                      dimension: 20,
-                      child: widget.view.loadingOlder
-                          ? const CircularProgressIndicator(strokeWidth: 2)
-                          : null,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final current = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : size.height;
+        final initial = _stableViewportHeight == null;
+        final resized = _lastWindowSize != null && _lastWindowSize != size;
+        if (initial || resized) {
+          _stableViewportHeight = current;
+        } else if (current > _stableViewportHeight!) {
+          _stableViewportHeight = current;
+        }
+        _lastWindowSize = size;
+        final viewportHeight = math.max(0.0, _stableViewportHeight!);
+        if (_viewportHeight != viewportHeight) {
+          _viewportHeight = viewportHeight;
+          if (!initial) _rowRevision++;
+        }
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            NotificationListener<ScrollNotification>(
+              onNotification: _onScrollNotification,
+              child: CustomScrollView(
+                key: const ValueKey('thread-list'),
+                controller: _scroll,
+                physics: _imePhysics,
+                reverse: true,
+                semanticChildCount: ordered.length,
+                slivers: [
+                  // Keep the threshold timers independent of lazy message
+                  // rows. A zero-height message row would skew scroll extent
+                  // estimates.
+                  _ReplyTail(
+                    key: _tailKey,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                      child:
+                          widget.view.thread == null || widget.bubbleOf != null
+                          ? null
+                          : ReplyIndicator(
+                              key: ValueKey(widget.view.thread!.id),
+                              replies: widget.replies.typing,
+                              stopping:
+                                  widget.replies.current?.phase ==
+                                  ReplyPhase.stopping,
+                              group: widget.view.thread!.isGroup,
+                            ),
                     ),
                   ),
-          ),
-        ),
-      ],
+                  SliverPadding(
+                    key: _messagesSliverKey,
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    sliver: SliverList.separated(
+                      findItemIndexCallback: _findItemIndex,
+                      itemCount: ordered.length + (older ? 1 : 0),
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) => index < ordered.length
+                          ? _entryWidget(context, ordered[index], now, reading)
+                          : Center(
+                              child: SizedBox.square(
+                                dimension: 20,
+                                child: widget.view.loadingOlder
+                                    ? const CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      )
+                                    : null,
+                              ),
+                            ),
+                    ),
+                  ),
+                  if (_extraTopSpace > 0)
+                    SliverToBoxAdapter(child: SizedBox(height: _extraTopSpace)),
+                ],
+              ),
+            ),
+            if (_pendingIds.isNotEmpty)
+              Positioned(
+                bottom: PircSpacing.stackMd,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: FilledButton.tonalIcon(
+                    key: const ValueKey('thread-jump-new'),
+                    onPressed: _jumpToNew,
+                    icon: const Icon(LucideIcons.arrowDown, size: 16),
+                    label: Text(l10n.jumpToNewMessages),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
-  Widget _messageFor(BuildContext context, ThreadMessage message) {
+  String _wholeText(BuildContext context, ThreadMessage message) {
+    if (message.fromUser && widget.mineTextOf != null) {
+      final value = widget.mineTextOf!(message);
+      if (value is InlineSpan) {
+        return value.toPlainText(includeSemanticsLabels: false);
+      }
+      return '$value';
+    }
+    return message.body;
+  }
+
+  Future<void> _copyWhole(BuildContext context, ThreadMessage message) async {
+    final text = _wholeText(context, message);
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!context.mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(AppLocalizations.of(context).copied)),
+    );
+  }
+
+  Widget _bubbleRow(
+    BuildContext context,
+    ThreadMessage message,
+    Widget bubble, {
+    required bool animate,
+    required bool reveal,
+    required bool expanded,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    Widget content(ValueChanged<bool>? onPreviewMeasured) => BubbleReading(
+      onPreviewMeasured: onPreviewMeasured,
+      viewportHeight: _viewportHeight,
+      expanded: expanded,
+      onExpandedChanged: (value) => _onExpandedChanged(message, value),
+      expandLabel: l10n.showFullMessage,
+      collapseLabel: l10n.collapseMessage,
+      reveal: reveal,
+      onCopyWhole: () => _copyWhole(context, message),
+      copyWholeLabel: l10n.copyWholeMessage,
+      shareLabel: l10n.share,
+      onShareWhole: () =>
+          shareMessage(context, ref, _wholeText(context, message)),
+      child: bubble,
+    );
+    return animate
+        ? _MessageEntry(own: message.fromUser, builder: content)
+        : content(null);
+  }
+
+  Widget _messageFor(
+    BuildContext context,
+    ThreadMessage message, {
+    required bool animate,
+    required bool reveal,
+    required bool expanded,
+  }) {
     final bubbleOf = widget.bubbleOf;
     if (bubbleOf != null) {
-      if (message.fromUser || message.fromPot) return bubbleOf(message);
+      if (message.fromUser || message.fromPot) {
+        return _bubbleRow(
+          context,
+          message,
+          bubbleOf(message),
+          animate: animate,
+          reveal: reveal,
+          expanded: expanded,
+        );
+      }
       return ThreadNotice(text: readOnlyNotice(context, message));
     }
     if (message.fromUser) {
-      return Bubble.mine(
-        text: widget.mineTextOf?.call(message) ?? message.body,
+      return _bubbleRow(
+        context,
+        message,
+        Bubble.mine(text: widget.mineTextOf?.call(message) ?? message.body),
+        animate: animate,
+        reveal: reveal,
+        expanded: expanded,
       );
     }
     if (message.fromPot) {
-      return Bubble(
-        text: message.body,
-        avatar: widget.avatarOf(message),
-        name: widget.nameOf?.call(message),
-        hostLabel: widget.hostLabelOf?.call(message),
+      return _bubbleRow(
+        context,
+        message,
+        Bubble(
+          text: message.body,
+          avatar: widget.avatarOf(message),
+          name: widget.nameOf?.call(message),
+          hostLabel: widget.hostLabelOf?.call(message),
+        ),
+        animate: animate,
+        reveal: reveal,
+        expanded: expanded,
       );
     }
     final card = message.card;
@@ -519,12 +1137,15 @@ class _ThreadComposerState extends State<ThreadComposer>
 
   late final AnimationController _arrow;
   late final AnimationController _stop;
+  late final AnimationController _press;
   late final Listenable _icons;
   PircMotionPolicy _policy = const PircMotionPolicy(PircMotionLevel.full);
   Duration _arrowDuration = PircMotion.fast;
   Duration _stopDuration = PircMotion.standard;
+  Duration _pressDuration = PircMotion.pressDuration;
   Curve _arrowCurve = PircMotion.ease;
   Curve _stopCurve = PircMotion.springCurve;
+  bool _pressed = false;
 
   @override
   void initState() {
@@ -547,6 +1168,11 @@ class _ThreadComposerState extends State<ThreadComposer>
       value: showStop ? 1 : 0,
       animationBehavior: AnimationBehavior.preserve,
     );
+    _press = AnimationController(
+      vsync: this,
+      duration: _pressDuration,
+      animationBehavior: AnimationBehavior.preserve,
+    );
     _icons = Listenable.merge([_arrow, _stop]);
   }
 
@@ -558,9 +1184,17 @@ class _ThreadComposerState extends State<ThreadComposer>
     _policy = next;
     _arrowDuration = next.transition(PircMotion.fast);
     _stopDuration = next.transition(PircMotion.standard);
+    _pressDuration = next.transition(PircMotion.pressDuration);
     _arrowCurve = next.transitionCurve(PircMotion.ease);
     _stopCurve = next.transitionCurve(PircMotion.springCurve);
-    if (changed) _syncIcons();
+    if (changed) {
+      _syncIcons();
+      if (!next.moves) {
+        _pressed = false;
+        _press.stop();
+        _press.value = 0;
+      }
+    }
   }
 
   @override
@@ -585,12 +1219,34 @@ class _ThreadComposerState extends State<ThreadComposer>
   void dispose() {
     _arrow.dispose();
     _stop.dispose();
+    _press.dispose();
     _text.removeListener(_onTextChanged);
     _own?.dispose();
     super.dispose();
   }
 
   bool get _showsStop => widget.stopping || widget.onStop != null;
+
+  void _setPressed(bool pressed) {
+    if (!_policy.moves || _policy.isOff) {
+      _pressed = false;
+      _press.stop();
+      _press.value = 0;
+      return;
+    }
+    if (_pressed == pressed) return;
+    _pressed = pressed;
+    if (!pressed && _press.value <= 0.001) {
+      _press.stop();
+      _press.value = 0;
+      return;
+    }
+    _press.animateTo(
+      pressed ? 1 : 0,
+      duration: _pressDuration,
+      curve: PircMotion.ease,
+    );
+  }
 
   void _syncIcons() {
     final arrowTarget = _showsStop ? 0.0 : 1.0;
@@ -771,21 +1427,46 @@ class _ThreadComposerState extends State<ThreadComposer>
                 children: [
                   ...widget.tools,
                   const Spacer(),
-                  SizedBox.square(
-                    dimension: PircSize.composerButton,
-                    child: IconButton(
-                      key: const ValueKey('thread-send'),
-                      tooltip: tooltip,
-                      padding: EdgeInsets.zero,
-                      style: IconButton.styleFrom(
-                        minimumSize: const Size.square(PircSize.composerButton),
-                        backgroundColor: colors['action.primary'],
-                        foregroundColor: colors['action.onPrimary'],
-                        disabledBackgroundColor: colors['surface.subtle'],
-                        disabledForegroundColor: colors['text.faint'],
+                  Listener(
+                    onPointerDown: onPressed == null
+                        ? null
+                        : (_) => _setPressed(true),
+                    onPointerUp: (_) => _setPressed(false),
+                    onPointerCancel: (_) => _setPressed(false),
+                    child: AnimatedBuilder(
+                      animation: _press,
+                      builder: (context, child) => Transform.scale(
+                        key: const ValueKey('thread-send-press'),
+                        scale: _policy.moves
+                            ? 1 - (1 - PircMotion.pressScale) * _press.value
+                            : 1.0,
+                        child: child,
                       ),
-                      onPressed: onPressed,
-                      icon: _buildIcon(sendMode: sendMode, sending: _sending),
+                      child: SizedBox.square(
+                        dimension: PircSize.composerButton,
+                        child: IconButton(
+                          key: const ValueKey('thread-send'),
+                          tooltip: tooltip,
+                          padding: EdgeInsets.zero,
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size.square(
+                              PircSize.composerButton,
+                            ),
+                            backgroundColor: colors['action.primary'],
+                            foregroundColor: colors['action.onPrimary'],
+                            disabledBackgroundColor: colors['surface.subtle'],
+                            disabledForegroundColor: colors['text.faint'],
+                            animationDuration: _policy.transition(
+                              PircMotion.standard,
+                            ),
+                          ),
+                          onPressed: onPressed,
+                          icon: _buildIcon(
+                            sendMode: sendMode,
+                            sending: _sending,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ],

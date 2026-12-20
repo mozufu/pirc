@@ -9,6 +9,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../conversation_search.dart';
 import '../format.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
@@ -192,6 +193,9 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _Header(
+            onSearch: view.loaded
+                ? ref.watch(conversationSearchProvider('chat:$key')).open
+                : null,
             pot: pot,
             messages: view.messages,
             online: online,
@@ -203,7 +207,13 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
                 ? null
                 : () => context.go(potProfileLocation(pot.id)),
           ),
-          Expanded(child: body),
+          Expanded(
+            child: ThreadSearch(
+              chatKey: key,
+              messages: view.messages,
+              child: body,
+            ),
+          ),
           SafeArea(top: false, child: bottom),
         ],
       ),
@@ -256,6 +266,7 @@ class MessageAvatar extends ConsumerWidget {
 /// status line (12 muted), and the profile button.
 class _Header extends ConsumerWidget {
   const _Header({
+    required this.onSearch,
     required this.pot,
     required this.messages,
     required this.online,
@@ -267,6 +278,7 @@ class _Header extends ConsumerWidget {
   });
 
   final PotSummary? pot;
+  final VoidCallback? onSearch;
   final List<ThreadMessage> messages;
   final bool online;
   final List<PotTypingEvent> events;
@@ -330,6 +342,7 @@ class _Header extends ConsumerWidget {
           )
         : Avatar(name: name, color: deletedColor ?? 1, size: AvatarSize.md);
     return ThreadHeader(
+      onSearch: onSearch,
       avatar: avatar,
       name: name,
       line: line,
@@ -353,6 +366,7 @@ class _Header extends ConsumerWidget {
 /// button call [onOpen] (a pot's profile, a group's info).
 class ThreadHeader extends StatelessWidget {
   const ThreadHeader({
+    this.onSearch,
     super.key,
     this.avatar,
     required this.name,
@@ -366,6 +380,7 @@ class ThreadHeader extends StatelessWidget {
   });
 
   final Widget? avatar;
+  final VoidCallback? onSearch;
   final String name;
   final String line;
   final String? activity;
@@ -464,6 +479,8 @@ class ThreadHeader extends StatelessWidget {
                 ),
               ),
             ),
+            if (onSearch case final search?)
+              ConversationSearchButton(onPressed: search),
             if (onOpen != null)
               IconButton(
                 tooltip: openTooltip,
