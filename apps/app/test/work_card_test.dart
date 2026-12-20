@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/chat/work_card_state.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/router.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/chat_fixtures.dart';
@@ -71,6 +74,7 @@ Future<(FakeGateway, ProviderContainer)> _pump(
   WidgetTester tester,
   ConversationFixture fixture, {
   void Function(FakeGateway gateway)? configure,
+  List overrides = const [],
   double width = 375,
   double height = 1600,
   bool reduceMotion = true,
@@ -84,7 +88,10 @@ Future<(FakeGateway, ProviderContainer)> _pump(
     width: width,
     height: height,
     location: '/chat?open=pot:p-butler',
-    overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+    overrides: [
+      clockProvider.overrideWithValue(() => fixedNow),
+      ...overrides.cast(),
+    ],
     reduceMotion: reduceMotion,
     settle: settle,
   );
@@ -172,6 +179,125 @@ void main() {
         _inCard(find.textContaining('Completed', findRichText: true)),
         findsNothing,
       );
+    },
+  );
+
+  testWidgets(
+    'opening a work card reads the latest snapshot before showing actions',
+    (tester) async {
+      final fixture = ConversationFixture();
+      final snapshot = Completer<ApiResponse>();
+      final (_, container) = await _pump(
+        tester,
+        fixture,
+        settle: false,
+        configure: (gateway) {
+          gateway.json.remove('GET /api/sessions/s-nightly/snapshot');
+          gateway.routes.insert(0, (request) {
+            if (request.method == 'GET' &&
+                request.path == '/api/sessions/s-nightly/snapshot') {
+              return snapshot.future;
+            }
+            return null;
+          });
+        },
+      );
+      await _pumpUntil(
+        tester,
+        find.byKey(_cardKey),
+        step: const Duration(milliseconds: 10),
+      );
+      await tester.tap(find.byKey(_cardKey));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(_location(container).path, '/work');
+      expect(_location(container).queryParameters['open'], 's-nightly');
+      expect(find.byKey(const Key('composer-field')), findsNothing);
+      expect(find.byKey(const Key('stop-button')), findsNothing);
+
+      snapshot.complete(
+        reply(200, {
+          'session': sessionJson(
+            's-nightly',
+            'Check the nightly test',
+            node: 'CI-runner',
+            workspace: 'ci:pirc',
+            runStatus: 'waiting_input',
+          ),
+          'run': {'id': 'r1', 'status': 'waiting_input'},
+          'history': <Object?>[],
+          'interactions': <Object?>[],
+          'watermark': {'epoch': 0, 'sequence': 0},
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('composer-field')), findsOneWidget);
+      expect(find.byKey(const Key('stop-button')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'explicit structured details can render a confirmed success and breakdown',
+    (tester) async {
+      final fixture = ConversationFixture();
+      _setLive(fixture, null);
+      await _pump(
+        tester,
+        fixture,
+        overrides: [
+          workRunFactsProvider.overrideWith(
+            (ref, sessionId) async => const WorkRunFacts(
+              runId: 'r1',
+              status: 'succeeded',
+              resultDetails: WorkResultDetails(
+                provenSuccess: true,
+                passed: 32,
+                failed: 0,
+              ),
+            ),
+          ),
+        ],
+      );
+      expect(_workCard(tester).status, ResultStatus.completed);
+      expect(_indicator(tester).status, ResultStatus.completed);
+      expect(
+        _inCard(find.textContaining('Completed', findRichText: true)),
+        findsOneWidget,
+      );
+      expect(_inCard(find.text('32 passed, 0 failed')), findsOneWidget);
+      expect(
+        _inCard(find.textContaining('Run finished', findRichText: true)),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'explicit partial counts keep the neutral card and show the breakdown',
+    (tester) async {
+      final fixture = ConversationFixture();
+      _setLive(fixture, null);
+      await _pump(
+        tester,
+        fixture,
+        overrides: [
+          workRunFactsProvider.overrideWith(
+            (ref, sessionId) async => const WorkRunFacts(
+              runId: 'r1',
+              status: 'succeeded',
+              resultDetails: WorkResultDetails(passed: 32, failed: 3),
+            ),
+          ),
+        ],
+      );
+      expect(_workCard(tester).status, ResultStatus.partial);
+      expect(_indicator(tester).status, ResultStatus.partial);
+      expect(
+        _inCard(find.textContaining('Run finished', findRichText: true)),
+        findsOneWidget,
+      );
+      expect(_inCard(find.text('32 passed, 3 failed')), findsOneWidget);
+      expect(_inCard(find.byType(ProgressRing)), findsNothing);
     },
   );
 

@@ -670,50 +670,16 @@ class WorkCardView extends ConsumerWidget {
       loading: loading,
     );
 
-    final warning = colors['text.warning'];
+    final display = resolveWorkCardDisplay(state, l10n);
     final danger = colors['status.danger'];
     final secondary = colors['text.secondary'];
-    final muted = colors['text.muted'];
-    final (
-      String? stateLabel,
-      Color? stateColor,
-      ResultStatus resultStatus,
-    ) = switch (state.phase) {
-      WorkCardPhase.loading => (null, null, ResultStatus.unknown),
-      WorkCardPhase.queued => (l10n.stateQueued, null, ResultStatus.unknown),
-      WorkCardPhase.running => (l10n.stateRunning, null, ResultStatus.running),
-      WorkCardPhase.waiting => (
-        l10n.stateWaiting,
-        warning,
-        ResultStatus.needsInput,
-      ),
-      WorkCardPhase.stopping => (
-        l10n.stateStopping,
-        warning,
-        ResultStatus.stopping,
-      ),
-      WorkCardPhase.completed => (
-        l10n.cardWorkRunFinished,
-        secondary,
-        ResultStatus.partial,
-      ),
-      WorkCardPhase.failed => (
-        l10n.cardWorkRunFailed,
-        danger,
-        ResultStatus.failed,
-      ),
-      WorkCardPhase.cancelled => (
-        state.runStatus == 'interrupted'
-            ? l10n.jobInterrupted
-            : l10n.statusStopped,
-        muted,
-        ResultStatus.cancelled,
-      ),
-      WorkCardPhase.unknown => (
-        l10n.cardWorkResultUnknown,
-        muted,
-        ResultStatus.unknown,
-      ),
+    final statusColor = display.statusColor == null
+        ? null
+        : colors[display.statusColor!];
+    final detailColor = switch (display.detailTone) {
+      WorkCardDetailTone.danger => danger,
+      WorkCardDetailTone.primary => colors['text.primary'],
+      WorkCardDetailTone.secondary => secondary,
     };
 
     final coordinator = work == null
@@ -737,11 +703,11 @@ class WorkCardView extends ConsumerWidget {
           work?.title ??
           (session == null ? '' : sessionTitle(l10n, session.name)),
       meta: lead,
-      status: resultStatus,
-      statusLabel: stateLabel,
-      statusColor: stateColor,
-      detail: state.phase == WorkCardPhase.failed ? state.failureReason : null,
-      detailColor: danger,
+      status: display.resultStatus,
+      statusLabel: display.statusLabel,
+      statusColor: statusColor,
+      detail: display.detail,
+      detailColor: detailColor,
       onTap: open,
       actionLabel: canQuery ? l10n.cardWorkCheckAgain : null,
       onAction: canQuery ? query : null,
