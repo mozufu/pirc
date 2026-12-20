@@ -36,6 +36,7 @@ class ComposerState {
     this.when = SendWhen.steer,
     this.attachments = const [],
     this.sending = false,
+    this.stopRequested = false,
     this.uncertain,
     this.checking = false,
     this.error,
@@ -45,6 +46,10 @@ class ComposerState {
   final SendWhen when;
   final List<PendingAttachment> attachments;
   final bool sending;
+
+  /// A stop was accepted or is in flight for the current run: keep waiting
+  /// until the host confirms and do not send the stop again.
+  final bool stopRequested;
   final UncertainSend? uncertain;
   final bool checking;
 
@@ -56,6 +61,7 @@ class ComposerState {
     SendWhen? when,
     List<PendingAttachment>? attachments,
     bool? sending,
+    bool? stopRequested,
     UncertainSend? uncertain,
     bool clearUncertain = false,
     bool? checking,
@@ -66,6 +72,7 @@ class ComposerState {
     when: when ?? this.when,
     attachments: attachments ?? this.attachments,
     sending: sending ?? this.sending,
+    stopRequested: stopRequested ?? this.stopRequested,
     uncertain: clearUncertain ? null : uncertain ?? this.uncertain,
     checking: checking ?? this.checking,
     error: clearError ? null : error ?? this.error,
@@ -143,6 +150,24 @@ class ComposerController extends Notifier<ComposerState> {
   @override
   ComposerState build() {
     listenSelf((_, next) => _view = next);
+    ref.listen(
+      sessionControllerProvider(
+        sessionId,
+      ).select((view) => (view.state?.run?.id, view.state?.run?.status)),
+      (previous, next) {
+        if (!state.stopRequested) return;
+        final sameRun = previous?.$1 == next.$1;
+        final stillOpen = const {
+          'queued',
+          'running',
+          'waiting_input',
+          'stopping',
+        }.contains(next.$2);
+        if (!sameRun || !stillOpen) {
+          state = state.copyWith(stopRequested: false);
+        }
+      },
+    );
     final status = ref.watch(connectionProvider);
     final connection = status.connection;
     var current = _built ? _view : _draftState();
@@ -345,6 +370,7 @@ class ComposerController extends Notifier<ComposerState> {
 
   /// "Stop this work". The queue Pi clears returns to the draft.
   Future<void> stop() async {
+    if (state.stopRequested) return;
     final queued = [
       for (final item
           in ref.read(sessionControllerProvider(sessionId)).state?.queue ??
@@ -359,17 +385,27 @@ class ComposerController extends Notifier<ComposerState> {
         !_isCurrent(generation, connection)) {
       return;
     }
+    state = state.copyWith(stopRequested: true);
     final outcome = await _send(
       CommandPayload.stop(),
       sender: sender,
       generation: generation,
       connection: connection,
     );
-    if (outcome is CommandAccepted &&
-        queued.isNotEmpty &&
-        _isCurrent(generation, connection)) {
-      final draft = state.draft.trim();
-      setDraft([if (draft.isNotEmpty) draft, ...queued].join('\n\n'));
+    if (!_isCurrent(generation, connection)) return;
+    if (outcome is CommandAccepted || outcome is CommandDuplicate) {
+      if (outcome is CommandAccepted &&
+          queued.isNotEmpty &&
+          _isCurrent(generation, connection)) {
+        final draft = state.draft.trim();
+        setDraft([if (draft.isNotEmpty) draft, ...queued].join('\n\n'));
+      }
+      return;
+    }
+    if (outcome is CommandUncertain) return;
+    // Refused, never received or invalid: let the owner ask again.
+    if (ref.mounted && state.stopRequested) {
+      state = state.copyWith(stopRequested: false);
     }
   }
 

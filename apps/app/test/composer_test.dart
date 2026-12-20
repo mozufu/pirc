@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -5,8 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pirc_app/src/connection/connection.dart';
+import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/platform/notifications.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/work/composer/attachments.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -178,6 +182,278 @@ void main() {
         tester.getSize(find.byKey(const Key('stop-button'))),
         const Size.square(48),
       );
+    });
+
+    appTest('a running work offers send and stop at the same time', (
+      tester,
+    ) async {
+      final c = await _open(tester, running: true, width: 375);
+      await _type(tester, 'Steer this run');
+      expect(find.text('Steer'), findsOneWidget);
+      expect(find.text('Queue'), findsOneWidget);
+      final stop = tester.widget<IconButton>(
+        find.byKey(const Key('stop-button')),
+      );
+      expect(stop.onPressed, isNotNull);
+      final send = tester.widget<IconButton>(
+        find
+            .ancestor(
+              of: find.byTooltip('Send'),
+              matching: find.byType(IconButton),
+            )
+            .first,
+      );
+      expect(send.onPressed, isNotNull);
+      expect(find.byKey(const Key('composer-field')), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'no overflow');
+
+      await tester.tap(find.byKey(const Key('stop-button')));
+      await tester.pump();
+      expect(c.payloads, [
+        {'type': 'stop'},
+      ]);
+      expect(_fieldText(tester), 'Steer this run');
+      // A pending stop waits for the host and cannot be sent twice; send
+      // waits as well instead of racing the stop.
+      expect(find.byTooltip('Stopping…'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('stop-button')));
+      await tester.pump();
+      expect(c.payloads.where((p) => p['type'] == 'stop'), hasLength(1));
+      final blocked = tester.widget<IconButton>(
+        find
+            .ancestor(
+              of: find.byTooltip('Send'),
+              matching: find.byType(IconButton),
+            )
+            .first,
+      );
+      expect(blocked.onPressed, isNull);
+    });
+
+    appTest('a stopping run disables both stop and send', (tester) async {
+      final c = _Composer(running: true);
+      c.session.snapshot['run'] = {'id': 'r1', 'status': 'stopping'};
+      await pumpApp(
+        tester,
+        gateway: c.gateway,
+        width: 375,
+        location: '/work?open=s2',
+      );
+      await _type(tester, 'Wait for the stop');
+      expect(find.byTooltip('Stopping…'), findsOneWidget);
+      expect(find.byTooltip('Stop this work'), findsNothing);
+      final stop = tester.widget<IconButton>(
+        find.byKey(const Key('stop-button')),
+      );
+      expect(stop.onPressed, isNull);
+      final send = tester.widget<IconButton>(
+        find
+            .ancestor(
+              of: find.byTooltip('Send'),
+              matching: find.byType(IconButton),
+            )
+            .first,
+      );
+      expect(send.onPressed, isNull);
+      expect(find.text('Steer'), findsNothing);
+      await tester.tap(find.byKey(const Key('stop-button')));
+      await tester.pumpAndSettle();
+      expect(c.payloads, isEmpty);
+      expect(_fieldText(tester), 'Wait for the stop');
+    });
+
+    appTest('offline disables send, stop and the toggle', (tester) async {
+      final c = await _open(
+        tester,
+        running: true,
+        overrides: [
+          appConnectionStateProvider.overrideWithValue(
+            AppConnectionState.offline,
+          ),
+        ],
+      );
+      await _type(tester, 'Kept offline');
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('composer-field')))
+            .enabled,
+        isFalse,
+      );
+      final stop = tester.widget<IconButton>(
+        find.byKey(const Key('stop-button')),
+      );
+      expect(stop.onPressed, isNull);
+      final send = tester.widget<IconButton>(
+        find
+            .ancestor(
+              of: find.byTooltip('Send'),
+              matching: find.byType(IconButton),
+            )
+            .first,
+      );
+      expect(send.onPressed, isNull);
+      expect(find.text('Steer'), findsNothing);
+      expect(c.payloads, isEmpty);
+    });
+
+    appTest('a refused steer keeps the draft and stop stays available', (
+      tester,
+    ) async {
+      final c = await _open(tester, running: true);
+      c.commandReply = (request) {
+        final body = request.json! as Map;
+        if ((body['payload'] as Map)['type'] == 'stop') {
+          return reply(202, {
+            'command': {
+              'id': body['commandId'],
+              'sessionId': 's2',
+              'status': 'accepted',
+            },
+          });
+        }
+        return reply(200, {
+          'command': {
+            'id': body['commandId'],
+            'sessionId': 's2',
+            'status': 'rejected',
+          },
+        });
+      };
+      await _type(tester, 'Try this steer');
+      await _send(tester);
+      expect(find.text('The work refused this message.'), findsOneWidget);
+      expect(_fieldText(tester), 'Try this steer');
+      expect(c.payloads, [
+        {'type': 'steer', 'message': 'Try this steer'},
+      ]);
+      final stop = tester.widget<IconButton>(
+        find.byKey(const Key('stop-button')),
+      );
+      expect(stop.onPressed, isNotNull);
+    });
+
+    appTest('a takeover confirmation does not bypass the running stop', (
+      tester,
+    ) async {
+      final c = await _open(
+        tester,
+        running: true,
+        lease: {
+          'clientId': 'other-phone',
+          'generation': 4,
+          'holder': {
+            'name': 'Pixel 9',
+            'kind': 'device',
+            'lastActionAt': _at(const Duration(seconds: -10)),
+          },
+        },
+        overrides: [clockProvider.overrideWithValue(() => _now)],
+      );
+      await _type(tester, 'Steer anyway');
+      expect(find.byTooltip('Stop this work'), findsOneWidget);
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Pixel 9 was just working here. Send anyway?'),
+        findsOneWidget,
+      );
+      expect(c.payloads, isEmpty);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(_fieldText(tester), 'Steer anyway');
+      final stop = tester.widget<IconButton>(
+        find.byKey(const Key('stop-button')),
+      );
+      expect(stop.onPressed, isNotNull);
+    });
+
+    appTest('a session notification opens work and reads the snapshot first', (
+      tester,
+    ) async {
+      final c = _Composer(running: true);
+      final snapshot = Completer<ApiResponse>();
+      c.gateway.json.remove('GET /api/sessions/s2/snapshot');
+      c.gateway.routes.insert(0, (request) {
+        if (request.method == 'GET' &&
+            request.path == '/api/sessions/s2/snapshot') {
+          return snapshot.future;
+        }
+        return null;
+      });
+      final notifications = FakeNotifications(
+        initial: jsonEncode({'type': 'session', 'sessionId': 's2'}),
+      );
+      await pumpApp(
+        tester,
+        gateway: c.gateway,
+        width: 375,
+        location: '/chat',
+        notifications: notifications,
+        settle: false,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(c.gateway.sent('GET', '/api/sessions/s2/snapshot'), isNotEmpty);
+      expect(find.byKey(const Key('composer-field')), findsNothing);
+      expect(find.byKey(const Key('stop-button')), findsNothing);
+      expect(c.payloads, isEmpty);
+
+      snapshot.complete(reply(200, c.session.snapshot));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('composer-field')), findsOneWidget);
+      await _type(tester, 'Loaded after the snapshot');
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('composer-field')))
+            .enabled,
+        isTrue,
+      );
+      expect(find.byTooltip('Stop this work'), findsOneWidget);
+      expect(c.payloads, isEmpty);
+    });
+
+    appTest('entering the work route waits for the pot works list', (
+      tester,
+    ) async {
+      final c = _Composer(running: true);
+      final works = Completer<ApiResponse>();
+      c.gateway.json.remove('GET /api/pot-works');
+      c.gateway.routes.insert(0, (request) {
+        if (request.method == 'GET' && request.path == '/api/pot-works') {
+          return works.future;
+        }
+        return null;
+      });
+      await pumpApp(
+        tester,
+        gateway: c.gateway,
+        width: 375,
+        location: '/work?open=s2',
+        settle: false,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final field = find.byKey(const Key('composer-field'));
+      expect(field, findsOneWidget);
+      expect(tester.widget<TextField>(field).enabled, isFalse);
+      expect(
+        tester.widget<TextField>(field).decoration!.hintText,
+        'Reading the latest state…',
+      );
+      final send = tester.widget<IconButton>(
+        find
+            .ancestor(
+              of: find.byTooltip('Send'),
+              matching: find.byType(IconButton),
+            )
+            .first,
+      );
+      expect(send.onPressed, isNull);
+
+      works.complete(reply(200, {'works': <Object?>[]}));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).enabled, isTrue);
+      expect(tester.widget<TextField>(field).decoration!.hintText, 'Message…');
     });
 
     appTest('Stop works without control and sends only the client ID', (

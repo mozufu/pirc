@@ -116,19 +116,27 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
     final colors = PircColorTokens.of(context);
     final elevation = Theme.of(context).extension<PircElevationTokens>();
     final files = ref.watch(filesPlatformProvider);
-    final (attachments, sendWhen, sending, uncertain, checking, error) = ref
-        .watch(
-          composerProvider(widget.sessionId).select(
-            (s) => (
-              s.attachments,
-              s.when,
-              s.sending,
-              s.uncertain,
-              s.checking,
-              s.error,
-            ),
-          ),
-        );
+    final (
+      attachments,
+      sendWhen,
+      sending,
+      stopRequested,
+      uncertain,
+      checking,
+      error,
+    ) = ref.watch(
+      composerProvider(widget.sessionId).select(
+        (s) => (
+          s.attachments,
+          s.when,
+          s.sending,
+          s.stopRequested,
+          s.uncertain,
+          s.checking,
+          s.error,
+        ),
+      ),
+    );
     final actions = ref.read(composerProvider(widget.sessionId).notifier);
     // A stop or a "never arrived" check may change the draft.
     ref.listen(composerProvider(widget.sessionId).select((s) => s.draft), (
@@ -139,18 +147,23 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
     });
     final state = widget.view.state!;
     final active = runActive(state);
+    final serverStopping = state.run?.status == 'stopping';
+    final stopping = serverStopping || (stopRequested && active);
     final online =
         ref.watch(appConnectionStateProvider) == AppConnectionState.online;
     final mine = widget.view.control == ControlState.mine;
     // Sending takes control for this device; only an explicit-control action
-    // (model, thinking) waits for the lease.
+    // (model, thinking) waits for the lease. While stopping, sending waits
+    // for the host to confirm instead of racing the stop.
     final canWrite = online && widget.messagesAllowed;
-    final canCommand = canWrite && mine;
-    final canSendBase = canWrite && !sending && uncertain == null;
+    final canCommand = canWrite && mine && !stopping;
+    final canSendBase = canWrite && !stopping && !sending && uncertain == null;
     final hint = !widget.messagesAllowed
         ? widget.lockedHint ?? l10n.composerLocked
         : !online
         ? l10n.composerOffline
+        : stopping
+        ? l10n.stateStopping
         : l10n.composerHint;
     final model = currentModel(
       ref.watch(modelsProvider).value ?? const [],
@@ -265,80 +278,96 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                     child: Row(
                       children: [
                         const SizedBox(width: 6),
-                        // The left group takes the room the buttons leave. The
-                        // steer/queue toggle keeps its size beside + when it
-                        // fits and scales down when it does not; the model
-                        // button gets what is left.
+                        // The left group takes the room the buttons leave.
+                        // The steer/queue toggle keeps its size beside + when
+                        // it fits and scales down when it does not; the model
+                        // button keeps readable room beside the toggle at
+                        // phone widths instead of collapsing to an empty pill.
                         Expanded(
                           child: LayoutBuilder(
-                            builder: (context, box) => Row(
-                              children: [
-                                IconButton(
-                                  tooltip: l10n.attach,
-                                  icon: const Icon(LucideIcons.plus),
-                                  onPressed: canWrite ? _attach : null,
-                                ),
-                                Flexible(
-                                  child: TextButton(
-                                    key: const Key('model-button'),
-                                    onPressed: canCommand
-                                        ? () => showModelSheet(
-                                            context,
-                                            provider:
-                                                state.selectedModelProvider,
-                                            modelId: state.selectedModelId,
-                                            thinking: state.thinkingLevel,
-                                            onModel: actions.changeModel,
-                                            onThinking: actions.setThinking,
-                                          )
-                                        : null,
-                                    style: TextButton.styleFrom(
-                                      backgroundColor: colors['fill.hover'],
-                                      shape: const StadiumBorder(),
-                                    ),
-                                    child: Text(
-                                      [
-                                        model?.name ??
-                                            state.selectedModelId ??
-                                            l10n.modelDefault,
-                                        if (state.thinkingLevel != null)
-                                          thinkingLabel(
-                                            l10n,
-                                            state.thinkingLevel,
-                                          ),
-                                      ].join(' · '),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                            builder: (context, box) {
+                              final tight =
+                                  active &&
+                                  canWrite &&
+                                  !stopping &&
+                                  box.maxWidth < 300;
+                              return Row(
+                                children: [
+                                  IconButton(
+                                    tooltip: l10n.attach,
+                                    icon: const Icon(LucideIcons.plus),
+                                    onPressed: canWrite ? _attach : null,
                                   ),
-                                ),
-                                if (active && canWrite) ...[
-                                  const SizedBox(width: 4),
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth: (box.maxWidth - 52).clamp(
-                                        0.0,
-                                        double.infinity,
+                                  Flexible(
+                                    child: TextButton(
+                                      key: const Key('model-button'),
+                                      onPressed: canCommand
+                                          ? () => showModelSheet(
+                                              context,
+                                              provider:
+                                                  state.selectedModelProvider,
+                                              modelId: state.selectedModelId,
+                                              thinking: state.thinkingLevel,
+                                              onModel: actions.changeModel,
+                                              onThinking: actions.setThinking,
+                                            )
+                                          : null,
+                                      style: TextButton.styleFrom(
+                                        backgroundColor: colors['fill.hover'],
+                                        shape: const StadiumBorder(),
+                                        padding: tight
+                                            ? const EdgeInsets.symmetric(
+                                                horizontal: PircSpacing.stackMd,
+                                              )
+                                            : null,
                                       ),
-                                    ),
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: _WhenToggle(
-                                        when: sendWhen,
-                                        onChanged: actions.setWhen,
+                                      child: Text(
+                                        [
+                                          model?.name ??
+                                              state.selectedModelId ??
+                                              l10n.modelDefault,
+                                          if (state.thinkingLevel != null)
+                                            thinkingLabel(
+                                              l10n,
+                                              state.thinkingLevel,
+                                            ),
+                                        ].join(' · '),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
                                   ),
+                                  if (active && canWrite && !stopping) ...[
+                                    const SizedBox(width: 4),
+                                    ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth:
+                                            (box.maxWidth -
+                                                    52 -
+                                                    (tight ? 80 : 0))
+                                                .clamp(0.0, double.infinity),
+                                      ),
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: _WhenToggle(
+                                          when: sendWhen,
+                                          onChanged: actions.setWhen,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ],
-                              ],
-                            ),
+                              );
+                            },
                           ),
                         ),
                         // `c-stop2`: a round secondary button (default D, E36).
-                        if (active) ...[
+                        if (active || serverStopping) ...[
                           IconButton(
                             key: const Key('stop-button'),
-                            tooltip: l10n.stopWork,
+                            tooltip: stopping
+                                ? l10n.stateStopping
+                                : l10n.stopWork,
                             style: IconButton.styleFrom(
                               fixedSize: const Size.square(40),
                               minimumSize: const Size.square(40),
@@ -347,7 +376,9 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                               disabledBackgroundColor: colors['fill.hover'],
                               disabledForegroundColor: colors['text.faint'],
                             ),
-                            onPressed: online ? actions.stop : null,
+                            onPressed: online && !stopping
+                                ? actions.stop
+                                : null,
                             icon: const _StopGlyph(),
                           ),
                           const SizedBox(width: 4),
