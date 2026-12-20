@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 /// `PRAGMA user_version` of the Gateway schema. Databases from releases
 /// through 0.10.x are refused; the 0.11.0 baseline starts fresh.
-pub const SCHEMA_VERSION: i64 = 1139;
+pub const SCHEMA_VERSION: i64 = 1140;
 /// Unreleased M8 builds already used the new state layout.
 pub(super) const M8_DEV_SCHEMA_VERSION: i64 = 1121;
 /// Unreleased M9 step 2 builds: model approvals bound their scope.
@@ -89,6 +89,11 @@ pub(super) const POT_REPLIES_SCHEMA_VERSION: i64 = 1138;
 /// An index on the message a handover was proposed from (P76, UI stage 7), on
 /// top of 1138.
 pub(super) const POT_MESSAGE_HANDOVERS: &str = include_str!("../pots/message_handovers.sql");
+/// Unreleased builds before verification checks.
+pub(super) const POT_MESSAGE_HANDOVERS_SCHEMA_VERSION: i64 = 1139;
+/// Declared checks per project and the rounds that ran them (P79, UI stage 7),
+/// on top of 1139.
+pub(super) const RUN_CHECKS: &str = include_str!("../run_checks/schema.sql");
 pub(super) const SCHEMA: &str = concat!(
     include_str!("../schema.sql"),
     include_str!("../calendar/schema.sql"),
@@ -141,6 +146,7 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         POT_APPEARANCE,
         POT_REPLIES,
         POT_MESSAGE_HANDOVERS,
+        RUN_CHECKS,
     ],
     steps: &[
         Step {
@@ -214,6 +220,10 @@ pub(super) static GATEWAY_SCHEMA: Schema = Schema {
         Step {
             from: POT_REPLIES_SCHEMA_VERSION,
             sql: POT_MESSAGE_HANDOVERS,
+        },
+        Step {
+            from: POT_MESSAGE_HANDOVERS_SCHEMA_VERSION,
+            sql: RUN_CHECKS,
         },
     ],
 };
