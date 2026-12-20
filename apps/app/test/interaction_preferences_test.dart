@@ -59,7 +59,7 @@ void main() {
       container.read(motionPreferenceProvider),
       PircMotionPreference.system,
     );
-    expect(container.read(avatarMovementProvider), isTrue);
+    expect(container.read(avatarMovementProvider), isFalse);
     expect(container.read(characterRevealProvider), isFalse);
     expect(container.read(proactiveExpressionsProvider), isFalse);
     expect(container.read(idleMotionProvider), isTrue);
@@ -86,7 +86,7 @@ void main() {
       container.read(motionPreferenceProvider),
       PircMotionPreference.system,
     );
-    expect(container.read(avatarMovementProvider), isTrue);
+    expect(container.read(avatarMovementProvider), isFalse);
     expect(container.read(characterRevealProvider), isFalse);
     expect(container.read(proactiveExpressionsProvider), isFalse);
     expect(container.read(idleMotionProvider), isTrue);
@@ -123,7 +123,7 @@ void main() {
       container.read(motionPreferenceProvider),
       PircMotionPreference.system,
     );
-    expect(container.read(avatarMovementProvider), isTrue);
+    expect(container.read(avatarMovementProvider), isFalse);
     expect(container.read(characterRevealProvider), isFalse);
     expect(container.read(proactiveExpressionsProvider), isFalse);
     expect(container.read(idleMotionProvider), isTrue);
@@ -161,6 +161,23 @@ void main() {
     expect(container.read(proactiveExpressionsProvider), isTrue);
     expect(container.read(idleMotionProvider), isFalse);
     expect(container.read(hapticsProvider), isFalse);
+  });
+
+  appTest('an explicitly saved avatar movement on is read back', (
+    tester,
+  ) async {
+    final container = await pumpApp(
+      tester,
+      gateway: FakeGateway(),
+      saved: Saved(
+        prefs: {
+          PrefKeys.gatewayUrl: 'https://gateway.test/',
+          PrefKeys.avatarMovement: true,
+        },
+      ),
+      location: '/settings/general',
+    );
+    expect(container.read(avatarMovementProvider), isTrue);
   });
 
   appTest('the app exposes the effective motion policy and updates it', (
@@ -270,12 +287,15 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
 
       await _scrollTo(tester, find.byKey(const ValueKey('avatar-movement')));
-      // Avatar movement, idle motion and haptics are on; proactive
+      // Idle motion and haptics are on; avatar movement, proactive
       // expressions and character-by-character replies are off.
       expect(
         tester.widget<PircSwitch>(_switchIn('avatar-movement')).value,
-        isTrue,
+        isFalse,
       );
+      await _toggle(tester, 'avatar-movement');
+      expect(container.read(avatarMovementProvider), isTrue);
+      expect(prefs.getBool(PrefKeys.avatarMovement), isTrue);
       await _toggle(tester, 'avatar-movement');
       expect(container.read(avatarMovementProvider), isFalse);
       expect(prefs.getBool(PrefKeys.avatarMovement), isFalse);
@@ -321,7 +341,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(motionPreferenceProvider), PircMotionPreference.off);
     expect(container.read(hapticsProvider), isTrue);
-    expect(container.read(avatarMovementProvider), isTrue);
+    expect(container.read(avatarMovementProvider), isFalse);
     expect(container.read(idleMotionProvider), isTrue);
 
     await _toggle(tester, 'haptics');
@@ -379,20 +399,20 @@ void main() {
 
     await tester.tap(find.text('Avatar movement'));
     await tester.pumpAndSettle();
-    expect(container.read(avatarMovementProvider), isFalse);
+    expect(container.read(avatarMovementProvider), isTrue);
 
     // The padding to the left of the text is part of the row target too.
     await tester.tapAt(Offset(rect.left + 4, rect.center.dy));
     await tester.pumpAndSettle();
-    expect(container.read(avatarMovementProvider), isTrue);
+    expect(container.read(avatarMovementProvider), isFalse);
 
     // Tapping the visual switch toggles through the row, exactly once.
     await tester.tapAt(tester.getCenter(_switchIn('avatar-movement')));
     await tester.pumpAndSettle();
-    expect(container.read(avatarMovementProvider), isFalse);
+    expect(container.read(avatarMovementProvider), isTrue);
     expect(
       tester.widget<PircSwitch>(_switchIn('avatar-movement')).value,
-      isFalse,
+      isTrue,
     );
   });
 
@@ -417,11 +437,11 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(container.read(avatarMovementProvider), isFalse);
+    expect(container.read(avatarMovementProvider), isTrue);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
-    expect(container.read(avatarMovementProvider), isTrue);
+    expect(container.read(avatarMovementProvider), isFalse);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pumpAndSettle();
@@ -454,7 +474,7 @@ void main() {
       expect(node.hint, 'Fly the avatar when opening a conversation.');
       expect(
         node.getSemanticsData().flagsCollection.isToggled,
-        ui.Tristate.isTrue,
+        ui.Tristate.isFalse,
       );
       expect(node.getSemanticsData().hasAction(ui.SemanticsAction.tap), isTrue);
       expect(find.bySemanticsLabel('Avatar movement'), findsOneWidget);
@@ -463,10 +483,10 @@ void main() {
       expect(onTap, isNotNull);
       onTap!();
       await tester.pumpAndSettle();
-      expect(container.read(avatarMovementProvider), isFalse);
+      expect(container.read(avatarMovementProvider), isTrue);
       expect(
         tester.getSemantics(row).getSemanticsData().flagsCollection.isToggled,
-        ui.Tristate.isFalse,
+        ui.Tristate.isTrue,
       );
     } finally {
       semantics.dispose();
@@ -543,7 +563,7 @@ void main() {
       return tester.getTopLeft(knob).dx - switchRect.left;
     }
 
-    expect(knobLeft(), 24);
+    expect(knobLeft(), 4);
     await tester.tapAt(tester.getCenter(_switchIn('avatar-movement')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 75));
@@ -553,7 +573,7 @@ void main() {
         .read(motionPreferenceProvider.notifier)
         .select(PircMotionPreference.off);
     await tester.pump();
-    expect(knobLeft(), 4);
+    expect(knobLeft(), 24);
   });
 
   for (final (language, title, detail) in [

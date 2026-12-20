@@ -215,8 +215,9 @@ abstract class _BoolPreferenceNotifier extends Notifier<bool> {
 }
 
 /// Let a pot's avatar fly between visible endpoints when opening or leaving a
-/// conversation. Skipped under reduced motion, when motion is off, when an
-/// endpoint is not visible, and when both columns are visible at once.
+/// conversation. Off by default; an explicit saved true enables it. Skipped
+/// under reduced motion, when motion is off, when an endpoint is not visible,
+/// and when both columns are visible at once.
 final avatarMovementProvider = NotifierProvider<AvatarMovementNotifier, bool>(
   AvatarMovementNotifier.new,
 );
@@ -226,7 +227,7 @@ class AvatarMovementNotifier extends _BoolPreferenceNotifier {
   String get preferenceKey => PrefKeys.avatarMovement;
 
   @override
-  bool get defaultValue => true;
+  bool get defaultValue => false;
 }
 
 /// Show replies that have already arrived one grapheme cluster at a time.

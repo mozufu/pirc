@@ -287,6 +287,7 @@ void main() {
                 PrefKeys.appearance: mode.name,
                 PrefKeys.characterReveal: state == 'reveal',
                 PrefKeys.idleMotion: false,
+                if (state == 'enter') PrefKeys.avatarMovement: true,
               },
             ),
           );
