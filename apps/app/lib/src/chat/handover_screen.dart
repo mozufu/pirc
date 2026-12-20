@@ -95,6 +95,23 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
       ref.invalidate(potProvider(id));
       ref.invalidate(heldProvider(id));
     }
+    _refreshSourceThread(handover);
+  }
+
+  /// Re-reads the thread a decided handover came from, so its messages carry
+  /// the new or removed label. A direct pot conversation is keyed by
+  /// `pot:<potId>`; a group and a read-only thread by their thread ID.
+  void _refreshSourceThread(Handover handover) {
+    final source = handover.threadId;
+    if (source == null || source.isEmpty) return;
+    ref.invalidate(threadControllerProvider(source));
+    final threads = ref.read(threadsProvider).value ?? const <PotThread>[];
+    final thread = threads.where((t) => t.id == source).firstOrNull;
+    if (thread == null || !thread.isDirect) return;
+    final pot = thread.pots.firstOrNull;
+    if (pot != null) {
+      ref.invalidate(threadControllerProvider(potChatKey(pot)));
+    }
   }
 
   /// Confirms with the handover's revision, or rejects it; a refusal
@@ -109,16 +126,14 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
     });
     final decisions = DecisionsApi(api);
     try {
-      if (confirm) {
-        await decisions.confirmHandover(
-          handover.id,
-          revision: handover.revision,
-        );
-      } else {
-        await decisions.rejectHandover(handover.id);
-      }
-      _refresh(handover);
-      if (mounted) context.go(_back(handover));
+      final decided = confirm
+          ? await decisions.confirmHandover(
+              handover.id,
+              revision: handover.revision,
+            )
+          : await decisions.rejectHandover(handover.id);
+      _refresh(decided);
+      if (mounted) context.go(_back(decided));
     } on PircException catch (error) {
       ref.invalidate(handoverProvider(handover.id));
       if (mounted) {

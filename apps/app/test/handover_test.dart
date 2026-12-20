@@ -5,6 +5,7 @@ import 'package:pirc_app/src/chat/handover_parts.dart';
 import 'package:pirc_app/src/chat/handover_screen.dart';
 import 'package:pirc_app/src/chat/pot_settings_screen.dart';
 import 'package:pirc_app/src/chat/retire_screen.dart';
+import 'package:pirc_app/src/chat/thread_data.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
@@ -355,6 +356,38 @@ void main() {
       expect(_location(container).queryParameters, {'open': 'pot:p-butler'});
       expect(_in('card-handover-h1', find.text('Handover rejected')), findsOne);
     });
+
+    for (final confirm in [true, false]) {
+      appTest('${confirm ? 'Confirm' : 'Reject'} refreshes the source '
+          'thread messages without reading the handover list', (tester) async {
+        final fixture = HandoverFixture();
+        fixture.handover['threadId'] = 't-butler';
+        fixture.handover['messageId'] = 'm2';
+        final (gateway, container) = await _pump(
+          tester,
+          fixture,
+          location: _proposal,
+        );
+        final keep = container.listen(
+          threadControllerProvider('pot:p-butler'),
+          (_, _) {},
+          fireImmediately: true,
+        );
+        await tester.pumpAndSettle();
+        final reads = gateway
+            .sent('GET', '/api/threads/t-butler/messages')
+            .length;
+        expect(reads, greaterThan(0));
+        await _tapKey(tester, confirm ? 'handover-confirm' : 'handover-reject');
+        await tester.pumpAndSettle();
+        expect(
+          gateway.sent('GET', '/api/threads/t-butler/messages').length,
+          greaterThan(reads),
+        );
+        expect(gateway.sent('GET', '/api/handovers'), isEmpty);
+        keep.close();
+      });
+    }
 
     appTest('Cancel leaves it waiting', (tester) async {
       final fixture = HandoverFixture();

@@ -859,6 +859,7 @@ void main() {
     expect(find.byType(HandoffLabel), findsNothing);
     expect(find.text('Researcher proposes a handover'), findsOneWidget);
     final systemCards = find.byType(HandoverCardView).evaluate().length;
+    final reads = gateway.sent('GET', '/api/threads/t-mobile/messages').length;
 
     fixture.handovers = [handoverJson(state: 'applied', revision: 2)];
     _hint(gateway, 'threads_changed');
@@ -866,6 +867,10 @@ void main() {
     expect(find.byType(HandoffLabel), findsOneWidget);
     expect(find.text('Handover confirmed'), findsOneWidget);
     expect(find.byType(HandoverCardView).evaluate().length, systemCards);
+    final confirmedReads = gateway
+        .sent('GET', '/api/threads/t-mobile/messages')
+        .length;
+    expect(confirmedReads, greaterThan(reads));
 
     fixture.handovers = [handoverJson(state: 'rejected', revision: 3)];
     _hint(gateway, 'threads_changed');
@@ -873,6 +878,10 @@ void main() {
     expect(find.byType(HandoffLabel), findsNothing);
     expect(find.byKey(const ValueKey('card-handover-h1')), findsOneWidget);
     expect(find.text('Handover rejected'), findsOneWidget);
+    expect(
+      gateway.sent('GET', '/api/threads/t-mobile/messages').length,
+      greaterThan(confirmedReads),
+    );
     expect(gateway.sent('GET', '/api/handovers'), isEmpty);
   });
 
