@@ -145,7 +145,7 @@ class AdaptiveScaffold extends StatefulWidget {
     this.onBack,
     this.backPreview,
     this.paneController,
-    this.avatarMovement = true,
+    this.avatarMovement = false,
   });
 
   final List<PircDestination> destinations;

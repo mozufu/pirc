@@ -765,6 +765,7 @@ void main() {
                   ),
                 ),
           paneController: controller,
+          avatarMovement: true,
         ),
       ),
     );
@@ -1041,6 +1042,7 @@ void main() {
                   ),
                 ),
           paneController: controller,
+          avatarMovement: true,
         ),
       ),
     );
@@ -1115,6 +1117,7 @@ void main() {
                   ),
                 ),
           paneController: controller,
+          avatarMovement: true,
         ),
       ),
     );
