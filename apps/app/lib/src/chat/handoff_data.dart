@@ -1,12 +1,24 @@
 import 'package:flutter/foundation.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+/// Whether a message's own `handovers` may be drawn as labels.
+///
+/// The label exists only when the Gateway announces `features.messageHandovers`
+/// as usable (supported and enabled) at version 1 or later. An older or
+/// malformed capability shows no label at all.
+bool messageHandoversSupported(Capabilities? capabilities) {
+  final feature = capabilities?.messageHandovers;
+  if (feature == null || !feature.usable) return false;
+  final version = feature.version;
+  return version != null && version >= 1;
+}
+
 /// One confirmed handoff item that may show a label under its source message.
 ///
-/// A label exists only for an `applied` handover whose source thread and
-/// message are both known and match the thread being shown. A handover without
-/// a recorded source (including earlier handovers) never shows a label, and
-/// nothing here selects the newest message instead.
+/// A label exists only for an `applied` handover that a message itself carries
+/// in `ThreadMessage.handovers` (`features.messageHandovers`). A handover
+/// without a recorded source belongs to no message and shows no label; nothing
+/// here selects the latest message or scans the owner-wide handover list.
 @immutable
 class HandoffLabelEntry {
   const HandoffLabelEntry({
@@ -16,13 +28,10 @@ class HandoffLabelEntry {
     required this.fromPotId,
     required this.toKind,
     required this.toPotId,
-    required this.createdAt,
     required this.appliedAt,
-    required this.revision,
     required this.kind,
     required this.ref,
     required this.title,
-    this.backfill = false,
   });
 
   final String handoverId;
@@ -33,9 +42,7 @@ class HandoffLabelEntry {
   /// `pot` or `user`.
   final String toKind;
   final String? toPotId;
-  final int createdAt;
-  final int? appliedAt;
-  final int revision;
+  final int appliedAt;
 
   /// The moved item's kind (`work`, `responsibility`, `reminder` or
   /// `group_host`) and reference.
@@ -45,13 +52,14 @@ class HandoffLabelEntry {
   /// The item's public label; for work it is the work title.
   final String title;
 
-  /// True when this record was read by ID for an older loaded card rather
-  /// than from the latest list; such a late response is history, not a new
-  /// live confirmation, and must not replay its entrance.
-  final bool backfill;
-
   bool get isWork => kind == 'work' && ref.isNotEmpty;
+
+  /// A pot receiver that still exists.
   bool get toPot => toKind == 'pot' && (toPotId ?? '').isNotEmpty;
+
+  /// `toKind == pot` with no `toPotId`: the receiving pot was deleted. The
+  /// label stays, without an avatar or a guessed identity.
+  bool get receiverDeleted => toKind == 'pot' && (toPotId ?? '').isEmpty;
 
   /// Stable identity across refreshes and backfill pages.
   String get key => '$handoverId:$kind:$ref';
@@ -66,13 +74,10 @@ class HandoffLabelEntry {
           other.fromPotId == fromPotId &&
           other.toKind == toKind &&
           other.toPotId == toPotId &&
-          other.createdAt == createdAt &&
           other.appliedAt == appliedAt &&
-          other.revision == revision &&
           other.kind == kind &&
           other.ref == ref &&
-          other.title == title &&
-          other.backfill == backfill;
+          other.title == title;
 
   @override
   int get hashCode => Object.hash(
@@ -82,95 +87,60 @@ class HandoffLabelEntry {
     fromPotId,
     toKind,
     toPotId,
-    createdAt,
     appliedAt,
-    revision,
     kind,
     ref,
     title,
-    backfill,
   );
 }
 
-/// The confirmed handoff labels of [threadId], oldest handover first, in the
-/// handover's item order. Duplicate records for one handoff ID merge to the
-/// latest revision first, before state, thread or source filtering, so a late
-/// older applied copy can never revive a rejected or re-sourced handover.
-/// Stopped items (those that did not move) show nothing.
-List<HandoffLabelEntry> handoffLabelsForThread(
-  Iterable<Handover> handovers, {
-  required String threadId,
-  bool backfill = false,
+/// Confirmed handoff labels of one exact message, oldest handover first by
+/// `appliedAt`, preserving the Gateway's item order for one handover.
+///
+/// Only [ThreadMessage.handovers] is read: no list lookup, fuzzy match or
+/// fallback to another message. A stopped item (`fit == stop`), an item with
+/// an empty kind or ref, and a handover that is not applied show nothing.
+/// Duplicate items of one handover are dropped; the same kind/ref moved by
+/// another handover is its own label because the key includes the handover ID.
+List<HandoffLabelEntry> handoffLabelsForMessage(
+  ThreadMessage message, {
+  bool enabled = true,
 }) {
-  if (threadId.isEmpty) return const [];
-  final latestById = <String, Handover>{};
-  for (final handover in handovers) {
-    if (handover.id.isEmpty) continue;
-    final previous = latestById[handover.id];
-    if (previous == null || handover.revision >= previous.revision) {
-      latestById[handover.id] = handover;
-    }
-  }
-  final applied = <Handover>[];
-  for (final handover in latestById.values) {
-    if (handover.state != 'applied') continue;
-    final sourceThread = handover.threadId;
-    final sourceMessage = handover.messageId;
-    if (sourceThread == null ||
-        sourceThread.isEmpty ||
-        sourceThread != threadId) {
-      continue;
-    }
-    if (sourceMessage == null || sourceMessage.isEmpty) continue;
-    applied.add(handover);
-  }
-  applied.sort((a, b) {
-    final byTime = a.createdAt.compareTo(b.createdAt);
-    return byTime != 0 ? byTime : a.id.compareTo(b.id);
+  if (!enabled) return const [];
+  final handovers = message.handovers;
+  if (handovers.isEmpty) return const [];
+  final ordered = [
+    for (var index = 0; index < handovers.length; index++)
+      (index, handovers[index]),
+  ];
+  ordered.sort((a, b) {
+    final byTime = a.$2.appliedAt.compareTo(b.$2.appliedAt);
+    return byTime != 0 ? byTime : a.$1.compareTo(b.$1);
   });
   final entries = <HandoffLabelEntry>[];
-  for (final handover in applied) {
-    final seen = <String>{};
+  final seen = <String>{};
+  for (final (_, handover) in ordered) {
+    if (handover.id.isEmpty || handover.state != 'applied') continue;
     for (final item in handover.items) {
       if (item.fit == 'stop') continue;
-      final held = item.item;
-      if (held.kind.isEmpty || held.ref.isEmpty) continue;
-      if (!seen.add('${held.kind}:${held.ref}')) continue;
+      if (item.kind.isEmpty || item.ref.isEmpty) continue;
+      final key = '${handover.id}:${item.kind}:${item.ref}';
+      if (!seen.add(key)) continue;
       entries.add(
         HandoffLabelEntry(
           handoverId: handover.id,
-          threadId: threadId,
-          messageId: handover.messageId!,
+          threadId: message.threadId,
+          messageId: message.id,
           fromPotId: handover.fromPotId,
-          toKind: handover.to.kind,
-          toPotId: handover.to.potId,
-          createdAt: handover.createdAt,
+          toKind: handover.toKind,
+          toPotId: handover.toPotId,
           appliedAt: handover.appliedAt,
-          revision: handover.revision,
-          kind: held.kind,
-          ref: held.ref,
-          title: held.label,
-          backfill: backfill,
+          kind: item.kind,
+          ref: item.ref,
+          title: item.label,
         ),
       );
     }
   }
   return entries;
-}
-
-/// Confirmed labels of [threadId] grouped by their exact source message ID.
-Map<String, List<HandoffLabelEntry>> handoffLabelsByMessage(
-  Iterable<Handover> handovers, {
-  required String threadId,
-  bool backfill = false,
-}) {
-  final grouped = <String, List<HandoffLabelEntry>>{};
-  for (final entry in handoffLabelsForThread(
-    handovers,
-    threadId: threadId,
-    backfill: backfill,
-  )) {
-    (grouped[entry.messageId] ??= []).add(entry);
-  }
-  return grouped;
 }

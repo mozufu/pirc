@@ -10,7 +10,7 @@ import 'handoff_fixture.dart';
 import 'harness.dart';
 import 'work_fixtures.dart';
 
-enum _Scene { running, received }
+enum _Scene { running, received, deleted }
 
 FakeGateway _gateway(_Scene scene, bool chinese) {
   final fixture = HandoffFixture(
@@ -59,6 +59,7 @@ FakeGateway _gateway(_Scene scene, bool chinese) {
   ];
   fixture.handovers = [
     handoverJson(
+      toPotId: scene == _Scene.deleted ? null : 'p-tester',
       items: [
         {'kind': 'work', 'ref': 'w-rerun', 'label': work, 'fit': 'ok'},
       ],

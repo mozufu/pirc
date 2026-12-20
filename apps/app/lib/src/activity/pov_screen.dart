@@ -387,7 +387,7 @@ class PovThreadScreen extends ConsumerWidget {
       body = ThreadMessageList(
         view: view,
         avatarOf: (message) => MessageAvatar(message: message, deletedName: ''),
-        bubbleOf: (message) {
+        bubbleOf: (message, footer) {
           if (message.fromPot && message.authorId == potId) {
             return Bubble(
               text: message.body,
@@ -395,6 +395,7 @@ class PovThreadScreen extends ConsumerWidget {
               name: l10n.povMe(name),
               rightSide: true,
               tint: pot?.avatarColor ?? 1,
+              footer: footer,
             );
           }
           if (message.fromPot) {
@@ -404,12 +405,14 @@ class PovThreadScreen extends ConsumerWidget {
               name: message.authorDeleted
                   ? message.authorName
                   : potNames[message.authorId] ?? message.authorName,
+              footer: footer,
             );
           }
           return Bubble(
             text: message.body,
             avatar: const MeAvatar(size: AvatarSize.sm),
             name: l10n.chatAuthorYou,
+            footer: footer,
           );
         },
         onLoadOlder: controller.loadOlder,

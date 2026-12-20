@@ -7,33 +7,31 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../format.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'handoff_data.dart';
-import 'handoff_index.dart';
 import 'pot_avatar_adapter.dart';
 import 'thread_data.dart';
 import 'work_card_state.dart';
 
 /// The handoff labels under one message.
 ///
-/// It stays mounted under every bubble so a handoff confirmed while the page
-/// is open can grow from height 0 and fade in over 300 ms. Rows first built
-/// with labels (history, a backfill page, scrolling back) and reduced or off
-/// motion show them at the end state without replaying. Labels are keyed by
-/// handoff ID and item, so a refreshed or backfilled page merges into the
-/// existing label instead of adding a duplicate.
+/// Labels are drawn only from this message's own `ThreadMessage.handovers`,
+/// and only when the connection announces `features.messageHandovers` version
+/// 1 or later; an older or missing capability shows nothing. It stays mounted
+/// under every bubble so a handoff confirmed while the page is open can grow
+/// from height 0 and fade in over 300 ms. Rows first built with labels
+/// (history, a backfill page, scrolling back) and reduced or off motion show
+/// them at the end state without replaying. Labels are keyed by handoff ID and
+/// item, so a refreshed or backfilled page keeps the existing label instead of
+/// adding a duplicate.
 class MessageHandoffLabels extends ConsumerStatefulWidget {
-  const MessageHandoffLabels({
-    super.key,
-    required this.handoffKey,
-    required this.messageId,
-  });
+  const MessageHandoffLabels({super.key, required this.message});
 
-  final ThreadHandoffKey handoffKey;
-  final String messageId;
+  final ThreadMessage message;
 
   @override
   ConsumerState<MessageHandoffLabels> createState() =>
@@ -45,26 +43,22 @@ class _MessageHandoffLabelsState extends ConsumerState<MessageHandoffLabels> {
 
   @override
   Widget build(BuildContext context) {
-    final selection = ref.watch(
-      handoffLabelIndexProvider(widget.handoffKey).select((value) {
-        final index = value.value;
-        if (index == null) {
-          return HandoffMessageSelection(
-            ready: value.hasError && !value.isLoading,
-            labels: const [],
-          );
-        }
-        return HandoffMessageSelection(
-          ready: true,
-          labels: index.forMessage(widget.messageId),
+    // A standalone thread list without a connection has no capability: do
+    // not build the connection provider just to read it.
+    final hasConnection = ref.watch(connectionProvider.exists);
+    final enabled =
+        hasConnection &&
+        ref.watch(
+          connectionProvider.select(
+            (status) =>
+                messageHandoversSupported(status.connection?.capabilities),
+          ),
         );
-      }),
-    );
-    if (!selection.ready) {
+    if (!enabled) {
       _seen = null;
       return const SizedBox.shrink();
     }
-    final entries = selection.labels;
+    final entries = handoffLabelsForMessage(widget.message);
     final keys = {for (final entry in entries) entry.key};
     final added = <String>{};
     final seen = _seen;
@@ -72,14 +66,14 @@ class _MessageHandoffLabelsState extends ConsumerState<MessageHandoffLabels> {
       _seen = {...keys};
     } else {
       for (final entry in entries) {
-        if (seen.contains(entry.key) || entry.backfill) continue;
+        if (seen.contains(entry.key)) continue;
         added.add(entry.key);
       }
       _seen = {...keys};
     }
     if (entries.isEmpty) return const SizedBox.shrink();
     return Column(
-      key: ValueKey('handoff-labels-${widget.messageId}'),
+      key: ValueKey('handoff-labels-${widget.message.id}'),
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       spacing: PircSpacing.stackXs,
@@ -241,7 +235,12 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
             WorkCardPhase.unknown => ResultStatus.unknown,
           };
     final user = entry.toKind == 'user';
-    final name = user ? l10n.chatAuthorYou : (receiver?.name ?? '');
+    final deletedReceiver = entry.receiverDeleted;
+    final name = user
+        ? l10n.chatAuthorYou
+        : deletedReceiver
+        ? ''
+        : (receiver?.name ?? '');
     final events = _avatarEvents(
       entry,
       receiver,
@@ -250,7 +249,9 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
       receivedExpired: _receivedExpired,
     );
     final stateLabel = phase == null
-        ? (user ? null : potAvatarStateLabel(l10n, PotMood.received))
+        ? (user || deletedReceiver
+              ? null
+              : potAvatarStateLabel(l10n, PotMood.received))
         : switch (phase) {
             WorkCardPhase.loading => l10n.cardWorkResultUnknown,
             WorkCardPhase.queued => l10n.stateQueued,
@@ -265,7 +266,7 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
                   : l10n.statusStopped,
             WorkCardPhase.unknown => l10n.cardWorkResultUnknown,
           };
-    final Widget avatar;
+    final Widget? avatar;
     if (user) {
       avatar = Avatar.custom(
         name: l10n.chatAuthorYou,
@@ -296,9 +297,13 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
         background: colors['surface.page'],
         excludeSemantics: true,
       );
+    } else if (deletedReceiver) {
+      // The receiver pot was deleted: keep the label without an avatar or a
+      // guessed identity.
+      avatar = null;
     } else {
-      // The receiver is not in the loaded pot list yet (or is gone); keep the
-      // layout without inventing an identity.
+      // The receiver is not in the loaded pot list yet; keep the layout
+      // without inventing an identity.
       avatar = const SizedBox.square(dimension: PircSize.avatarXs);
     }
     final Widget? status = resultStatus == null
@@ -342,7 +347,7 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
               child: Row(
                 spacing: 6,
                 children: [
-                  avatar,
+                  ?avatar,
                   Expanded(
                     child: Text.rich(
                       TextSpan(
@@ -399,13 +404,13 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
         : null;
     if (workStateEvent == null && receivedExpired) return const [];
     final nowMs = now.millisecondsSinceEpoch;
-    final applied = entry.appliedAt ?? entry.createdAt;
+    final applied = entry.appliedAt;
     final at = DateTime.fromMillisecondsSinceEpoch(
       applied > 0 && applied <= nowMs ? applied : 0,
     );
     final events = <PotEvent>[
       PotHandoffEvent(
-        eventId: 'handoff:${entry.handoverId}:${entry.revision}',
+        eventId: 'handoff:${entry.handoverId}:${entry.kind}:${entry.ref}',
         at: at,
         handoffId: entry.handoverId,
         sourceThreadId: entry.threadId,
@@ -414,7 +419,7 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
         toPotId: receiver.id,
         workId: entry.isWork ? entry.ref : '',
         status: PotHandoffStatus.confirmed,
-        version: entry.revision,
+        version: 1,
       ),
     ];
     if (workStateEvent != null) {

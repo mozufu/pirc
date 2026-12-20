@@ -116,9 +116,11 @@ Widget _inactiveRowBuilder(BuildContext context, Message message) => Consumer(
   builder: (context, ref, _) => Text('value ${ref.watch(_inactiveRowValue)}'),
 );
 
-Widget _inactiveBubbleBuilder(ThreadMessage message) => Consumer(
-  builder: (context, ref, _) => Text('value ${ref.watch(_inactiveRowValue)}'),
-);
+Widget _inactiveBubbleBuilder(ThreadMessage message, Widget? footer) =>
+    Consumer(
+      builder: (context, ref, _) =>
+          Text('value ${ref.watch(_inactiveRowValue)}'),
+    );
 
 void main() {
   group('WorkTimeline rows', () {
@@ -444,7 +446,7 @@ void main() {
           ThreadMessageList(
             view: ThreadView(messages: messages),
             avatarOf: (_) => const SizedBox.square(dimension: 20),
-            bubbleOf: (message) {
+            bubbleOf: (message, footer) {
               built.add(message.seq);
               return SizedBox(height: 60, child: Text('bubble ${message.seq}'));
             },
@@ -484,7 +486,7 @@ void main() {
             const SizedBox.square(dimension: 20);
         void onLoadOlder() {}
         void onNewestShown() {}
-        Widget bubbleOf(ThreadMessage message) {
+        Widget bubbleOf(ThreadMessage message, Widget? footer) {
           built.add(message.seq);
           return _ToggleBubble(
             key: ValueKey('bubble-${message.seq}'),
@@ -530,7 +532,7 @@ void main() {
         ThreadMessageList(
           view: ThreadView(messages: messages),
           avatarOf: (_) => const SizedBox.square(dimension: 20),
-          bubbleOf: (message) => Text('bubble ${message.seq} $suffix'),
+          bubbleOf: (message, footer) => Text('bubble ${message.seq} $suffix'),
           onLoadOlder: () {},
           onNewestShown: () {},
         ),

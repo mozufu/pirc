@@ -1,198 +1,257 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/chat/handoff_data.dart';
-import 'package:pirc_app/src/chat/handoff_index.dart';
 import 'package:pirc_client/pirc_client.dart';
 
-Handover _handover({
-  String id = 'h1',
-  String state = 'applied',
-  String? threadId = 't1',
-  String? messageId = 'm1',
-  int revision = 1,
-  int createdAt = 100,
-  List<(String kind, String ref, String label, String fit)> items = const [
-    ('work', 'w1', 'Rerun tests', 'ok'),
-  ],
-}) => Handover(
+ThreadMessage _message({
+  String id = 'm1',
+  String threadId = 't1',
+  List<MessageHandover> handovers = const [],
+}) => ThreadMessage(
   id: id,
-  to: const HandoverTo.pot('p2'),
-  fromPotId: 'p1',
-  state: state,
-  revision: revision,
-  createdAt: createdAt,
-  appliedAt: state == 'applied' ? createdAt + 1 : null,
   threadId: threadId,
-  messageId: messageId,
-  items: [
-    for (final (kind, ref, label, fit) in items)
-      HandoverEntry(
-        item: HeldItem(kind: kind, ref: ref, label: label),
-        fit: fit,
-      ),
-  ],
+  seq: 1,
+  authorKind: 'pot',
+  authorId: 'p1',
+  body: 'Body',
+  handovers: handovers,
 );
 
+MessageHandover _handover({
+  String id = 'h1',
+  String? fromPotId = 'p1',
+  String toKind = 'pot',
+  String? toPotId = 'p2',
+  String state = 'applied',
+  int appliedAt = 100,
+  List<MessageHandoverItem> items = const [
+    MessageHandoverItem(
+      kind: 'work',
+      ref: 'w1',
+      label: 'Rerun tests',
+      fit: 'ok',
+    ),
+  ],
+}) => MessageHandover(
+  id: id,
+  fromPotId: fromPotId,
+  toKind: toKind,
+  toPotId: toPotId,
+  state: state,
+  appliedAt: appliedAt,
+  items: items,
+);
+
+Capabilities _capabilities(Map<String, Object?>? feature) =>
+    Capabilities.fromJson({
+      'apiVersion': 2,
+      'features': {'messageHandovers': ?feature},
+    });
+
 void main() {
-  group('handoff label association', () {
+  group('the messageHandovers capability gate', () {
+    test('needs a usable version 1 or later', () {
+      expect(messageHandoversSupported(null), isFalse);
+      expect(messageHandoversSupported(_capabilities(null)), isFalse);
+      expect(
+        messageHandoversSupported(
+          _capabilities({'supported': false, 'enabled': true, 'version': 1}),
+        ),
+        isFalse,
+      );
+      expect(
+        messageHandoversSupported(
+          _capabilities({'supported': true, 'enabled': false, 'version': 1}),
+        ),
+        isFalse,
+      );
+      expect(
+        messageHandoversSupported(
+          _capabilities({'supported': true, 'enabled': true, 'version': 0}),
+        ),
+        isFalse,
+      );
+      expect(
+        messageHandoversSupported(
+          _capabilities({'supported': true, 'enabled': true, 'version': '1'}),
+        ),
+        isFalse,
+        reason: 'a malformed version counts as absent',
+      );
+      expect(
+        messageHandoversSupported(
+          _capabilities({'supported': true, 'enabled': true}),
+        ),
+        isFalse,
+      );
+      expect(
+        messageHandoversSupported(
+          _capabilities({'supported': true, 'enabled': true, 'version': 1}),
+        ),
+        isTrue,
+      );
+      expect(
+        messageHandoversSupported(
+          _capabilities({'supported': true, 'enabled': true, 'version': 2}),
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('handoff labels from one message', () {
     test(
-      'supplemental card IDs skip listed and duplicate IDs and stay capped',
+      'come only from that message, skipping stopped and malformed items',
       () {
-        expect(supplementalHandoverIds(['a', 'b', 'a', 'c'], {'b'}), [
-          'a',
-          'c',
-        ]);
-        final many = [for (var i = 0; i < 30; i++) 'h$i'];
-        expect(supplementalHandoverIds(many, {'h29'}), [
-          for (var i = 9; i < 29; i++) 'h$i',
-        ]);
-        expect(supplementalHandoverIds(const [], const {}), isEmpty);
+        final message = _message(
+          id: 'm2',
+          threadId: 't-mobile',
+          handovers: [
+            _handover(
+              items: const [
+                MessageHandoverItem(
+                  kind: 'work',
+                  ref: 'w1',
+                  label: 'Rerun tests',
+                  fit: 'ok',
+                ),
+                MessageHandoverItem(
+                  kind: 'work',
+                  ref: 'w1',
+                  label: 'Rerun tests',
+                  fit: 'ok',
+                ),
+                MessageHandoverItem(
+                  kind: 'work',
+                  ref: 'w-stop',
+                  label: 'Did not move',
+                  fit: 'stop',
+                ),
+                MessageHandoverItem(kind: '', ref: 'r0', label: 'No kind'),
+                MessageHandoverItem(kind: 'reminder', ref: '', label: 'No ref'),
+                MessageHandoverItem(
+                  kind: 'reminder',
+                  ref: 'r1',
+                  label: 'Follow up',
+                  fit: 'narrowed',
+                ),
+              ],
+            ),
+            _handover(id: 'proposed', state: 'proposed'),
+            _handover(id: 'rejected', state: 'rejected'),
+          ],
+        );
+        final labels = handoffLabelsForMessage(message);
+        expect(
+          [for (final label in labels) label.key],
+          ['h1:work:w1', 'h1:reminder:r1'],
+        );
+        final first = labels.first;
+        expect(first.handoverId, 'h1');
+        expect(first.threadId, 't-mobile');
+        expect(first.messageId, 'm2');
+        expect(first.fromPotId, 'p1');
+        expect(first.toKind, 'pot');
+        expect(first.toPotId, 'p2');
+        expect(first.appliedAt, 100);
+        expect(first.kind, 'work');
+        expect(first.ref, 'w1');
+        expect(first.title, 'Rerun tests');
+        expect(first.isWork, isTrue);
+        expect(first.toPot, isTrue);
+        expect(first.receiverDeleted, isFalse);
+        expect(labels[1].isWork, isFalse);
       },
     );
 
-    test('only applied handovers with the exact source thread and message', () {
-      final labels = handoffLabelsForThread([
-        _handover(id: 'ok'),
-        _handover(id: 'proposed', state: 'proposed', messageId: 'm2'),
-        _handover(id: 'rejected', state: 'rejected', messageId: 'm3'),
-        _handover(id: 'other-thread', threadId: 't2'),
-        _handover(id: 'no-thread', threadId: null),
-        _handover(id: 'no-message', messageId: null),
-        _handover(id: 'empty-message', messageId: ''),
-      ], threadId: 't1');
-      expect([for (final label in labels) label.handoverId], ['ok']);
-      expect(labels.single.messageId, 'm1');
-      expect(labels.single.threadId, 't1');
-      expect(labels.single.kind, 'work');
-      expect(labels.single.ref, 'w1');
-      expect(labels.single.title, 'Rerun tests');
-      expect(labels.single.isWork, isTrue);
-      expect(labels.single.toPot, isTrue);
-      expect(labels.single.key, 'ok:work:w1');
+    test('a disabled capability reports no labels', () {
+      final message = _message(handovers: [_handover()]);
+      expect(handoffLabelsForMessage(message, enabled: false), isEmpty);
+      expect(handoffLabelsForMessage(_message()), isEmpty);
     });
 
-    test('missing or mismatched source never guesses another message', () {
-      expect(
-        handoffLabelsForThread([
-          _handover(id: 'no-source', messageId: null),
-          _handover(id: 'other-thread', threadId: 't2'),
-        ], threadId: 't1'),
-        isEmpty,
+    test('ordered by appliedAt while preserving item order and ties', () {
+      final labels = handoffLabelsForMessage(
+        _message(
+          handovers: [
+            _handover(
+              id: 'later',
+              appliedAt: 300,
+              items: const [
+                MessageHandoverItem(kind: 'work', ref: 'w3', label: 'Third'),
+              ],
+            ),
+            _handover(
+              id: 'early',
+              appliedAt: 100,
+              items: const [
+                MessageHandoverItem(kind: 'work', ref: 'w1', label: 'First'),
+                MessageHandoverItem(kind: 'reminder', ref: 'r1', label: 'Two'),
+              ],
+            ),
+            _handover(
+              id: 'same-time-b',
+              appliedAt: 200,
+              items: const [
+                MessageHandoverItem(kind: 'work', ref: 'w2b', label: 'B'),
+              ],
+            ),
+            _handover(
+              id: 'same-time-a',
+              appliedAt: 200,
+              items: const [
+                MessageHandoverItem(kind: 'work', ref: 'w2a', label: 'A'),
+              ],
+            ),
+          ],
+        ),
       );
-      expect(handoffLabelsForThread([_handover()], threadId: ''), isEmpty);
-      final grouped = handoffLabelsByMessage([
-        _handover(id: 'no-source', messageId: null),
-        _handover(id: 'ok'),
-      ], threadId: 't1');
-      expect(grouped.keys, ['m1']);
-    });
-
-    test('merge by handoff ID keeps the latest revision once', () {
-      final older = _handover(
-        revision: 1,
-        items: const [
-          ('work', 'w-old', 'Old work', 'ok'),
-          ('work', 'w2', 'Second work', 'ok'),
-        ],
-      );
-      final newer = _handover(
-        revision: 2,
-        items: const [
-          ('work', 'w1', 'Rerun tests', 'ok'),
-          ('work', 'w1', 'Rerun tests', 'ok'),
-          ('work', 'stopped', 'Did not move', 'stop'),
-          ('reminder', 'r1', 'Follow up', 'narrowed'),
-        ],
-      );
-      final labels = handoffLabelsForThread([
-        newer,
-        older,
-        newer,
-      ], threadId: 't1');
       expect(
         [for (final label in labels) label.key],
-        ['h1:work:w1', 'h1:reminder:r1'],
-      );
-      expect(
-        [for (final label in labels) label.title],
-        ['Rerun tests', 'Follow up'],
-      );
-      expect([for (final label in labels) label.revision], [2, 2]);
-      expect(labels[1].isWork, isFalse);
-    });
-
-    test('dedupes the latest revision before state, thread or source '
-        'filtering', () {
-      final old = _handover(
-        id: 'h1',
-        revision: 1,
-        messageId: 'm-old',
-        state: 'applied',
-      );
-      for (final (reason, newer) in [
-        ('rejected', _handover(id: 'h1', revision: 2, state: 'rejected')),
-        ('thread changed', _handover(id: 'h1', revision: 2, threadId: 't2')),
-        (
-          'no source message',
-          _handover(id: 'h1', revision: 2, messageId: null),
-        ),
-      ]) {
-        expect(
-          handoffLabelsForThread([old, newer], threadId: 't1'),
-          isEmpty,
-          reason: reason,
-        );
-        expect(
-          handoffLabelsForThread([newer, old], threadId: 't1'),
-          isEmpty,
-          reason: '$reason (late older record)',
-        );
-      }
-      final resourced = _handover(
-        id: 'h1',
-        revision: 2,
-        messageId: 'm-new',
-        state: 'applied',
-      );
-      expect(
-        handoffLabelsForThread([
-          old,
-          resourced,
-        ], threadId: 't1').single.messageId,
-        'm-new',
-      );
-      expect(
-        handoffLabelsForThread([
-          _handover(id: 'h1', revision: 3, state: 'rejected'),
-          old,
-        ], threadId: 't1'),
-        isEmpty,
+        [
+          'early:work:w1',
+          'early:reminder:r1',
+          'same-time-b:work:w2b',
+          'same-time-a:work:w2a',
+          'later:work:w3',
+        ],
       );
     });
 
-    test('multiple handovers on one message keep a stable order', () {
-      final labels = handoffLabelsForThread([
-        _handover(id: 'b', createdAt: 200, messageId: 'm1'),
-        _handover(
-          id: 'a',
-          createdAt: 100,
-          messageId: 'm1',
-          items: const [('work', 'w2', 'Second work', 'ok')],
+    test('the same kind and ref from two handovers stays two labels', () {
+      final labels = handoffLabelsForMessage(
+        _message(
+          handovers: [
+            _handover(id: 'a', appliedAt: 100),
+            _handover(id: 'b', appliedAt: 200),
+          ],
         ),
-      ], threadId: 't1');
-      final grouped = handoffLabelsByMessage([
-        _handover(id: 'b', createdAt: 200, messageId: 'm1'),
-        _handover(
-          id: 'a',
-          createdAt: 100,
-          messageId: 'm1',
-          items: const [('work', 'w2', 'Second work', 'ok')],
-        ),
-      ], threadId: 't1');
-      expect(
-        [for (final label in grouped['m1']!) label.handoverId],
-        ['a', 'b'],
       );
-      expect([for (final label in labels) label.handoverId], ['a', 'b']);
+      expect(
+        [for (final label in labels) label.key],
+        ['a:work:w1', 'b:work:w1'],
+      );
+    });
+
+    test('a user receiver keeps its kind and a deleted pot has no id', () {
+      final user = handoffLabelsForMessage(
+        _message(handovers: [_handover(toKind: 'user', toPotId: null)]),
+      ).single;
+      expect((user.toKind, user.toPotId), ('user', null));
+      expect(user.toPot, isFalse);
+      expect(user.receiverDeleted, isFalse);
+
+      final deleted = handoffLabelsForMessage(
+        _message(handovers: [_handover(toPotId: null)]),
+      ).single;
+      expect((deleted.toKind, deleted.toPotId), ('pot', null));
+      expect(deleted.toPot, isFalse);
+      expect(deleted.receiverDeleted, isTrue);
+
+      final senderDeleted = handoffLabelsForMessage(
+        _message(handovers: [_handover(fromPotId: null)]),
+      ).single;
+      expect(senderDeleted.fromPotId, isNull);
+      expect(senderDeleted.toPot, isTrue);
     });
   });
 }

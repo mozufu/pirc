@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -86,8 +84,39 @@ Future<void> _waitForLabel(WidgetTester tester) async {
 }
 
 void main() {
-  appTest('a label attaches under the user\'s own bubble and to a user '
-      'receiver without inventing a pot identity', (tester) async {
+  appTest('capability gating: absent, unsupported, disabled or an older '
+      'version shows no label and reads no handover list', (tester) async {
+    final cases = <String, Map<String, Object?>?>{
+      'absent': null,
+      'unsupported': {'supported': false, 'enabled': true, 'version': 1},
+      'disabled': {'supported': true, 'enabled': false, 'version': 1},
+      'old version': {'supported': true, 'enabled': true, 'version': 0},
+      'malformed version': {'supported': true, 'enabled': true, 'version': '1'},
+    };
+    for (final MapEntry(key: name, value: feature) in cases.entries) {
+      final fixture = HandoffFixture();
+      fixture.messageHandoversCapability = feature;
+      final (gateway, _) = await _pump(tester, fixture);
+      expect(find.byType(HandoffLabel), findsNothing, reason: name);
+      expect(gateway.sent('GET', '/api/handovers'), isEmpty, reason: name);
+      expect(gateway.sent('GET', '/api/handovers/h1'), isEmpty, reason: name);
+      await disposeApp(tester);
+    }
+
+    final supported = HandoffFixture();
+    supported.messageHandoversCapability = {
+      'supported': true,
+      'enabled': true,
+      'version': 2,
+    };
+    await _pump(tester, supported);
+    expect(find.byType(HandoffLabel), findsOneWidget);
+  });
+
+  appTest('a pot-proposed handover recorded on the user message it answers '
+      'stays under that user bubble, never the later pot reply', (
+    tester,
+  ) async {
     final fixture = DmHandoffFixture();
     fixture.handovers = [
       handoverJson(
@@ -119,23 +148,34 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(_result(tester, 'h-dm:work:w-rerun').status, ResultStatus.running);
-    await disposeApp(tester);
-
-    final toUser = DmHandoffFixture();
-    final handover = handoverJson(
-      id: 'h-dm',
-      fromPotId: 'p-butler',
-      threadId: 't-butler',
-      messageId: 'm2',
-      appliedAt: at(10, 12),
+    final reply = find.text('I found the cause; handing it to Tester.');
+    expect(
+      tester.getTopLeft(_labelFinder('h-dm:work:w-rerun')).dy,
+      lessThan(tester.getTopLeft(reply).dy),
     );
-    handover['to'] = {'kind': 'user'};
-    toUser.handovers = [handover];
-    final second = toUser.install();
+    expect(_result(tester, 'h-dm:work:w-rerun').status, ResultStatus.running);
+    expect(gateway.sent('GET', '/api/handovers'), isEmpty);
+    expect(gateway.sent('GET', '/api/handovers/h-dm'), isEmpty);
+  });
+
+  appTest('a handover to the user shows You and the user avatar, not a pot '
+      'identity', (tester) async {
+    final fixture = DmHandoffFixture();
+    fixture.handovers = [
+      handoverJson(
+        id: 'h-dm',
+        fromPotId: 'p-butler',
+        toKind: 'user',
+        toPotId: null,
+        threadId: 't-butler',
+        messageId: 'm2',
+        appliedAt: at(10, 12),
+      ),
+    ];
+    final gateway = fixture.install();
     await pumpApp(
       tester,
-      gateway: second,
+      gateway: gateway,
       width: 375,
       height: 1600,
       location: '/chat?open=pot:p-butler',
@@ -165,6 +205,7 @@ void main() {
       findsNothing,
     );
     expect(_result(tester, 'h-dm:work:w-rerun').status, ResultStatus.running);
+    expect(gateway.sent('GET', '/api/handovers'), isEmpty);
   });
 
   appTest('a confirmed handoff shows under its exact source message with '
@@ -180,7 +221,7 @@ void main() {
         card: {'kind': 'handover', 'handoverId': 'h1'},
       ),
     );
-    await _pump(tester, fixture);
+    final (gateway, _) = await _pump(tester, fixture);
     expect(find.byType(HandoffLabel), findsOneWidget);
     final label = tester.widget<HandoffLabel>(find.byType(HandoffLabel));
     expect(label.entry.handoverId, 'h1');
@@ -218,10 +259,9 @@ void main() {
     expect(result.status, ResultStatus.running);
     expect(result.size, ProgressRingSize.inline);
     expect(find.byType(ProgressRing), findsOneWidget);
-    expect(
-      tester.getSemantics(find.byType(HandoffLabel)).label,
-      contains('Tester, Working, Rerun #412 tests'),
-    );
+    final semantics = tester.getSemantics(find.byType(HandoffLabel)).label;
+    expect(semantics, contains('Tester, Working, Rerun #412 tests'));
+    expect('Tester'.allMatches(semantics), hasLength(1));
     // The label is below the sender's text, not moved onto the card.
     final senderText = find.text(
       'I looked; it is the test timeout. I asked Tester to rerun.',
@@ -235,7 +275,49 @@ void main() {
     expect(find.byKey(const ValueKey('card-handover-h1')), findsOneWidget);
     expect(find.text('Handover confirmed'), findsOneWidget);
     expect(find.byType(HandoffLabel), findsOneWidget);
+    // The card reads its own detail; labels never read the owner-wide list.
+    expect(gateway.sent('GET', '/api/handovers/h1'), hasLength(1));
+    expect(gateway.sent('GET', '/api/handovers'), isEmpty);
     handle.dispose();
+  });
+
+  appTest('a label needs no detail request; a card detail never supplies a '
+      'label for another message', (tester) async {
+    final fixture = HandoffFixture();
+    final (gateway, _) = await _pump(tester, fixture);
+    expect(find.byType(HandoffLabel), findsOneWidget);
+    expect(gateway.sent('GET', '/api/handovers'), isEmpty);
+    expect(gateway.sent('GET', '/api/handovers/h1'), isEmpty);
+    await disposeApp(tester);
+
+    final carded = HandoffFixture();
+    carded.handovers = [
+      handoverJson(id: 'h-old', state: 'applied', messageId: null),
+    ];
+    carded.messages.add(
+      messageJson(
+        3,
+        '',
+        authorKind: 'system',
+        threadId: 't-mobile',
+        card: {'kind': 'handover', 'handoverId': 'h-old'},
+      ),
+    );
+    carded.messages.add(
+      messageJson(
+        4,
+        'A later live message',
+        authorId: 'p-research',
+        createdAt: at(10, 23),
+        threadId: 't-mobile',
+      ),
+    );
+    final (second, _) = await _pump(tester, carded);
+    expect(find.byType(HandoffLabel), findsNothing);
+    expect(find.byKey(const ValueKey('card-handover-h-old')), findsOneWidget);
+    expect(find.text('Handover confirmed'), findsOneWidget);
+    expect(second.sent('GET', '/api/handovers/h-old'), hasLength(1));
+    expect(second.sent('GET', '/api/handovers'), isEmpty);
   });
 
   appTest('a proposal or rejected handoff stays on its card with no label', (
@@ -253,7 +335,7 @@ void main() {
           card: {'kind': 'handover', 'handoverId': 'h1'},
         ),
       );
-      await _pump(tester, fixture);
+      final (gateway, _) = await _pump(tester, fixture);
       expect(find.byType(HandoffLabel), findsNothing, reason: state);
       expect(find.byKey(const ValueKey('card-handover-h1')), findsOneWidget);
       if (state == 'proposed') {
@@ -262,6 +344,7 @@ void main() {
       } else {
         expect(find.text('Handover rejected'), findsOneWidget);
       }
+      expect(gateway.sent('GET', '/api/handovers'), isEmpty);
       await disposeApp(tester);
     }
   });
@@ -284,13 +367,69 @@ void main() {
         card: {'kind': 'handover', 'handoverId': 'h-no-message'},
       ),
     );
-    await _pump(tester, fixture);
+    final (gateway, _) = await _pump(tester, fixture);
     expect(find.byType(HandoffLabel), findsNothing);
     expect(
       find.byKey(const ValueKey('card-handover-h-no-message')),
       findsOneWidget,
     );
     expect(find.text('Handover confirmed'), findsOneWidget);
+    expect(gateway.sent('GET', '/api/handovers'), isEmpty);
+  });
+
+  appTest('a deleted receiver pot keeps the label with no avatar and no '
+      'guessed identity', (tester) async {
+    final handle = tester.ensureSemantics();
+    final fixture = HandoffFixture();
+    fixture.handovers = [handoverJson(toPotId: null)];
+    final (gateway, _) = await _pump(tester, fixture);
+    expect(find.byType(HandoffLabel), findsOneWidget);
+    final entry = tester.widget<HandoffLabel>(find.byType(HandoffLabel)).entry;
+    expect(entry.toKind, 'pot');
+    expect(entry.toPotId, isNull);
+    expect(entry.receiverDeleted, isTrue);
+    expect(
+      find.descendant(of: _labelFinder(), matching: find.byType(PircPotAvatar)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: _labelFinder(), matching: find.byType(Avatar)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: _labelFinder(),
+        matching: find.textContaining('Tester', findRichText: true),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: _labelFinder(),
+        matching: find.textContaining('Rerun #412 tests', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    final semantics = tester.getSemantics(find.byType(HandoffLabel)).label;
+    expect(semantics, isNot(contains('Tester')));
+    expect(semantics, contains('Rerun #412 tests'));
+    expect(gateway.sent('GET', '/api/handovers'), isEmpty);
+    handle.dispose();
+  });
+
+  appTest('a null fromPotId is independent of a live receiver', (tester) async {
+    final fixture = HandoffFixture();
+    fixture.handovers = [handoverJson(fromPotId: null)];
+    await _pump(tester, fixture);
+    expect(find.byType(HandoffLabel), findsOneWidget);
+    expect(
+      find.descendant(
+        of: _labelFinder(),
+        matching: find.textContaining('Tester', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    expect(_avatar(tester).diameter, 20);
   });
 
   appTest('the receiver shows received first and continues into working or '
@@ -582,6 +721,60 @@ void main() {
     expect(_labelFinder('h1:work:w-changelog'), findsOneWidget);
   });
 
+  appTest('multiple handovers on one message are ordered by appliedAt and '
+      'keyed by handover and item', (tester) async {
+    final fixture = HandoffFixture();
+    fixture.handovers = [
+      handoverJson(
+        id: 'h-later',
+        appliedAt: at(10, 25),
+        items: [
+          {
+            'kind': 'reminder',
+            'ref': 'r1',
+            'label': 'Late reminder',
+            'fit': 'ok',
+          },
+        ],
+      ),
+      handoverJson(
+        id: 'h-earlier',
+        appliedAt: at(10, 22),
+        items: [
+          {
+            'kind': 'reminder',
+            'ref': 'r1',
+            'label': 'Early reminder',
+            'fit': 'ok',
+          },
+        ],
+      ),
+    ];
+    final (gateway, _) = await _pump(tester, fixture);
+    final labels = tester
+        .widgetList<HandoffLabel>(find.byType(HandoffLabel))
+        .toList();
+    expect(
+      [for (final label in labels) label.entry.key],
+      ['h-earlier:reminder:r1', 'h-later:reminder:r1'],
+    );
+    expect(
+      find.descendant(
+        of: _labelFinder('h-earlier:reminder:r1'),
+        matching: find.textContaining('Early reminder', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _labelFinder('h-later:reminder:r1'),
+        matching: find.textContaining('Late reminder', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    expect(gateway.sent('GET', '/api/handovers'), isEmpty);
+  });
+
   appTest('a collapsed body keeps the handoff label outside the fold', (
     tester,
   ) async {
@@ -668,25 +861,51 @@ void main() {
     final systemCards = find.byType(HandoverCardView).evaluate().length;
 
     fixture.handovers = [handoverJson(state: 'applied', revision: 2)];
-    _hint(gateway, 'pots_changed');
+    _hint(gateway, 'threads_changed');
     await tester.pumpAndSettle();
     expect(find.byType(HandoffLabel), findsOneWidget);
     expect(find.text('Handover confirmed'), findsOneWidget);
     expect(find.byType(HandoverCardView).evaluate().length, systemCards);
 
     fixture.handovers = [handoverJson(state: 'rejected', revision: 3)];
-    _hint(gateway, 'pots_changed');
+    _hint(gateway, 'threads_changed');
     await tester.pumpAndSettle();
     expect(find.byType(HandoffLabel), findsNothing);
     expect(find.byKey(const ValueKey('card-handover-h1')), findsOneWidget);
     expect(find.text('Handover rejected'), findsOneWidget);
+    expect(gateway.sent('GET', '/api/handovers'), isEmpty);
   });
 
-  appTest('a backfill page attaches a label by handoff ID once, without '
-      'inserting a duplicate card or replaying', (tester) async {
+  appTest('a refresh updates labels without duplicate entries or replay', (
+    tester,
+  ) async {
+    final fixture = HandoffFixture(sessionStatus: 'idle');
+    final (gateway, _) = await _pump(
+      tester,
+      fixture,
+      reduceMotion: false,
+      extraPrefs: {PrefKeys.motion: 'full'},
+    );
+    expect(find.byType(HandoffLabel), findsOneWidget);
+    expect(_opacity(tester), 1);
+    final reads = gateway.sent('GET', '/api/threads/t-mobile/messages').length;
+    for (var i = 0; i < 2; i++) {
+      _hint(gateway, 'threads_changed');
+      await tester.pumpAndSettle();
+      expect(find.byType(HandoffLabel), findsOneWidget);
+      expect(_opacity(tester), 1);
+    }
+    expect(
+      gateway.sent('GET', '/api/threads/t-mobile/messages').length,
+      greaterThan(reads),
+    );
+    expect(gateway.sent('GET', '/api/handovers'), isEmpty);
+  });
+
+  appTest('a backfill page carries its own handoff label at the end state '
+      'without duplicate card or replay', (tester) async {
     final fixture = HandoffFixture(sessionStatus: 'idle');
     fixture.handovers = [handoverJson(messageId: 'm50')];
-    fixture.handoverList = [handoverJson(messageId: 'm50')];
     fixture.messages = [
       for (var seq = 51; seq <= 100; seq++)
         messageJson(
@@ -706,7 +925,13 @@ void main() {
         threadId: 't-mobile',
       ),
     ];
-    final (gateway, _) = await _pump(tester, fixture, height: 812);
+    final (gateway, _) = await _pump(
+      tester,
+      fixture,
+      height: 812,
+      reduceMotion: false,
+      extraPrefs: {PrefKeys.motion: 'full'},
+    );
     expect(find.byType(HandoffLabel), findsNothing);
     expect(find.byType(HandoverCardView), findsNothing);
     await tester.dragUntilVisible(
@@ -721,14 +946,17 @@ void main() {
     expect(label.entry.handoverId, 'h1');
     expect(_entryFinder(), findsOneWidget);
     expect(_opacity(tester), 1);
-    // Refreshing the thread and handovers again merges by handoff ID.
+    // Refreshing the thread again keeps the handoff on its exact message.
     _hint(gateway, 'threads_changed');
     await tester.pumpAndSettle();
     expect(find.byType(HandoffLabel), findsOneWidget);
+    expect(_labelFinder(), findsOneWidget);
     expect(find.byType(HandoverCardView), findsNothing);
+    expect(gateway.sent('GET', '/api/handovers'), isEmpty);
+    expect(gateway.sent('GET', '/api/handovers/h1'), isEmpty);
   });
 
-  appTest('history and backfill labels start at the end state in full motion', (
+  appTest('history labels start at the end state in full motion', (
     tester,
   ) async {
     final fixture = HandoffFixture(sessionStatus: 'idle');
@@ -741,136 +969,6 @@ void main() {
     expect(find.byType(HandoffLabel), findsOneWidget);
     expect(_opacity(tester), 1);
     expect(_entryFinder().hitTestable(), findsOneWidget);
-  });
-
-  appTest('an older handover whose card ID is in the loaded messages is '
-      'supplemented once through the existing handover provider', (
-    tester,
-  ) async {
-    final fixture = HandoffFixture();
-    fixture.handovers = [
-      handoverJson(id: 'h-old', messageId: 'm2'),
-      handoverJson(id: 'h-newer', messageId: 'm99'),
-    ];
-    // The latest-200 owner-wide list does not include the old handover.
-    fixture.handoverList = [handoverJson(id: 'h-newer', messageId: 'm99')];
-    fixture.messages.add(
-      messageJson(
-        3,
-        '',
-        authorKind: 'system',
-        threadId: 't-mobile',
-        card: {'kind': 'handover', 'handoverId': 'h-old'},
-      ),
-    );
-    final (gateway, _) = await _pump(tester, fixture);
-    expect(find.byType(HandoffLabel), findsOneWidget);
-    final label = tester.widget<HandoffLabel>(find.byType(HandoffLabel));
-    expect(label.entry.handoverId, 'h-old');
-    expect(label.entry.messageId, 'm2');
-    expect(gateway.sent('GET', '/api/handovers/h-old'), hasLength(1));
-    expect(gateway.sent('GET', '/api/handovers/h-newer'), isEmpty);
-    expect(gateway.sent('GET', '/api/handovers'), hasLength(1));
-  });
-
-  appTest('a delayed supplemental read keeps known labels visible and merges '
-      'the historic label without replay', (tester) async {
-    final fixture = HandoffFixture(sessionStatus: 'idle');
-    final gate = Completer<void>();
-    fixture.handoverGates['h-old'] = gate;
-    fixture.handovers = [
-      handoverJson(id: 'h-known', messageId: 'm2'),
-      handoverJson(id: 'h-old', messageId: 'm2'),
-    ];
-    fixture.handoverList = [handoverJson(id: 'h-known', messageId: 'm2')];
-    fixture.messages.add(
-      messageJson(
-        3,
-        '',
-        authorKind: 'system',
-        threadId: 't-mobile',
-        card: {'kind': 'handover', 'handoverId': 'h-old'},
-      ),
-    );
-    fixture.messages.add(
-      messageJson(
-        4,
-        'Live source',
-        authorId: 'p-research',
-        createdAt: at(10, 23),
-        threadId: 't-mobile',
-      ),
-    );
-    final (gateway, _) = await _pump(
-      tester,
-      fixture,
-      reduceMotion: false,
-      extraPrefs: {PrefKeys.motion: 'full'},
-    );
-    // The known list label is ready while the supplemental read is still
-    // pending; the thread is not blanked to a loading state.
-    expect(find.byType(HandoffLabel), findsOneWidget);
-    expect(_labelFinder('h-known:work:w-rerun'), findsOneWidget);
-    expect(_opacity(tester, 'h-known:work:w-rerun'), 1);
-    expect(gateway.sent('GET', '/api/handovers/h-old'), hasLength(1));
-
-    // A live confirmation arriving during the same slow supplemental read
-    // still gets its entrance, without waiting for the old card.
-    final live = handoverJson(id: 'h-live', messageId: 'm4');
-    fixture.handovers.add(live);
-    fixture.handoverList!.add(live);
-    _hint(gateway, 'pots_changed');
-    for (
-      var i = 0;
-      i < 40 && _labelFinder('h-live:work:w-rerun').evaluate().isEmpty;
-      i++
-    ) {
-      await tester.pump(Duration.zero);
-    }
-    expect(_labelFinder('h-live:work:w-rerun'), findsOneWidget);
-    expect(_opacity(tester, 'h-live:work:w-rerun'), 0);
-    expect(_opacity(tester, 'h-known:work:w-rerun'), 1);
-    await tester.pump(const Duration(milliseconds: 150));
-    expect(_opacity(tester, 'h-live:work:w-rerun'), greaterThan(0));
-    expect(_opacity(tester, 'h-live:work:w-rerun'), lessThan(1));
-    await tester.pump(const Duration(milliseconds: 150));
-    await tester.pump(const Duration(milliseconds: 1));
-    expect(_opacity(tester, 'h-live:work:w-rerun'), 1);
-
-    gate.complete();
-    for (
-      var i = 0;
-      i < 20 && find.byType(HandoffLabel).evaluate().length < 3;
-      i++
-    ) {
-      await tester.pump(Duration.zero);
-    }
-    expect(find.byType(HandoffLabel), findsNWidgets(3));
-    expect(_labelFinder('h-known:work:w-rerun'), findsOneWidget);
-    expect(_labelFinder('h-old:work:w-rerun'), findsOneWidget);
-    // The later historic response appears at its end state on the first
-    // frame; it neither replays its own entrance nor restarts the known or
-    // live labels.
-    expect(_opacity(tester, 'h-known:work:w-rerun'), 1);
-    expect(_opacity(tester, 'h-live:work:w-rerun'), 1);
-    expect(_opacity(tester, 'h-old:work:w-rerun'), 1);
-    expect(
-      tester.getSize(_entryFinder('h-old:work:w-rerun')).height,
-      greaterThan(0),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(HandoffLabel), findsNWidgets(3));
-  });
-
-  appTest('an older handover with no loaded card ID is neither fetched nor '
-      'guessed', (tester) async {
-    final fixture = HandoffFixture();
-    fixture.handovers = [handoverJson(id: 'h-old', messageId: 'm2')];
-    fixture.handoverList = [];
-    final (gateway, _) = await _pump(tester, fixture);
-    expect(find.byType(HandoffLabel), findsNothing);
-    expect(gateway.sent('GET', '/api/handovers/h-old'), isEmpty);
-    expect(gateway.sent('GET', '/api/handovers'), hasLength(1));
   });
 
   appTest('a live confirmation grows and fades over 300 ms and snaps under '
@@ -889,13 +987,14 @@ void main() {
       );
       expect(find.byType(HandoffLabel), findsNothing);
       fixture.handovers = [handoverJson(state: 'applied')];
-      _hint(gateway, 'pots_changed');
+      _hint(gateway, 'threads_changed');
       return (gateway, container, fixture);
     }
 
     // Full motion: start at 0, mid-frame grows, end settles.
-    await live();
+    final (liveGateway, _, _) = await live();
     await _waitForLabel(tester);
+    expect(liveGateway.sent('GET', '/api/handovers'), isEmpty);
     expect(_opacity(tester), 0);
     expect(tester.getSize(_entryFinder()).height, 0);
     await tester.pump(const Duration(milliseconds: 150));

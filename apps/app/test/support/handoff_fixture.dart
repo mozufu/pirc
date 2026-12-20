@@ -1,14 +1,14 @@
-import 'dart:async';
-
 import 'chat_fixtures.dart';
 import 'harness.dart';
 import 'work_fixtures.dart';
 
-/// A confirmed handover between [HandoffFixture] messages.
+/// A full handover (`GET /api/handovers/{id}`), as the proposal card and
+/// handover flows read it.
 Map<String, Object?> handoverJson({
   String id = 'h1',
   String? fromPotId = 'p-research',
-  String toPotId = 'p-tester',
+  String toKind = 'pot',
+  String? toPotId = 'p-tester',
   String state = 'applied',
   String? threadId = 't-mobile',
   String? messageId = 'm2',
@@ -19,7 +19,7 @@ Map<String, Object?> handoverJson({
 }) => {
   'id': id,
   'fromPotId': fromPotId,
-  'to': {'kind': 'pot', 'potId': toPotId},
+  'to': {'kind': toKind, 'potId': ?toPotId},
   'proposedBy': 'pot',
   'reason': 'Tester already watches the nightly runs',
   'state': state,
@@ -67,11 +67,84 @@ Map<String, Object?> snapshotJson({
   'interactions': interactions,
 };
 
+/// What the Gateway puts on one message (`features.messageHandovers`): the
+/// confirmed handovers recorded from that exact message, enough for a label
+/// without another request.
+Map<String, Object?> messageHandoverJson(Map<String, Object?> handover) {
+  final to = handover['to'];
+  final toMap = to is Map ? to : const {};
+  final fromPotId = handover['fromPotId'];
+  final toPotId = toMap['potId'];
+  return {
+    'id': handover['id'],
+    'fromPotId': ?fromPotId,
+    'toKind': toMap['kind'] ?? 'user',
+    'toPotId': ?toPotId,
+    'state': 'applied',
+    'appliedAt': handover['appliedAt'] ?? handover['createdAt'] ?? 0,
+    'items': handover['items'] ?? const <Object?>[],
+  };
+}
+
+/// Adds each applied handover's summary to the exact message it recorded as
+/// its source, as `GET /api/threads/{id}/messages` answers. A message that
+/// already carries explicit `handovers` is left as given.
+List<Map<String, Object?>> withMessageHandovers(
+  List<Map<String, Object?>> messages,
+  List<Map<String, Object?>> handovers,
+  String threadId,
+) {
+  final byMessage = <String, List<Map<String, Object?>>>{};
+  for (final handover in handovers) {
+    if (handover['state'] != 'applied') continue;
+    if (handover['threadId'] != threadId) continue;
+    final messageId = handover['messageId'];
+    if (messageId is! String || messageId.isEmpty) continue;
+    (byMessage[messageId] ??= []).add(messageHandoverJson(handover));
+  }
+  final result = <Map<String, Object?>>[];
+  for (final message in messages) {
+    if (message.containsKey('handovers')) {
+      result.add(message);
+      continue;
+    }
+    final attached = byMessage[message['id']];
+    result.add(
+      attached == null ? message : {...message, 'handovers': attached},
+    );
+  }
+  return result;
+}
+
+const messageHandoversCapabilityJson = {
+  'supported': true,
+  'enabled': true,
+  'version': 1,
+};
+
+/// Sets or removes `features.messageHandovers` on [gateway], so a test can
+/// model an older Gateway or a disabled feature.
+void setMessageHandoversCapability(
+  FakeGateway gateway,
+  Map<String, Object?>? feature,
+) {
+  final features = Map<String, Object?>.from(
+    gateway.capabilities['features']! as Map,
+  );
+  if (feature == null) {
+    features.remove('messageHandovers');
+  } else {
+    features['messageHandovers'] = feature;
+  }
+  gateway.capabilities = {...gateway.capabilities, 'features': features};
+}
+
 /// A group conversation with a confirmed handoff from Researcher to Tester.
 ///
 /// The message `m2` is the source of the handover; no card message is required
 /// for the label. The fixture's [handovers] list is live, so a test can change
-/// it and push `pots_changed` (or `threads_changed`) as the Gateway does.
+/// it and push `threads_changed` to read the messages again; each message
+/// read gets its own `handovers` derived from that list.
 class HandoffFixture extends GroupFixture {
   HandoffFixture({String? sessionStatus = 'running'}) {
     messages = [
@@ -122,17 +195,15 @@ class HandoffFixture extends GroupFixture {
     ];
   }
 
-  /// Confirmed (or proposed/rejected) handovers returned by single-ID reads
-  /// and by the list when [handoverList] is not set.
+  /// Confirmed (or proposed/rejected) handovers returned by single-ID reads.
+  /// Applied ones with a recorded thread and message also appear on that
+  /// message's `handovers`.
   late List<Map<String, Object?>> handovers;
 
-  /// The `GET /api/handovers` list response when set, to model the Gateway's
-  /// latest-200 owner-wide limit while older IDs remain readable one by one.
-  List<Map<String, Object?>>? handoverList;
-
-  /// Gates on single-ID handover reads, so a test can hold one supplemental
-  /// response while the known list renders.
-  final handoverGates = <String, Completer<void>>{};
+  /// `features.messageHandovers` as this Gateway announces it; null leaves
+  /// the feature out, like an older Gateway.
+  Map<String, Object?>? messageHandoversCapability =
+      messageHandoversCapabilityJson;
 
   /// Works returned by `GET /api/pot-works/{id}`.
   late List<Map<String, Object?>> works;
@@ -165,18 +236,17 @@ class HandoffFixture extends GroupFixture {
   @override
   FakeGateway install([FakeGateway? gateway]) {
     final g = super.install(gateway);
+    setMessageHandoversCapability(g, messageHandoversCapability);
     g.json['GET /api/threads/t-mobile/messages'] = (request) {
       final before = int.tryParse(request.query['before'] ?? '');
-      return {
-        'messages': before == null ? messages : older[before] ?? const [],
-      };
+      final page = before == null ? messages : older[before] ?? const [];
+      return {'messages': withMessageHandovers(page, handovers, 't-mobile')};
     };
     g.json['GET /api/handovers'] = (request) {
       final state = request.query['state'];
-      final source = handoverList ?? handovers;
       return {
         'handovers': [
-          for (final handover in source)
+          for (final handover in handovers)
             if (state == null || handover['state'] == state) handover,
         ],
       };
@@ -193,10 +263,6 @@ class HandoffFixture extends GroupFixture {
       if (id.contains('/')) return null;
       for (final handover in handovers) {
         if (handover['id'] != id) continue;
-        final gate = handoverGates[id];
-        if (gate != null) {
-          return gate.future.then((_) => reply(200, {'handover': handover}));
-        }
         return reply(200, {'handover': handover});
       }
       return apiError(404, 'not_found', 'Handover not found');
@@ -251,7 +317,12 @@ class DmHandoffFixture extends ConversationFixture {
   }
 
   late List<Map<String, Object?>> handovers;
-  List<Map<String, Object?>>? handoverList;
+
+  /// `features.messageHandovers` as this Gateway announces it; null leaves
+  /// the feature out, like an older Gateway.
+  Map<String, Object?>? messageHandoversCapability =
+      messageHandoversCapabilityJson;
+
   final snapshots = <String, Map<String, Object?>>{};
 
   void setSessionStatus(String sessionId, String? status) {
@@ -265,6 +336,7 @@ class DmHandoffFixture extends ConversationFixture {
   @override
   FakeGateway install([FakeGateway? gateway]) {
     final g = super.install(gateway);
+    setMessageHandoversCapability(g, messageHandoversCapability);
     // Tester may not be in the direct fixture's sessions; add its work
     // session so the label's live state comes from real session data.
     workTab.sessions = [
@@ -282,19 +354,17 @@ class DmHandoffFixture extends ConversationFixture {
     };
     g.json['GET /api/handovers'] = (request) {
       final state = request.query['state'];
-      final source = handoverList ?? handovers;
       return {
         'handovers': [
-          for (final handover in source)
+          for (final handover in handovers)
             if (state == null || handover['state'] == state) handover,
         ],
       };
     };
     g.json['GET /api/threads/t-butler/messages'] = (request) {
       final before = int.tryParse(request.query['before'] ?? '');
-      return {
-        'messages': before == null ? messages : older[before] ?? const [],
-      };
+      final page = before == null ? messages : older[before] ?? const [];
+      return {'messages': withMessageHandovers(page, handovers, 't-butler')};
     };
     g.routes.add(_snapshotRoute(snapshots));
     return g;
