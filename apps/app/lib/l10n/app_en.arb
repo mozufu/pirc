@@ -1668,6 +1668,10 @@
   },
   "cardWorkTakenOver": "You took it over",
   "cardWorkMissing": "This work is no longer available",
+  "cardWorkRunFinished": "Run finished",
+  "cardWorkRunFailed": "Run failed",
+  "cardWorkResultUnknown": "Result unknown",
+  "cardWorkCheckAgain": "Check again",
   "cardHandoverTitle": "{pot} proposes a handover",
   "@cardHandoverTitle": {
     "placeholders": {

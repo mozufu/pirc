@@ -2737,6 +2737,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cardWorkMissing => '這個工作已不存在';
 
   @override
+  String get cardWorkRunFinished => '執行結束';
+
+  @override
+  String get cardWorkRunFailed => '執行失敗';
+
+  @override
+  String get cardWorkResultUnknown => '結果未知';
+
+  @override
+  String get cardWorkCheckAgain => '重新查詢';
+
+  @override
   String cardHandoverTitle(String pot) {
     return '$pot提議交接';
   }

@@ -2842,6 +2842,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cardWorkMissing => 'This work is no longer available';
 
   @override
+  String get cardWorkRunFinished => 'Run finished';
+
+  @override
+  String get cardWorkRunFailed => 'Run failed';
+
+  @override
+  String get cardWorkResultUnknown => 'Result unknown';
+
+  @override
+  String get cardWorkCheckAgain => 'Check again';
+
+  @override
   String cardHandoverTitle(String pot) {
     return '$pot proposes a handover';
   }

@@ -168,7 +168,9 @@ abstract final class Samples {
           padding: const EdgeInsets.only(left: 36),
           child: WorkCard(
             title: 'Check the nightly test',
-            subtitle: 'Coordinated by Tester · CI-runner · Waiting for you',
+            meta: 'Coordinated by Tester · CI-runner',
+            status: ResultStatus.needsInput,
+            statusLabel: 'Waiting for your answer',
             onTap: () {},
           ),
         ),

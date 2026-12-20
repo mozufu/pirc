@@ -32,6 +32,7 @@ export 'src/components/search_field.dart';
 export 'src/components/selection_toolbar.dart';
 export 'src/components/stats.dart';
 export 'src/components/time_picker.dart';
+export 'src/components/work_card.dart';
 export 'src/motion.dart';
 export 'src/theme.dart';
 export 'src/token_types.dart';

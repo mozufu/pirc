@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -17,6 +16,7 @@ import 'chat_data.dart';
 import 'decision_sheet.dart';
 import 'effect_sheet.dart';
 import 'thread_data.dart';
+import 'work_card_state.dart';
 
 /// The card of a system message, by `card.kind`. Each reads its item and
 /// shows its current state; a decided one is a single line. [threadPots]
@@ -590,6 +590,13 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
 }
 
 /// `work`: the work's title and state; opens its conversation (M6).
+///
+/// The card reads the work (`GET /api/pot-works/{id}`), the session list's
+/// live run status, and — only when the run is no longer live and the card is
+/// visible — the read-only run facts from the session snapshot. It never
+/// opens a live session, marks anything read or sends a work command. A
+/// normal run ending is a neutral completion, not proof that its task or
+/// tests succeeded.
 class WorkCardView extends ConsumerWidget {
   const WorkCardView({super.key, required this.card});
   final WorkSessionCard card;
@@ -597,11 +604,16 @@ class WorkCardView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final value = ref.watch(potWorkProvider(card.workId));
-    final work = value.value;
+    final colors = PircColorTokens.of(context);
+    final workValue = ref.watch(potWorkProvider(card.workId));
+    final sessionsValue = ref.watch(sessionsProvider);
+    final work = workValue.value;
     Session? session;
-    for (final s in ref.watch(sessionsProvider).value ?? const <Session>[]) {
-      if (s.id == card.sessionId) session = s;
+    for (final s in sessionsValue.value ?? const <Session>[]) {
+      if (s.id == card.sessionId) {
+        session = s;
+        break;
+      }
     }
     void open() {
       final known = session;
@@ -612,7 +624,11 @@ class WorkCardView extends ConsumerWidget {
       }
     }
 
-    if (work == null && value.hasError && session == null) {
+    final sessionsResolved = sessionsValue.hasValue || sessionsValue.hasError;
+    if (work == null &&
+        workValue.hasError &&
+        session == null &&
+        sessionsResolved) {
       return DecidedLine(
         key: ValueKey('card-work-${card.workId}'),
         text: l10n.cardWorkMissing,
@@ -620,56 +636,104 @@ class WorkCardView extends ConsumerWidget {
         onTap: () => ref.invalidate(potWorkProvider(card.workId)),
       );
     }
+
+    final liveStatus = session?.runStatus;
+    final needsRun =
+        sessionsValue.hasValue &&
+        session != null &&
+        (liveStatus == null || liveStatus.isEmpty);
+    final AsyncValue<WorkRunFacts>? runValue = needsRun
+        ? ref.watch(workRunFactsProvider(card.sessionId))
+        : null;
+    final run = runValue?.value;
+    final waitingForRun =
+        needsRun && run == null && (runValue?.isLoading ?? true);
+    final loading =
+        (workValue.isLoading && work == null) ||
+        (sessionsValue.isLoading && !sessionsResolved);
+    final state = resolveWorkCardState(
+      liveStatus: liveStatus,
+      run: run,
+      waitingForRun: waitingForRun,
+      loading: loading,
+    );
+
+    final warning = colors['text.warning'];
+    final danger = colors['status.danger'];
+    final secondary = colors['text.secondary'];
+    final muted = colors['text.muted'];
+    final (
+      String? stateLabel,
+      Color? stateColor,
+      ResultStatus resultStatus,
+    ) = switch (state.phase) {
+      WorkCardPhase.loading => (null, null, ResultStatus.unknown),
+      WorkCardPhase.queued => (l10n.stateQueued, null, ResultStatus.unknown),
+      WorkCardPhase.running => (l10n.stateRunning, null, ResultStatus.running),
+      WorkCardPhase.waiting => (
+        l10n.stateWaiting,
+        warning,
+        ResultStatus.needsInput,
+      ),
+      WorkCardPhase.stopping => (
+        l10n.stateStopping,
+        warning,
+        ResultStatus.stopping,
+      ),
+      WorkCardPhase.completed => (
+        l10n.cardWorkRunFinished,
+        secondary,
+        ResultStatus.partial,
+      ),
+      WorkCardPhase.failed => (
+        l10n.cardWorkRunFailed,
+        danger,
+        ResultStatus.failed,
+      ),
+      WorkCardPhase.cancelled => (
+        state.runStatus == 'interrupted'
+            ? l10n.jobInterrupted
+            : l10n.statusStopped,
+        muted,
+        ResultStatus.cancelled,
+      ),
+      WorkCardPhase.unknown => (
+        l10n.cardWorkResultUnknown,
+        muted,
+        ResultStatus.unknown,
+      ),
+    };
+
     final coordinator = work == null
         ? null
         : work.state == 'taken_over'
         ? l10n.cardWorkTakenOver
         : l10n.cardWorkCoordinatedBy(potById(ref, work.potId)?.name ?? '');
-    final colors = PircColorTokens.of(context);
-    final muted = colors['text.muted'];
-    final warning = colors['text.warning'];
-    // E spec § 3: running and queued carry a mark; waiting is warning text.
-    final (
-      Widget? symbol,
-      String? state,
-      Color? stateColor,
-    ) = switch (session?.runStatus) {
-      'waiting_input' => (null, l10n.stateWaiting, warning),
-      'running' => (const StateDot(DotState.running), l10n.stateRunning, null),
-      'queued' => (
-        Icon(LucideIcons.clock, size: 12, color: muted),
-        l10n.stateQueued,
-        null,
-      ),
-      'stopping' => (null, l10n.stateStopping, null),
-      _ => switch (session) {
-        null => (null, null, null),
-        final s => (null, s.settled ? l10n.stateSettled : l10n.stateIdle, null),
-      },
-    };
     final lead = [?coordinator, ?session?.nodeId].join(' · ');
+    final canQuery = state.canQuery && !loading;
+    void query() {
+      if (!canQuery) return;
+      ref.invalidate(potWorkProvider(card.workId));
+      ref.invalidate(sessionsProvider);
+      if (needsRun) ref.invalidate(workRunFactsProvider(card.sessionId));
+    }
+
     return WorkCard(
       key: ValueKey('card-work-${card.workId}'),
+      identity: card.workId,
       title:
           work?.title ??
           (session == null ? '' : sessionTitle(l10n, session.name)),
-      subtitle: TextSpan(
-        children: [
-          TextSpan(text: lead),
-          if (state != null) ...[
-            if (lead.isNotEmpty) const TextSpan(text: ' · '),
-            if (symbol != null) ...[
-              WidgetSpan(alignment: PlaceholderAlignment.middle, child: symbol),
-              const TextSpan(text: ' '),
-            ],
-            TextSpan(
-              text: state,
-              style: stateColor == null ? null : TextStyle(color: stateColor),
-            ),
-          ],
-        ],
-      ),
+      meta: lead,
+      status: resultStatus,
+      statusLabel: stateLabel,
+      statusColor: stateColor,
+      detail: state.phase == WorkCardPhase.failed ? state.failureReason : null,
+      detailColor: danger,
       onTap: open,
+      actionLabel: canQuery ? l10n.cardWorkCheckAgain : null,
+      onAction: canQuery ? query : null,
+      actionBusy: canQuery && (runValue?.isLoading ?? false),
     );
   }
 }

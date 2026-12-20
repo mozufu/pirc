@@ -5090,6 +5090,30 @@ abstract class AppLocalizations {
   /// **'This work is no longer available'**
   String get cardWorkMissing;
 
+  /// No description provided for @cardWorkRunFinished.
+  ///
+  /// In en, this message translates to:
+  /// **'Run finished'**
+  String get cardWorkRunFinished;
+
+  /// No description provided for @cardWorkRunFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Run failed'**
+  String get cardWorkRunFailed;
+
+  /// No description provided for @cardWorkResultUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Result unknown'**
+  String get cardWorkResultUnknown;
+
+  /// No description provided for @cardWorkCheckAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Check again'**
+  String get cardWorkCheckAgain;
+
   /// No description provided for @cardHandoverTitle.
   ///
   /// In en, this message translates to:
