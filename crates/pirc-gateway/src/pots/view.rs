@@ -72,6 +72,7 @@ pub fn view(conn: &Connection, owner: &str, pot_id: &str, before: Option<&str>) 
         .iter()
         .map(|id| threads::message(conn, id))
         .collect::<ApiResult<Vec<_>>>()?;
+    threads::attach_handovers(conn, owner, &mut sent)?;
     let next_before = if sent.len() > PAGE as usize {
         sent.truncate(PAGE as usize);
         sent.last().map(|m| m.id.clone())

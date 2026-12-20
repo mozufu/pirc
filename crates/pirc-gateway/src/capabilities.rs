@@ -103,6 +103,15 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: a message of `GET /api/threads/{id}/messages` (and
+            // of a pot's `sent` view) carries `handovers`, the confirmed
+            // handovers made from it, when there are any
+            // (pots/handover.rs, `Summary`).
+            "messageHandovers": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             "environmentSwitching": {
                 "supported": true,
                 "enabled": app.config.environment_switching,

@@ -105,6 +105,11 @@ pub struct Message {
     /// produced this pot message; absent for every other message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wake_id: Option<String>,
+    /// The confirmed handovers made from this message, oldest first; absent
+    /// when there are none. Only a handover that recorded this message as its
+    /// source counts, so a message is never given one by guesswork.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub handovers: Vec<super::handover::Summary>,
 }
 
 /// What a card points at. The item's own route has its current state.
@@ -464,6 +469,7 @@ fn message_row(row: &Row) -> rusqlite::Result<Message> {
         sender_trust: row.get(11)?,
         author_appearance: appearance::parse_retained(row.get(12)?),
         wake_id: row.get(13)?,
+        handovers: Vec::new(),
     })
 }
 
@@ -614,7 +620,22 @@ pub fn messages(
         )?
         .collect::<Result<_, _>>()?;
     page.reverse();
+    attach_handovers(conn, owner, &mut page)?;
     Ok(page)
+}
+
+/// Give each message the confirmed handovers made from it, in one query.
+pub(super) fn attach_handovers(
+    conn: &Connection,
+    owner: &str,
+    messages: &mut [Message],
+) -> ApiResult<()> {
+    let ids: Vec<&str> = messages.iter().map(|m| m.id.as_str()).collect();
+    let mut found = super::handover::applied_from_messages(conn, owner, &ids)?;
+    for message in messages {
+        message.handovers = found.remove(&message.id).unwrap_or_default();
+    }
+    Ok(())
 }
 
 /// Who wrote a message.

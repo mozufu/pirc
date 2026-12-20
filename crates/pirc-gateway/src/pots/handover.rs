@@ -383,6 +383,90 @@ pub fn list(conn: &Connection, owner: &str, state: Option<&str>) -> ApiResult<Ve
     rows.into_iter().map(|h| with_items(conn, h)).collect()
 }
 
+/// One item a confirmed handover moved, as a message's label names it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SummaryItem {
+    pub kind: ItemKind,
+    pub r#ref: String,
+    pub label: String,
+    pub fit: Fit,
+}
+
+/// What a message shows of a confirmed handover made from it: who took over
+/// and what. The whole handover is `GET /api/handovers/{id}`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Summary {
+    pub id: String,
+    /// The pot that handed over; absent once it is deleted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_pot_id: Option<String>,
+    /// `pot` or `user`.
+    pub to_kind: String,
+    /// The receiving pot; absent for the user, and once the pot is deleted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_pot_id: Option<String>,
+    /// Always `applied`: only confirmed handovers are summarised.
+    pub state: String,
+    pub applied_at: i64,
+    pub items: Vec<SummaryItem>,
+}
+
+/// The confirmed handovers made from each of `message_ids`, in one query: a
+/// message's handovers in the order they were applied. An exact match on the
+/// recorded `message_id`; a handover without one belongs to no message.
+pub fn applied_from_messages(
+    conn: &Connection,
+    owner: &str,
+    message_ids: &[&str],
+) -> ApiResult<std::collections::HashMap<String, Vec<Summary>>> {
+    let mut out: std::collections::HashMap<String, Vec<Summary>> = std::collections::HashMap::new();
+    if message_ids.is_empty() {
+        return Ok(out);
+    }
+    let marks = vec!["?"; message_ids.len()].join(",");
+    let mut args: Vec<&dyn rusqlite::ToSql> = vec![&owner];
+    args.extend(message_ids.iter().map(|id| id as &dyn rusqlite::ToSql));
+    let mut statement = conn.prepare(&format!(
+        "SELECT h.message_id,h.id,h.from_pot_id,h.to_kind,h.to_pot_id,h.applied_at,
+                i.kind,i.ref,i.label,i.fit
+         FROM pot_handovers h LEFT JOIN pot_handover_items i ON i.handover_id=h.id
+         WHERE h.owner_user=? AND h.state='applied' AND h.message_id IN ({marks})
+         ORDER BY h.applied_at,h.rowid,i.rowid"
+    ))?;
+    let mut rows = statement.query(args.as_slice())?;
+    while let Some(r) = rows.next()? {
+        let message: String = r.get(0)?;
+        let id: String = r.get(1)?;
+        let list = out.entry(message).or_default();
+        if list.last().is_none_or(|last| last.id != id) {
+            list.push(Summary {
+                id,
+                from_pot_id: r.get(2)?,
+                to_kind: r.get(3)?,
+                to_pot_id: r.get(4)?,
+                state: "applied".into(),
+                applied_at: r.get::<_, Option<i64>>(5)?.unwrap_or_default(),
+                items: Vec::new(),
+            });
+        }
+        if let Some(kind) = r.get::<_, Option<String>>(6)? {
+            let fit: String = r.get(9)?;
+            list.last_mut()
+                .expect("a summary was just pushed")
+                .items
+                .push(SummaryItem {
+                    kind: ItemKind::parse(&kind).unwrap_or(ItemKind::Responsibility),
+                    r#ref: r.get(7)?,
+                    label: r.get(8)?,
+                    fit: Fit::parse(&fit),
+                });
+        }
+    }
+    Ok(out)
+}
+
 /// Which items to move: all, or the listed ones.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

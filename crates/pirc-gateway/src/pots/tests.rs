@@ -9,6 +9,7 @@ mod effects;
 mod gate;
 mod instruction_claims;
 mod laundering;
+mod message_handovers;
 mod observe_reads;
 mod provenance;
 mod quoted_text;
@@ -424,6 +425,7 @@ mod budget {
             card: None,
             sender_trust: None,
             wake_id: None,
+            handovers: vec![],
         };
         let card = message(&direct.id, "system");
         let handover = super::super::notify::handover(&conn, &pot.id, &card);
