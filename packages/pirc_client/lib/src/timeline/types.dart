@@ -5,6 +5,7 @@
 library;
 
 import '../known_text.dart';
+import '../models/run_checks.dart';
 import '../models/session.dart';
 
 /// An image inline in a message or tool result; [base64] is the raw data.
@@ -299,12 +300,27 @@ class RunState {
     this.startedAt,
     this.endedAt,
     this.failureReason,
+    this.verification,
   });
   final String? id;
   final String status;
   final int? startedAt;
   final int? endedAt;
   final String? failureReason;
+
+  /// What the declared checks say about this run (`run.verification`), only
+  /// for a run that `succeeded` and has a round, and only on a Gateway with
+  /// `features.runChecks`. See [checkOutcome].
+  final RunVerification? verification;
+
+  /// What the checks say about the run: null when that does not apply (the
+  /// run has not succeeded, or ended otherwise: failed, cancelled,
+  /// interrupted), [CheckOutcome.unverified] for a succeeded run with no
+  /// verification (nothing declared, or nothing has run), else the newest
+  /// round's outcome. Never read from what a model wrote.
+  CheckOutcome? get checkOutcome => status != 'succeeded'
+      ? null
+      : verification?.outcome ?? CheckOutcome.unverified;
 }
 
 /// [index] counts the messages of its queue; `send_now` addresses one by it.

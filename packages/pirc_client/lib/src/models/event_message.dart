@@ -13,7 +13,11 @@ sealed class EventMessage {
     if (type == null) return null;
     if (type == 'reset') return ResetMessage.fromJson(json);
     if (HintMessage.types.contains(type)) {
-      return HintMessage(type, threadId: text(field(json, 'threadId')));
+      return HintMessage(
+        type,
+        threadId: text(field(json, 'threadId')),
+        sessionId: text(field(json, 'sessionId')),
+      );
     }
     final epoch = number(field(json, 'epoch'));
     final sequence = number(field(json, 'sequence'));
@@ -74,7 +78,7 @@ class ResetMessage extends EventMessage {
 /// Out-of-sequence hints (`directory_changed`, …); they never move the cursor.
 @immutable
 class HintMessage extends EventMessage {
-  const HintMessage(this.type, {this.threadId});
+  const HintMessage(this.type, {this.threadId, this.sessionId});
 
   static const types = {
     'directory_changed',
@@ -91,6 +95,7 @@ class HintMessage extends EventMessage {
     'updates_changed',
     'devices_changed',
     'thread_replies_changed',
+    'run_checks_changed',
   };
 
   final String type;
@@ -98,4 +103,7 @@ class HintMessage extends EventMessage {
   /// `thread_replies_changed` names the thread whose replies changed; other
   /// hints name nothing.
   final String? threadId;
+
+  /// `run_checks_changed` names the session whose checks changed.
+  final String? sessionId;
 }

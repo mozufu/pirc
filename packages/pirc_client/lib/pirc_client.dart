@@ -23,6 +23,7 @@ export 'src/api/pots_api.dart';
 export 'src/api/providers_api.dart';
 export 'src/api/push_api.dart';
 export 'src/api/reader_model_api.dart';
+export 'src/api/run_checks_api.dart';
 export 'src/api/sessions_api.dart';
 export 'src/api/threads_api.dart';
 export 'src/api/update_plan_api.dart';
@@ -44,6 +45,7 @@ export 'src/models/control_lease.dart';
 export 'src/models/cursor.dart';
 export 'src/models/event_message.dart';
 export 'src/models/preparation.dart';
+export 'src/models/run_checks.dart';
 export 'src/models/session.dart';
 export 'src/models/snapshot.dart';
 export 'src/release_info/index.dart'

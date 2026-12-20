@@ -13,11 +13,14 @@ sealed class HintSignal {
 
 /// A `<kind>_changed` frame: lists of that kind read again.
 class HintArrived extends HintSignal {
-  const HintArrived(this.type, {this.threadId});
+  const HintArrived(this.type, {this.threadId, this.sessionId});
   final String type;
 
   /// The thread a `thread_replies_changed` hint names; null for the others.
   final String? threadId;
+
+  /// The session a `run_checks_changed` hint names; null for the others.
+  final String? sessionId;
 }
 
 /// The socket (re)opened. The Gateway replays nothing, so every list reads
@@ -38,7 +41,7 @@ class HintsStopped extends HintSignal {
 }
 
 /// The hint kinds every Gateway since 0.11 takes: all but the ones added
-/// later (`updates`, `devices`, `threadReplies`). A Gateway that does not list its kinds in
+/// later (`updates`, `devices`, `threadReplies`, `runChecks`). A Gateway that does not list its kinds in
 /// `GET /api/capabilities` (`hintKinds`) is asked for these only, because an
 /// older Gateway closes the socket (4400) on a kind it does not know.
 const baseHintKinds = {
@@ -71,6 +74,7 @@ const hintKinds = {
   'updates',
   'devices',
   'threadReplies',
+  'runChecks',
 };
 
 /// The `/api/hints` socket: change hints without a session. It reconnects
@@ -201,7 +205,13 @@ class HintStream {
 
   void _onFrame(Object? frame) {
     if (EventMessage.fromJson(frame) case HintMessage hint) {
-      _emit(HintArrived(hint.type, threadId: hint.threadId));
+      _emit(
+        HintArrived(
+          hint.type,
+          threadId: hint.threadId,
+          sessionId: hint.sessionId,
+        ),
+      );
     }
   }
 

@@ -97,6 +97,21 @@ class Capabilities {
   /// only the messages and hide the stop.
   Feature get threadReplies => features['threadReplies'] ?? const Feature();
 
+  /// Verification checks (P79): a project's declared checks, the rounds of a
+  /// run, `run.verification` of a snapshot, checking again and the
+  /// `run_checks_changed` hint. Without it, a run shows no verification and
+  /// the app offers no checks. A host without checks (an older node) is
+  /// reported by the Gateway as `unknown` with the reason `hostUnsupported`.
+  Feature get runChecks => features['runChecks'] ?? const Feature();
+
+  /// Whether the Gateway has verification checks (`features.runChecks`
+  /// version 1 or later). A missing, below 1 or malformed version counts as
+  /// no.
+  bool get supportsRunChecks {
+    final version = runChecks.version;
+    return runChecks.usable && version != null && version >= 1;
+  }
+
   /// A message of `GET /api/threads/{id}/messages` carries `handovers`, the
   /// confirmed handovers made from it. Without it, no message shows a handoff
   /// label.

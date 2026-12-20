@@ -4,6 +4,7 @@ library;
 
 import '../json.dart';
 import '../known_text.dart';
+import '../models/run_checks.dart';
 import '../models/session.dart';
 import 'events.dart' show approvalModes, queueItems, thinkingLevels;
 import 'pi_messages.dart';
@@ -176,6 +177,9 @@ SessionState snapshotState(Object? raw, {Now now = systemNow}) {
                 ? at(field(run, 'endedAt'), now)
                 : null,
             failureReason: text(field(run, 'failureReason')),
+            verification: field(run, 'verification') is Map
+                ? CheckRound.fromJson(field(run, 'verification'))
+                : null,
           ),
     // A snapshot taken mid-stream carries the live partial separately.
     messages: partial != null
