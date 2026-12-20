@@ -97,6 +97,12 @@ class Capabilities {
   /// only the messages and hide the stop.
   Feature get threadReplies => features['threadReplies'] ?? const Feature();
 
+  /// A message of `GET /api/threads/{id}/messages` carries `handovers`, the
+  /// confirmed handovers made from it. Without it, no message shows a handoff
+  /// label.
+  Feature get messageHandovers =>
+      features['messageHandovers'] ?? const Feature();
+
   /// `GET /api/nodes` also lists the nodes that went offline since the Gateway
   /// started, with `online: false` (P77). Without it, only connected nodes are
   /// listed and an app that wants to name an offline one keeps its own record.

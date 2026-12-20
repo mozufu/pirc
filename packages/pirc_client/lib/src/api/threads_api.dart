@@ -211,6 +211,84 @@ final class UnknownCard extends ThreadCard {
   final Map<String, Object?> raw;
 }
 
+/// One item a confirmed handover moved, as a message's label names it.
+@immutable
+class MessageHandoverItem {
+  const MessageHandoverItem({
+    required this.kind,
+    required this.ref,
+    this.label = '',
+    this.fit = 'ok',
+  });
+
+  factory MessageHandoverItem.fromJson(Object? json) => MessageHandoverItem(
+    kind: str(field(json, 'kind')) ?? '',
+    ref: text(field(json, 'ref')) ?? '',
+    label: str(field(json, 'label')) ?? '',
+    fit: str(field(json, 'fit')) ?? 'ok',
+  );
+
+  /// `responsibility`, `reminder`, `work` or `group_host`; another value is
+  /// kept as it comes.
+  final String kind;
+  final String ref;
+  final String label;
+
+  /// `ok`, `narrowed` or `stop`: an item that stopped did not move.
+  final String fit;
+
+  bool get isWork => kind == 'work';
+}
+
+/// A confirmed handover made from a message (`features.messageHandovers`):
+/// enough to draw its label without another request. The whole handover is
+/// `GET /api/handovers/{id}`.
+@immutable
+class MessageHandover {
+  const MessageHandover({
+    required this.id,
+    this.fromPotId,
+    this.toKind = 'user',
+    this.toPotId,
+    this.state = 'applied',
+    this.appliedAt = 0,
+    this.items = const [],
+  });
+
+  factory MessageHandover.fromJson(Object? json) => MessageHandover(
+    id: text(field(json, 'id')) ?? '',
+    fromPotId: text(field(json, 'fromPotId')),
+    toKind: str(field(json, 'toKind')) ?? 'user',
+    toPotId: text(field(json, 'toPotId')),
+    state: str(field(json, 'state')) ?? 'applied',
+    appliedAt: number(field(json, 'appliedAt')) ?? 0,
+    items: [
+      for (final item in array(field(json, 'items')) ?? const [])
+        MessageHandoverItem.fromJson(item),
+    ],
+  );
+
+  final String id;
+
+  /// Null once the giving pot is deleted.
+  final String? fromPotId;
+
+  /// `pot` or `user`.
+  final String toKind;
+
+  /// The pot that took over; null for the user and once that pot is deleted.
+  final String? toPotId;
+
+  /// Always `applied`: only confirmed handovers are listed.
+  final String state;
+  final int appliedAt;
+  final List<MessageHandoverItem> items;
+
+  /// The items that moved: those that did not stop at the receiver.
+  Iterable<MessageHandoverItem> get moved =>
+      items.where((item) => item.fit != 'stop');
+}
+
 /// One message in a thread.
 @immutable
 class ThreadMessage {
@@ -229,6 +307,7 @@ class ThreadMessage {
     this.card,
     this.senderTrust,
     this.wakeId,
+    this.handovers = const [],
   });
 
   factory ThreadMessage.fromJson(Object? json) => ThreadMessage(
@@ -248,6 +327,10 @@ class ThreadMessage {
     card: ThreadCard.fromJson(field(json, 'card')),
     senderTrust: str(field(json, 'senderTrust')),
     wakeId: text(field(json, 'wakeId')),
+    handovers: [
+      for (final handover in array(field(json, 'handovers')) ?? const [])
+        MessageHandover.fromJson(handover),
+    ],
   );
 
   final String id;
@@ -284,6 +367,12 @@ class ThreadMessage {
   /// message; null for every other message and on a Gateway without
   /// `features.threadReplies`.
   final String? wakeId;
+
+  /// The confirmed handovers made from this message, oldest first; empty
+  /// when there are none and on a Gateway without
+  /// `features.messageHandovers`. Only a handover that recorded this message
+  /// as its source is listed: the app never gives one to the latest message.
+  final List<MessageHandover> handovers;
 
   bool get fromUser => authorKind == 'user';
   bool get fromPot => authorKind == 'pot';
