@@ -119,6 +119,17 @@ class ComposerController extends Notifier<ComposerState> {
   bool _isDispatched(int token, ({Uri gateway, String? account})? identity) =>
       ref.mounted && _dispatchedSend == token && _identity == identity;
 
+  /// The session snapshot can say `stopping` after a reload or on another
+  /// device, even when this controller never set [ComposerState.stopRequested].
+  bool get _runStopping {
+    final run = ref.read(sessionControllerProvider(sessionId)).state?.run;
+    return run?.status == 'stopping';
+  }
+
+  /// The composer's visible stopping lock: either this controller requested
+  /// a stop or the host still reports the run as stopping.
+  bool get _stopping => state.stopRequested || _runStopping;
+
   void _resetTransport() {
     _connection = null;
     _sender = null;
@@ -277,6 +288,7 @@ class ComposerController extends Notifier<ComposerState> {
     required bool runActive,
     Future<bool> Function(String name)? confirmTakeover,
   }) async {
+    if (_stopping) return;
     final submittedDraft = state.draft;
     final text = submittedDraft.trim();
     if ((text.isEmpty && state.attachments.isEmpty) ||
@@ -300,7 +312,9 @@ class ComposerController extends Notifier<ComposerState> {
     int? dispatched;
     try {
       final lease = await _session.leaseForSend(confirm: confirmTakeover);
-      if (lease == null || !_isCurrent(generation, connection)) return;
+      if (lease == null || !_isCurrent(generation, connection) || _stopping) {
+        return;
+      }
       state = state.copyWith(sending: true);
       final uploads = <String>[];
       final submitted = [...state.attachments];
@@ -313,7 +327,7 @@ class ComposerController extends Notifier<ComposerState> {
             filename: attachment.name,
             contentType: attachment.mimeType,
           );
-          if (!_isCurrent(generation, connection)) return;
+          if (!_isCurrent(generation, connection) || _stopping) return;
           uploads.add(id);
         }
       } on PircException catch (error) {
@@ -324,7 +338,7 @@ class ComposerController extends Notifier<ComposerState> {
         }
         return;
       }
-      if (!_isCurrent(generation, connection)) return;
+      if (!_isCurrent(generation, connection) || _stopping) return;
       final ids = uploads.isEmpty ? null : uploads;
       final payload = !runActive
           ? CommandPayload.prompt(text, uploadIds: ids)
@@ -370,7 +384,7 @@ class ComposerController extends Notifier<ComposerState> {
 
   /// "Stop this work". The queue Pi clears returns to the draft.
   Future<void> stop() async {
-    if (state.stopRequested) return;
+    if (_stopping) return;
     final queued = [
       for (final item
           in ref.read(sessionControllerProvider(sessionId)).state?.queue ??

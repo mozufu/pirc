@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pirc_app/src/connection/connection.dart';
@@ -13,6 +14,8 @@ import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/platform/notifications.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/work/composer/attachments.dart';
+import 'package:pirc_app/src/work/composer/composer_controller.dart';
+import 'package:pirc_app/src/work/session_controller.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -134,6 +137,12 @@ String _fieldText(WidgetTester tester) => tester
     .widget<TextField>(find.byKey(const Key('composer-field')))
     .controller!
     .text;
+
+ProviderContainer _containerFor(WidgetTester tester) =>
+    ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
+
+ComposerController _composerFor(WidgetTester tester) =>
+    _containerFor(tester).read(composerProvider('s2').notifier);
 
 void main() {
   group('commands', () {
@@ -260,6 +269,149 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.payloads, isEmpty);
       expect(_fieldText(tester), 'Wait for the stop');
+    });
+
+    appTest('a stopping snapshot blocks direct send and stop calls', (
+      tester,
+    ) async {
+      final c = _Composer(running: true);
+      c.session.snapshot['run'] = {'id': 'r1', 'status': 'stopping'};
+      await pumpApp(
+        tester,
+        gateway: c.gateway,
+        width: 375,
+        location: '/work?open=s2',
+      );
+      final container = _containerFor(tester);
+      final composer = _composerFor(tester);
+      composer.setDraft('Hidden steer');
+      final controlReads = c.gateway
+          .sent('GET', '/api/sessions/s2/control')
+          .length;
+      final send = composer.send(runActive: true);
+      final stop = composer.stop();
+      await Future.wait([send, stop]);
+      await tester.pump();
+      expect(c.payloads, isEmpty);
+      expect(
+        c.gateway.sent('GET', '/api/sessions/s2/control').length,
+        controlReads,
+        reason: 'a blocked send does not request the control lease',
+      );
+      expect(container.read(composerProvider('s2')).draft, 'Hidden steer');
+      expect(
+        container.read(composerProvider('s2')).stopRequested,
+        isFalse,
+        reason: 'a server stopping state is not a local stop request',
+      );
+    });
+
+    appTest('direct and rapid calls cannot bypass a pending stop', (
+      tester,
+    ) async {
+      final c = await _open(tester, running: true);
+      final container = _containerFor(tester);
+      final composer = _composerFor(tester);
+      composer.setDraft('Blocked steer');
+      final stop = composer.stop();
+      final send = composer.send(runActive: true);
+      await Future.wait([stop, send]);
+      await tester.pump();
+      expect(c.payloads, [
+        {'type': 'stop'},
+      ]);
+      await composer.stop();
+      await composer.send(runActive: true);
+      await tester.pump();
+      expect(c.payloads, [
+        {'type': 'stop'},
+      ]);
+      expect(container.read(composerProvider('s2')).draft, 'Blocked steer');
+    });
+
+    appTest('a rapid send that loses to a stop sends no steer payload', (
+      tester,
+    ) async {
+      final c = await _open(tester, running: true);
+      final container = _containerFor(tester);
+      final composer = _composerFor(tester);
+      composer.setDraft('Rapid steer');
+      final send = composer.send(runActive: true);
+      final stop = composer.stop();
+      await Future.wait([send, stop]);
+      await tester.pumpAndSettle();
+      expect(c.payloads.where((p) => p['type'] == 'steer'), isEmpty);
+      expect(c.payloads.where((p) => p['type'] == 'stop'), hasLength(1));
+      expect(container.read(composerProvider('s2')).draft, 'Rapid steer');
+      expect(container.read(composerProvider('s2')).sending, isFalse);
+    });
+
+    appTest('a refused stop unlocks direct send and another stop', (
+      tester,
+    ) async {
+      final c = await _open(tester, running: true);
+      final container = _containerFor(tester);
+      final composer = _composerFor(tester);
+      composer.setDraft('Try again');
+      var stops = 0;
+      c.commandReply = (request) {
+        final body = request.json! as Map;
+        if ((body['payload'] as Map)['type'] == 'stop') {
+          stops++;
+          if (stops == 1) {
+            return reply(200, {
+              'command': {
+                'id': body['commandId'],
+                'sessionId': 's2',
+                'status': 'rejected',
+              },
+            });
+          }
+        }
+        return reply(202, {
+          'command': {
+            'id': body['commandId'],
+            'sessionId': 's2',
+            'status': 'accepted',
+          },
+        });
+      };
+      await composer.stop();
+      await tester.pump();
+      expect(container.read(composerProvider('s2')).stopRequested, isFalse);
+      expect(c.payloads.where((p) => p['type'] == 'stop'), hasLength(1));
+
+      await composer.send(runActive: true);
+      await tester.pumpAndSettle();
+      expect(c.payloads.last, {'type': 'steer', 'message': 'Try again'});
+
+      await composer.stop();
+      await tester.pump();
+      expect(c.payloads.where((p) => p['type'] == 'stop'), hasLength(2));
+    });
+
+    appTest('a terminal failure clears the pending stop lock', (tester) async {
+      final c = await _open(tester, running: true);
+      final container = _containerFor(tester);
+      final composer = _composerFor(tester);
+      composer.setDraft('Before stop');
+      await composer.stop();
+      await tester.pump();
+      expect(container.read(composerProvider('s2')).stopRequested, isTrue);
+
+      c.session.snapshot['run'] = {
+        'id': 'r1',
+        'status': 'failed',
+        'failureReason': 'boom',
+      };
+      await container.read(sessionControllerProvider('s2').notifier).reload();
+      await tester.pumpAndSettle();
+      expect(container.read(composerProvider('s2')).stopRequested, isFalse);
+
+      composer.setDraft('After failure');
+      await composer.send(runActive: false);
+      await tester.pumpAndSettle();
+      expect(c.payloads.last, {'type': 'prompt', 'message': 'After failure'});
     });
 
     appTest('offline disables send, stop and the toggle', (tester) async {
