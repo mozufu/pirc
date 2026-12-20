@@ -16,6 +16,7 @@ pub mod memory;
 pub mod pot;
 pub mod recap;
 pub mod role;
+pub mod run_checks;
 pub mod sandbox;
 pub mod schedules;
 pub mod skills;
@@ -75,6 +76,8 @@ pub fn builtin_features() -> Vec<Rc<dyn Feature>> {
         sandbox::feature(),
         background::feature(),
         team::feature(),
+        // Runs the owner's declared checks when the node asks (P79); no tools, no prompt.
+        run_checks::feature(),
         // Last: its settle hook starts the next round after the others had their turn.
         goal::feature(),
     ]
@@ -162,6 +165,7 @@ mod tests {
                 "sandbox",
                 "background-task",
                 "agent-team",
+                "run-checks",
                 "goal",
             ]
         );

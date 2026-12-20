@@ -21,6 +21,7 @@ mod models;
 pub mod pot_result;
 pub mod reader;
 mod repo;
+pub mod run_checks;
 mod socket_path;
 pub mod updater;
 
