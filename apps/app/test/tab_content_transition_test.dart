@@ -9,6 +9,7 @@ import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
+import 'package:pirc_app/src/shell/app_drawer.dart';
 import 'package:pirc_app/src/work/work_conversation.dart';
 import 'package:pirc_app/src/work/work_list_screen.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -487,6 +488,75 @@ void main() {
     expect(_dx(tester, AppTab.work), 0);
     expect(tester.binding.transientCallbackCount, 0);
   });
+
+  appTest(
+    'resting content wrappers keep opaque page surfaces for nested scaffolds, '
+    'drawer and navigation while both panes stay clear during the crossfade',
+    (tester) async {
+      final container = await _pump(tester, width: 375);
+      final colors = PircColorTokens(PircTheme.colors(Brightness.light));
+      Color wrapperSurface(AppTab tab, String part) => tester
+          .widget<ColoredBox>(
+            find.byKey(
+              ValueKey('tab-content-surface:${tab.index}:$part'),
+              skipOffstage: false,
+            ),
+          )
+          .color;
+
+      expect(wrapperSurface(AppTab.chat, 'list'), colors['surface.page']);
+      expect(
+        tester
+            .widget<ColoredBox>(
+              find.byKey(const ValueKey('tab-content-backdrop')),
+            )
+            .color,
+        colors['surface.page'],
+      );
+      final chatTheme = Theme.of(tester.element(find.byType(NavigationBar)));
+      expect(
+        chatTheme.navigationBarTheme.backgroundColor,
+        colors['surface.page'],
+      );
+
+      container.read(drawerOpenProvider.notifier).open();
+      await tester.pumpAndSettle();
+      final drawerMaterial = tester.widget<Material>(
+        find
+            .ancestor(
+              of: find.byType(AppDrawer),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      expect(drawerMaterial.color, colors['surface.sidebar']);
+      expect(drawerMaterial.color!.a, 1.0);
+      container.read(drawerOpenProvider.notifier).close();
+      await tester.pumpAndSettle();
+
+      await _tapTab(tester, 'Work');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 125));
+      expect(wrapperSurface(AppTab.work, 'list').a, 0);
+      expect(wrapperSurface(AppTab.chat, 'list').a, 0);
+      final workNavTheme = Theme.of(
+        tester.element(find.byType(NavigationBar).last),
+      );
+      expect(
+        workNavTheme.navigationBarTheme.backgroundColor,
+        colors['surface.page'],
+      );
+      await _settleTransition(tester);
+      expect(wrapperSurface(AppTab.work, 'list'), colors['surface.page']);
+      expect(wrapperSurface(AppTab.chat, 'list').a, 0);
+      expect(
+        Theme.of(
+          tester.element(find.byType(NavigationBar)),
+        ).navigationBarTheme.backgroundColor,
+        colors['surface.page'],
+      );
+    },
+  );
 
   appTest('outgoing content is inert and hidden from semantics while fading', (
     tester,

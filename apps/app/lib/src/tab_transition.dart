@@ -13,6 +13,7 @@ class TabBranchMotion extends ChangeNotifier {
   double _offset = 0;
   bool _visible = false;
   bool _interactive = false;
+  bool _surfaceOpaque = false;
 
   /// Opacity of this branch's content, 0 to 1.
   double get opacity => _opacity;
@@ -26,22 +27,31 @@ class TabBranchMotion extends ChangeNotifier {
   /// Whether the branch's content can receive input, focus and semantics.
   bool get interactive => _interactive;
 
+  /// Whether the content wrapper paints the opaque page surface behind its
+  /// child. The incoming branch keeps this clear while fading over the
+  /// outgoing branch; at rest every visible part has an opaque page surface so
+  /// nested scaffolds and pane transitions keep their normal backgrounds.
+  bool get surfaceOpaque => _surfaceOpaque;
+
   void _set({
     required double opacity,
     required double offset,
     required bool visible,
     required bool interactive,
+    required bool surfaceOpaque,
     bool notify = true,
   }) {
     final changed =
         _opacity != opacity ||
         _offset != offset ||
         _visible != visible ||
-        _interactive != interactive;
+        _interactive != interactive ||
+        _surfaceOpaque != surfaceOpaque;
     _opacity = opacity;
     _offset = offset;
     _visible = visible;
     _interactive = interactive;
+    _surfaceOpaque = surfaceOpaque;
     if (changed && notify) notifyListeners();
   }
 }
@@ -66,7 +76,7 @@ class TabBranchMotionScope extends InheritedWidget {
 }
 
 /// Fades and shifts one part of a tab's content (`list`, `content`, `side`
-/// or `placeholder`) without touching the stationery bottom bar or rail.
+/// or `placeholder`) without touching the stationary bottom bar or rail.
 class TabContentMotion extends StatelessWidget {
   const TabContentMotion({
     super.key,
@@ -85,6 +95,7 @@ class TabContentMotion extends StatelessWidget {
   Widget build(BuildContext context) {
     final motion = this.motion;
     if (motion == null) return child;
+    final surface = PircColorTokens.of(context)['surface.page'];
     return AnimatedBuilder(
       animation: motion,
       child: child,
@@ -94,7 +105,13 @@ class TabContentMotion extends StatelessWidget {
         child: Transform.translate(
           key: ValueKey('tab-content-shift:$tabIndex:$part'),
           offset: Offset(motion.offset, 0),
-          child: child,
+          child: ColoredBox(
+            key: ValueKey('tab-content-surface:$tabIndex:$part'),
+            color: motion.surfaceOpaque
+                ? surface
+                : surface.withValues(alpha: 0),
+            child: child,
+          ),
         ),
       ),
     );
@@ -216,6 +233,7 @@ class _TabBranchPanelState extends State<_TabBranchPanel>
         offset: target.offset,
         visible: target.visible,
         interactive: target.interactive,
+        surfaceOpaque: target.interactive,
         notify: false,
       );
       return;
@@ -291,6 +309,7 @@ class _TabBranchPanelState extends State<_TabBranchPanel>
         offset: target.offset,
         visible: false,
         interactive: false,
+        surfaceOpaque: false,
         notify: false,
       );
       return;
@@ -312,6 +331,7 @@ class _TabBranchPanelState extends State<_TabBranchPanel>
         offset: target.offset,
         visible: target.visible,
         interactive: target.interactive,
+        surfaceOpaque: target.interactive,
       );
       return;
     }
@@ -322,6 +342,7 @@ class _TabBranchPanelState extends State<_TabBranchPanel>
         offset: target.offset,
         visible: target.visible,
         interactive: target.interactive,
+        surfaceOpaque: target.interactive,
       );
       return;
     }
@@ -330,20 +351,26 @@ class _TabBranchPanelState extends State<_TabBranchPanel>
       offset: startOffset,
       visible: true,
       interactive: target.interactive,
+      surfaceOpaque: false,
     );
     _anim.animateTo(1, duration: duration, curve: Curves.linear);
+  }
+
+  void _settle() {
+    _motion._set(
+      opacity: _targetOpacity,
+      offset: _targetOffset,
+      visible: _targetVisible,
+      interactive: _targetInteractive,
+      surfaceOpaque: _targetInteractive,
+    );
   }
 
   void _tick() {
     final policy = _policy!;
     final raw = _anim.value;
     if (raw >= 1 - 1e-9) {
-      _motion._set(
-        opacity: _targetOpacity,
-        offset: _targetOffset,
-        visible: _targetVisible,
-        interactive: _targetInteractive,
-      );
+      _settle();
       return;
     }
     final opacityT = (policy.isFull ? PircMotion.ease : Curves.linear)
@@ -359,18 +386,12 @@ class _TabBranchPanelState extends State<_TabBranchPanel>
       offset: offset,
       visible: true,
       interactive: _targetInteractive,
+      surfaceOpaque: false,
     );
   }
 
   void _onStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed) {
-      _motion._set(
-        opacity: _targetOpacity,
-        offset: _targetOffset,
-        visible: _targetVisible,
-        interactive: _targetInteractive,
-      );
-    }
+    if (status == AnimationStatus.completed) _settle();
   }
 
   @override
