@@ -6,8 +6,10 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../conversation_search.dart';
 import '../known_text.dart';
 import '../connection/data.dart';
+import '../message_search.dart';
 import 'session_controller.dart';
 import 'timeline.dart';
 import 'work_side.dart';
@@ -60,6 +62,7 @@ class ConversationScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final view = ref.watch(sessionControllerProvider(sessionId));
+    final search = ref.watch(conversationSearchProvider('work:$sessionId'));
     final listed = ref
         .watch(sessionsProvider)
         .value
@@ -83,11 +86,20 @@ class ConversationScreen extends ConsumerWidget {
               ),
             );
     } else {
-      body = WorkTimeline(
-        messages: state.messages,
-        footer: parts.footer?.call(context, view) ?? const [],
-        questionWaiting: state.interactions.any((i) => i.status == 'pending'),
-        messageBuilder: parts.messageBuilder,
+      body = MessageSearchScope(
+        controller: search,
+        messages: [
+          for (final message in state.messages)
+            if (message.content.isNotEmpty)
+              (id: message.id, text: message.content),
+        ],
+        child: WorkTimeline(
+          messages: state.messages,
+          footer: parts.footer?.call(context, view) ?? const [],
+          questionWaiting: state.interactions.any((i) => i.status == 'pending'),
+          messageBuilder: parts.messageBuilder,
+          sessionId: sessionId,
+        ),
       );
     }
     final banner = state == null ? null : parts.banner?.call(context, view);
@@ -108,7 +120,12 @@ class ConversationScreen extends ConsumerWidget {
                 onTap: parts.onTitleTap,
                 child: _Title(session: session),
               ),
-        actions: state == null ? null : parts.actions?.call(context, view),
+        actions: state == null
+            ? null
+            : [
+                ConversationSearchButton(onPressed: search.open),
+                ...?parts.actions?.call(context, view),
+              ],
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

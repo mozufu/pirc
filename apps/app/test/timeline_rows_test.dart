@@ -251,7 +251,7 @@ void main() {
       messages = [...messages, _message(61)];
       await tester.pumpWidget(build());
       await tester.pumpAndSettle();
-      expect(find.text('New content'), findsOneWidget);
+      expect(find.text('New messages'), findsOneWidget);
       expect(position.pixels, greaterThan(before));
       expect(find.text(anchor.$1), findsOneWidget);
       expect(

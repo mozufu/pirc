@@ -474,8 +474,8 @@ void main() {
     await tester.pumpWidget(build());
     await tester.pumpAndSettle();
     expect(position.pixels, greaterThan(0));
-    expect(find.text('New content'), findsOneWidget);
-    await tester.tap(find.text('New content'));
+    expect(find.text('New messages'), findsOneWidget);
+    await tester.tap(find.text('New messages'));
     await tester.pump();
     expect(position.pixels, 0);
   });

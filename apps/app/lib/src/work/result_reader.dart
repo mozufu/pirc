@@ -6,10 +6,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../platform/files.dart';
+import '../message_share.dart';
 import 'artifacts.dart';
 import 'session_controller.dart';
 import 'timeline.dart';
@@ -158,27 +157,6 @@ class _CopyShare extends ConsumerWidget {
   const _CopyShare({required this.artifact});
   final Artifact artifact;
 
-  /// The files channel's share sheet on Android, `share_plus` elsewhere.
-  Future<void> _share(BuildContext context, WidgetRef ref) async {
-    final l10n = AppLocalizations.of(context);
-    final files = ref.read(filesPlatformProvider);
-    try {
-      if (files != null) {
-        await files.shareText(artifact.shareText, subject: artifact.title);
-      } else {
-        await SharePlus.instance.share(
-          ShareParams(text: artifact.shareText, subject: artifact.title),
-        );
-      }
-    } on Exception {
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.shareFailed)));
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
@@ -200,7 +178,12 @@ class _CopyShare extends ConsumerWidget {
         IconButton(
           tooltip: l10n.share,
           icon: const Icon(LucideIcons.share2, size: 18),
-          onPressed: () => _share(context, ref),
+          onPressed: () => shareMessage(
+            context,
+            ref,
+            artifact.shareText,
+            subject: artifact.title,
+          ),
         ),
       ],
     );

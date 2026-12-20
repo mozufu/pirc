@@ -2,13 +2,17 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
-import 'package:pirc_render/pirc_render.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../ime_anchor.dart';
+import '../message_search.dart';
+import '../message_share.dart';
+import 'message_fold.dart';
 
 /// Builds one timeline entry; the conversation adds its own kinds (results,
 /// pot instructions) through [WorkTimeline.messageBuilder].
@@ -17,14 +21,15 @@ typedef MessageBuilder =
 
 /// The work timeline: a reversed list (newest at the bottom). It follows new
 /// output only while the view is at the bottom; otherwise it keeps what the
-/// reader sees and offers "New content ↓" (or "A question waits for you ↓").
-class WorkTimeline extends StatefulWidget {
+/// reader sees and offers "New messages ↓" (or "A question waits for you ↓").
+class WorkTimeline extends ConsumerStatefulWidget {
   const WorkTimeline({
     super.key,
     required this.messages,
     this.footer = const [],
     this.questionWaiting = false,
     this.messageBuilder,
+    this.sessionId,
   });
 
   final List<Message> messages;
@@ -34,8 +39,11 @@ class WorkTimeline extends StatefulWidget {
   final bool questionWaiting;
   final MessageBuilder? messageBuilder;
 
+  /// Stable conversation identity for the long-message fold choices.
+  final String? sessionId;
+
   @override
-  State<WorkTimeline> createState() => _WorkTimelineState();
+  ConsumerState<WorkTimeline> createState() => _WorkTimelineState();
 }
 
 /// A mounted row reuses its built child while its message instance and
@@ -97,7 +105,7 @@ class _TimelineRowState extends State<_TimelineRow> {
   }
 }
 
-class _WorkTimelineState extends State<WorkTimeline> {
+class _WorkTimelineState extends ConsumerState<WorkTimeline> {
   static const _bottomSlack = 48.0;
 
   late final ImeAnchorTracker _imeAnchor;
@@ -111,6 +119,13 @@ class _WorkTimelineState extends State<WorkTimeline> {
   bool _motionMoves = true;
   final _messageIndex = <String, int>{};
   List<Message>? _indexedMessages;
+  final _rowKeys = <String, GlobalKey>{};
+  double? _stableViewportHeight;
+  Size? _stableScreenSize;
+  Size? _lastFoldSize;
+  _FoldAnchor? _pendingFold;
+  bool _foldCheckScheduled = false;
+  double _foldTopSlack = 0;
 
   @override
   void initState() {
@@ -263,10 +278,18 @@ class _WorkTimelineState extends State<WorkTimeline> {
     return null;
   }
 
-  Widget _messageRow(Message message) => _TimelineRow(
+  GlobalKey _rowKey(String id) => _rowKeys.putIfAbsent(id, GlobalKey.new);
+
+  Widget _messageRow(Message message) => KeyedSubtree(
     key: ValueKey<String>('work-message-${message.id}'),
-    message: message,
-    messageBuilder: widget.messageBuilder,
+    child: MessageSearchRow(
+      id: message.id,
+      child: _TimelineRow(
+        key: _rowKey(message.id),
+        message: message,
+        messageBuilder: widget.messageBuilder,
+      ),
+    ),
   );
 
   Widget _footerRow(int index, Widget child) => Padding(
@@ -275,55 +298,228 @@ class _WorkTimelineState extends State<WorkTimeline> {
     child: child,
   );
 
+  String get _foldScopeKey => 'work:${widget.sessionId ?? ''}';
+
+  String _foldKey(String messageId) => '$_foldScopeKey:$messageId';
+
+  void _toggleMessage(String messageId, bool expanded) {
+    if (!expanded && _foldTopSlack != 0) {
+      _foldTopSlack = 0;
+    }
+    final self = context.findRenderObject();
+    final rowKey = _rowKeys[messageId];
+    final rowBox = rowKey?.currentContext?.findRenderObject();
+    if (self is RenderBox &&
+        rowBox is RenderBox &&
+        rowBox.attached &&
+        self.hasSize) {
+      final rowTop = rowBox.localToGlobal(Offset.zero, ancestor: self).dy;
+      _pendingFold = _FoldAnchor(
+        id: messageId,
+        expanding: expanded,
+        anchorTop: rowTop,
+      );
+      _lastFoldSize = null;
+    }
+    ref
+        .read(messageFoldProvider.notifier)
+        .setChoice(_foldKey(messageId), expanded);
+    _scheduleFoldCheck();
+  }
+
+  void _scheduleFoldCheck() {
+    if (_foldCheckScheduled || _pendingFold == null) return;
+    _foldCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _foldCheckScheduled = false;
+      if (!mounted || _pendingFold == null) return;
+      _applyFoldAnchor();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  double? _listContentExtent(RenderBox rowBox) {
+    final viewport = RenderAbstractViewport.maybeOf(rowBox);
+    if (viewport is! RenderViewportBase) return null;
+    RenderSliver? sliver;
+    viewport.visitChildren((child) {
+      if (sliver == null && child is RenderSliver) sliver = child;
+    });
+    final extent = sliver?.geometry?.scrollExtent;
+    return extent != null && extent.isFinite ? extent : null;
+  }
+
+  void _applyFoldAnchor() {
+    final pending = _pendingFold;
+    if (pending == null || !_controller.hasClients) return;
+    final self = context.findRenderObject();
+    final rowBox = _rowKeys[pending.id]?.currentContext?.findRenderObject();
+    if (self is! RenderBox || rowBox is! RenderBox || !rowBox.attached) {
+      _pendingFold = null;
+      return;
+    }
+    final size = rowBox.size;
+    final top = rowBox.localToGlobal(Offset.zero, ancestor: self).dy;
+    final bottom = top + size.height;
+    final viewHeight = self.size.height;
+    final double delta;
+    if (pending.expanding && _controller.position.maxScrollExtent == 0) {
+      // Do not push the end of a short document behind the composer when
+      // the expanded conversation fits without any scrolling.
+      delta = 0;
+    } else if (pending.expanding) {
+      delta = pending.anchorTop - top;
+    } else if (top < 0) {
+      delta = -top;
+    } else if (bottom > viewHeight) {
+      delta = viewHeight - bottom;
+    } else {
+      delta = 0;
+    }
+    if (delta.abs() > 0.01) {
+      final position = _controller.position;
+      final raw = _controller.offset + delta;
+      if (pending.expanding && raw > position.maxScrollExtent + 0.01) {
+        // The message is near the end of the history: allow the blank space
+        // above it (which was there before expansion) to remain scrollable
+        // so its first visible line stays pinned instead of jumping to the
+        // top of the content.
+        final extent = _listContentExtent(rowBox);
+        if (extent != null) {
+          final needed = raw + viewHeight - extent;
+          if (needed > 0.01) {
+            _foldTopSlack += needed;
+            setState(() {});
+            _scheduleFoldCheck();
+            return;
+          }
+        }
+      }
+      final target = raw.clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      _controller.jumpTo(target);
+    }
+    if (_lastFoldSize == size) {
+      pending.stable++;
+    } else {
+      pending.stable = 0;
+      _lastFoldSize = size;
+    }
+    if (pending.stable >= 2) {
+      _pendingFold = null;
+      _lastFoldSize = null;
+      return;
+    }
+    _foldCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _foldCheckScheduled = false;
+      if (mounted && _pendingFold != null) _applyFoldAnchor();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  void _onMessageSized(String messageId) {
+    if (_pendingFold?.id == messageId) _scheduleFoldCheck();
+  }
+
+  Future<void> _shareMessage(BuildContext context, String text) =>
+      shareMessage(context, ref, text);
+
+  double _trackStableViewport(BuildContext context, double height) {
+    final screen = MediaQuery.sizeOf(context);
+    if (_stableViewportHeight == null || _stableScreenSize != screen) {
+      _stableScreenSize = screen;
+      _stableViewportHeight = height;
+    } else if (height > _stableViewportHeight!) {
+      _stableViewportHeight = height;
+    }
+    return _stableViewportHeight!;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final folds = ref.watch(messageFoldProvider);
     _syncMessageIndex();
     final messages = widget.messages;
     final footer = widget.footer;
     final total = messages.length + footer.length;
     final showJump = !_atBottom && (_unseen || widget.questionWaiting);
-    return Stack(
-      children: [
-        ListView.builder(
-          controller: _controller,
-          physics: _imePhysics,
-          reverse: true,
-          padding: const EdgeInsets.fromLTRB(
-            PircSpacing.gutterPhone,
-            PircSpacing.stackLg,
-            PircSpacing.gutterPhone,
-            PircSpacing.stackLg,
-          ),
-          itemCount: total,
-          findChildIndexCallback: _findItemIndex,
-          itemBuilder: (context, index) {
-            final entry = total - 1 - index;
-            if (entry < messages.length) {
-              return _messageRow(messages[entry]);
-            }
-            final footerIndex = entry - messages.length;
-            return _footerRow(footerIndex, footer[footerIndex]);
-          },
-        ),
-        if (showJump)
-          Positioned(
-            bottom: PircSpacing.stackMd,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: FilledButton.tonalIcon(
-                onPressed: _toBottom,
-                icon: const Icon(LucideIcons.arrowDown, size: 16),
-                label: Text(
-                  widget.questionWaiting ? l10n.questionWaits : l10n.newContent,
+    final foldScope = _foldScopeKey;
+    ref.listen(messageFoldProvider, (_, _) => _scheduleFoldCheck());
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final height = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : MediaQuery.sizeOf(context).height;
+        final stable = _trackStableViewport(context, height);
+        return WorkMessageFoldScope(
+          scopeKey: foldScope,
+          choices: folds.choices,
+          stableViewportHeight: stable,
+          onToggle: _toggleMessage,
+          onShare: _shareMessage,
+          onMessageSized: _onMessageSized,
+          child: Stack(
+            children: [
+              ListView.builder(
+                controller: _controller,
+                physics: _imePhysics,
+                reverse: true,
+                padding: EdgeInsets.fromLTRB(
+                  PircSpacing.gutterPhone,
+                  PircSpacing.stackLg + _foldTopSlack,
+                  PircSpacing.gutterPhone,
+                  PircSpacing.stackLg,
                 ),
+                itemCount: total,
+                findChildIndexCallback: _findItemIndex,
+                itemBuilder: (context, index) {
+                  final entry = total - 1 - index;
+                  if (entry < messages.length) {
+                    return _messageRow(messages[entry]);
+                  }
+                  final footerIndex = entry - messages.length;
+                  return _footerRow(footerIndex, footer[footerIndex]);
+                },
               ),
-            ),
+              if (showJump)
+                Positioned(
+                  bottom: PircSpacing.stackMd,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: FilledButton.tonalIcon(
+                      onPressed: _toBottom,
+                      icon: const Icon(LucideIcons.arrowDown, size: 16),
+                      label: Text(
+                        widget.questionWaiting
+                            ? l10n.questionWaits
+                            : l10n.jumpToNewMessages,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
-      ],
+        );
+      },
     );
   }
+}
+
+class _FoldAnchor {
+  _FoldAnchor({
+    required this.id,
+    required this.expanding,
+    required this.anchorTop,
+  });
+  final String id;
+  final bool expanding;
+  final double anchorTop;
+  int stable = 0;
 }
 
 Widget? _defaultEntry(BuildContext context, Message message) =>
@@ -375,9 +571,11 @@ class UserMessage extends StatelessWidget {
                   if (message.images.isNotEmpty)
                     InlineImages(images: message.images),
                   if (message.content.trim().isNotEmpty)
-                    NativeMarkdown(
+                    FoldableMessageBody(
+                      messageId: message.id,
                       source: message.content,
                       lineHeight: 24 / 16,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                     ),
                 ],
               ),
@@ -415,7 +613,11 @@ class AssistantMessage extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (message.content.trim().isNotEmpty)
-          NativeMarkdown(source: message.content, streaming: message.isPartial),
+          FoldableMessageBody(
+            messageId: message.id,
+            source: message.content,
+            streaming: message.isPartial,
+          ),
         if (message.images.isNotEmpty) InlineImages(images: message.images),
         if (message.tools.isNotEmpty) ...[
           const SizedBox(height: PircSpacing.stackSm),
@@ -484,27 +686,48 @@ class _RunCardState extends State<RunCard> {
                       size: PircSize.iconInline,
                     ),
                     const SizedBox(width: PircSpacing.stackSm),
-                    Text(l10n.toolSteps(tools.length), style: text.bodyMedium),
-                    if (running) ...[
-                      const SizedBox(width: PircSpacing.stackSm),
-                      const StateDot(DotState.running),
-                      const SizedBox(width: 4),
-                      Text(l10n.stateRunning, style: text.bodySmall),
-                    ],
-                    if (failed > 0) ...[
-                      const SizedBox(width: PircSpacing.stackSm),
-                      Icon(
-                        LucideIcons.x,
-                        size: 14,
-                        color: colors['status.danger'],
+                    Expanded(
+                      child: Wrap(
+                        spacing: PircSpacing.stackSm,
+                        runSpacing: 0,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            l10n.toolSteps(tools.length),
+                            style: text.bodyMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (running)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const StateDot(DotState.running),
+                                const SizedBox(width: 4),
+                                Text(l10n.stateRunning, style: text.bodySmall),
+                              ],
+                            ),
+                          if (failed > 0)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  LucideIcons.x,
+                                  size: 14,
+                                  color: colors['status.danger'],
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  l10n.toolFailures(failed),
+                                  style: text.bodySmall?.copyWith(
+                                    color: colors['status.danger'],
+                                  ),
+                                ),
+                              ],
+                            ),
+                        ],
                       ),
-                      Text(
-                        l10n.toolFailures(failed),
-                        style: text.bodySmall?.copyWith(
-                          color: colors['status.danger'],
-                        ),
-                      ),
-                    ],
+                    ),
                   ],
                 ),
               ),
