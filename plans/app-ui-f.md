@@ -335,6 +335,53 @@ no node protocol change; the features are announced as `features.threadReplies`
 | Needs approval / answer                          | A waiting symbol and an actionable card. Keep the necessary text. Do not rely on color.                                                        |
 | Result unknown                                   | A static pending-confirmation symbol and a query entry. Check the receipt or re-read. Never resend automatically.                              |
 
+**Decided contract: verification checks (owner, 2026-12-20; P79).** The row "Run ended
+but tests failed" above is only true when the host ran the owner's checks. One schema
+step (1140); no `API_VERSION` bump, no node protocol change and no updater envelope
+change; announced as `features.runChecks` (version 1). The full contract (routes,
+shapes, outcomes, limits) is in
+[Gateway and node](../docs/development/gateway-and-node.md).
+
+- [ ] **The only source is a node run of the owner's declared commands.** After a
+      run ends `succeeded`, the node runs them in the same workspace and under the
+      same sandbox and path policy as the session's agent. A word of the model or a
+      command the agent ran by itself never makes a run verified.
+  - Declared per project in the app and stored in the Gateway (not read from a
+    repository file): at most 10 checks, each with a timeout of 10 s to 60 min
+    (default 10 min).
+  - Failed, cancelled and interrupted runs run no checks. A failed check is only
+    shown; nothing is fed back to the agent.
+  - A result keeps the name, the command, the exit code, the duration and the last
+    8 KiB of the output with secrets redacted.
+- [ ] **Outcomes the app shows.**
+  - `verified`: at least one check and all exit 0. The only state that may show a
+    green check.
+  - `checksFailed`: show the failing checks and their output tails.
+  - `unverified`: nothing declared or nothing run. This is the ordinary state. The
+    snapshot carries no `run.verification` for it, and the app reads that as
+    unverified for a succeeded run. No green check, no warning.
+  - `checking`: a round is running.
+  - `unknown`: the result was lost (link, node, Gateway restart, no answer), or the
+    host cannot run checks (`host_unsupported`: "checks unavailable on this host").
+    Offer "check again"; never rerun by itself.
+  - Not applicable (any run that did not succeed): no value; the existing failed,
+    stopped and unknown rows apply.
+- [ ] **Counts such as "32 passed, 3 failed" (32 通過、3 失敗)** only when the
+      node read the runner's own summary whole and it agrees with the exit code
+      (`cargo test`, `flutter test`, `dart test`, `pytest`, `go test` with `-v` or
+      `-json`, `jest`). A round's total exists only when every test check has counts.
+      Without counts show the plain outcome; never invent a number.
+- [ ] **Updates reach the app without polling** through the snapshot, the
+      `run_checks_changed` hint (`runChecks=1`) and the session event
+      `run_checks_round`, then a read. "Check again" (`POST /api/sessions/{id}/checks`)
+      is for the session's latest run only and starts no agent run.
+- [ ] **Landed (Gateway, node, agent and `pirc_client`).** Schema 1140, the
+      checks routes, the node's `run-checks` routes and agent feature, and the
+      client models and API (`RunChecksApi`, `RunState.verification`,
+      `Capabilities.supportsRunChecks`). The settings screen, the result row and the
+      "check again" action are still open; the strings, the declaration editor and
+      the result row follow this section.
+
 Test: completing at half a lap, switching page while the check is closing, retrying the same work in a new round, two works interleaved, reconnecting after a failure, unknown turning into success, and a late event after a cancel. Different works and different rounds use independent identities. The result text, the control state and the screen-reader report must not lag.
 
 ## 10. Acceptance matrix and stop points
