@@ -90,7 +90,8 @@ steps. The pot being interacted with is the motion focus.
   full ring remain distinguishable. Off drops even the fade; no visual transitions,
   loops or per-character display run. System limits take priority. Screen readers
   get equivalent information; do not pile state text back onto screen.
-- **Local interaction preferences:** motion effects; avatar movement (on); show
+- **Local interaction preferences:** motion effects; avatar movement (off by
+  default, opt-in; an explicit saved choice persists); show
   replies character by character (off; displays already received content, never
   fakes streaming); allow proactive expressions (off); natural idle motion (on;
   only idle blinking and special small actions stop when off); haptic feedback (on,

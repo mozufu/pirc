@@ -401,7 +401,7 @@ work (surface, buttons, overlays, fields, menus/pickers) lives in
 - Reuse E22 grouped settings, selected check and shared switches/segmented rows.
 - Motion effects: Follow system / Full / Reduced / Off (effective strength lower
   of system and app; off no transitions/loops/per-char display).
-- Switches: Avatar movement (on), Show replies character by character (off), Allow
+- Switches: Avatar movement (off by default), Show replies character by character (off), Allow
   pots to express themselves proactively (off; pending load treated off), Natural
   idle motion (on), Haptic feedback (on, supported devices). Grouped rows use pirc
   style; all copy through zh-TW/en l10n.

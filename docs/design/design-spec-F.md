@@ -247,7 +247,7 @@ selected check and shared switches.
 | Setting                             | Default and boundary                                                                                                                                                                           |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Motion effects                      | Follow system / Full / Reduced / Off. Effective strength is the lower of what the system allows and what the app selects. When off, no visual transitions, loops or per-character display run. |
-| Avatar movement                     | On. Skipped for reduced motion, off, no visible start or end point, or both columns visible at once.                                                                                           |
+| Avatar movement                     | Off by default and can be turned on in Settings. An explicit saved choice persists. Skipped for reduced motion, motion off, no visible start or end point, or both columns visible at once. |
 | Show replies character by character | Off. Displays content already received; never fakes streaming or blocks the next step.                                                                                                         |
 | Allow pots to express proactively   | **Off.** Applies only to current chat events received afterward. Turning it off removes proactive expressions immediately.                                                                     |
 | Natural idle motion                 | On. Turning it off stops only idle blinking and special small actions.                                                                                                                         |
@@ -258,8 +258,9 @@ selected check and shared switches.
 1. **Enter:** the avatar flies from the list position to the DM header (340 ms
    enter, 260 ms back, linear rect interpolation). The new page pushes in from the
    right over 300 ms (`enter`); the list recedes 26% and darkens (black scrim 6% in
-   light, 30% in dark). Back takes 200 ms (`exit`). Avatar movement is on by
-   default and can be turned off; reduced motion always skips the flight.
+   light, 30% in dark). Back takes 200 ms (`exit`). Avatar movement is off by
+   default and can be turned on; an explicit saved choice persists. Reduced
+   motion always skips the flight.
 2. **Send:** the send button shrinks to 0.94 over 150 ms and the background changes
    over 250 ms. A confirmed own message enters from the bottom (translate 18 -> 0,
    scale 0.98 -> 1, fade in, 300 ms `enter`). The arrow moves up, shrinks and fades
