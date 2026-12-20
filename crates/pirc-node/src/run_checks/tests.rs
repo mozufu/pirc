@@ -318,3 +318,19 @@ fn a_result_keeps_its_runner_and_counts() {
         })
     );
 }
+
+#[tokio::test]
+async fn the_latest_run_is_readable_by_its_owner_only() {
+    let s = setup(RunStatus::Succeeded).await;
+    let get = |user: &str| {
+        let mut asked = request(&s.session, user, Value::Null);
+        asked.method = pirc_protocol::HttpMethod::Get;
+        asked.body = Body::None;
+        asked
+    };
+    let answer = latest(s.node.clone(), get("test-user")).await.unwrap();
+    let run = &answer.body.unwrap()["run"];
+    assert_eq!(run["id"], json!(s.run));
+    assert_eq!(run["status"], json!("succeeded"));
+    assert!(latest(s.node.clone(), get("someone-else")).await.is_err());
+}

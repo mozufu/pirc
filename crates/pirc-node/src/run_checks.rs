@@ -5,6 +5,9 @@
 //! - `GET /api/run-checks/capabilities`: `{ version, maxChecks }`. A node
 //!   before this feature has no such route, which is how the Gateway tells
 //!   that checks are not available on a host.
+//! - `GET /api/sessions/:id/run-checks`: `{ run }`, the session's latest run
+//!   (`id`, `status`, `endedAt`) or `null`: what the Gateway reads when a run
+//!   has ended, to name the run a round belongs to.
 //! - `POST /api/sessions/:id/run-checks` `{ roundId, runId, timeoutSeconds,
 //!   checks }`: answers `202` at once. The node runs the round only when `runId`
 //!   is the session's latest run and it ended `succeeded` (`409 conflict`
@@ -40,6 +43,13 @@ pub async fn capabilities(_node: Node, _request: Request) -> ApiResult<Response>
     Ok(Response::json(
         json!({ "version": VERSION, "maxChecks": MAX_CHECKS }),
     ))
+}
+
+pub async fn latest(node: Node, request: Request) -> ApiResult<Response> {
+    let session = crate::app::claim(&node, &request)?;
+    let run = node.db.lock().latest_run(&session.id)?;
+    let run = run.map(|run| json!({ "id": run.id, "status": run.status, "endedAt": run.ended_at }));
+    Ok(Response::json(json!({ "run": run })))
 }
 
 #[derive(Deserialize)]

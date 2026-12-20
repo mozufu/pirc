@@ -13,7 +13,7 @@
 //!   `POST /api/sessions/:id/pot-work`,
 //!   `POST /api/sessions/:id/commands`,
 //!   `POST /api/sessions/:id/stop-at-tool-boundary`,
-//!   `POST /api/sessions/:id/run-checks` and `GET /api/run-checks/capabilities`
+//!   `GET`/`POST /api/sessions/:id/run-checks` and `GET /api/run-checks/capabilities`
 //!   ([`crate::run_checks`]), control (`GET .../control`,
 //!   `POST .../control/acquire|heartbeat|release`),
 //!   `GET .../interactions/:interactionId`,
@@ -196,6 +196,7 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
             "/api/run-checks/capabilities",
             crate::run_checks::capabilities,
         ),
+        get("/api/sessions/:id/run-checks", crate::run_checks::latest),
         post("/api/sessions/:id/run-checks", crate::run_checks::start),
         post(
             "/api/sessions/:id/stop-at-tool-boundary",
@@ -320,7 +321,7 @@ fn param<'a>(request: &'a Request, name: &str) -> &'a str {
 
 /// `claim(request)`: the session, if the user owns it and it is not being
 /// deleted.
-fn claim(node: &Node, request: &Request) -> ApiResult<SessionRow> {
+pub(crate) fn claim(node: &Node, request: &Request) -> ApiResult<SessionRow> {
     node.db
         .lock()
         .claim_session(param(request, "id"), &request.user, false)
