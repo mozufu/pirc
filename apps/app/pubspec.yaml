@@ -19,6 +19,8 @@ dependencies:
   http: ^1.6.0
   intl: ^0.20.2
   lucide_icons_flutter: ^3.0.0
+  path: ^1.9.1
+  path_provider: ^2.1.6
   pirc_client:
   pirc_render:
   pirc_render_document:
