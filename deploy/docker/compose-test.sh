@@ -522,20 +522,20 @@ YAML
       -e PIRC_DAEMON_URL=ws://127.0.0.1:8787 -e PIRC_ALLOWED_USERS=test-user \
       -e PIRC_BROWSER=false "$1" chat > /dev/null
     for _ in $(seq 1 40); do
-      if docker logs "$name" 2>&1 | grep -q 'rejected this node protocol version'; then
+      if docker logs "$name" 2>&1 | grep -q 'the link is update-only'; then
         rejected=yes
         break
       fi
       sleep 1
     done
     if [ "$rejected" = yes ]; then
-      pass "mixed builds: $2 is refused (node protocol)"
+      pass "mixed builds: $2 gets an update-only link (node protocol)"
     else
-      fail "mixed builds: $2 was not refused"
+      fail "mixed builds: $2 did not get an update-only link"
       docker logs --tail 20 "$name" 2>&1
     fi
     docker rm -f "$name" > /dev/null
-    linked "after $2 was refused"
+    linked "after $2 got an update-only link"
   }
 
   # Every Gateway container's log, kept while a scenario runs, also of one the
@@ -702,12 +702,12 @@ YAML
   fi
   # The old chat node and the new Gateway met while the update swapped them:
   # the Gateway's log (JSON, so the node's name is in escaped quotes) says it
-  # refused the node. The killed host replaced the new Gateway's container,
-  # hence the logs of all its containers.
-  if gateway_logs_match 'refused node \\?"chat\\?": node protocol [0-9]+ != daemon [0-9]+'; then
-    pass "update between two builds: the new Gateway refused the old chat node until it was swapped"
+  # gave the node an update-only link (P69). The killed host replaced the new
+  # Gateway's container, hence the logs of all its containers.
+  if gateway_logs_match 'node \\?"chat\\?" speaks node protocol [0-9]+ and this gateway [0-9]+: its link is update-only'; then
+    pass "update between two builds: the new Gateway gave the old chat node an update-only link until it was swapped"
   else
-    fail "update between two builds: the new Gateway never refused the old chat node"
+    fail "update between two builds: the new Gateway never gave the old chat node an update-only link"
     show_gateway_logs
   fi
   mixed_node "$node" "a node of the first build, with the second build's Gateway"
