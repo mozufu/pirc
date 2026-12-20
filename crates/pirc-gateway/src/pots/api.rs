@@ -886,6 +886,9 @@ async fn confirm_handover(
         super::handover::confirm(&mut app.db.lock(), &identity.user, &id, revision)?;
     app.pots_changed(&identity.user);
     app.activity_changed(&identity.user);
+    if handover.thread_id.is_some() {
+        app.threads_changed(&identity.user);
+    }
     if let Some(pot) = kick {
         super::runtime::kick(&app, &identity.user, &pot);
     }
@@ -899,6 +902,9 @@ async fn reject_handover(
 ) -> ApiResult<axum::Json<Value>> {
     let handover = super::handover::reject(&app.db.lock(), &identity.user, &id)?;
     app.pots_changed(&identity.user);
+    if handover.thread_id.is_some() {
+        app.threads_changed(&identity.user);
+    }
     Ok(axum::Json(json!({ "handover": handover })))
 }
 

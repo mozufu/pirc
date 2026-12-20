@@ -2,6 +2,9 @@
 //! confirmed handover shows on the message it was proposed from, found by the
 //! recorded `message_id` and nothing else.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use rusqlite::{Connection, params};
 use serde_json::json;
 
@@ -349,6 +352,125 @@ fn a_pots_sent_messages_carry_their_handovers_too() {
     let sent = seen.sent.iter().find(|m| m.id == said.id).unwrap();
     assert_eq!(sent.handovers.len(), 1);
     assert_eq!(sent.handovers[0].id, h.id);
+}
+
+/// Counts the `threads_changed` hints a hint listener receives for [owner].
+fn watch_threads(
+    app: &crate::app::AppState,
+    owner: &str,
+) -> (Arc<AtomicUsize>, crate::hints::HintGuard) {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let count = hits.clone();
+    let guard = app.hints.threads.add(
+        owner.to_owned(),
+        Arc::new(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+        }),
+    );
+    (hits, guard)
+}
+
+#[tokio::test]
+async fn confirming_or_rejecting_a_sourced_handover_hints_the_source_thread() {
+    let (app, _dir) = app_with_models(json!({}));
+    db_setup(&app.db.lock());
+    let (pot, helper, thread, message) = {
+        let mut conn = app.db.lock();
+        let pot = create(&mut conn, "alice", input("Tester")).unwrap().id;
+        let helper = create(&mut conn, "alice", input("Helper")).unwrap().id;
+        let thread = threads::direct(&conn, "alice", &pot).unwrap().id;
+        let message = threads::post_user(&conn, "alice", &thread, "Late handover", vec![], false)
+            .unwrap()
+            .message
+            .id;
+        for id in ["r1", "r2", "r3"] {
+            remind(&conn, &pot, id);
+        }
+        (pot, helper, thread, message)
+    };
+    let (alice_threads, _alice_guard) = watch_threads(&app, "alice");
+    let (bob_threads, _bob_guard) = watch_threads(&app, "bob");
+    let hits = |count: &AtomicUsize| count.load(Ordering::Relaxed);
+
+    // Confirm a sourced proposal: the page shows its label and the owner's
+    // open thread is told to read it again.
+    let applied = propose(
+        &app.db.lock(),
+        &pot,
+        to_pot(&helper),
+        "r1",
+        Some((&thread, &message)),
+    );
+    let (status, reply) = call(
+        &app,
+        "POST",
+        &format!("/api/handovers/{}/confirm", applied.id),
+        Some("alice"),
+        None,
+        Some(json!({"revision": applied.revision})),
+    )
+    .await;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(hits(&alice_threads), 1);
+    assert_eq!(hits(&bob_threads), 0);
+    let (_, page) = call(
+        &app,
+        "GET",
+        &format!("/api/threads/{thread}/messages"),
+        Some("alice"),
+        None,
+        None,
+    )
+    .await;
+    let shown = page["messages"][0]["handovers"].as_array().unwrap();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0]["id"], applied.id);
+
+    // Rejecting a sourced proposal tells the owner's thread again; the page
+    // keeps only the applied handover.
+    let rejected = propose(
+        &app.db.lock(),
+        &pot,
+        to_user(),
+        "r2",
+        Some((&thread, &message)),
+    );
+    let (status, reply) = call(
+        &app,
+        "POST",
+        &format!("/api/handovers/{}/reject", rejected.id),
+        Some("alice"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(hits(&alice_threads), 2);
+    assert_eq!(hits(&bob_threads), 0);
+    let page = threads::messages(&app.db.lock(), "alice", &thread, None).unwrap();
+    assert_eq!(
+        page[0]
+            .handovers
+            .iter()
+            .map(|h| h.id.as_str())
+            .collect::<Vec<_>>(),
+        [applied.id.as_str()]
+    );
+
+    // A handover without a recorded source thread has no message to refresh.
+    let sourceless = propose(&app.db.lock(), &pot, to_user(), "r3", None);
+    let (status, reply) = call(
+        &app,
+        "POST",
+        &format!("/api/handovers/{}/confirm", sourceless.id),
+        Some("alice"),
+        None,
+        Some(json!({"revision": sourceless.revision})),
+    )
+    .await;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(hits(&alice_threads), 2);
+    assert_eq!(hits(&bob_threads), 0);
 }
 
 #[tokio::test]
