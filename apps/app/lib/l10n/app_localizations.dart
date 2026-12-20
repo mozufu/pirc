@@ -1364,6 +1364,12 @@ abstract class AppLocalizations {
   /// **'Take over to send messages'**
   String get composerLocked;
 
+  /// No description provided for @composerChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading the latest state…'**
+  String get composerChecking;
+
   /// No description provided for @composerReadOnly.
   ///
   /// In en, this message translates to:
@@ -1673,8 +1679,14 @@ abstract class AppLocalizations {
   /// No description provided for @potCoordinates.
   ///
   /// In en, this message translates to:
-  /// **'{name} coordinates this work. You can answer its questions or stop it; take over to send instructions.'**
+  /// **'{name} coordinates this work. Answer or stop; take over to send.'**
   String potCoordinates(String name);
+
+  /// No description provided for @potUnknownName.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown pot'**
+  String get potUnknownName;
 
   /// No description provided for @takeOver.
   ///
@@ -5113,6 +5125,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Check again'**
   String get cardWorkCheckAgain;
+
+  /// No description provided for @workResultPassed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} passed'**
+  String workResultPassed(int count);
+
+  /// No description provided for @workResultFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} failed'**
+  String workResultFailed(int count);
+
+  /// No description provided for @workResultSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} skipped'**
+  String workResultSkipped(int count);
 
   /// No description provided for @cardHandoverTitle.
   ///

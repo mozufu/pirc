@@ -729,6 +729,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get composerLocked => 'Take over to send messages';
 
   @override
+  String get composerChecking => 'Reading the latest state…';
+
+  @override
   String get composerReadOnly => 'Another device controls this work';
 
   @override
@@ -905,8 +908,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String potCoordinates(String name) {
-    return '$name coordinates this work. You can answer its questions or stop it; take over to send instructions.';
+    return '$name coordinates this work. Answer or stop; take over to send.';
   }
+
+  @override
+  String get potUnknownName => 'Unknown pot';
 
   @override
   String get takeOver => 'Take over';
@@ -2852,6 +2858,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cardWorkCheckAgain => 'Check again';
+
+  @override
+  String workResultPassed(int count) {
+    return '$count passed';
+  }
+
+  @override
+  String workResultFailed(int count) {
+    return '$count failed';
+  }
+
+  @override
+  String workResultSkipped(int count) {
+    return '$count skipped';
+  }
 
   @override
   String cardHandoverTitle(String pot) {

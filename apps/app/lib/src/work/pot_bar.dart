@@ -40,10 +40,13 @@ Future<void> takeOverWork(
   ref.invalidate(potWorksProvider);
 }
 
-/// While a pot coordinates the work (E36): a dark bar with the pot's avatar
-/// and 接管 (Take over). After a take-over, from this device or another: a
-/// plain banner. The avatar and the text link back to the pot's
-/// conversation while the pot is known.
+/// While a pot coordinates the work (E36): a low-contrast compact row with
+/// the pot's avatar, who coordinates, what stays possible, and 接管 (Take
+/// over). Questions, approvals and errors stay the dominant content. After a
+/// take-over, from this device or another: a quiet plain row with a link.
+/// The avatar and the coordinating text link back to the pot's conversation
+/// while the pot is known; an unknown or deleted pot keeps a clear fallback
+/// without a broken layout.
 class PotBar extends ConsumerWidget {
   const PotBar({super.key, required this.sessionId});
   final String sessionId;
@@ -56,12 +59,11 @@ class PotBar extends ConsumerWidget {
     final work = ref.watch(potWorkOfSessionProvider(sessionId));
     if (work == null) return const SizedBox.shrink();
     final pot = potById(ref, work.potId);
-    final name = pot?.name ?? '';
+    final name = pot?.name.isNotEmpty == true ? pot!.name : l10n.potUnknownName;
     final VoidCallback? openPot = pot == null
         ? null
         : () => context.go(chatLocation(potChatKey(pot.id)));
-    // On the dark bar the ripple needs its own Material and a light colour.
-    Widget link(Widget child, {Color? ink}) => openPot == null
+    Widget link(Widget child) => openPot == null
         ? child
         : Semantics(
             link: true,
@@ -71,15 +73,19 @@ class PotBar extends ConsumerWidget {
               child: InkWell(
                 onTap: openPot,
                 borderRadius: BorderRadius.circular(PircRadius.md),
-                splashColor: ink?.withValues(alpha: 0.16),
-                highlightColor: ink?.withValues(alpha: 0.08),
                 child: child,
               ),
             ),
           );
     if (!work.open) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        key: const Key('pot-bar-taken-over'),
+        padding: const EdgeInsets.fromLTRB(
+          PircSpacing.gutterPhone,
+          PircSpacing.stackSm,
+          PircSpacing.gutterPhone,
+          0,
+        ),
         child: link(
           Text(
             l10n.takenOver(name),
@@ -89,58 +95,84 @@ class PotBar extends ConsumerWidget {
         ),
       );
     }
-    final dark = colors['action.primary'];
-    final onDark = colors['action.onPrimary'];
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: dark,
-        borderRadius: BorderRadius.circular(PircRadius.lg),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        PircSpacing.stackMd,
+        PircSpacing.stackSm,
+        PircSpacing.stackMd,
+        0,
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: link(
-              Row(
-                spacing: 10,
-                children: [
-                  if (pot != null)
-                    // `box-shadow: 0 0 0 2px var(--bg)` in the prototype.
-                    DecoratedBox(
-                      key: const Key('pot-bar-avatar'),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: colors['surface.page'],
-                          width: 2,
-                          strokeAlign: BorderSide.strokeAlignOutside,
+      child: Container(
+        key: const Key('pot-bar'),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: colors['surface.subtle'],
+          borderRadius: BorderRadius.circular(PircRadius.md),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: link(
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    PircSpacing.stackSm,
+                    PircSpacing.stackXs,
+                    PircSpacing.stackXs,
+                    PircSpacing.stackXs,
+                  ),
+                  child: Row(
+                    children: [
+                      if (pot != null) ...[
+                        KeyedSubtree(
+                          key: const Key('pot-bar-avatar'),
+                          child: PotAvatar(
+                            pot: pot,
+                            size: AvatarSize.sm,
+                            ring: colors['surface.subtle'],
+                          ),
+                        ),
+                        const SizedBox(width: PircSpacing.stackSm),
+                      ],
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            l10n.potCoordinates(name),
+                            style: text.bodySmall?.copyWith(
+                              color: colors['text.secondary'],
+                            ),
+                          ),
                         ),
                       ),
-                      child: PotAvatar(pot: pot, size: AvatarSize.sm),
-                    ),
-                  Expanded(
-                    child: Text(
-                      l10n.potCoordinates(name),
-                      style: text.bodyMedium?.copyWith(color: onDark),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
-              ink: onDark,
             ),
-          ),
-          const SizedBox(width: 12),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: onDark,
-              foregroundColor: dark,
-              shape: const StadiumBorder(),
+            const SizedBox(width: PircSpacing.stackXs),
+            Padding(
+              padding: const EdgeInsets.only(right: PircSpacing.stackXs),
+              child: TextButton(
+                key: const Key('pot-bar-take-over'),
+                style: TextButton.styleFrom(
+                  foregroundColor: colors['accent.default'],
+                  minimumSize: const Size(0, PircSize.touchTargetMin),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: PircSpacing.stackSm,
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () => takeOverWork(context, ref, work),
+                child: Text(
+                  l10n.takeOver,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ),
-            onPressed: () => takeOverWork(context, ref, work),
-            child: Text(l10n.takeOver),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

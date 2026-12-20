@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
+import 'package:pirc_app/src/work/questions.dart';
 import 'package:pirc_app/src/work/work_data.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -22,6 +24,10 @@ Future<FixtureSession> _open(
   bool potKnown = true,
   String location = '/work?open=s2',
   double width = 1300,
+  String potName = 'Tester',
+  bool withQuestion = false,
+  bool withError = false,
+  double? textScale,
 }) async {
   final s = FixtureSession('joined-mid-stream.json');
   final history = s.snapshot['history']! as List;
@@ -29,16 +35,42 @@ Future<FixtureSession> _open(
     'role': 'custom',
     'customType': 'pot-instruction',
     'content':
-        'Instruction from Tester, a pot coordinating this work for the '
+        'Instruction from $potName, a pot coordinating this work for the '
         'user:\n\nAdd the iPad keyboard test',
     'details': {
       'potId': 'p-tester',
-      'potName': 'Tester',
+      'potName': potName,
       'workId': 'w1',
       'instructionId': 'i1',
     },
     'timestamp': 1500,
   });
+  if (withError) {
+    history.add({
+      'role': 'assistant',
+      'content': [
+        {'type': 'text', 'text': 'The test run stopped early.'},
+      ],
+      'stopReason': 'error',
+      'errorMessage': 'The model stopped: overloaded',
+      'timestamp': 1600,
+    });
+  }
+  if (withQuestion) {
+    s.snapshot['interactions'] = [
+      {
+        'id': 'q1',
+        'kind': 'confirm',
+        'runnerEpoch': 1,
+        'status': 'pending',
+        'request': {
+          'title': 'Retry the failed cases?',
+          'confirmLabel': 'Retry',
+          'cancelLabel': 'Not now',
+        },
+      },
+    ];
+  }
   if (running) s.snapshot['run'] = {'id': 'r1', 'status': 'running'};
   final gateway = s.install();
   s.gateway = gateway;
@@ -48,7 +80,7 @@ Future<FixtureSession> _open(
         {
           'id': 'p-tester',
           'state': 'active',
-          'profile': {'name': 'Tester', 'avatarColor': 2},
+          'profile': {'name': potName, 'avatarColor': 2},
         },
     ],
   };
@@ -70,6 +102,10 @@ Future<FixtureSession> _open(
     location: location,
     width: width,
   );
+  if (textScale != null) {
+    _container.read(textScaleProvider.notifier).select(textScale);
+    await tester.pumpAndSettle();
+  }
   return s;
 }
 
@@ -115,6 +151,90 @@ void main() {
       greaterThan(40),
       reason: 'the model button keeps its text',
     );
+  });
+
+  appTest('coordination is a compact low-contrast row, not a dark card', (
+    tester,
+  ) async {
+    await _open(tester);
+    final bar = find.byKey(const Key('pot-bar'));
+    expect(bar, findsOneWidget);
+    final decoration =
+        tester.widget<Container>(bar).decoration! as BoxDecoration;
+    final colors = PircColorTokens.of(tester.element(bar));
+    expect(decoration.color, colors['surface.subtle']);
+    expect(decoration.color, isNot(colors['action.primary']));
+    expect(
+      find.descendant(of: bar, matching: find.byType(FilledButton)),
+      findsNothing,
+      reason: 'take over is a quiet text entry, not the main filled action',
+    );
+    expect(
+      find.descendant(
+        of: bar,
+        matching: find.byKey(const Key('pot-bar-take-over')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Tester coordinates this work. Answer or stop; take over to send.',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.getSize(bar).height, lessThan(100));
+  });
+
+  for (final width in [375.0, 700.0, 1000.0, 1300.0]) {
+    appTest('long pot name and large text fit at $width', (tester) async {
+      await _open(
+        tester,
+        width: width,
+        potName: 'Tester with a very long coordination name',
+        withQuestion: width > 375,
+        textScale: 1.3,
+      );
+      expect(tester.takeException(), isNull, reason: 'no overflow');
+      final rect = tester.getRect(find.byKey(const Key('pot-bar')));
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(width));
+      expect(
+        find.textContaining(
+          'Tester with a very long coordination name coordinates this work',
+        ),
+        findsOneWidget,
+      );
+    });
+  }
+
+  appTest('pending question and error lead over the quiet coordination row', (
+    tester,
+  ) async {
+    await _open(tester, width: 375, withQuestion: true, withError: true);
+    expect(tester.takeException(), isNull);
+    final bar = find.byKey(const Key('pot-bar'));
+    expect(bar, findsOneWidget);
+    expect(
+      tester.widget<Container>(bar).decoration,
+      isA<BoxDecoration>().having(
+        (d) => d.color,
+        'color',
+        PircColorTokens.of(tester.element(bar))['surface.subtle'],
+      ),
+    );
+    expect(find.byType(QuestionCard), findsOneWidget);
+    expect(find.text('Retry the failed cases?'), findsOneWidget);
+    expect(find.text('The model stopped: overloaded'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: bar,
+        matching: find.textContaining('Retry the failed cases?'),
+      ),
+      findsNothing,
+      reason: 'the question state is not duplicated in the coordination row',
+    );
+    final question = tester.getRect(find.byType(QuestionCard));
+    expect(question.top, greaterThan(tester.getRect(bar).bottom));
   });
 
   appTest('take over uses the work ID, then a plain banner shows', (
@@ -233,12 +353,32 @@ void main() {
     expect(_location().toString(), '/chat?open=pot%3Ap-tester');
   });
 
-  appTest('an unknown pot gives the bar no avatar and no link', (tester) async {
+  appTest('an unknown pot gives the bar a clear fallback and no link', (
+    tester,
+  ) async {
     await _open(tester, potKnown: false);
     expect(find.byKey(const Key('pot-bar-avatar')), findsNothing);
+    expect(
+      find.text(
+        'Unknown pot coordinates this work. Answer or stop; take over to send.',
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.textContaining('coordinates this work'));
     await tester.pumpAndSettle();
     expect(_location().queryParameters['open'], 's2');
     expect(find.textContaining('coordinates this work'), findsOneWidget);
+  });
+
+  appTest('an unknown pot after a take-over keeps a clear quiet fallback', (
+    tester,
+  ) async {
+    await _open(tester, state: 'taken_over', potKnown: false);
+    expect(find.byKey(const Key('pot-bar-avatar')), findsNothing);
+    expect(find.byKey(const Key('pot-bar')), findsNothing);
+    expect(
+      find.text('Unknown pot sends no more instructions here.'),
+      findsOneWidget,
+    );
   });
 }

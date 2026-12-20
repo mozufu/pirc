@@ -415,6 +415,7 @@
   "modelDefault": "Default model",
   "thinkingUnsupported": "This model has no thinking levels",
   "composerLocked": "Take over to send messages",
+  "composerChecking": "Reading the latest state…",
   "composerReadOnly": "Another device controls this work",
   "composerOffline": "Offline. Your draft is kept.",
   "composerHint": "Message…",
@@ -519,7 +520,7 @@
   "approvalFullAccessWarning": "The agent may run any command and change any file without asking. Use this only for work you trust.",
   "approvalFullAccessConfirm": "Allow full access",
   "notSentByYou": "Not sent by you",
-  "potCoordinates": "{name} coordinates this work. You can answer its questions or stop it; take over to send instructions.",
+  "potCoordinates": "{name} coordinates this work. Answer or stop; take over to send.",
   "@potCoordinates": {
     "placeholders": {
       "name": {
@@ -527,6 +528,7 @@
       }
     }
   },
+  "potUnknownName": "Unknown pot",
   "takeOver": "Take over",
   "potBarOpen": "open the conversation with {name}",
   "@potBarOpen": {
@@ -1672,6 +1674,30 @@
   "cardWorkRunFailed": "Run failed",
   "cardWorkResultUnknown": "Result unknown",
   "cardWorkCheckAgain": "Check again",
+  "workResultPassed": "{count} passed",
+  "@workResultPassed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "workResultFailed": "{count} failed",
+  "@workResultFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "workResultSkipped": "{count} skipped",
+  "@workResultSkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "cardHandoverTitle": "{pot} proposes a handover",
   "@cardHandoverTitle": {
     "placeholders": {

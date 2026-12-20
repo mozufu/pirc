@@ -696,6 +696,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get composerLocked => '接管後才能輸入一般訊息';
 
   @override
+  String get composerChecking => '正在讀取最新狀態…';
+
+  @override
   String get composerReadOnly => '由另一台裝置控制中';
 
   @override
@@ -868,8 +871,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String potCoordinates(String name) {
-    return '由 $name 協調中。你可以回答問題或停止；要直接下指令請先接管。';
+    return '由 $name 協調中。可回答或停止；要傳送請先接管。';
   }
+
+  @override
+  String get potUnknownName => '未知的 pot';
 
   @override
   String get takeOver => '接管';
@@ -881,7 +887,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String takenOver(String name) {
-    return '$name 不會再對這個工作下指令。';
+    return '$name不會再對這個工作下指令。';
   }
 
   @override
@@ -2747,6 +2753,21 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get cardWorkCheckAgain => '重新查詢';
+
+  @override
+  String workResultPassed(int count) {
+    return '$count 通過';
+  }
+
+  @override
+  String workResultFailed(int count) {
+    return '$count 失敗';
+  }
+
+  @override
+  String workResultSkipped(int count) {
+    return '$count 略過';
+  }
 
   @override
   String cardHandoverTitle(String pot) {

@@ -35,7 +35,11 @@ class WorkConversation extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     // While the pot work is open, only answers and Stop: the Gateway does
-    // not refuse a user command first, so the app applies this rule.
+    // not refuse a user command first, so the app applies this rule. While
+    // the pot works are still loading, do not enable sending on an
+    // assumption; a failed optional list keeps the existing behavior.
+    final works = ref.watch(potWorksProvider);
+    final worksLoading = works.isLoading && !works.hasValue;
     final coordinated =
         ref.watch(potWorkOfSessionProvider(sessionId))?.open ?? false;
     // Environment switching only where the Gateway offers it.
@@ -49,6 +53,11 @@ class WorkConversation extends ConsumerWidget {
         ref.watch(
           environmentProvider(sessionId).select((e) => e.transitioning),
         );
+    final lockedHint = transitioning
+        ? l10n.composerTransitioning
+        : worksLoading
+        ? l10n.composerChecking
+        : l10n.composerLocked;
     // A question checked from a notification opens its answer sheet here.
     return NotificationAnswerOpener(
       sessionId: sessionId,
@@ -86,7 +95,11 @@ class WorkConversation extends ConsumerWidget {
             ),
             ApprovalModeButton(
               mode: view.state?.approvalMode,
-              enabled: view.control == ControlState.mine && !coordinated,
+              enabled:
+                  view.control == ControlState.mine &&
+                  !worksLoading &&
+                  !coordinated &&
+                  view.state?.run?.status != 'stopping',
               onSelected: (mode) => ref
                   .read(composerProvider(sessionId).notifier)
                   .setApprovalMode(mode),
@@ -95,10 +108,8 @@ class WorkConversation extends ConsumerWidget {
           bottom: (context, view) => SessionComposer(
             sessionId: sessionId,
             view: view,
-            messagesAllowed: !coordinated && !transitioning,
-            lockedHint: transitioning
-                ? l10n.composerTransitioning
-                : l10n.composerLocked,
+            messagesAllowed: !worksLoading && !coordinated && !transitioning,
+            lockedHint: lockedHint,
           ),
         ),
       ),
