@@ -338,6 +338,7 @@ impl Runner {
             command.get("type").and_then(Value::as_str),
             Some(
                 "abort"
+                    | "cancel_checks"
                     | "abort_at_tool_boundary"
                     | "clear_queue"
                     | "get_state"
@@ -764,6 +765,11 @@ impl Runner {
     fn bookkeeping(&self, node: &Node, kind: &str, message: &Map<String, Value>) -> ApiResult<()> {
         match kind {
             "agent_start" => {
+                // A run that began on its own (not by a command above).
+                node.runners.cancel_checks_now(
+                    &self.session_id,
+                    pirc_protocol::run_checks::Cancelled::Superseded,
+                );
                 let run = self.lock().current_run.clone();
                 let run = match run {
                     Some(run) => run,

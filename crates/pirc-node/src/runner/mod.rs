@@ -250,8 +250,9 @@ struct Managed {
     /// session.
     starting: HashMap<String, Starting>,
     /// Sessions with a round of verification checks under way: one at a
-    /// time for each (P79).
-    checking: std::collections::HashSet<String>,
+    /// time for each (P79). The value is why the round was stopped, once it
+    /// was.
+    checking: HashMap<String, Option<pirc_protocol::run_checks::Cancelled>>,
 }
 
 /// A session's round of checks, held while it runs; dropping it lets the
@@ -345,11 +346,67 @@ impl RunnerManager {
     pub(crate) fn begin_checks(&self, session_id: &str) -> Option<ChecksGuard> {
         self.lock()
             .checking
-            .insert(session_id.to_owned())
+            .insert(session_id.to_owned(), None)
+            .is_none()
             .then(|| ChecksGuard {
                 node: self.node.clone(),
                 session_id: session_id.to_owned(),
             })
+    }
+
+    /// Why the session's round of checks was stopped, if it was.
+    pub(crate) fn checks_cancelled(
+        &self,
+        session_id: &str,
+    ) -> Option<pirc_protocol::run_checks::Cancelled> {
+        self.lock().checking.get(session_id).copied().flatten()
+    }
+
+    /// Mark the session's round of checks as stopped for `why` and tell its
+    /// agent, unless no round is running. The first reason stays.
+    fn cancel_checks_request(
+        &self,
+        session_id: &str,
+        why: pirc_protocol::run_checks::Cancelled,
+    ) -> Option<Arc<Runner>> {
+        let mut state = self.lock();
+        let reason = state.checking.get_mut(session_id)?;
+        reason.get_or_insert(why);
+        state.runners.get(session_id).cloned()
+    }
+
+    /// Stop the session's round of checks (P79) and wait until its commands
+    /// are gone: the agent is about to change the workspace, or the session
+    /// was stopped, so a result would not describe the run. Nothing happens
+    /// when no round is running.
+    pub(crate) async fn cancel_checks(
+        &self,
+        session_id: &str,
+        why: pirc_protocol::run_checks::Cancelled,
+    ) {
+        let Some(runner) = self.cancel_checks_request(session_id, why) else {
+            return;
+        };
+        let mut command = Map::new();
+        command.insert("type".into(), json!("cancel_checks"));
+        // The agent answers once the commands have ended; a runner that is
+        // gone has ended them with it.
+        let _ = tokio::time::timeout(Duration::from_secs(15), runner.request(command)).await;
+    }
+
+    /// As [`Self::cancel_checks`], without waiting: for a run that began on
+    /// its own, where the agent is already running.
+    pub(crate) fn cancel_checks_now(
+        &self,
+        session_id: &str,
+        why: pirc_protocol::run_checks::Cancelled,
+    ) {
+        let Some(runner) = self.cancel_checks_request(session_id, why) else {
+            return;
+        };
+        let mut command = Map::new();
+        command.insert("type".into(), json!("cancel_checks"));
+        let _ = runner.send_request(command);
     }
 
     /// Ask the session's agent to run a round of checks (the `run_checks`
@@ -709,8 +766,24 @@ impl RunnerManager {
             .lock()
             .update_command(command_id, CommandStatus::Dispatched, None, None)?;
         let mut admission_wait = None;
+        // A command that starts a run would change the workspace under a round
+        // of checks: the round is stopped first (P79).
+        if matches!(
+            payload,
+            CommandPayload::Prompt { .. }
+                | CommandPayload::Steer { .. }
+                | CommandPayload::FollowUp { .. }
+                | CommandPayload::EditMessage { .. }
+        ) {
+            node.runners
+                .cancel_checks(session_id, pirc_protocol::run_checks::Cancelled::Superseded)
+                .await;
+        }
         let outcome: Result<Map<String, Value>, Failure> = async {
             if matches!(payload, CommandPayload::Stop) {
+                node.runners
+                    .cancel_checks(session_id, pirc_protocol::run_checks::Cancelled::Stopped)
+                    .await;
                 let _host_stop = node.host_commands.stop(session_id);
                 runner.cancel_sandbox_requests();
                 let mut clear = Map::new();

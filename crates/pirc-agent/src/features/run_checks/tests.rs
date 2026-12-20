@@ -20,7 +20,15 @@ fn sh() -> &'static str {
 async fn run(command: &str, env: &[(String, String)]) -> CheckResult {
     let dir = tempfile::tempdir().unwrap();
     let cwd = dir.path().canonicalize().unwrap().display().to_string();
-    run_one(sh(), &check("c", command), 30, &cwd, env).await
+    run_one(
+        sh(),
+        &check("c", command),
+        30,
+        &cwd,
+        env,
+        &AbortSignal::never(),
+    )
+    .await
 }
 
 #[tokio::test]
@@ -49,6 +57,7 @@ async fn a_check_runs_in_the_workspace_with_the_agents_environment() {
         30,
         &cwd,
         &env,
+        &AbortSignal::never(),
     )
     .await;
     assert_eq!(result.output, format!("{cwd}\nfrom-config\nunset\n"));
@@ -58,7 +67,15 @@ async fn a_check_runs_in_the_workspace_with_the_agents_environment() {
 async fn a_check_that_runs_past_the_timeout_is_stopped() {
     let dir = tempfile::tempdir().unwrap();
     let cwd = dir.path().canonicalize().unwrap().display().to_string();
-    let result = run_one(sh(), &check("slow", "echo start; sleep 30"), 1, &cwd, &[]).await;
+    let result = run_one(
+        sh(),
+        &check("slow", "echo start; sleep 30"),
+        1,
+        &cwd,
+        &[],
+        &AbortSignal::never(),
+    )
+    .await;
     assert_eq!(result.state, CheckState::TimedOut);
     assert_eq!(result.exit_code, None);
     assert!(result.output.starts_with("start"));
@@ -69,7 +86,15 @@ async fn a_check_that_runs_past_the_timeout_is_stopped() {
 async fn a_shell_that_cannot_start_is_an_error_not_a_pass() {
     let dir = tempfile::tempdir().unwrap();
     let cwd = dir.path().display().to_string();
-    let result = run_one("/nonexistent/shell", &check("c", "true"), 30, &cwd, &[]).await;
+    let result = run_one(
+        "/nonexistent/shell",
+        &check("c", "true"),
+        30,
+        &cwd,
+        &[],
+        &AbortSignal::never(),
+    )
+    .await;
     assert_eq!(result.state, CheckState::Error);
     assert_eq!(result.exit_code, None);
     assert!(!result.state.is_passed());
@@ -162,7 +187,7 @@ async fn every_check_runs_in_order_even_after_a_failure() {
         check("first", "echo 1 >> order; exit 1"),
         check("second", "echo 2 >> order; cat order"),
     ];
-    let results = run_all(sh(), &checks, 30, &cwd, &[]).await;
+    let results = run_all(sh(), &checks, 30, &cwd, &[], &AbortSignal::never()).await;
     let states: Vec<_> = results.iter().map(|r| (r.name.as_str(), r.state)).collect();
     assert_eq!(
         states,
@@ -235,4 +260,116 @@ async fn the_run_checks_command_answers_through_the_agents_rpc() {
     )
     .await;
     assert!(refused.is_err());
+}
+
+fn test_agent(dir: &std::path::Path) -> (String, Rc<crate::agent::Agent>) {
+    use crate::agent::{Agent, AgentOptions};
+    use crate::session_store::SessionStore;
+
+    let workspace = dir.canonicalize().unwrap().display().to_string();
+    let config = crate::tools::testing::config(&workspace, json!({}));
+    let store = SessionStore::open(dir.join("session"), &config.workspace).unwrap();
+    let agent = Agent::new(AgentOptions {
+        config,
+        capabilities: Default::default(),
+        role: None,
+        store,
+        emit: Rc::new(|_| {}),
+        ui: Rc::new(crate::tools::testing::TestUi::default()),
+        has_ui: false,
+        tools: crate::tools::builtin_tools(),
+        features: crate::features::builtin_features(),
+        acquire_write: None,
+        allowed_tools: None,
+        stream_override: None,
+    });
+    (workspace, agent)
+}
+
+#[tokio::test]
+async fn a_round_in_progress_is_cancelled_by_a_second_command_and_leaves_no_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let (workspace, agent) = test_agent(dir.path());
+    let marker = format!("{workspace}/started");
+    let started = marker.clone();
+    let command = json!({ "type": "run_checks", "timeoutSeconds": 600,
+        "checks": [
+            { "name": "slow", "command": format!("touch {started}; sleep 600") },
+            { "name": "never", "command": "touch should-not-exist" },
+        ] });
+    let running = crate::rpc::handle_command(&agent, &command);
+    let cancelling = async {
+        // Cancel once the first command is really running.
+        for _ in 0..200 {
+            if std::path::Path::new(&marker).exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        let before = std::time::Instant::now();
+        let answer = crate::rpc::handle_command(&agent, &json!({ "type": "cancel_checks" }))
+            .await
+            .unwrap()
+            .unwrap();
+        (answer, before.elapsed())
+    };
+    let (answer, (cancel, took)) = tokio::join!(running, cancelling);
+    let answer = answer.unwrap().unwrap();
+    assert_eq!(
+        answer,
+        json!({ "cancelled": true }),
+        "no results of a cancelled round"
+    );
+    assert_eq!(cancel, json!({ "cancelled": true }));
+    assert!(took < std::time::Duration::from_secs(8), "{took:?}");
+    assert!(
+        !std::path::Path::new(&format!("{workspace}/should-not-exist")).exists(),
+        "no later check starts"
+    );
+    // Nothing is left to cancel, and the next round runs normally.
+    let idle = crate::rpc::handle_command(&agent, &json!({ "type": "cancel_checks" }))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(idle, json!({ "cancelled": false }));
+    let next = crate::rpc::handle_command(
+        &agent,
+        &json!({ "type": "run_checks", "timeoutSeconds": 30,
+            "checks": [{ "name": "ok", "command": "true" }] }),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(next["results"][0]["state"], "passed");
+}
+
+#[tokio::test]
+async fn only_one_round_runs_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let (workspace, agent) = test_agent(dir.path());
+    let marker = format!("{workspace}/started");
+    let command = json!({ "type": "run_checks", "timeoutSeconds": 600,
+        "checks": [{ "name": "slow", "command": format!("touch {marker}; sleep 600") }] });
+    let first = crate::rpc::handle_command(&agent, &command);
+    let second = async {
+        for _ in 0..200 {
+            if std::path::Path::new(&marker).exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        let refused = crate::rpc::handle_command(
+            &agent,
+            &json!({ "type": "run_checks", "timeoutSeconds": 30,
+                "checks": [{ "name": "ok", "command": "true" }] }),
+        )
+        .await;
+        crate::rpc::handle_command(&agent, &json!({ "type": "cancel_checks" }))
+            .await
+            .unwrap();
+        refused
+    };
+    let (first, refused) = tokio::join!(first, second);
+    assert!(refused.is_err());
+    assert_eq!(first.unwrap().unwrap(), json!({ "cancelled": true }));
 }

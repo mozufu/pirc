@@ -170,6 +170,18 @@ pub struct CheckResult {
     pub counts: Option<Counts>,
 }
 
+/// Why a node stopped a round that was running: the agent would be changing
+/// the workspace under the commands, so what they returned would not describe
+/// the run the round is attached to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Cancelled {
+    /// The session started a new run.
+    Superseded,
+    /// The session was stopped.
+    Stopped,
+}
+
 /// The payload of a node's [`EVENT`] event.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -182,6 +194,10 @@ pub struct Report {
     /// Why there are no results: the agent could not run the round.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The round was stopped on the node before it ended, and why. A round
+    /// that was stopped has no results.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancelled: Option<Cancelled>,
 }
 
 #[cfg(test)]
@@ -249,6 +265,7 @@ mod tests {
                 }),
             }],
             error: None,
+            cancelled: None,
         };
         let value = serde_json::to_value(&report).unwrap();
         assert_eq!(value["results"][0]["exitCode"], 101);
@@ -257,5 +274,19 @@ mod tests {
         assert_eq!(value["results"][0]["counts"]["passed"], 32);
         let back: Report = serde_json::from_value(value).unwrap();
         assert_eq!(back, report);
+        // A stopped round says why, and nothing else.
+        let stopped = Report {
+            round_id: "chk_1".into(),
+            run_id: "run-1".into(),
+            results: Vec::new(),
+            error: None,
+            cancelled: Some(Cancelled::Superseded),
+        };
+        let value = serde_json::to_value(&stopped).unwrap();
+        assert_eq!(value["cancelled"], "superseded");
+        assert!(value.get("error").is_none());
+        assert_eq!(serde_json::from_value::<Report>(value).unwrap(), stopped);
+        let value = serde_json::to_value(Cancelled::Stopped).unwrap();
+        assert_eq!(value, "stopped");
     }
 }

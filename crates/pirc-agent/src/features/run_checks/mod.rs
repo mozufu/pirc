@@ -18,6 +18,7 @@
 
 mod parse;
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -30,20 +31,37 @@ use crate::LocalBoxFuture;
 use crate::agent::Agent;
 use crate::feature::Feature;
 use crate::redact::redact_with;
-use crate::signal::AbortSignal;
+use crate::signal::{AbortController, AbortSignal};
 use crate::tools::bash::{ShellOptions, default_shell, run_shell};
 
-const RPC_TYPES: &[&str] = &["run_checks"];
+const RPC_TYPES: &[&str] = &["run_checks", "cancel_checks"];
+
+/// How long a request to cancel waits for the commands to be gone.
+const CANCEL_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// What one check's output is read from: far more than the tail a result
 /// keeps, so a summary printed before a long log is still found.
 const CAPTURE_BYTES: usize = 1024 * 1024;
 
 pub fn feature() -> Rc<dyn Feature> {
-    Rc::new(RunChecks)
+    Rc::new(RunChecks::default())
 }
 
-struct RunChecks;
+/// At most one round runs at a time; it can be cancelled from another RPC.
+#[derive(Default)]
+struct RunChecks {
+    active: RefCell<Option<AbortController>>,
+}
+
+/// Clears the round that is running when the answer is made, whatever way
+/// it ends.
+struct Active<'a>(&'a RefCell<Option<AbortController>>);
+
+impl Drop for Active<'_> {
+    fn drop(&mut self) {
+        self.0.borrow_mut().take();
+    }
+}
 
 impl Feature for RunChecks {
     fn name(&self) -> &'static str {
@@ -61,18 +79,58 @@ impl Feature for RunChecks {
         command: &'a Value,
     ) -> LocalBoxFuture<'a, Result<Option<Value>, String>> {
         Box::pin(async move {
+            if command.get("type").and_then(Value::as_str) == Some("cancel_checks") {
+                return Ok(Some(json!({ "cancelled": self.cancel().await })));
+            }
             let (checks, timeout_seconds) = request(command)?;
+            let controller = AbortController::new();
+            {
+                let mut active = self.active.borrow_mut();
+                if active.is_some() {
+                    return Err("A round of checks is already running".to_owned());
+                }
+                *active = Some(controller.clone());
+            }
+            let _active = Active(&self.active);
             let config = agent.config();
+            let signal = controller.signal();
             let results = run_all(
                 default_shell(),
                 &checks,
                 timeout_seconds,
                 &config.workspace,
                 &config.env,
+                &signal,
             )
             .await;
-            Ok(Some(json!({ "results": results })))
+            // A cancelled round has no result worth keeping: the commands
+            // were stopped, and the workspace is about to change.
+            Ok(Some(if signal.aborted() {
+                json!({ "cancelled": true })
+            } else {
+                json!({ "results": results })
+            }))
         })
+    }
+}
+
+impl RunChecks {
+    /// Stop the round that is running, if any: its commands' process group is
+    /// killed, no later check starts, and this returns once the round has
+    /// ended (or after [`CANCEL_WAIT`]). Whether a round was running.
+    async fn cancel(&self) -> bool {
+        let Some(controller) = self.active.borrow().clone() else {
+            return false;
+        };
+        controller.abort();
+        let waited = tokio::time::timeout(CANCEL_WAIT, async {
+            while self.active.borrow().is_some() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        let _ = waited;
+        true
     }
 }
 
@@ -101,10 +159,14 @@ pub(crate) async fn run_all(
     timeout_seconds: u32,
     cwd: &str,
     env: &[(String, String)],
+    signal: &AbortSignal,
 ) -> Vec<CheckResult> {
     let mut results = Vec::with_capacity(checks.len());
     for check in checks {
-        results.push(run_one(shell, check, timeout_seconds, cwd, env).await);
+        if signal.aborted() {
+            break;
+        }
+        results.push(run_one(shell, check, timeout_seconds, cwd, env, signal).await);
     }
     results
 }
@@ -115,6 +177,7 @@ async fn run_one(
     timeout_seconds: u32,
     cwd: &str,
     env: &[(String, String)],
+    signal: &AbortSignal,
 ) -> CheckResult {
     let runner = parse::detect(&check.command);
     let started = Instant::now();
@@ -126,7 +189,7 @@ async fn run_one(
             env,
             timeout_ms: u64::from(timeout_seconds) * 1000,
             max_bytes: CAPTURE_BYTES,
-            signal: &AbortSignal::never(),
+            signal,
             on_output: None,
         },
     )

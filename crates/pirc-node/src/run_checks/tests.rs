@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use pirc_protocol::ModeId;
-use pirc_protocol::run_checks::{CheckState, Counts, Runner};
+use pirc_protocol::run_checks::{Cancelled, CheckState, Counts, Runner};
 
 use super::*;
 use crate::router::Body;
@@ -333,4 +333,97 @@ async fn the_latest_run_is_readable_by_its_owner_only() {
     assert_eq!(run["id"], json!(s.run));
     assert_eq!(run["status"], json!("succeeded"));
     assert!(latest(s.node.clone(), get("someone-else")).await.is_err());
+}
+
+fn started(checks: &[CheckSpec]) -> Start {
+    Start {
+        round_id: "chk_1".into(),
+        run_id: "run-1".into(),
+        timeout_seconds: 600,
+        checks: checks.to_vec(),
+    }
+}
+
+fn agent_answer(data: Value) -> ApiResult<Map<String, Value>> {
+    match json!({ "success": true, "data": data }) {
+        Value::Object(map) => Ok(map),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn a_round_that_was_stopped_reports_why_and_has_no_results() {
+    let checks = [spec("Tests", "cargo test")];
+    let done = json!({ "results": [{ "name": "Tests", "command": "cargo test", "state": "passed",
+        "exitCode": 0, "durationMs": 5, "output": "", "outputTruncated": false }] });
+    // The node asked for the stop: whatever the agent got to, no result.
+    for why in [Cancelled::Superseded, Cancelled::Stopped] {
+        for answer in [
+            agent_answer(json!({ "cancelled": true })),
+            agent_answer(done.clone()),
+            Err(ApiError::new(503, "runner_unavailable", "Runner exited")),
+        ] {
+            let report = report_of(&started(&checks), &checks, answer, Some(why));
+            assert_eq!(report.cancelled, Some(why));
+            assert!(report.results.is_empty() && report.error.is_none());
+            assert_eq!(
+                (report.round_id.as_str(), report.run_id.as_str()),
+                ("chk_1", "run-1")
+            );
+        }
+    }
+    // The agent stopped it on its own: still a stopped round, never a result.
+    let report = report_of(
+        &started(&checks),
+        &checks,
+        agent_answer(json!({ "cancelled": true })),
+        None,
+    );
+    assert_eq!(report.cancelled, Some(Cancelled::Stopped));
+    assert!(report.results.is_empty());
+    // Not stopped: the results, or the error.
+    let report = report_of(&started(&checks), &checks, agent_answer(done), None);
+    assert_eq!(
+        (report.cancelled, report.results.len(), report.error),
+        (None, 1, None)
+    );
+    let report = report_of(
+        &started(&checks),
+        &checks,
+        Err(ApiError::new(503, "runner_unavailable", "Runner exited")),
+        None,
+    );
+    assert_eq!(report.cancelled, None);
+    assert_eq!(report.error.as_deref(), Some("Runner exited"));
+}
+
+#[tokio::test]
+async fn a_round_is_stopped_for_the_first_reason_and_only_while_it_runs() {
+    let s = setup(RunStatus::Succeeded).await;
+    // No round: nothing is recorded, and the next round starts clean.
+    s.node
+        .runners
+        .cancel_checks(&s.session, Cancelled::Superseded)
+        .await;
+    s.node
+        .runners
+        .cancel_checks_now(&s.session, Cancelled::Stopped);
+    let guard = s.node.runners.begin_checks(&s.session).unwrap();
+    assert_eq!(s.node.runners.checks_cancelled(&s.session), None);
+    // A round that runs: the first reason stays.
+    s.node
+        .runners
+        .cancel_checks(&s.session, Cancelled::Superseded)
+        .await;
+    s.node
+        .runners
+        .cancel_checks_now(&s.session, Cancelled::Stopped);
+    assert_eq!(
+        s.node.runners.checks_cancelled(&s.session),
+        Some(Cancelled::Superseded)
+    );
+    // The next round does not inherit it.
+    drop(guard);
+    let _next = s.node.runners.begin_checks(&s.session).unwrap();
+    assert_eq!(s.node.runners.checks_cancelled(&s.session), None);
 }

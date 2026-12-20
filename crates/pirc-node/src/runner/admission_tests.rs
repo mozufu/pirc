@@ -928,3 +928,108 @@ async fn a_tool_boundary_stop_reaches_only_a_live_runner() {
     answer(&runner, &request, json!({"success":true}));
     assert!(stop.await.unwrap().unwrap());
 }
+
+#[tokio::test]
+async fn a_prompt_stops_a_round_of_checks_before_the_agent_gets_it() {
+    use pirc_protocol::run_checks::Cancelled;
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let round = f.node.runners.begin_checks(&f.current).unwrap();
+    let payload = CommandPayload::Prompt {
+        message: "next".into(),
+        upload_ids: None,
+    };
+    receive(&f, "next-send", &payload);
+    let send = {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        let payload = payload.clone();
+        tokio::spawn(async move {
+            node.runners
+                .dispatch(
+                    &session,
+                    "next-send",
+                    &payload,
+                    "alice",
+                    ("phone", lease.generation),
+                )
+                .await
+        })
+    };
+    // The round is told to stop, and the prompt waits for the commands to be gone.
+    let cancel = next(&mut lines).await;
+    assert_eq!(cancel["type"], "cancel_checks");
+    assert!(lines.try_recv().is_err(), "the prompt is held back");
+    assert_eq!(
+        f.node.runners.checks_cancelled(&f.current),
+        Some(Cancelled::Superseded)
+    );
+    answer(
+        &runner,
+        &cancel,
+        json!({"success":true,"data":{"cancelled":true}}),
+    );
+    let prompt = next(&mut lines).await;
+    assert_eq!(prompt["type"], "prompt");
+    answer(&runner, &prompt, json!({"success":true}));
+    send.await.unwrap().unwrap();
+    drop(round);
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}
+
+#[tokio::test]
+async fn a_stop_ends_a_round_of_checks_first_and_says_it_was_a_stop() {
+    use pirc_protocol::run_checks::Cancelled;
+    let f = Fixture::new().await;
+    let (runner, mut lines) = register(&f);
+    let lease = f
+        .node
+        .db
+        .lock()
+        .acquire_lease(&f.current, "phone", false, 60_000)
+        .unwrap();
+    let _round = f.node.runners.begin_checks(&f.current).unwrap();
+    receive(&f, "stop", &CommandPayload::Stop);
+    let stop = {
+        let node = f.node.clone();
+        let session = f.current.clone();
+        tokio::spawn(async move {
+            node.runners
+                .dispatch(
+                    &session,
+                    "stop",
+                    &CommandPayload::Stop,
+                    "alice",
+                    ("phone", lease.generation),
+                )
+                .await
+        })
+    };
+    let cancel = next(&mut lines).await;
+    assert_eq!(cancel["type"], "cancel_checks");
+    assert_eq!(
+        f.node.runners.checks_cancelled(&f.current),
+        Some(Cancelled::Stopped)
+    );
+    answer(
+        &runner,
+        &cancel,
+        json!({"success":true,"data":{"cancelled":true}}),
+    );
+    let clear = next(&mut lines).await;
+    assert_eq!(clear["type"], "clear_queue");
+    answer(&runner, &clear, json!({"success":true}));
+    let abort = next(&mut lines).await;
+    assert_eq!(abort["type"], "abort");
+    answer(&runner, &abort, json!({"success":true}));
+    stop.await.unwrap().unwrap();
+    runner.exit(Some(0), None);
+    f.node.close().await;
+}

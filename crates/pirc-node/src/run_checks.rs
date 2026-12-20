@@ -26,7 +26,7 @@
 //! reports to nobody; the Gateway then treats the round as unknown.
 
 use pirc_protocol::run_checks::{
-    CheckResult, CheckSpec, EVENT, MAX_CHECKS, Report, VERSION, valid_timeout, validate,
+    Cancelled, CheckResult, CheckSpec, EVENT, MAX_CHECKS, Report, VERSION, valid_timeout, validate,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -117,15 +117,44 @@ async fn run(node: &Node, session_id: &str, start: Start, checks: Vec<CheckSpec>
     command.insert("checks".into(), json!(checks));
     command.insert("timeoutSeconds".into(), json!(start.timeout_seconds));
     let answer = node.runners.run_checks(session_id, command).await;
+    let cancelled = node.runners.checks_cancelled(session_id);
+    report_of(&start, &checks, answer, cancelled)
+}
+
+/// The report for what came back. A round that was stopped has no result,
+/// whatever the agent got to (or if it was lost with the stop).
+fn report_of(
+    start: &Start,
+    checks: &[CheckSpec],
+    answer: ApiResult<Map<String, Value>>,
+    cancelled: Option<Cancelled>,
+) -> Report {
     let report = |results, error: Option<String>| Report {
         round_id: start.round_id.clone(),
         run_id: start.run_id.clone(),
         results,
         error: error.map(|text| text.chars().take(ERROR_MAX_CHARS).collect()),
+        cancelled: None,
     };
-    let response = match answer {
-        Ok(response) => response,
-        Err(error) => return report(Vec::new(), Some(error.message)),
+    let stopped_agent = |response: &Map<String, Value>| {
+        response.get("data").and_then(|data| data.get("cancelled")) == Some(&Value::Bool(true))
+    };
+    let response = match (&answer, cancelled) {
+        (_, Some(why)) => {
+            return Report {
+                cancelled: Some(why),
+                ..report(Vec::new(), None)
+            };
+        }
+        (Ok(response), None) if stopped_agent(response) => {
+            // The agent stopped it without the node having asked.
+            return Report {
+                cancelled: Some(Cancelled::Stopped),
+                ..report(Vec::new(), None)
+            };
+        }
+        (Ok(response), None) => response,
+        (Err(error), None) => return report(Vec::new(), Some(error.message.clone())),
     };
     if response.get("success") != Some(&Value::Bool(true)) {
         let text = response
@@ -134,7 +163,7 @@ async fn run(node: &Node, session_id: &str, start: Start, checks: Vec<CheckSpec>
             .unwrap_or("The agent refused the checks");
         return report(Vec::new(), Some(text.to_owned()));
     }
-    match results(&response, &checks) {
+    match results(response, checks) {
         Some(results) => report(results, None),
         None => report(
             Vec::new(),
