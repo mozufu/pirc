@@ -13,6 +13,7 @@ import '../platform/app_icon.dart';
 import '../preferences.dart';
 import '../web_cjk_fonts.dart';
 import 'settings_widgets.dart';
+import 'shared_computer.dart';
 import 'traditional_chinese_label.dart';
 
 /// General: language, appearance, the app icon (Android and macOS), text size, time zone and the tab the app
@@ -450,6 +451,7 @@ class AccountPage extends ConsumerWidget {
             ),
           ],
         ),
+        if (web) const SettingsGroup(children: [SharedComputerTile()]),
         if (!web)
           SettingsGroup(
             children: [

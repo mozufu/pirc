@@ -17,6 +17,7 @@ import '../platform/network_hint.dart';
 import '../platform/scanner.dart';
 import '../platform/web_page.dart';
 import '../settings/settings_widgets.dart';
+import '../settings/shared_computer.dart';
 import '../updates/updates.dart';
 import 'connection.dart';
 import 'hints.dart';
@@ -1086,6 +1087,8 @@ class SignedOutScreen extends StatelessWidget {
       icon: LucideIcons.logIn,
       title: l10n.signedOutTitle,
       body: l10n.signedOutBody,
+      // Chosen before signing in again, so a shared computer keeps nothing.
+      action: const SharedComputerTile(),
     );
   }
 }
