@@ -348,7 +348,9 @@ void main() {
       expect(tester.binding.transientCallbackCount, 0);
       expect(tester.binding.hasScheduledFrame, isFalse);
       await tester.tap(find.text('Chat').last);
-      await _pumpFrames(tester, 10);
+      // Let the 250 ms tab content transition finish before checking that
+      // only the visible Chat avatars tick again.
+      await _pumpFrames(tester, 30);
       expect(tester.binding.transientCallbackCount, visibleWorking);
 
       // Reduced motion and fully off stop loops; full restores them.

@@ -21,6 +21,7 @@ import 'settings/pots_page.dart';
 import 'settings/providers_page.dart';
 import 'settings/settings_screen.dart';
 import 'tab_screen.dart';
+import 'tab_transition.dart';
 import 'updates/about_page.dart';
 import 'web_cjk_fonts.dart';
 
@@ -133,7 +134,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      StatefulShellRoute.indexedStack(
+      StatefulShellRoute(
+        navigatorContainerBuilder: (context, shell, children) =>
+            TabBranchContainer(
+              currentIndex: shell.currentIndex,
+              children: children,
+            ),
         pageBuilder: (context, state, shell) => pircRoutePage(
           context: context,
           state: state,

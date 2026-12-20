@@ -31,6 +31,7 @@ import 'connection/connection.dart';
 import 'preferences.dart';
 import 'router.dart';
 import 'shell/app_drawer.dart';
+import 'tab_transition.dart';
 import 'work/new_conversation/new_conversation_screen.dart';
 import 'work/project_screen.dart';
 import 'work/work_conversation.dart';
@@ -271,6 +272,42 @@ class _TabScreenState extends ConsumerState<TabScreen> {
           layout == PircLayout.desktop;
     }
 
+    final tabMotion = TabBranchMotionScope.maybeOf(context);
+    Widget part(Widget child, String name) => TabContentMotion(
+      key: child.key ?? ValueKey('tab-content:${tab.name}:$name'),
+      motion: tabMotion,
+      tabIndex: tab.index,
+      part: name,
+      child: child,
+    );
+    final listScreen = switch (tab) {
+      AppTab.chat => ChatListScreen(openId: open),
+      AppTab.work => WorkListScreen(
+        openId: open,
+        onNew: () => context.go('/work?open=$newConversationKey'),
+      ),
+      AppTab.calendar => const CalendarScreen(),
+      AppTab.activity => ActivityListScreen(location: here),
+    };
+    final sideScreen = open == null || side == null
+        ? null
+        : tab == AppTab.work
+        ? workSide(context, open, side)
+        : tab == AppTab.chat && side == profileSide && open.startsWith('pot:')
+        ? PotProfileScreen(
+            key: ValueKey('profile:$open'),
+            potId: open.substring('pot:'.length),
+            closeIcon: desktop,
+            onClose: () => context.go(chatLocation(open)),
+          )
+        : tab == AppTab.chat && side == groupInfoSide && !open.contains(':')
+        ? GroupInfoScreen(
+            key: ValueKey('group-info:$open'),
+            threadId: open,
+            closeIcon: desktop,
+            onClose: () => context.go(chatLocation(open)),
+          )
+        : null;
     final page = BackGestureRegion(
       eligible: paneBackEnabled,
       canStart: canStartBackGesture,
@@ -326,39 +363,9 @@ class _TabScreenState extends ConsumerState<TabScreen> {
               index,
               initialLocation: index == shell.currentIndex,
             ),
-            list: switch (tab) {
-              AppTab.chat => ChatListScreen(openId: open),
-              AppTab.work => WorkListScreen(
-                openId: open,
-                onNew: () => context.go('/work?open=$newConversationKey'),
-              ),
-              AppTab.calendar => const CalendarScreen(),
-              AppTab.activity => ActivityListScreen(location: here),
-            },
-            content: content,
-            side: open == null || side == null
-                ? null
-                : tab == AppTab.work
-                ? workSide(context, open, side)
-                : tab == AppTab.chat &&
-                      side == profileSide &&
-                      open.startsWith('pot:')
-                ? PotProfileScreen(
-                    key: ValueKey('profile:$open'),
-                    potId: open.substring('pot:'.length),
-                    closeIcon: desktop,
-                    onClose: () => context.go(chatLocation(open)),
-                  )
-                : tab == AppTab.chat &&
-                      side == groupInfoSide &&
-                      !open.contains(':')
-                ? GroupInfoScreen(
-                    key: ValueKey('group-info:$open'),
-                    threadId: open,
-                    closeIcon: desktop,
-                    onClose: () => context.go(chatLocation(open)),
-                  )
-                : null,
+            list: part(listScreen, 'list'),
+            content: content == null ? null : part(content, 'content'),
+            side: sideScreen == null ? null : part(sideScreen, 'side'),
             // Rule C makes work panels a page below 900; information about a
             // chat item slides in from the right at 600–899 (E spec § 9) and
             // closes when the user taps outside it.
@@ -395,7 +402,7 @@ class _TabScreenState extends ConsumerState<TabScreen> {
             backPreview: preview,
             paneController: _pane,
             avatarMovement: avatarMovement,
-            placeholder: _Empty(text: l10n.nothingOpen),
+            placeholder: part(_Empty(text: l10n.nothingOpen), 'placeholder'),
           ),
         ),
       ),

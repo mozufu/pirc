@@ -265,6 +265,12 @@ class _PircRouteTransitionState extends State<PircRouteTransition> {
   final _secondaryPresence = _PresenceTracker();
   bool? _fullNarrow;
 
+  /// The location this route was built with. The shell route keeps the same
+  /// route while its tab path changes; keeping the wrapper keys stable keeps
+  /// the tab branches mounted instead of re-inflating the whole shell (and
+  /// rebuilding hidden tabs) on every tab switch.
+  late final String _location = widget.location;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -295,7 +301,7 @@ class _PircRouteTransitionState extends State<PircRouteTransition> {
     final reversing = animation.status == AnimationStatus.reverse;
     final primaryRaw = animation.value.clamp(0.0, 1.0);
     final secondaryRaw = secondary.value.clamp(0.0, 1.0);
-    final location = widget.location;
+    final location = _location;
 
     double opacity = 1;
     double slideX = 0;
