@@ -346,7 +346,7 @@ shapes, outcomes, limits) is in
       run ends `succeeded`, the node runs them in the same workspace and under the
       same sandbox and path policy as the session's agent. A word of the model or a
       command the agent ran by itself never makes a run verified.
-  - Declared per project in the app and stored in the Gateway (not read from a
+  - Declared per account and project in the app and stored in the Gateway (not read from a
     repository file): at most 10 checks, each with a timeout of 10 s to 60 min
     (default 10 min).
   - Failed, cancelled and interrupted runs run no checks. A failed check is only
@@ -363,7 +363,9 @@ shapes, outcomes, limits) is in
   - `checking`: a round is running.
   - `unknown`: the result was lost (link, node, Gateway restart, no answer), or the
     host cannot run checks (`host_unsupported`: "checks unavailable on this host").
-    Offer "check again"; never rerun by itself.
+    Offer "check again"; never rerun by itself. A round stopped because the session
+    started a new run or was stopped is `unknown` too, with the reason `superseded` or
+    `stopped`: its commands were killed, and a late result never replaces it.
   - Not applicable (any run that did not succeed): no value; the existing failed,
     stopped and unknown rows apply.
 - [ ] **Counts such as "32 passed, 3 failed" (32 通過、3 失敗)** only when the
