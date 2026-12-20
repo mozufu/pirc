@@ -171,12 +171,21 @@ Future<(FakeGateway, ProviderContainer)> _pumpGroup(
   Map<String, Object>? prefs,
 }) async {
   final fixture = GroupFixture();
+  // The group's work card points at a running session, whose progress ring
+  // loops forever under full motion and is unrelated to side pane motion.
+  // Use a terminal snapshot so every side pane transition can settle.
+  for (final session in fixture.workTab.sessions) {
+    if (session['id'] == 's-ipad') session['runStatus'] = null;
+  }
   if (extraMessages > 0) {
     fixture.messages.addAll(
       _extraMessages(extraMessages, threadId: 't-mobile', potId: 'p-butler'),
     );
   }
   final gateway = fixture.install();
+  gateway.json['GET /api/sessions/s-ipad/snapshot'] = (_) => {
+    'run': {'id': 'r-ipad', 'status': 'succeeded'},
+  };
   final container = await pumpApp(
     tester,
     gateway: gateway,
