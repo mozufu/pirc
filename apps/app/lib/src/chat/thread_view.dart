@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show Listenable, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -900,15 +899,6 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
     return message.body;
   }
 
-  Future<void> _copyWhole(BuildContext context, ThreadMessage message) async {
-    final text = _wholeText(context, message);
-    await Clipboard.setData(ClipboardData(text: text));
-    if (!context.mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(AppLocalizations.of(context).copied)),
-    );
-  }
-
   Widget _bubbleRow(
     BuildContext context,
     ThreadMessage message,
@@ -926,7 +916,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
       expandLabel: l10n.showFullMessage,
       collapseLabel: l10n.collapseMessage,
       reveal: reveal,
-      onCopyWhole: () => _copyWhole(context, message),
+      onCopyWhole: () => copyMessage(context, _wholeText(context, message)),
       copyWholeLabel: l10n.copyWholeMessage,
       shareLabel: l10n.share,
       onShareWhole: () =>

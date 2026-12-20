@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_render/pirc_render.dart';
@@ -10,6 +9,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../message_search.dart';
+import '../message_share.dart';
 import '../reading_account.dart';
 
 /// Manual expand / collapse choices by stable message key. Choices survive
@@ -286,13 +286,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
                     minHeight: 36,
                   ),
                   icon: const Icon(LucideIcons.copy),
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: widget.source));
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.maybeOf(
-                      context,
-                    )?.showSnackBar(SnackBar(content: Text(l10n.copied)));
-                  },
+                  onPressed: () => copyMessage(context, widget.source),
                 ),
                 if (onShare != null)
                   IconButton(

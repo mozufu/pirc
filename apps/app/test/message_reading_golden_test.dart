@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
@@ -20,6 +21,7 @@ import 'support/work_fixtures.dart';
 enum _Reading {
   direct('dm_preview', '/chat?open=pot:p-butler'),
   selection('dm_selection', '/chat?open=pot:p-butler'),
+  copied('dm_copied', '/chat?open=pot:p-butler'),
   expanded('dm_expanded', '/chat?open=pot:p-butler'),
   search('search_match', '/chat?open=pot:p-butler'),
   empty('search_empty', '/chat?open=pot:p-butler'),
@@ -60,6 +62,7 @@ enum _Reading {
             .install();
       case direct:
       case selection:
+      case copied:
       case expanded:
       case search:
       case empty:
@@ -164,13 +167,36 @@ void main() {
           } else {
             expect(expand.hitTestable(), findsOneWidget);
           }
-          if (scene == _Reading.selection) {
+          if (scene == _Reading.selection || scene == _Reading.copied) {
             final preview = find.textContaining('Release checklist');
             await tester.longPressAt(
               tester.getTopLeft(preview) + const Offset(18, 10),
             );
             await tester.pumpAndSettle();
             expect(find.text('Copy whole message'), findsOneWidget);
+            if (scene == _Reading.copied) {
+              final messenger = tester.binding.defaultBinaryMessenger;
+              String? copied;
+              messenger.setMockMethodCallHandler(SystemChannels.platform, (
+                call,
+              ) async {
+                if (call.method == 'Clipboard.setData') {
+                  copied = (call.arguments as Map)['text'] as String;
+                }
+                return null;
+              });
+              addTearDown(
+                () => messenger.setMockMethodCallHandler(
+                  SystemChannels.platform,
+                  null,
+                ),
+              );
+              await tester.tap(find.text('Copy whole message'));
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 300));
+              expect(copied, endsWith('13  Share the report'));
+              expect(find.text('Copied'), findsOneWidget);
+            }
           }
           if (scene == _Reading.search || scene == _Reading.empty) {
             await tester.tap(find.byTooltip('Search messages'));
@@ -212,6 +238,11 @@ void main() {
           if (scene == _Reading.loading) {
             await tester.pump(const Duration(seconds: 1));
             await tester.pumpAndSettle();
+          }
+          if (scene == _Reading.copied) {
+            await tester.pump(const Duration(seconds: 2));
+            await tester.pumpAndSettle();
+            expect(find.text('Copied'), findsNothing);
           }
         });
       }

@@ -12,6 +12,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../l10n/app_localizations.dart';
 import 'chat/thread_data.dart';
 import 'connection/data.dart';
+import 'message_share.dart';
 
 /// One occurrence of the search query in a message.
 @immutable
@@ -1227,7 +1228,7 @@ class _MessageSearchScopeState extends ConsumerState<MessageSearchScope> {
             return _MessageSearchBar(controller: controller);
           },
         ),
-        Expanded(child: widget.child),
+        Expanded(child: MessageCopyFeedback(child: widget.child)),
       ],
     );
     return _MessageSearchScopeAccess(
