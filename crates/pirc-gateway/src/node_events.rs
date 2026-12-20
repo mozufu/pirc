@@ -53,6 +53,11 @@ impl App {
         self.hints.thread_replies.notify(user, thread_id);
     }
 
+    /// A round of checks of `session_id` started or ended (`runChecks=1`).
+    pub fn run_checks_changed(&self, user: &str, session_id: &str) {
+        self.hints.run_checks.notify(user, session_id);
+    }
+
     pub fn approvals_changed(&self, user: &str) {
         self.hints.approvals.notify(&user.to_owned());
     }
@@ -192,6 +197,7 @@ impl App {
             )),
         }
         self.replace_activity(node_id, HashMap::new(), false);
+        crate::run_checks::node_lost(self, node_id);
         let sessions = self
             .db
             .lock()
@@ -238,6 +244,10 @@ impl App {
                 self.apply_session_name(&session_id, session.runner_epoch, data);
             }
             self.sessions_changed(session.owner_user.as_deref());
+        } else if kind == Some(pirc_protocol::run_checks::EVENT) {
+            // A round's end is the Gateway's to record, not a session event to
+            // pass on: the clients are told that a round changed instead.
+            crate::run_checks::on_report(self, &session, data);
         } else if kind == Some("checkpoints_changed") {
             self.events.publish(
                 &session_id,
@@ -348,6 +358,9 @@ impl App {
             if finished || asks {
                 let _ = conn.mark_session_activity(session_id);
                 observed.push((session_id.clone(), finished));
+            }
+            if finished {
+                crate::run_checks::run_ended(self, session_id);
             }
             if finished && let Err(error) = crate::pots::roots::work_run_finished(&conn, session_id)
             {

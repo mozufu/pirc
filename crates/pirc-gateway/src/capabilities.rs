@@ -112,6 +112,17 @@ pub fn document(app: &AppState, identity: &Identity) -> Value {
                 "enabled": true,
                 "version": 1,
             },
+            // Version 1: a project's declared checks
+            // (`/api/workspaces/{id}/checks`), the rounds of a run
+            // (`/api/sessions/{id}/checks`, `POST` to check again),
+            // `run.verification` of a snapshot and the `run_checks_changed` hint
+            // (run_checks.rs). A host that cannot run them shows as `unknown`
+            // with the reason `host_unsupported`, never as verified.
+            "runChecks": {
+                "supported": true,
+                "enabled": true,
+                "version": 1,
+            },
             "environmentSwitching": {
                 "supported": true,
                 "enabled": app.config.environment_switching,

@@ -1,7 +1,8 @@
 //! Hint frames for `/api/events` sockets that opt in (`directory=1`,
 //! `memory=1`, `schedules=1`, `sessions=1`, `pots=1`, `threads=1`,
 //! `approvals=1`, `activity=1`, `budgetRequests=1`, `notifications=1`,
-//! `causalRoots=1`, `updates=1`, `devices=1`, `threadReplies=1`): sent outside the session's sequence and never replayed, so
+//! `causalRoots=1`, `updates=1`, `devices=1`, `threadReplies=1`,
+//! `runChecks=1`): sent outside the session's sequence and never replayed, so
 //! clients that treat an unknown event as a reset are unaffected
 //! (`daemon/app.ts`).
 
@@ -159,6 +160,9 @@ pub struct Hints {
     /// A reply in one of the owner's threads changed (`threadReplies=1`);
     /// the hint names the thread.
     pub thread_replies: Arc<NamedListeners>,
+    /// A round of verification checks of one of the owner's sessions changed
+    /// (`runChecks=1`); the hint names the session.
+    pub run_checks: Arc<NamedListeners>,
 }
 
 impl Hints {
@@ -178,6 +182,7 @@ impl Hints {
             updates: Listeners::new(),
             devices: Listeners::new(),
             thread_replies: NamedListeners::new(),
+            run_checks: NamedListeners::new(),
         }
     }
 }

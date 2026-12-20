@@ -499,6 +499,7 @@ pub fn router(app: AppState) -> Router {
             get(routes::recording),
         )
         .merge(crate::checkpoints::routes())
+        .merge(crate::run_checks::routes())
         .merge(routes::feature_routes())
         .merge(crate::management::routes())
         .merge(crate::backends::routes())
@@ -521,6 +522,10 @@ const PARAM_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/sessions/{id}/terminals/{terminal_id}/stream"),
     ("GET", "/api/sessions/{id}/browser/stream"),
     ("DELETE", "/api/workspaces/{workspace_id}"),
+    ("GET", "/api/workspaces/{workspace_id}/checks"),
+    ("PUT", "/api/workspaces/{workspace_id}/checks"),
+    ("GET", "/api/sessions/{id}/checks"),
+    ("POST", "/api/sessions/{id}/checks"),
     ("GET", "/api/workspaces/{workspace_id}/capabilities"),
     ("PATCH", "/api/workspaces/{workspace_id}/capabilities"),
     ("GET", "/api/workspaces/{workspace_id}/project-config"),

@@ -810,6 +810,7 @@ pub async fn snapshot(
         }
     }
     body.insert("session".into(), session);
+    crate::run_checks::attach(&app, &claimed.session, &mut body).await;
     // Confirmations the gateway itself asks for (schedules, memory).
     let mut interactions = match body.get("interactions") {
         Some(Value::Array(items)) => items.clone(),

@@ -264,9 +264,9 @@ fn track_device(
 }
 
 /// The change hints a socket asked for (`directory=1`, `pots=1`, …).
-type HintFlags = [bool; 14];
+type HintFlags = [bool; 15];
 
-pub(crate) const HINT_NAMES: [&str; 14] = [
+pub(crate) const HINT_NAMES: [&str; 15] = [
     "directory",
     "memory",
     "schedules",
@@ -281,10 +281,11 @@ pub(crate) const HINT_NAMES: [&str; 14] = [
     "updates",
     "devices",
     "threadReplies",
+    "runChecks",
 ];
 
 fn hint_flags(query: &std::collections::HashMap<String, Vec<String>>) -> ApiResult<HintFlags> {
-    let mut flags = [false; 14];
+    let mut flags = [false; 15];
     for (index, name) in HINT_NAMES.iter().enumerate() {
         match single(query, name)? {
             None => {}
@@ -373,10 +374,16 @@ fn subscribe_hints(
         hints.push(app.hints.devices.add(user.clone(), make("devices_changed")));
     }
     if flags[13] {
+        hints.push(app.hints.thread_replies.add(
+            user.clone(),
+            make_named("thread_replies_changed", "threadId"),
+        ));
+    }
+    if flags[14] {
         hints.push(
             app.hints
-                .thread_replies
-                .add(user, make_named("thread_replies_changed", "threadId")),
+                .run_checks
+                .add(user, make_named("run_checks_changed", "sessionId")),
         );
     }
     hints

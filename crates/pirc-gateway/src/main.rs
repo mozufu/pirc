@@ -37,6 +37,7 @@ mod reader;
 mod request_shape;
 mod response_types;
 mod routes;
+mod run_checks;
 mod schedules;
 mod slots;
 mod sockets;
@@ -159,6 +160,7 @@ async fn run(config: GatewayConfig, env: Env) -> Result<(), String> {
     // Everything that can refuse to start does so before the port is bound.
     features::start(&app)?;
     app.devices.start_sweeper();
+    run_checks::start(&app);
     device_revocations::start_retry(&app);
     conversation_submissions::start_cleanup(&app);
     conversation_bindings::transitions::start_recovery(&app);
