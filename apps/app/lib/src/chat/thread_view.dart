@@ -319,6 +319,8 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
                 : ReplyIndicator(
                     key: ValueKey(widget.view.thread!.id),
                     replies: widget.replies.typing,
+                    stopping:
+                        widget.replies.current?.phase == ReplyPhase.stopping,
                     group: widget.view.thread!.isGroup,
                   ),
           ),

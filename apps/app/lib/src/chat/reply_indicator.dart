@@ -27,7 +27,15 @@ import 'pot_avatar_adapter.dart';
 /// sheet. Only real pot data from `potsProvider` is shown; a pot that cannot
 /// be resolved gets no invented identity.
 class ReplyIndicator extends ConsumerStatefulWidget {
-  const ReplyIndicator({super.key, required this.replies, required this.group});
+  const ReplyIndicator({
+    super.key,
+    required this.replies,
+    required this.group,
+    this.stopping = false,
+  });
+
+  /// A direct stop replaces the dots immediately, even before their delay.
+  final bool stopping;
 
   /// Eligible replying rounds, oldest first. Multiple rounds of the same pot
   /// are aggregated into one member.
@@ -120,7 +128,7 @@ class _ReplyIndicatorState extends ConsumerState<ReplyIndicator>
   }
 
   void _syncTimers() {
-    final replies = widget.replies;
+    final replies = widget.stopping ? const <ThreadReply>[] : widget.replies;
     final ids = <String>{for (final reply in replies) reply.id};
     // Only overlapping rounds share a visible indicator. One snapshot
     // may end a round and introduce a new one for the very same pot.
@@ -550,6 +558,30 @@ class _ReplyIndicatorState extends ConsumerState<ReplyIndicator>
     if (visible != _visibleNow) {
       _visibleNow = visible;
       _scheduleDotsSync();
+    }
+    if (widget.stopping) {
+      return Semantics(
+        liveRegion: true,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: PircSize.typingBubbleHeight,
+            ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                AppLocalizations.of(context).replyStopping,
+                style: TextStyle(
+                  color: PircColorTokens.of(context)['text.secondary'],
+                  fontSize: 13,
+                  height: 18 / 13,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
     }
     if (!visible) {
       return const SizedBox.shrink(key: ValueKey('reply-indicator-empty'));

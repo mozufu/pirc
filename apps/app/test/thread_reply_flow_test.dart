@@ -306,6 +306,7 @@ void main() {
       // Locked while the host confirms: no dots, no header reply state, a
       // disabled stop control and the same draft.
       expect(find.byTooltip(l10n.replyStopping), findsOneWidget);
+      expect(find.text(l10n.replyStopping), findsOneWidget);
       expect(find.byTooltip(l10n.stopThisReply), findsNothing);
       expect(tester.widget<IconButton>(send).onPressed, isNull);
       expect(
@@ -345,6 +346,7 @@ void main() {
       await _reveal(tester);
 
       final notices = _stoppedNotices(tester);
+      expect(find.text(l10n.replyStopping), findsNothing);
       expect(notices, hasLength(1));
       expect(
         [for (final part in notices.single.parts) (part.text, part.strong)],
