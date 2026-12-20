@@ -78,6 +78,7 @@ pub mod reader;
 pub mod recap;
 pub mod repo;
 pub mod router;
+pub mod run_checks;
 pub mod runner;
 pub mod sandbox;
 pub mod services;

@@ -249,6 +249,24 @@ struct Managed {
     /// Runners being prepared (the sandbox probe is async); one start per
     /// session.
     starting: HashMap<String, Starting>,
+    /// Sessions with a round of verification checks under way: one at a
+    /// time for each (P79).
+    checking: std::collections::HashSet<String>,
+}
+
+/// A session's round of checks, held while it runs; dropping it lets the
+/// next one start.
+pub(crate) struct ChecksGuard {
+    node: WeakNode,
+    session_id: String,
+}
+
+impl Drop for ChecksGuard {
+    fn drop(&mut self) {
+        if let Some(node) = self.node.upgrade() {
+            node.runners.lock().checking.remove(&self.session_id);
+        }
+    }
 }
 
 /// The node's agents, by session. Runners start without a limit; sessions
@@ -320,6 +338,39 @@ impl RunnerManager {
         command.insert("type".into(), json!("abort_at_tool_boundary"));
         runner.request(command).await?;
         Ok(true)
+    }
+
+    /// Claim the session's one round of checks, or `None` while another one
+    /// runs.
+    pub(crate) fn begin_checks(&self, session_id: &str) -> Option<ChecksGuard> {
+        self.lock()
+            .checking
+            .insert(session_id.to_owned())
+            .then(|| ChecksGuard {
+                node: self.node.clone(),
+                session_id: session_id.to_owned(),
+            })
+    }
+
+    /// Ask the session's agent to run a round of checks (the `run_checks`
+    /// command) and wait until it answers, which can take as long as the
+    /// checks do. The agent is started if it is not running: its sandbox is
+    /// the one the checks must run in. The command lock is held only to
+    /// reach the runner, never while the checks run.
+    pub(crate) async fn run_checks(
+        &self,
+        session_id: &str,
+        command: Map<String, Value>,
+    ) -> ApiResult<Map<String, Value>> {
+        let runner = {
+            let lock = self.command_lock(session_id);
+            let _command = lock.lock().await;
+            let node = self.node()?;
+            let runner = self.ensure(session_id).await?;
+            node.db.lock().require_session_available(session_id)?;
+            runner
+        };
+        runner.request(command).await
     }
 
     /// `runners.get(id)`: the session's runner until it exits.

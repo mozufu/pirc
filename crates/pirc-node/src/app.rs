@@ -12,7 +12,9 @@
 //!   `GET /api/sessions/:id/snapshot`, `POST /api/sessions/:id/deliver`,
 //!   `POST /api/sessions/:id/pot-work`,
 //!   `POST /api/sessions/:id/commands`,
-//!   `POST /api/sessions/:id/stop-at-tool-boundary`, control (`GET .../control`,
+//!   `POST /api/sessions/:id/stop-at-tool-boundary`,
+//!   `POST /api/sessions/:id/run-checks` and `GET /api/run-checks/capabilities`
+//!   ([`crate::run_checks`]), control (`GET .../control`,
 //!   `POST .../control/acquire|heartbeat|release`),
 //!   `GET .../interactions/:interactionId`,
 //!   `POST .../interactions/:interactionId/answer`, `POST .../uploads`.
@@ -190,6 +192,11 @@ pub fn routes(_config: &NodeConfig) -> Vec<Route> {
             crate::command_environment::capabilities,
         ),
         post("/api/sessions/:id/commands", command),
+        get(
+            "/api/run-checks/capabilities",
+            crate::run_checks::capabilities,
+        ),
+        post("/api/sessions/:id/run-checks", crate::run_checks::start),
         post(
             "/api/sessions/:id/stop-at-tool-boundary",
             stop_at_tool_boundary,
