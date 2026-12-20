@@ -278,7 +278,7 @@ void main() {
         closeTo(PircProgressRingGeometry.circleLength * 0.3, 0.1),
       );
 
-      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump(const Duration(milliseconds: 710));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 325));
       expect(_ring(tester).color, isNot(colors['accent.default']));

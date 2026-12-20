@@ -131,27 +131,30 @@ class _ProgressRingState extends State<ProgressRing>
   var _phase = _RingPhase.running;
   var _initialized = false;
   late PircMotionPolicy _policy;
-  double _lastLap = 0;
+  var _tickerEnabled = true;
 
   @override
   void initState() {
     super.initState();
-    _lap.addListener(_onLapTick);
+    _lap.addStatusListener(_onLapStatus);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final policy = PircMotionPolicy.of(context);
+    final tickerEnabled = TickerMode.valuesOf(context).enabled;
     if (!_initialized) {
       _initialized = true;
       _policy = policy;
+      _tickerEnabled = tickerEnabled;
       _startInitial();
       return;
     }
-    final changed = policy != _policy;
+    final changed = policy != _policy || tickerEnabled != _tickerEnabled;
     _policy = policy;
-    if (changed) _onPolicyChanged(policy);
+    _tickerEnabled = tickerEnabled;
+    if (changed) _sync();
   }
 
   @override
@@ -161,13 +164,9 @@ class _ProgressRingState extends State<ProgressRing>
     if (widget.status == ProgressRingStatus.completed) {
       if (oldWidget.status == ProgressRingStatus.running &&
           _policy.allowsLoops &&
+          _tickerEnabled &&
           _phase == _RingPhase.running) {
-        _phase = _RingPhase.waitingLap;
-        _lastLap = _lap.value;
-        if (!_lap.isAnimating) {
-          _lastLap = 0;
-          _lap.repeat();
-        }
+        _beginWaitingLap();
       } else {
         _settleTerminal();
       }
@@ -182,73 +181,86 @@ class _ProgressRingState extends State<ProgressRing>
       return;
     }
     _phase = _RingPhase.running;
-    _lastLap = 0;
-    if (_policy.allowsLoops) {
+    if (_policy.allowsLoops && _tickerEnabled) {
       _lap.value = 0;
       _lap.repeat();
     }
   }
 
   void _settleTerminal() {
+    _phase = _RingPhase.complete;
     _lap.stop();
     _finish.stop();
+    _lap.value = 0;
     _finish.value = 0;
-    _phase = _RingPhase.complete;
   }
 
   void _restartRunning() {
+    _phase = _RingPhase.running;
     _lap.stop();
     _finish.stop();
     _finish.value = 0;
     _lap.value = 0;
-    _lastLap = 0;
-    _phase = _RingPhase.running;
-    if (_policy.allowsLoops) _lap.repeat();
+    if (_policy.allowsLoops && _tickerEnabled) _lap.repeat();
   }
 
-  void _onLapTick() {
-    if (_phase != _RingPhase.waitingLap) return;
-    final value = _lap.value;
-    if (value < _lastLap) {
+  /// Drive only the remaining fraction of the current lap to 1, once. This
+  /// keeps the boundary exact even when one frame spans a whole lap, unlike
+  /// watching the repeating controller for a wrap.
+  void _beginWaitingLap() {
+    _phase = _RingPhase.waitingLap;
+    _lap.stop();
+    if (_lap.value >= 1.0 - 1e-9) {
       _beginClosing();
-      return;
+    } else {
+      _lap.forward();
     }
-    _lastLap = value;
+  }
+
+  void _onLapStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed &&
+        _phase == _RingPhase.waitingLap &&
+        _tickerEnabled &&
+        _policy.allowsLoops) {
+      _beginClosing();
+    }
   }
 
   void _beginClosing() {
     _lap.stop();
-    _lastLap = 0;
     _phase = _RingPhase.closing;
-    setState(() {});
     _finish.forward(from: 0);
   }
 
-  void _onPolicyChanged(PircMotionPolicy policy) {
+  /// Reconciles controllers after the motion policy or TickerMode changes.
+  void _sync() {
     if (widget.status == ProgressRingStatus.completed) {
-      if (!policy.allowsLoops) _settleTerminal();
+      if (!_policy.allowsLoops || !_tickerEnabled) {
+        // Hidden tabs and reduced motion go straight to the terminal check;
+        // a later reveal never resumes waiting or replays a stale completion.
+        if (_phase != _RingPhase.complete) _settleTerminal();
+      }
       return;
     }
-    if (policy.allowsLoops) {
-      if (_phase != _RingPhase.running) {
-        _restartRunning();
-      } else if (!_lap.isAnimating) {
-        _lastLap = 0;
-        _lap.value = 0;
-        _lap.repeat();
-      }
-    } else {
+    if (!_policy.allowsLoops || !_tickerEnabled) {
       _lap.stop();
       _finish.stop();
+      _finish.value = 0;
       _lap.value = 0;
-      _lastLap = 0;
       _phase = _RingPhase.running;
+      return;
+    }
+    if (_phase != _RingPhase.running) {
+      _restartRunning();
+    } else if (!_lap.isAnimating) {
+      _lap.value = 0;
+      _lap.repeat();
     }
   }
 
   @override
   void dispose() {
-    _lap.removeListener(_onLapTick);
+    _lap.removeStatusListener(_onLapStatus);
     _lap.dispose();
     _finish.dispose();
     super.dispose();

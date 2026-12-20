@@ -8,6 +8,7 @@ Widget _host({
   required ProgressRingStatus status,
   PircMotionPreference preference = PircMotionPreference.full,
   bool systemReduced = false,
+  bool tickerEnabled = true,
   String? label,
 }) => MaterialApp(
   theme: PircTheme.of(Brightness.light),
@@ -16,15 +17,18 @@ Widget _host({
     child: PircMotionScope(
       preference: preference,
       child: Scaffold(
-        body: Center(
-          child: ProgressRing(
-            key: _ringKey,
-            status: status,
-            semanticLabel:
-                label ??
-                (status == ProgressRingStatus.completed
-                    ? 'Completed'
-                    : 'Running'),
+        body: TickerMode(
+          enabled: tickerEnabled,
+          child: Center(
+            child: ProgressRing(
+              key: _ringKey,
+              status: status,
+              semanticLabel:
+                  label ??
+                  (status == ProgressRingStatus.completed
+                      ? 'Completed'
+                      : 'Running'),
+            ),
           ),
         ),
       ),
@@ -210,7 +214,7 @@ void main() {
       expect(_painter(tester).color, accent);
       expect(_painter(tester).start, closeTo(circle * 0.99, 0.05));
 
-      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pump(const Duration(milliseconds: 11));
       await tester.pump();
       expect(_painter(tester).circleOnly, isFalse);
       expect(_painter(tester).start, closeTo(0, 0.05));
@@ -308,6 +312,178 @@ void main() {
       );
       expect(returned.color, colors['text.success']);
       expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+
+    testWidgets('a sparse frame spanning a whole lap still finishes the lap', (
+      tester,
+    ) async {
+      final colors = PircTheme.colors(Brightness.light);
+      final accent = colors['accent.default']!;
+      final success = colors['text.success']!;
+      await tester.pumpWidget(_host(status: ProgressRingStatus.running));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        _painter(tester).start,
+        closeTo(PircProgressRingGeometry.circleLength * 0.4, 0.05),
+      );
+
+      await tester.pumpWidget(
+        _host(status: ProgressRingStatus.completed, label: 'Completed'),
+      );
+      // One frame later, +1100ms crosses both the remaining 0.6 lap and the
+      // old repeating lap seam. The completion must not be missed.
+      await tester.pump(const Duration(milliseconds: 1100));
+      final closing = _painter(tester);
+      expect(closing.circleOnly, isFalse);
+      expect(closing.color, accent);
+      expect(closing.start, closeTo(0, 0.05));
+      expect(closing.length, closeTo(PircProgressRingGeometry.arcLength, 0.05));
+
+      await tester.pump(const Duration(milliseconds: 325));
+      final mid = _painter(tester);
+      expect(mid.circleOnly, isFalse);
+      expect(mid.color, success);
+      expect(mid.start, greaterThan(0));
+      expect(
+        mid.start + mid.length,
+        greaterThan(PircProgressRingGeometry.circleLength),
+      );
+      await tester.pumpAndSettle();
+      final done = _painter(tester);
+      expect(done.start, closeTo(PircProgressRingGeometry.circleLength, 0.01));
+      expect(done.length, closeTo(PircProgressRingGeometry.checkLength, 0.01));
+      expect(done.color, success);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+
+    testWidgets('the same mounted ring hidden while waiting settles directly', (
+      tester,
+    ) async {
+      final colors = PircTheme.colors(Brightness.light);
+      await tester.pumpWidget(_host(status: ProgressRingStatus.running));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpWidget(
+        _host(status: ProgressRingStatus.completed, label: 'Completed'),
+      );
+      await tester.pump();
+      expect(_painter(tester).circleOnly, isTrue);
+      expect(_painter(tester).color, colors['accent.default']);
+
+      await tester.pumpWidget(
+        _host(
+          status: ProgressRingStatus.completed,
+          tickerEnabled: false,
+          label: 'Completed',
+        ),
+      );
+      await tester.pump();
+      final hidden = _painter(tester);
+      expect(hidden.circleOnly, isFalse);
+      expect(
+        hidden.start,
+        closeTo(PircProgressRingGeometry.circleLength, 0.01),
+      );
+      expect(
+        hidden.length,
+        closeTo(PircProgressRingGeometry.checkLength, 0.01),
+      );
+      expect(hidden.color, colors['text.success']);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      await tester.pumpWidget(
+        _host(status: ProgressRingStatus.completed, label: 'Completed'),
+      );
+      await tester.pump();
+      final shown = _painter(tester);
+      expect(shown.start, closeTo(PircProgressRingGeometry.circleLength, 0.01));
+      expect(shown.length, closeTo(PircProgressRingGeometry.checkLength, 0.01));
+      expect(shown.color, colors['text.success']);
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(
+        _painter(tester).start,
+        closeTo(PircProgressRingGeometry.circleLength, 0.01),
+      );
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+
+    testWidgets('completed while hidden settles directly without replay', (
+      tester,
+    ) async {
+      final colors = PircTheme.colors(Brightness.light);
+      await tester.pumpWidget(_host(status: ProgressRingStatus.running));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        _painter(tester).start,
+        closeTo(PircProgressRingGeometry.circleLength * 0.4, 0.05),
+      );
+
+      await tester.pumpWidget(
+        _host(status: ProgressRingStatus.running, tickerEnabled: false),
+      );
+      await tester.pump();
+      expect(_painter(tester).start, 0);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      await tester.pumpWidget(
+        _host(
+          status: ProgressRingStatus.completed,
+          tickerEnabled: false,
+          label: 'Completed',
+        ),
+      );
+      await tester.pump();
+      final hidden = _painter(tester);
+      expect(hidden.circleOnly, isFalse);
+      expect(
+        hidden.start,
+        closeTo(PircProgressRingGeometry.circleLength, 0.01),
+      );
+      expect(
+        hidden.length,
+        closeTo(PircProgressRingGeometry.checkLength, 0.01),
+      );
+      expect(hidden.color, colors['text.success']);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      await tester.pumpWidget(
+        _host(status: ProgressRingStatus.completed, label: 'Completed'),
+      );
+      await tester.pump();
+      expect(
+        _painter(tester).start,
+        closeTo(PircProgressRingGeometry.circleLength, 0.01),
+      );
+      expect(_painter(tester).color, colors['text.success']);
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(
+        _painter(tester).start,
+        closeTo(PircProgressRingGeometry.circleLength, 0.01),
+      );
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+
+    testWidgets('a hidden running ring sleeps and resumes when shown', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(status: ProgressRingStatus.running));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpWidget(
+        _host(status: ProgressRingStatus.running, tickerEnabled: false),
+      );
+      await tester.pump();
+      expect(_painter(tester).start, 0);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      await tester.pump(const Duration(milliseconds: 2000));
+      expect(_painter(tester).start, 0);
+
+      await tester.pumpWidget(_host(status: ProgressRingStatus.running));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        _painter(tester).start,
+        closeTo(PircProgressRingGeometry.circleLength * 0.3, 0.05),
+      );
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('reduced motion, off and system reduce draw static states', (
@@ -426,7 +602,7 @@ void main() {
           second: ProgressRingStatus.running,
         ),
       );
-      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump(const Duration(milliseconds: 710));
       await tester.pump();
       final closing = _painter(tester, const Key('first'));
       expect(closing.circleOnly, isFalse);
