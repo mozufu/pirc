@@ -248,12 +248,6 @@ abstract class AppLocalizations {
   /// **'Connected'**
   String get chatOnline;
 
-  /// No description provided for @chatOffline.
-  ///
-  /// In en, this message translates to:
-  /// **'Offline'**
-  String get chatOffline;
-
   /// No description provided for @chatNewTooltip.
   ///
   /// In en, this message translates to:
@@ -782,6 +776,66 @@ abstract class AppLocalizations {
   /// **'Reconnecting…'**
   String get reconnecting;
 
+  /// No description provided for @connNoInternet.
+  ///
+  /// In en, this message translates to:
+  /// **'No internet connection'**
+  String get connNoInternet;
+
+  /// No description provided for @connGatewayUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'Not connected to the Gateway'**
+  String get connGatewayUnreachable;
+
+  /// No description provided for @offlineBannerReason.
+  ///
+  /// In en, this message translates to:
+  /// **'{reason}. What you see may be out of date.'**
+  String offlineBannerReason(String reason);
+
+  /// No description provided for @offlineSavedBanner.
+  ///
+  /// In en, this message translates to:
+  /// **'{reason} · showing {time}'**
+  String offlineSavedBanner(String reason, String time);
+
+  /// No description provided for @cacheUpdating.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating…'**
+  String get cacheUpdating;
+
+  /// No description provided for @sendNotSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sent'**
+  String get sendNotSent;
+
+  /// No description provided for @sendNotSentReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sent · {reason}'**
+  String sendNotSentReason(String reason);
+
+  /// No description provided for @savedStateWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the latest state'**
+  String get savedStateWaiting;
+
+  /// No description provided for @sharedComputerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'This is a shared computer, do not keep data on this device'**
+  String get sharedComputerTitle;
+
+  /// No description provided for @sharedComputerNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Lists and conversations are kept in memory only and are gone when you close the tab.'**
+  String get sharedComputerNote;
+
   /// No description provided for @loadingTitle.
   ///
   /// In en, this message translates to:
@@ -835,12 +889,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Gateway connected'**
   String get gatewayConnected;
-
-  /// No description provided for @gatewayOffline.
-  ///
-  /// In en, this message translates to:
-  /// **'Gateway offline'**
-  String get gatewayOffline;
 
   /// No description provided for @hosts.
   ///

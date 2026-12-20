@@ -566,7 +566,9 @@ void main() {
     await tester.pump();
     expect(container.read(connectionProvider).phase, ConnectionPhase.offline);
     expect(
-      find.text('Offline. What you see may be out of date.'),
+      find.text(
+        'Not connected to the Gateway. What you see may be out of date.',
+      ),
       findsOneWidget,
     );
     gateway.sendError = null;
@@ -574,7 +576,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(connectionProvider).phase, ConnectionPhase.online);
     expect(
-      find.text('Offline. What you see may be out of date.'),
+      find.text(
+        'Not connected to the Gateway. What you see may be out of date.',
+      ),
       findsNothing,
     );
   });
@@ -757,7 +761,9 @@ void main() {
       final bannerText = tester.getTopLeft(
         find.descendant(
           of: find.byType(ConnectionBanner),
-          matching: find.text('Offline. What you see may be out of date.'),
+          matching: find.text(
+            'Not connected to the Gateway. What you see may be out of date.',
+          ),
         ),
       );
       // 24 top inset + 8 vertical stack: the banner has no second safe area.
@@ -786,7 +792,8 @@ void main() {
         overrides: _controlledConnection(),
       );
       final control = container.read(_connectionStateControlProvider.notifier);
-      const offline = 'Offline. What you see may be out of date.';
+      const offline =
+          'Not connected to the Gateway. What you see may be out of date.';
       const reconnecting = 'Reconnecting…';
 
       control.set(AppConnectionState.offline);
@@ -886,7 +893,8 @@ void main() {
         overrides: _controlledConnection(),
       );
       final control = container.read(_connectionStateControlProvider.notifier);
-      const offline = 'Offline. What you see may be out of date.';
+      const offline =
+          'Not connected to the Gateway. What you see may be out of date.';
 
       control.set(AppConnectionState.offline);
       await tester.pump();
@@ -948,7 +956,9 @@ void main() {
       expect(_slotHeight(tester), closeTo(full, 0.01));
       expect(_bannerOpacity(tester), 1);
       expect(
-        find.text('Offline. What you see may be out of date.'),
+        find.text(
+          'Not connected to the Gateway. What you see may be out of date.',
+        ),
         findsOneWidget,
       );
 
@@ -1068,7 +1078,8 @@ void main() {
       );
       final anchorTop = await _prepareWork(tester);
       final control = container.read(_connectionStateControlProvider.notifier);
-      const offline = 'Offline. What you see may be out of date.';
+      const offline =
+          'Not connected to the Gateway. What you see may be out of date.';
       const reconnecting = 'Reconnecting…';
       final writesBefore = fixture.commandWrites;
       final requestsBefore = fixture.gateway.requests.length;
@@ -1502,8 +1513,14 @@ void main() {
       expect(container.read(connectionProvider).connection, isNull);
       expect(find.byType(ConnectionBanner), findsOneWidget);
       await tester.pump(PircMotion.standard);
+      // The work list shows its saved answer here, and says from when.
       expect(
-        _bannerInSlotText('Offline. What you see may be out of date.'),
+        find.descendant(
+          of: find.byType(ConnectionBanner),
+          matching: find.textContaining(
+            'Not connected to the Gateway · showing',
+          ),
+        ),
         findsOneWidget,
       );
       expect(find.text('Thinking'), findsOneWidget);

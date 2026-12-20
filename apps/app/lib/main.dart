@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'src/app.dart';
 import 'src/build_variant.dart';
+import 'src/cache/snapshot_reads.dart';
 import 'src/connection/storage.dart';
 import 'src/diagnostics/startup_timings.dart';
 
@@ -17,11 +18,17 @@ Future<void> main() async {
   // Android 12+ reports AVIF support (M8 step 7); elsewhere this does nothing.
   await NativeRasterImages.loadCapabilities();
   final preferences = await SharedPreferences.getInstance();
+  // Where saved answers are kept (files, or IndexedDB on the Web); null
+  // keeps them in memory.
+  final snapshots = await openSnapshotBackend();
   runApp(
     ProviderScope(
       // Lists read again on hints and offer "Try again"; no timed retries.
       retry: noRetry,
-      overrides: [sharedPreferencesProvider.overrideWithValue(preferences)],
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        persistentSnapshotBackendProvider.overrideWithValue(snapshots),
+      ],
       child: const PircApp(),
     ),
   );

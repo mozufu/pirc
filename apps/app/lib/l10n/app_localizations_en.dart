@@ -85,9 +85,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatOnline => 'Connected';
 
   @override
-  String get chatOffline => 'Offline';
-
-  @override
   String get chatNewTooltip => 'New pot or group';
 
   @override
@@ -391,6 +388,44 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reconnecting => 'Reconnecting…';
 
   @override
+  String get connNoInternet => 'No internet connection';
+
+  @override
+  String get connGatewayUnreachable => 'Not connected to the Gateway';
+
+  @override
+  String offlineBannerReason(String reason) {
+    return '$reason. What you see may be out of date.';
+  }
+
+  @override
+  String offlineSavedBanner(String reason, String time) {
+    return '$reason · showing $time';
+  }
+
+  @override
+  String get cacheUpdating => 'Updating…';
+
+  @override
+  String get sendNotSent => 'Not sent';
+
+  @override
+  String sendNotSentReason(String reason) {
+    return 'Not sent · $reason';
+  }
+
+  @override
+  String get savedStateWaiting => 'Waiting for the latest state';
+
+  @override
+  String get sharedComputerTitle =>
+      'This is a shared computer, do not keep data on this device';
+
+  @override
+  String get sharedComputerNote =>
+      'Lists and conversations are kept in memory only and are gone when you close the tab.';
+
+  @override
   String get loadingTitle => 'Reconnecting and fetching the latest state…';
 
   @override
@@ -418,9 +453,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gatewayConnected => 'Gateway connected';
-
-  @override
-  String get gatewayOffline => 'Gateway offline';
 
   @override
   String get hosts => 'Hosts';

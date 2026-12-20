@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
-import '../connection/connection.dart';
+import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
 
 /// What the drawer's Hosts section and its connection status show of the
@@ -159,8 +159,8 @@ HostsView hostsView(List<NodeInfo>? listing, SeenNodes seen) {
 /// used only with a Gateway that does not list offline ones.
 final hostsViewProvider = Provider<HostsView>((ref) {
   final listsOffline = ref.watch(
-    connectionProvider.select(
-      (status) => status.connection?.capabilities.listsOfflineNodes ?? false,
+    knownCapabilitiesProvider.select(
+      (capabilities) => capabilities?.listsOfflineNodes ?? false,
     ),
   );
   return hostsView(

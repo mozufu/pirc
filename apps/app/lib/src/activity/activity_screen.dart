@@ -17,6 +17,7 @@ import '../format.dart';
 import '../shell/app_drawer.dart';
 import '../work/work_data.dart';
 import '../work/work_side.dart';
+import '../cache/snapshot_reads.dart';
 import 'activity_data.dart';
 import 'activity_kinds.dart';
 
@@ -166,6 +167,9 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
     final text = Theme.of(context).textTheme;
     final colors = PircColorTokens.of(context);
     final feed = ref.watch(activityFeedProvider(_query));
+    final savedFeed = ref.watch(
+      snapshotStaleProvider(activitySnapshotKey(_query)),
+    );
     final notices = ref.watch(notificationsProvider).value ?? const [];
     final pots = ref.watch(potsProvider).value ?? const <PotSummary>[];
     final works = watchPotWorks(ref);
@@ -242,6 +246,13 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
       }
       final summary = potById(ref, entry.potId);
       final open = activityOpenOf(entry, threads, pots: pots);
+      // A saved feed may point at a decision that was answered or ran out
+      // since: those rows open only once the Gateway's own list is here.
+      final waiting =
+          savedFeed &&
+          (open is OpenApproval ||
+              open is OpenBudgetRequest ||
+              open is OpenEffectApproval);
       children.add(
         LogRow(
           key: ValueKey('activity-${entry.id}'),
@@ -266,8 +277,12 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
             tone: activityKindTone(entry.kind),
           ),
           quote: entry.summary.isEmpty ? null : entry.summary,
-          note: activityProvenance(l10n, entry),
-          onTap: open == null ? null : () => openActivity(context, open),
+          note: waiting
+              ? l10n.savedStateWaiting
+              : activityProvenance(l10n, entry),
+          onTap: open == null || waiting
+              ? null
+              : () => openActivity(context, open),
         ),
       );
     }

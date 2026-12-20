@@ -6,6 +6,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../diagnostics/startup_timings.dart';
@@ -28,9 +29,7 @@ class AboutPage extends ConsumerWidget {
     final updates = ref.watch(updatesProvider);
     final report = updates.value;
     final server = ref.watch(
-      connectionProvider.select(
-        (s) => s.connection?.capabilities.serverVersion,
-      ),
+      knownCapabilitiesProvider.select((c) => c?.serverVersion),
     );
     final matches = ref.watch(advisoryMatchesProvider);
     return SettingsPage(

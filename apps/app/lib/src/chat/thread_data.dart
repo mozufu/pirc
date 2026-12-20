@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../diagnostics/startup_timings.dart';
@@ -132,8 +133,45 @@ class ThreadController extends Notifier<ThreadView> {
       if (before == null && now != null) refresh();
     });
     ref.onDispose(cancelHistoryLoad);
-    Future.microtask(refresh);
+    final marks = ref.read(snapshotMarksProvider.notifier);
+    // A closed conversation no longer shows a saved page.
+    ref.onDispose(() => Future.microtask(() => marks.dropAll([_snapshotKey])));
+    Future.microtask(() async {
+      await _showSaved();
+      await refresh();
+    });
     return const ThreadView();
+  }
+
+  String get _snapshotKey => SnapshotKeys.thread(chatKey);
+
+  /// The newest page the last read saved, shown until the Gateway answers
+  /// (the connection is not there yet when the app has just started).
+  Future<void> _showSaved() async {
+    if (state.loaded || ref.read(apiProvider) != null) return;
+    final saved = await readSaved(ref, _snapshotKey, _readNewest);
+    if (saved == null || !ref.mounted || state.loaded) return;
+    state = state.copyWith(
+      thread: saved.thread,
+      messages: saved.page,
+      hasOlder: saved.page.length >= threadPageSize,
+      clearError: true,
+    );
+    ref
+        .read(startupTimingsProvider)
+        .mark(StartupMetric.thread, StartupSource.cached);
+  }
+
+  /// The thread and its newest page.
+  Future<({PotThread thread, List<ThreadMessage> page})> _readNewest(
+    ApiClient api,
+  ) async {
+    final threads = ThreadsApi(api);
+    final potId = _potId;
+    final thread = potId != null
+        ? await threads.direct(potId)
+        : await threads.read(chatKey);
+    return (thread: thread, page: await threads.messages(thread.id));
   }
 
   /// Reads the thread and its newest page again.
@@ -145,18 +183,21 @@ class ThreadController extends Notifier<ThreadView> {
     final api = ref.read(apiProvider);
     if (api == null) return;
     _reading = true;
+    final wasSaved = ref.read(snapshotStaleProvider(_snapshotKey));
     try {
-      final threads = ThreadsApi(api);
-      final potId = _potId;
-      final thread = potId != null
-          ? await threads.direct(potId)
-          : await threads.read(chatKey);
-      final page = await threads.messages(thread.id);
+      final (:thread, :page) = await readAndSave(
+        ref,
+        _snapshotKey,
+        api,
+        _readNewest,
+        keep: savedThreadCount,
+      );
       if (!ref.mounted) return;
       final had = state.messages;
       final List<ThreadMessage> messages;
       final bool hasOlder;
       if (had.isEmpty ||
+          wasSaved ||
           (page.isNotEmpty && page.first.seq > had.last.seq + 1)) {
         // First read, or more than a page arrived: start again from here.
         messages = page;

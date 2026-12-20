@@ -84,9 +84,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatOnline => '已連線';
 
   @override
-  String get chatOffline => '離線';
-
-  @override
   String get chatNewTooltip => '新增 pots 或群組';
 
   @override
@@ -381,6 +378,42 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reconnecting => '重新連線中…';
 
   @override
+  String get connNoInternet => '目前沒有網路連線';
+
+  @override
+  String get connGatewayUnreachable => '尚未連上 Gateway';
+
+  @override
+  String offlineBannerReason(String reason) {
+    return '$reason · 顯示的可能不是最新狀態';
+  }
+
+  @override
+  String offlineSavedBanner(String reason, String time) {
+    return '$reason · 顯示 $time 的內容';
+  }
+
+  @override
+  String get cacheUpdating => '更新中…';
+
+  @override
+  String get sendNotSent => '未送出';
+
+  @override
+  String sendNotSentReason(String reason) {
+    return '未送出 · $reason';
+  }
+
+  @override
+  String get savedStateWaiting => '等待最新狀態';
+
+  @override
+  String get sharedComputerTitle => '這是共用電腦，不要在這台裝置保存資料';
+
+  @override
+  String get sharedComputerNote => '清單與對話只留在記憶體，關閉分頁後就會消失。';
+
+  @override
   String get loadingTitle => '正在重新連線並取得最新狀態…';
 
   @override
@@ -406,9 +439,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get gatewayConnected => 'Gateway 已連線';
-
-  @override
-  String get gatewayOffline => 'Gateway 離線';
 
   @override
   String get hosts => '主機';

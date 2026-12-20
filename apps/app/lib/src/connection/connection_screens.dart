@@ -9,9 +9,11 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../cache/snapshot_reads.dart';
 import '../first_run/onboarding_avatar.dart';
 import '../first_run/pairing_help.dart';
 import '../format.dart';
+import '../platform/network_hint.dart';
 import '../platform/scanner.dart';
 import '../platform/web_page.dart';
 import '../settings/settings_widgets.dart';
@@ -1282,10 +1284,21 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
 
     // No connection and no existing session: first loading or an account
     // switch. It shows the blocking page, never an ordinary banner.
+    // A start that has saved answers of the last session shows them (marked,
+    // and with their actions off) instead of waiting for the connection.
+    final savedFor = ref.watch(snapshotIdentityProvider)?.gateway;
+    final configured = ref.watch(isWebProvider)
+        ? ref.watch(webOriginProvider).toString()
+        : ref.watch(sharedPreferencesProvider).getString(PrefKeys.gatewayUrl);
+    final showsSaved =
+        savedFor != null &&
+        savedFor == configured &&
+        !connection.pairingInProgress;
     final freshConnecting =
         state == AppConnectionState.connecting &&
         !hadConnection &&
-        !restoringSession;
+        !restoringSession &&
+        !showsSaved;
     if (freshConnecting) {
       // This blocking page replaces the pairing route while a newly saved
       // token connects. Keep thinking until the connection is really online.
@@ -1311,16 +1324,34 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
 
     _HintText? desired;
     if (!fatal) {
+      final savedAt = ref.watch(savedContentTimeProvider);
+      // The first connection of a start that shows saved answers says
+      // "Updating…": nothing was lost, the lists are being read again.
+      final progress = _HintText(
+        savedAt != null &&
+                state == AppConnectionState.connecting &&
+                !hadConnection &&
+                !restoringSession
+            ? l10n.cacheUpdating
+            : l10n.reconnecting,
+        reconnecting: true,
+      );
       desired = switch (state) {
-        AppConnectionState.offline => _HintText(l10n.offlineBanner),
-        AppConnectionState.reconnecting => _HintText(
-          l10n.reconnecting,
-          reconnecting: true,
+        AppConnectionState.offline => _HintText(
+          offlineText(
+            l10n,
+            ref.watch(offlineReasonProvider),
+            savedAt == null
+                ? null
+                : clockTime(
+                    context,
+                    savedAt.millisecondsSinceEpoch,
+                    now: ref.watch(clockProvider)(),
+                  ),
+          ),
         ),
-        AppConnectionState.connecting => _HintText(
-          l10n.reconnecting,
-          reconnecting: true,
-        ),
+        AppConnectionState.reconnecting ||
+        AppConnectionState.connecting => progress,
         _ => null,
       };
     }
@@ -1407,6 +1438,23 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
     );
   }
 }
+
+/// What the connection status says while offline: the real situation (no
+/// network on the device, or the Gateway not answering) and, when the screens
+/// show saved answers, the time they are from. A message that was not sent
+/// uses the same reasons.
+String offlineText(AppLocalizations l10n, OfflineReason reason, String? time) {
+  final why = reasonText(l10n, reason);
+  return time == null
+      ? l10n.offlineBannerReason(why)
+      : l10n.offlineSavedBanner(why, time);
+}
+
+String reasonText(AppLocalizations l10n, OfflineReason reason) =>
+    switch (reason) {
+      OfflineReason.noInternet => l10n.connNoInternet,
+      OfflineReason.gatewayUnreachable => l10n.connGatewayUnreachable,
+    };
 
 /// "Pairing ends on (date)…" once token rotation failed and less than three
 /// days of the effective expiry are left (Settings → This device and the

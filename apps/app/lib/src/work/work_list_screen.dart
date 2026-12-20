@@ -8,6 +8,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../known_text.dart';
+import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
 import '../format.dart';
 import '../chat/decision_sheet.dart';
@@ -275,6 +276,16 @@ class WorkRow extends ConsumerWidget {
     final warning = colors['text.warning'];
     final secondary = colors['text.secondary'];
     final item = this.item;
+    // A pending approval that comes from a saved list may already have been
+    // answered or have run out: it is not opened until the Gateway's own
+    // list confirms it, and the row says so.
+    final waiting =
+        (item is ApprovalItem &&
+            ref.watch(snapshotStaleProvider(SnapshotKeys.pendingApprovals))) ||
+        (item is EffectApprovalItem &&
+            ref.watch(
+              snapshotStaleProvider(SnapshotKeys.pendingEffectApprovals),
+            ));
     final (String source, List<InlineSpan> state) = switch (item) {
       SessionItem(:final session, source: final source) => (
         switch (source) {
@@ -287,21 +298,27 @@ class WorkRow extends ConsumerWidget {
       EffectApprovalItem(:final approval) => (
         l10n.fromPot(item.potName),
         [
-          TextSpan(
-            text: l10n.effectWaiting(
-              '${approval.op} · ${effectClassWords(l10n, approval.effectClass)}',
+          if (waiting)
+            TextSpan(text: l10n.savedStateWaiting)
+          else
+            TextSpan(
+              text: l10n.effectWaiting(
+                '${approval.op} · ${effectClassWords(l10n, approval.effectClass)}',
+              ),
+              style: TextStyle(color: warning),
             ),
-            style: TextStyle(color: warning),
-          ),
         ],
       ),
       ApprovalItem(:final approval) => (
         l10n.fromPot(item.potName),
         [
-          TextSpan(
-            text: l10n.approvalWaiting(approval.model),
-            style: TextStyle(color: warning),
-          ),
+          if (waiting)
+            TextSpan(text: l10n.savedStateWaiting)
+          else
+            TextSpan(
+              text: l10n.approvalWaiting(approval.model),
+              style: TextStyle(color: warning),
+            ),
         ],
       ),
     };
@@ -393,7 +410,9 @@ class WorkRow extends ConsumerWidget {
     if (item is ApprovalItem) {
       return MergeSemantics(
         child: InkWell(
-          onTap: () => showApprovalSheet(context, item.approval.id),
+          onTap: waiting
+              ? null
+              : () => showApprovalSheet(context, item.approval.id),
           child: row,
         ),
       );
@@ -402,7 +421,9 @@ class WorkRow extends ConsumerWidget {
       return MergeSemantics(
         child: InkWell(
           key: ValueKey('work-effect-${item.approval.id}'),
-          onTap: () => showEffectApprovalSheet(context, item.approval.id),
+          onTap: waiting
+              ? null
+              : () => showEffectApprovalSheet(context, item.approval.id),
           child: row,
         ),
       );

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../diagnostics/startup_timings.dart';
@@ -9,19 +10,31 @@ import '../diagnostics/startup_timings.dart';
 /// The user's pots, for names ("From `pot`"); read again on `pots_changed`.
 final potsProvider = FutureProvider<List<PotSummary>>((ref) {
   watchHint(ref, 'pots_changed');
-  return PotsApi(requireApi(ref)).pots();
+  return snapshotRead(
+    ref,
+    key: SnapshotKeys.pots,
+    read: (api) => PotsApi(api).pots(),
+  );
 });
 
 /// Works the pots opened; read again on `pots_changed`.
 final potWorksProvider = FutureProvider<List<PotWork>>((ref) {
   watchHint(ref, 'pots_changed');
-  return PotsApi(requireApi(ref)).works();
+  return snapshotRead(
+    ref,
+    key: SnapshotKeys.potWorks,
+    read: (api) => PotsApi(api).works(),
+  );
 });
 
 /// Pending model approvals; read again on `approvals_changed`.
 final pendingApprovalsProvider = FutureProvider<List<ModelApproval>>((ref) {
   watchHint(ref, 'approvals_changed');
-  return PotsApi(requireApi(ref)).approvals(state: 'pending');
+  return snapshotRead(
+    ref,
+    key: SnapshotKeys.pendingApprovals,
+    read: (api) => PotsApi(api).approvals(state: 'pending'),
+  );
 });
 
 /// Pending effect approvals (the gate's cards); read again on
@@ -31,7 +44,11 @@ final pendingEffectApprovalsProvider = FutureProvider<List<EffectApproval>>((
   ref,
 ) {
   watchHint(ref, 'approvals_changed');
-  return DecisionsApi(requireApi(ref)).effectApprovals(state: 'pending');
+  return snapshotRead(
+    ref,
+    key: SnapshotKeys.pendingEffectApprovals,
+    read: (api) => DecisionsApi(api).effectApprovals(state: 'pending'),
+  );
 });
 
 enum WorkFilter { all, needsYou, running, mine, pots }
@@ -310,7 +327,12 @@ final workListProvider = Provider<AsyncValue<WorkList>>((ref) {
   if (sessions.hasValue) {
     ref
         .read(startupTimingsProvider)
-        .mark(StartupMetric.workList, StartupSource.fresh);
+        .mark(
+          StartupMetric.workList,
+          ref.watch(snapshotAnyStaleProvider(workListKeys))
+              ? StartupSource.cached
+              : StartupSource.fresh,
+        );
   }
   return sessions.whenData(
     (sessions) => buildWorkList(

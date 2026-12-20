@@ -25,7 +25,6 @@
   "potCropPictureUnsupported": "Choose a PNG, JPEG or WebP picture.",
   "emptyChat": "No pots or groups yet",
   "chatOnline": "Connected",
-  "chatOffline": "Offline",
   "chatNewTooltip": "New pot or group",
   "searchChat": "Search pots, groups and messages",
   "chatFilterUnread": "Unread",
@@ -234,6 +233,40 @@
   "pairFailed": "Pairing failed.",
   "offlineBanner": "Offline. What you see may be out of date.",
   "reconnecting": "Reconnecting…",
+  "connNoInternet": "No internet connection",
+  "connGatewayUnreachable": "Not connected to the Gateway",
+  "offlineBannerReason": "{reason}. What you see may be out of date.",
+  "@offlineBannerReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "offlineSavedBanner": "{reason} · showing {time}",
+  "@offlineSavedBanner": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "cacheUpdating": "Updating…",
+  "sendNotSent": "Not sent",
+  "sendNotSentReason": "Not sent · {reason}",
+  "@sendNotSentReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "savedStateWaiting": "Waiting for the latest state",
+  "sharedComputerTitle": "This is a shared computer, do not keep data on this device",
+  "sharedComputerNote": "Lists and conversations are kept in memory only and are gone when you close the tab.",
   "loadingTitle": "Reconnecting and fetching the latest state…",
   "loadingNote": "No buttons are shown until the state is known.",
   "upgradeTitle": "Update the app",
@@ -243,7 +276,6 @@
   "openDrawer": "Open the menu",
   "closeDrawer": "Close the menu",
   "gatewayConnected": "Gateway connected",
-  "gatewayOffline": "Gateway offline",
   "hosts": "Hosts",
   "hostsFailed": "The hosts could not be loaded.",
   "noHosts": "No host is connected.",

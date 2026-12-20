@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../format.dart';
@@ -222,9 +223,14 @@ final calendarItemsProvider = FutureProvider<List<CalendarItem>>((ref) async {
   watchHint(ref, 'schedules_changed');
   final (from, to) = ref.watch(calendarPositionProvider.select(viewRange));
   final zone = ref.watch(calendarZoneProvider);
-  final items = await CalendarApi(
-    requireApi(ref),
-  ).items(from: zone.epoch(from), to: zone.epoch(to), timezone: zone.name);
+  final items = await snapshotRead(
+    ref,
+    key: SnapshotKeys.calendar(zone.epoch(from), zone.epoch(to), zone.name),
+    keep: savedCalendarRanges,
+    read: (api) => CalendarApi(
+      api,
+    ).items(from: zone.epoch(from), to: zone.epoch(to), timezone: zone.name),
+  );
   return [for (final item in items) CalendarItem(item, zone)];
 });
 

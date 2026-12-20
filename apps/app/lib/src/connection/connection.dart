@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../cache/snapshot_reads.dart';
+import '../cache/snapshot_store.dart';
 import '../document_host.dart' if (dart.library.io) '../document_host_io.dart';
 import '../platform/media.dart';
 import '../platform/push.dart';
@@ -256,7 +258,26 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       }),
     );
     try {
-      final capabilities = await api.connect();
+      // The capability answer is saved too: it tells a start that has no
+      // connection yet how to ask for the lists it shows.
+      final probe = RecordingTransport(transport);
+      final capabilities = await ApiClient(
+        probe,
+        onFatal: (error) => scheduleMicrotask(() {
+          if (generation == _generation) _handleFatal(error);
+        }),
+      ).connect();
+      if (generation != _generation) return;
+      final scope = SnapshotScope(
+        gateway: gateway.toString(),
+        account: capabilities.accountUser ?? '',
+      );
+      await ref.read(snapshotIdentityProvider.notifier).connected(scope);
+      unawaited(
+        ref
+            .read(snapshotStoreProvider)
+            .write(scope, SnapshotKeys.capabilities, probe.toJson()),
+      );
       if (generation != _generation) return;
       final paired = _pairing;
       _pairing = false;
@@ -327,6 +348,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     switch (error) {
       case PairingRequired():
         if (ref.read(isWebProvider)) {
+          unawaited(ref.read(snapshotIdentityProvider.notifier).ended());
           _set(ConnectionPhase.signedOut, error);
         } else {
           unawaited(_refused(_generation, _startedWith, error));
@@ -357,6 +379,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
       return;
     }
     unawaited(_forgetToken());
+    unawaited(ref.read(snapshotIdentityProvider.notifier).ended());
     // The Gateway refused the token, so it is not asked to forget the
     // endpoint (the subscription goes with the token there).
     unawaited(_forgetPush(atGateway: false));
@@ -453,6 +476,11 @@ class ConnectionController extends Notifier<ConnectionStatus> {
   Future<void> savePairing(Uri gateway, String token) async {
     _pairing = false;
     _session = null;
+    // Another Gateway is another set of lists: none of the old one's stay.
+    final identity = ref.read(snapshotIdentityProvider);
+    if (identity != null && identity.gateway != gateway.toString()) {
+      await ref.read(snapshotIdentityProvider.notifier).ended();
+    }
     await _closeMedia();
     await ref.read(secretStoreProvider).write(deviceTokenKey, token);
     await ref
@@ -467,6 +495,7 @@ class ConnectionController extends Notifier<ConnectionStatus> {
     await _forgetPush();
     await _forgetToken();
     await _closeMedia();
+    await ref.read(snapshotIdentityProvider.notifier).ended();
     final prefs = ref.read(sharedPreferencesProvider);
     for (final key in prefs.getKeys().toList()) {
       if (key == PrefKeys.gatewayUrl ||

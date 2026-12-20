@@ -58,6 +58,9 @@ abstract final class PrefKeys {
   /// device, kept across unpairing and never synced to the Gateway.
   static const firstRunSeen = 'firstRunSeen';
 
+  /// Web only: this is a shared computer, so saved answers stay in memory.
+  static const sharedComputer = 'sharedComputer';
+
   /// Per-session drafts and the first-send journal use these prefixes.
   static const draftPrefix = 'draft.';
   static const firstSendJournal = 'firstSendJournal';

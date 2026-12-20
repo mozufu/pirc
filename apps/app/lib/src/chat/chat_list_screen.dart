@@ -7,8 +7,10 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
+import '../connection/connection_screens.dart' show reasonText;
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../platform/network_hint.dart';
 import '../format.dart';
 import '../shell/app_drawer.dart';
 import '../work/work_data.dart';
@@ -43,7 +45,10 @@ class ChatListScreen extends ConsumerWidget {
         colors['status.warning'],
         l10n.reconnecting,
       ),
-      _ => (colors['text.faint'], l10n.chatOffline),
+      _ => (
+        colors['text.faint'],
+        reasonText(l10n, ref.watch(offlineReasonProvider)),
+      ),
     };
     return Scaffold(
       appBar: AppBar(
@@ -62,12 +67,16 @@ class ChatListScreen extends ConsumerWidget {
                   height: PircSize.stateDot,
                   decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
                 ),
-                Text(
-                  status,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 16 / 12,
-                    color: colors['text.muted'],
+                Flexible(
+                  child: Text(
+                    status,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 16 / 12,
+                      color: colors['text.muted'],
+                    ),
                   ),
                 ),
               ],

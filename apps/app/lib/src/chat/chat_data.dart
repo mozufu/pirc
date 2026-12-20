@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
-import '../connection/data.dart';
+import '../cache/snapshot_reads.dart';
 import '../connection/hints.dart';
 import '../diagnostics/startup_timings.dart';
 import '../work/work_data.dart';
@@ -70,7 +70,11 @@ String potActivityLocation(String potId) =>
 /// Every thread of the user; read again on `threads_changed`.
 final threadsProvider = FutureProvider<List<PotThread>>((ref) {
   watchHint(ref, 'threads_changed');
-  return ThreadsApi(requireApi(ref)).list();
+  return snapshotRead(
+    ref,
+    key: SnapshotKeys.threads,
+    read: (api) => ThreadsApi(api).list(),
+  );
 });
 
 /// An uploaded picture by image ID, read with the device token (the
@@ -80,8 +84,15 @@ final avatarImageProvider = FutureProvider.family<ImageProvider, String>((
   ref,
   id,
 ) async {
-  final bytes = await ImagesApi(requireApi(ref)).read(id);
-  return MemoryImage(Uint8List.fromList(bytes));
+  // A picture is replaced by a new ID, never changed: a saved one is used
+  // without asking the Gateway.
+  return snapshotRead(
+    ref,
+    key: SnapshotKeys.image(id),
+    immutable: true,
+    read: (api) async =>
+        MemoryImage(Uint8List.fromList(await ImagesApi(api).read(id))),
+  );
 });
 
 /// The picture of [id], or null while it loads, when it fails or when
@@ -260,7 +271,17 @@ final chatListProvider = Provider<AsyncValue<ChatList>>((ref) {
   if (t == null || p == null) return const AsyncLoading();
   ref
       .read(startupTimingsProvider)
-      .mark(StartupMetric.chatList, StartupSource.fresh);
+      .mark(
+        StartupMetric.chatList,
+        ref.watch(
+              snapshotAnyStaleProvider(const [
+                SnapshotKeys.threads,
+                SnapshotKeys.pots,
+              ]),
+            )
+            ? StartupSource.cached
+            : StartupSource.fresh,
+      );
   return AsyncData(ChatList.build(t, p));
 });
 

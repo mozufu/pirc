@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../cache/snapshot_reads.dart';
 import '../chat/chat_data.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
@@ -115,6 +116,12 @@ class ActivityFeed {
   );
 }
 
+/// The name an Activity list of [query] is saved under.
+String activitySnapshotKey(ActivityQuery query) => SnapshotKeys.activity(
+  query.potId,
+  query.kind == null || query.kind!.isEmpty ? const [] : query.kind!.split(','),
+);
+
 /// The Activity list of one filter. Reads the newest page again on
 /// `activity_changed` and merges it with what is loaded, so older pages
 /// stay; [ActivityFeedController.loadOlder] reads the page before the
@@ -147,8 +154,29 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
     ref.listen(apiProvider, (before, now) {
       if (before == null && now != null) refresh();
     });
-    Future.microtask(refresh);
+    Future.microtask(() async {
+      await _showSaved();
+      await refresh();
+    });
     return const ActivityFeed();
+  }
+
+  String get _key => activitySnapshotKey(query);
+
+  /// The first page the last read saved, until the Gateway answers.
+  Future<void> _showSaved() async {
+    if (state.loaded || ref.read(apiProvider) != null) return;
+    final page = await readSaved(
+      ref,
+      _key,
+      (api) => ActivityApi(api).activity(potId: query.potId, kinds: _kinds),
+    );
+    if (page == null || !ref.mounted || state.loaded) return;
+    state = ActivityFeed(
+      entries: page.entries,
+      nextBefore: page.nextBefore,
+      loaded: true,
+    );
   }
 
   Future<void> refresh() async {
@@ -160,9 +188,13 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
     if (api == null) return;
     _reading = true;
     try {
-      final page = await ActivityApi(
+      final page = await readAndSave(
+        ref,
+        _key,
         api,
-      ).activity(potId: query.potId, kinds: _kinds);
+        (api) => ActivityApi(api).activity(potId: query.potId, kinds: _kinds),
+        keep: savedActivityFeeds,
+      );
       if (!ref.mounted) return;
       final had = state.entries;
       final pageIds = {for (final e in page.entries) e.id};
@@ -238,7 +270,11 @@ final notificationsProvider = FutureProvider<List<ObservationNotification>>((
   ref,
 ) async {
   watchHint(ref, 'notifications_changed');
-  final all = await ActivityApi(requireApi(ref)).notifications();
+  final all = await snapshotRead(
+    ref,
+    key: SnapshotKeys.notifications,
+    read: (api) => ActivityApi(api).notifications(),
+  );
   return [
     for (final n in all)
       if (n.open) n,

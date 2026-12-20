@@ -7,8 +7,10 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
+import '../connection/connection_screens.dart' show reasonText;
 import '../connection/data.dart';
 import '../connection/hints.dart';
+import '../platform/network_hint.dart';
 import '../me/me_screen.dart';
 import '../preferences.dart';
 import 'hosts.dart';
@@ -60,7 +62,10 @@ class AppDrawer extends ConsumerWidget {
         colors['status.warning'],
         l10n.reconnecting,
       ),
-      _ => (colors['text.faint'], l10n.gatewayOffline),
+      _ => (
+        colors['text.faint'],
+        reasonText(l10n, ref.watch(offlineReasonProvider)),
+      ),
     };
     // The chat node is not a host (P77): while the Gateway is reachable, its
     // absence is told here, in words.

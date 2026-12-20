@@ -25,7 +25,6 @@
   "potCropPictureUnsupported": "請選擇 PNG、JPEG 或 WebP 圖片。",
   "emptyChat": "還沒有 pot 或群組",
   "chatOnline": "已連線",
-  "chatOffline": "離線",
   "chatNewTooltip": "新增 pots 或群組",
   "searchChat": "搜尋 pots、群組與訊息",
   "chatFilterUnread": "未讀",
@@ -114,6 +113,40 @@
   "pairFailed": "配對失敗。",
   "offlineBanner": "離線 · 顯示的可能不是最新狀態",
   "reconnecting": "重新連線中…",
+  "connNoInternet": "目前沒有網路連線",
+  "connGatewayUnreachable": "尚未連上 Gateway",
+  "offlineBannerReason": "{reason} · 顯示的可能不是最新狀態",
+  "@offlineBannerReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "offlineSavedBanner": "{reason} · 顯示 {time} 的內容",
+  "@offlineSavedBanner": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "cacheUpdating": "更新中…",
+  "sendNotSent": "未送出",
+  "sendNotSentReason": "未送出 · {reason}",
+  "@sendNotSentReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "savedStateWaiting": "等待最新狀態",
+  "sharedComputerTitle": "這是共用電腦，不要在這台裝置保存資料",
+  "sharedComputerNote": "清單與對話只留在記憶體，關閉分頁後就會消失。",
   "loadingTitle": "正在重新連線並取得最新狀態…",
   "loadingNote": "確認之前不顯示可操作的按鈕",
   "upgradeTitle": "請更新 App",
@@ -123,7 +156,6 @@
   "openDrawer": "開啟選單",
   "closeDrawer": "關閉選單",
   "gatewayConnected": "Gateway 已連線",
-  "gatewayOffline": "Gateway 離線",
   "hosts": "主機",
   "hostsFailed": "無法載入主機。",
   "noHosts": "沒有連線中的主機。",
