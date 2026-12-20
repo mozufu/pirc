@@ -15,6 +15,7 @@ import '../format.dart';
 import '../ime_anchor.dart';
 import '../message_search.dart';
 import '../message_share.dart';
+import 'handoff_label.dart';
 import 'reply_indicator.dart';
 import 'reply_presentation.dart';
 import 'thread_cards.dart';
@@ -928,6 +929,12 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         : content(null);
   }
 
+  Widget _handoffFooter(ThreadMessage message) => MessageHandoffLabels(
+    key: ValueKey('handoff-slot-${message.id}'),
+    threadId: widget.view.thread?.id ?? message.threadId,
+    messageId: message.id,
+  );
+
   Widget _messageFor(
     BuildContext context,
     ThreadMessage message, {
@@ -953,7 +960,10 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
       return _bubbleRow(
         context,
         message,
-        Bubble.mine(text: widget.mineTextOf?.call(message) ?? message.body),
+        Bubble.mine(
+          text: widget.mineTextOf?.call(message) ?? message.body,
+          footer: _handoffFooter(message),
+        ),
         animate: animate,
         reveal: reveal,
         expanded: expanded,
@@ -968,6 +978,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
           avatar: widget.avatarOf(message),
           name: widget.nameOf?.call(message),
           hostLabel: widget.hostLabelOf?.call(message),
+          footer: _handoffFooter(message),
         ),
         animate: animate,
         reveal: reveal,

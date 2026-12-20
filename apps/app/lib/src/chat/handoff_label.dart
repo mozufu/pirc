@@ -1,0 +1,424 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../connection/data.dart';
+import '../format.dart';
+import '../work/work_data.dart';
+import 'chat_data.dart';
+import 'handoff_data.dart';
+import 'pot_avatar_adapter.dart';
+import 'thread_data.dart';
+import 'work_card_state.dart';
+
+/// The handoff labels under one message.
+///
+/// It stays mounted under every bubble so a handoff confirmed while the page
+/// is open can grow from height 0 and fade in over 300 ms. Rows first built
+/// with labels (history, a backfill page, scrolling back) and reduced or off
+/// motion show them at the end state without replaying. Labels are keyed by
+/// handoff ID and item, so a refreshed or backfilled page merges into the
+/// existing label instead of adding a duplicate.
+class MessageHandoffLabels extends ConsumerStatefulWidget {
+  const MessageHandoffLabels({
+    super.key,
+    required this.threadId,
+    required this.messageId,
+  });
+
+  final String threadId;
+  final String messageId;
+
+  @override
+  ConsumerState<MessageHandoffLabels> createState() =>
+      _MessageHandoffLabelsState();
+}
+
+class _MessageHandoffLabelsState extends ConsumerState<MessageHandoffLabels> {
+  Set<String>? _seen;
+  List<Handover>? _lastLoaded;
+
+  @override
+  Widget build(BuildContext context) {
+    final async = ref.watch(handoversProvider);
+    final loaded = async.value;
+    if (loaded != null) _lastLoaded = loaded;
+    final handovers = loaded ?? _lastLoaded;
+    if (handovers == null) return const SizedBox.shrink();
+    final entries = [
+      for (final entry in handoffLabelsForThread(
+        handovers,
+        threadId: widget.threadId,
+      ))
+        if (entry.messageId == widget.messageId) entry,
+    ];
+    final keys = {for (final entry in entries) entry.key};
+    final added = <String>{};
+    final seen = _seen;
+    if (seen == null) {
+      _seen = {...keys};
+    } else {
+      added.addAll(keys.difference(seen));
+      _seen = {...keys};
+    }
+    if (entries.isEmpty) return const SizedBox.shrink();
+    return Column(
+      key: ValueKey('handoff-labels-${widget.messageId}'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      spacing: PircSpacing.stackXs,
+      children: [
+        for (final entry in entries)
+          _HandoffEntrance(
+            key: ValueKey('handoff-entry-${entry.key}'),
+            animate: added.contains(entry.key),
+            child: HandoffLabel(
+              key: ValueKey('handoff-label-${entry.key}'),
+              entry: entry,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// One confirmed handoff label: arrow, the receiver's 20 px avatar and name,
+/// the work (or moved item) and its live state. A work label follows the same
+/// [WorkCardState] resolution as the work card (live session status, then the
+/// read-only run facts) and the shared [ResultIndicator]. A succeeded run is
+/// a neutral completion, never a success check; an applied handover alone
+/// never implies success.
+class HandoffLabel extends ConsumerWidget {
+  const HandoffLabel({super.key, required this.entry});
+
+  final HandoffLabelEntry entry;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
+    final pots = ref.watch(potsProvider).value ?? const <PotSummary>[];
+    PotSummary? receiver;
+    if (entry.toPot) {
+      for (final pot in pots) {
+        if (pot.id == entry.toPotId) {
+          receiver = pot;
+          break;
+        }
+      }
+    }
+    final now = ref.watch(clockProvider)();
+    PotWork? work;
+    Session? session;
+    WorkCardState? workState;
+    if (entry.isWork) {
+      final workValue = ref.watch(potWorkProvider(entry.ref));
+      final sessionsValue = ref.watch(sessionsProvider);
+      work = workValue.value;
+      if (work != null) {
+        for (final candidate in sessionsValue.value ?? const <Session>[]) {
+          if (candidate.id == work.sessionId) {
+            session = candidate;
+            break;
+          }
+        }
+      }
+      final liveStatus = session?.runStatus;
+      final needsRun =
+          sessionsValue.hasValue &&
+          session != null &&
+          (liveStatus == null || liveStatus.isEmpty);
+      final AsyncValue<WorkRunFacts>? runValue = needsRun
+          ? ref.watch(workRunFactsProvider(session.id))
+          : null;
+      final run = runValue?.value;
+      final waitingForRun =
+          needsRun && run == null && (runValue?.isLoading ?? true);
+      final sessionsResolved = sessionsValue.hasValue || sessionsValue.hasError;
+      final loading =
+          (workValue.isLoading && work == null) ||
+          (sessionsValue.isLoading && !sessionsResolved);
+      workState = resolveWorkCardState(
+        liveStatus: liveStatus,
+        run: run,
+        waitingForRun: waitingForRun,
+        loading: loading,
+      );
+    }
+    final phase = workState?.phase;
+    final resultStatus = phase == null
+        ? null
+        : switch (phase) {
+            WorkCardPhase.loading => ResultStatus.unknown,
+            WorkCardPhase.queued => ResultStatus.unknown,
+            WorkCardPhase.running => ResultStatus.running,
+            WorkCardPhase.waiting => ResultStatus.needsInput,
+            WorkCardPhase.stopping => ResultStatus.stopping,
+            WorkCardPhase.completed => ResultStatus.partial,
+            WorkCardPhase.failed => ResultStatus.failed,
+            WorkCardPhase.cancelled => ResultStatus.cancelled,
+            WorkCardPhase.unknown => ResultStatus.unknown,
+          };
+    final user = entry.toKind == 'user';
+    final name = user ? l10n.chatAuthorYou : (receiver?.name ?? '');
+    final events = _avatarEvents(entry, receiver, workState, now);
+    final stateLabel = phase == null
+        ? (user ? null : potAvatarStateLabel(l10n, PotMood.received))
+        : switch (phase) {
+            WorkCardPhase.loading => l10n.cardWorkResultUnknown,
+            WorkCardPhase.queued => l10n.stateQueued,
+            WorkCardPhase.running => potAvatarStateLabel(l10n, PotMood.working),
+            WorkCardPhase.waiting => potAvatarStateLabel(l10n, PotMood.waiting),
+            WorkCardPhase.stopping => l10n.stateStopping,
+            WorkCardPhase.completed => l10n.cardWorkRunFinished,
+            WorkCardPhase.failed => l10n.cardWorkRunFailed,
+            WorkCardPhase.cancelled =>
+              workState?.runStatus == 'interrupted'
+                  ? l10n.jobInterrupted
+                  : l10n.statusStopped,
+            WorkCardPhase.unknown => l10n.cardWorkResultUnknown,
+          };
+    final Widget avatar;
+    if (user) {
+      avatar = Avatar.custom(
+        name: l10n.chatAuthorYou,
+        me: true,
+        diameter: PircSize.avatarXs,
+        fontSize: 11,
+      );
+    } else if (receiver != null) {
+      avatar = PotAvatarView(
+        key: ValueKey('handoff-avatar-${entry.key}'),
+        potId: receiver.id,
+        name: receiver.name,
+        avatarColor: receiver.avatarColor,
+        appearance: receiver.appearance,
+        surface: PotSurface.handoff,
+        diameter: PircSize.avatarXs,
+        image: watchAvatarImage(ref, receiver.avatarImage),
+        facts: PotAvatarFacts(
+          state: receiver.state,
+          status: receiver.status,
+          needsYou: receiver.needsYou,
+        ),
+        events: events,
+        now: now,
+        threadId: entry.threadId,
+        workId: entry.isWork ? entry.ref : null,
+        handoffId: entry.handoverId,
+        background: colors['surface.page'],
+        excludeSemantics: true,
+      );
+    } else {
+      // The receiver is not in the loaded pot list yet (or is gone); keep the
+      // layout without inventing an identity.
+      avatar = const SizedBox.square(dimension: PircSize.avatarXs);
+    }
+    final Widget? status = resultStatus == null
+        ? null
+        : ResultIndicator(
+            key: ValueKey('handoff-result-${entry.key}'),
+            status: resultStatus,
+            size: ProgressRingSize.inline,
+          );
+    final text = [
+      if (name.isNotEmpty) name,
+      if (stateLabel != null && stateLabel.isNotEmpty) stateLabel,
+      if (entry.title.isNotEmpty) entry.title,
+    ].join(', ');
+    final titleSpan = entry.title.isEmpty
+        ? ''
+        : name.isEmpty
+        ? entry.title
+        : ' · ${entry.title}';
+    return Semantics(
+      container: true,
+      label: text,
+      excludeSemantics: true,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 32),
+        padding: const EdgeInsets.fromLTRB(8, 6, 10, 6),
+        decoration: BoxDecoration(
+          color: colors['surface.page'],
+          borderRadius: BorderRadius.circular(PircRadius.md),
+          border: Border.all(color: colors['line.default']),
+        ),
+        child: Row(
+          spacing: PircSpacing.stackSm,
+          children: [
+            Icon(
+              LucideIcons.arrowRight,
+              size: 14,
+              color: colors['text.secondary'],
+            ),
+            Expanded(
+              child: Row(
+                spacing: 6,
+                children: [
+                  avatar,
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          if (name.isNotEmpty)
+                            TextSpan(
+                              text: name,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: colors['text.primary'],
+                              ),
+                            ),
+                          if (titleSpan.isNotEmpty) TextSpan(text: titleSpan),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 18 / 13,
+                        color: colors['text.secondary'],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            ?status,
+          ],
+        ),
+      ),
+    );
+  }
+
+  static List<PotEvent> _avatarEvents(
+    HandoffLabelEntry entry,
+    PotSummary? receiver,
+    WorkCardState? workState,
+    DateTime now,
+  ) {
+    if (receiver == null) return const [];
+    final nowMs = now.millisecondsSinceEpoch;
+    final applied = entry.appliedAt ?? entry.createdAt;
+    final at = DateTime.fromMillisecondsSinceEpoch(
+      applied > 0 && applied <= nowMs ? applied : 0,
+    );
+    final events = <PotEvent>[
+      PotHandoffEvent(
+        eventId: 'handoff:${entry.handoverId}:${entry.revision}',
+        at: at,
+        handoffId: entry.handoverId,
+        sourceThreadId: entry.threadId,
+        sourceMessageId: entry.messageId,
+        fromPotId: entry.fromPotId ?? '',
+        toPotId: receiver.id,
+        workId: entry.isWork ? entry.ref : '',
+        status: PotHandoffStatus.confirmed,
+        version: entry.revision,
+      ),
+    ];
+    if (entry.isWork) {
+      final state = switch (workState?.phase) {
+        WorkCardPhase.running || WorkCardPhase.stopping => PotWorkState.running,
+        WorkCardPhase.waiting => PotWorkState.waiting,
+        WorkCardPhase.completed => PotWorkState.completed,
+        WorkCardPhase.failed => PotWorkState.failed,
+        WorkCardPhase.cancelled => PotWorkState.cancelled,
+        _ => null,
+      };
+      if (state != null) {
+        events.add(
+          PotWorkEvent(
+            eventId: 'handoff-work:${entry.handoverId}:${entry.ref}',
+            at: at,
+            potId: receiver.id,
+            threadId: entry.threadId,
+            workId: entry.ref,
+            state: state,
+            version: 1,
+          ),
+        );
+      }
+    }
+    return events;
+  }
+}
+
+/// Height grow and fade over 300 ms (`enter`), or straight to the end under
+/// reduced motion and when motion is off.
+class _HandoffEntrance extends StatefulWidget {
+  const _HandoffEntrance({
+    super.key,
+    required this.animate,
+    required this.child,
+  });
+
+  final bool animate;
+  final Widget child;
+
+  @override
+  State<_HandoffEntrance> createState() => _HandoffEntranceState();
+}
+
+class _HandoffEntranceState extends State<_HandoffEntrance>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    animationBehavior: AnimationBehavior.preserve,
+  );
+  bool _started = false;
+  PircMotionPolicy _policy = const PircMotionPolicy(PircMotionLevel.full);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = PircMotionPolicy.of(context);
+    final first = !_started;
+    _policy = next;
+    if (first) {
+      _started = true;
+      if (!widget.animate) {
+        _controller.value = 1;
+      } else {
+        final duration = next.snap(PircMotion.enter);
+        if (duration == Duration.zero) {
+          _controller.value = 1;
+        } else {
+          _controller.duration = duration;
+          _controller.forward(from: 0);
+        }
+      }
+    } else if (_controller.isAnimating && !next.isFull) {
+      _controller.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (context, child) {
+        final curve = _policy.snapCurve(PircMotion.enterCurve);
+        final t = curve
+            .transform(_controller.value.clamp(0.0, 1.0))
+            .clamp(0.0, 1.0);
+        return ClipRect(
+          child: Align(
+            alignment: Alignment.topLeft,
+            heightFactor: t,
+            child: Opacity(opacity: t, child: child),
+          ),
+        );
+      },
+    );
+  }
+}

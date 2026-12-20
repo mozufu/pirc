@@ -119,12 +119,13 @@ class Bubble extends StatelessWidget {
     this.name,
     this.hostLabel,
     this.meta,
+    this.footer,
     this.rightSide = false,
     this.tint,
   }) : mine = false;
 
   /// The user's own message.
-  const Bubble.mine({super.key, required this.text, this.meta})
+  const Bubble.mine({super.key, required this.text, this.meta, this.footer})
     : mine = true,
       avatar = null,
       name = null,
@@ -143,6 +144,10 @@ class Bubble extends StatelessWidget {
 
   /// A small line under the text (12.5, muted).
   final String? meta;
+
+  /// Content under the bubble in the same column (a handoff label). It stays
+  /// outside the bubble body, so folding a long message never hides it.
+  final Widget? footer;
   final bool rightSide;
 
   /// The avatar colour (1–5) whose 18 % tints this bubble, or null.
@@ -199,27 +204,38 @@ class Bubble extends StatelessWidget {
     }
 
     if (mine) {
+      final bubble = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          color: colors['surface.bubble'],
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(18),
+            topRight: Radius.circular(18),
+            bottomLeft: Radius.circular(18),
+            bottomRight: Radius.circular(6),
+          ),
+        ),
+        child: content(),
+      );
       return Align(
         alignment: Alignment.centerRight,
         child: FractionallySizedBox(
           widthFactor: 0.82,
           alignment: Alignment.centerRight,
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-              decoration: BoxDecoration(
-                color: colors['surface.bubble'],
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(18),
-                  topRight: Radius.circular(18),
-                  bottomLeft: Radius.circular(18),
-                  bottomRight: Radius.circular(6),
+          child: footer == null
+              ? Align(alignment: Alignment.centerRight, child: bubble)
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  spacing: 4,
+                  children: [
+                    Align(alignment: Alignment.centerRight, child: bubble),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 282),
+                      child: footer,
+                    ),
+                  ],
                 ),
-              ),
-              child: content(),
-            ),
-          ),
         ),
       );
     }
@@ -280,6 +296,7 @@ class Bubble extends StatelessWidget {
               ),
             ),
           bubble,
+          ?footer,
         ],
       ),
     );

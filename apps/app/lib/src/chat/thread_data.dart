@@ -46,6 +46,16 @@ final handoverProvider = FutureProvider.autoDispose.family<Handover, String>((
   return DecisionsApi(requireApi(ref)).handover(id);
 });
 
+/// Applied handovers for confirmed handoff labels under messages. Handovers
+/// have no hint of their own: read again on `pots_changed` and
+/// `threads_changed`. Kept while the chat is open so scrolling back and
+/// backfill pages reuse the same facts.
+final handoversProvider = FutureProvider<List<Handover>>((ref) {
+  watchHint(ref, 'pots_changed');
+  watchHint(ref, 'threads_changed');
+  return DecisionsApi(requireApi(ref)).handovers(state: 'applied');
+});
+
 /// A conversation as the screen shows it: the thread and the messages
 /// loaded so far, oldest first.
 @immutable
