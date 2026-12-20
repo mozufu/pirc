@@ -323,7 +323,7 @@ no node protocol change; the features are announced as `features.threadReplies`
 
 ## 9. Work and results (UX-06, 07)
 
-- [ ] A work row that needs the user shows a compact outlined alert icon at the end instead of the "Needs you" (待你) text pill. Keep the warning tone and the accessible label, without repeating nearby state.
+- [x] A work row that needs the user shows a compact outlined alert icon at the end instead of the "Needs you" (待你) text pill. Keep the warning tone and the accessible label, without repeating nearby state.
 
 - [ ] `work/pot_bar.dart`, `work/conversation_screen.dart`, `work/timeline.dart`: change ordinary coordination into a low-contrast compact row. Keep the source, the takeover entry, who has control and the stop conditions. Give priority to pending approval, pending answer, errors and the necessary next step. Work stays document-style. Do not add a pot bubble, and do not restate the same state in several places.
 - [ ] Work can have both send and stop at the same time. Keep steer / queue, takeover confirmation, `canSend` and permissions. Entering from a notification, a work card or a handoff reads the latest state first. A new animation must not skip insufficient permission, handoff impact, single-use approval, stopping or delivery unknown.
