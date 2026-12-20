@@ -1025,6 +1025,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
       child: ThreadCardView(
         card: card,
         threadPots: widget.view.thread?.pots ?? const [],
+        animateWork: card is WorkSessionCard && animate,
       ),
     );
     // A work card comes with the line that says who asked for it.

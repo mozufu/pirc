@@ -28,6 +28,15 @@ void _setLive(ConversationFixture fixture, String? status) {
 void _hint(FakeGateway gateway, String type) =>
     gateway.socket('/api/hints')!.push({'type': type});
 
+/// A `sessions_changed` hint after a session's run facts changed carries its
+/// new activity time on the session list too.
+void _touchSession(ConversationFixture fixture, [String id = 's-nightly']) {
+  final session = fixture.workTab.sessions.firstWhere(
+    (item) => item['id'] == id,
+  );
+  session['updatedAt'] = ((session['updatedAt'] as int?) ?? 0) + 1000;
+}
+
 Uri _location(ProviderContainer container) =>
     container.read(routerProvider).routeInformationProvider.value.uri;
 
@@ -40,12 +49,32 @@ WorkCard _workCard(WidgetTester tester) =>
 ResultIndicator _indicator(WidgetTester tester) =>
     tester.widget<ResultIndicator>(_inCard(find.byType(ResultIndicator)));
 
+double _cardOpacity(WidgetTester tester, Key key) => tester
+    .widgetList<Opacity>(
+      find.descendant(of: find.byKey(key), matching: find.byType(Opacity)),
+    )
+    .first
+    .opacity;
+
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  Finder finder, {
+  Duration? step,
+}) async {
+  for (var i = 0; i < 120 && finder.evaluate().isEmpty; i++) {
+    await tester.pump(step ?? Duration.zero);
+  }
+  expect(finder, findsOneWidget);
+}
+
 Future<(FakeGateway, ProviderContainer)> _pump(
   WidgetTester tester,
   ConversationFixture fixture, {
   void Function(FakeGateway gateway)? configure,
   double width = 375,
   double height = 1600,
+  bool reduceMotion = true,
+  bool settle = true,
 }) async {
   final gateway = fixture.install();
   configure?.call(gateway);
@@ -56,7 +85,8 @@ Future<(FakeGateway, ProviderContainer)> _pump(
     height: height,
     location: '/chat?open=pot:p-butler',
     overrides: [clockProvider.overrideWithValue(() => fixedNow)],
-    reduceMotion: true,
+    reduceMotion: reduceMotion,
+    settle: settle,
   );
   return (gateway, container);
 }
@@ -221,6 +251,7 @@ void main() {
       'run': {'id': 'r1', 'status': 'interrupted'},
       'interactions': <Object?>[],
     };
+    _touchSession(fixture);
     _hint(gateway, 'sessions_changed');
     await tester.pumpAndSettle();
     expect(_workCard(tester).status, ResultStatus.cancelled);
@@ -281,42 +312,50 @@ void main() {
     }
   });
 
-  testWidgets('a reconnect hint re-reads an unknown result without resending', (
-    tester,
-  ) async {
-    final fixture = ConversationFixture();
-    _setLive(fixture, null);
-    var failed = true;
-    var snapshotReads = 0;
-    final (gateway, _) = await _pump(
-      tester,
-      fixture,
-      configure: (gateway) {
-        gateway.json['GET /api/sessions/s-nightly/snapshot'] = (_) {
-          snapshotReads++;
-          if (failed) return apiError(503, 'node_offline');
-          return {
-            'run': {'id': 'r1', 'status': 'succeeded'},
-            'interactions': <Object?>[],
+  testWidgets(
+    'a hint socket reconnect re-reads an unknown result without resending',
+    (tester) async {
+      final fixture = ConversationFixture();
+      _setLive(fixture, null);
+      var failed = true;
+      var snapshotReads = 0;
+      final (gateway, _) = await _pump(
+        tester,
+        fixture,
+        configure: (gateway) {
+          gateway.json['GET /api/sessions/s-nightly/snapshot'] = (_) {
+            snapshotReads++;
+            if (failed) return apiError(503, 'node_offline');
+            return {
+              'run': {'id': 'r1', 'status': 'succeeded'},
+              'interactions': <Object?>[],
+            };
           };
-        };
-      },
-    );
-    expect(_workCard(tester).status, ResultStatus.unknown);
-    expect(snapshotReads, 1);
+        },
+      );
+      expect(_workCard(tester).status, ResultStatus.unknown);
+      expect(snapshotReads, 1);
 
-    failed = false;
-    _hint(gateway, 'sessions_changed');
-    await tester.pumpAndSettle();
+      failed = false;
+      final hints = gateway.socket('/api/hints')!;
+      hints.serverClose(1006);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
 
-    expect(snapshotReads, 2);
-    expect(_workCard(tester).status, ResultStatus.partial);
-    expect(
-      _inCard(find.textContaining('Run finished', findRichText: true)),
-      findsOneWidget,
-    );
-    expect(gateway.sent('POST', '/api/sessions/s-nightly/commands'), isEmpty);
-  });
+      expect(
+        gateway.sockets.where((socket) => socket.target.path == '/api/hints'),
+        hasLength(2),
+      );
+      expect(snapshotReads, 2);
+      expect(_workCard(tester).status, ResultStatus.partial);
+      expect(
+        _inCard(find.textContaining('Run finished', findRichText: true)),
+        findsOneWidget,
+      );
+      expect(gateway.sent('POST', '/api/sessions/s-nightly/commands'), isEmpty);
+    },
+  );
 
   testWidgets('a pending interaction in the snapshot means waiting', (
     tester,
@@ -505,6 +544,7 @@ void main() {
         'run': {'id': 'r1', 'status': 'succeeded'},
         'interactions': <Object?>[],
       };
+      _touchSession(fixture);
       _hint(gateway, 'sessions_changed');
       await tester.pumpAndSettle();
       const finishedLabel =
@@ -541,4 +581,303 @@ void main() {
       semantics.dispose();
     },
   );
+  testWidgets(
+    'an unrelated sessions_changed hint does not re-read idle work snapshots',
+    (tester) async {
+      final fixture = ConversationFixture();
+      fixture.workTab.sessions.add(
+        sessionJson(
+          's-second',
+          'Second work',
+          node: 'CI-runner',
+          updatedAt: at(10, 48),
+        ),
+      );
+      fixture.messages.add(
+        messageJson(
+          6,
+          '',
+          authorKind: 'system',
+          card: {'kind': 'work', 'workId': 'w2', 'sessionId': 's-second'},
+          createdAt: at(10, 48),
+        ),
+      );
+      _setLive(fixture, null);
+      var w1Reads = 0;
+      var w2Reads = 0;
+      final (gateway, _) = await _pump(
+        tester,
+        fixture,
+        configure: (gateway) {
+          gateway.json['GET /api/pot-works/w2'] = (_) => {
+            'work': {
+              'id': 'w2',
+              'potId': 'p-tester',
+              'sessionId': 's-second',
+              'workspaceId': 'ci:pirc',
+              'title': 'Second work',
+              'state': 'open',
+            },
+          };
+          gateway.json['GET /api/sessions/s-nightly/snapshot'] = (_) {
+            w1Reads++;
+            return {
+              'run': {'id': 'r1', 'status': 'succeeded'},
+              'interactions': <Object?>[],
+            };
+          };
+          gateway.json['GET /api/sessions/s-second/snapshot'] = (_) {
+            w2Reads++;
+            return {
+              'run': {'id': 'r2', 'status': 'succeeded'},
+              'interactions': <Object?>[],
+            };
+          };
+        },
+      );
+      const secondKey = ValueKey('card-work-w2');
+      expect(_workCard(tester).status, ResultStatus.partial);
+      expect(
+        tester.widget<WorkCard>(find.byKey(secondKey)).status,
+        ResultStatus.partial,
+      );
+      expect((w1Reads, w2Reads), (1, 1));
+
+      final sessionsReads = gateway.sent('GET', '/api/sessions').length;
+      _touchSession(fixture, 's-ipad');
+      _hint(gateway, 'sessions_changed');
+      await tester.pumpAndSettle();
+      expect(
+        gateway.sent('GET', '/api/sessions').length,
+        greaterThan(sessionsReads),
+      );
+      expect((w1Reads, w2Reads), (1, 1));
+
+      // An unrelated hint with no session-list change still leaves them alone.
+      _hint(gateway, 'sessions_changed');
+      await tester.pumpAndSettle();
+      expect((w1Reads, w2Reads), (1, 1));
+
+      // The target session's own activity changed: only its snapshot reloads.
+      _touchSession(fixture);
+      _hint(gateway, 'sessions_changed');
+      await tester.pumpAndSettle();
+      expect((w1Reads, w2Reads), (2, 1));
+      expect(_workCard(tester).status, ResultStatus.partial);
+      expect(
+        tester.widget<WorkCard>(find.byKey(secondKey)).status,
+        ResultStatus.partial,
+      );
+    },
+  );
+
+  testWidgets(
+    'a failed refresh turns a previous terminal outcome into unknown, and '
+    'Check again recovers it',
+    (tester) async {
+      final fixture = ConversationFixture();
+      _setLive(fixture, null);
+      var fail = false;
+      var reads = 0;
+      var snapshot = <String, Object?>{
+        'run': {'id': 'r1', 'status': 'succeeded'},
+        'interactions': <Object?>[],
+      };
+      final (gateway, _) = await _pump(
+        tester,
+        fixture,
+        configure: (gateway) {
+          gateway.json['GET /api/sessions/s-nightly/snapshot'] = (_) {
+            reads++;
+            if (fail) return apiError(503, 'node_offline');
+            return snapshot;
+          };
+        },
+      );
+      expect(reads, 1);
+      expect(_workCard(tester).status, ResultStatus.partial);
+      expect(
+        _inCard(find.textContaining('Run finished', findRichText: true)),
+        findsOneWidget,
+      );
+
+      fail = true;
+      _touchSession(fixture);
+      _hint(gateway, 'sessions_changed');
+      await tester.pumpAndSettle();
+      expect(reads, 2);
+      expect(_workCard(tester).status, ResultStatus.unknown);
+      expect(_indicator(tester).status, ResultStatus.unknown);
+      expect(
+        _inCard(find.textContaining('Result unknown', findRichText: true)),
+        findsOneWidget,
+      );
+      expect(
+        _inCard(find.textContaining('Run finished', findRichText: true)),
+        findsNothing,
+      );
+      expect(find.text('Check again'), findsOneWidget);
+
+      fail = false;
+      snapshot = {
+        'run': {
+          'id': 'r1',
+          'status': 'failed',
+          'failureReason': 'Refreshed failure',
+        },
+        'interactions': <Object?>[],
+      };
+      await tester.tap(find.text('Check again'));
+      await tester.pumpAndSettle();
+      expect(reads, 3);
+      expect(_workCard(tester).status, ResultStatus.failed);
+      expect(_inCard(find.text('Refreshed failure')), findsOneWidget);
+      expect(find.text('Check again'), findsNothing);
+      expect(gateway.sent('POST', '/api/sessions/s-nightly/commands'), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'a work card inserted by a new message unfolds once; history stays static',
+    (tester) async {
+      final fixture = ConversationFixture();
+      fixture.workTab.sessions.add(
+        sessionJson(
+          's-second',
+          'Second work',
+          node: 'CI-runner',
+          runStatus: 'waiting_input',
+          updatedAt: at(10, 50),
+        ),
+      );
+      final (gateway, _) = await _pump(
+        tester,
+        fixture,
+        reduceMotion: false,
+        settle: false,
+        height: 1200,
+        configure: (gateway) {
+          gateway.json['GET /api/pot-works/w2'] = (_) => {
+            'work': {
+              'id': 'w2',
+              'potId': 'p-tester',
+              'sessionId': 's-second',
+              'workspaceId': 'ci:pirc',
+              'title': 'Second work',
+              'state': 'open',
+            },
+          };
+        },
+      );
+      await _pumpUntil(
+        tester,
+        find.byKey(_cardKey),
+        step: const Duration(milliseconds: 10),
+      );
+      expect(_cardOpacity(tester, _cardKey), 1);
+      expect(tester.getSize(find.byKey(_cardKey)).height, greaterThan(0));
+
+      fixture.messages.add(
+        messageJson(
+          6,
+          '',
+          authorKind: 'system',
+          card: {'kind': 'work', 'workId': 'w2', 'sessionId': 's-second'},
+          createdAt: at(10, 50),
+        ),
+      );
+      _hint(gateway, 'threads_changed');
+      const newKey = ValueKey('card-work-w2');
+      await _pumpUntil(
+        tester,
+        find.byKey(newKey),
+        step: const Duration(milliseconds: 1),
+      );
+      final firstHeight = tester.getSize(find.byKey(newKey)).height;
+      final firstOpacity = _cardOpacity(tester, newKey);
+      expect(firstOpacity, lessThan(1));
+      expect(firstHeight, greaterThanOrEqualTo(0));
+
+      await tester.pump(const Duration(milliseconds: 150));
+      final midHeight = tester.getSize(find.byKey(newKey)).height;
+      final midOpacity = _cardOpacity(tester, newKey);
+      expect(midHeight, greaterThan(firstHeight));
+      expect(midOpacity, greaterThan(firstOpacity));
+      expect(midOpacity, lessThan(1));
+
+      await tester.pump(const Duration(milliseconds: 150));
+      final fullHeight = tester.getSize(find.byKey(newKey)).height;
+      expect(fullHeight, greaterThan(midHeight));
+      expect(_cardOpacity(tester, newKey), 1);
+      expect(_cardOpacity(tester, _cardKey), 1);
+    },
+  );
+
+  testWidgets('a backfilled older work card is static when it first appears', (
+    tester,
+  ) async {
+    final fixture = ConversationFixture();
+    fixture.messages = [
+      messageJson(5, 'Anything new?', authorKind: 'user', createdAt: at(9)),
+    ];
+    final (gateway, _) = await _pump(tester, fixture);
+    expect(find.byKey(_cardKey), findsNothing);
+
+    fixture.messages.insert(
+      0,
+      messageJson(
+        4,
+        '',
+        authorKind: 'system',
+        card: {'kind': 'work', 'workId': 'w1', 'sessionId': 's-nightly'},
+        createdAt: at(8),
+      ),
+    );
+    _hint(gateway, 'threads_changed');
+    await _pumpUntil(tester, find.byKey(_cardKey));
+    expect(_cardOpacity(tester, _cardKey), 1);
+    expect(tester.getSize(find.byKey(_cardKey)).height, greaterThan(0));
+  });
+
+  testWidgets('history and recycled work-card rows stay at the end state', (
+    tester,
+  ) async {
+    final fixture = ConversationFixture();
+    fixture.messages = [
+      messageJson(
+        1,
+        '',
+        authorKind: 'system',
+        card: {'kind': 'work', 'workId': 'w1', 'sessionId': 's-nightly'},
+        createdAt: at(8),
+      ),
+      for (var i = 2; i <= 45; i++)
+        messageJson(
+          i,
+          'History message $i',
+          authorId: 'p-butler',
+          createdAt: at(8, i),
+        ),
+    ];
+    final (_, _) = await _pump(tester, fixture, height: 600);
+    expect(find.byKey(_cardKey), findsNothing);
+
+    final scrollable = find.descendant(
+      of: find.byKey(const ValueKey('thread-list')),
+      matching: find.byType(Scrollable),
+    );
+    final position = tester.state<ScrollableState>(scrollable).position;
+    position.jumpTo(position.maxScrollExtent);
+    await _pumpUntil(tester, find.byKey(_cardKey));
+    expect(_cardOpacity(tester, _cardKey), 1);
+    expect(tester.getSize(find.byKey(_cardKey)).height, greaterThan(0));
+
+    position.jumpTo(0);
+    await tester.pump();
+    expect(find.byKey(_cardKey), findsNothing);
+    position.jumpTo(position.maxScrollExtent);
+    await _pumpUntil(tester, find.byKey(_cardKey));
+    expect(_cardOpacity(tester, _cardKey), 1);
+    expect(tester.getSize(find.byKey(_cardKey)).height, greaterThan(0));
+  });
 }

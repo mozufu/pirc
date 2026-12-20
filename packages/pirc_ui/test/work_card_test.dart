@@ -47,6 +47,7 @@ WorkCard _card({
   String? actionLabel,
   VoidCallback? onAction,
   bool actionBusy = false,
+  bool animateIn = true,
 }) => WorkCard(
   key: _cardKey,
   identity: identity,
@@ -60,6 +61,7 @@ WorkCard _card({
   actionLabel: actionLabel,
   onAction: onAction,
   actionBusy: actionBusy,
+  animateIn: animateIn,
 );
 
 double _height(WidgetTester tester) =>
@@ -99,6 +101,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 150));
     expect(_height(tester), full);
     expect(_revealOpacity(tester), 1);
+  });
+
+  testWidgets('animateIn false starts at the end state without a reveal', (
+    tester,
+  ) async {
+    final preference = ValueNotifier(PircMotionPreference.full);
+    addTearDown(preference.dispose);
+    await _pumpMotion(tester, preference, _card(animateIn: false));
+    expect(_height(tester), greaterThan(0));
+    expect(_revealOpacity(tester), 1);
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
   testWidgets(

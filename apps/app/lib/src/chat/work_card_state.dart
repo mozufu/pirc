@@ -70,16 +70,77 @@ class WorkRunFacts {
       failureReason != null && failureReason!.isNotEmpty;
 }
 
-/// A read-only snapshot for one work card's session. It watches
-/// `sessions_changed` (a run ends, asks for input, or the app reconnects) and
-/// is auto-disposed when the card is no longer built.
+/// The fields of one session that can change its run facts. A global
+/// `sessions_changed` hint re-reads the session list, but only a change to
+/// this session's stamp makes its work card re-read the snapshot.
+typedef SessionRunStamp = (int updatedAt, String runStatus, String runnerState);
+
+SessionRunStamp _sessionRunStamp(Session? session) => session == null
+    ? (-1, '', '')
+    : (session.updatedAt, session.runStatus ?? '', session.runnerState);
+
+/// Counts hint-socket reconnects after the first connection. A reconnect
+/// bumps every hint kind, so a plain hint revision cannot tell it apart from
+/// an unrelated `sessions_changed`; this listener tracks the hint socket
+/// state instead. A full connection reconnect also changes the API client
+/// watched by [requireApi].
+final _hintReconnectProvider = NotifierProvider<_HintReconnect, int>(
+  _HintReconnect.new,
+);
+
+class _HintReconnect extends Notifier<int> {
+  var _seenConnected = false;
+  var _count = 0;
+
+  @override
+  int build() {
+    // A provider first built while a previous connection's socket is
+    // reconnecting still counts that next open as a reconnect. Only the very
+    // first connection of the app (no hint revision yet) is not one.
+    _seenConnected =
+        ref.read(hintsProvider) == EventConnectionState.connected ||
+        ref.read(hintRevisionsProvider).isNotEmpty;
+    ref.listen(hintsProvider, (_, next) {
+      if (next != EventConnectionState.connected) return;
+      if (_seenConnected) {
+        _count++;
+        state = _count;
+      } else {
+        _seenConnected = true;
+      }
+    });
+    return _count;
+  }
+}
+
+/// A read-only snapshot for one work session, kept auto-disposed with the
+/// visible card that watches it.
+///
+/// It re-reads only for this session: a change to its own `updatedAt`,
+/// `runStatus` or `runnerState`, a connection change (the API client used by
+/// [requireApi]), or a real hint-socket reconnect. An unrelated
+/// `sessions_changed` hint re-reads the session list but leaves this
+/// provider untouched. The explicit card action (`Check again`) invalidates
+/// it directly.
 ///
 /// Running cards do not watch this: their live status from `GET /api/sessions`
 /// is already authoritative and avoids fetching the session's history while
 /// it grows. Only a visible card whose run is no longer live reads this.
 final workRunFactsProvider = FutureProvider.autoDispose
     .family<WorkRunFacts, String>((ref, sessionId) {
-      watchHint(ref, 'sessions_changed');
+      ref.watch(
+        sessionsProvider.select((sessions) {
+          Session? target;
+          for (final session in sessions.value ?? const <Session>[]) {
+            if (session.id == sessionId) {
+              target = session;
+              break;
+            }
+          }
+          return _sessionRunStamp(target);
+        }),
+      );
+      ref.watch(_hintReconnectProvider);
       final api = requireApi(ref);
       return _readWorkRunFacts(api, sessionId);
     });
@@ -89,6 +150,28 @@ Future<WorkRunFacts> _readWorkRunFacts(ApiClient api, String sessionId) async {
     '/api/sessions/${Uri.encodeComponent(sessionId)}/snapshot',
   );
   return WorkRunFacts.fromSnapshot(raw);
+}
+
+/// The run facts that are current for one card. Riverpod keeps the previous
+/// value on an `AsyncError`; a failed refresh must become unknown with a
+/// query entry, never keep presenting an earlier terminal outcome as current.
+@immutable
+class WorkRunLookup {
+  const WorkRunLookup._(this.facts, this.loading);
+
+  factory WorkRunLookup.of(
+    AsyncValue<WorkRunFacts>? value, {
+    required bool needed,
+  }) {
+    if (!needed) return const WorkRunLookup._(null, false);
+    if (value == null) return const WorkRunLookup._(null, true);
+    if (value.hasError) return const WorkRunLookup._(null, false);
+    if (value.hasValue) return WorkRunLookup._(value.value, false);
+    return WorkRunLookup._(null, value.isLoading);
+  }
+
+  final WorkRunFacts? facts;
+  final bool loading;
 }
 
 /// The UX-07 states of a work card, derived only from real fields.

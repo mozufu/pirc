@@ -9,9 +9,10 @@ import 'result_indicator.dart';
 
 /// `e-work` / F §5.6: a work conversation inside a pot conversation.
 ///
-/// The card unfolds from height 0 with a fade over [PircMotion.enter]
-/// (300 ms). Under reduced motion the final height is kept and only a 150 ms
-/// linear fade runs; with motion off it appears at once. The [status] mark is
+/// With [WorkCard.animateIn] true the card unfolds from height 0 with a fade
+/// over [PircMotion.enter] (300 ms). Under reduced motion the final height is
+/// kept and only a 150 ms linear fade runs; with motion off or animateIn false
+/// it appears at once. The [status] mark is
 /// the shared [ResultIndicator]: a running [ProgressRing], neutral or an
 /// error/abort/waiting/unknown symbol. The result text and [detail] update
 /// in place and never wait for the indicator: a new [detail] floats up 8 and
@@ -38,6 +39,7 @@ class WorkCard extends StatefulWidget {
     this.actionLabel,
     this.onAction,
     this.actionBusy = false,
+    this.animateIn = true,
   });
 
   final String title;
@@ -76,6 +78,11 @@ class WorkCard extends StatefulWidget {
   /// Disables the query action while a read is in flight.
   final bool actionBusy;
 
+  /// Whether the card unfolds when first mounted. New conversation content
+  /// passes true; history, backfill and recycled rows pass false so they are
+  /// shown at their end state without replay.
+  final bool animateIn;
+
   @override
   State<WorkCard> createState() => _WorkCardState();
 }
@@ -110,7 +117,7 @@ class _WorkCardState extends State<WorkCard> with TickerProviderStateMixin {
     final tickerEnabled = TickerMode.valuesOf(context).enabled;
     final first = !_started;
     _policy = next;
-    if (next.isOff || !tickerEnabled) {
+    if (next.isOff || !tickerEnabled || !widget.animateIn) {
       _reveal.stop();
       _reveal.value = 1;
       _started = true;

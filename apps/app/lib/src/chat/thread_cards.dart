@@ -27,10 +27,14 @@ class ThreadCardView extends StatelessWidget {
     required this.card,
     this.threadPots = const [],
     this.body = '',
+    this.animateWork = false,
   });
 
   final ThreadCard card;
   final List<String> threadPots;
+
+  /// Passes the list's new-message flag to a work card only.
+  final bool animateWork;
 
   /// The message's text: shown for a card this app does not know.
   final String body;
@@ -39,7 +43,10 @@ class ThreadCardView extends StatelessWidget {
   Widget build(BuildContext context) => switch (card) {
     ModelApprovalCard(:final approvalId) => ApprovalCardView(id: approvalId),
     BudgetRequestCard(:final requestId) => BudgetCardView(id: requestId),
-    final WorkSessionCard work => WorkCardView(card: work),
+    final WorkSessionCard work => WorkCardView(
+      card: work,
+      animate: animateWork,
+    ),
     HandoverCard(:final handoverId) => HandoverCardView(id: handoverId),
     LoopGuardCard(:final rootId) => LoopGuardCardView(
       rootId: rootId,
@@ -598,8 +605,13 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
 /// normal run ending is a neutral completion, not proof that its task or
 /// tests succeeded.
 class WorkCardView extends ConsumerWidget {
-  const WorkCardView({super.key, required this.card});
+  const WorkCardView({super.key, required this.card, this.animate = false});
+
   final WorkSessionCard card;
+
+  /// True only for a work card message that just arrived in this list; the
+  /// card then unfolds once. History, backfill and recycled rows stay static.
+  final bool animate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -645,9 +657,9 @@ class WorkCardView extends ConsumerWidget {
     final AsyncValue<WorkRunFacts>? runValue = needsRun
         ? ref.watch(workRunFactsProvider(card.sessionId))
         : null;
-    final run = runValue?.value;
-    final waitingForRun =
-        needsRun && run == null && (runValue?.isLoading ?? true);
+    final runLookup = WorkRunLookup.of(runValue, needed: needsRun);
+    final run = runLookup.facts;
+    final waitingForRun = runLookup.loading;
     final loading =
         (workValue.isLoading && work == null) ||
         (sessionsValue.isLoading && !sessionsResolved);
@@ -734,6 +746,7 @@ class WorkCardView extends ConsumerWidget {
       actionLabel: canQuery ? l10n.cardWorkCheckAgain : null,
       onAction: canQuery ? query : null,
       actionBusy: canQuery && (runValue?.isLoading ?? false),
+      animateIn: animate,
     );
   }
 }
