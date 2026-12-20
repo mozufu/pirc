@@ -58,7 +58,7 @@ The UX-05 layout rules apply from stage 0. When a shared control is created, app
 | Setting                             | Default and boundary                                                                                                                                                                               |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Motion effects                      | Follow system / Full / Reduced / Off. The effective strength is the lower of what the system allows and what the App selects. When off, no visual transitions, loops or per-character display run. |
-| Avatar movement                     | On. Skipped for reduced motion, off, no visible start or end point, or both columns visible at once.                                                                                               |
+| Avatar movement                     | Off by default and can be turned on in Settings. An explicit saved choice persists. Skipped for reduced motion, motion off, no visible start or end point, or both columns visible at once.        |
 | Show replies character by character | Off. It is a way of displaying content that has already been received. It does not fake streaming and does not block the next step.                                                                |
 | Allow pots to express proactively   | **Off**. When on, it applies only to current chat events received afterward. Turning it off removes proactive expressions immediately.                                                             |
 | Natural idle motion                 | On. Turning it off stops only the idle blinking and the special small actions.                                                                                                                     |
@@ -322,6 +322,8 @@ no node protocol change; the features are announced as `features.threadReplies`
 | ≥1200           | List persistent, conversation width capped at 760, settings 720, right column expanded 400                            | hover, right-click, keyboard, visible focus; switching does not push a whole page |
 
 ## 9. Work and results (UX-06, 07)
+
+- [ ] A work row that needs the user shows a compact outlined alert icon at the end instead of the "Needs you" (待你) text pill. Keep the warning tone and the accessible label, without repeating nearby state.
 
 - [ ] `work/pot_bar.dart`, `work/conversation_screen.dart`, `work/timeline.dart`: change ordinary coordination into a low-contrast compact row. Keep the source, the takeover entry, who has control and the stop conditions. Give priority to pending approval, pending answer, errors and the necessary next step. Work stays document-style. Do not add a pot bubble, and do not restate the same state in several places.
 - [ ] Work can have both send and stop at the same time. Keep steer / queue, takeover confirmation, `canSend` and permissions. Entering from a notification, a work card or a handoff reads the latest state first. A new animation must not skip insufficient permission, handoff impact, single-use approval, stopping or delivery unknown.
