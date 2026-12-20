@@ -347,6 +347,8 @@ void main() {
         CheckReason.gatewayRestarted,
       );
       expect(CheckReason.parse('no_answer'), CheckReason.noAnswer);
+      expect(CheckReason.parse('superseded'), CheckReason.superseded);
+      expect(CheckReason.parse('stopped'), CheckReason.stopped);
       expect(CheckReason.parse('from_the_future'), CheckReason.other);
     });
   });

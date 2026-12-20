@@ -2,7 +2,7 @@ import '../api_client.dart';
 import '../json.dart';
 import '../models/run_checks.dart';
 
-/// Verification checks (P79): a project's declared checks, the rounds of a
+/// Verification checks (P79): an account's declared checks for a project, the rounds of a
 /// run, and checking again. Needs `features.runChecks` of
 /// `GET /api/capabilities` ([Capabilities.supportsRunChecks]); a Gateway
 /// without it answers these routes 404.
@@ -12,14 +12,14 @@ class RunChecksApi {
 
   static String _id(String id) => Uri.encodeComponent(id);
 
-  /// The checks a project declares (none, with revision 0, until the owner
+  /// The checks the account declares for a project (none, with revision 0, until it
   /// declares some).
   Future<ChecksSettings> settings(String workspaceId) async =>
       ChecksSettings.fromJson(
         await api.get('/api/workspaces/${_id(workspaceId)}/checks'),
       );
 
-  /// Replace a project's declared checks. [revision] is the one read with
+  /// Replace the account's declared checks for a project. [revision] is the one read with
   /// them: a newer one on the Gateway refuses the save (409 `stale_checks`).
   /// [timeoutSeconds] is each check's limit; omitted, the default. An empty
   /// list clears the declaration. Refused with 400 when a bound is not met

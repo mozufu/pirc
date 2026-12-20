@@ -69,6 +69,14 @@ enum CheckReason {
   /// No report came before the round's deadline.
   noAnswer,
 
+  /// The session started a new run, so the round was stopped: the agent would
+  /// be changing the workspace under the commands. Never replaced by a late
+  /// result; offer to check again.
+  superseded,
+
+  /// The session was stopped, and the round with it. As [superseded].
+  stopped,
+
   /// A code from a newer Gateway.
   other;
 
@@ -81,6 +89,8 @@ enum CheckReason {
     'node_lost' => nodeLost,
     'gateway_restarted' => gatewayRestarted,
     'no_answer' => noAnswer,
+    'superseded' => superseded,
+    'stopped' => stopped,
     _ => other,
   };
 }
@@ -340,7 +350,7 @@ class CheckLimits {
   final int outputTailBytes;
 }
 
-/// A project's declared checks (`/api/workspaces/{id}/checks`).
+/// The checks the account declares for a project (`/api/workspaces/{id}/checks`).
 @immutable
 class ChecksSettings {
   const ChecksSettings({
