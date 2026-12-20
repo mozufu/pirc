@@ -231,6 +231,14 @@ no node protocol change; the features are announced as `features.threadReplies`
       replies stay listed for 10 minutes, at most 50 per thread. After a Gateway
       restart a run in progress shows `thinking` until it ends, because the first
       output is tracked in memory. The app part is still open.
+- [ ] **Landed (Gateway and `pirc_client`, `ca674719..364ede78`).** Schema 1139,
+      an index on `pot_handovers(message_id)`. Each message of
+      `GET /api/threads/{id}/messages` (and of a pot's `sent` view) carries
+      `handovers`, the confirmed handovers made from it, so a page of older
+      messages keeps its labels without `GET /api/handovers` (which lists only the
+      latest 200). Announced as `features.messageHandovers` version 1;
+      `ThreadMessage.handovers` and `Capabilities.messageHandovers` in
+      `pirc_client`. The label itself is stage 7.
 - [ ] **Order.** Stage 4 goes first (its Gateway part landed in `8efaae1e`). The two
       checks above were reported to the owner on 2026-12-19; stage 5 can start.
 
