@@ -52,11 +52,18 @@ class ThreadHandoffKey {
 class HandoffLabelIndex {
   const HandoffLabelIndex(this._byMessage);
 
+  static const empty = HandoffLabelIndex({});
+
   factory HandoffLabelIndex.fromHandovers(
     Iterable<Handover> handovers, {
     required String threadId,
+    bool backfill = false,
   }) {
-    final grouped = handoffLabelsByMessage(handovers, threadId: threadId);
+    final grouped = handoffLabelsByMessage(
+      handovers,
+      threadId: threadId,
+      backfill: backfill,
+    );
     return HandoffLabelIndex({
       for (final MapEntry(:key, :value) in grouped.entries)
         key: List<HandoffLabelEntry>.unmodifiable(value),
@@ -67,6 +74,37 @@ class HandoffLabelIndex {
 
   List<HandoffLabelEntry> forMessage(String messageId) =>
       _byMessage[messageId] ?? const [];
+
+  /// Adds [extra] to the existing messages without rebuilding messages it
+  /// does not mention. Entries stay oldest handover first, keeping original
+  /// item order for one handover.
+  HandoffLabelIndex mergedWith(HandoffLabelIndex extra) {
+    if (extra._byMessage.isEmpty) return this;
+    final merged = Map<String, List<HandoffLabelEntry>>.from(_byMessage);
+    for (final MapEntry(:key, :value) in extra._byMessage.entries) {
+      final existing = merged[key];
+      if (existing == null || existing.isEmpty) {
+        merged[key] = value;
+        continue;
+      }
+      final combined =
+          <(int, HandoffLabelEntry)>[
+            for (var i = 0; i < existing.length; i++) (i, existing[i]),
+            for (var i = 0; i < value.length; i++)
+              (existing.length + i, value[i]),
+          ]..sort((a, b) {
+            final x = a.$2;
+            final y = b.$2;
+            var order = x.createdAt.compareTo(y.createdAt);
+            if (order != 0) return order;
+            order = x.handoverId.compareTo(y.handoverId);
+            if (order != 0) return order;
+            return a.$1.compareTo(b.$1);
+          });
+      merged[key] = List.unmodifiable([for (final item in combined) item.$2]);
+    }
+    return HandoffLabelIndex(Map.unmodifiable(merged));
+  }
 }
 
 /// One bubble's view of the index, comparable so unchanged messages do not
@@ -109,6 +147,34 @@ List<String> supplementalHandoverIds(
   return missing.sublist(missing.length - maxSupplementalHandovers);
 }
 
+typedef _ListIndexKey = (ApiClient, String);
+typedef _SupplementKey = (String, String);
+
+final _listedHandoffIndexProvider = Provider.autoDispose
+    .family<AsyncValue<HandoffLabelIndex>, _ListIndexKey>((ref, key) {
+      final (api, threadId) = key;
+      final listed = ref.watch(handoversProvider(api));
+      final list = listed.value;
+      if (listed.isLoading && list == null) {
+        return const AsyncLoading<HandoffLabelIndex>();
+      }
+      return AsyncData(
+        HandoffLabelIndex.fromHandovers(list ?? const [], threadId: threadId),
+      );
+    });
+
+final _supplementalHandoffIndexProvider = Provider.autoDispose
+    .family<HandoffLabelIndex?, _SupplementKey>((ref, key) {
+      final (threadId, id) = key;
+      final handover = ref.watch(handoverProvider(id)).value;
+      if (handover == null) return null;
+      return HandoffLabelIndex.fromHandovers(
+        [handover],
+        threadId: threadId,
+        backfill: true,
+      );
+    });
+
 /// The confirmed labels of one thread, grouped once per thread and selected
 /// per message by the labels' widgets.
 ///
@@ -117,6 +183,9 @@ List<String> supplementalHandoverIds(
 /// handover is read through the existing [handoverProvider] by that ID. Only
 /// distinct missing card IDs in the loaded messages are read, newest first,
 /// at most [maxSupplementalHandovers]; never the full owner-wide history.
+/// Known labels are emitted from the list immediately; slow supplemental
+/// reads merge in later as historic labels, each watching only its own
+/// derived label index instead of the full handover object.
 final handoffLabelIndexProvider = Provider.autoDispose
     .family<AsyncValue<HandoffLabelIndex>, ThreadHandoffKey>((ref, key) {
       final api = ref.watch(apiProvider);
@@ -126,25 +195,19 @@ final handoffLabelIndexProvider = Provider.autoDispose
       if (listed.isLoading && list == null) {
         return const AsyncLoading<HandoffLabelIndex>();
       }
+      var index =
+          ref.watch(_listedHandoffIndexProvider((api, key.threadId))).value ??
+          HandoffLabelIndex.empty;
       final known = <String>{
         if (list != null)
           for (final handover in list) handover.id,
       };
       final missing = supplementalHandoverIds(key.cardIds, known);
-      final supplements = <String, AsyncValue<Handover>>{};
       for (final id in missing) {
-        supplements[id] = ref.watch(handoverProvider(id));
+        final extra = ref.watch(
+          _supplementalHandoffIndexProvider((key.threadId, id)),
+        );
+        if (extra != null) index = index.mergedWith(extra);
       }
-      if (supplements.values.any(
-        (value) => value.isLoading && value.value == null,
-      )) {
-        return const AsyncLoading<HandoffLabelIndex>();
-      }
-      final records = <Handover>[
-        ...?list,
-        for (final value in supplements.values) ?value.value,
-      ];
-      return AsyncData(
-        HandoffLabelIndex.fromHandovers(records, threadId: key.threadId),
-      );
+      return AsyncData(index);
     });

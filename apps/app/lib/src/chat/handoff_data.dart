@@ -22,6 +22,7 @@ class HandoffLabelEntry {
     required this.kind,
     required this.ref,
     required this.title,
+    this.backfill = false,
   });
 
   final String handoverId;
@@ -44,6 +45,11 @@ class HandoffLabelEntry {
   /// The item's public label; for work it is the work title.
   final String title;
 
+  /// True when this record was read by ID for an older loaded card rather
+  /// than from the latest list; such a late response is history, not a new
+  /// live confirmation, and must not replay its entrance.
+  final bool backfill;
+
   bool get isWork => kind == 'work' && ref.isNotEmpty;
   bool get toPot => toKind == 'pot' && (toPotId ?? '').isNotEmpty;
 
@@ -65,7 +71,8 @@ class HandoffLabelEntry {
           other.revision == revision &&
           other.kind == kind &&
           other.ref == ref &&
-          other.title == title;
+          other.title == title &&
+          other.backfill == backfill;
 
   @override
   int get hashCode => Object.hash(
@@ -81,6 +88,7 @@ class HandoffLabelEntry {
     kind,
     ref,
     title,
+    backfill,
   );
 }
 
@@ -92,6 +100,7 @@ class HandoffLabelEntry {
 List<HandoffLabelEntry> handoffLabelsForThread(
   Iterable<Handover> handovers, {
   required String threadId,
+  bool backfill = false,
 }) {
   if (threadId.isEmpty) return const [];
   final latestById = <String, Handover>{};
@@ -141,6 +150,7 @@ List<HandoffLabelEntry> handoffLabelsForThread(
           kind: held.kind,
           ref: held.ref,
           title: held.label,
+          backfill: backfill,
         ),
       );
     }
@@ -152,9 +162,14 @@ List<HandoffLabelEntry> handoffLabelsForThread(
 Map<String, List<HandoffLabelEntry>> handoffLabelsByMessage(
   Iterable<Handover> handovers, {
   required String threadId,
+  bool backfill = false,
 }) {
   final grouped = <String, List<HandoffLabelEntry>>{};
-  for (final entry in handoffLabelsForThread(handovers, threadId: threadId)) {
+  for (final entry in handoffLabelsForThread(
+    handovers,
+    threadId: threadId,
+    backfill: backfill,
+  )) {
     (grouped[entry.messageId] ??= []).add(entry);
   }
   return grouped;

@@ -71,7 +71,10 @@ class _MessageHandoffLabelsState extends ConsumerState<MessageHandoffLabels> {
     if (seen == null) {
       _seen = {...keys};
     } else {
-      added.addAll(keys.difference(seen));
+      for (final entry in entries) {
+        if (seen.contains(entry.key) || entry.backfill) continue;
+        added.add(entry.key);
+      }
       _seen = {...keys};
     }
     if (entries.isEmpty) return const SizedBox.shrink();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'chat_fixtures.dart';
 import 'harness.dart';
 import 'work_fixtures.dart';
@@ -128,6 +130,10 @@ class HandoffFixture extends GroupFixture {
   /// latest-200 owner-wide limit while older IDs remain readable one by one.
   List<Map<String, Object?>>? handoverList;
 
+  /// Gates on single-ID handover reads, so a test can hold one supplemental
+  /// response while the known list renders.
+  final handoverGates = <String, Completer<void>>{};
+
   /// Works returned by `GET /api/pot-works/{id}`.
   late List<Map<String, Object?>> works;
 
@@ -186,7 +192,12 @@ class HandoffFixture extends GroupFixture {
       final id = request.path.substring(prefix.length);
       if (id.contains('/')) return null;
       for (final handover in handovers) {
-        if (handover['id'] == id) return reply(200, {'handover': handover});
+        if (handover['id'] != id) continue;
+        final gate = handoverGates[id];
+        if (gate != null) {
+          return gate.future.then((_) => reply(200, {'handover': handover}));
+        }
+        return reply(200, {'handover': handover});
       }
       return apiError(404, 'not_found', 'Handover not found');
     });

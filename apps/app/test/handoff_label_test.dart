@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -769,6 +771,95 @@ void main() {
     expect(gateway.sent('GET', '/api/handovers/h-old'), hasLength(1));
     expect(gateway.sent('GET', '/api/handovers/h-newer'), isEmpty);
     expect(gateway.sent('GET', '/api/handovers'), hasLength(1));
+  });
+
+  appTest('a delayed supplemental read keeps known labels visible and merges '
+      'the historic label without replay', (tester) async {
+    final fixture = HandoffFixture(sessionStatus: 'idle');
+    final gate = Completer<void>();
+    fixture.handoverGates['h-old'] = gate;
+    fixture.handovers = [
+      handoverJson(id: 'h-known', messageId: 'm2'),
+      handoverJson(id: 'h-old', messageId: 'm2'),
+    ];
+    fixture.handoverList = [handoverJson(id: 'h-known', messageId: 'm2')];
+    fixture.messages.add(
+      messageJson(
+        3,
+        '',
+        authorKind: 'system',
+        threadId: 't-mobile',
+        card: {'kind': 'handover', 'handoverId': 'h-old'},
+      ),
+    );
+    fixture.messages.add(
+      messageJson(
+        4,
+        'Live source',
+        authorId: 'p-research',
+        createdAt: at(10, 23),
+        threadId: 't-mobile',
+      ),
+    );
+    final (gateway, _) = await _pump(
+      tester,
+      fixture,
+      reduceMotion: false,
+      extraPrefs: {PrefKeys.motion: 'full'},
+    );
+    // The known list label is ready while the supplemental read is still
+    // pending; the thread is not blanked to a loading state.
+    expect(find.byType(HandoffLabel), findsOneWidget);
+    expect(_labelFinder('h-known:work:w-rerun'), findsOneWidget);
+    expect(_opacity(tester, 'h-known:work:w-rerun'), 1);
+    expect(gateway.sent('GET', '/api/handovers/h-old'), hasLength(1));
+
+    // A live confirmation arriving during the same slow supplemental read
+    // still gets its entrance, without waiting for the old card.
+    final live = handoverJson(id: 'h-live', messageId: 'm4');
+    fixture.handovers.add(live);
+    fixture.handoverList!.add(live);
+    _hint(gateway, 'pots_changed');
+    for (
+      var i = 0;
+      i < 40 && _labelFinder('h-live:work:w-rerun').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.pump(Duration.zero);
+    }
+    expect(_labelFinder('h-live:work:w-rerun'), findsOneWidget);
+    expect(_opacity(tester, 'h-live:work:w-rerun'), 0);
+    expect(_opacity(tester, 'h-known:work:w-rerun'), 1);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(_opacity(tester, 'h-live:work:w-rerun'), greaterThan(0));
+    expect(_opacity(tester, 'h-live:work:w-rerun'), lessThan(1));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(_opacity(tester, 'h-live:work:w-rerun'), 1);
+
+    gate.complete();
+    for (
+      var i = 0;
+      i < 20 && find.byType(HandoffLabel).evaluate().length < 3;
+      i++
+    ) {
+      await tester.pump(Duration.zero);
+    }
+    expect(find.byType(HandoffLabel), findsNWidgets(3));
+    expect(_labelFinder('h-known:work:w-rerun'), findsOneWidget);
+    expect(_labelFinder('h-old:work:w-rerun'), findsOneWidget);
+    // The later historic response appears at its end state on the first
+    // frame; it neither replays its own entrance nor restarts the known or
+    // live labels.
+    expect(_opacity(tester, 'h-known:work:w-rerun'), 1);
+    expect(_opacity(tester, 'h-live:work:w-rerun'), 1);
+    expect(_opacity(tester, 'h-old:work:w-rerun'), 1);
+    expect(
+      tester.getSize(_entryFinder('h-old:work:w-rerun')).height,
+      greaterThan(0),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(HandoffLabel), findsNWidgets(3));
   });
 
   appTest('an older handover with no loaded card ID is neither fetched nor '
