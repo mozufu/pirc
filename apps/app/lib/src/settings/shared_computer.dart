@@ -18,13 +18,13 @@ class SharedComputerTile extends ConsumerWidget {
     // A native build always keeps its saved answers; only the Web build asks.
     if (!ref.watch(isWebProvider)) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context);
-    return SwitchListTile(
+    return GroupedSwitchRow(
       key: const ValueKey('shared-computer'),
-      title: Text(l10n.sharedComputerTitle),
-      subtitle: Text(l10n.sharedComputerNote),
+      title: l10n.sharedComputerTitle,
+      subtitle: l10n.sharedComputerNote,
+      wrapSubtitle: true,
       value: ref.watch(sharedComputerProvider),
       onChanged: (value) {
-        PircHaptics.light(context);
         ref.read(sharedComputerProvider.notifier).select(value);
         // The store is made again at once: on a shared computer that deletes
         // what the device already holds, not at the next read.

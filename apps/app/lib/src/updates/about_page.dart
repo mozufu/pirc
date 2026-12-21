@@ -35,29 +35,26 @@ class AboutPage extends ConsumerWidget {
     return SettingsPage(
       title: l10n.settingsAbout,
       children: [
-        SettingsGroup(
-          title: l10n.aboutInstallation,
+        GroupLabel(l10n.aboutInstallation),
+        GroupedList(
           children: [
-            ListTile(
-              title: Text(l10n.aboutApp),
-              trailing: const Text(appVersion),
-            ),
-            ListTile(
-              title: Text(l10n.aboutGateway),
+            GroupedRow(title: l10n.aboutApp, trailing: const Text(appVersion)),
+            GroupedRow(
+              title: l10n.aboutGateway,
               subtitle: report == null ? null : _host(report.gateway.host),
+              wrapSubtitle: true,
               trailing: Text(
                 report?.gateway.host.version?.text ?? server ?? '—',
               ),
             ),
             for (final node in report?.nodes ?? const <UpdatesNode>[])
-              ListTile(
+              GroupedRow(
                 key: ValueKey('about-node-${node.id}'),
-                title: Text(
-                  node.role == 'chat'
-                      ? l10n.aboutChatNode(node.id)
-                      : l10n.aboutNode(node.id),
-                ),
+                title: node.role == 'chat'
+                    ? l10n.aboutChatNode(node.id)
+                    : l10n.aboutNode(node.id),
                 subtitle: _host(node.host),
+                wrapSubtitle: true,
                 trailing: Text(
                   node.host.version?.text ?? l10n.aboutVersionUnknown,
                 ),
@@ -69,21 +66,27 @@ class AboutPage extends ConsumerWidget {
                 _ManualUpdate(node: node, url: report?.offers.firstOrNull?.url),
           ],
         ),
-        SettingsGroup(
-          title: l10n.updatesTitle,
+        GroupLabel(l10n.updatesTitle),
+        GroupedList(
           children: [
             _CheckState(updates: updates),
             if (report != null && !sameVersions(report))
-              ListTile(
+              GroupedRow(
                 key: const Key('updates-mixed'),
                 leading: const Icon(Icons.info_outline),
-                title: Text(l10n.updatesMixedVersions),
+                titleWidget: Text(
+                  l10n.updatesMixedVersions,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
               ),
             if (report?.needsNewerVersion ?? false)
-              ListTile(
+              GroupedRow(
                 key: const Key('updates-needs-newer'),
                 leading: const Icon(Icons.info_outline),
-                title: Text(l10n.updatesNeedsNewer),
+                titleWidget: Text(
+                  l10n.updatesNeedsNewer,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
               ),
             if (report != null && report.offers.isNotEmpty)
               _Newest(report: report, offer: report.offers.first),
@@ -91,20 +94,22 @@ class AboutPage extends ConsumerWidget {
           ],
         ),
         UpdatePlanSection(report: report),
-        if (matches.isNotEmpty)
-          SettingsGroup(
-            title: l10n.advisoriesTitle,
+        if (matches.isNotEmpty) ...[
+          GroupLabel(l10n.advisoriesTitle),
+          GroupedList(
             children: [
               for (final match in matches)
                 _AdvisoryTile(match: match, report: report),
             ],
           ),
+        ],
         if (report != null) _Settings(settings: report.settings),
         const _StartupTimingsGroup(),
-        SettingsGroup(
+        const SizedBox(height: PircSpacing.stackLg),
+        GroupedList(
           children: [
-            ListTile(
-              title: Text(l10n.aboutLicences),
+            GroupedRow(
+              title: l10n.aboutLicences,
               onTap: () => showLicensePage(
                 context: context,
                 applicationName: l10n.appTitle,
@@ -126,22 +131,23 @@ class AboutPage extends ConsumerWidget {
       return null;
     }
     final minimum = chromium.minimum ?? '';
-    return ListTile(
+    return GroupedRow(
       key: ValueKey('about-chromium-${node.id}'),
       leading: chromium.blocked ? const Icon(Icons.warning_amber) : null,
-      title: Text(l10n.aboutNodeChromium(node.id)),
+      title: l10n.aboutNodeChromium(node.id),
       subtitle: switch (chromium.status) {
-        ChromiumStatus.tooOld => Text(l10n.aboutChromiumTooOld(minimum)),
-        ChromiumStatus.unknown => Text(l10n.aboutChromiumUnknown(minimum)),
+        ChromiumStatus.tooOld => l10n.aboutChromiumTooOld(minimum),
+        ChromiumStatus.unknown => l10n.aboutChromiumUnknown(minimum),
         _ => null,
       },
+      wrapSubtitle: true,
       trailing: Text(chromium.version ?? l10n.aboutVersionUnknown),
     );
   }
 
-  static Widget? _host(HostVersion host) {
+  static String? _host(HostVersion host) {
     final parts = [?host.platform, ?host.installKind];
-    return parts.isEmpty ? null : Text(parts.join(' · '));
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 }
 
@@ -159,11 +165,12 @@ class _ManualUpdate extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final url = this.url;
-    return ListTile(
+    return GroupedRow(
       key: ValueKey('about-node-manual-${node.id}'),
       leading: const Icon(Icons.info_outline),
-      title: Text(l10n.aboutNodeManualUpdate(node.id)),
-      subtitle: Text(l10n.aboutNodeManualUpdateHint),
+      title: l10n.aboutNodeManualUpdate(node.id),
+      subtitle: l10n.aboutNodeManualUpdateHint,
+      wrapSubtitle: true,
       trailing: url == null
           ? null
           : IconButton(
@@ -233,7 +240,10 @@ class _CheckState extends ConsumerWidget {
         text = l10n.updatesChecked(time(lastGood));
       }
     }
-    return ListTile(key: const Key('updates-state'), title: Text(text));
+    return GroupedRow(
+      key: const Key('updates-state'),
+      titleWidget: Text(text, style: Theme.of(context).textTheme.bodyMedium),
+    );
   }
 }
 
@@ -475,31 +485,40 @@ class _SettingsState extends ConsumerState<_Settings> {
     final l10n = AppLocalizations.of(context);
     final settings = _settings;
     final locked = _busy || _checking || _failureUnknown;
-    final group = SettingsGroup(
+    final group = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SwitchListTile(
-          key: const Key('updates-check-setting'),
-          title: Text(l10n.updatesCheckSetting),
-          subtitle: Text(l10n.updatesCheckSettingNote),
-          value: settings.checkForUpdates,
-          onChanged: locked
-              ? null
-              : (value) => unawaited(_change(checkForUpdates: value)),
-        ),
-        SwitchListTile(
-          key: const Key('updates-prerelease-setting'),
-          title: Text(l10n.updatesPrereleaseSetting),
-          value: settings.alsoOfferPrereleases,
-          onChanged: locked
-              ? null
-              : (value) => unawaited(_change(alsoOfferPrereleases: value)),
-        ),
-        ListTile(
-          key: const Key('updates-check-now'),
-          enabled: !locked,
-          leading: const Icon(Icons.refresh),
-          title: Text(l10n.updatesCheckNow),
-          onTap: () => unawaited(_run((api) => api.checkNow())),
+        const SizedBox(height: PircSpacing.stackLg),
+        GroupedList(
+          children: [
+            GroupedSwitchRow(
+              key: const Key('updates-check-setting'),
+              title: l10n.updatesCheckSetting,
+              subtitle: l10n.updatesCheckSettingNote,
+              wrapSubtitle: true,
+              value: settings.checkForUpdates,
+              haptic: false,
+              onChanged: locked
+                  ? null
+                  : (value) => unawaited(_change(checkForUpdates: value)),
+            ),
+            GroupedSwitchRow(
+              key: const Key('updates-prerelease-setting'),
+              title: l10n.updatesPrereleaseSetting,
+              value: settings.alsoOfferPrereleases,
+              haptic: false,
+              onChanged: locked
+                  ? null
+                  : (value) => unawaited(_change(alsoOfferPrereleases: value)),
+            ),
+            GroupedRow(
+              key: const Key('updates-check-now'),
+              enabled: !locked,
+              leading: const Icon(Icons.refresh),
+              title: l10n.updatesCheckNow,
+              onTap: () => unawaited(_run((api) => api.checkNow())),
+            ),
+          ],
         ),
       ],
     );
@@ -556,30 +575,34 @@ class _StartupTimingsGroup extends ConsumerWidget {
             ms(timings.of(phase, metric, StartupSource.cached)),
             ms(timings.of(phase, metric, StartupSource.fresh)),
           );
-          return ListTile(
+          return GroupedRow(
             key: ValueKey('about-startup-${metric.name}'),
-            title: Text(title),
-            subtitle: Text(
-              [
-                line(
-                  StartupPhase.cold,
-                  (cached, fresh) => l10n.aboutStartupCold(cached, fresh),
-                ),
-                line(
-                  StartupPhase.warm,
-                  (cached, fresh) => l10n.aboutStartupWarm(cached, fresh),
-                ),
-              ].join('\n'),
-            ),
+            title: title,
+            subtitle: [
+              line(
+                StartupPhase.cold,
+                (cached, fresh) => l10n.aboutStartupCold(cached, fresh),
+              ),
+              line(
+                StartupPhase.warm,
+                (cached, fresh) => l10n.aboutStartupWarm(cached, fresh),
+              ),
+            ].join('\n'),
+            wrapSubtitle: true,
           );
         }
 
-        return SettingsGroup(
-          title: l10n.aboutStartupTitle,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            row(StartupMetric.chatList, l10n.aboutStartupChatList),
-            row(StartupMetric.thread, l10n.aboutStartupThread),
-            row(StartupMetric.workList, l10n.aboutStartupWorkList),
+            GroupLabel(l10n.aboutStartupTitle),
+            GroupedList(
+              children: [
+                row(StartupMetric.chatList, l10n.aboutStartupChatList),
+                row(StartupMetric.thread, l10n.aboutStartupThread),
+                row(StartupMetric.workList, l10n.aboutStartupWorkList),
+              ],
+            ),
           ],
         );
       },

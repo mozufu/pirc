@@ -131,8 +131,9 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
     );
     void act(Future<Object?> Function() action) => unawaited(_run(action));
     final blocked = _blocked;
-    Widget entry(Map e, {bool removed = false}) => ListTile(
-      title: Text('${e['content']}'),
+    Widget entry(Map e, {bool removed = false}) => GroupedRow(
+      title: '${e['content']}',
+      wrapSubtitle: true,
       trailing: removed
           ? TextButton(
               onPressed: blocked
@@ -173,14 +174,15 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
           final notes = (data['notes'] as List? ?? const []).cast<Map>();
           final removed = (data['removed'] as List? ?? const []).cast<Map>();
           return [
-            if (proposals.isNotEmpty)
-              SettingsGroup(
-                title: l10n.memoryProposals,
+            if (proposals.isNotEmpty) ...[
+              GroupLabel(l10n.memoryProposals),
+              GroupedList(
                 children: [
                   for (final p in proposals)
-                    ListTile(
-                      title: Text('${p['content'] ?? p['action']}'),
-                      subtitle: Text('${p['action']}'),
+                    GroupedRow(
+                      title: '${p['content'] ?? p['action']}',
+                      subtitle: '${p['action']}',
+                      wrapSubtitle: true,
                       trailing: Wrap(
                         children: [
                           TextButton(
@@ -200,22 +202,23 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
                     ),
                 ],
               ),
-            SettingsGroup(
-              title: l10n.memoryAboutYou,
+            ],
+            GroupLabel(l10n.memoryAboutYou),
+            GroupedList(
               children: user.isEmpty
-                  ? [ListTile(title: Text(l10n.memoryNone))]
+                  ? [GroupedRow(title: l10n.memoryNone)]
                   : [for (final e in user) entry(e)],
             ),
-            if (notes.isNotEmpty)
-              SettingsGroup(
-                title: l10n.memoryNotes,
-                children: [for (final e in notes) entry(e)],
-              ),
-            if (removed.isNotEmpty)
-              SettingsGroup(
-                title: l10n.memoryRemoved,
+            if (notes.isNotEmpty) ...[
+              GroupLabel(l10n.memoryNotes),
+              GroupedList(children: [for (final e in notes) entry(e)]),
+            ],
+            if (removed.isNotEmpty) ...[
+              GroupLabel(l10n.memoryRemoved),
+              GroupedList(
                 children: [for (final e in removed) entry(e, removed: true)],
               ),
+            ],
           ];
         }),
       ],
@@ -326,16 +329,20 @@ class _CalendarAccessPageState extends ConsumerState<CalendarAccessPage> {
             final propose = data['allowPropose'] == true;
             void set(bool read, bool propose) => unawaited(_set(read, propose));
             return [
-              SettingsGroup(
+              const SizedBox(height: PircSpacing.stackLg),
+              GroupedList(
                 children: [
-                  SwitchListTile(
-                    title: Text(l10n.calendarAllowRead),
+                  GroupedSwitchRow(
+                    key: const ValueKey('calendar-allow-read'),
+                    title: l10n.calendarAllowRead,
                     value: read,
                     onChanged: blocked ? null : (on) => set(on, on && propose),
                   ),
-                  SwitchListTile(
-                    title: Text(l10n.calendarAllowPropose),
-                    subtitle: Text(l10n.calendarAllowProposeNote),
+                  GroupedSwitchRow(
+                    key: const ValueKey('calendar-allow-propose'),
+                    title: l10n.calendarAllowPropose,
+                    subtitle: l10n.calendarAllowProposeNote,
+                    wrapSubtitle: true,
                     value: propose,
                     onChanged: blocked || !read ? null : (on) => set(read, on),
                   ),
@@ -364,18 +371,18 @@ class ModesPage extends ConsumerWidget {
         modes,
       ) {
         return [
-          SettingsGroup(
+          const SizedBox(height: PircSpacing.stackLg),
+          GroupedList(
             children: [
               for (final m in modes)
-                ListTile(
-                  title: Text('${m['label'] ?? m['id']}'),
-                  subtitle: Text(
-                    [
-                      '${m['id']}',
-                      if ('${m['description'] ?? ''}'.isNotEmpty)
-                        '${m['description']}',
-                    ].join(' · '),
-                  ),
+                GroupedRow(
+                  title: '${m['label'] ?? m['id']}',
+                  subtitle: [
+                    '${m['id']}',
+                    if ('${m['description'] ?? ''}'.isNotEmpty)
+                      '${m['description']}',
+                  ].join(' · '),
+                  wrapSubtitle: true,
                 ),
             ],
           ),

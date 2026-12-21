@@ -5,6 +5,7 @@ import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/web_cjk_fonts.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/chat_fixtures.dart';
 import 'support/fonts.dart';
@@ -493,7 +494,7 @@ void main() {
       tester,
       find.descendant(
         of: find.byKey(const ValueKey('pots-api-equivalent')),
-        matching: find.bySemanticsLabel('Show API-equivalent price'),
+        matching: find.byType(PircSwitch),
       ),
     );
     final body = _patched(gateway);

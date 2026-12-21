@@ -158,14 +158,11 @@ class _EventFormState extends State<EventForm> {
             controller: _title,
             decoration: InputDecoration(labelText: l10n.eventTitle),
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(l10n.eventAllDay),
+          GroupedSwitchRow(
+            key: const ValueKey('event-all-day'),
+            title: l10n.eventAllDay,
             value: _allDay,
-            onChanged: (v) {
-              PircHaptics.light(context);
-              setState(() => _allDay = v);
-            },
+            onChanged: (v) => setState(() => _allDay = v),
           ),
           whenRow(
             dateKey: 'event-start-date',
@@ -372,14 +369,11 @@ class _TaskFormState extends ConsumerState<TaskForm> {
             ],
             onChanged: (v) => setState(() => _workspace = v),
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(l10n.taskRepeats),
+          GroupedSwitchRow(
+            key: const ValueKey('task-repeats'),
+            title: l10n.taskRepeats,
             value: _repeat,
-            onChanged: (v) {
-              PircHaptics.light(context);
-              setState(() => _repeat = v);
-            },
+            onChanged: (v) => setState(() => _repeat = v),
           ),
           if (_repeat)
             TextField(

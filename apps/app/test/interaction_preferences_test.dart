@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/preferences.dart';
-import 'package:pirc_app/src/settings/settings_widgets.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -28,15 +27,17 @@ Finder _switchIn(String rowKey) => find.descendant(
 
 Color _rowFocusColor(WidgetTester tester, String rowKey) {
   final decorationBox = tester.widget<DecoratedBox>(
-    find.descendant(
-      of: find.byKey(ValueKey(rowKey)),
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is DecoratedBox &&
-            widget.position == DecorationPosition.foreground &&
-            widget.decoration is BoxDecoration,
-      ),
-    ),
+    find
+        .descendant(
+          of: find.byKey(ValueKey(rowKey)),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.position == DecorationPosition.foreground &&
+                widget.decoration is BoxDecoration,
+          ),
+        )
+        .first,
   );
   final decoration = decorationBox.decoration as BoxDecoration;
   return (decoration.border! as Border).top.color;
@@ -242,7 +243,7 @@ void main() {
     for (final value in PircMotionPreference.values) {
       final finder = find.byKey(ValueKey('motion-${value.name}'));
       await _scrollTo(tester, finder);
-      final row = tester.widget<ChoiceRow>(finder);
+      final row = tester.widget<GroupedRow>(finder);
       expect(row.selected, value == PircMotionPreference.system);
     }
     await _scrollTo(tester, find.byKey(const ValueKey('motion-off')));
@@ -251,7 +252,7 @@ void main() {
     expect(container.read(motionPreferenceProvider), PircMotionPreference.off);
     expect(
       tester
-          .widget<ChoiceRow>(find.byKey(const ValueKey('motion-off')))
+          .widget<GroupedRow>(find.byKey(const ValueKey('motion-off')))
           .selected,
       isTrue,
     );
@@ -262,7 +263,7 @@ void main() {
     await _scrollTo(tester, find.byKey(const ValueKey('motion-system')));
     expect(
       tester
-          .widget<ChoiceRow>(find.byKey(const ValueKey('motion-system')))
+          .widget<GroupedRow>(find.byKey(const ValueKey('motion-system')))
           .selected,
       isFalse,
     );
@@ -469,7 +470,9 @@ void main() {
     try {
       await _scrollTo(tester, find.byKey(const ValueKey('avatar-movement')));
       final row = find.byKey(const ValueKey('avatar-movement'));
-      final node = tester.getSemantics(row);
+      Finder rowSemantics() =>
+          find.descendant(of: row, matching: find.byType(Semantics)).first;
+      final node = tester.getSemantics(rowSemantics());
       expect(node.label, 'Avatar movement');
       expect(node.hint, 'Fly the avatar when opening a conversation.');
       expect(
@@ -479,13 +482,17 @@ void main() {
       expect(node.getSemanticsData().hasAction(ui.SemanticsAction.tap), isTrue);
       expect(find.bySemanticsLabel('Avatar movement'), findsOneWidget);
 
-      final onTap = tester.widget<Semantics>(row).properties.onTap;
+      final onTap = tester.widget<Semantics>(rowSemantics()).properties.onTap;
       expect(onTap, isNotNull);
       onTap!();
       await tester.pumpAndSettle();
       expect(container.read(avatarMovementProvider), isTrue);
       expect(
-        tester.getSemantics(row).getSemanticsData().flagsCollection.isToggled,
+        tester
+            .getSemantics(rowSemantics())
+            .getSemanticsData()
+            .flagsCollection
+            .isToggled,
         ui.Tristate.isTrue,
       );
     } finally {
@@ -539,7 +546,7 @@ void main() {
     Duration knobDuration() =>
         tester.widget<AnimatedPositioned>(knobAnimation()).duration;
 
-    expect(knobDuration(), PircMotion.fast);
+    expect(knobDuration(), PircMotion.enter);
     for (final preference in [
       PircMotionPreference.reduced,
       PircMotionPreference.off,
@@ -552,13 +559,13 @@ void main() {
         .read(motionPreferenceProvider.notifier)
         .select(PircMotionPreference.full);
     await tester.pump();
-    expect(knobDuration(), PircMotion.fast);
+    expect(knobDuration(), PircMotion.enter);
 
     double knobLeft() {
       final switchRect = tester.getRect(_switchIn('avatar-movement'));
       final knob = find.descendant(
         of: _switchIn('avatar-movement'),
-        matching: find.byType(Container),
+        matching: find.byKey(const ValueKey('pirc-switch-knob')),
       );
       return tester.getTopLeft(knob).dx - switchRect.left;
     }

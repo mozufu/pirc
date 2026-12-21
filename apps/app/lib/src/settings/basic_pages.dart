@@ -76,22 +76,21 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
     return SettingsPage(
       title: l10n.settingsGeneral,
       children: [
-        SettingsGroup(
-          title: l10n.language,
+        GroupLabel(l10n.language),
+        GroupedList(
           children: [
-            ChoiceRow(
-              label: l10n.languageSystem,
+            GroupedRow(
+              title: l10n.languageSystem,
               selected: language == null,
               onTap: () => _selectLanguage(languages, null),
             ),
-            ChoiceRow(
-              label: l10n.languageEnglish,
+            GroupedRow(
+              title: l10n.languageEnglish,
               selected: language == 'en',
               onTap: () => _selectLanguage(languages, 'en'),
             ),
-            ChoiceRow(
-              label: l10n.languageTraditionalChinese,
-              labelWidget: TraditionalChineseLabel(
+            GroupedRow(
+              titleWidget: TraditionalChineseLabel(
                 l10n.languageTraditionalChinese,
               ),
               trailing: _loadingChinese
@@ -107,29 +106,30 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
             ),
           ],
         ),
-        SettingsGroup(
-          title: l10n.appearance,
+        GroupLabel(l10n.appearance),
+        GroupedList(
           children: [
             for (final (value, label) in [
               (ThemeMode.system, l10n.appearanceSystem),
               (ThemeMode.light, l10n.appearanceLight),
               (ThemeMode.dark, l10n.appearanceDark),
             ])
-              ChoiceRow(
-                label: label,
+              GroupedRow(
+                title: label,
                 selected: mode == value,
                 onTap: () => modes.select(value),
               ),
           ],
         ),
-        if (appIcons)
-          SettingsGroup(
-            title: l10n.appIcon,
+        if (appIcons) ...[
+          GroupLabel(l10n.appIcon),
+          GroupedList(
             children: [
-              _SwitchRow(
-                rowKey: const Key('app-icon-follow'),
-                label: l10n.appIconFollow,
-                detail: l10n.appIconFollowDetail,
+              GroupedSwitchRow(
+                key: const Key('app-icon-follow'),
+                title: l10n.appIconFollow,
+                subtitle: l10n.appIconFollowDetail,
+                wrapSubtitle: true,
                 value: appIconFollow,
                 onChanged: (follow) {
                   // Turning it off keeps the icon on screen: the manual choice
@@ -153,18 +153,19 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
                   (AppIconVariant.dark, l10n.appIconDark),
                   (AppIconVariant.light, l10n.appIconLight),
                 ])
-                  ChoiceRow(
+                  GroupedRow(
                     key: ValueKey('app-icon-${value.name}'),
                     leading: _AppIconPreview(value),
-                    label: label,
+                    title: label,
                     selected: appIconChoice == value,
                     onTap: () =>
                         ref.read(appIconChoiceProvider.notifier).select(value),
                   ),
             ],
           ),
-        SettingsGroup(
-          title: l10n.textSize,
+        ],
+        GroupLabel(l10n.textSize),
+        GroupedList(
           children: [
             for (final (value, label) in [
               (0.9, l10n.textSmall),
@@ -172,27 +173,27 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
               (1.15, l10n.textLarge),
               (1.3, l10n.textLarger),
             ])
-              ChoiceRow(
-                label: label,
+              GroupedRow(
+                title: label,
                 selected: scale == value,
                 onTap: () => ref.read(textScaleProvider.notifier).select(value),
               ),
           ],
         ),
-        SettingsGroup(
-          title: l10n.timeZone,
+        GroupLabel(l10n.timeZone),
+        GroupedList(
           children: [
-            ListTile(
+            GroupedRow(
               key: const Key('time-zone'),
-              title: Text(_zoneLabel(l10n, ref, ref.watch(timeZoneProvider))),
-              subtitle: Text(l10n.timeZoneNote),
+              title: _zoneLabel(l10n, ref, ref.watch(timeZoneProvider)),
+              subtitle: l10n.timeZoneNote,
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _pickTimeZone(context, ref),
             ),
           ],
         ),
-        SettingsGroup(
-          title: l10n.startTab,
+        GroupLabel(l10n.startTab),
+        GroupedList(
           children: [
             for (final (path, label) in [
               ('/chat', l10n.tabChat),
@@ -200,15 +201,15 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
               ('/activity', l10n.tabActivity),
               ('/calendar', l10n.tabCalendar),
             ])
-              ChoiceRow(
-                label: label,
+              GroupedRow(
+                title: label,
                 selected: start == path,
                 onTap: () => ref.read(startTabProvider.notifier).select(path),
               ),
           ],
         ),
-        SettingsGroup(
-          title: l10n.motionEffects,
+        GroupLabel(l10n.motionEffects),
+        GroupedList(
           children: [
             for (final (value, label) in [
               (PircMotionPreference.system, l10n.motionEffectsSystem),
@@ -216,55 +217,60 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
               (PircMotionPreference.reduced, l10n.motionEffectsReduced),
               (PircMotionPreference.off, l10n.motionEffectsOff),
             ])
-              ChoiceRow(
+              GroupedRow(
                 key: ValueKey('motion-${value.name}'),
-                label: label,
+                title: label,
                 selected: motion == value,
                 onTap: () =>
                     ref.read(motionPreferenceProvider.notifier).select(value),
               ),
           ],
         ),
-        SettingsGroup(
-          title: l10n.interaction,
+        GroupLabel(l10n.interaction),
+        GroupedList(
           children: [
-            _SwitchRow(
-              rowKey: const Key('avatar-movement'),
-              label: l10n.avatarMovement,
-              detail: l10n.avatarMovementDetail,
+            GroupedSwitchRow(
+              key: const Key('avatar-movement'),
+              title: l10n.avatarMovement,
+              subtitle: l10n.avatarMovementDetail,
+              wrapSubtitle: true,
               value: avatarMovement,
               onChanged: ref.read(avatarMovementProvider.notifier).select,
             ),
-            _SwitchRow(
-              rowKey: const Key('idle-motion'),
-              label: l10n.idleMotion,
-              detail: l10n.idleMotionDetail,
+            GroupedSwitchRow(
+              key: const Key('idle-motion'),
+              title: l10n.idleMotion,
+              subtitle: l10n.idleMotionDetail,
+              wrapSubtitle: true,
               value: idleMotion,
               onChanged: ref.read(idleMotionProvider.notifier).select,
             ),
-            _SwitchRow(
-              rowKey: const Key('character-reveal'),
-              label: l10n.characterReveal,
-              detail: l10n.characterRevealDetail,
+            GroupedSwitchRow(
+              key: const Key('character-reveal'),
+              title: l10n.characterReveal,
+              subtitle: l10n.characterRevealDetail,
+              wrapSubtitle: true,
               value: characterReveal,
               onChanged: ref.read(characterRevealProvider.notifier).select,
             ),
-            _SwitchRow(
-              rowKey: const Key('haptics'),
-              label: l10n.hapticFeedback,
-              detail: l10n.hapticFeedbackDetail,
+            GroupedSwitchRow(
+              key: const Key('haptics'),
+              title: l10n.hapticFeedback,
+              subtitle: l10n.hapticFeedbackDetail,
+              wrapSubtitle: true,
               value: haptics,
               onChanged: ref.read(hapticsProvider.notifier).select,
             ),
           ],
         ),
-        SettingsGroup(
-          title: l10n.potExpressions,
+        GroupLabel(l10n.potExpressions),
+        GroupedList(
           children: [
-            _SwitchRow(
-              rowKey: const Key('proactive-expressions'),
-              label: l10n.proactiveExpressions,
-              detail: l10n.proactiveExpressionsDetail,
+            GroupedSwitchRow(
+              key: const Key('proactive-expressions'),
+              title: l10n.proactiveExpressions,
+              subtitle: l10n.proactiveExpressionsDetail,
+              wrapSubtitle: true,
               value: proactiveExpressions,
               onChanged: ref.read(proactiveExpressionsProvider.notifier).select,
             ),
@@ -305,90 +311,6 @@ class _AppIconPreview extends StatelessWidget {
   }
 }
 
-/// A grouped preference row whose whole surface toggles the shared switch.
-///
-/// The row is one focusable tap target and one labelled toggle semantics
-/// node; the switch is visual only inside it.
-class _SwitchRow extends StatefulWidget {
-  const _SwitchRow({
-    required this.rowKey,
-    required this.label,
-    required this.detail,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final Key rowKey;
-  final String label;
-  final String detail;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  State<_SwitchRow> createState() => _SwitchRowState();
-}
-
-class _SwitchRowState extends State<_SwitchRow> {
-  bool _focused = false;
-
-  void _toggle() {
-    PircHaptics.light(context);
-    widget.onChanged(!widget.value);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    return Semantics(
-      key: widget.rowKey,
-      container: true,
-      toggled: widget.value,
-      enabled: true,
-      focusable: true,
-      focused: _focused,
-      label: widget.label,
-      hint: widget.detail.isEmpty ? null : widget.detail,
-      onTap: _toggle,
-      excludeSemantics: true,
-      child: InkWell(
-        onFocusChange: (focused) => setState(() => _focused = focused),
-        onTap: _toggle,
-        excludeFromSemantics: true,
-        hoverColor: colors['fill.hover'],
-        highlightColor: colors['fill.hoverStrong'],
-        focusColor: Colors.transparent,
-        splashFactory: NoSplash.splashFactory,
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            border: Border.all(
-              color: _focused ? colors['accent.default'] : Colors.transparent,
-              width: 1.5,
-            ),
-            borderRadius: BorderRadius.circular(PircRadius.md),
-          ),
-          child: GroupedRow(
-            titleWidget: Text(
-              widget.label,
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-            subtitle: widget.detail,
-            wrapSubtitle: true,
-            trailing: IgnorePointer(
-              child: ExcludeSemantics(
-                child: PircSwitch(
-                  value: widget.value,
-                  onChanged: widget.onChanged,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 String _zoneLabel(AppLocalizations l10n, WidgetRef ref, String? offset) =>
     offset == null
     ? l10n.timeZoneDevice(zoneOffset(ref.read(clockProvider)()))
@@ -411,14 +333,14 @@ Future<void> _pickTimeZone(BuildContext context, WidgetRef ref) =>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ChoiceRow(
-              label: _zoneLabel(l10n, ref, null),
+            GroupedRow(
+              title: _zoneLabel(l10n, ref, null),
               selected: current == null,
               onTap: () => pick(null),
             ),
             for (final offset in timeZoneChoices)
-              ChoiceRow(
-                label: l10n.timeZoneUtc(offset),
+              GroupedRow(
+                title: l10n.timeZoneUtc(offset),
                 selected: current == offset,
                 onTap: () => pick(offset),
               ),
@@ -440,27 +362,31 @@ class AccountPage extends ConsumerWidget {
     return SettingsPage(
       title: l10n.settingsAccount,
       children: [
-        SettingsGroup(
+        const SizedBox(height: PircSpacing.stackLg),
+        GroupedList(
           children: [
-            ListTile(
-              title: Text(l10n.accountName),
+            GroupedRow(
+              title: l10n.accountName,
               trailing: Text(connection?.account ?? '—'),
             ),
-            ListTile(
-              title: Text(l10n.accountGateway),
-              subtitle: Text(connection?.gateway.toString() ?? '—'),
+            GroupedRow(
+              title: l10n.accountGateway,
+              subtitle: connection?.gateway.toString() ?? '—',
+              wrapSubtitle: true,
             ),
           ],
         ),
-        if (web) const SettingsGroup(children: [SharedComputerTile()]),
-        if (!web)
-          SettingsGroup(
+        if (web) ...[
+          const SizedBox(height: PircSpacing.stackLg),
+          const GroupedList(children: [SharedComputerTile()]),
+        ],
+        if (!web) ...[
+          const SizedBox(height: PircSpacing.stackLg),
+          GroupedList(
             children: [
-              ListTile(
-                title: Text(
-                  l10n.unpair,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
+              GroupedRow(
+                title: l10n.unpair,
+                titleColor: Theme.of(context).colorScheme.error,
                 onTap: () async {
                   final sure = await showPircConfirmSheet(
                     context,
@@ -477,6 +403,7 @@ class AccountPage extends ConsumerWidget {
               ),
             ],
           ),
+        ],
       ],
     );
   }
@@ -498,11 +425,15 @@ class SettingsLink extends StatelessWidget {
   final String? subtitle;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    leading: Icon(icon, size: 20),
-    title: Text(label),
-    subtitle: subtitle == null ? null : Text(subtitle!),
-    trailing: const Icon(Icons.chevron_right),
-    onTap: () => context.push(path),
-  );
+  Widget build(BuildContext context) {
+    final colors = PircColorTokens.of(context);
+    return GroupedRow(
+      leading: Icon(icon, size: 20, color: colors['text.secondary']),
+      title: label,
+      subtitle: subtitle,
+      wrapSubtitle: true,
+      trailing: Icon(Icons.chevron_right, color: colors['text.secondary']),
+      onTap: () => context.push(path),
+    );
+  }
 }

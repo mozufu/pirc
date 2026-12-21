@@ -147,9 +147,10 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
       });
       body = switch (device) {
         AsyncValue(:final hasValue) when hasValue => _form(l10n, web: false),
-        AsyncValue(:final error?) when error is! NotConnected => ListTile(
-          title: Text(l10n.listFailed),
-          subtitle: Text('$error'),
+        AsyncValue(:final error?) when error is! NotConnected => GroupedRow(
+          title: l10n.listFailed,
+          subtitle: '$error',
+          wrapSubtitle: true,
           trailing: TextButton(
             onPressed: () => ref.invalidate(thisDeviceProvider),
             child: Text(l10n.retry),
@@ -164,7 +165,8 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
     return SettingsPage(
       title: l10n.settingsThisDevice,
       children: [
-        SettingsGroup(children: [if (!web) const PairingEndWarning(), body]),
+        const SizedBox(height: PircSpacing.stackLg),
+        GroupedList(children: [if (!web) const PairingEndWarning(), body]),
       ],
     );
   }

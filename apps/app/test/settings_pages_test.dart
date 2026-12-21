@@ -507,8 +507,8 @@ void main() {
           return current;
         };
       });
-      final propose = tester.widget<SwitchListTile>(
-        find.widgetWithText(SwitchListTile, 'Agents may propose changes'),
+      final propose = tester.widget<GroupedSwitchRow>(
+        find.byKey(const ValueKey('calendar-allow-propose')),
       );
       expect(propose.onChanged, isNull, reason: 'needs read first');
       await tester.tap(find.text('Agents may read the calendar'));

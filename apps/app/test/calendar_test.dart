@@ -327,6 +327,26 @@ void main() {
     });
   });
 
+  appTest('the all-day row and switch toggle once each', (tester) async {
+    await _calendar(tester);
+    await tester.longPress(find.byKey(const Key('day-2026-11-27')));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('event-all-day'));
+    final switchFinder = find.descendant(
+      of: row,
+      matching: find.byType(PircSwitch),
+    );
+    expect(tester.widget<PircSwitch>(switchFinder).value, isFalse);
+    await tester.tap(row);
+    await tester.pump();
+    expect(tester.widget<PircSwitch>(switchFinder).value, isTrue);
+    await tester.tapAt(tester.getCenter(switchFinder));
+    await tester.pump();
+    expect(tester.widget<PircSwitch>(switchFinder).value, isFalse);
+    await tester.tap(find.byKey(const ValueKey('event-cancel')));
+    await tester.pumpAndSettle();
+  });
+
   appTest('a fixed time zone reads, shows and creates in that zone', (
     tester,
   ) async {

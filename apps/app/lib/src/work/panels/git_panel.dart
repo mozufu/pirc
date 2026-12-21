@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../format.dart';
@@ -91,15 +92,14 @@ class _GitPanelState extends ConsumerState<GitPanel> {
           child: Row(
             children: [
               Expanded(
-                child: SegmentedButton<bool>(
-                  showSelectedIcon: false,
-                  segments: [
-                    ButtonSegment(value: false, label: Text(l10n.gitChanges)),
-                    ButtonSegment(value: true, label: Text(l10n.gitHistory)),
+                child: Segmented<bool>(
+                  key: const ValueKey('git-view-switch'),
+                  items: [
+                    SegmentedItem(false, l10n.gitChanges),
+                    SegmentedItem(true, l10n.gitHistory),
                   ],
-                  selected: {_history},
-                  onSelectionChanged: (v) =>
-                      setState(() => _history = v.single),
+                  selected: _history,
+                  onSelected: (v) => setState(() => _history = v),
                 ),
               ),
               IconButton(

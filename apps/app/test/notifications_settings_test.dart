@@ -170,7 +170,9 @@ void main() {
       findsOneWidget,
     );
     expect(
-      tester.widget<SwitchListTile>(find.byKey(const Key('push-switch'))).value,
+      tester
+          .widget<GroupedSwitchRow>(find.byKey(const Key('push-switch')))
+          .value,
       isTrue,
     );
     for (final name in [
@@ -300,7 +302,7 @@ void main() {
       push: push,
     );
     expect(find.textContaining('such as ntfy'), findsOneWidget);
-    final toggle = tester.widget<SwitchListTile>(
+    final toggle = tester.widget<GroupedSwitchRow>(
       find.byKey(const Key('push-switch')),
     );
     expect(toggle.value, isFalse);
@@ -349,7 +351,7 @@ void main() {
   ) async {
     final notifications = FakeNotifications();
     await _open(tester, notifications: notifications);
-    SwitchListTile overlay() =>
+    GroupedSwitchRow overlay() =>
         tester.widget(find.byKey(const Key('overlay-switch')));
     expect(overlay().value, isFalse);
     await tester.tap(find.byKey(const Key('overlay-switch')));

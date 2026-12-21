@@ -10,7 +10,6 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../format.dart';
 import '../plain_text.dart';
-import '../settings/settings_widgets.dart';
 import 'update_plan.dart';
 import 'updates.dart';
 
@@ -167,58 +166,73 @@ class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
     final last = status.last;
     final offer = widget.report?.offers.firstOrNull;
     final locked = _locked;
-    final group = SettingsGroup(
+    final titleStyle = Theme.of(context).textTheme.bodyMedium;
+    final group = Column(
       key: const Key('update-plan'),
-      title: l10n.updatePlanTitle,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!status.available)
-          ListTile(
-            key: const Key('update-plan-unavailable'),
-            leading: const Icon(Icons.info_outline),
-            title: Text(l10n.updatePlanUnavailable),
-          )
-        else if (active != null) ...[
-          ListTile(
-            key: const Key('update-plan-state'),
-            title: Text(planStateText(context, ref, active)),
-          ),
-          if (active.state == 'ready' && active.plan.boundGrant)
-            ListTile(
-              key: const Key('update-plan-review'),
-              leading: const Icon(Icons.system_update_alt),
-              title: Text(l10n.updatePlanReview),
-              onTap: () => unawaited(showUpdateSheet(context)),
-            ),
-          if (active.cancellable && active.state != 'ready')
-            ListTile(
-              key: const Key('update-plan-cancel'),
-              leading: const Icon(Icons.close),
-              title: Text(l10n.updatePlanCancel),
-              onTap: locked ? null : () => unawaited(_cancel(active)),
-            ),
-        ] else ...[
-          if (last != null)
-            ListTile(
-              key: const Key('update-plan-last'),
-              title: Text(planStateText(context, ref, last)),
-            ),
-          if (last != null && last.renewable)
-            ListTile(
-              key: const Key('update-plan-renew'),
-              leading: const Icon(Icons.refresh),
-              title: Text(l10n.updatePlanRenew(last.plan.toVersion)),
-              onTap: locked ? null : () => unawaited(_renew(last)),
-            ),
-          if (offer != null)
-            ListTile(
-              key: const Key('update-plan-prepare'),
-              leading: const Icon(Icons.system_update_alt),
-              title: Text(l10n.updatePlanPrepare(offer.version.text)),
-              onTap: locked
-                  ? null
-                  : () => unawaited(_prepare(offer.version.text)),
-            ),
-        ],
+        GroupLabel(l10n.updatePlanTitle),
+        GroupedList(
+          children: [
+            if (!status.available)
+              GroupedRow(
+                key: const Key('update-plan-unavailable'),
+                leading: const Icon(Icons.info_outline),
+                titleWidget: Text(
+                  l10n.updatePlanUnavailable,
+                  style: titleStyle,
+                ),
+              )
+            else if (active != null) ...[
+              GroupedRow(
+                key: const Key('update-plan-state'),
+                titleWidget: Text(
+                  planStateText(context, ref, active),
+                  style: titleStyle,
+                ),
+              ),
+              if (active.state == 'ready' && active.plan.boundGrant)
+                GroupedRow(
+                  key: const Key('update-plan-review'),
+                  leading: const Icon(Icons.system_update_alt),
+                  title: l10n.updatePlanReview,
+                  onTap: () => unawaited(showUpdateSheet(context)),
+                ),
+              if (active.cancellable && active.state != 'ready')
+                GroupedRow(
+                  key: const Key('update-plan-cancel'),
+                  leading: const Icon(Icons.close),
+                  title: l10n.updatePlanCancel,
+                  onTap: locked ? null : () => unawaited(_cancel(active)),
+                ),
+            ] else ...[
+              if (last != null)
+                GroupedRow(
+                  key: const Key('update-plan-last'),
+                  titleWidget: Text(
+                    planStateText(context, ref, last),
+                    style: titleStyle,
+                  ),
+                ),
+              if (last != null && last.renewable)
+                GroupedRow(
+                  key: const Key('update-plan-renew'),
+                  leading: const Icon(Icons.refresh),
+                  title: l10n.updatePlanRenew(last.plan.toVersion),
+                  onTap: locked ? null : () => unawaited(_renew(last)),
+                ),
+              if (offer != null)
+                GroupedRow(
+                  key: const Key('update-plan-prepare'),
+                  leading: const Icon(Icons.system_update_alt),
+                  title: l10n.updatePlanPrepare(offer.version.text),
+                  onTap: locked
+                      ? null
+                      : () => unawaited(_prepare(offer.version.text)),
+                ),
+            ],
+          ],
+        ),
       ],
     );
     if (_failure == null) return group;

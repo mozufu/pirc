@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
@@ -22,7 +23,8 @@ class SettingsScreen extends ConsumerWidget {
     return SettingsPage(
       title: l10n.settings,
       children: [
-        SettingsGroup(
+        const SizedBox(height: PircSpacing.stackLg),
+        GroupedList(
           children: [
             SettingsLink(
               icon: LucideIcons.monitorSmartphone,
@@ -37,8 +39,8 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
-        SettingsGroup(
-          title: l10n.settingsAi,
+        GroupLabel(l10n.settingsAi),
+        GroupedList(
           children: [
             SettingsLink(
               icon: LucideIcons.users,
@@ -63,8 +65,8 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
-        SettingsGroup(
-          title: l10n.settingsNotificationsAndAccess,
+        GroupLabel(l10n.settingsNotificationsAndAccess),
+        GroupedList(
           children: [
             SettingsLink(
               icon: LucideIcons.bell,
@@ -83,7 +85,8 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
-        SettingsGroup(
+        const SizedBox(height: PircSpacing.stackLg),
+        GroupedList(
           children: [
             SettingsLink(
               icon: LucideIcons.slidersHorizontal,

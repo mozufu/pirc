@@ -357,8 +357,9 @@ class _ResourcesState extends ConsumerState<_Resources> {
             ('schedules', l10n.capSchedules),
             ('web_search', l10n.capWebSearch),
           ])
-            SwitchListTile(
-              title: Text(label),
+            GroupedSwitchRow(
+              key: ValueKey('capability-$key'),
+              title: label,
               value: value[key] == true,
               onChanged: locked
                   ? null

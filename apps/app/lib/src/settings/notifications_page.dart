@@ -475,6 +475,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     bool android,
   ) {
     final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
     final targets = [
       for (final t in (data['subscriptions'] as List? ?? const []))
         if (t is Map) t.cast<String, Object?>(),
@@ -529,43 +530,60 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       ],
       KeyedSubtree(
         key: const ValueKey('push-targets'),
-        child: SettingsGroup(
-          title: l10n.pushTargets,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (targets.isEmpty) ListTile(title: Text(l10n.pushNone)),
-            for (final t in targets)
-              ListTile(
-                leading: Icon(
-                  t['failing'] == true ? LucideIcons.bellOff : LucideIcons.bell,
-                  size: 20,
-                ),
-                title: Text('${t['name']}'),
-                subtitle: Text(
-                  t['failing'] == true
-                      ? l10n.pushFailing
-                      : t['id'] == _push?.subscriptionId
-                      ? l10n.pushThisDevice
-                      : '${t['kind']}',
-                ),
-                trailing: TextButton(
-                  onPressed: blocked || _removing.contains('${t['id']}')
-                      ? null
-                      : () => _removeTarget('${t['id']}'),
-                  child: Text(l10n.deviceRevoke),
-                ),
-              ),
+            GroupLabel(l10n.pushTargets),
+            GroupedList(
+              children: [
+                if (targets.isEmpty) GroupedRow(title: l10n.pushNone),
+                for (final t in targets)
+                  GroupedRow(
+                    leading: Icon(
+                      t['failing'] == true
+                          ? LucideIcons.bellOff
+                          : LucideIcons.bell,
+                      size: 20,
+                      color: colors['text.secondary'],
+                    ),
+                    title: '${t['name']}',
+                    subtitle: t['failing'] == true
+                        ? l10n.pushFailing
+                        : t['id'] == _push?.subscriptionId
+                        ? l10n.pushThisDevice
+                        : '${t['kind']}',
+                    wrapSubtitle: true,
+                    trailing: TextButton(
+                      onPressed: blocked || _removing.contains('${t['id']}')
+                          ? null
+                          : () => _removeTarget('${t['id']}'),
+                      child: Text(l10n.deviceRevoke),
+                    ),
+                  ),
+              ],
+            ),
           ],
         ),
       ),
       if (!android && targets.isNotEmpty)
         KeyedSubtree(
           key: const ValueKey('push-send-test'),
-          child: SettingsGroup(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ListTile(
-                leading: const Icon(LucideIcons.send, size: 20),
-                title: Text(l10n.pushSendTest),
-                onTap: _testing || blocked ? null : _sendTest,
+              const SizedBox(height: PircSpacing.stackLg),
+              GroupedList(
+                children: [
+                  GroupedRow(
+                    leading: Icon(
+                      LucideIcons.send,
+                      size: 20,
+                      color: colors['text.secondary'],
+                    ),
+                    title: l10n.pushSendTest,
+                    onTap: _testing || blocked ? null : _sendTest,
+                  ),
+                ],
               ),
             ],
           ),
@@ -575,52 +593,64 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
 
   Widget _pushGroup(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
     final installed = _distributors;
     final on = _push != null && _push!.state != PushState.off;
     final none = installed != null && installed.isEmpty;
-    return SettingsGroup(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SwitchListTile(
-          key: const Key('push-switch'),
-          title: Text(l10n.pushOn),
-          value: on && !none,
-          onChanged: _switching || _blocked || none || installed == null
-              ? null
-              : (value) {
-                  if (value && _distributor == null) return;
-                  _setPush(value);
-                },
-        ),
-        if (none)
-          ListTile(
-            leading: const Icon(LucideIcons.download, size: 20),
-            title: Text(l10n.pushNoDistributor),
-          )
-        else if (installed != null && installed.length == 1)
-          ListTile(
-            title: Text(l10n.pushDistributor),
-            trailing: Text(installed.single.name),
-          )
-        else if (installed != null)
-          ListTile(
-            title: Text(l10n.pushDistributor),
-            trailing: PircSelectField<String?>(
-              key: const Key('push-distributor'),
-              variant: PircSelectFieldVariant.settings,
-              value: _distributor,
-              hint: l10n.pushChooseDistributor,
-              title: l10n.pushDistributor,
-              closeLabel: l10n.close,
-              enabled: !_switching && !_blocked,
-              onChanged: (id) {
-                if (id != null) _chooseDistributor(id);
-              },
-              options: [
-                for (final d in installed)
-                  PircSelectOption<String?>(value: d.id, label: d.name),
-              ],
+        const SizedBox(height: PircSpacing.stackLg),
+        GroupedList(
+          children: [
+            GroupedSwitchRow(
+              key: const Key('push-switch'),
+              title: l10n.pushOn,
+              value: on && !none,
+              haptic: false,
+              onChanged: _switching || _blocked || none || installed == null
+                  ? null
+                  : (value) {
+                      if (value && _distributor == null) return;
+                      _setPush(value);
+                    },
             ),
-          ),
+            if (none)
+              GroupedRow(
+                leading: Icon(
+                  LucideIcons.download,
+                  size: 20,
+                  color: colors['text.secondary'],
+                ),
+                title: l10n.pushNoDistributor,
+              )
+            else if (installed != null && installed.length == 1)
+              GroupedRow(
+                title: l10n.pushDistributor,
+                trailing: Text(installed.single.name),
+              )
+            else if (installed != null)
+              GroupedRow(
+                title: l10n.pushDistributor,
+                trailing: PircSelectField<String?>(
+                  key: const Key('push-distributor'),
+                  variant: PircSelectFieldVariant.settings,
+                  value: _distributor,
+                  hint: l10n.pushChooseDistributor,
+                  title: l10n.pushDistributor,
+                  closeLabel: l10n.close,
+                  enabled: !_switching && !_blocked,
+                  onChanged: (id) {
+                    if (id != null) _chooseDistributor(id);
+                  },
+                  options: [
+                    for (final d in installed)
+                      PircSelectOption<String?>(value: d.id, label: d.name),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -652,154 +682,173 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     return [
       KeyedSubtree(
         key: const ValueKey('pref-categories'),
-        child: SettingsGroup(
-          title: l10n.pushCategories,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final category in pushCategories)
-              ListTile(
-                title: Text(_categoryName(l10n, category)),
-                subtitle: Text(_categoryNote(l10n, category)),
-                trailing: PircSelectField<String>(
-                  key: Key('level-$category'),
-                  variant: PircSelectFieldVariant.settings,
-                  value: levels[category],
-                  hint: l10n.pushChooseDistributor,
-                  title: _categoryName(l10n, category),
-                  closeLabel: l10n.close,
-                  enabled: enabled,
-                  onChanged: (level) {
-                    if (level != levels[category]) {
-                      _save(target, levels: {category: level});
-                    }
-                  },
-                  options: [
-                    for (final (level, label) in [
-                      ('immediate', l10n.pushLevelImmediate),
-                      ('digest', l10n.pushLevelDigest),
-                      ('off', l10n.pushLevelOff),
-                    ])
-                      PircSelectOption<String>(value: level, label: label),
-                  ],
+            GroupLabel(l10n.pushCategories),
+            GroupedList(
+              children: [
+                for (final category in pushCategories)
+                  GroupedRow(
+                    title: _categoryName(l10n, category),
+                    subtitle: _categoryNote(l10n, category),
+                    wrapSubtitle: true,
+                    trailing: PircSelectField<String>(
+                      key: Key('level-$category'),
+                      variant: PircSelectFieldVariant.settings,
+                      value: levels[category],
+                      hint: l10n.pushChooseDistributor,
+                      title: _categoryName(l10n, category),
+                      closeLabel: l10n.close,
+                      enabled: enabled,
+                      onChanged: (level) {
+                        if (level != levels[category]) {
+                          _save(target, levels: {category: level});
+                        }
+                      },
+                      options: [
+                        for (final (level, label) in [
+                          ('immediate', l10n.pushLevelImmediate),
+                          ('digest', l10n.pushLevelDigest),
+                          ('off', l10n.pushLevelOff),
+                        ])
+                          PircSelectOption<String>(value: level, label: label),
+                      ],
+                    ),
+                  ),
+                GroupedRow(
+                  title: l10n.pushDigestAt,
+                  subtitle: l10n.pushDigestAtNote,
+                  wrapSubtitle: true,
+                  trailing: time(
+                    'digest-at',
+                    digestAt,
+                    (picked) => _save(target, digestAt: picked),
+                  ),
                 ),
-              ),
-            ListTile(
-              title: Text(l10n.pushDigestAt),
-              subtitle: Text(l10n.pushDigestAtNote),
-              trailing: time(
-                'digest-at',
-                digestAt,
-                (picked) => _save(target, digestAt: picked),
-              ),
+              ],
             ),
           ],
         ),
       ),
       KeyedSubtree(
         key: const ValueKey('pref-quiet'),
-        child: SettingsGroup(
-          title: l10n.pushQuietHours,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SwitchListTile(
-              key: const Key('quiet-hours'),
-              title: Text(l10n.pushQuietHours),
-              subtitle: Text(l10n.pushQuietHoursNote),
-              value: quiet is Map,
-              onChanged: enabled
-                  ? (on) {
-                      _save(
-                        target,
-                        setQuietHours: true,
-                        quietHours: on ? (start: '22:00', end: '07:00') : null,
-                      );
-                    }
-                  : null,
+            GroupLabel(l10n.pushQuietHours),
+            GroupedList(
+              children: [
+                GroupedSwitchRow(
+                  key: const Key('quiet-hours'),
+                  title: l10n.pushQuietHours,
+                  subtitle: l10n.pushQuietHoursNote,
+                  wrapSubtitle: true,
+                  value: quiet is Map,
+                  haptic: false,
+                  onChanged: enabled
+                      ? (on) => _save(
+                          target,
+                          setQuietHours: true,
+                          quietHours: on
+                              ? (start: '22:00', end: '07:00')
+                              : null,
+                        )
+                      : null,
+                ),
+                if (quietStart != null && quietEnd != null) ...[
+                  GroupedRow(
+                    title: l10n.pushQuietStart,
+                    trailing: time(
+                      'quiet-start',
+                      quietStart,
+                      (picked) => picked == quietEnd
+                          ? null
+                          : _save(
+                              target,
+                              setQuietHours: true,
+                              quietHours: (start: picked, end: quietEnd),
+                            ),
+                    ),
+                  ),
+                  GroupedRow(
+                    title: l10n.pushQuietEnd,
+                    trailing: time(
+                      'quiet-end',
+                      quietEnd,
+                      (picked) => picked == quietStart
+                          ? null
+                          : _save(
+                              target,
+                              setQuietHours: true,
+                              quietHours: (start: quietStart, end: picked),
+                            ),
+                    ),
+                  ),
+                ],
+              ],
             ),
-            if (quietStart != null && quietEnd != null) ...[
-              ListTile(
-                title: Text(l10n.pushQuietStart),
-                trailing: time(
-                  'quiet-start',
-                  quietStart,
-                  (picked) => picked == quietEnd
-                      ? null
-                      : _save(
-                          target,
-                          setQuietHours: true,
-                          quietHours: (start: picked, end: quietEnd),
-                        ),
-                ),
-              ),
-              ListTile(
-                title: Text(l10n.pushQuietEnd),
-                trailing: time(
-                  'quiet-end',
-                  quietEnd,
-                  (picked) => picked == quietStart
-                      ? null
-                      : _save(
-                          target,
-                          setQuietHours: true,
-                          quietHours: (start: quietStart, end: picked),
-                        ),
-                ),
-              ),
-            ],
           ],
         ),
       ),
       KeyedSubtree(
         key: const ValueKey('pref-lock'),
-        child: SettingsGroup(
-          title: l10n.pushLockScreen,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final select = PircSelectField<String>(
-                  key: const Key('lock-screen'),
-                  variant: PircSelectFieldVariant.settings,
-                  value: lock,
-                  hint: l10n.pushChooseDistributor,
-                  title: l10n.pushLockScreen,
-                  closeLabel: l10n.close,
-                  enabled: enabled,
-                  onChanged: (value) {
-                    if (value != lock) _save(target, lockScreen: value);
+            GroupLabel(l10n.pushLockScreen),
+            GroupedList(
+              children: [
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final select = PircSelectField<String>(
+                      key: const Key('lock-screen'),
+                      variant: PircSelectFieldVariant.settings,
+                      value: lock,
+                      hint: l10n.pushChooseDistributor,
+                      title: l10n.pushLockScreen,
+                      closeLabel: l10n.close,
+                      enabled: enabled,
+                      onChanged: (value) {
+                        if (value != lock) _save(target, lockScreen: value);
+                      },
+                      options: [
+                        for (final (value, label) in [
+                          ('hidden', l10n.pushLockHidden),
+                          ('title', l10n.pushLockTitle),
+                          ('full', l10n.pushLockFull),
+                        ])
+                          PircSelectOption<String>(value: value, label: label),
+                      ],
+                    );
+                    // Keep the title readable and the control whole when
+                    // narrow or at large text sizes instead of squeezing the
+                    // trailing select into the row.
+                    final stacked =
+                        constraints.maxWidth < 320 ||
+                        MediaQuery.textScalerOf(context).scale(1) >= 1.5;
+                    if (stacked) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          GroupedRow(title: l10n.pushLockScreenShows),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                            child: Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: select,
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+                    return GroupedRow(
+                      title: l10n.pushLockScreenShows,
+                      trailing: select,
+                    );
                   },
-                  options: [
-                    for (final (value, label) in [
-                      ('hidden', l10n.pushLockHidden),
-                      ('title', l10n.pushLockTitle),
-                      ('full', l10n.pushLockFull),
-                    ])
-                      PircSelectOption<String>(value: value, label: label),
-                  ],
-                );
-                // Keep the title readable and the control whole when narrow
-                // or at large text sizes instead of squeezing the trailing
-                // select into the tile width.
-                final stacked =
-                    constraints.maxWidth < 320 ||
-                    MediaQuery.textScalerOf(context).scale(1) >= 1.5;
-                if (stacked) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ListTile(title: Text(l10n.pushLockScreenShows)),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                        child: Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: select,
-                        ),
-                      ),
-                    ],
-                  );
-                }
-                return ListTile(
-                  title: Text(l10n.pushLockScreenShows),
-                  trailing: select,
-                );
-              },
+                ),
+              ],
             ),
           ],
         ),
@@ -820,26 +869,27 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
 
   Widget _permissionGroup(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
     final permission = _permission;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (permission != null)
-          SettingsGroup(
-            title: l10n.pushPermissionTitle,
+        if (permission != null) ...[
+          GroupLabel(l10n.pushPermissionTitle),
+          GroupedList(
             children: [
-              ListTile(
+              GroupedRow(
                 leading: Icon(
                   permission.granted
                       ? LucideIcons.bellRing
                       : LucideIcons.bellOff,
                   size: 20,
+                  color: colors['text.secondary'],
                 ),
-                title: Text(
-                  permission.granted
-                      ? l10n.pushPermissionGranted
-                      : l10n.pushPermissionDenied,
-                ),
+                title: permission.granted
+                    ? l10n.pushPermissionGranted
+                    : l10n.pushPermissionDenied,
+                wrapSubtitle: true,
                 trailing: permission.granted
                     ? null
                     : permission.canAsk
@@ -852,6 +902,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
               ),
             ],
           ),
+        ],
         _Note(text: l10n.pushChannelsNote),
         Padding(
           padding: const EdgeInsets.symmetric(
@@ -872,24 +923,25 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
   Widget _styleGroup(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final overlay = _overlay;
-    return SettingsGroup(
-      title: l10n.pushStyle,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SwitchListTile(
-          key: const Key('overlay-switch'),
-          title: Text(l10n.quickReplyOverlay),
-          subtitle: Text(
-            overlay != null && overlay.wanted && !overlay.allowed
-                ? '${l10n.quickReplyOverlayNote}\n${l10n.quickReplyOverlayWaiting}'
-                : l10n.quickReplyOverlayNote,
-          ),
-          // Off until "Display over other apps" is granted.
-          value: overlay?.on ?? false,
-          onChanged: overlay == null
-              ? null
-              : (on) {
-                  _setOverlay(on);
-                },
+        GroupLabel(l10n.pushStyle),
+        GroupedList(
+          children: [
+            GroupedSwitchRow(
+              key: const Key('overlay-switch'),
+              title: l10n.quickReplyOverlay,
+              subtitle: overlay != null && overlay.wanted && !overlay.allowed
+                  ? '${l10n.quickReplyOverlayNote}\n${l10n.quickReplyOverlayWaiting}'
+                  : l10n.quickReplyOverlayNote,
+              wrapSubtitle: true,
+              // Off until "Display over other apps" is granted.
+              value: overlay?.on ?? false,
+              haptic: false,
+              onChanged: overlay == null ? null : (on) => _setOverlay(on),
+            ),
+          ],
         ),
       ],
     );

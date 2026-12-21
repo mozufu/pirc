@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/platform/app_icon.dart';
 import 'package:pirc_app/src/preferences.dart';
@@ -317,24 +318,21 @@ void main() {
       expect(platform.selected, [AppIconVariant.light]);
       await _scrollTo(tester, find.byKey(const ValueKey('app-icon-light')));
       expect(find.byKey(const ValueKey('app-icon-dark')), findsOneWidget);
-      final light = tester.widget<ListTile>(
-        find.descendant(
-          of: find.byKey(const ValueKey('app-icon-light')),
-          matching: find.byType(ListTile),
-        ),
+      final light = tester.widget<GroupedRow>(
+        find.byKey(const ValueKey('app-icon-light')),
       );
       expect(light.selected, isTrue);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('app-icon-light')),
-          matching: find.byIcon(Icons.check),
+          matching: find.byIcon(LucideIcons.check),
         ),
         findsOneWidget,
       );
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('app-icon-dark')),
-          matching: find.byIcon(Icons.check),
+          matching: find.byIcon(LucideIcons.check),
         ),
         findsNothing,
       );

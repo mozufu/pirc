@@ -110,21 +110,25 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
         ),
       ],
       AsyncValue(:final value?) => [
-        SettingsGroup(
-          title: l10n.providersDefaultModel,
+        GroupLabel(l10n.providersDefaultModel),
+        GroupedList(
           children: [
             _DefaultModel(snapshot: value, run: _run, enabled: !_blocked),
           ],
         ),
-        SettingsGroup(
-          title: l10n.providersList,
+        GroupLabel(l10n.providersList),
+        GroupedList(
           children: [
             for (final p
                 in (value['providers'] as List? ?? const []).cast<Map>())
               _providerTile(context, ref, p, l10n, _run),
-            ListTile(
-              leading: const Icon(LucideIcons.plus, size: 20),
-              title: Text(l10n.providersAdd),
+            GroupedRow(
+              leading: Icon(
+                LucideIcons.plus,
+                size: 20,
+                color: PircColorTokens.of(context)['text.secondary'],
+              ),
+              title: l10n.providersAdd,
               onTap: _blocked
                   ? null
                   : () async {
@@ -137,8 +141,8 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
             ),
           ],
         ),
-        SettingsGroup(
-          title: l10n.providersAccounts,
+        GroupLabel(l10n.providersAccounts),
+        GroupedList(
           children: [
             for (final o
                 in (value['oauthProviders'] as List? ?? const []).cast<Map>())
@@ -184,16 +188,19 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
   ) {
     final id = '${p['id']}';
     final name = '${p['name'] ?? id}';
-    return ListTile(
+    return GroupedRow(
       key: ValueKey('provider-$id'),
-      leading: const Icon(LucideIcons.server, size: 20),
-      title: Text(name),
-      subtitle: Text(
-        l10n.providersRow(
-          '${p['api']}',
-          ((p['models'] as List?) ?? const []).length,
-        ),
+      leading: Icon(
+        LucideIcons.server,
+        size: 20,
+        color: PircColorTokens.of(context)['text.secondary'],
       ),
+      title: name,
+      subtitle: l10n.providersRow(
+        '${p['api']}',
+        ((p['models'] as List?) ?? const []).length,
+      ),
+      wrapSubtitle: true,
       trailing: p['readOnly'] == true || p['source'] == 'oauth'
           ? null
           : PircActionMenu<String>(
@@ -266,10 +273,10 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
   ) {
     final id = '${o['id']}';
     final connected = o['connected'] == true;
-    final title = Text('${o['name']}');
-    final subtitle = Text(
-      connected ? l10n.providersConnected : l10n.providersNotConnected,
-    );
+    final name = '${o['name']}';
+    final subtitle = connected
+        ? l10n.providersConnected
+        : l10n.providersNotConnected;
     final action = connected
         ? TextButton(
             onPressed: _blocked
@@ -303,10 +310,15 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
             key: ValueKey('account-$id'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ListTile(
-                leading: const Icon(LucideIcons.keyRound, size: 20),
-                title: title,
+              GroupedRow(
+                leading: Icon(
+                  LucideIcons.keyRound,
+                  size: 20,
+                  color: PircColorTokens.of(context)['text.secondary'],
+                ),
+                title: name,
                 subtitle: subtitle,
+                wrapSubtitle: true,
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -315,11 +327,16 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
             ],
           );
         }
-        return ListTile(
+        return GroupedRow(
           key: ValueKey('account-$id'),
-          leading: const Icon(LucideIcons.keyRound, size: 20),
-          title: title,
+          leading: Icon(
+            LucideIcons.keyRound,
+            size: 20,
+            color: PircColorTokens.of(context)['text.secondary'],
+          ),
+          title: name,
           subtitle: subtitle,
+          wrapSubtitle: true,
           trailing: action,
         );
       },
@@ -411,7 +428,7 @@ class _DefaultModel extends StatelessWidget {
             key: const ValueKey('default-model-row'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ListTile(title: Text(l10n.providersDefaultModel)),
+              GroupedRow(title: l10n.providersDefaultModel),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 child: Align(alignment: Alignment.centerRight, child: select),
@@ -421,9 +438,9 @@ class _DefaultModel extends StatelessWidget {
         }
         final fraction = scale >= 1.3 ? 0.42 : 0.48;
         final maxWidth = constraints.maxWidth * fraction;
-        return ListTile(
+        return GroupedRow(
           key: const ValueKey('default-model-row'),
-          title: Text(l10n.providersDefaultModel),
+          title: l10n.providersDefaultModel,
           trailing: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: maxWidth > 280 ? 280 : maxWidth,

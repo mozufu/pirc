@@ -11,6 +11,7 @@ import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/work/composer/attachments.dart';
 import 'package:pirc_app/src/work/composer/composer_controller.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
@@ -327,11 +328,9 @@ void main() {
         expect(find.text('Not sure it arrived'), findsOneWidget);
         expect(
           tester
-              .widget<SegmentedButton<SendWhen>>(
-                find.byType(SegmentedButton<SendWhen>),
-              )
+              .widget<Segmented<SendWhen>>(find.byType(Segmented<SendWhen>))
               .selected,
-          {SendWhen.followUp},
+          SendWhen.followUp,
         );
 
         await tester.pump(const Duration(seconds: 5));

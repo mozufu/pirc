@@ -901,15 +901,14 @@ class _WhenToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return SegmentedButton<SendWhen>(
-      showSelectedIcon: false,
-      style: const ButtonStyle(visualDensity: VisualDensity.compact),
-      segments: [
-        ButtonSegment(value: SendWhen.steer, label: Text(l10n.whenSteer)),
-        ButtonSegment(value: SendWhen.followUp, label: Text(l10n.whenQueue)),
+    return Segmented<SendWhen>(
+      key: const ValueKey('when-toggle'),
+      items: [
+        SegmentedItem(SendWhen.steer, l10n.whenSteer),
+        SegmentedItem(SendWhen.followUp, l10n.whenQueue),
       ],
-      selected: {when},
-      onSelectionChanged: (value) => onChanged(value.single),
+      selected: when,
+      onSelected: onChanged,
     );
   }
 }
