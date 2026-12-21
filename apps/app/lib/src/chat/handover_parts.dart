@@ -188,39 +188,13 @@ class InfoBanner extends StatelessWidget {
   final String? extra;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    final ink = colors['accent.onSoft'];
-    final style = TextStyle(fontSize: 13.5, height: 20 / 13.5, color: ink);
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: colors['accent.soft'],
-        borderRadius: BorderRadius.circular(PircRadius.md),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 6,
-        children: [
-          Text.rich(
-            TextSpan(
-              children: [
-                if (lead != null)
-                  TextSpan(
-                    text: lead,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                TextSpan(text: text),
-              ],
-            ),
-            style: style,
-          ),
-          if (extra != null && extra!.isNotEmpty) Text(extra!, style: style),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => PircStatusBanner(
+    kind: PircStatusBannerKind.info,
+    title: lead,
+    message: text,
+    detail: extra,
+    margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+  );
 }
 
 /// A refusal or failure in a `status.dangerSoft` box.

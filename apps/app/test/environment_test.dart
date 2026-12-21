@@ -281,6 +281,10 @@ void main() {
       'generation': 1,
     });
     expect(find.byKey(const Key('environment-banner')), findsOneWidget);
+    expect(
+      tester.widget(find.byKey(const Key('environment-banner'))),
+      isA<PircStatusBanner>(),
+    );
     expect(find.text('Stopping work on the current host'), findsOneWidget);
     final field = tester.widget<TextField>(
       find.byKey(const Key('composer-field')),

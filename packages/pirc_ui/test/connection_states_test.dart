@@ -63,6 +63,13 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(ConnectionBanner),
+        matching: find.byType(PircStatusBanner),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(ConnectionBanner),
         matching: find.byWidgetPredicate(
           (widget) =>
               widget is Semantics && widget.properties.liveRegion == true,

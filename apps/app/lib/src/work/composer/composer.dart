@@ -235,8 +235,11 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ComposerDock(state: state),
-          if (uncertain != null)
-            _Uncertain(checking: checking, onCheck: actions.checkStatus),
+          PircStatusBannerSlot(
+            child: uncertain == null
+                ? null
+                : _Uncertain(checking: checking, onCheck: actions.checkStatus),
+          ),
           if (errorText != null)
             Padding(
               padding: const EdgeInsets.symmetric(
@@ -517,32 +520,17 @@ class _Uncertain extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
-    return Container(
+    return PircStatusBanner(
+      kind: PircStatusBannerKind.warning,
+      icon: const Icon(LucideIcons.circleHelp),
+      message: l10n.notSureArrived,
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: colors['status.warningSoft'],
-        borderRadius: BorderRadius.circular(PircRadius.md),
-      ),
-      child: Row(
-        children: [
-          Icon(LucideIcons.circleHelp, size: 16, color: colors['text.warning']),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              l10n.notSureArrived,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: colors['text.warning']),
-            ),
-          ),
-          TextButton(
-            onPressed: checking ? null : onCheck,
-            child: Text(l10n.checkStatus),
-          ),
-        ],
-      ),
+      actions: [
+        TextButton(
+          onPressed: checking ? null : onCheck,
+          child: Text(l10n.checkStatus),
+        ),
+      ],
     );
   }
 }

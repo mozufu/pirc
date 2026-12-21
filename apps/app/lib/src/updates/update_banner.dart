@@ -18,10 +18,8 @@ class UpdateBanner extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final match = ref.watch(bannerAdvisoryProvider);
-    if (match == null) return const SizedBox.shrink();
+    if (match == null) return const PircStatusBannerSlot(child: null);
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
-    final text = Theme.of(context).textTheme;
     final language = releaseLanguage(context);
     final advisory = match.advisory;
     final url = fixUrl(ref.watch(updatesProvider).value, advisory);
@@ -30,70 +28,31 @@ class UpdateBanner extends ConsumerWidget {
         ref.watch(isWebProvider) &&
         match.subjects.contains(const Subject.app()) &&
         ref.watch(webPageProvider) != null;
-    return Container(
-      key: const Key('update-banner'),
-      margin: const EdgeInsets.fromLTRB(
-        PircSpacing.gutterPhone,
-        PircSpacing.stackXs,
-        PircSpacing.gutterPhone,
-        PircSpacing.stackXs,
-      ),
-      padding: const EdgeInsets.fromLTRB(12, 10, 4, 6),
-      decoration: BoxDecoration(
-        color: colors['status.warningSoft'],
-        borderRadius: BorderRadius.circular(PircRadius.md),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Icon(
-              Icons.warning_amber_rounded,
-              size: 18,
-              color: colors['status.warning'],
+    return PircStatusBannerSlot(
+      child: PircStatusBanner(
+        key: const Key('update-banner'),
+        kind: PircStatusBannerKind.warning,
+        icon: const Icon(Icons.warning_amber_rounded),
+        title: advisory.title[language],
+        detail: sentences(l10n, [affects(l10n, match.subjects), action]),
+        actions: [
+          if (url != null)
+            TextButton(
+              key: const Key('update-banner-release'),
+              onPressed: () => openRelease(context, ref, url),
+              child: Text(l10n.updatesViewRelease),
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 2,
-              children: [
-                Text(advisory.title[language], style: text.titleSmall),
-                Text(
-                  sentences(l10n, [affects(l10n, match.subjects), action]),
-                  style: text.bodySmall,
-                ),
-                if (url != null || reload)
-                  Wrap(
-                    spacing: 4,
-                    children: [
-                      if (url != null)
-                        TextButton(
-                          key: const Key('update-banner-release'),
-                          onPressed: () => openRelease(context, ref, url),
-                          child: Text(l10n.updatesViewRelease),
-                        ),
-                      if (reload)
-                        TextButton(
-                          key: const Key('update-banner-reload'),
-                          onPressed: () => ref.read(webPageProvider)!.reload(),
-                          child: Text(l10n.updatesReload),
-                        ),
-                    ],
-                  ),
-              ],
+          if (reload)
+            TextButton(
+              key: const Key('update-banner-reload'),
+              onPressed: () => ref.read(webPageProvider)!.reload(),
+              child: Text(l10n.updatesReload),
             ),
-          ),
-          IconButton(
-            key: const Key('update-banner-hide'),
-            tooltip: l10n.advisoryHide,
-            icon: const Icon(Icons.close, size: 18),
-            onPressed: () =>
-                ref.read(hiddenAdvisoriesProvider.notifier).hide(advisory.id),
-          ),
         ],
+        onDismiss: () =>
+            ref.read(hiddenAdvisoriesProvider.notifier).hide(advisory.id),
+        dismissTooltip: l10n.advisoryHide,
+        dismissKey: const Key('update-banner-hide'),
       ),
     );
   }

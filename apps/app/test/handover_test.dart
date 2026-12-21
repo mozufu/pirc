@@ -309,6 +309,7 @@ void main() {
         fixture,
         location: _proposal,
       );
+      expect(_in('handover-banner', find.byType(PircStatusBanner)), findsOne);
       expect(
         _in(
           'handover-banner',

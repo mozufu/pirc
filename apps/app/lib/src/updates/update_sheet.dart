@@ -723,28 +723,15 @@ class UpdateDrainingBanner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(updateDrainingProvider)) return const SizedBox.shrink();
+    final draining = ref.watch(updateDrainingProvider);
+    if (!draining) return const PircStatusBannerSlot(child: null);
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
-    return Container(
-      key: const Key('update-draining-banner'),
-      margin: const EdgeInsets.fromLTRB(
-        PircSpacing.gutterPhone,
-        PircSpacing.stackXs,
-        PircSpacing.gutterPhone,
-        PircSpacing.stackXs,
-      ),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors['accent.soft'],
-        borderRadius: BorderRadius.circular(PircRadius.md),
-      ),
-      child: Row(
-        spacing: 8,
-        children: [
-          const Icon(Icons.system_update_alt, size: 18),
-          Expanded(child: Text(l10n.updateDrainingBanner)),
-        ],
+    return PircStatusBannerSlot(
+      child: PircStatusBanner(
+        key: const Key('update-draining-banner'),
+        kind: PircStatusBannerKind.info,
+        icon: const Icon(Icons.system_update_alt),
+        message: l10n.updateDrainingBanner,
       ),
     );
   }

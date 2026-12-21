@@ -11,6 +11,7 @@ import 'package:pirc_app/src/platform/web_page.dart';
 import 'package:pirc_app/src/settings/settings_widgets.dart' show appVersion;
 import 'package:pirc_app/src/updates/updates.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/harness.dart';
@@ -544,6 +545,10 @@ void main() {
         height: 812,
       );
       expect(find.byKey(const Key('update-banner')), findsOneWidget);
+      expect(
+        tester.widget(find.byKey(const Key('update-banner'))),
+        isA<PircStatusBanner>(),
+      );
       expect(
         find.descendant(
           of: find.byKey(const Key('update-banner')),

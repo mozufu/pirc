@@ -17,11 +17,12 @@ class EnvironmentBanner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
     final env = ref.watch(environmentProvider(sessionId));
     final step = env.step;
-    if (env.active == null && step == null) return const SizedBox.shrink();
+    if (env.active == null && step == null) {
+      return const PircStatusBannerSlot(child: null);
+    }
+    final l10n = AppLocalizations.of(context);
     final controls =
         ref.watch(sessionControllerProvider(sessionId)).control ==
         ControlState.mine;
@@ -37,75 +38,88 @@ class EnvironmentBanner extends ConsumerWidget {
       TransitionStep.needsAuthority || TransitionStep.uncertain => 0,
       final s => steps.indexWhere((e) => e.$1 == s).clamp(0, 3),
     };
-    final text = Theme.of(context).textTheme;
-    return Container(
-      key: const Key('environment-banner'),
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors['surface.subtle'],
-        borderRadius: BorderRadius.circular(PircRadius.md),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            step == TransitionStep.cancelled
-                ? l10n.transitionCancelled
-                : l10n.transitionTitle,
-            style: text.titleSmall,
-          ),
-          if (step != TransitionStep.cancelled)
-            for (final (i, (_, label)) in steps.indexed)
-              Row(
-                children: [
-                  StateDot(
-                    i < current || step == TransitionStep.switched
-                        ? DotState.done
-                        : i == current
-                        ? DotState.running
-                        : DotState.idle,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(label, style: text.bodySmall),
-                ],
-              ),
-          if (env.sourceOffline)
-            Text(l10n.transitionSourceOffline, style: text.bodySmall),
-          if (step == TransitionStep.needsAcknowledgement)
-            Text(l10n.transitionNeedsAck, style: text.bodySmall),
-          if (step == TransitionStep.needsAuthority)
-            Text(l10n.transitionNeedsAuthority, style: text.bodySmall),
-          if (step == TransitionStep.uncertain)
-            Text(l10n.transitionUncertain, style: text.bodySmall),
-          if (env.error != null)
-            Text(
-              env.error == 'plan_changed'
-                  ? l10n.transitionPlanChanged
-                  : env.error!,
-              style: text.bodySmall?.copyWith(color: colors['status.danger']),
-            ),
-          if (env.transitioning && controls)
-            Wrap(
-              spacing: 8,
+    final blocked =
+        env.sourceOffline ||
+        step == TransitionStep.needsAcknowledgement ||
+        step == TransitionStep.needsAuthority ||
+        step == TransitionStep.uncertain;
+    final kind = env.error != null
+        ? PircStatusBannerKind.danger
+        : blocked
+        ? PircStatusBannerKind.warning
+        : step == TransitionStep.cancelled
+        ? PircStatusBannerKind.normal
+        : PircStatusBannerKind.info;
+    final Widget? icon = env.error != null
+        ? const Icon(Icons.error_outline)
+        : blocked
+        ? const Icon(Icons.warning_amber_rounded)
+        : step == TransitionStep.cancelled || step == TransitionStep.switched
+        ? null
+        : const Icon(Icons.sync_alt);
+    final details = <Widget>[
+      if (step != TransitionStep.cancelled)
+        for (final (i, (_, label)) in steps.indexed)
+          Padding(
+            padding: EdgeInsets.only(bottom: i == steps.length - 1 ? 0 : 2),
+            child: Row(
               children: [
-                if (step == TransitionStep.needsAcknowledgement)
-                  FilledButton(
-                    onPressed: env.busy ? null : actions.acknowledge,
-                    child: Text(l10n.transitionAcknowledge),
-                  ),
-                if (step == TransitionStep.needsAuthority)
-                  FilledButton(
-                    onPressed: env.busy ? null : actions.reauthorize,
-                    child: Text(l10n.transitionReauthorize),
-                  ),
-                TextButton(
-                  onPressed: env.busy ? null : actions.cancel,
-                  child: Text(l10n.transitionCancel),
+                StateDot(
+                  i < current || step == TransitionStep.switched
+                      ? DotState.done
+                      : i == current
+                      ? DotState.running
+                      : DotState.idle,
                 ),
+                const SizedBox(width: PircSpacing.stackSm),
+                Expanded(child: Text(label)),
               ],
             ),
-        ],
+          ),
+      if (env.sourceOffline) Text(l10n.transitionSourceOffline),
+      if (step == TransitionStep.needsAcknowledgement)
+        Text(l10n.transitionNeedsAck),
+      if (step == TransitionStep.needsAuthority)
+        Text(l10n.transitionNeedsAuthority),
+      if (step == TransitionStep.uncertain) Text(l10n.transitionUncertain),
+      if (env.error != null)
+        Text(
+          env.error == 'plan_changed' ? l10n.transitionPlanChanged : env.error!,
+        ),
+    ];
+    final bannerActions = <Widget>[
+      if (env.transitioning && controls) ...[
+        if (step == TransitionStep.needsAcknowledgement)
+          FilledButton(
+            onPressed: env.busy ? null : actions.acknowledge,
+            child: Text(l10n.transitionAcknowledge),
+          ),
+        if (step == TransitionStep.needsAuthority)
+          FilledButton(
+            onPressed: env.busy ? null : actions.reauthorize,
+            child: Text(l10n.transitionReauthorize),
+          ),
+        TextButton(
+          onPressed: env.busy ? null : actions.cancel,
+          child: Text(l10n.transitionCancel),
+        ),
+      ],
+    ];
+    return PircStatusBannerSlot(
+      child: PircStatusBanner(
+        key: const Key('environment-banner'),
+        kind: kind,
+        icon: icon,
+        title: step == TransitionStep.cancelled
+            ? l10n.transitionCancelled
+            : l10n.transitionTitle,
+        actions: bannerActions,
+        child: details.isEmpty
+            ? null
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: details,
+              ),
       ),
     );
   }

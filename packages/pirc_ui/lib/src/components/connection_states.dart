@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
 import 'progress.dart';
+import 'status_banner.dart';
 
 /// The bar at the top while the Gateway cannot be reached or the app is
 /// reconnecting (C § states). It never offers to resend anything.
@@ -25,44 +26,28 @@ class ConnectionBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    return Semantics(
+    return PircStatusBanner(
+      kind: PircStatusBannerKind.warning,
       liveRegion: true,
-      container: true,
-      child: Material(
-        color: colors['status.warningSoft'],
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            PircSpacing.gutterPhone,
-            topInset + PircSpacing.stackSm,
-            PircSpacing.gutterPhone,
-            PircSpacing.stackSm,
-          ),
-          child: Row(
-            children: [
-              if (reconnecting)
-                PircProgress(
-                  size: PircProgressSize.inline,
-                  color: colors['text.warning'],
-                )
-              else
-                Icon(
-                  Icons.cloud_off_outlined,
-                  size: PircSize.iconInline,
-                  color: colors['text.warning'],
-                ),
-              const SizedBox(width: PircSpacing.stackSm),
-              Expanded(
-                child: Text(
-                  text,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colors['text.warning'],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+      margin: EdgeInsets.zero,
+      padding: EdgeInsets.fromLTRB(
+        PircSpacing.gutterPhone,
+        topInset + PircSpacing.stackSm,
+        PircSpacing.gutterPhone,
+        PircSpacing.stackSm,
       ),
+      borderRadius: 0,
+      icon: reconnecting
+          ? PircProgress(
+              size: PircProgressSize.inline,
+              color: colors['text.warning'],
+            )
+          : Icon(
+              Icons.cloud_off_outlined,
+              size: PircSize.iconInline,
+              color: colors['text.warning'],
+            ),
+      message: text,
     );
   }
 }

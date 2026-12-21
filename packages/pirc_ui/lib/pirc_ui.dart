@@ -31,6 +31,7 @@ export 'src/components/result_indicator.dart';
 export 'src/components/search_field.dart';
 export 'src/components/selection_toolbar.dart';
 export 'src/components/stats.dart';
+export 'src/components/status_banner.dart';
 export 'src/components/time_picker.dart';
 export 'src/components/work_card.dart';
 export 'src/haptics.dart';
