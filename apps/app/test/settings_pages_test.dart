@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/settings/management_access.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -318,6 +319,149 @@ void main() {
       expect(find.textContaining('secret raw'), findsNothing);
       expect(g.sent('POST', '/api/memory/proposals/p1/approve'), hasLength(2));
     });
+
+    appTest(
+      'an unknown memory change keeps its notice while a delayed or failed check resolves',
+      (tester) async {
+        Completer<ApiResponse?>? heldRead;
+        final g = await _page(tester, 'memory', (g) {
+          g.routes.insert(0, (request) {
+            if (request.method == 'GET' && request.path == '/api/memory') {
+              final held = heldRead;
+              return held != null ? held.future : reply(200, view);
+            }
+            return null;
+          });
+          g.json['POST /api/memory/proposals/p1/approve'] = (_) =>
+              throw const TransportException('response lost');
+        });
+        await tester.tap(find.text('Approve'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('memory-action-error')),
+          findsOneWidget,
+        );
+        final posts = g.sent('POST', '/api/memory/proposals/p1/approve').length;
+        expect(posts, 1);
+        final reads = g.sent('GET', '/api/memory').length;
+
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        await tester.tap(find.byKey(const ValueKey('memory-action-check')));
+        await tester.pump();
+        expect(g.sent('GET', '/api/memory').length, reads + 1);
+        expect(
+          find.byKey(const ValueKey('memory-action-error')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('memory-action-check')),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Approve'),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('memory-action-check')),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        expect(g.sent('GET', '/api/memory').length, reads + 1);
+        expect(
+          g.sent('POST', '/api/memory/proposals/p1/approve').length,
+          posts,
+        );
+
+        final failed = pending;
+        heldRead = null;
+        failed.completeError(const TransportException('still lost'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('memory-action-error')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('memory-action-check')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Approve'),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(
+          g.sent('POST', '/api/memory/proposals/p1/approve').length,
+          posts,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('memory-action-check')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('memory-action-error')), findsNothing);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Approve'),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(
+          g.sent('POST', '/api/memory/proposals/p1/approve').length,
+          posts,
+        );
+      },
+    );
+
+    for (final fails in [false, true]) {
+      appTest('a memory change disposed while pending ignores the '
+          '${fails ? 'failure' : 'success'} safely', (tester) async {
+        final pending = Completer<ApiResponse?>();
+        final g = await _page(tester, 'memory', (g) {
+          g.json['GET /api/memory'] = (_) => view;
+          g.routes.insert(0, (request) {
+            if (request.method == 'POST' &&
+                request.path == '/api/memory/proposals/p1/approve') {
+              return pending.future;
+            }
+            return null;
+          });
+        });
+        await tester.tap(find.text('Approve'));
+        await tester.pump();
+        expect(
+          g.sent('POST', '/api/memory/proposals/p1/approve'),
+          hasLength(1),
+        );
+        await disposeApp(tester);
+        if (fails) {
+          pending.completeError(const TransportException('response lost'));
+        } else {
+          pending.complete(reply(200, view));
+        }
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(
+          g.sent('POST', '/api/memory/proposals/p1/approve'),
+          hasLength(1),
+        );
+      });
+    }
   });
 
   group('notifications', () {
@@ -429,6 +573,202 @@ void main() {
         );
       },
     );
+
+    appTest(
+      'an unknown calendar change keeps its notice while a delayed or failed check resolves',
+      (tester) async {
+        Completer<ApiResponse?>? heldRead;
+        final g = await _page(tester, 'calendar', (g) {
+          g.routes.insert(0, (request) {
+            if (request.method == 'GET' &&
+                request.path == '/api/calendar/permissions') {
+              final held = heldRead;
+              return held != null
+                  ? held.future
+                  : reply(200, {'allowRead': false, 'allowPropose': false});
+            }
+            return null;
+          });
+          g.json['PATCH /api/calendar/permissions'] = (_) =>
+              throw const TransportException('response lost');
+        });
+        await tester.tap(find.text('Agents may read the calendar'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('calendar-access-error')),
+          findsOneWidget,
+        );
+        final patches = g.sent('PATCH', '/api/calendar/permissions').length;
+        expect(patches, 1);
+        final reads = g.sent('GET', '/api/calendar/permissions').length;
+
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        await tester.tap(find.byKey(const ValueKey('calendar-access-check')));
+        await tester.pump();
+        expect(g.sent('GET', '/api/calendar/permissions').length, reads + 1);
+        expect(
+          find.byKey(const ValueKey('calendar-access-error')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('calendar-access-check')),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<SwitchListTile>(
+                find.widgetWithText(
+                  SwitchListTile,
+                  'Agents may read the calendar',
+                ),
+              )
+              .onChanged,
+          isNull,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('calendar-access-check')),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        expect(g.sent('GET', '/api/calendar/permissions').length, reads + 1);
+        expect(g.sent('PATCH', '/api/calendar/permissions').length, patches);
+
+        final failed = pending;
+        heldRead = null;
+        failed.completeError(const TransportException('still lost'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('calendar-access-error')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('calendar-access-check')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(
+          tester
+              .widget<SwitchListTile>(
+                find.widgetWithText(
+                  SwitchListTile,
+                  'Agents may read the calendar',
+                ),
+              )
+              .onChanged,
+          isNull,
+        );
+        expect(g.sent('PATCH', '/api/calendar/permissions').length, patches);
+
+        await tester.tap(find.byKey(const ValueKey('calendar-access-check')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('calendar-access-error')),
+          findsNothing,
+        );
+        expect(
+          tester
+              .widget<SwitchListTile>(
+                find.widgetWithText(
+                  SwitchListTile,
+                  'Agents may read the calendar',
+                ),
+              )
+              .onChanged,
+          isNotNull,
+        );
+        expect(g.sent('PATCH', '/api/calendar/permissions').length, patches);
+      },
+    );
+
+    for (final fails in [false, true]) {
+      appTest('a calendar change disposed while pending ignores the '
+          '${fails ? 'failure' : 'success'} safely', (tester) async {
+        final pending = Completer<ApiResponse?>();
+        final g = await _page(tester, 'calendar', (g) {
+          g.json['GET /api/calendar/permissions'] = (_) => {
+            'allowRead': false,
+            'allowPropose': false,
+          };
+          g.routes.insert(0, (request) {
+            if (request.method == 'PATCH' &&
+                request.path == '/api/calendar/permissions') {
+              return pending.future;
+            }
+            return null;
+          });
+        });
+        await tester.tap(find.text('Agents may read the calendar'));
+        await tester.pump();
+        expect(g.sent('PATCH', '/api/calendar/permissions'), hasLength(1));
+        await disposeApp(tester);
+        if (fails) {
+          pending.completeError(const TransportException('response lost'));
+        } else {
+          pending.complete(
+            reply(200, {'allowRead': true, 'allowPropose': false}),
+          );
+        }
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(g.sent('PATCH', '/api/calendar/permissions'), hasLength(1));
+      });
+    }
+
+    appTest('a calendar switch only buzzes on success or explicit refusal', (
+      tester,
+    ) async {
+      final calls = <MethodCall>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') calls.add(call);
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      var current = {'allowRead': false, 'allowPropose': false};
+      var mode = 'unknown';
+      await _page(tester, 'calendar', (g) {
+        g.json['GET /api/calendar/permissions'] = (_) => current;
+        g.json['PATCH /api/calendar/permissions'] = (request) {
+          switch (mode) {
+            case 'unknown':
+              throw const TransportException('response lost');
+            case 'refusal':
+              return apiError(500, 'internal', 'secret raw');
+            default:
+              current = (request.json! as Map).cast();
+              return current;
+          }
+        };
+      });
+      await tester.tap(find.text('Agents may read the calendar'));
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      expect(
+        find.byKey(const ValueKey('calendar-access-error')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('calendar-access-check')));
+      await tester.pumpAndSettle();
+      mode = 'refusal';
+      await tester.tap(find.text('Agents may read the calendar'));
+      await tester.pumpAndSettle();
+      expect(calls, hasLength(1));
+      mode = 'success';
+      await tester.tap(find.text('Agents may read the calendar'));
+      await tester.pumpAndSettle();
+      expect(calls, hasLength(2));
+      expect(find.byKey(const ValueKey('calendar-access-error')), findsNothing);
+    });
   });
 
   group('modes', () {

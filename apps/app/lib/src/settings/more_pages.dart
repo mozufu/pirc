@@ -70,17 +70,22 @@ class MemoryPage extends ConsumerStatefulWidget {
 class _MemoryPageState extends ConsumerState<MemoryPage> {
   String? _failure;
   bool _failureUnknown = false;
+  bool _busy = false;
+  bool _checking = false;
+
+  bool get _blocked => _busy || _checking || _failureUnknown;
 
   Future<void> _run(Future<Object?> Function() action) async {
-    if (mounted) {
-      setState(() {
-        _failure = null;
-        _failureUnknown = false;
-      });
-    }
+    if (!mounted || _blocked) return;
+    setState(() {
+      _busy = true;
+      _failure = null;
+      _failureUnknown = false;
+    });
     try {
       await action();
     } on PircException catch (error) {
+      if (!mounted) return;
       if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!mounted) return;
       final l10n = AppLocalizations.of(context);
@@ -90,18 +95,31 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
         _failure = unknown ? l10n.memoryChangeUnknown : l10n.memoryChangeFailed;
       });
     } finally {
-      if (mounted) ref.invalidate(_memoryProvider);
+      if (mounted) {
+        setState(() => _busy = false);
+        ref.invalidate(_memoryProvider);
+      }
     }
   }
 
-  /// Only reads memory again; never repeats the failed change.
-  void _check() {
-    if (!mounted) return;
-    setState(() {
-      _failure = null;
-      _failureUnknown = false;
-    });
+  /// Only reads memory again; never repeats the failed change. The warning
+  /// and disabled actions stay until a read succeeds.
+  Future<void> _check() async {
+    if (!mounted || _checking || _busy) return;
+    setState(() => _checking = true);
     ref.invalidate(_memoryProvider);
+    try {
+      await ref.read(_memoryProvider.future);
+      if (!mounted) return;
+      setState(() {
+        _failure = null;
+        _failureUnknown = false;
+      });
+    } catch (_) {
+      // Keep the unknown outcome and Check status available for another read.
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
@@ -112,15 +130,20 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
       ref.watch(apiProvider) ?? ApiClient(_NoTransport()),
     );
     void act(Future<Object?> Function() action) => unawaited(_run(action));
+    final blocked = _blocked;
     Widget entry(Map e, {bool removed = false}) => ListTile(
       title: Text('${e['content']}'),
       trailing: removed
           ? TextButton(
-              onPressed: () => act(() => memory.restore('${e['id']}')),
+              onPressed: blocked
+                  ? null
+                  : () => act(() => memory.restore('${e['id']}')),
               child: Text(l10n.memoryRestore),
             )
           : TextButton(
-              onPressed: () => act(() => memory.forget('${e['id']}')),
+              onPressed: blocked
+                  ? null
+                  : () => act(() => memory.forget('${e['id']}')),
               child: Text(l10n.memoryForget),
             ),
     );
@@ -138,7 +161,7 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
               text: _failure!,
               actionLabel: _failureUnknown ? l10n.checkStatus : null,
               actionKey: const ValueKey('memory-action-check'),
-              onAction: _failureUnknown ? _check : null,
+              onAction: _failureUnknown && !_checking && !_busy ? _check : null,
             ),
           ),
         ..._states(context, value, () => ref.invalidate(_memoryProvider), (
@@ -161,13 +184,15 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
                       trailing: Wrap(
                         children: [
                           TextButton(
-                            onPressed: () =>
-                                act(() => memory.reject('${p['id']}')),
+                            onPressed: blocked
+                                ? null
+                                : () => act(() => memory.reject('${p['id']}')),
                             child: Text(l10n.memoryReject),
                           ),
                           FilledButton(
-                            onPressed: () =>
-                                act(() => memory.approve('${p['id']}')),
+                            onPressed: blocked
+                                ? null
+                                : () => act(() => memory.approve('${p['id']}')),
                             child: Text(l10n.memoryApprove),
                           ),
                         ],
@@ -210,20 +235,27 @@ class CalendarAccessPage extends ConsumerStatefulWidget {
 class _CalendarAccessPageState extends ConsumerState<CalendarAccessPage> {
   String? _failure;
   bool _failureUnknown = false;
+  bool _busy = false;
+  bool _checking = false;
+
+  bool get _blocked => _busy || _checking || _failureUnknown;
 
   Future<void> _set(bool read, bool propose) async {
-    if (mounted) {
-      setState(() {
-        _failure = null;
-        _failureUnknown = false;
-      });
-    }
+    if (!mounted || _blocked) return;
+    setState(() {
+      _busy = true;
+      _failure = null;
+      _failureUnknown = false;
+    });
     try {
       await ref.read(apiProvider)!.patch('/api/calendar/permissions', {
         'allowRead': read,
         'allowPropose': propose,
       });
+      if (!mounted) return;
+      PircHaptics.light(context);
     } on PircException catch (error) {
+      if (!mounted) return;
       if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!mounted) return;
       final l10n = AppLocalizations.of(context);
@@ -234,25 +266,40 @@ class _CalendarAccessPageState extends ConsumerState<CalendarAccessPage> {
             ? l10n.settingChangeUnknown
             : l10n.calendarAccessFailed;
       });
+      if (!unknown) PircHaptics.light(context);
     } finally {
-      if (mounted) ref.invalidate(_calendarAccessProvider);
+      if (mounted) {
+        setState(() => _busy = false);
+        ref.invalidate(_calendarAccessProvider);
+      }
     }
   }
 
-  /// Only reads the permission again; never repeats the failed change.
-  void _check() {
-    if (!mounted) return;
-    setState(() {
-      _failure = null;
-      _failureUnknown = false;
-    });
+  /// Only reads the permission again; never repeats the failed change. The
+  /// warning and disabled switches stay until a read succeeds.
+  Future<void> _check() async {
+    if (!mounted || _checking || _busy) return;
+    setState(() => _checking = true);
     ref.invalidate(_calendarAccessProvider);
+    try {
+      await ref.read(_calendarAccessProvider.future);
+      if (!mounted) return;
+      setState(() {
+        _failure = null;
+        _failureUnknown = false;
+      });
+    } catch (_) {
+      // Keep the unknown outcome and Check status available for another read.
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final value = ref.watch(_calendarAccessProvider);
+    final blocked = _blocked;
     return SettingsPage(
       title: l10n.settingsCalendar,
       children: [
@@ -267,7 +314,7 @@ class _CalendarAccessPageState extends ConsumerState<CalendarAccessPage> {
               text: _failure!,
               actionLabel: _failureUnknown ? l10n.checkStatus : null,
               actionKey: const ValueKey('calendar-access-check'),
-              onAction: _failureUnknown ? _check : null,
+              onAction: _failureUnknown && !_checking && !_busy ? _check : null,
             ),
           ),
         ..._states(
@@ -284,21 +331,13 @@ class _CalendarAccessPageState extends ConsumerState<CalendarAccessPage> {
                   SwitchListTile(
                     title: Text(l10n.calendarAllowRead),
                     value: read,
-                    onChanged: (on) {
-                      PircHaptics.light(context);
-                      set(on, on && propose);
-                    },
+                    onChanged: blocked ? null : (on) => set(on, on && propose),
                   ),
                   SwitchListTile(
                     title: Text(l10n.calendarAllowPropose),
                     subtitle: Text(l10n.calendarAllowProposeNote),
                     value: propose,
-                    onChanged: read
-                        ? (on) {
-                            PircHaptics.light(context);
-                            set(read, on);
-                          }
-                        : null,
+                    onChanged: blocked || !read ? null : (on) => set(read, on),
                   ),
                 ],
               ),
