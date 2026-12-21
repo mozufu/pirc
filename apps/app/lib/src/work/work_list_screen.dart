@@ -325,20 +325,44 @@ class WorkRow extends ConsumerStatefulWidget {
 
 class _WorkRowState extends ConsumerState<WorkRow> {
   WorkActionFailure? _failure;
+  bool _opening = false;
+  bool _checking = false;
+
+  bool get _actionsLocked =>
+      _opening || _checking || (_failure?.unknown ?? false);
 
   Future<void> _actions() async {
     final item = widget.item;
-    if (item is! SessionItem || !mounted) return;
-    setState(() => _failure = null);
+    if (item is! SessionItem || !mounted || _actionsLocked) return;
+    setState(() {
+      _opening = true;
+      _failure = null;
+    });
     final failure = await showWorkRowActions(context, ref, item.session);
-    if (mounted && failure != null) setState(() => _failure = failure);
+    if (!mounted) return;
+    setState(() {
+      _opening = false;
+      if (failure != null) _failure = failure;
+    });
   }
 
-  /// Only reads the work list again; never repeats the failed change.
-  void _checkStatus() {
-    if (!mounted) return;
-    setState(() => _failure = null);
+  /// Only reads the work list again; never repeats the failed change. The
+  /// unknown outcome and its notice stay until a fresh read resolves them.
+  Future<void> _checkStatus() async {
+    if (!mounted || _checking || _opening) return;
+    setState(() => _checking = true);
     ref.invalidate(sessionsProvider);
+    try {
+      await ref.read(sessionsProvider.future);
+      if (!mounted) return;
+      final stale = ref.read(snapshotStaleProvider(SnapshotKeys.sessions));
+      setState(() {
+        _checking = false;
+        if (!stale) _failure = null;
+      });
+    } on Object {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
@@ -507,15 +531,16 @@ class _WorkRowState extends ConsumerState<WorkRow> {
       );
     }
     if (item is! SessionItem) return MergeSemantics(child: row);
+    final locked = _actionsLocked;
     void actions() => _actions();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Semantics(
           selected: selected,
-          customSemanticsActions: {
-            CustomSemanticsAction(label: l10n.moreActions): actions,
-          },
+          customSemanticsActions: locked
+              ? const {}
+              : {CustomSemanticsAction(label: l10n.moreActions): actions},
           child: InkWell(
             onTap: () =>
                 openWorkSession(context, ref, item.session, from: widget.from),
@@ -535,7 +560,9 @@ class _WorkRowState extends ConsumerState<WorkRow> {
               text: _failure!.message,
               actionLabel: _failure!.unknown ? l10n.checkStatus : null,
               actionKey: ValueKey('work-row-check-${item.session.id}'),
-              onAction: _failure!.unknown ? _checkStatus : null,
+              onAction: _failure!.unknown && !_opening && !_checking
+                  ? _checkStatus
+                  : null,
             ),
           ),
       ],
@@ -656,13 +683,16 @@ Future<WorkActionFailure?> showWorkRowActions(
   Future<WorkActionFailure?> run(Future<void> Function() action) async {
     try {
       await action();
+      if (!context.mounted) return null;
       ref.invalidate(sessionsProvider);
       return null;
     } on PircException catch (error) {
-      if (ref.read(connectionProvider.notifier).report(error)) return null;
+      if (!context.mounted) return null;
+      final routed = ref.read(connectionProvider.notifier).report(error);
+      if (!context.mounted) return null;
+      if (routed) return null;
       final unknown = error is TransportException;
       ref.invalidate(sessionsProvider);
-      if (!context.mounted) return null;
       return WorkActionFailure(
         message: unknown
             ? l10n.workActionUnknown
@@ -675,7 +705,7 @@ Future<WorkActionFailure?> showWorkRowActions(
   switch (choice) {
     case 'rename':
       final name = await _askName(context, session.name);
-      if (name == null) return null;
+      if (name == null || !context.mounted) return null;
       return run(() => sessions.update(session.id, name: name));
     case 'pin':
       return run(() => sessions.update(session.id, pinned: !session.pinned));
@@ -690,7 +720,7 @@ Future<WorkActionFailure?> showWorkRowActions(
         confirmLabel: l10n.delete,
         danger: true,
       );
-      if (!sure) return null;
+      if (!sure || !context.mounted) return null;
       return run(() => sessions.delete(session.id));
   }
   return null;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -562,6 +564,124 @@ void main() {
       expect(gateway.sent('GET', '/api/sessions').length, greaterThan(reads));
       expect(gateway.sent('DELETE', '/api/sessions/s-fix').length, deletes);
       expect(find.byKey(const ValueKey('work-row-error-s-fix')), findsNothing);
+    });
+
+    testWidgets(
+      'a delayed or failed row check keeps its notice and never repeats',
+      (tester) async {
+        final gateway = await _pumpWork(tester);
+        final originalRead = gateway.json.remove('GET /api/sessions')!;
+        Completer<ApiResponse?>? heldRead;
+        gateway.routes.insert(0, (request) {
+          if (request.method == 'GET' && request.path == '/api/sessions') {
+            final held = heldRead;
+            return held != null
+                ? held.future
+                : reply(200, originalRead(request));
+          }
+          return null;
+        });
+        gateway.json['DELETE /api/sessions/s-fix'] = (r) =>
+            throw const TransportException('response lost');
+        await _openActions(tester, 'Fix the login keyboard  You');
+        await tester.tap(find.text('Delete…'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('work-row-error-s-fix')),
+          findsOneWidget,
+        );
+        final deletes = gateway.sent('DELETE', '/api/sessions/s-fix').length;
+        expect(deletes, 1);
+
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        final reads = gateway.sent('GET', '/api/sessions').length;
+        await tester.tap(find.byKey(const ValueKey('work-row-check-s-fix')));
+        await tester.pump();
+        expect(gateway.sent('GET', '/api/sessions').length, reads + 1);
+        expect(
+          find.byKey(const ValueKey('work-row-error-s-fix')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('work-row-check-s-fix')),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tester.longPress(
+          find.textContaining('Fix the login keyboard', findRichText: true),
+        );
+        await tester.pump();
+        expect(find.text('Delete…'), findsNothing);
+
+        pending.completeError(const TransportException('still lost'));
+        heldRead = null;
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('work-row-error-s-fix')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Not sure this change reached the Gateway. Check the work list; '
+            'it was not sent again.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('work-row-check-s-fix')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(gateway.sent('DELETE', '/api/sessions/s-fix').length, deletes);
+
+        await tester.tap(find.byKey(const ValueKey('work-row-check-s-fix')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('work-row-error-s-fix')),
+          findsNothing,
+        );
+        expect(gateway.sent('DELETE', '/api/sessions/s-fix').length, deletes);
+      },
+    );
+
+    testWidgets('a pending row action ignores another press and disposal', (
+      tester,
+    ) async {
+      final gateway = await _pumpWork(tester);
+      gateway.json.remove('DELETE /api/sessions/s-fix');
+      final pending = Completer<ApiResponse?>();
+      gateway.routes.insert(0, (request) {
+        if (request.method == 'DELETE' &&
+            request.path == '/api/sessions/s-fix') {
+          return pending.future;
+        }
+        return null;
+      });
+      await _openActions(tester, 'Fix the login keyboard  You');
+      await tester.tap(find.text('Delete…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pump();
+      expect(gateway.sent('DELETE', '/api/sessions/s-fix'), hasLength(1));
+      await tester.longPress(
+        find.textContaining('Fix the login keyboard', findRichText: true),
+      );
+      await tester.pump();
+      expect(find.text('Delete…'), findsNothing);
+      await disposeApp(tester);
+      pending.completeError(const TransportException('response lost'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(gateway.sent('DELETE', '/api/sessions/s-fix'), hasLength(1));
     });
 
     testWidgets('a work conversation a pot opened can be deleted', (
