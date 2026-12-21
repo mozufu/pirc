@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/work/environment/environment_controller.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -109,12 +110,19 @@ class _Env {
   );
 }
 
-Future<_Env> _open(WidgetTester tester, {_Env? env}) async {
+Future<_Env> _open(
+  WidgetTester tester, {
+  _Env? env,
+  bool reduceMotion = false,
+  Saved? saved,
+}) async {
   final e = env ?? _Env();
   await pumpApp(
     tester,
     gateway: e.gateway,
     location: '/work?open=s2',
+    reduceMotion: reduceMotion,
+    saved: saved,
     overrides: [
       transitionBackoffProvider.overrideWithValue(const [
         Duration(milliseconds: 100),
@@ -123,6 +131,29 @@ Future<_Env> _open(WidgetTester tester, {_Env? env}) async {
   );
   return e;
 }
+
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  Duration step = const Duration(milliseconds: 10),
+  int max = 200,
+}) async {
+  for (var i = 0; i < max && !condition(); i++) {
+    await tester.pump(step);
+  }
+  expect(condition(), isTrue, reason: 'condition was not reached');
+}
+
+PircProgressPainter _progressPainter(WidgetTester tester) =>
+    tester
+            .widget<CustomPaint>(
+              find.descendant(
+                of: find.byType(PircProgress),
+                matching: find.byType(CustomPaint),
+              ),
+            )
+            .painter!
+        as PircProgressPainter;
 
 Future<void> _startSwitch(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('environment-line')));
@@ -270,7 +301,13 @@ void main() {
     final e = await _open(tester);
     await _startSwitch(tester);
     await tester.tap(find.byKey(const Key('confirm-switch')));
-    await tester.pumpAndSettle();
+    await _pumpUntil(
+      tester,
+      () =>
+          find.byKey(const Key('confirm-switch')).evaluate().isEmpty &&
+          find.byKey(const Key('environment-banner')).evaluate().isNotEmpty &&
+          find.byType(PircProgress).evaluate().length == 1,
+    );
     final confirm = e.gateway.requests.firstWhere(
       (r) => r.path.endsWith('/confirm'),
     );
@@ -290,9 +327,29 @@ void main() {
       find.byKey(const Key('composer-field')),
     );
     expect(field.decoration!.hintText, 'Switching hosts. Your draft is kept.');
+    // Applying uses the shared inline progress ring, not a static swap icon.
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byIcon(Icons.sync_alt), findsNothing);
+    final progress = find.byType(PircProgress);
+    expect(progress, findsOneWidget);
+    expect(tester.widget<PircProgress>(progress).size, PircProgressSize.inline);
+    expect(
+      tester.widget<PircProgress>(progress).color,
+      PircTheme.colors(Brightness.light)['accent.onSoft'],
+    );
+    expect(_progressPainter(tester).fullCircle, isFalse);
+    final before = _progressPainter(tester).turn;
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(_progressPainter(tester).turn, isNot(before));
+
     // While applying, the controlling device advances it.
     e.statusReply = _status('installed');
-    await tester.pump(const Duration(milliseconds: 150));
+    await _pumpUntil(
+      tester,
+      () =>
+          find.byType(PircProgress).evaluate().isEmpty &&
+          find.text('Switched').hitTestable().evaluate().isNotEmpty,
+    );
     await tester.pumpAndSettle();
     expect(find.text('Switched'), findsOneWidget);
     expect(
@@ -323,14 +380,47 @@ void main() {
         findsOneWidget,
       );
       await tester.tap(find.text('Continue anyway'));
-      await tester.pumpAndSettle();
+      await _pumpUntil(
+        tester,
+        () =>
+            e.gateway.requests.any((r) => r.path.endsWith('/acknowledge')) &&
+            find.byType(PircProgress).evaluate().isNotEmpty,
+      );
       final ack = e.gateway.requests.firstWhere(
         (r) => r.path.endsWith('/acknowledge'),
       );
       expect((ack.json! as Map)['digest'], 'd1');
       expect((ack.json! as Map)['evaluationId'], 'ev-01');
+      expect(_progressPainter(tester).fullCircle, isFalse);
     },
   );
+
+  for (final motion in ['reduced', 'off']) {
+    appTest('the applying spinner is static with motion $motion', (
+      tester,
+    ) async {
+      final e = _Env()
+        ..active = {'operationId': 'op1', 'state': 'accepted'}
+        ..statusReply = _status('accepted', progress: {'state': 'stopping'});
+      final saved = Saved();
+      saved.prefs[PrefKeys.motion] = motion;
+      await _open(tester, env: e, saved: saved);
+      expect(find.byKey(const Key('environment-banner')), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byIcon(Icons.sync_alt), findsNothing);
+      final progress = find.byType(PircProgress);
+      expect(progress, findsOneWidget);
+      expect(
+        tester.widget<PircProgress>(progress).size,
+        PircProgressSize.inline,
+      );
+      expect(_progressPainter(tester).fullCircle, isTrue);
+      expect(_progressPainter(tester).turn, 0);
+      await tester.pump(PircMotion.ringLap);
+      expect(_progressPainter(tester).fullCircle, isTrue);
+      expect(_progressPainter(tester).turn, 0);
+    });
+  }
 
   appTest('plan_changed on renewing says to preview again', (tester) async {
     final e = _Env()

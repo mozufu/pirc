@@ -23,6 +23,7 @@ class EnvironmentBanner extends ConsumerWidget {
       return const PircStatusBannerSlot(child: null);
     }
     final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
     final controls =
         ref.watch(sessionControllerProvider(sessionId)).control ==
         ControlState.mine;
@@ -51,12 +52,15 @@ class EnvironmentBanner extends ConsumerWidget {
         ? PircStatusBannerKind.normal
         : PircStatusBannerKind.info;
     final Widget? icon = env.error != null
-        ? const Icon(Icons.error_outline)
+        ? Icon(Icons.error_outline, color: colors['status.danger'])
         : blocked
-        ? const Icon(Icons.warning_amber_rounded)
+        ? Icon(Icons.warning_amber_rounded, color: colors['text.warning'])
         : step == TransitionStep.cancelled || step == TransitionStep.switched
         ? null
-        : const Icon(Icons.sync_alt);
+        : PircProgress(
+            size: PircProgressSize.inline,
+            color: colors['accent.onSoft'],
+          );
     final details = <Widget>[
       if (step != TransitionStep.cancelled)
         for (final (i, (_, label)) in steps.indexed)
