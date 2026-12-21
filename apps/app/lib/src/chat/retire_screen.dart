@@ -118,7 +118,10 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
       }
       // An archived pot is not in the Chat tab; a deleted pot's thread is
       // read-only there.
-      if (mounted) context.go('/chat');
+      if (mounted) {
+        PircHaptics.light(context);
+        context.go('/chat');
+      }
     } on PircException catch (error) {
       // The pot changed: the preview is read again with its new revision.
       if (error is ApiError && error.status == 409) {
@@ -129,6 +132,7 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
           _busy = false;
           _error = error.message;
         });
+        PircHaptics.light(context);
       }
     }
   }

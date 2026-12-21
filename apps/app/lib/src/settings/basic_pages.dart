@@ -331,7 +331,10 @@ class _SwitchRow extends StatefulWidget {
 class _SwitchRowState extends State<_SwitchRow> {
   bool _focused = false;
 
-  void _toggle() => widget.onChanged(!widget.value);
+  void _toggle() {
+    PircHaptics.light(context);
+    widget.onChanged(!widget.value);
+  }
 
   @override
   Widget build(BuildContext context) {

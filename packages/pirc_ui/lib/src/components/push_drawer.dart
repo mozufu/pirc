@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../adaptive_scaffold.dart';
+import '../haptics.dart';
 import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
@@ -80,6 +81,7 @@ class _PushDrawerState extends State<PushDrawer>
   bool _dragging = false;
   bool _dragActive = false;
   bool _staleDrag = false;
+  bool _thresholdHaptic = false;
   bool _pointerOpening = true;
   bool _dragOpening = true;
   Offset _downLocal = Offset.zero;
@@ -324,6 +326,7 @@ class _PushDrawerState extends State<PushDrawer>
     _dragActive = true;
     _dragging = true;
     _dragOpening = opening;
+    _thresholdHaptic = false;
     _dragStartX = _downLocal.dx;
     _dragStartValue = _controller.value;
     _dragWidth = _drawerWidth;
@@ -351,6 +354,14 @@ class _PushDrawerState extends State<PushDrawer>
     if (width <= 0) return;
     final dx = localPosition.dx - _dragStartX;
     final next = (_dragStartValue + dx / width).clamp(0.0, 1.0).toDouble();
+    if (!_thresholdHaptic) {
+      final threshold = PircThresholds.gestureCommit;
+      final crossed = _dragOpening ? next > threshold : (1 - next) > threshold;
+      if (crossed) {
+        _thresholdHaptic = true;
+        PircHaptics.light(context);
+      }
+    }
     if ((next - _controller.value).abs() > 1e-9) {
       _controller.value = next;
     }

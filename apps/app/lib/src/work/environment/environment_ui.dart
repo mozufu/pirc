@@ -388,6 +388,7 @@ class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
                       .read(environmentProvider(widget.sessionId).notifier)
                       .confirm(preview!);
                   if (!context.mounted) return;
+                  PircHaptics.light(context);
                   if (ok) {
                     Navigator.pop(context);
                   } else {

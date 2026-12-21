@@ -422,8 +422,11 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
           value: on && !none,
           onChanged: _switching || none || installed == null
               ? null
-              : (value) =>
-                    value && _distributor == null ? null : _setPush(value),
+              : (value) {
+                  if (value && _distributor == null) return;
+                  PircHaptics.light(context);
+                  _setPush(value);
+                },
         ),
         if (none)
           ListTile(
@@ -539,11 +542,14 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
               subtitle: Text(l10n.pushQuietHoursNote),
               value: quiet is Map,
               onChanged: enabled
-                  ? (on) => _save(
-                      target,
-                      setQuietHours: true,
-                      quietHours: on ? (start: '22:00', end: '07:00') : null,
-                    )
+                  ? (on) {
+                      PircHaptics.light(context);
+                      _save(
+                        target,
+                        setQuietHours: true,
+                        quietHours: on ? (start: '22:00', end: '07:00') : null,
+                      );
+                    }
                   : null,
             ),
             if (quietStart != null && quietEnd != null) ...[
@@ -691,7 +697,12 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
           ),
           // Off until "Display over other apps" is granted.
           value: overlay?.on ?? false,
-          onChanged: overlay == null ? null : _setOverlay,
+          onChanged: overlay == null
+              ? null
+              : (on) {
+                  PircHaptics.light(context);
+                  _setOverlay(on);
+                },
         ),
       ],
     );

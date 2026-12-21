@@ -407,7 +407,9 @@ class _SettingsState extends ConsumerState<_Settings> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await action(UpdatesApi(api));
+      if (mounted) PircHaptics.light(context);
     } on ApiError catch (error) {
+      if (mounted) PircHaptics.light(context);
       messenger.showSnackBar(
         SnackBar(
           content: Text(switch (error.status) {
@@ -418,6 +420,7 @@ class _SettingsState extends ConsumerState<_Settings> {
         ),
       );
     } on PircException catch (error) {
+      if (mounted) PircHaptics.light(context);
       messenger.showSnackBar(
         SnackBar(content: Text(l10n.actionFailed(error.message))),
       );

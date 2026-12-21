@@ -48,7 +48,10 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
       final result = approve
           ? await pairing.approve(widget.requestId)
           : await pairing.deny(widget.requestId);
-      if (mounted) setState(() => _decided = result);
+      if (mounted) {
+        PircHaptics.light(context);
+        setState(() => _decided = result);
+      }
     } on ApiError catch (error) {
       if (!mounted) return;
       if (error.status == 409 || error.status == 404) {
@@ -57,8 +60,12 @@ class _PairingApprovalScreenState extends ConsumerState<PairingApprovalScreen> {
       } else {
         setState(() => _error = error.message);
       }
+      PircHaptics.light(context);
     } on PircException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() => _error = error.message);
+        PircHaptics.light(context);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

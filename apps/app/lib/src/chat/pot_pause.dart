@@ -35,8 +35,12 @@ Future<void> resumePot(
   try {
     final pot = await ref.read(potProvider(potId).future);
     await PotsApi(api).resume(potId, revision: pot.revision);
+    if (context.mounted) PircHaptics.light(context);
   } on PircException catch (error) {
-    messenger?.showSnackBar(SnackBar(content: Text(error.message)));
+    if (context.mounted) {
+      PircHaptics.light(context);
+      messenger?.showSnackBar(SnackBar(content: Text(error.message)));
+    }
   } finally {
     ref.invalidate(potProvider(potId));
     ref.invalidate(potsProvider);
@@ -65,13 +69,17 @@ class _PauseSheetState extends ConsumerState<_PauseSheet> {
     try {
       final pot = await ref.read(potProvider(widget.potId).future);
       await PotsApi(api).pause(widget.potId, revision: pot.revision);
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        PircHaptics.light(context);
+        Navigator.pop(context);
+      }
     } on PircException catch (error) {
       if (mounted) {
         setState(() {
           _busy = false;
           _error = error.message;
         });
+        PircHaptics.light(context);
       }
     } finally {
       ref.invalidate(potProvider(widget.potId));

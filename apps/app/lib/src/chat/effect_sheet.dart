@@ -337,6 +337,7 @@ class _EffectApprovalSheetState extends ConsumerState<EffectApprovalSheet> {
       reason: reason,
     );
     if (!mounted) return;
+    PircHaptics.light(context);
     setState(() {
       _busy.remove(approval.id);
       if (sent && _denying == approval.id) {
@@ -365,6 +366,7 @@ class _EffectApprovalSheetState extends ConsumerState<EffectApprovalSheet> {
       if (!await _send(env, approval, 'allow_once')) failed++;
     }
     if (!mounted) return;
+    PircHaptics.light(context);
     setState(() {
       _all = false;
       _allError = failed == 0 ? null : env.l10n.effectAllowAllFailed(failed);

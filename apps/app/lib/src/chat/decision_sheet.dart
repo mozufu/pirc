@@ -141,7 +141,10 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
       );
       ref.invalidate(pendingApprovalsProvider);
       ref.invalidate(approvalProvider(widget.id));
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        PircHaptics.light(context);
+        Navigator.pop(context);
+      }
     } on ApiError catch (error) {
       if (!mounted) return;
       if (error.status == 409) {
@@ -155,12 +158,14 @@ class _ApprovalSheetState extends ConsumerState<_ApprovalSheet> {
           _error = error.message;
         });
       }
+      PircHaptics.light(context);
     } on PircException catch (error) {
       if (mounted) {
         setState(() {
           _busy = false;
           _error = error.message;
         });
+        PircHaptics.light(context);
       }
     }
   }
@@ -366,6 +371,7 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
         amount: amount,
       );
       if (!mounted) return;
+      PircHaptics.light(context);
       if (sent) {
         Navigator.pop(context);
       } else {
@@ -377,6 +383,7 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
           _busy = false;
           _error = error.message;
         });
+        PircHaptics.light(context);
       }
     }
   }

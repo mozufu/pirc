@@ -225,6 +225,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
       });
       ref.invalidate(potProvider(widget.potId));
       ref.invalidate(potsProvider);
+      PircHaptics.light(context);
     } on CombinationUnconfirmed {
       if (!mounted) return;
       setState(() {
@@ -232,6 +233,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
         _combinationAsked = true;
         _combinationTicked = false;
       });
+      PircHaptics.light(context);
     } on ApiError catch (error) {
       if (error.status == 409 && error.code == 'revision_conflict') {
         await _reload(pots, step);
@@ -240,6 +242,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
           _busy.remove(step);
           _errors[step] = error.message;
         });
+        PircHaptics.light(context);
       }
     } on PircException catch (error) {
       if (mounted) {
@@ -247,6 +250,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
           _busy.remove(step);
           _errors[step] = error.message;
         });
+        PircHaptics.light(context);
       }
     }
   }
@@ -262,12 +266,14 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
           ..add(step)
           ..addAll(_adopt(fresh, force: true));
       });
+      PircHaptics.light(context);
     } on PircException catch (error) {
       if (mounted) {
         setState(() {
           _busy.remove(step);
           _errors[step] = error.message;
         });
+        PircHaptics.light(context);
       }
     }
   }
@@ -297,12 +303,14 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
       });
       ref.invalidate(potProvider(widget.potId));
       ref.invalidate(potsProvider);
+      PircHaptics.light(context);
     } on PircException catch (error) {
       if (!mounted) return;
       setState(() => _resetting = false);
       if (error is ApiError && error.status == 409) {
         ref.invalidate(potProvider(widget.potId));
       }
+      PircHaptics.light(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(

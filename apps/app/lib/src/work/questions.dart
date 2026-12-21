@@ -361,9 +361,22 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
     return at != null && at <= ref.read(clockProvider)().millisecondsSinceEpoch;
   }
 
-  void _send(Map<String, Object?> answer, String summary) => ref
-      .read(questionsProvider(widget.sessionId).notifier)
-      .answer(_q, answer, summary);
+  void _send(Map<String, Object?> answer, String summary) =>
+      _sendAsync(answer, summary);
+
+  Future<void> _sendAsync(Map<String, Object?> answer, String summary) async {
+    await ref
+        .read(questionsProvider(widget.sessionId).notifier)
+        .answer(_q, answer, summary);
+    if (!mounted) return;
+    // Cancelling, skipping or answering "No" is not a successful
+    // confirmation. The server's refusal or the accepted answer is.
+    if (answer['cancelled'] == true || answer['confirmed'] == false) return;
+    final state = ref.read(questionsProvider(widget.sessionId));
+    if (state.answers[_q.id] == summary || state.errors[_q.id] != null) {
+      PircHaptics.light(context);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

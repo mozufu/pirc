@@ -160,7 +160,10 @@ class _EventFormState extends State<EventForm> {
             contentPadding: EdgeInsets.zero,
             title: Text(l10n.eventAllDay),
             value: _allDay,
-            onChanged: (v) => setState(() => _allDay = v),
+            onChanged: (v) {
+              PircHaptics.light(context);
+              setState(() => _allDay = v);
+            },
           ),
           whenRow(
             dateKey: 'event-start-date',
@@ -371,7 +374,10 @@ class _TaskFormState extends ConsumerState<TaskForm> {
             contentPadding: EdgeInsets.zero,
             title: Text(l10n.taskRepeats),
             value: _repeat,
-            onChanged: (v) => setState(() => _repeat = v),
+            onChanged: (v) {
+              PircHaptics.light(context);
+              setState(() => _repeat = v);
+            },
           ),
           if (_repeat)
             TextField(
@@ -408,8 +414,10 @@ Future<void> calendarAction(
   final l10n = AppLocalizations.of(context);
   try {
     await run(CalendarApi(ref.read(apiProvider)!));
+    if (context.mounted) PircHaptics.light(context);
   } on PircException catch (error) {
     if (context.mounted) {
+      PircHaptics.light(context);
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(l10n.actionFailed(error.message))));

@@ -31,10 +31,12 @@ class _PircEdgeBackDetector extends StatefulWidget {
 class _PircEdgeBackDetectorState extends State<_PircEdgeBackDetector> {
   Offset _downLocal = Offset.zero;
   bool _active = false;
+  bool _thresholdHaptic = false;
 
   void _handleDown(DragDownDetails details) {
     _downLocal = details.localPosition;
     _active = false;
+    _thresholdHaptic = false;
   }
 
   void _handleStart(DragStartDetails details) {
@@ -43,6 +45,7 @@ class _PircEdgeBackDetectorState extends State<_PircEdgeBackDetector> {
       return;
     }
     _active = true;
+    _thresholdHaptic = false;
     _report(details.localPosition);
   }
 
@@ -69,6 +72,10 @@ class _PircEdgeBackDetectorState extends State<_PircEdgeBackDetector> {
     final progress = ((localPosition.dx - _downLocal.dx) / width)
         .clamp(0.0, 1.0)
         .toDouble();
+    if (!_thresholdHaptic && progress > PircThresholds.gestureCommit) {
+      _thresholdHaptic = true;
+      PircHaptics.light(context);
+    }
     widget.onUpdate(progress);
   }
 

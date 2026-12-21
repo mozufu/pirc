@@ -66,9 +66,13 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
             if (_ticked.contains(heldKey(item))) item,
         ],
       );
-      if (mounted) context.go(chatLocation(handoverKey(handover.id)));
+      if (mounted) {
+        PircHaptics.light(context);
+        context.go(chatLocation(handoverKey(handover.id)));
+      }
     } on PircException catch (error) {
       if (mounted) {
+        PircHaptics.light(context);
         setState(() {
           _busy = false;
           _error = error.message;
@@ -133,10 +137,14 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
             )
           : await decisions.rejectHandover(handover.id);
       _refresh(decided);
-      if (mounted) context.go(_back(decided));
+      if (mounted) {
+        PircHaptics.light(context);
+        context.go(_back(decided));
+      }
     } on PircException catch (error) {
       ref.invalidate(handoverProvider(handover.id));
       if (mounted) {
+        PircHaptics.light(context);
         setState(() {
           _busy = false;
           _error = error.message;

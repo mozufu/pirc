@@ -72,6 +72,7 @@ class PircApp extends ConsumerWidget {
     ref.listen(backgroundTargetProvider, (_, _) {});
     final textScale = ref.watch(textScaleProvider);
     final motionPreference = ref.watch(motionPreferenceProvider);
+    final haptics = ref.watch(hapticsProvider);
     final fontFamilyFallback = ref.watch(
       webCjkFontsProvider.select((state) => state.families),
     );
@@ -102,12 +103,15 @@ class PircApp extends ConsumerWidget {
           textScale: textScale,
           child: PircMotionScope(
             preference: motionPreference,
-            child: Theme(
-              data: withResponsiveAppBar(Theme.of(context), width),
-              child: WebCjkFontsScope(
-                child: AppIconSync(
-                  child: PairingSuccessFeedback(
-                    child: ConnectionFrame(child: child!),
+            child: PircHapticsScope(
+              enabled: haptics,
+              child: Theme(
+                data: withResponsiveAppBar(Theme.of(context), width),
+                child: WebCjkFontsScope(
+                  child: AppIconSync(
+                    child: PairingSuccessFeedback(
+                      child: ConnectionFrame(child: child!),
+                    ),
                   ),
                 ),
               ),

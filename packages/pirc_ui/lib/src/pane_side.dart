@@ -935,10 +935,12 @@ class _PircSideDismissDetector extends StatefulWidget {
 class _PircSideDismissDetectorState extends State<_PircSideDismissDetector> {
   Offset _downLocal = Offset.zero;
   bool _active = false;
+  bool _thresholdHaptic = false;
 
   void _handleDown(DragDownDetails details) {
     _downLocal = details.localPosition;
     _active = false;
+    _thresholdHaptic = false;
   }
 
   void _handleStart(DragStartDetails details) {
@@ -947,6 +949,7 @@ class _PircSideDismissDetectorState extends State<_PircSideDismissDetector> {
       return;
     }
     _active = true;
+    _thresholdHaptic = false;
     _report(details.localPosition);
   }
 
@@ -971,6 +974,10 @@ class _PircSideDismissDetectorState extends State<_PircSideDismissDetector> {
     final width = widget.paneWidth;
     if (width <= 0) return;
     final displacement = (localPosition.dx - _downLocal.dx) / width;
+    if (!_thresholdHaptic && displacement > PircThresholds.gestureCommit) {
+      _thresholdHaptic = true;
+      PircHaptics.light(context);
+    }
     widget.onUpdate(displacement);
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../cache/snapshot_reads.dart';
@@ -23,6 +24,7 @@ class SharedComputerTile extends ConsumerWidget {
       subtitle: Text(l10n.sharedComputerNote),
       value: ref.watch(sharedComputerProvider),
       onChanged: (value) {
+        PircHaptics.light(context);
         ref.read(sharedComputerProvider.notifier).select(value);
         // The store is made again at once: on a shared computer that deletes
         // what the device already holds, not at the next read.

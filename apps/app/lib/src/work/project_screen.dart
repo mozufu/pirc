@@ -152,9 +152,13 @@ class ProjectScreen extends ConsumerWidget {
     try {
       await DirectoryApi(ref.read(apiProvider)!).removeWorkspace(workspaceId);
       ref.invalidate(workspacesProvider);
-      if (context.mounted) context.go('/work');
+      if (context.mounted) {
+        PircHaptics.light(context);
+        context.go('/work');
+      }
     } on PircException catch (error) {
       if (!context.mounted) return;
+      PircHaptics.light(context);
       final offline = error is ApiError && error.code == 'node_offline';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -226,6 +230,7 @@ class _Resources extends ConsumerWidget {
               title: Text(label),
               value: value[key] == true,
               onChanged: (on) async {
+                PircHaptics.light(context);
                 try {
                   await DirectoryApi(
                     ref.read(apiProvider)!,
@@ -410,9 +415,15 @@ class _NewProjectDialogState extends ConsumerState<_NewProjectDialog> {
             displayName: _name.text.trim(),
             path: _path.text.trim(),
           );
-      if (mounted) Navigator.pop(context, created);
+      if (mounted) {
+        PircHaptics.light(context);
+        Navigator.pop(context, created);
+      }
     } on PircException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        PircHaptics.light(context);
+        setState(() => _error = error.message);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

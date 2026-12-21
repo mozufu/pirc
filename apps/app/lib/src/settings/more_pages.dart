@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../connection/data.dart';
@@ -192,13 +193,21 @@ class CalendarAccessPage extends ConsumerWidget {
                 SwitchListTile(
                   title: Text(l10n.calendarAllowRead),
                   value: read,
-                  onChanged: (on) => set(on, on && propose),
+                  onChanged: (on) {
+                    PircHaptics.light(context);
+                    set(on, on && propose);
+                  },
                 ),
                 SwitchListTile(
                   title: Text(l10n.calendarAllowPropose),
                   subtitle: Text(l10n.calendarAllowProposeNote),
                   value: propose,
-                  onChanged: read ? (on) => set(read, on) : null,
+                  onChanged: read
+                      ? (on) {
+                          PircHaptics.light(context);
+                          set(read, on);
+                        }
+                      : null,
                 ),
               ],
             ),

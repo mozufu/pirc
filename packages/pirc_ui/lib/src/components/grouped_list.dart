@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../haptics.dart';
 import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
@@ -251,7 +252,12 @@ class PircSwitch extends StatelessWidget {
       label: semanticLabel,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: enabled ? () => onChanged!(!value) : null,
+        onTap: enabled
+            ? () {
+                PircHaptics.light(context);
+                onChanged!(!value);
+              }
+            : null,
         child: body,
       ),
     );
@@ -308,7 +314,14 @@ class Segmented<T> extends StatelessWidget {
                 enabled: enabled,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: enabled ? () => onSelected!(item.value) : null,
+                  onTap: enabled
+                      ? () {
+                          if (item.value != selected) {
+                            PircHaptics.light(context);
+                          }
+                          onSelected!(item.value);
+                        }
+                      : null,
                   child: Container(
                     height: 36,
                     alignment: Alignment.center,
