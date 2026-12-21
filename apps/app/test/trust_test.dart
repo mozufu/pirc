@@ -1365,6 +1365,19 @@ void main() {
     });
   });
 
+  appTest('an open decision sheet follows a later theme change', (
+    tester,
+  ) async {
+    final (_, container) = await _pump(tester, _Effects([effectJson('e1')]));
+    expect(find.byType(EffectApprovalSheet), findsOneWidget);
+    Brightness sheetBrightness() =>
+        Theme.of(tester.element(find.byType(EffectApprovalSheet))).brightness;
+    expect(sheetBrightness(), Brightness.light);
+    container.read(themeModeProvider.notifier).select(ThemeMode.dark);
+    await tester.pumpAndSettle();
+    expect(sheetBrightness(), Brightness.dark);
+  });
+
   group('golden images', () {
     for (final width in goldenWidths) {
       for (final mode in [ThemeMode.light, ThemeMode.dark]) {

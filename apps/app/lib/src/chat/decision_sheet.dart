@@ -74,20 +74,24 @@ extension on String {
 
 /// A decision sheet: above the tabs, scrolled when it is taller than the
 /// screen.
-Future<void> showDecisionSheet(BuildContext context, Widget sheet) =>
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      // Above the tabs, so a change of location under it keeps it open.
-      useRootNavigator: true,
-      builder: (context) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: SafeArea(child: SingleChildScrollView(child: sheet)),
-      ),
-    );
+Future<void> showDecisionSheet(BuildContext context, Widget sheet) {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  // Open from the root navigator's overlay rather than from the tab content:
+  // each tab branch wraps its content in its own transparent-scaffold Theme,
+  // and a sheet opened from below it would capture that snapshot instead of
+  // following the app theme while it is open.
+  return showModalBottomSheet<void>(
+    context: navigator.overlay?.context ?? context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    // Above the tabs, so a change of location under it keeps it open.
+    useRootNavigator: true,
+    builder: (context) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(child: SingleChildScrollView(child: sheet)),
+    ),
+  );
+}
 
 PotSummary? _pot(WidgetRef ref, String id) {
   for (final pot in ref.watch(potsProvider).value ?? const <PotSummary>[]) {
