@@ -127,17 +127,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('me-edit')));
     await tester.pumpAndSettle();
     expect(find.text('Edit profile'), findsOneWidget);
-    final meSheet = tester.widget<Material>(
-      find
-          .descendant(
-            of: find.byType(BottomSheet),
-            matching: find.byType(Material),
-          )
-          .first,
-    );
+    final sheet = find.byKey(const ValueKey('pirc-sheet'));
+    BoxDecoration surface() =>
+        tester.widget<DecoratedBox>(sheet).decoration as BoxDecoration;
+    final meSheet = surface();
     expect(meSheet.color, PircTheme.colors(Brightness.light)['surface.layer']);
-    final meShape = meSheet.shape! as RoundedRectangleBorder;
-    expect((meShape.borderRadius as BorderRadius).topLeft.x, PircRadius.panel);
+    expect((meSheet.borderRadius as BorderRadius).topLeft.x, PircRadius.panel);
     expect(tester.takeException(), isNull);
     await disposeApp(tester);
     tester.view.reset();
@@ -154,24 +149,14 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('group-edit-look')));
     await tester.pumpAndSettle();
-    final groupSheet = tester.widget<Material>(
-      find
-          .descendant(
-            of: find.byType(BottomSheet),
-            matching: find.byType(Material),
-          )
-          .first,
-    );
+    final groupSheet = surface();
     expect(
       groupSheet.color,
       PircTheme.colors(Brightness.light)['surface.layer'],
     );
     final grouped = tester
         .widgetList<ColoredBox>(
-          find.descendant(
-            of: find.byType(BottomSheet),
-            matching: find.byType(ColoredBox),
-          ),
+          find.descendant(of: sheet, matching: find.byType(ColoredBox)),
         )
         .map((box) => box.color);
     expect(
