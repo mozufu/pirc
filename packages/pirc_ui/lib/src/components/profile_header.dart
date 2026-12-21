@@ -147,12 +147,16 @@ class _Chip extends StatelessWidget {
                 shape: BoxShape.circle,
               ),
             ),
-          Text(
-            chip.label,
-            style: TextStyle(
-              fontSize: PircType.caption.size,
-              fontWeight: FontWeight.w500,
-              color: colors[chip.labelColor ?? 'text.secondary'],
+          Flexible(
+            child: Text(
+              chip.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: PircType.caption.size,
+                fontWeight: FontWeight.w500,
+                color: colors[chip.labelColor ?? 'text.secondary'],
+              ),
             ),
           ),
         ],

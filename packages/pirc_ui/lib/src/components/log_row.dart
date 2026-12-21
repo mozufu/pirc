@@ -28,7 +28,6 @@ class LogTag extends StatelessWidget {
     return Container(
       height: 20,
       padding: const EdgeInsets.symmetric(horizontal: 7),
-      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: switch (tone) {
           LogTagTone.plain => colors['fill.hover'],
@@ -37,16 +36,20 @@ class LogTag extends StatelessWidget {
         },
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(
-        label,
-        maxLines: 1,
-        style: TextStyle(
-          fontSize: PircType.labelTag.size,
-          height: 1,
-          fontWeight: FontWeight.w500,
-          color: tone == LogTagTone.attention
-              ? colors['text.warning']
-              : colors['text.secondary'],
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: PircType.labelTag.size,
+            height: 1,
+            fontWeight: FontWeight.w500,
+            color: tone == LogTagTone.attention
+                ? colors['text.warning']
+                : colors['text.secondary'],
+          ),
         ),
       ),
     );
@@ -99,59 +102,77 @@ class LogRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 3,
                 children: [
-                  Row(
-                    spacing: 6,
-                    children: [
-                      Text(
-                        who,
-                        style: TextStyle(
-                          fontSize: PircType.bodySmall.size,
-                          height: 20 / PircType.bodySmall.size,
-                          fontWeight: FontWeight.w600,
-                          color: colors['text.primary'],
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          target ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: PircType.bodySmall.size,
-                            height: 20 / PircType.bodySmall.size,
-                            color: colors['text.primary'],
+                  LayoutBuilder(
+                    builder: (context, constraints) => Row(
+                      spacing: 6,
+                      children: [
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: constraints.maxWidth * 0.5,
                           ),
-                        ),
-                      ),
-                      Text(
-                        time,
-                        style: TextStyle(
-                          fontSize: PircType.captionSmall.size,
-                          color: colors['text.muted'],
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 6,
-                    children: [
-                      tag,
-                      if (quote != null)
-                        Expanded(
                           child: Text(
-                            quote!,
-                            maxLines: 2,
+                            who,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: PircType.meta.size,
-                              height: 20 / PircType.meta.size,
-                              color: colors['text.secondary'],
+                              fontSize: PircType.bodySmall.size,
+                              height: 20 / PircType.bodySmall.size,
+                              fontWeight: FontWeight.w600,
+                              color: colors['text.primary'],
                             ),
                           ),
                         ),
-                    ],
+                        Expanded(
+                          child: Text(
+                            target ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: PircType.bodySmall.size,
+                              height: 20 / PircType.bodySmall.size,
+                              color: colors['text.primary'],
+                            ),
+                          ),
+                        ),
+                        Text(
+                          time,
+                          style: TextStyle(
+                            fontSize: PircType.captionSmall.size,
+                            color: colors['text.muted'],
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  LayoutBuilder(
+                    builder: (context, constraints) => Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 6,
+                      children: [
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: quote == null
+                                ? constraints.maxWidth
+                                : constraints.maxWidth * 0.6,
+                          ),
+                          child: tag,
+                        ),
+                        if (quote != null)
+                          Expanded(
+                            child: Text(
+                              quote!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: PircType.meta.size,
+                                height: 20 / PircType.meta.size,
+                                color: colors['text.secondary'],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                   if (note != null)
                     Text(
