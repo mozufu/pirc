@@ -4,8 +4,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/composer/composer_drafts.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/storage.dart';
+import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/work/composer/attachments.dart';
 import 'package:pirc_app/src/work/composer/composer_controller.dart';
 import 'package:pirc_client/pirc_client.dart';
@@ -991,6 +993,53 @@ void main() {
       });
     }
   }
+
+  appTest(
+    'an unsent uncertain draft syncs in-memory drafts before a disposed page '
+    'reopens',
+    (tester) async {
+      final work = _Work(running: true);
+      work.commandReply = (_) => throw const TransportException('dropped');
+      final container = await _open(tester, work);
+      final field = find.byKey(const Key('composer-field'));
+      await tester.enterText(field, 'Maybe sent');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      final id = container.read(composerProvider('s2')).uncertain!.commandId;
+      await tester.enterText(field, 'Newer edit');
+      await tester.pump();
+      final drafts = container.read(composerDraftsProvider);
+      expect(drafts.text('s2')?.text, 'Newer edit');
+
+      // The page is gone while "Check status" answers; no composer listener
+      // is mounted to copy the recovered state back into the shared drafts.
+      final keep = container.listen(composerProvider('s2'), (_, _) {});
+      container.read(routerProvider).go('/work');
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      work.gateway.json['GET /api/sessions/s2/commands/$id'] = (_) =>
+          apiError(404, 'not_found');
+      await container.read(composerProvider('s2').notifier).checkStatus();
+      await tester.pump();
+      expect(drafts.text('s2')?.text, 'Newer edit\n\nMaybe sent');
+      expect(
+        container
+            .read(sharedPreferencesProvider)
+            .getString('${PrefKeys.draftPrefix}s2'),
+        'Newer edit\n\nMaybe sent',
+      );
+      keep.close();
+      await tester.pump();
+
+      container.read(routerProvider).go('/work?open=s2');
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'Newer edit\n\nMaybe sent',
+      );
+    },
+  );
 
   appTest('check status does not duplicate a prompt already in the draft', (
     tester,

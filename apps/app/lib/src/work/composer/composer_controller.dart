@@ -241,14 +241,12 @@ class ComposerController extends Notifier<ComposerState> {
   SessionController get _session =>
       ref.read(sessionControllerProvider(sessionId).notifier);
 
+  /// Writes the draft to storage and keeps the account-scoped in-memory copy
+  /// in step, preserving its selection and composition when the text is the
+  /// same.
   void _writeDraft(String text) {
     final prefs = ref.read(sharedPreferencesProvider);
     text.isEmpty ? prefs.remove(_draftKey) : prefs.setString(_draftKey, text);
-  }
-
-  void setDraft(String text) {
-    state = state.copyWith(draft: text, clearError: true);
-    _writeDraft(text);
     final stored = _drafts.text(sessionId);
     if (text.isEmpty) {
       _drafts.setText(sessionId, TextEditingValue.empty);
@@ -261,6 +259,11 @@ class ComposerController extends Notifier<ComposerState> {
         ),
       );
     }
+  }
+
+  void setDraft(String text) {
+    state = state.copyWith(draft: text, clearError: true);
+    _writeDraft(text);
   }
 
   String _recoverDraft(String current, String returned) {
@@ -276,7 +279,7 @@ class ComposerController extends Notifier<ComposerState> {
     bool clearError = false,
   }) {
     final next = _recoverDraft(state.draft, uncertain.text);
-    if (next != state.draft) _writeDraft(next);
+    _writeDraft(next);
     state = state.copyWith(
       draft: next,
       clearUncertain: true,
