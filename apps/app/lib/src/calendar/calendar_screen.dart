@@ -8,6 +8,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
 import '../shell/app_drawer.dart';
 import 'calendar_data.dart';
@@ -31,6 +32,9 @@ class CalendarScreen extends ConsumerStatefulWidget {
 
 class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   CalendarActionFailure? _failure;
+  bool _checking = false;
+
+  bool get _actionBlocked => _checking || (_failure?.unknown ?? false);
 
   Future<void> _chooseMonth(BuildContext context) async {
     final chosen = await showCalendarMonthChooser(
@@ -50,6 +54,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   /// Starts a new personal event at [day] (and [hour], from a long press);
   /// only Save creates it. A failure stays on the still-mounted page.
   Future<void> _newEvent(DateTime day, {int? hour, int? endHour}) async {
+    if (!mounted || _actionBlocked) return;
     final start = DateTime(day.year, day.month, day.day, hour ?? 9);
     // A drag gives the end; 24 is the next midnight.
     final end = endHour != null && hour != null && endHour > hour
@@ -66,39 +71,64 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         },
       ),
     );
-    if (spec == null || !mounted) return;
+    if (spec == null || !mounted || _actionBlocked) return;
     _clearFailure();
     final failure = await calendarAction(
       context,
       (api) => api.createEvent(randomId(), spec),
       ref,
     );
+    if (!mounted) return;
     ref.invalidate(calendarItemsProvider);
-    if (mounted && failure != null) setState(() => _failure = failure);
+    if (failure != null) setState(() => _failure = failure);
   }
 
   Future<void> _newTask() async {
+    if (!mounted || _actionBlocked) return;
     final body = await showDialog<Map<String, Object?>>(
       context: context,
       builder: (_) => TaskForm(timezone: ref.read(calendarZoneProvider).name),
     );
-    if (body == null || !mounted) return;
+    if (body == null || !mounted || _actionBlocked) return;
     _clearFailure();
     final failure = await calendarAction(
       context,
       (api) => api.createSchedule(body),
       ref,
     );
+    if (!mounted) return;
     ref.invalidate(calendarItemsProvider);
-    if (mounted && failure != null) setState(() => _failure = failure);
+    if (failure != null) setState(() => _failure = failure);
   }
 
-  /// Only reads the calendar again; never repeats the failed write.
-  void _checkCalendar() {
-    if (!mounted) return;
-    setState(() => _failure = null);
+  /// Only reads the calendar again; never repeats the failed write. The
+  /// failure stays until a live read succeeds.
+  Future<void> _checkCalendar() async {
+    if (!mounted || _checking) return;
+    setState(() => _checking = true);
+    final position = ref.read(calendarPositionProvider);
+    final zone = ref.read(calendarZoneProvider);
+    final (from, to) = viewRange(position);
+    final key = SnapshotKeys.calendar(
+      zone.epoch(from),
+      zone.epoch(to),
+      zone.name,
+    );
     ref.invalidate(calendarItemsProvider);
     ref.invalidate(schedulesProvider);
+    try {
+      await Future.wait([
+        ref.read(calendarItemsProvider.future),
+        ref.read(schedulesProvider.future),
+      ]);
+      if (!mounted) return;
+      if (ref.read(snapshotStaleProvider(key))) return;
+      setState(() => _failure = null);
+    } on PircException {
+      // Keep the failure and Check status available for another read.
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
@@ -132,6 +162,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           PircActionMenu<String>(
             tooltip: l10n.calendarNew,
             icon: LucideIcons.plus,
+            enabled: !_actionBlocked,
             items: [
               PircSelectOption(value: 'event', label: l10n.eventNew),
               PircSelectOption(value: 'task', label: l10n.taskNew),
@@ -234,7 +265,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                 text: _failure!.message,
                 actionLabel: l10n.checkStatus,
                 actionKey: const ValueKey('calendar-action-check'),
-                onAction: _checkCalendar,
+                onAction: _checking ? null : _checkCalendar,
               ),
             ),
           Expanded(

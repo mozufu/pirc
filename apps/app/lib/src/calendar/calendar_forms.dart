@@ -440,9 +440,10 @@ Future<CalendarActionFailure?> calendarAction(
     if (context.mounted) PircHaptics.light(context);
     return null;
   } on PircException catch (error) {
-    if (ref.read(connectionProvider.notifier).report(error)) return null;
-    if (context.mounted) PircHaptics.light(context);
+    if (!context.mounted) return null;
     final unknown = error is TransportException;
+    if (ref.read(connectionProvider.notifier).report(error)) return null;
+    if (!unknown && context.mounted) PircHaptics.light(context);
     final conflict = error is ApiError && error.status == 409;
     return CalendarActionFailure(
       message: unknown

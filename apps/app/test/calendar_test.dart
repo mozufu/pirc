@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -827,6 +829,240 @@ void main() {
       expect(g.sent('GET', '/api/calendar').length, greaterThan(reads));
       expect(g.sent('DELETE', '/api/calendar/events/e1').length, deletes);
       expect(find.byKey(const ValueKey('calendar-detail-error')), findsNothing);
+    },
+  );
+
+  appTest(
+    'an unknown calendar write keeps its notice while a delayed or failed check resolves',
+    (tester) async {
+      final g = await _calendar(tester);
+      final originalRead = g.json.remove('GET /api/calendar')!;
+      Completer<ApiResponse?>? heldRead;
+      g.routes.insert(0, (request) {
+        if (request.method == 'GET' && request.path == '/api/calendar') {
+          final held = heldRead;
+          return held != null ? held.future : reply(200, originalRead(request));
+        }
+        return null;
+      });
+      g.json['POST /api/calendar/events'] = (_) =>
+          throw const TransportException('response lost');
+      await _tap(tester, find.byTooltip('New'));
+      await _tap(tester, find.widgetWithText(PircOptionRow, 'New event'));
+      await tester.enterText(find.byKey(const Key('event-title')), 'Lunch');
+      await _tap(tester, find.text('Save'));
+      expect(
+        find.byKey(const ValueKey('calendar-action-error')),
+        findsOneWidget,
+      );
+      final posts = g.sent('POST', '/api/calendar/events').length;
+      expect(posts, 1);
+      final reads = g.sent('GET', '/api/calendar').length;
+      final pending = Completer<ApiResponse?>();
+      heldRead = pending;
+      await tester.tap(find.byKey(const ValueKey('calendar-action-check')));
+      await tester.pump();
+      expect(g.sent('GET', '/api/calendar').length, reads + 1);
+      expect(
+        find.byKey(const ValueKey('calendar-action-error')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('calendar-action-check')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<PircActionMenu<String>>(find.byType(PircActionMenu<String>))
+            .enabled,
+        isFalse,
+        reason: 'an unknown write is not sent again',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('calendar-action-check')),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(g.sent('GET', '/api/calendar').length, reads + 1);
+      expect(g.sent('POST', '/api/calendar/events').length, posts);
+
+      pending.completeError(const TransportException('still lost'));
+      heldRead = null;
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('calendar-action-error')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('calendar-action-check')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<PircActionMenu<String>>(find.byType(PircActionMenu<String>))
+            .enabled,
+        isFalse,
+      );
+      expect(g.sent('POST', '/api/calendar/events').length, posts);
+
+      await _tap(tester, find.byKey(const ValueKey('calendar-action-check')));
+      expect(find.byKey(const ValueKey('calendar-action-error')), findsNothing);
+      expect(g.sent('POST', '/api/calendar/events').length, posts);
+      expect(
+        tester
+            .widget<PircActionMenu<String>>(find.byType(PircActionMenu<String>))
+            .enabled,
+        isTrue,
+      );
+    },
+  );
+
+  appTest(
+    'an unknown event delete keeps its notice while a delayed or failed check resolves',
+    (tester) async {
+      final g = await _calendar(
+        tester,
+        location: '/calendar?open=event:e1:2026-11-25T14:00',
+      );
+      final originalRead = g.json.remove('GET /api/calendar')!;
+      Completer<ApiResponse?>? heldRead;
+      g.routes.insert(0, (request) {
+        if (request.method == 'GET' && request.path == '/api/calendar') {
+          final held = heldRead;
+          return held != null ? held.future : reply(200, originalRead(request));
+        }
+        return null;
+      });
+      g.json['DELETE /api/calendar/events/e1'] = (_) =>
+          throw const TransportException('response lost');
+      await _tap(tester, find.text('Delete'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Delete'));
+      expect(
+        find.byKey(const ValueKey('calendar-detail-error')),
+        findsOneWidget,
+      );
+      final deletes = g.sent('DELETE', '/api/calendar/events/e1').length;
+      expect(deletes, 1);
+      final reads = g.sent('GET', '/api/calendar').length;
+      final pending = Completer<ApiResponse?>();
+      heldRead = pending;
+      await tester.tap(find.byKey(const ValueKey('calendar-detail-check')));
+      await tester.pump();
+      expect(g.sent('GET', '/api/calendar').length, reads + 1);
+      expect(
+        find.byKey(const ValueKey('calendar-detail-error')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('calendar-detail-check')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Delete'))
+            .onPressed,
+        isNull,
+        reason: 'an unknown delete is not sent again',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('calendar-detail-check')),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(g.sent('GET', '/api/calendar').length, reads + 1);
+      expect(g.sent('DELETE', '/api/calendar/events/e1').length, deletes);
+
+      pending.completeError(const TransportException('still lost'));
+      heldRead = null;
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('calendar-detail-error')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('calendar-detail-check')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Delete'))
+            .onPressed,
+        isNull,
+      );
+      expect(g.sent('DELETE', '/api/calendar/events/e1').length, deletes);
+
+      await _tap(tester, find.byKey(const ValueKey('calendar-detail-check')));
+      expect(find.byKey(const ValueKey('calendar-detail-error')), findsNothing);
+      expect(g.sent('DELETE', '/api/calendar/events/e1').length, deletes);
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Delete'))
+            .onPressed,
+        isNotNull,
+      );
+    },
+  );
+
+  appTest('an unknown calendar write does not buzz', (tester) async {
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'HapticFeedback.vibrate') calls.add(call);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final g = await _calendar(tester);
+    g.json['POST /api/calendar/events'] = (_) =>
+        throw const TransportException('response lost');
+    await _tap(tester, find.byTooltip('New'));
+    await _tap(tester, find.widgetWithText(PircOptionRow, 'New event'));
+    await tester.enterText(find.byKey(const Key('event-title')), 'Lunch');
+    await _tap(tester, find.text('Save'));
+    expect(find.byKey(const ValueKey('calendar-action-error')), findsOneWidget);
+    expect(calls, isEmpty);
+  });
+
+  appTest(
+    'a calendar write disposed while its request is pending ignores the failure',
+    (tester) async {
+      final g = await _calendar(tester);
+      g.json.remove('POST /api/calendar/events');
+      final pending = Completer<ApiResponse?>();
+      g.routes.insert(0, (request) {
+        if (request.method == 'POST' &&
+            request.path == '/api/calendar/events') {
+          return pending.future;
+        }
+        return null;
+      });
+      await _tap(tester, find.byTooltip('New'));
+      await _tap(tester, find.widgetWithText(PircOptionRow, 'New event'));
+      await tester.enterText(find.byKey(const Key('event-title')), 'Lunch');
+      await _tap(tester, find.text('Save'));
+      expect(g.sent('POST', '/api/calendar/events'), hasLength(1));
+      await disposeApp(tester);
+      pending.completeError(const TransportException('response lost'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(g.sent('POST', '/api/calendar/events'), hasLength(1));
     },
   );
 

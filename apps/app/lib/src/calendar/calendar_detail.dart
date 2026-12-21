@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../cache/snapshot_reads.dart';
 import '../connection/data.dart';
 import 'calendar_data.dart';
 import 'calendar_forms.dart';
@@ -39,18 +40,43 @@ class CalendarDetail extends ConsumerStatefulWidget {
 
 class _CalendarDetailState extends ConsumerState<CalendarDetail> {
   CalendarActionFailure? _failure;
+  bool _checking = false;
+
+  bool get _blocked => _checking || (_failure?.unknown ?? false);
 
   void _showFailure(CalendarActionFailure? failure) {
     if (!mounted) return;
     setState(() => _failure = failure);
   }
 
-  /// Only reads the calendar again; never repeats the failed write.
-  void _checkCalendar() {
-    if (!mounted) return;
-    setState(() => _failure = null);
+  /// Only reads the calendar again; never repeats the failed write. The
+  /// failure stays until a live read succeeds.
+  Future<void> _checkCalendar() async {
+    if (!mounted || _checking) return;
+    setState(() => _checking = true);
+    final position = ref.read(calendarPositionProvider);
+    final zone = ref.read(calendarZoneProvider);
+    final (from, to) = viewRange(position);
+    final key = SnapshotKeys.calendar(
+      zone.epoch(from),
+      zone.epoch(to),
+      zone.name,
+    );
     ref.invalidate(calendarItemsProvider);
     ref.invalidate(schedulesProvider);
+    try {
+      await Future.wait([
+        ref.read(calendarItemsProvider.future),
+        ref.read(schedulesProvider.future),
+      ]);
+      if (!mounted) return;
+      if (ref.read(snapshotStaleProvider(key))) return;
+      setState(() => _failure = null);
+    } on PircException {
+      // Keep the failure and Check status available for another read.
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
@@ -58,17 +84,25 @@ class _CalendarDetailState extends ConsumerState<CalendarDetail> {
     final l10n = AppLocalizations.of(context);
     final items = ref.watch(calendarItemsProvider).value ?? const [];
     final item = items.where((i) => i.id == widget.itemId).firstOrNull;
+    final blocked = _blocked;
     void close() => context.go('/calendar');
     final content = item == null
         ? Center(child: Text(l10n.calendarItemGone))
         : item.isEvent
-        ? _EventDetail(item: item, onGone: close, onFailure: _showFailure)
+        ? _EventDetail(
+            item: item,
+            blocked: blocked,
+            onGone: close,
+            onFailure: _showFailure,
+          )
         : _SkipAsker(
             item: item,
             ask: widget.askSkip && item.missed,
+            blocked: blocked,
             onFailure: _showFailure,
             child: _TaskDetail(
               item: item,
+              blocked: blocked,
               onGone: close,
               onFailure: _showFailure,
             ),
@@ -99,7 +133,7 @@ class _CalendarDetailState extends ConsumerState<CalendarDetail> {
                 text: _failure!.message,
                 actionLabel: l10n.checkStatus,
                 actionKey: const ValueKey('calendar-detail-check'),
-                onAction: _checkCalendar,
+                onAction: _checking ? null : _checkCalendar,
               ),
             ),
           Expanded(child: content),
@@ -112,14 +146,17 @@ class _CalendarDetailState extends ConsumerState<CalendarDetail> {
 class _EventDetail extends ConsumerWidget {
   const _EventDetail({
     required this.item,
+    required this.blocked,
     required this.onGone,
     required this.onFailure,
   });
   final CalendarItem item;
+  final bool blocked;
   final VoidCallback onGone;
   final CalendarFailureCallback onFailure;
 
   Future<void> _edit(BuildContext context, WidgetRef ref) async {
+    if (blocked || !context.mounted) return;
     final api = CalendarApi(ref.read(apiProvider)!);
     // The item holds this occurrence; the series comes from the event.
     final event = await api.event(item.sourceId);
@@ -149,11 +186,13 @@ class _EventDetail extends ConsumerWidget {
       ),
       ref,
     );
+    if (!context.mounted) return;
     ref.invalidate(calendarItemsProvider);
     onFailure(failure);
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    if (blocked || !context.mounted) return;
     final l10n = AppLocalizations.of(context);
     final event = await CalendarApi(
       ref.read(apiProvider)!,
@@ -184,6 +223,7 @@ class _EventDetail extends ConsumerWidget {
       ),
       ref,
     );
+    if (!context.mounted) return;
     ref.invalidate(calendarItemsProvider);
     if (failure != null) {
       onFailure(failure);
@@ -225,11 +265,11 @@ class _EventDetail extends ConsumerWidget {
           spacing: 8,
           children: [
             FilledButton.tonal(
-              onPressed: () => _edit(context, ref),
+              onPressed: blocked ? null : () => _edit(context, ref),
               child: Text(l10n.eventEdit),
             ),
             TextButton(
-              onPressed: () => _delete(context, ref),
+              onPressed: blocked ? null : () => _delete(context, ref),
               child: Text(l10n.delete),
             ),
           ],
@@ -247,11 +287,13 @@ class _SkipAsker extends ConsumerStatefulWidget {
   const _SkipAsker({
     required this.item,
     required this.ask,
+    required this.blocked,
     required this.onFailure,
     required this.child,
   });
   final CalendarItem item;
   final bool ask;
+  final bool blocked;
   final CalendarFailureCallback onFailure;
   final Widget child;
 
@@ -269,7 +311,7 @@ class _SkipAskerState extends ConsumerState<_SkipAsker> {
   }
 
   Future<void> _ask() async {
-    if (!mounted) return;
+    if (!mounted || widget.blocked) return;
     final here = GoRouterState.of(context).uri;
     context.go(
       here
@@ -285,7 +327,7 @@ class _SkipAskerState extends ConsumerState<_SkipAsker> {
       confirmLabel: l10n.taskDismiss,
       confirmKey: const Key('confirm-skip'),
     );
-    if (!skip || !mounted) return;
+    if (!skip || !mounted || widget.blocked) return;
     final run = widget.item.run;
     widget.onFailure(null);
     final failure = await calendarAction(
@@ -293,6 +335,7 @@ class _SkipAskerState extends ConsumerState<_SkipAsker> {
       (api) => api.dismiss(widget.item.sourceId, '${run?['id']}'),
       ref,
     );
+    if (!mounted) return;
     ref.invalidate(calendarItemsProvider);
     ref.invalidate(schedulesProvider);
     widget.onFailure(failure);
@@ -305,10 +348,12 @@ class _SkipAskerState extends ConsumerState<_SkipAsker> {
 class _TaskDetail extends ConsumerWidget {
   const _TaskDetail({
     required this.item,
+    required this.blocked,
     required this.onGone,
     required this.onFailure,
   });
   final CalendarItem item;
+  final bool blocked;
   final VoidCallback onGone;
   final CalendarFailureCallback onFailure;
 
@@ -327,8 +372,10 @@ class _TaskDetail extends ConsumerWidget {
     Future<CalendarActionFailure?> act(
       Future<Object?> Function(CalendarApi api) action,
     ) async {
+      if (blocked || !context.mounted) return null;
       onFailure(null);
       final failure = await calendarAction(context, action, ref);
+      if (!context.mounted) return failure;
       ref.invalidate(calendarItemsProvider);
       ref.invalidate(schedulesProvider);
       onFailure(failure);
@@ -348,14 +395,19 @@ class _TaskDetail extends ConsumerWidget {
             spacing: 8,
             children: [
               FilledButton(
-                onPressed: () => act(
-                  (api) => api.run(item.sourceId, runId: '${run?['id']}'),
-                ),
+                onPressed: blocked
+                    ? null
+                    : () => act(
+                        (api) => api.run(item.sourceId, runId: '${run?['id']}'),
+                      ),
                 child: Text(l10n.taskAllowRun),
               ),
               TextButton(
-                onPressed: () =>
-                    act((api) => api.dismiss(item.sourceId, '${run?['id']}')),
+                onPressed: blocked
+                    ? null
+                    : () => act(
+                        (api) => api.dismiss(item.sourceId, '${run?['id']}'),
+                      ),
                 child: Text(l10n.taskDismiss),
               ),
             ],
@@ -396,23 +448,28 @@ class _TaskDetail extends ConsumerWidget {
           children: [
             if (!gone && status == 'active')
               FilledButton.tonal(
-                onPressed: () => act((api) => api.run(item.sourceId)),
+                onPressed: blocked
+                    ? null
+                    : () => act((api) => api.run(item.sourceId)),
                 child: Text(l10n.taskRunNow),
               ),
             if (!gone)
               TextButton(
-                onPressed: () => act(
-                  (api) => api.updateSchedule(item.sourceId, {
-                    'status': status == 'paused' ? 'active' : 'paused',
-                  }),
-                ),
+                onPressed: blocked
+                    ? null
+                    : () => act(
+                        (api) => api.updateSchedule(item.sourceId, {
+                          'status': status == 'paused' ? 'active' : 'paused',
+                        }),
+                      ),
                 child: Text(
                   status == 'paused' ? l10n.taskResume : l10n.taskPause,
                 ),
               ),
             TextButton(
-              onPressed: value.hasValue
-                  ? () async {
+              onPressed: blocked || !value.hasValue
+                  ? null
+                  : () async {
                       final body = await showDialog<Map<String, Object?>>(
                         context: context,
                         builder: (_) => TaskForm(
@@ -420,7 +477,7 @@ class _TaskDetail extends ConsumerWidget {
                           timezone: ref.read(calendarZoneProvider).name,
                         ),
                       );
-                      if (body == null) return;
+                      if (body == null || !context.mounted) return;
                       await act(
                         (api) => api.updateSchedule(item.sourceId, {
                           ...body,
@@ -429,17 +486,19 @@ class _TaskDetail extends ConsumerWidget {
                           if (gone) 'status': 'active',
                         }),
                       );
-                    }
-                  : null,
+                    },
               child: Text(l10n.taskEdit),
             ),
             TextButton(
-              onPressed: () async {
-                final failure = await act(
-                  (api) => api.deleteSchedule(item.sourceId),
-                );
-                if (failure == null) onGone();
-              },
+              onPressed: blocked
+                  ? null
+                  : () async {
+                      final failure = await act(
+                        (api) => api.deleteSchedule(item.sourceId),
+                      );
+                      if (!context.mounted) return;
+                      if (failure == null) onGone();
+                    },
               child: Text(l10n.delete),
             ),
           ],
