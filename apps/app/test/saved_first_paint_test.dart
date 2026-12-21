@@ -9,7 +9,6 @@ import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/settings/settings_widgets.dart' show appVersion;
-import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -187,7 +186,7 @@ void main() {
       );
 
       final hold = Completer<void>();
-      final gateway = _Slow('/api/threads/t-butler/messages', hold);
+      final gateway = HeldRead('/api/threads/t-butler/messages', hold);
       fixture.install(gateway);
       await nextVisit(tester, last, gateway, '/chat?open=pot:p-butler');
       await tester.pump(const Duration(milliseconds: 300));
@@ -198,6 +197,71 @@ void main() {
       hold.complete();
       await tester.pumpAndSettle();
       expect(find.byType(Bubble), findsWidgets);
+    });
+  });
+
+  group('a saved conversation and its decision cards', () {
+    appTest('waits for the Gateway page before Review can be used', (
+      tester,
+    ) async {
+      final fixture = ConversationFixture();
+      final last = await firstVisit(
+        tester,
+        fixture.install(),
+        '/chat?open=pot:p-butler',
+      );
+
+      final hold = Completer<void>();
+      final gateway = HeldRead('/api/threads/t-butler/messages', hold);
+      fixture.install(gateway);
+      await nextVisit(tester, last, gateway, '/chat?open=pot:p-butler');
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final review = find.widgetWithText(FilledButton, 'Review');
+      expect(find.text('Butler wants to use Claude Opus'), findsOneWidget);
+      expect(review, findsOneWidget);
+      expect(tester.widget<FilledButton>(review).onPressed, isNull);
+      expect(find.text('Waiting for the latest state'), findsOneWidget);
+      await tester.tap(review, warnIfMissed: false);
+      await tester.pump();
+      expect(find.text('Allow once'), findsNothing);
+
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(review).onPressed, isNotNull);
+      expect(find.text('Waiting for the latest state'), findsNothing);
+    });
+  });
+
+  group('a saved conversation and a budget request', () {
+    appTest('keeps Approve and Deny off until the Gateway page arrives', (
+      tester,
+    ) async {
+      final fixture = ConversationFixture();
+      fixture.budget['state'] = 'pending';
+      final last = await firstVisit(
+        tester,
+        fixture.install(),
+        '/chat?open=pot:p-butler',
+      );
+
+      final hold = Completer<void>();
+      final gateway = HeldRead('/api/threads/t-butler/messages', hold);
+      fixture.install(gateway);
+      await nextVisit(tester, last, gateway, '/chat?open=pot:p-butler');
+      await tester.pump(const Duration(milliseconds: 300));
+
+      Finder button(String label) => find.widgetWithText(FilledButton, label);
+      expect(button('Approve'), findsOneWidget);
+      expect(tester.widget<FilledButton>(button('Approve')).onPressed, isNull);
+      expect(find.text('Waiting for the latest state'), findsWidgets);
+
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<FilledButton>(button('Approve')).onPressed,
+        isNotNull,
+      );
     });
   });
 
@@ -300,18 +364,4 @@ void main() {
       expect(c.read(sharedComputerProvider), isFalse);
     });
   });
-}
-
-/// A Gateway that holds the reads of one path until told to answer.
-class _Slow extends FakeGateway {
-  _Slow(this.path, this.hold);
-
-  final String path;
-  final Completer<void> hold;
-
-  @override
-  Future<ApiResponse> answer(ApiRequest request) async {
-    if (request.method == 'GET' && request.path == path) await hold.future;
-    return super.answer(request);
-  }
 }

@@ -1005,6 +1005,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
       child: ThreadCardView(
         card: card,
         threadPots: widget.view.thread?.pots ?? const [],
+        waiting: widget.view.saved,
         animateWork: card is WorkSessionCard && animate,
       ),
     );

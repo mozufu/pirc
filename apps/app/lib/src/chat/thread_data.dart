@@ -59,6 +59,7 @@ class ThreadView {
     this.hasOlder = false,
     this.loadingOlder = false,
     this.error,
+    this.saved = false,
   });
 
   final PotThread? thread;
@@ -71,6 +72,10 @@ class ThreadView {
   /// The last read failed (shown only while nothing is loaded).
   final Object? error;
 
+  /// The page is the one saved by an earlier read; the Gateway's has not
+  /// arrived yet.
+  final bool saved;
+
   bool get loaded => thread != null;
   int get newestSeq => messages.isEmpty ? 0 : messages.last.seq;
 
@@ -81,12 +86,14 @@ class ThreadView {
     bool? loadingOlder,
     Object? error,
     bool clearError = false,
+    bool? saved,
   }) => ThreadView(
     thread: thread ?? this.thread,
     messages: messages ?? this.messages,
     hasOlder: hasOlder ?? this.hasOlder,
     loadingOlder: loadingOlder ?? this.loadingOlder,
     error: clearError ? null : error ?? this.error,
+    saved: saved ?? this.saved,
   );
 }
 
@@ -158,6 +165,7 @@ class ThreadController extends Notifier<ThreadView> {
       messages: saved.page,
       hasOlder: saved.page.length >= threadPageSize,
       clearError: true,
+      saved: true,
     );
     ref
         .read(startupTimingsProvider)
@@ -215,6 +223,7 @@ class ThreadController extends Notifier<ThreadView> {
         messages: messages,
         hasOlder: hasOlder,
         clearError: true,
+        saved: false,
       );
       ref
           .read(startupTimingsProvider)

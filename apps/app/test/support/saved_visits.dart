@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/cache/snapshot_reads.dart';
@@ -79,3 +81,17 @@ Future<ProviderContainer> nextVisit(
 /// A Gateway that does not answer.
 FakeGateway unreachableGateway() =>
     FakeGateway()..sendError = const TransportException('down');
+
+/// A Gateway that holds the reads of one path until told to answer.
+class HeldRead extends FakeGateway {
+  HeldRead(this.path, this.hold);
+
+  final String path;
+  final Completer<void> hold;
+
+  @override
+  Future<ApiResponse> answer(ApiRequest request) async {
+    if (request.method == 'GET' && request.path == path) await hold.future;
+    return super.answer(request);
+  }
+}

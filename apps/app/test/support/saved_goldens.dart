@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/format.dart';
@@ -13,7 +15,7 @@ import 'work_fixtures.dart';
 // The two new states of the saved-data work: a start with no connection that
 // shows what the last visit saved (with the time, and the approval waiting
 // for the Gateway's own answer), and a message that was not sent with Retry.
-enum _Scene { savedWork, notSent }
+enum _Scene { savedWork, savedThread, notSent }
 
 void runSavedGoldens({bool chinese = false}) {
   for (final scene in _Scene.values) {
@@ -27,6 +29,7 @@ void runSavedGoldens({bool chinese = false}) {
                 ? loadGoldenFonts(textFont: cjkGoldenFont)
                 : loadGoldenFonts(),
           );
+          Completer<void>? held;
           switch (scene) {
             case _Scene.savedWork:
               final last = await firstVisit(
@@ -39,6 +42,31 @@ void runSavedGoldens({bool chinese = false}) {
                 last,
                 unreachableGateway(),
                 '/work',
+                width: width,
+                height: goldenHeight(width),
+              );
+              container.read(themeModeProvider.notifier).select(mode);
+              if (chinese) {
+                container.read(languageProvider.notifier).select('zh-TW');
+              }
+            case _Scene.savedThread:
+              final fixture = ConversationFixture();
+              final last = await firstVisit(
+                tester,
+                fixture.install(),
+                '/chat?open=pot:p-butler',
+              );
+              // Connected, with the conversation's messages still on their way.
+              final gateway = HeldRead(
+                '/api/threads/t-butler/messages',
+                held = Completer<void>(),
+              );
+              fixture.install(gateway);
+              final container = await nextVisit(
+                tester,
+                last,
+                gateway,
+                '/chat?open=pot:p-butler',
                 width: width,
                 height: goldenHeight(width),
               );
@@ -80,6 +108,10 @@ void runSavedGoldens({bool chinese = false}) {
             find.byType(MaterialApp),
             matchesGoldenFile('goldens/$name.png'),
           );
+          if (held != null) {
+            held.complete();
+            await tester.pumpAndSettle();
+          }
         });
       }
     }

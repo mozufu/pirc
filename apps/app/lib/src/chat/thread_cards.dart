@@ -28,10 +28,15 @@ class ThreadCardView extends StatelessWidget {
     this.threadPots = const [],
     this.body = '',
     this.animateWork = false,
+    this.waiting = false,
   });
 
   final ThreadCard card;
   final List<String> threadPots;
+
+  /// The conversation shows its saved page: a card that asks for a decision
+  /// waits for the Gateway's page and says so.
+  final bool waiting;
 
   /// Passes the list's new-message flag to a work card only.
   final bool animateWork;
@@ -41,19 +46,30 @@ class ThreadCardView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (card) {
-    ModelApprovalCard(:final approvalId) => ApprovalCardView(id: approvalId),
-    BudgetRequestCard(:final requestId) => BudgetCardView(id: requestId),
+    ModelApprovalCard(:final approvalId) => ApprovalCardView(
+      id: approvalId,
+      waiting: waiting,
+    ),
+    BudgetRequestCard(:final requestId) => BudgetCardView(
+      id: requestId,
+      waiting: waiting,
+    ),
     final WorkSessionCard work => WorkCardView(
       card: work,
       animate: animateWork,
     ),
-    HandoverCard(:final handoverId) => HandoverCardView(id: handoverId),
+    HandoverCard(:final handoverId) => HandoverCardView(
+      id: handoverId,
+      waiting: waiting,
+    ),
     LoopGuardCard(:final rootId) => LoopGuardCardView(
       rootId: rootId,
       threadPots: threadPots,
+      waiting: waiting,
     ),
     EffectApprovalCard(:final approvalId) => EffectApprovalCardView(
       id: approvalId,
+      waiting: waiting,
     ),
     UnknownCard(:final kind) => ThreadNotice(
       text: body.isNotEmpty
@@ -167,6 +183,7 @@ class DecisionCard extends StatelessWidget {
     this.meta,
     this.actions,
     this.error,
+    this.note,
     this.onTap,
   });
 
@@ -175,6 +192,9 @@ class DecisionCard extends StatelessWidget {
   final String? meta;
   final Widget? actions;
   final String? error;
+
+  /// Why the actions wait (calm text, not an error).
+  final String? note;
   final VoidCallback? onTap;
 
   @override
@@ -236,6 +256,17 @@ class DecisionCard extends StatelessWidget {
                     ),
                   ),
                 ?actions,
+                if (note != null)
+                  Text(
+                    note!,
+                    key: const ValueKey('card-waiting'),
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 18 / 12.5,
+                      color: colors['text.muted'],
+                    ),
+                  ),
                 if (error != null)
                   Text(
                     error!,
@@ -367,8 +398,9 @@ class _ItemState extends StatelessWidget {
 
 /// `model_approval`: opens the approval sheet (E25).
 class ApprovalCardView extends ConsumerWidget {
-  const ApprovalCardView({super.key, required this.id});
+  const ApprovalCardView({super.key, required this.id, this.waiting = false});
   final String id;
+  final bool waiting;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -418,10 +450,11 @@ class ApprovalCardView extends ConsumerWidget {
               ),
         if (approval.contextTrust == 'external') l10n.trustExternalNote,
       ].join('\n'),
-      onTap: open,
+      onTap: waiting ? null : open,
+      note: waiting ? l10n.savedStateWaiting : null,
       actions: Align(
         alignment: Alignment.centerRight,
-        child: _Button(l10n.cardReview, 'primary', open),
+        child: _Button(l10n.cardReview, 'primary', waiting ? null : open),
       ),
     );
   }
@@ -430,8 +463,13 @@ class ApprovalCardView extends ConsumerWidget {
 /// `effect_approval`: the gate asks before one call; Review opens the sheet
 /// with the exact action (and the other cards of its causal root).
 class EffectApprovalCardView extends ConsumerWidget {
-  const EffectApprovalCardView({super.key, required this.id});
+  const EffectApprovalCardView({
+    super.key,
+    required this.id,
+    this.waiting = false,
+  });
   final String id;
+  final bool waiting;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -480,10 +518,11 @@ class EffectApprovalCardView extends ConsumerWidget {
         if (approval.userAsked) l10n.effectUserAsked,
         if (approval.external) l10n.trustExternalNote,
       ].join('\n'),
-      onTap: open,
+      onTap: waiting ? null : open,
+      note: waiting ? l10n.savedStateWaiting : null,
       actions: Align(
         alignment: Alignment.centerRight,
-        child: _Button(l10n.cardReview, 'primary', open),
+        child: _Button(l10n.cardReview, 'primary', waiting ? null : open),
       ),
     );
   }
@@ -492,8 +531,9 @@ class EffectApprovalCardView extends ConsumerWidget {
 /// `budget_request`: Approve / Approve another amount / Deny in the card;
 /// another amount opens the sheet on its field.
 class BudgetCardView extends ConsumerStatefulWidget {
-  const BudgetCardView({super.key, required this.id});
+  const BudgetCardView({super.key, required this.id, this.waiting = false});
   final String id;
+  final bool waiting;
 
   @override
   ConsumerState<BudgetCardView> createState() => _BudgetCardViewState();
@@ -560,7 +600,7 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
         : (left?.tokens == null
               ? null
               : l10n.budgetLeftTokens(grouped(context, left!.tokens!)));
-    final busy = _busy;
+    final busy = _busy || widget.waiting;
     return DecisionCard(
       key: ValueKey('card-budget-$id'),
       title: l10n.budgetSheetTitle(pot?.name ?? ''),
@@ -573,6 +613,7 @@ class _BudgetCardViewState extends ConsumerState<BudgetCardView> {
         if (request.contextTrust == 'external') l10n.trustExternalNote,
       ].join('\n'),
       error: _error,
+      note: widget.waiting ? l10n.savedStateWaiting : null,
       actions: _Actions(
         secondary: _Button(
           l10n.deny,
@@ -719,8 +760,9 @@ class WorkCardView extends ConsumerWidget {
 
 /// `handover`: a pot's proposal; opens the handover (E14, step 8).
 class HandoverCardView extends ConsumerWidget {
-  const HandoverCardView({super.key, required this.id});
+  const HandoverCardView({super.key, required this.id, this.waiting = false});
   final String id;
+  final bool waiting;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -760,10 +802,11 @@ class HandoverCardView extends ConsumerWidget {
         ].join(' · '),
         if (handover.contextTrust == 'external') l10n.trustExternalNote,
       ].join('\n'),
-      onTap: open,
+      onTap: waiting ? null : open,
+      note: waiting ? l10n.savedStateWaiting : null,
       actions: Align(
         alignment: Alignment.centerRight,
-        child: _Button(l10n.cardReview, 'primary', open),
+        child: _Button(l10n.cardReview, 'primary', waiting ? null : open),
       ),
     );
   }
@@ -777,10 +820,12 @@ class LoopGuardCardView extends ConsumerStatefulWidget {
     super.key,
     required this.rootId,
     this.threadPots = const [],
+    this.waiting = false,
   });
 
   final String rootId;
   final List<String> threadPots;
+  final bool waiting;
 
   @override
   ConsumerState<LoopGuardCardView> createState() => _LoopGuardCardViewState();
@@ -874,7 +919,7 @@ class _LoopGuardCardViewState extends ConsumerState<LoopGuardCardView> {
         if (potById(ref, potId)?.state == 'active') potId,
     ];
     final allPaused = involved.isNotEmpty && active.isEmpty;
-    final busy = _busy;
+    final busy = _busy || widget.waiting;
     return DecisionCard(
       key: ValueKey('card-loop-$id'),
       title: l10n.cardLoopTitle,
@@ -895,6 +940,7 @@ class _LoopGuardCardViewState extends ConsumerState<LoopGuardCardView> {
         if (allPaused) l10n.cardLoopPotsPaused,
       ].join(' · '),
       error: _error,
+      note: widget.waiting ? l10n.savedStateWaiting : null,
       actions: _Actions(
         secondary: _Button(l10n.cardLoopStop, 'ghost', busy ? null : _stop),
         main: _Button(

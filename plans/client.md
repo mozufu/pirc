@@ -141,7 +141,10 @@ Owner decision P80. Done on branch `startup-cache`.
   so no action runs from a saved answer. Gated while the list is a saved answer, with
   the reason "Waiting for the latest state": a pending model approval or effect
   approval in the Work list, and an approval, budget request or effect approval row in
-  an Activity feed. A reply cannot be stopped while not connected. The saved answers of
+  an Activity feed; and, while a conversation shows its saved page (until the
+  Gateway's page arrives), its model approval, effect approval, budget request,
+  handover and loop-guard cards, in pots and groups alike. A reply cannot be stopped
+  while not connected. The saved answers of
   an account are deleted on sign-out, unpair, a refused token, a changed Gateway and an
   account switch.
 - **Offline send.** No queue. The conversation composers stay open offline; a send
