@@ -510,7 +510,7 @@ void main() {
       final switchRect = tester.getRect(find.byKey(const Key('switch')));
       final knob = find.descendant(
         of: find.byKey(const Key('switch')),
-        matching: find.byType(Container),
+        matching: find.byKey(const ValueKey('pirc-switch-knob')),
       );
       return tester.getTopLeft(knob).dx - switchRect.left;
     }
@@ -523,10 +523,10 @@ void main() {
 
       await tester.tap(find.byKey(const Key('switch')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 75));
+      await tester.pump(const Duration(milliseconds: 150));
       expect(knobLeft(tester), greaterThan(4));
       expect(knobLeft(tester), lessThan(24));
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 200));
       expect(knobLeft(tester), 24);
 
       await tester.pumpWidget(host(PircMotionPreference.reduced));
