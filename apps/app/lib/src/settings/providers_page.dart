@@ -8,6 +8,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import 'devices_page.dart' show AccessCard;
 import 'management_access.dart';
@@ -25,77 +26,128 @@ final providersProvider = FutureProvider.autoDispose<Map<String, Object?>?>((
 
 /// Model providers and the default model (`/api/providers*`,
 /// `/api/provider-auth/*`). A paired app needs the `providers` grant.
-class ProvidersPage extends ConsumerWidget {
+class ProvidersPage extends ConsumerStatefulWidget {
   const ProvidersPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProvidersPage> createState() => _ProvidersPageState();
+}
+
+class _ProvidersPageState extends ConsumerState<ProvidersPage> {
+  String? _failure;
+  bool _failureUnknown = false;
+
+  Future<void> _run(Future<Object?> Function(ProvidersApi p) action) async {
+    final api = ref.read(apiProvider);
+    if (api == null) return;
+    if (mounted) {
+      setState(() {
+        _failure = null;
+        _failureUnknown = false;
+      });
+    }
+    try {
+      await action(ProvidersApi(api));
+    } on PircException catch (error) {
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      final conflict = error is ApiError && error.status == 409;
+      final unknown = error is TransportException;
+      setState(() {
+        _failureUnknown = unknown;
+        _failure = conflict
+            ? l10n.providersChanged
+            : unknown
+            ? l10n.providersOutcomeUnknown
+            : l10n.providersActionFailed;
+      });
+    } finally {
+      if (mounted) ref.invalidate(providersProvider);
+    }
+  }
+
+  /// Only reads the providers again; never repeats the failed change.
+  void _checkProviders() {
+    if (!mounted) return;
+    setState(() {
+      _failure = null;
+      _failureUnknown = false;
+    });
+    ref.invalidate(providersProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final snapshot = ref.watch(providersProvider);
-    final api = ref.watch(apiProvider);
-    Future<void> run(Future<Object?> Function(ProvidersApi p) action) async {
-      try {
-        await action(ProvidersApi(api!));
-        ref.invalidate(providersProvider);
-      } on PircException catch (error) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.actionFailed(error.message))),
-          );
-        }
-      }
-    }
-
+    final children = switch (snapshot) {
+      AsyncValue(:final error?) when error is! NotConnected => [
+        ListTile(title: Text(l10n.listFailed), subtitle: Text('$error')),
+      ],
+      AsyncValue(:final value) when value == null && !snapshot.isLoading => [
+        AccessCard(
+          capabilities: const ['providers'],
+          reason: l10n.accessProvidersReason,
+        ),
+      ],
+      AsyncValue(:final value?) => [
+        SettingsGroup(
+          title: l10n.providersDefaultModel,
+          children: [_DefaultModel(snapshot: value, run: _run)],
+        ),
+        SettingsGroup(
+          title: l10n.providersList,
+          children: [
+            for (final p
+                in (value['providers'] as List? ?? const []).cast<Map>())
+              _providerTile(context, ref, p, l10n, _run),
+            ListTile(
+              leading: const Icon(LucideIcons.plus, size: 20),
+              title: Text(l10n.providersAdd),
+              onTap: () async {
+                final body = await showDialog<Map<String, Object?>>(
+                  context: context,
+                  builder: (_) => const _AddProvider(),
+                );
+                if (body != null) await _run((api) => api.add(body));
+              },
+            ),
+          ],
+        ),
+        SettingsGroup(
+          title: l10n.providersAccounts,
+          children: [
+            for (final o
+                in (value['oauthProviders'] as List? ?? const []).cast<Map>())
+              _accountTile(context, ref, o, l10n, _run),
+          ],
+        ),
+      ],
+      AsyncValue(:final error?) => [
+        ListTile(title: Text(l10n.listFailed), subtitle: Text('$error')),
+      ],
+      _ => [const Center(child: PircProgress(size: PircProgressSize.block))],
+    };
     return SettingsPage(
       title: l10n.settingsProviders,
-      children: switch (snapshot) {
-        AsyncValue(:final error?) when error is! NotConnected => [
-          ListTile(title: Text(l10n.listFailed), subtitle: Text('$error')),
-        ],
-        AsyncValue(:final value) when value == null && !snapshot.isLoading => [
-          AccessCard(
-            capabilities: const ['providers'],
-            reason: l10n.accessProvidersReason,
+      children: [
+        if (_failure != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: PircInlineNotice(
+              key: const ValueKey('providers-action-error'),
+              tone: _failureUnknown
+                  ? PircInlineNoticeTone.warning
+                  : PircInlineNoticeTone.danger,
+              text: _failure!,
+              actionLabel: _failureUnknown ? l10n.checkStatus : null,
+              actionKey: const ValueKey('providers-action-check'),
+              onAction: _failureUnknown ? _checkProviders : null,
+            ),
           ),
-        ],
-        AsyncValue(:final value?) => [
-          SettingsGroup(
-            title: l10n.providersDefaultModel,
-            children: [_DefaultModel(snapshot: value, run: run)],
-          ),
-          SettingsGroup(
-            title: l10n.providersList,
-            children: [
-              for (final p
-                  in (value['providers'] as List? ?? const []).cast<Map>())
-                _providerTile(context, ref, p, l10n, run),
-              ListTile(
-                leading: const Icon(LucideIcons.plus, size: 20),
-                title: Text(l10n.providersAdd),
-                onTap: () async {
-                  final body = await showDialog<Map<String, Object?>>(
-                    context: context,
-                    builder: (_) => const _AddProvider(),
-                  );
-                  if (body != null) await run((api) => api.add(body));
-                },
-              ),
-            ],
-          ),
-          SettingsGroup(
-            title: l10n.providersAccounts,
-            children: [
-              for (final o
-                  in (value['oauthProviders'] as List? ?? const []).cast<Map>())
-                _accountTile(context, ref, o, l10n, run),
-            ],
-          ),
-        ],
-        AsyncValue(:final error?) => [
-          ListTile(title: Text(l10n.listFailed), subtitle: Text('$error')),
-        ],
-        _ => [const Center(child: PircProgress(size: PircProgressSize.block))],
-      },
+        ...children,
+      ],
     );
   }
 

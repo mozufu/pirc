@@ -382,6 +382,10 @@ class _SettingsState extends ConsumerState<_Settings> {
   /// The settings a change returned, until a newer report shows them.
   UpdateSettings? _changed;
 
+  String? _failure;
+  bool _failureUnknown = false;
+  VoidCallback? _failureRetry;
+
   UpdateSettings get _settings {
     final changed = _changed;
     return changed != null && changed.revision > widget.settings.revision
@@ -405,28 +409,35 @@ class _SettingsState extends ConsumerState<_Settings> {
   }) async {
     final api = ref.read(connectionProvider).connection?.api;
     if (api == null || _busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _failure = null;
+      _failureUnknown = false;
+      _failureRetry = null;
+    });
     final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     try {
       await action(UpdatesApi(api));
       if (hapticOnSuccess && mounted) PircHaptics.light(context);
-    } on ApiError catch (error) {
-      if (mounted) PircHaptics.light(context);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(switch (error.status) {
-            429 => l10n.updatesTooSoon,
-            409 => l10n.updatesSettingsChanged,
-            _ => l10n.actionFailed(error.message),
-          }),
-        ),
-      );
     } on PircException catch (error) {
-      if (mounted) PircHaptics.light(context);
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.actionFailed(error.message))),
-      );
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      PircHaptics.light(context);
+      final unknown = error is TransportException;
+      final text = unknown
+          ? l10n.updatesOutcomeUnknown
+          : error is ApiError && error.status == 429
+          ? l10n.updatesTooSoon
+          : error is ApiError && error.status == 409
+          ? l10n.updatesSettingsChanged
+          : l10n.updatesActionFailed;
+      setState(() {
+        _failure = text;
+        _failureUnknown = unknown;
+        _failureRetry = unknown || (error is ApiError && error.status == 429)
+            ? null
+            : () => unawaited(_run(action, hapticOnSuccess: hapticOnSuccess));
+      });
     } finally {
       // The Gateway also sends `updates_changed`; read at once anyway.
       if (mounted) {
@@ -436,11 +447,22 @@ class _SettingsState extends ConsumerState<_Settings> {
     }
   }
 
+  /// Only reads the update state again; never repeats the failed action.
+  void _checkUpdates() {
+    if (!mounted) return;
+    setState(() {
+      _failure = null;
+      _failureUnknown = false;
+      _failureRetry = null;
+    });
+    ref.invalidate(updatesProvider);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final settings = _settings;
-    return SettingsGroup(
+    final group = SettingsGroup(
       children: [
         SwitchListTile(
           key: const Key('updates-check-setting'),
@@ -466,6 +488,30 @@ class _SettingsState extends ConsumerState<_Settings> {
           title: Text(l10n.updatesCheckNow),
           onTap: () => unawaited(_run((api) => api.checkNow())),
         ),
+      ],
+    );
+    if (_failure == null) return group;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: PircInlineNotice(
+            key: const ValueKey('updates-settings-error'),
+            tone: _failureUnknown
+                ? PircInlineNoticeTone.warning
+                : PircInlineNoticeTone.danger,
+            text: _failure!,
+            actionLabel: _failureUnknown
+                ? l10n.checkStatus
+                : _failureRetry != null
+                ? l10n.retry
+                : null,
+            actionKey: const ValueKey('updates-settings-action'),
+            onAction: _failureUnknown ? _checkUpdates : _failureRetry,
+          ),
+        ),
+        group,
       ],
     );
   }

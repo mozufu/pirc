@@ -59,20 +59,38 @@ String planStateText(BuildContext context, WidgetRef ref, UpdatePlanView view) {
 /// Settings → About and updates: the update this installation's updater
 /// prepares, approves and applies (plans/updates.md step 6a). Shown only
 /// when the Gateway has an updater (`updatePlan`).
-class UpdatePlanSection extends ConsumerWidget {
+class UpdatePlanSection extends ConsumerStatefulWidget {
   const UpdatePlanSection({super.key, required this.report});
 
   final UpdatesReport? report;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<UpdatePlanSection> createState() => _UpdatePlanSectionState();
+}
+
+class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
+  UpdateActionFailure? _failure;
+
+  void _setFailure(UpdateActionFailure? failure) {
+    if (mounted) setState(() => _failure = failure);
+  }
+
+  /// Only reads the plan again; never repeats the failed action.
+  void _checkPlan() {
+    if (!mounted) return;
+    setState(() => _failure = null);
+    ref.invalidate(updatePlanProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final status = ref.watch(updatePlanProvider).value;
     if (status == null) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context);
     final active = status.active;
     final last = status.last;
-    final offer = report?.offers.firstOrNull;
-    return SettingsGroup(
+    final offer = widget.report?.offers.firstOrNull;
+    final group = SettingsGroup(
       key: const Key('update-plan'),
       title: l10n.updatePlanTitle,
       children: [
@@ -99,7 +117,7 @@ class UpdatePlanSection extends ConsumerWidget {
               key: const Key('update-plan-cancel'),
               leading: const Icon(Icons.close),
               title: Text(l10n.updatePlanCancel),
-              onTap: () => unawaited(_cancel(context, ref, active)),
+              onTap: () => unawaited(_cancel(active)),
             ),
         ] else ...[
           if (last != null)
@@ -112,83 +130,127 @@ class UpdatePlanSection extends ConsumerWidget {
               key: const Key('update-plan-renew'),
               leading: const Icon(Icons.refresh),
               title: Text(l10n.updatePlanRenew(last.plan.toVersion)),
-              onTap: () => unawaited(_renew(context, ref, last)),
+              onTap: () => unawaited(_renew(last)),
             ),
           if (offer != null)
             ListTile(
               key: const Key('update-plan-prepare'),
               leading: const Icon(Icons.system_update_alt),
               title: Text(l10n.updatePlanPrepare(offer.version.text)),
-              onTap: () =>
-                  unawaited(_prepare(context, ref, offer.version.text)),
+              onTap: () => unawaited(_prepare(offer.version.text)),
             ),
         ],
       ],
     );
+    if (_failure == null) return group;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: PircInlineNotice(
+            key: const ValueKey('update-plan-error'),
+            tone: _failure!.unknown
+                ? PircInlineNoticeTone.warning
+                : PircInlineNoticeTone.danger,
+            text: _failure!.message,
+            actionLabel: _failure!.unknown ? l10n.checkStatus : null,
+            actionKey: const ValueKey('update-plan-check'),
+            onAction: _failure!.unknown ? _checkPlan : null,
+          ),
+        ),
+        group,
+      ],
+    );
   }
 
-  static Future<void> _prepare(
-    BuildContext context,
-    WidgetRef ref,
-    String version,
-  ) async {
+  Future<void> _prepare(String version) async {
     final api = ref.read(connectionProvider).connection?.api;
     if (api == null) return;
-    final ok = await _guard(
+    _setFailure(null);
+    final result = await _guard(
       context,
       ref,
       () => UpdatePlanApi(api).prepare(version),
     );
     ref.invalidate(updatePlanProvider);
-    if (ok && context.mounted) await showUpdateSheet(context);
+    _setFailure(result.failure);
+    if (result.ok && mounted) {
+      await showUpdateSheet(context);
+    }
   }
 
-  static Future<void> _renew(
-    BuildContext context,
-    WidgetRef ref,
-    UpdatePlanView view,
-  ) async {
+  Future<void> _renew(UpdatePlanView view) async {
     final api = ref.read(connectionProvider).connection?.api;
     if (api == null) return;
-    final ok = await _guard(
+    _setFailure(null);
+    final result = await _guard(
       context,
       ref,
       () => UpdatePlanApi(api).renew(planId: view.plan.id, digest: view.digest),
     );
     ref.invalidate(updatePlanProvider);
-    if (ok && context.mounted) await showUpdateSheet(context);
+    _setFailure(result.failure);
+    if (result.ok && mounted) {
+      await showUpdateSheet(context);
+    }
   }
 
-  static Future<void> _cancel(
-    BuildContext context,
-    WidgetRef ref,
-    UpdatePlanView view,
-  ) async {
+  Future<void> _cancel(UpdatePlanView view) async {
     final api = ref.read(connectionProvider).connection?.api;
     if (api == null) return;
-    await _guard(context, ref, () => UpdatePlanApi(api).cancel(view.plan.id));
+    _setFailure(null);
+    final result = await _guard(
+      context,
+      ref,
+      () => UpdatePlanApi(api).cancel(view.plan.id),
+    );
     ref.invalidate(updatePlanProvider);
+    _setFailure(result.failure);
   }
 }
 
-/// Runs [action] and shows a refusal; false when it failed.
-Future<bool> _guard(
+/// A refusal or unknown outcome from an update action, shown in place.
+@immutable
+class UpdateActionFailure {
+  const UpdateActionFailure(this.message, {required this.unknown});
+  final String message;
+  final bool unknown;
+}
+
+/// What an update action did: succeeded, was routed by a fatal error, or
+/// failed with an explanation.
+class UpdateGuardResult {
+  const UpdateGuardResult.ok() : failure = null, routed = false;
+  const UpdateGuardResult.routed() : failure = null, routed = true;
+  const UpdateGuardResult.failed(this.failure) : routed = false;
+
+  final UpdateActionFailure? failure;
+  final bool routed;
+  bool get ok => failure == null && !routed;
+}
+
+/// Runs [action] and returns its failure for the caller to show in place.
+Future<UpdateGuardResult> _guard(
   BuildContext context,
   WidgetRef ref,
   Future<Object?> Function() action,
 ) async {
   final l10n = AppLocalizations.of(context);
-  final messenger = ScaffoldMessenger.of(context);
   try {
     await action();
-    return true;
+    return const UpdateGuardResult.ok();
   } on PircException catch (error) {
-    if (!ref.read(connectionProvider.notifier).report(error)) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.actionFailed(error.message))),
-      );
+    if (ref.read(connectionProvider.notifier).report(error)) {
+      return const UpdateGuardResult.routed();
     }
-    return false;
+    final unknown = error is TransportException;
+    return UpdateGuardResult.failed(
+      UpdateActionFailure(
+        unknown ? l10n.updatesOutcomeUnknown : l10n.updatesActionFailed,
+        unknown: unknown,
+      ),
+    );
   }
 }
 
@@ -222,6 +284,13 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
   int _deadline = 24;
   _OverrunKind _overrun = _OverrunKind.cancel;
   int _extra = 30;
+  UpdateActionFailure? _failure;
+
+  void _checkPlan() {
+    if (!mounted) return;
+    setState(() => _failure = null);
+    ref.invalidate(updatePlanProvider);
+  }
 
   UpdateOverrun get _overrunValue => switch (_overrun) {
     _OverrunKind.wait => UpdateOverrun.wait(_extra),
@@ -318,7 +387,8 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
     final deadline = _choice == UpdateChoice.whenIdle
         ? ref.read(clockProvider)().add(Duration(hours: _deadline))
         : null;
-    final done = await _guard(
+    if (mounted) setState(() => _failure = null);
+    final result = await _guard(
       context,
       ref,
       () => UpdatePlanApi(api).browserConsent(
@@ -331,7 +401,8 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
       ),
     );
     ref.invalidate(updatePlanProvider);
-    if (done && navigator.mounted) navigator.pop();
+    if (mounted) setState(() => _failure = result.failure);
+    if (result.ok && navigator.mounted) navigator.pop();
   }
 
   Future<void> _notNow(UpdatePlanView view) async {
@@ -339,8 +410,15 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
     final navigator = Navigator.of(context);
     await ref.read(updateApprovalProvider.notifier).cancel();
     if (api != null && mounted) {
-      await _guard(context, ref, () => UpdatePlanApi(api).cancel(view.plan.id));
+      setState(() => _failure = null);
+      final result = await _guard(
+        context,
+        ref,
+        () => UpdatePlanApi(api).cancel(view.plan.id),
+      );
       ref.invalidate(updatePlanProvider);
+      if (mounted) setState(() => _failure = result.failure);
+      if (!result.ok) return;
     }
     if (navigator.mounted) navigator.pop();
   }
@@ -567,6 +645,17 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
                 : l10n.updateSheetTitle(view.plan.toVersion),
             style: text.titleLarge,
           ),
+          if (_failure != null)
+            PircInlineNotice(
+              key: const ValueKey('update-sheet-error'),
+              tone: _failure!.unknown
+                  ? PircInlineNoticeTone.warning
+                  : PircInlineNoticeTone.danger,
+              text: _failure!.message,
+              actionLabel: _failure!.unknown ? l10n.checkStatus : null,
+              actionKey: const ValueKey('update-sheet-check'),
+              onAction: _failure!.unknown ? _checkPlan : null,
+            ),
           ...children,
           if (view == null || view.state != 'ready')
             Align(
@@ -680,11 +769,25 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
       ApprovalPhase.denied => [Text(l10n.accessDenied)],
       ApprovalPhase.expired => [Text(l10n.accessExpired)],
       ApprovalPhase.failed => [
-        Text(
-          approval.error == planChangedError
-              ? l10n.updateSheetPlanChanged
-              : l10n.actionFailed(approval.error ?? ''),
+        PircInlineNotice(
           key: const Key('update-sheet-failed'),
+          tone: approval.error == updateOutcomeUnknownError
+              ? PircInlineNoticeTone.warning
+              : PircInlineNoticeTone.danger,
+          text: approval.error == planChangedError
+              ? l10n.updateSheetPlanChanged
+              : approval.error == updateOutcomeUnknownError
+              ? l10n.updatesOutcomeUnknown
+              : l10n.updatesActionFailed,
+          actionLabel: approval.error == updateOutcomeUnknownError
+              ? l10n.checkStatus
+              : null,
+          onAction: approval.error == updateOutcomeUnknownError
+              ? () {
+                  ref.read(updateApprovalProvider.notifier).reset();
+                  ref.invalidate(updatePlanProvider);
+                }
+              : null,
         ),
       ],
       _ => const [],

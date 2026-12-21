@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -5,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import 'settings_widgets.dart';
@@ -54,43 +57,61 @@ List<Widget> _states<T>(
   };
 }
 
-Future<void> _run(
-  BuildContext context,
-  WidgetRef ref,
-  Future<Object?> Function() action,
-  VoidCallback refresh,
-) async {
-  try {
-    await action();
-    refresh();
-  } on PircException catch (error) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context).actionFailed(error.message),
-          ),
-        ),
-      );
-    }
-  }
-}
-
 /// Memory: what the agent remembers about the user, its notes, its
 /// proposals to approve or reject, and removed entries to restore. Only the
 /// agent writes entries; the user can forget one.
-class MemoryPage extends ConsumerWidget {
+class MemoryPage extends ConsumerStatefulWidget {
   const MemoryPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MemoryPage> createState() => _MemoryPageState();
+}
+
+class _MemoryPageState extends ConsumerState<MemoryPage> {
+  String? _failure;
+  bool _failureUnknown = false;
+
+  Future<void> _run(Future<Object?> Function() action) async {
+    if (mounted) {
+      setState(() {
+        _failure = null;
+        _failureUnknown = false;
+      });
+    }
+    try {
+      await action();
+    } on PircException catch (error) {
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      final unknown = error is TransportException;
+      setState(() {
+        _failureUnknown = unknown;
+        _failure = unknown ? l10n.memoryChangeUnknown : l10n.memoryChangeFailed;
+      });
+    } finally {
+      if (mounted) ref.invalidate(_memoryProvider);
+    }
+  }
+
+  /// Only reads memory again; never repeats the failed change.
+  void _check() {
+    if (!mounted) return;
+    setState(() {
+      _failure = null;
+      _failureUnknown = false;
+    });
+    ref.invalidate(_memoryProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final value = ref.watch(_memoryProvider);
     final memory = MemoryApi(
       ref.watch(apiProvider) ?? ApiClient(_NoTransport()),
     );
-    void act(Future<Object?> Function() action) =>
-        _run(context, ref, action, () => ref.invalidate(_memoryProvider));
+    void act(Future<Object?> Function() action) => unawaited(_run(action));
     Widget entry(Map e, {bool removed = false}) => ListTile(
       title: Text('${e['content']}'),
       trailing: removed
@@ -105,115 +126,186 @@ class MemoryPage extends ConsumerWidget {
     );
     return SettingsPage(
       title: l10n.settingsMemory,
-      children: _states(context, value, () => ref.invalidate(_memoryProvider), (
-        data,
-      ) {
-        final proposals = (data['proposals'] as List? ?? const []).cast<Map>();
-        final user = (data['user'] as List? ?? const []).cast<Map>();
-        final notes = (data['notes'] as List? ?? const []).cast<Map>();
-        final removed = (data['removed'] as List? ?? const []).cast<Map>();
-        return [
-          if (proposals.isNotEmpty)
-            SettingsGroup(
-              title: l10n.memoryProposals,
-              children: [
-                for (final p in proposals)
-                  ListTile(
-                    title: Text('${p['content'] ?? p['action']}'),
-                    subtitle: Text('${p['action']}'),
-                    trailing: Wrap(
-                      children: [
-                        TextButton(
-                          onPressed: () =>
-                              act(() => memory.reject('${p['id']}')),
-                          child: Text(l10n.memoryReject),
-                        ),
-                        FilledButton(
-                          onPressed: () =>
-                              act(() => memory.approve('${p['id']}')),
-                          child: Text(l10n.memoryApprove),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+      children: [
+        if (_failure != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: PircInlineNotice(
+              key: const ValueKey('memory-action-error'),
+              tone: _failureUnknown
+                  ? PircInlineNoticeTone.warning
+                  : PircInlineNoticeTone.danger,
+              text: _failure!,
+              actionLabel: _failureUnknown ? l10n.checkStatus : null,
+              actionKey: const ValueKey('memory-action-check'),
+              onAction: _failureUnknown ? _check : null,
             ),
-          SettingsGroup(
-            title: l10n.memoryAboutYou,
-            children: user.isEmpty
-                ? [ListTile(title: Text(l10n.memoryNone))]
-                : [for (final e in user) entry(e)],
           ),
-          if (notes.isNotEmpty)
+        ..._states(context, value, () => ref.invalidate(_memoryProvider), (
+          data,
+        ) {
+          final proposals = (data['proposals'] as List? ?? const [])
+              .cast<Map>();
+          final user = (data['user'] as List? ?? const []).cast<Map>();
+          final notes = (data['notes'] as List? ?? const []).cast<Map>();
+          final removed = (data['removed'] as List? ?? const []).cast<Map>();
+          return [
+            if (proposals.isNotEmpty)
+              SettingsGroup(
+                title: l10n.memoryProposals,
+                children: [
+                  for (final p in proposals)
+                    ListTile(
+                      title: Text('${p['content'] ?? p['action']}'),
+                      subtitle: Text('${p['action']}'),
+                      trailing: Wrap(
+                        children: [
+                          TextButton(
+                            onPressed: () =>
+                                act(() => memory.reject('${p['id']}')),
+                            child: Text(l10n.memoryReject),
+                          ),
+                          FilledButton(
+                            onPressed: () =>
+                                act(() => memory.approve('${p['id']}')),
+                            child: Text(l10n.memoryApprove),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             SettingsGroup(
-              title: l10n.memoryNotes,
-              children: [for (final e in notes) entry(e)],
+              title: l10n.memoryAboutYou,
+              children: user.isEmpty
+                  ? [ListTile(title: Text(l10n.memoryNone))]
+                  : [for (final e in user) entry(e)],
             ),
-          if (removed.isNotEmpty)
-            SettingsGroup(
-              title: l10n.memoryRemoved,
-              children: [for (final e in removed) entry(e, removed: true)],
-            ),
-        ];
-      }),
+            if (notes.isNotEmpty)
+              SettingsGroup(
+                title: l10n.memoryNotes,
+                children: [for (final e in notes) entry(e)],
+              ),
+            if (removed.isNotEmpty)
+              SettingsGroup(
+                title: l10n.memoryRemoved,
+                children: [for (final e in removed) entry(e, removed: true)],
+              ),
+          ];
+        }),
+      ],
     );
   }
 }
 
 /// Calendar and agent access: may agents read the calendar, and may they
 /// propose changes (`/api/calendar/permissions`).
-class CalendarAccessPage extends ConsumerWidget {
+class CalendarAccessPage extends ConsumerStatefulWidget {
   const CalendarAccessPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CalendarAccessPage> createState() => _CalendarAccessPageState();
+}
+
+class _CalendarAccessPageState extends ConsumerState<CalendarAccessPage> {
+  String? _failure;
+  bool _failureUnknown = false;
+
+  Future<void> _set(bool read, bool propose) async {
+    if (mounted) {
+      setState(() {
+        _failure = null;
+        _failureUnknown = false;
+      });
+    }
+    try {
+      await ref.read(apiProvider)!.patch('/api/calendar/permissions', {
+        'allowRead': read,
+        'allowPropose': propose,
+      });
+    } on PircException catch (error) {
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      final unknown = error is TransportException;
+      setState(() {
+        _failureUnknown = unknown;
+        _failure = unknown
+            ? l10n.settingChangeUnknown
+            : l10n.calendarAccessFailed;
+      });
+    } finally {
+      if (mounted) ref.invalidate(_calendarAccessProvider);
+    }
+  }
+
+  /// Only reads the permission again; never repeats the failed change.
+  void _check() {
+    if (!mounted) return;
+    setState(() {
+      _failure = null;
+      _failureUnknown = false;
+    });
+    ref.invalidate(_calendarAccessProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final value = ref.watch(_calendarAccessProvider);
     return SettingsPage(
       title: l10n.settingsCalendar,
-      children: _states(
-        context,
-        value,
-        () => ref.invalidate(_calendarAccessProvider),
-        (data) {
-          final read = data['allowRead'] == true;
-          final propose = data['allowPropose'] == true;
-          void set(bool read, bool propose) => _run(
-            context,
-            ref,
-            () => ref.read(apiProvider)!.patch('/api/calendar/permissions', {
-              'allowRead': read,
-              'allowPropose': propose,
-            }),
-            () => ref.invalidate(_calendarAccessProvider),
-          );
-          return [
-            SettingsGroup(
-              children: [
-                SwitchListTile(
-                  title: Text(l10n.calendarAllowRead),
-                  value: read,
-                  onChanged: (on) {
-                    PircHaptics.light(context);
-                    set(on, on && propose);
-                  },
-                ),
-                SwitchListTile(
-                  title: Text(l10n.calendarAllowPropose),
-                  subtitle: Text(l10n.calendarAllowProposeNote),
-                  value: propose,
-                  onChanged: read
-                      ? (on) {
-                          PircHaptics.light(context);
-                          set(read, on);
-                        }
-                      : null,
-                ),
-              ],
+      children: [
+        if (_failure != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: PircInlineNotice(
+              key: const ValueKey('calendar-access-error'),
+              tone: _failureUnknown
+                  ? PircInlineNoticeTone.warning
+                  : PircInlineNoticeTone.danger,
+              text: _failure!,
+              actionLabel: _failureUnknown ? l10n.checkStatus : null,
+              actionKey: const ValueKey('calendar-access-check'),
+              onAction: _failureUnknown ? _check : null,
             ),
-          ];
-        },
-      ),
+          ),
+        ..._states(
+          context,
+          value,
+          () => ref.invalidate(_calendarAccessProvider),
+          (data) {
+            final read = data['allowRead'] == true;
+            final propose = data['allowPropose'] == true;
+            void set(bool read, bool propose) => unawaited(_set(read, propose));
+            return [
+              SettingsGroup(
+                children: [
+                  SwitchListTile(
+                    title: Text(l10n.calendarAllowRead),
+                    value: read,
+                    onChanged: (on) {
+                      PircHaptics.light(context);
+                      set(on, on && propose);
+                    },
+                  ),
+                  SwitchListTile(
+                    title: Text(l10n.calendarAllowPropose),
+                    subtitle: Text(l10n.calendarAllowProposeNote),
+                    value: propose,
+                    onChanged: read
+                        ? (on) {
+                            PircHaptics.light(context);
+                            set(read, on);
+                          }
+                        : null,
+                  ),
+                ],
+              ),
+            ];
+          },
+        ),
+      ],
     );
   }
 }

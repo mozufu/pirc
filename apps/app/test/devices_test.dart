@@ -5,6 +5,7 @@ import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/settings/management_access.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -240,6 +241,64 @@ void main() {
     final parsed = Uri.parse(link);
     expect(parsed.queryParameters['token'], 'pirc_dev_new');
     expect(parsed.queryParameters['url'], 'https://gateway.test');
+  });
+
+  appTest('an unknown device revoke only reads devices and never deletes twice', (
+    tester,
+  ) async {
+    final m = await _devices(tester);
+    await tester.tap(find.text('Ask for access').first);
+    await tester.pumpAndSettle();
+    await _approve(tester, m);
+    m.gateway.json['DELETE /api/devices/d1'] = (_) =>
+        throw const TransportException('response lost');
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('devices-error')), findsOneWidget);
+    expect(
+      find.text(
+        'Not sure the device was removed. The current devices were read again.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Check status'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    final deletes = m.gateway.sent('DELETE', '/api/devices/d1').length;
+    expect(deletes, 1);
+    final reads = m.gateway.sent('GET', '/api/devices').length;
+    await tester.tap(find.byKey(const ValueKey('devices-error-action')));
+    await tester.pumpAndSettle();
+    expect(m.gateway.sent('GET', '/api/devices').length, greaterThan(reads));
+    expect(m.gateway.sent('DELETE', '/api/devices/d1').length, deletes);
+    expect(find.byKey(const ValueKey('devices-error')), findsNothing);
+  });
+
+  appTest('a refused device pairing stays on the page without raw errors', (
+    tester,
+  ) async {
+    final m = await _devices(tester);
+    await tester.tap(find.text('Ask for access').last);
+    await tester.pumpAndSettle();
+    await _approve(tester, m);
+    m.gateway.json['POST /api/devices'] = (_) =>
+        apiError(400, 'invalid', 'secret raw');
+    await tester.tap(find.text('Pair a new device'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('device-name')), 'Tablet');
+    await tester.tap(find.text('Pair'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('devices-error')), findsOneWidget);
+    expect(
+      find.text('The new device could not be paired. Try again.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('secret raw'), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(m.gateway.sent('POST', '/api/devices'), hasLength(1));
+    expect(find.text('Try again'), findsOneWidget);
   });
 
   group('the Web build', () {

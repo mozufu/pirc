@@ -331,6 +331,89 @@ void main() {
     expect(find.text('Sent to 1 targets.'), findsOneWidget);
   });
 
+  appTest(
+    'an unknown notification setting save says so and only checks again',
+    (tester) async {
+      final g = await _open(
+        tester,
+        gateway: _gateway(
+          patch: (_) => throw const TransportException('response lost'),
+        ),
+      );
+      await _pick(tester, 'level-done', 'Off');
+      expect(find.byKey(const ValueKey('notifications-error')), findsOneWidget);
+      expect(
+        find.text(
+          'Not sure the notification setting reached the Gateway. The current '
+          'values were read again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Check status'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      final patches = g
+          .sent('PATCH', '/api/push/subscriptions/push-phone')
+          .length;
+      expect(patches, 1);
+      final reads = g.sent('GET', '/api/push').length;
+      await tester.tap(
+        find.byKey(const ValueKey('notifications-error-action')),
+      );
+      await tester.pumpAndSettle();
+      expect(g.sent('GET', '/api/push').length, greaterThan(reads));
+      expect(
+        g.sent('PATCH', '/api/push/subscriptions/push-phone').length,
+        patches,
+      );
+      expect(find.byKey(const ValueKey('notifications-error')), findsNothing);
+    },
+  );
+
+  appTest('an unknown test push only checks and never sends another', (
+    tester,
+  ) async {
+    final g = await _open(tester);
+    g.json['POST /api/push/test'] = (_) =>
+        throw const TransportException('response lost');
+    await tester.tap(find.byKey(const Key('send-test')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('notifications-error')), findsOneWidget);
+    expect(
+      find.text(
+        'Not sure the test notification was sent. Check this phone\'s '
+        'notifications.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Check status'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    final posts = g.sent('POST', '/api/push/test').length;
+    expect(posts, 1);
+    final reads = g.sent('GET', '/api/push').length;
+    await tester.tap(find.byKey(const ValueKey('notifications-error-action')));
+    await tester.pumpAndSettle();
+    expect(g.sent('GET', '/api/push').length, greaterThan(reads));
+    expect(g.sent('POST', '/api/push/test').length, posts);
+    expect(find.byKey(const ValueKey('notifications-error')), findsNothing);
+  });
+
+  appTest('a refused test push says so and can be tried again', (tester) async {
+    final g = await _open(tester);
+    g.json['POST /api/push/test'] = (_) =>
+        apiError(500, 'internal', 'secret raw');
+    await tester.tap(find.byKey(const Key('send-test')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('The test notification could not be sent. Try again.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('secret raw'), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(g.sent('POST', '/api/push/test'), hasLength(1));
+  });
+
   appTest('without Android push the targets are listed as before', (
     tester,
   ) async {

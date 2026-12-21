@@ -5600,4 +5600,80 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get calendarActionUnknown =>
       'Not sure the change reached the Gateway. Check the calendar; it was not sent again.';
+
+  @override
+  String get memoryChangeFailed =>
+      'The memory change did not go through. The current entries are shown; check them and try again.';
+
+  @override
+  String get memoryChangeUnknown =>
+      'Not sure the memory change reached the Gateway. The current entries were read again.';
+
+  @override
+  String get settingChangeUnknown =>
+      'Not sure the setting change reached the Gateway. The current values were read again.';
+
+  @override
+  String get calendarAccessFailed =>
+      'The calendar access setting did not change. Check it and try again.';
+
+  @override
+  String get providersChanged =>
+      'The providers changed elsewhere. The current list is shown; try again.';
+
+  @override
+  String get providersActionFailed =>
+      'The provider change did not go through. Check the current providers and try again.';
+
+  @override
+  String get providersOutcomeUnknown =>
+      'Not sure the provider change reached the Gateway. The current providers were read again.';
+
+  @override
+  String get pushTestFailed =>
+      'The test notification could not be sent. Try again.';
+
+  @override
+  String get pushTestUnknown =>
+      'Not sure the test notification was sent. Check this phone\'s notifications.';
+
+  @override
+  String get pushSettingFailed =>
+      'The notification setting did not change. The current values are shown.';
+
+  @override
+  String get pushSettingUnknown =>
+      'Not sure the notification setting reached the Gateway. The current values were read again.';
+
+  @override
+  String get pushTargetRemoveFailed =>
+      'The notification target could not be removed. The current targets are shown.';
+
+  @override
+  String get pushTargetRemoveUnknown =>
+      'Not sure the notification target was removed. The current targets were read again.';
+
+  @override
+  String get deviceRevokeFailed =>
+      'The device could not be removed. The current devices are shown.';
+
+  @override
+  String get deviceRevokeUnknown =>
+      'Not sure the device was removed. The current devices were read again.';
+
+  @override
+  String get devicePairFailed =>
+      'The new device could not be paired. Try again.';
+
+  @override
+  String get devicePairUnknown =>
+      'Not sure the new device was paired. Check the device list before trying again.';
+
+  @override
+  String get updatesActionFailed =>
+      'The update action did not go through. Check the update state and try again.';
+
+  @override
+  String get updatesOutcomeUnknown =>
+      'Not sure this reached the Gateway. The update state was read again.';
 }

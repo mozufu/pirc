@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../format.dart';
 import '../platform/notifications.dart';
@@ -51,6 +52,12 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
   NotificationPermission? _permission;
   OverlaySetting? _overlay;
   bool _switching = false;
+
+  /// The last failure on this page, shown in place; [unknown] means a sent
+  /// request whose result is not known yet.
+  String? _failure;
+  bool _failureUnknown = false;
+  VoidCallback? _failureRetry;
 
   /// This phone's target as the last save or conflict gave it.
   Map<String, Object?>? _saved;
@@ -124,13 +131,29 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     }
   }
 
-  void _failed(String message) {
+  void _fail(String message, {bool unknown = false, VoidCallback? retry}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(AppLocalizations.of(context).actionFailed(message)),
-      ),
-    );
+    setState(() {
+      _failure = message;
+      _failureUnknown = unknown;
+      _failureRetry = retry;
+    });
+  }
+
+  void _clearFailure() {
+    if (!mounted || _failure == null) return;
+    setState(() {
+      _failure = null;
+      _failureUnknown = false;
+      _failureRetry = null;
+    });
+  }
+
+  /// Only reads the push state again; never repeats the failed request.
+  void _checkPush() {
+    _clearFailure();
+    ref.invalidate(pushTargetsProvider);
+    unawaited(_loadPush());
   }
 
   /// The distributor push would use: the chosen one, or the only one.
@@ -147,6 +170,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     if (push == null) return;
     final distributor = _distributor;
     if (on && distributor == null) return;
+    _clearFailure();
     setState(() => _switching = true);
     try {
       if (on) {
@@ -168,7 +192,13 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       }
       ref.invalidate(pushTargetsProvider);
     } on Exception catch (error) {
-      _failed(_message(error));
+      if (error is PircException &&
+          ref.read(connectionProvider.notifier).report(error)) {
+        return;
+      }
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      _fail(l10n.pushSettingFailed, retry: () => unawaited(_setPush(on)));
       unawaited(_loadPush());
     } finally {
       if (mounted) setState(() => _switching = false);
@@ -197,13 +227,21 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
 
   Future<void> _sendTest() async {
     final l10n = AppLocalizations.of(context);
+    _clearFailure();
     try {
       final count = await PushApi(ref.read(apiProvider)!).sendTest();
       if (mounted) {
         showPircToast(context, l10n.pushSent(count));
       }
     } on PircException catch (error) {
-      _failed(error.message);
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      final unknown = error is TransportException;
+      _fail(
+        unknown ? l10n.pushTestUnknown : l10n.pushTestFailed,
+        unknown: unknown,
+        retry: unknown ? null : _sendTest,
+      );
+      if (unknown) ref.invalidate(pushTargetsProvider);
     }
   }
 
@@ -217,6 +255,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     String? digestAt,
   }) async {
     if (_saving) return;
+    _clearFailure();
     setState(() => _saving = true);
     try {
       final saved = await PushApi(ref.read(apiProvider)!).update(
@@ -234,30 +273,44 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
           _conflict = false;
         });
       }
-    } on ApiError catch (error) {
-      final details = error.details;
+    } on PircException catch (error) {
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      final details = error is ApiError ? error.details : null;
       final current = details is Map ? details['subscription'] : null;
-      if (error.status == 409 && current is Map) {
+      if (error is ApiError && error.status == 409 && current is Map) {
         if (mounted) {
           setState(() {
             _saved = current.cast<String, Object?>();
             _conflict = true;
           });
         }
-      } else {
-        _failed(error.message);
+        return;
       }
-    } on PircException catch (error) {
-      _failed(error.message);
+      final unknown = error is TransportException;
+      _fail(
+        unknown ? l10n.pushSettingUnknown : l10n.pushSettingFailed,
+        unknown: unknown,
+        retry: unknown
+            ? null
+            : () => unawaited(
+                _save(
+                  target,
+                  levels: levels,
+                  setQuietHours: setQuietHours,
+                  quietHours: quietHours,
+                  lockScreen: lockScreen,
+                  digestAt: digestAt,
+                ),
+              ),
+      );
+      ref.invalidate(pushTargetsProvider);
+      if (unknown) unawaited(_loadPush());
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
-
-  static String _message(Object error) => switch (error) {
-    PircException(:final message) => message,
-    _ => '$error',
-  };
 
   /// This phone's target: the newer of the listed one and the last saved.
   Map<String, Object?>? _target(List<Map<String, Object?>> targets) {
@@ -311,6 +364,24 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     ];
     final target = _target(targets);
     return [
+      if (_failure != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: PircInlineNotice(
+            key: const ValueKey('notifications-error'),
+            tone: _failureUnknown
+                ? PircInlineNoticeTone.warning
+                : PircInlineNoticeTone.danger,
+            text: _failure!,
+            actionLabel: _failureUnknown
+                ? l10n.checkStatus
+                : _failureRetry != null
+                ? l10n.retry
+                : null,
+            actionKey: const ValueKey('notifications-error-action'),
+            onAction: _failureUnknown ? _checkPush : _failureRetry,
+          ),
+        ),
       if (android) ...[
         KeyedSubtree(
           key: const ValueKey('push-status'),
@@ -376,13 +447,24 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                 ),
                 trailing: TextButton(
                   onPressed: () async {
+                    _clearFailure();
                     try {
                       await PushApi(
                         ref.read(apiProvider)!,
                       ).remove('${t['id']}');
                       ref.invalidate(pushTargetsProvider);
                     } on PircException catch (error) {
-                      _failed(error.message);
+                      if (ref.read(connectionProvider.notifier).report(error)) {
+                        return;
+                      }
+                      final unknown = error is TransportException;
+                      _fail(
+                        unknown
+                            ? l10n.pushTargetRemoveUnknown
+                            : l10n.pushTargetRemoveFailed,
+                        unknown: unknown,
+                      );
+                      ref.invalidate(pushTargetsProvider);
                     }
                   },
                   child: Text(l10n.deviceRevoke),

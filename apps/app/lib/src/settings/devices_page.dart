@@ -121,11 +121,44 @@ class AccessCard extends ConsumerWidget {
 /// link is made for the origin the page is served from. The link holds the
 /// device token: it lives only in the dialog that shows it and is never
 /// stored or logged.
-class DevicesPage extends ConsumerWidget {
+class DevicesPage extends ConsumerStatefulWidget {
   const DevicesPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DevicesPage> createState() => _DevicesPageState();
+}
+
+class _DevicesPageState extends ConsumerState<DevicesPage> {
+  String? _failure;
+  bool _failureUnknown = false;
+  VoidCallback? _failureRetry;
+
+  void _fail(String message, {bool unknown = false, VoidCallback? retry}) {
+    if (!mounted) return;
+    setState(() {
+      _failure = message;
+      _failureUnknown = unknown;
+      _failureRetry = retry;
+    });
+  }
+
+  void _clearFailure() {
+    if (!mounted || _failure == null) return;
+    setState(() {
+      _failure = null;
+      _failureUnknown = false;
+      _failureRetry = null;
+    });
+  }
+
+  /// Only reads the devices again; never repeats the failed request.
+  void _checkDevices() {
+    _clearFailure();
+    ref.invalidate(devicesProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final access = ref.watch(managementAccessProvider);
     final devices = ref.watch(devicesProvider);
@@ -136,6 +169,24 @@ class DevicesPage extends ConsumerWidget {
           constraints: const BoxConstraints(maxWidth: 720),
           child: ListView(
             children: [
+              if (_failure != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: PircInlineNotice(
+                    key: const ValueKey('devices-error'),
+                    tone: _failureUnknown
+                        ? PircInlineNoticeTone.warning
+                        : PircInlineNoticeTone.danger,
+                    text: _failure!,
+                    actionLabel: _failureUnknown
+                        ? l10n.checkStatus
+                        : _failureRetry != null
+                        ? l10n.retry
+                        : null,
+                    actionKey: const ValueKey('devices-error-action'),
+                    onAction: _failureUnknown ? _checkDevices : _failureRetry,
+                  ),
+                ),
               if (!access.covers('devices:read'))
                 AccessCard(
                   capabilities: const ['devices:read', 'devices:revoke'],
@@ -246,15 +297,20 @@ class DevicesPage extends ConsumerWidget {
       danger: true,
     );
     if (!sure) return;
+    _clearFailure();
     try {
       await DevicesApi(ref.read(apiProvider)!).revoke(device.id);
       ref.invalidate(devicesProvider);
     } on PircException catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.actionFailed(error.message))),
-        );
-      }
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final unknown = error is TransportException;
+      _fail(
+        unknown ? l10n.deviceRevokeUnknown : l10n.deviceRevokeFailed,
+        unknown: unknown,
+        retry: unknown ? null : () => _revoke(context, ref, device),
+      );
+      ref.invalidate(devicesProvider);
     }
   }
 
@@ -265,6 +321,7 @@ class DevicesPage extends ConsumerWidget {
       builder: (context) => _NameDialog(title: l10n.devicePair),
     );
     if (name == null || name.isEmpty || !context.mounted) return;
+    _clearFailure();
     try {
       final (device, token) = await DevicesApi(
         ref.read(apiProvider)!,
@@ -323,11 +380,15 @@ class DevicesPage extends ConsumerWidget {
         ),
       );
     } on PircException catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.actionFailed(error.message))),
-        );
-      }
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final unknown = error is TransportException;
+      _fail(
+        unknown ? l10n.devicePairUnknown : l10n.devicePairFailed,
+        unknown: unknown,
+        retry: unknown ? null : () => _pair(context, ref),
+      );
+      ref.invalidate(devicesProvider);
     }
   }
 }

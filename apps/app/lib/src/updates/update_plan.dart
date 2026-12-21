@@ -71,6 +71,10 @@ final updateDrainingProvider = Provider<bool>(
 /// digest than the plan the sheet showed.
 const planChangedError = 'plan_changed';
 
+/// [UpdateApprovalState.error] when a sent approval or consent request has an
+/// unknown outcome; the sheet only checks the plan again.
+const updateOutcomeUnknownError = 'outcome_unknown';
+
 enum ApprovalPhase {
   none,
   requesting,
@@ -201,7 +205,9 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
     state = UpdateApprovalState(
       phase: ApprovalPhase.failed,
       planId: state.planId,
-      error: error.message,
+      error: error is TransportException
+          ? updateOutcomeUnknownError
+          : error.message,
     );
   }
 

@@ -274,6 +274,50 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Prefers short answers'), findsOneWidget);
     });
+
+    appTest('a failed memory change stays in place and only checks if unknown', (
+      tester,
+    ) async {
+      var unknown = true;
+      final g = await _page(tester, 'memory', (g) {
+        g.json['GET /api/memory'] = (_) => view;
+        g.json['POST /api/memory/proposals/p1/approve'] = (_) => unknown
+            ? throw const TransportException('response lost')
+            : apiError(500, 'internal', 'secret raw');
+      });
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('memory-action-error')), findsOneWidget);
+      expect(
+        find.text(
+          'Not sure the memory change reached the Gateway. The current entries '
+          'were read again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Check status'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      final posts = g.sent('POST', '/api/memory/proposals/p1/approve').length;
+      expect(posts, 1);
+      final reads = g.sent('GET', '/api/memory').length;
+      await tester.tap(find.byKey(const ValueKey('memory-action-check')));
+      await tester.pumpAndSettle();
+      expect(g.sent('GET', '/api/memory').length, greaterThan(reads));
+      expect(g.sent('POST', '/api/memory/proposals/p1/approve').length, posts);
+      expect(find.byKey(const ValueKey('memory-action-error')), findsNothing);
+      unknown = false;
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'The memory change did not go through. The current entries are '
+          'shown; check them and try again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('secret raw'), findsNothing);
+      expect(g.sent('POST', '/api/memory/proposals/p1/approve'), hasLength(2));
+    });
   });
 
   group('notifications', () {
@@ -343,6 +387,48 @@ void main() {
       });
       expect(find.text('The list could not be loaded.'), findsOneWidget);
     });
+
+    appTest(
+      'an unknown calendar access change only reads the permission again',
+      (tester) async {
+        final g = await _page(tester, 'calendar', (g) {
+          g.json['GET /api/calendar/permissions'] = (_) => {
+            'allowRead': false,
+            'allowPropose': false,
+          };
+          g.json['PATCH /api/calendar/permissions'] = (_) =>
+              throw const TransportException('response lost');
+        });
+        await tester.tap(find.text('Agents may read the calendar'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('calendar-access-error')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Not sure the setting change reached the Gateway. The current '
+            'values were read again.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.byType(SnackBar), findsNothing);
+        final patches = g.sent('PATCH', '/api/calendar/permissions').length;
+        expect(patches, 1);
+        final reads = g.sent('GET', '/api/calendar/permissions').length;
+        await tester.tap(find.byKey(const ValueKey('calendar-access-check')));
+        await tester.pumpAndSettle();
+        expect(
+          g.sent('GET', '/api/calendar/permissions').length,
+          greaterThan(reads),
+        );
+        expect(g.sent('PATCH', '/api/calendar/permissions').length, patches);
+        expect(
+          find.byKey(const ValueKey('calendar-access-error')),
+          findsNothing,
+        );
+      },
+    );
   });
 
   group('modes', () {

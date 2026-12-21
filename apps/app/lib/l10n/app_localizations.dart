@@ -9547,6 +9547,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not sure the change reached the Gateway. Check the calendar; it was not sent again.'**
   String get calendarActionUnknown;
+
+  /// No description provided for @memoryChangeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The memory change did not go through. The current entries are shown; check them and try again.'**
+  String get memoryChangeFailed;
+
+  /// No description provided for @memoryChangeUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the memory change reached the Gateway. The current entries were read again.'**
+  String get memoryChangeUnknown;
+
+  /// No description provided for @settingChangeUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the setting change reached the Gateway. The current values were read again.'**
+  String get settingChangeUnknown;
+
+  /// No description provided for @calendarAccessFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The calendar access setting did not change. Check it and try again.'**
+  String get calendarAccessFailed;
+
+  /// No description provided for @providersChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The providers changed elsewhere. The current list is shown; try again.'**
+  String get providersChanged;
+
+  /// No description provided for @providersActionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider change did not go through. Check the current providers and try again.'**
+  String get providersActionFailed;
+
+  /// No description provided for @providersOutcomeUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the provider change reached the Gateway. The current providers were read again.'**
+  String get providersOutcomeUnknown;
+
+  /// No description provided for @pushTestFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The test notification could not be sent. Try again.'**
+  String get pushTestFailed;
+
+  /// No description provided for @pushTestUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the test notification was sent. Check this phone\'s notifications.'**
+  String get pushTestUnknown;
+
+  /// No description provided for @pushSettingFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The notification setting did not change. The current values are shown.'**
+  String get pushSettingFailed;
+
+  /// No description provided for @pushSettingUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the notification setting reached the Gateway. The current values were read again.'**
+  String get pushSettingUnknown;
+
+  /// No description provided for @pushTargetRemoveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The notification target could not be removed. The current targets are shown.'**
+  String get pushTargetRemoveFailed;
+
+  /// No description provided for @pushTargetRemoveUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the notification target was removed. The current targets were read again.'**
+  String get pushTargetRemoveUnknown;
+
+  /// No description provided for @deviceRevokeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The device could not be removed. The current devices are shown.'**
+  String get deviceRevokeFailed;
+
+  /// No description provided for @deviceRevokeUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the device was removed. The current devices were read again.'**
+  String get deviceRevokeUnknown;
+
+  /// No description provided for @devicePairFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The new device could not be paired. Try again.'**
+  String get devicePairFailed;
+
+  /// No description provided for @devicePairUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the new device was paired. Check the device list before trying again.'**
+  String get devicePairUnknown;
+
+  /// No description provided for @updatesActionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The update action did not go through. Check the update state and try again.'**
+  String get updatesActionFailed;
+
+  /// No description provided for @updatesOutcomeUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure this reached the Gateway. The update state was read again.'**
+  String get updatesOutcomeUnknown;
 }
 
 class _AppLocalizationsDelegate

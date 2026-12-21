@@ -261,6 +261,97 @@ void main() {
         find.text('Updates were checked less than a minute ago.'),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const ValueKey('updates-settings-error')),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    appTest('a refused check now explains it without a raw error', (
+      tester,
+    ) async {
+      final gateway = _gateway(updatesJson());
+      gateway.json['POST /api/updates/check'] = (_) =>
+          apiError(500, 'internal', 'secret raw');
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      await _tapVisible(tester, find.byKey(const Key('updates-check-now')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('updates-settings-error')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'The update action did not go through. Check the update state and '
+          'try again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('secret raw'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(gateway.sent('POST', '/api/updates/check'), hasLength(1));
+      expect(find.text('Try again'), findsOneWidget);
+      gateway.json['POST /api/updates/check'] = (_) => updatesJson();
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('updates-settings-action')),
+      );
+      await tester.pumpAndSettle();
+      expect(gateway.sent('POST', '/api/updates/check'), hasLength(2));
+      expect(
+        find.byKey(const ValueKey('updates-settings-error')),
+        findsNothing,
+      );
+    });
+
+    appTest('an unknown check now only reads updates and never checks twice', (
+      tester,
+    ) async {
+      final gateway = _gateway(updatesJson());
+      gateway.json['POST /api/updates/check'] = (_) =>
+          throw const TransportException('response lost');
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      await _tapVisible(tester, find.byKey(const Key('updates-check-now')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('updates-settings-error')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Not sure this reached the Gateway. The update state was read '
+          'again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Check status'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      final posts = gateway.sent('POST', '/api/updates/check').length;
+      expect(posts, 1);
+      final reads = gateway.sent('GET', '/api/updates').length;
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('updates-settings-action')),
+      );
+      await tester.pumpAndSettle();
+      expect(gateway.sent('GET', '/api/updates').length, greaterThan(reads));
+      expect(gateway.sent('POST', '/api/updates/check').length, posts);
+      expect(
+        find.byKey(const ValueKey('updates-settings-error')),
+        findsNothing,
+      );
     });
 
     appTest('release texts follow the language', (tester) async {

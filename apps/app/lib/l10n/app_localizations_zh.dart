@@ -5324,4 +5324,61 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get calendarActionUnknown => '不確定變更是否送達 Gateway。請確認行事曆；沒有再次送出。';
+
+  @override
+  String get memoryChangeFailed => '記憶變更沒有完成。已顯示目前的項目；請檢查後再試。';
+
+  @override
+  String get memoryChangeUnknown => '不確定記憶變更是否送達 Gateway。已重新讀取目前的項目。';
+
+  @override
+  String get settingChangeUnknown => '不確定設定變更是否送達 Gateway。已重新讀取目前的值。';
+
+  @override
+  String get calendarAccessFailed => '行事曆存取設定沒有變更。請檢查後再試。';
+
+  @override
+  String get providersChanged => '模型供應商已在其他地方變更。已顯示目前的清單；請再試一次。';
+
+  @override
+  String get providersActionFailed => '供應商變更沒有完成。請檢查目前的供應商後再試。';
+
+  @override
+  String get providersOutcomeUnknown => '不確定供應商變更是否送達 Gateway。已重新讀取目前的供應商。';
+
+  @override
+  String get pushTestFailed => '無法送出測試通知。請再試一次。';
+
+  @override
+  String get pushTestUnknown => '不確定測試通知是否已送出。請確認這支手機的通知。';
+
+  @override
+  String get pushSettingFailed => '通知設定沒有變更。已顯示目前的值。';
+
+  @override
+  String get pushSettingUnknown => '不確定通知設定是否送達 Gateway。已重新讀取目前的值。';
+
+  @override
+  String get pushTargetRemoveFailed => '無法移除通知目標。已顯示目前的目標。';
+
+  @override
+  String get pushTargetRemoveUnknown => '不確定通知目標是否已移除。已重新讀取目前的目標。';
+
+  @override
+  String get deviceRevokeFailed => '無法移除裝置。已顯示目前的裝置清單。';
+
+  @override
+  String get deviceRevokeUnknown => '不確定裝置是否已移除。已重新讀取目前的裝置清單。';
+
+  @override
+  String get devicePairFailed => '無法配對新裝置。請再試一次。';
+
+  @override
+  String get devicePairUnknown => '不確定新裝置是否已配對。請先確認裝置清單再試。';
+
+  @override
+  String get updatesActionFailed => '更新動作沒有完成。請檢查更新狀態後再試。';
+
+  @override
+  String get updatesOutcomeUnknown => '不確定這個動作是否送達 Gateway。已重新讀取更新狀態。';
 }

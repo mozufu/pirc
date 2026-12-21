@@ -115,9 +115,10 @@ void main() {
     await tester.tap(find.text('Send a test'));
     await tester.pumpAndSettle();
     expect(find.byType(PircToast), findsNothing);
-    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byKey(const ValueKey('notifications-error')), findsOneWidget);
     expect(
-      find.text('That did not work: Push is unavailable.'),
+      find.text('The test notification could not be sent. Try again.'),
       findsOneWidget,
     );
   });

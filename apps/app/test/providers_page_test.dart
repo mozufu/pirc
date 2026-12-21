@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/settings/management_access.dart';
 import 'package:pirc_app/src/settings/providers_page.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
@@ -534,7 +535,18 @@ void main() {
         await openRemove();
         await confirmRemove();
         expect(g.sent('DELETE', '/api/providers/openrouter'), hasLength(1));
-        expect(find.text('That did not work: m'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('providers-action-error')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'The provider change did not go through. Check the current '
+            'providers and try again.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.byType(SnackBar), findsNothing);
         expect(find.byKey(_menuKey), findsNothing);
         expect(
           find.byKey(const ValueKey('provider-remove-confirm')),
@@ -546,14 +558,65 @@ void main() {
         );
         await tester.pump(const Duration(seconds: 5));
         await tester.pumpAndSettle();
-        expect(find.text('That did not work: m'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('providers-action-error')),
+          findsOneWidget,
+          reason: 'the failure stays readable in place',
+        );
 
         fail = false;
         await openRemove();
         await confirmRemove();
         expect(g.sent('DELETE', '/api/providers/openrouter'), hasLength(2));
-        expect(find.text('That did not work: m'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('providers-action-error')),
+          findsNothing,
+        );
         expect(find.byKey(const ValueKey('provider-openrouter')), findsNothing);
+      },
+    );
+
+    appTest(
+      'an unknown provider change says so, only checks and never resends',
+      (tester) async {
+        final g = await _page(tester, (g) {
+          g.json['GET /api/providers'] = (_) => _snapshot();
+          g.json['DELETE /api/providers/openrouter'] = (_) =>
+              throw const TransportException('response lost');
+        }, granted: const ['providers']);
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('provider-remove-confirm-yes')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('providers-action-error')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Not sure the provider change reached the Gateway. The current '
+            'providers were read again.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Check status'), findsOneWidget);
+        expect(find.text('Try again'), findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+        final deletes = g.sent('DELETE', '/api/providers/openrouter').length;
+        expect(deletes, 1);
+        final reads = g.sent('GET', '/api/providers').length;
+        await tester.tap(find.byKey(const ValueKey('providers-action-check')));
+        await tester.pumpAndSettle();
+        expect(g.sent('GET', '/api/providers').length, greaterThan(reads));
+        expect(g.sent('DELETE', '/api/providers/openrouter').length, deletes);
+        expect(
+          find.byKey(const ValueKey('providers-action-error')),
+          findsNothing,
+        );
       },
     );
 

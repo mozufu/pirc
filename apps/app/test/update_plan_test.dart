@@ -191,6 +191,47 @@ void main() {
       );
     });
 
+    appTest(
+      'an unknown prepare stays on About, checks the plan and never prepares twice',
+      (tester) async {
+        final plan = _gateway();
+        plan.gateway.json['POST /api/updates/plan'] = (_) =>
+            throw const TransportException('response lost');
+        await pumpApp(
+          tester,
+          gateway: plan.gateway,
+          location: '/settings/about',
+          overrides: [_clock],
+        );
+        final prepare = find.byKey(const Key('update-plan-prepare'));
+        await tester.ensureVisible(prepare);
+        await tester.pumpAndSettle();
+        await tester.tap(prepare);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('update-plan-error')), findsOneWidget);
+        expect(
+          find.text(
+            'Not sure this reached the Gateway. The update state was read '
+            'again.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Check status'), findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
+        final posts = plan.gateway.sent('POST', '/api/updates/plan').length;
+        expect(posts, 1);
+        final reads = plan.gateway.sent('GET', '/api/updates/plan').length;
+        await tester.tap(find.byKey(const ValueKey('update-plan-check')));
+        await tester.pumpAndSettle();
+        expect(
+          plan.gateway.sent('GET', '/api/updates/plan').length,
+          greaterThan(reads),
+        );
+        expect(plan.gateway.sent('POST', '/api/updates/plan').length, posts);
+        expect(find.byKey(const ValueKey('update-plan-error')), findsNothing);
+      },
+    );
+
     appTest('without an updater answering, it says updates are manual', (
       tester,
     ) async {
@@ -796,6 +837,13 @@ void main() {
         await tester.pumpAndSettle();
         await _tapVisible(tester, find.byKey(const Key('update-approve')));
         expect(find.byKey(const Key('update-sheet-failed')), findsOneWidget);
+        expect(
+          find.text(
+            'The update action did not go through. Check the update state and '
+            'try again.',
+          ),
+          findsOneWidget,
+        );
         expect(plan.gateway.sent('POST', '/api/updates/plan/consent'), isEmpty);
 
         await tester.ensureVisible(deadline);
