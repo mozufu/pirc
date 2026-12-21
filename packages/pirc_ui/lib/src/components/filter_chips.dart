@@ -68,8 +68,8 @@ class FilterChips<T> extends StatelessWidget {
                         Text(
                           item.label,
                           style: TextStyle(
-                            fontSize: 14,
-                            height: 20 / 14,
+                            fontSize: PircType.bodySmall.size,
+                            height: 20 / PircType.bodySmall.size,
                             fontWeight: on ? FontWeight.w500 : FontWeight.w400,
                             color: on
                                 ? colors['action.onPrimary']
@@ -80,8 +80,8 @@ class FilterChips<T> extends StatelessWidget {
                           Text(
                             '$count',
                             style: TextStyle(
-                              fontSize: 12,
-                              height: 20 / 12,
+                              fontSize: PircType.captionSmall.size,
+                              height: 20 / PircType.captionSmall.size,
                               fontWeight: FontWeight.w600,
                               color: on
                                   ? colors['action.onPrimary']

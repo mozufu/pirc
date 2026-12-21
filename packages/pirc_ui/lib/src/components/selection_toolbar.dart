@@ -278,7 +278,7 @@ class _ToolbarButtonState extends State<_ToolbarButton> {
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
     final textStyle = Theme.of(context).textTheme.labelLarge?.copyWith(
-      fontSize: 15,
+      fontSize: PircType.button.size,
       fontWeight: FontWeight.w500,
       color: colors[widget.onPressed == null ? 'text.faint' : 'text.primary'],
     );

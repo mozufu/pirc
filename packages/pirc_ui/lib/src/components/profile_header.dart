@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import '../tokens.g.dart';
 
 /// A chip under a profile's intro (`d-chip`: 26 high, 12.5/500), with an
 /// optional state dot before the text.
@@ -70,8 +71,8 @@ class ProfileHeader extends StatelessWidget {
                     name,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 22,
-                      height: 30 / 22,
+                      fontSize: PircType.titleHero.size,
+                      height: 30 / PircType.titleHero.size,
                       fontWeight: FontWeight.w600,
                       color: colors['text.primary'],
                     ),
@@ -83,8 +84,8 @@ class ProfileHeader extends StatelessWidget {
                   intro!,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 14,
-                    height: 20 / 14,
+                    fontSize: PircType.bodySmall.size,
+                    height: 20 / PircType.bodySmall.size,
                     color: colors['text.secondary'],
                   ),
                 ),
@@ -149,7 +150,7 @@ class _Chip extends StatelessWidget {
           Text(
             chip.label,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: PircType.caption.size,
               fontWeight: FontWeight.w500,
               color: colors[chip.labelColor ?? 'text.secondary'],
             ),
@@ -200,7 +201,7 @@ class _Action extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: PircType.caption.size,
                     color: colors['text.secondary'],
                   ),
                 ),

@@ -345,7 +345,7 @@ class Segmented<T> extends StatelessWidget {
                         item.label,
                         maxLines: 1,
                         style: style?.copyWith(
-                          fontSize: 13.5,
+                          fontSize: PircType.segment.size,
                           color:
                               colors[item.value == selected
                                   ? 'text.primary'
@@ -399,8 +399,8 @@ class PillChip extends StatelessWidget {
               child: Text(
                 label,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  fontSize: 14,
-                  height: 20 / 14,
+                  fontSize: PircType.bodySmall.size,
+                  height: 20 / PircType.bodySmall.size,
                   fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
                   color:
                       colors[selected ? 'action.onPrimary' : 'text.secondary'],

@@ -15,7 +15,7 @@ class _PeriodToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
     final style = Theme.of(context).textTheme.labelLarge?.copyWith(
-      fontSize: 13.5,
+      fontSize: PircType.segment.size,
       fontWeight: FontWeight.w500,
     );
     Widget item(DayPeriod period, String label, Key key) {

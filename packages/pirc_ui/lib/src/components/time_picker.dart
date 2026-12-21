@@ -591,7 +591,9 @@ class _PircTimePickerDialogState extends State<PircTimePickerDialog> {
                     _syncDialHourFocus();
                   }
                 },
-                textStyle: text.labelLarge ?? const TextStyle(fontSize: 15),
+                textStyle:
+                    text.labelLarge ??
+                    TextStyle(fontSize: PircType.button.size),
               ),
             );
           },

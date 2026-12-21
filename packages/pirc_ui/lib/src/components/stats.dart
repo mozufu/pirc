@@ -45,8 +45,8 @@ class StatGrid extends StatelessWidget {
                     softWrap: false,
                     overflow: TextOverflow.fade,
                     style: TextStyle(
-                      fontSize: 20,
-                      height: 26 / 20,
+                      fontSize: PircType.statValue.size,
+                      height: 26 / PircType.statValue.size,
                       fontWeight: FontWeight.w600,
                       color: colors['text.primary'],
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -55,8 +55,8 @@ class StatGrid extends StatelessWidget {
                   Text(
                     v.label,
                     style: TextStyle(
-                      fontSize: 12.5,
-                      height: 17 / 12.5,
+                      fontSize: PircType.caption.size,
+                      height: 17 / PircType.caption.size,
                       color: colors['text.muted'],
                     ),
                   ),
@@ -130,7 +130,7 @@ class StatCard extends StatelessWidget {
                     child: Text(
                       title ?? '',
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: PircType.row.size,
                         fontWeight: FontWeight.w600,
                         color: colors['text.primary'],
                       ),
@@ -150,7 +150,7 @@ class StatCard extends StatelessWidget {
                           child: Text(
                             tab,
                             style: TextStyle(
-                              fontSize: 13.5,
+                              fontSize: PircType.buttonCompact.size,
                               fontWeight: i == selectedTab
                                   ? FontWeight.w600
                                   : FontWeight.w500,
@@ -201,7 +201,7 @@ class ChartLabels extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: PircType.labelSmall.size,
               color: PircColorTokens.of(context)['text.muted'],
             ),
           ),
@@ -241,7 +241,10 @@ class Heatmap extends StatelessWidget {
     final colors = PircColorTokens.of(context);
     final palette = heatColors(colors);
     final weeks = (levels.length / 7).ceil();
-    final muted = TextStyle(fontSize: 11.5, color: colors['text.muted']);
+    final muted = TextStyle(
+      fontSize: PircType.labelSmall.size,
+      color: colors['text.muted'],
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -508,7 +511,7 @@ class BarListMark extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: PircType.labelMicro.size,
           fontWeight: FontWeight.w600,
           color: colors['text.secondary'],
         ),
@@ -556,8 +559,8 @@ class BarList extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 14,
-                        height: 20 / 14,
+                        fontSize: PircType.bodySmall.size,
+                        height: 20 / PircType.bodySmall.size,
                         color: colors['text.primary'],
                       ),
                     ),
@@ -588,7 +591,7 @@ class BarList extends StatelessWidget {
                   item.value,
                   textAlign: TextAlign.end,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: PircType.secondary.size,
                     color: colors['text.secondary'],
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),

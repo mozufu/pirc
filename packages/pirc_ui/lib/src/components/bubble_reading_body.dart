@@ -429,7 +429,11 @@ class _BubbleReadingBodyState extends State<_BubbleReadingBody> {
       padding: const EdgeInsets.only(top: 4),
       child: Text(
         meta,
-        style: TextStyle(fontSize: 12.5, height: 18 / 12.5, color: color),
+        style: TextStyle(
+          fontSize: PircType.caption.size,
+          height: 18 / PircType.caption.size,
+          color: color,
+        ),
       ),
     );
   }

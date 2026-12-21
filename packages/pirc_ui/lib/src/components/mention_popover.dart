@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import '../tokens.g.dart';
 import 'bubble.dart';
 
 /// One member in a [MentionPopover].
@@ -65,7 +66,10 @@ class MentionPopover<T> extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: Text(
                 header,
-                style: TextStyle(fontSize: 12, color: colors['text.muted']),
+                style: TextStyle(
+                  fontSize: PircType.captionSmall.size,
+                  color: colors['text.muted'],
+                ),
               ),
             ),
             for (final (i, option) in options.indexed)
@@ -124,8 +128,8 @@ class _MentionRow<T> extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 16,
-                                  height: 22 / 16,
+                                  fontSize: PircType.titleList.size,
+                                  height: 22 / PircType.titleList.size,
                                   fontWeight: FontWeight.w500,
                                   color: colors['text.primary'],
                                 ),
@@ -140,8 +144,8 @@ class _MentionRow<T> extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 14,
-                            height: 20 / 14,
+                            fontSize: PircType.bodySmall.size,
+                            height: 20 / PircType.bodySmall.size,
                             color: colors['text.secondary'],
                           ),
                         ),

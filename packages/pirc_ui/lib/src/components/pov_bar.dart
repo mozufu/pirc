@@ -42,8 +42,8 @@ class PovBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
     final style = TextStyle(
-      fontSize: 13,
-      height: 18 / 13,
+      fontSize: PircType.secondary.size,
+      height: 18 / PircType.secondary.size,
       color: colors['text.secondary'],
     );
     final note = this.note;
@@ -140,7 +140,10 @@ class PovReadOnlyBar extends StatelessWidget {
           Expanded(
             child: Text(
               text,
-              style: TextStyle(fontSize: 14, color: colors['text.secondary']),
+              style: TextStyle(
+                fontSize: PircType.bodySmall.size,
+                color: colors['text.secondary'],
+              ),
             ),
           ),
           if (actionLabel != null)
@@ -153,7 +156,7 @@ class PovReadOnlyBar extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 shape: const StadiumBorder(),
                 textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  fontSize: 14,
+                  fontSize: PircType.buttonSmall.size,
                   fontWeight: FontWeight.w500,
                 ),
               ),

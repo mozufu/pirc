@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import '../tokens.g.dart';
 
 /// The badge at the end of a [ChatRow]'s second line.
 @immutable
@@ -96,8 +97,8 @@ class ChatRow extends StatelessWidget {
                           TextSpan(
                             text: title,
                             style: TextStyle(
-                              fontSize: 16,
-                              height: 22 / 16,
+                              fontSize: PircType.titleList.size,
+                              height: 22 / PircType.titleList.size,
                               fontWeight: FontWeight.w500,
                               color: colors['text.primary'],
                             ),
@@ -106,7 +107,10 @@ class ChatRow extends StatelessWidget {
                             const WidgetSpan(child: SizedBox(width: 6)),
                             TextSpan(
                               text: role,
-                              style: TextStyle(fontSize: 12.5, color: muted),
+                              style: TextStyle(
+                                fontSize: PircType.caption.size,
+                                color: muted,
+                              ),
                             ),
                           ],
                         ],
@@ -119,7 +123,7 @@ class ChatRow extends StatelessWidget {
                     Text(
                       time!,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: PircType.captionSmall.size,
                         color: muted,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
@@ -139,8 +143,8 @@ class ChatRow extends StatelessWidget {
                             ? null
                             : TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 14,
-                          height: 20 / 14,
+                          fontSize: PircType.bodySmall.size,
+                          height: 20 / PircType.bodySmall.size,
                           color: previewWarning
                               ? colors['text.warning']
                               : colors['text.secondary'],
@@ -202,7 +206,7 @@ class _Badge extends StatelessWidget {
       child: Text(
         badge.text,
         style: TextStyle(
-          fontSize: 11.5,
+          fontSize: PircType.badgeUnread.size,
           height: 1,
           fontWeight: FontWeight.w700,
           color: badge.attention

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import '../tokens.g.dart';
 
 /// The look of a [LogTag].
 enum LogTagTone {
@@ -40,7 +41,7 @@ class LogTag extends StatelessWidget {
         label,
         maxLines: 1,
         style: TextStyle(
-          fontSize: 11.5,
+          fontSize: PircType.labelTag.size,
           height: 1,
           fontWeight: FontWeight.w500,
           color: tone == LogTagTone.attention
@@ -104,8 +105,8 @@ class LogRow extends StatelessWidget {
                       Text(
                         who,
                         style: TextStyle(
-                          fontSize: 14,
-                          height: 20 / 14,
+                          fontSize: PircType.bodySmall.size,
+                          height: 20 / PircType.bodySmall.size,
                           fontWeight: FontWeight.w600,
                           color: colors['text.primary'],
                         ),
@@ -116,8 +117,8 @@ class LogRow extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 14,
-                            height: 20 / 14,
+                            fontSize: PircType.bodySmall.size,
+                            height: 20 / PircType.bodySmall.size,
                             color: colors['text.primary'],
                           ),
                         ),
@@ -125,7 +126,7 @@ class LogRow extends StatelessWidget {
                       Text(
                         time,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: PircType.captionSmall.size,
                           color: colors['text.muted'],
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
@@ -144,8 +145,8 @@ class LogRow extends StatelessWidget {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 13.5,
-                              height: 20 / 13.5,
+                              fontSize: PircType.meta.size,
+                              height: 20 / PircType.meta.size,
                               color: colors['text.secondary'],
                             ),
                           ),
@@ -156,8 +157,8 @@ class LogRow extends StatelessWidget {
                     Text(
                       note!,
                       style: TextStyle(
-                        fontSize: 12,
-                        height: 16 / 12,
+                        fontSize: PircType.captionSmall.size,
+                        height: 16 / PircType.captionSmall.size,
                         color: colors['text.muted'],
                       ),
                     ),

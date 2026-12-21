@@ -14,6 +14,7 @@ enum AvatarSize {
   standard(48, 18),
   lg(88, 34);
 
+  // Initial letter sizes are avatar geometry, not typography roles.
   const AvatarSize(this.diameter, this.fontSize);
   final double diameter;
   final double fontSize;

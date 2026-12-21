@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../theme.dart';
+import '../tokens.g.dart';
 import 'log_row.dart';
 
 /// How well an item fits its receiver (`e-fit`).
@@ -63,7 +64,7 @@ class HandoverTarget extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: PircType.buttonCompact.size,
                   fontWeight: FontWeight.w500,
                   color: none ? colors['text.muted'] : colors['text.primary'],
                 ),
@@ -194,8 +195,8 @@ class HandoverItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
     final meta = TextStyle(
-      fontSize: 12.5,
-      height: 18 / 12.5,
+      fontSize: PircType.caption.size,
+      height: 18 / PircType.caption.size,
       color: colors['text.muted'],
     );
     return CustomPaint(
@@ -224,8 +225,8 @@ class HandoverItem extends StatelessWidget {
                       child: Text(
                         title,
                         style: TextStyle(
-                          fontSize: 15,
-                          height: 21 / 15,
+                          fontSize: PircType.row.size,
+                          height: 21 / PircType.row.size,
                           fontWeight: FontWeight.w500,
                           color: colors['text.primary'],
                         ),
@@ -307,8 +308,8 @@ class HandoverItem extends StatelessWidget {
                       Text(
                         line,
                         style: TextStyle(
-                          fontSize: 13,
-                          height: 19 / 13,
+                          fontSize: PircType.secondary.size,
+                          height: 19 / PircType.secondary.size,
                           color: colors['text.secondary'],
                         ),
                       ),
@@ -341,7 +342,11 @@ class _FitLine extends StatelessWidget {
       HandoverFit.stop => colors['status.danger'],
       HandoverFit.muted => colors['text.muted'],
     };
-    final style = TextStyle(fontSize: 13, height: 19 / 13, color: color);
+    final style = TextStyle(
+      fontSize: PircType.secondary.size,
+      height: 19 / PircType.secondary.size,
+      color: color,
+    );
     final glyph = switch (fit) {
       HandoverFit.ok => '✓',
       HandoverFit.narrowed => '!',
@@ -413,7 +418,7 @@ class ModelAccess extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: PircType.secondary.size,
                     fontWeight: FontWeight.w500,
                     color: colors['text.primary'],
                   ),

@@ -263,8 +263,8 @@ class _WorkCardState extends State<WorkCard> with TickerProviderStateMixin {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 14.5,
-                      height: 20 / 14.5,
+                      fontSize: PircType.titleTile.size,
+                      height: 20 / PircType.titleTile.size,
                       fontWeight: FontWeight.w600,
                       color: colors['text.primary'],
                     ),
@@ -304,8 +304,8 @@ class _WorkCardState extends State<WorkCard> with TickerProviderStateMixin {
                   minimumSize: const Size(0, PircSize.touchTargetMin),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    fontSize: 13,
-                    height: 18 / 13,
+                    fontSize: PircType.secondary.size,
+                    height: 18 / PircType.secondary.size,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -379,8 +379,8 @@ class _WorkCardState extends State<WorkCard> with TickerProviderStateMixin {
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        fontSize: 13,
-        height: 18 / 13,
+        fontSize: PircType.secondary.size,
+        height: 18 / PircType.secondary.size,
         color: colors['text.muted'],
       ),
     );
@@ -408,8 +408,8 @@ class _WorkCardState extends State<WorkCard> with TickerProviderStateMixin {
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 13,
-                  height: 18 / 13,
+                  fontSize: PircType.secondary.size,
+                  height: 18 / PircType.secondary.size,
                   color: widget.detailColor ?? colors['text.secondary'],
                 ),
               ),

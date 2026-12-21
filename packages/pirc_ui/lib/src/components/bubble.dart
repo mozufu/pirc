@@ -231,8 +231,8 @@ class _BubbleState extends State<Bubble> {
     final tint = widget.tint;
     final colors = PircColorTokens.of(context);
     final body = TextStyle(
-      fontSize: 15,
-      height: 22 / 15,
+      fontSize: PircType.row.size,
+      height: 22 / PircType.row.size,
       color: colors['text.primary'],
     );
     Widget content() {
@@ -259,8 +259,8 @@ class _BubbleState extends State<Bubble> {
               child: Text(
                 meta,
                 style: TextStyle(
-                  fontSize: 12.5,
-                  height: 18 / 12.5,
+                  fontSize: PircType.caption.size,
+                  height: 18 / PircType.caption.size,
                   color: colors['text.muted'],
                 ),
               ),
@@ -354,8 +354,8 @@ class _BubbleState extends State<Bubble> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
-                        height: 16 / 12,
+                        fontSize: PircType.captionSmall.size,
+                        height: 16 / PircType.captionSmall.size,
                         color: colors['text.muted'],
                       ),
                     ),
@@ -438,7 +438,7 @@ class HostTag extends StatelessWidget {
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 10.5,
+          fontSize: PircType.labelHost.size,
           height: 1,
           fontWeight: FontWeight.w600,
           color: colors['text.secondary'],
@@ -497,8 +497,8 @@ class HandoffLine extends StatelessWidget {
               ),
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 12.5,
-                height: 18 / 12.5,
+                fontSize: PircType.caption.size,
+                height: 18 / PircType.caption.size,
                 color: colors['text.secondary'],
               ),
             ),
