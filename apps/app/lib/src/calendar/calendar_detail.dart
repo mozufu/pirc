@@ -19,7 +19,7 @@ final _scheduleProvider = FutureProvider.autoDispose
     });
 
 /// The open calendar item: an event occurrence or an agent task run.
-class CalendarDetail extends ConsumerWidget {
+class CalendarDetail extends ConsumerStatefulWidget {
   const CalendarDetail({
     super.key,
     required this.itemId,
@@ -34,15 +34,49 @@ class CalendarDetail extends ConsumerWidget {
   final bool askSkip;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CalendarDetail> createState() => _CalendarDetailState();
+}
+
+class _CalendarDetailState extends ConsumerState<CalendarDetail> {
+  CalendarActionFailure? _failure;
+
+  void _showFailure(CalendarActionFailure? failure) {
+    if (!mounted) return;
+    setState(() => _failure = failure);
+  }
+
+  /// Only reads the calendar again; never repeats the failed write.
+  void _checkCalendar() {
+    if (!mounted) return;
+    setState(() => _failure = null);
+    ref.invalidate(calendarItemsProvider);
+    ref.invalidate(schedulesProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final items = ref.watch(calendarItemsProvider).value ?? const [];
-    final item = items.where((i) => i.id == itemId).firstOrNull;
+    final item = items.where((i) => i.id == widget.itemId).firstOrNull;
     void close() => context.go('/calendar');
+    final content = item == null
+        ? Center(child: Text(l10n.calendarItemGone))
+        : item.isEvent
+        ? _EventDetail(item: item, onGone: close, onFailure: _showFailure)
+        : _SkipAsker(
+            item: item,
+            ask: widget.askSkip && item.missed,
+            onFailure: _showFailure,
+            child: _TaskDetail(
+              item: item,
+              onGone: close,
+              onFailure: _showFailure,
+            ),
+          );
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leading: showBack
+        leading: widget.showBack
             ? IconButton(
                 tooltip: l10n.back,
                 icon: const Icon(LucideIcons.chevronLeft),
@@ -51,23 +85,39 @@ class CalendarDetail extends ConsumerWidget {
             : null,
         title: Text(item?.title ?? ''),
       ),
-      body: item == null
-          ? Center(child: Text(l10n.calendarItemGone))
-          : item.isEvent
-          ? _EventDetail(item: item, onGone: close)
-          : _SkipAsker(
-              item: item,
-              ask: askSkip && item.missed,
-              child: _TaskDetail(item: item, onGone: close),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_failure != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: PircInlineNotice(
+                key: const ValueKey('calendar-detail-error'),
+                tone: _failure!.unknown
+                    ? PircInlineNoticeTone.warning
+                    : PircInlineNoticeTone.danger,
+                text: _failure!.message,
+                actionLabel: l10n.checkStatus,
+                actionKey: const ValueKey('calendar-detail-check'),
+                onAction: _checkCalendar,
+              ),
             ),
+          Expanded(child: content),
+        ],
+      ),
     );
   }
 }
 
 class _EventDetail extends ConsumerWidget {
-  const _EventDetail({required this.item, required this.onGone});
+  const _EventDetail({
+    required this.item,
+    required this.onGone,
+    required this.onFailure,
+  });
   final CalendarItem item;
   final VoidCallback onGone;
+  final CalendarFailureCallback onFailure;
 
   Future<void> _edit(BuildContext context, WidgetRef ref) async {
     final api = CalendarApi(ref.read(apiProvider)!);
@@ -87,7 +137,8 @@ class _EventDetail extends ConsumerWidget {
         ? 'series'
         : await askRepeatScope(context);
     if (scope == null || !context.mounted) return;
-    await calendarAction(
+    onFailure(null);
+    final failure = await calendarAction(
       context,
       (api) => api.updateEvent(
         item.sourceId,
@@ -99,6 +150,7 @@ class _EventDetail extends ConsumerWidget {
       ref,
     );
     ref.invalidate(calendarItemsProvider);
+    onFailure(failure);
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
@@ -121,7 +173,8 @@ class _EventDetail extends ConsumerWidget {
       if (sure) scope = 'series';
     }
     if (scope == null || !context.mounted) return;
-    await calendarAction(
+    onFailure(null);
+    final failure = await calendarAction(
       context,
       (api) => api.deleteEvent(
         item.sourceId,
@@ -132,6 +185,11 @@ class _EventDetail extends ConsumerWidget {
       ref,
     );
     ref.invalidate(calendarItemsProvider);
+    if (failure != null) {
+      onFailure(failure);
+      return;
+    }
+    onFailure(null);
     onGone();
   }
 
@@ -189,10 +247,12 @@ class _SkipAsker extends ConsumerStatefulWidget {
   const _SkipAsker({
     required this.item,
     required this.ask,
+    required this.onFailure,
     required this.child,
   });
   final CalendarItem item;
   final bool ask;
+  final CalendarFailureCallback onFailure;
   final Widget child;
 
   @override
@@ -227,13 +287,15 @@ class _SkipAskerState extends ConsumerState<_SkipAsker> {
     );
     if (!skip || !mounted) return;
     final run = widget.item.run;
-    await calendarAction(
+    widget.onFailure(null);
+    final failure = await calendarAction(
       context,
       (api) => api.dismiss(widget.item.sourceId, '${run?['id']}'),
       ref,
     );
     ref.invalidate(calendarItemsProvider);
     ref.invalidate(schedulesProvider);
+    widget.onFailure(failure);
   }
 
   @override
@@ -241,9 +303,14 @@ class _SkipAskerState extends ConsumerState<_SkipAsker> {
 }
 
 class _TaskDetail extends ConsumerWidget {
-  const _TaskDetail({required this.item, required this.onGone});
+  const _TaskDetail({
+    required this.item,
+    required this.onGone,
+    required this.onFailure,
+  });
   final CalendarItem item;
   final VoidCallback onGone;
+  final CalendarFailureCallback onFailure;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -257,10 +324,15 @@ class _TaskDetail extends ConsumerWidget {
     final status = schedule?['status'];
     final gone = value.hasValue && targetGone(schedule);
     final run = item.run;
-    Future<void> act(Future<Object?> Function(CalendarApi api) action) async {
-      await calendarAction(context, action, ref);
+    Future<CalendarActionFailure?> act(
+      Future<Object?> Function(CalendarApi api) action,
+    ) async {
+      onFailure(null);
+      final failure = await calendarAction(context, action, ref);
       ref.invalidate(calendarItemsProvider);
       ref.invalidate(schedulesProvider);
+      onFailure(failure);
+      return failure;
     }
 
     return ListView(
@@ -363,8 +435,10 @@ class _TaskDetail extends ConsumerWidget {
             ),
             TextButton(
               onPressed: () async {
-                await act((api) => api.deleteSchedule(item.sourceId));
-                onGone();
+                final failure = await act(
+                  (api) => api.deleteSchedule(item.sourceId),
+                );
+                if (failure == null) onGone();
               },
               child: Text(l10n.delete),
             ),

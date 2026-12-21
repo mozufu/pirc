@@ -8,6 +8,7 @@ import 'package:pirc_app/src/calendar/calendar_detail.dart';
 import 'package:pirc_app/src/calendar/calendar_screen.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
@@ -739,6 +740,110 @@ void main() {
     expect((patch['event']! as Map)['recurrence'], isNull);
     expect(g.sent('PATCH', '/api/calendar/events/e1'), hasLength(1));
     semantics.dispose();
+  });
+
+  appTest('a refused new event stays on the calendar and reads it again', (
+    tester,
+  ) async {
+    final g = await _calendar(tester);
+    g.json['POST /api/calendar/events'] = (_) =>
+        apiError(400, 'invalid', 'Bad event');
+    await _tap(tester, find.byTooltip('New'));
+    await _tap(tester, find.widgetWithText(PircOptionRow, 'New event'));
+    await tester.enterText(find.byKey(const Key('event-title')), 'Lunch');
+    await _tap(tester, find.text('Save'));
+    expect(find.byKey(const ValueKey('calendar-action-error')), findsOneWidget);
+    expect(find.text('That did not work: Bad event'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(g.sent('POST', '/api/calendar/events'), hasLength(1));
+    expect(g.sent('GET', '/api/calendar').length, greaterThan(1));
+    expect(find.byKey(const ValueKey('calendar-action-check')), findsOneWidget);
+  });
+
+  appTest(
+    'an unknown new event says so, only checks the calendar and never resends',
+    (tester) async {
+      final g = await _calendar(tester);
+      g.json['POST /api/calendar/events'] = (_) =>
+          throw const TransportException('response lost');
+      await _tap(tester, find.byTooltip('New'));
+      await _tap(tester, find.widgetWithText(PircOptionRow, 'New event'));
+      await tester.enterText(find.byKey(const Key('event-title')), 'Lunch');
+      await _tap(tester, find.text('Save'));
+      expect(
+        find.byKey(const ValueKey('calendar-action-error')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Not sure the change reached the Gateway. Check the calendar; it was '
+          'not sent again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Check status'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      final posts = g.sent('POST', '/api/calendar/events').length;
+      expect(posts, 1);
+      final reads = g.sent('GET', '/api/calendar').length;
+      await _tap(tester, find.byKey(const ValueKey('calendar-action-check')));
+      expect(g.sent('GET', '/api/calendar').length, greaterThan(reads));
+      expect(g.sent('POST', '/api/calendar/events').length, posts);
+      expect(find.byKey(const ValueKey('calendar-action-error')), findsNothing);
+    },
+  );
+
+  appTest(
+    'an unknown event delete stays on the detail and never deletes twice',
+    (tester) async {
+      final g = await _calendar(
+        tester,
+        location: '/calendar?open=event:e1:2026-11-25T14:00',
+      );
+      g.json['DELETE /api/calendar/events/e1'] = (_) =>
+          throw const TransportException('response lost');
+      await _tap(tester, find.text('Delete'));
+      expect(find.text('Delete this event?'), findsOneWidget);
+      await _tap(tester, find.widgetWithText(FilledButton, 'Delete'));
+      expect(find.byType(CalendarDetail), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('calendar-detail-error')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Not sure the change reached the Gateway. Check the calendar; it was '
+          'not sent again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Check status'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      final deletes = g.sent('DELETE', '/api/calendar/events/e1').length;
+      expect(deletes, 1);
+      final reads = g.sent('GET', '/api/calendar').length;
+      await _tap(tester, find.byKey(const ValueKey('calendar-detail-check')));
+      expect(g.sent('GET', '/api/calendar').length, greaterThan(reads));
+      expect(g.sent('DELETE', '/api/calendar/events/e1').length, deletes);
+      expect(find.byKey(const ValueKey('calendar-detail-error')), findsNothing);
+    },
+  );
+
+  appTest('a refused task run stays on the detail with its reason', (
+    tester,
+  ) async {
+    final g = await _calendar(
+      tester,
+      location: '/calendar?open=schedule:s1:${_at(25, 9)}',
+    );
+    g.json['POST /api/schedules/s1/run'] = (_) =>
+        apiError(400, 'invalid', 'The task changed');
+    await _tap(tester, find.text('Run now'));
+    expect(find.byKey(const ValueKey('calendar-detail-error')), findsOneWidget);
+    expect(find.text('That did not work: The task changed'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(g.sent('POST', '/api/schedules/s1/run'), hasLength(1));
   });
 
   appTest("an agent's calendar proposal is a question with the before and "

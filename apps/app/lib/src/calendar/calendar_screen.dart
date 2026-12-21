@@ -20,56 +20,19 @@ void openCalendarItem(BuildContext context, CalendarItem item) => context.go(
   Uri(path: '/calendar', queryParameters: {'open': item.id}).toString(),
 );
 
-/// Starts a new personal event at [day] (and [hour], from a long press);
-/// only Save creates it.
-Future<void> newEvent(
-  BuildContext context,
-  WidgetRef ref,
-  DateTime day, {
-  int? hour,
-  int? endHour,
-}) async {
-  final start = DateTime(day.year, day.month, day.day, hour ?? 9);
-  // A drag gives the end; 24 is the next midnight.
-  final end = endHour != null && hour != null && endHour > hour
-      ? DateTime(day.year, day.month, day.day, endHour)
-      : start.add(const Duration(hours: 1));
-  final timezone = ref.read(calendarZoneProvider).name;
-  final spec = await showDialog<Map<String, Object?>>(
-    context: context,
-    builder: (_) => EventForm(
-      timezone: timezone,
-      initial: {
-        'start': '${dateText(start)}T${timeText(start)}',
-        'end': '${dateText(end)}T${timeText(end)}',
-      },
-    ),
-  );
-  if (spec == null || !context.mounted) return;
-  await calendarAction(
-    context,
-    (api) => api.createEvent(randomId(), spec),
-    ref,
-  );
-  ref.invalidate(calendarItemsProvider);
-}
-
-Future<void> newTask(BuildContext context, WidgetRef ref) async {
-  final body = await showDialog<Map<String, Object?>>(
-    context: context,
-    builder: (_) => TaskForm(timezone: ref.read(calendarZoneProvider).name),
-  );
-  if (body == null || !context.mounted) return;
-  await calendarAction(context, (api) => api.createSchedule(body), ref);
-  ref.invalidate(calendarItemsProvider);
-}
-
 /// The Calendar tab (D21–D24): month, week, day and list views, the time
 /// zone under the title, marks by shape.
-class CalendarScreen extends ConsumerWidget {
+class CalendarScreen extends ConsumerStatefulWidget {
   const CalendarScreen({super.key});
 
-  Future<void> _chooseMonth(BuildContext context, WidgetRef ref) async {
+  @override
+  ConsumerState<CalendarScreen> createState() => _CalendarScreenState();
+}
+
+class _CalendarScreenState extends ConsumerState<CalendarScreen> {
+  CalendarActionFailure? _failure;
+
+  Future<void> _chooseMonth(BuildContext context) async {
     final chosen = await showCalendarMonthChooser(
       context,
       initial: ref.read(calendarPositionProvider).anchor,
@@ -80,8 +43,66 @@ class CalendarScreen extends ConsumerWidget {
         .showMonth(chosen.year, chosen.month);
   }
 
+  void _clearFailure() {
+    if (mounted && _failure != null) setState(() => _failure = null);
+  }
+
+  /// Starts a new personal event at [day] (and [hour], from a long press);
+  /// only Save creates it. A failure stays on the still-mounted page.
+  Future<void> _newEvent(DateTime day, {int? hour, int? endHour}) async {
+    final start = DateTime(day.year, day.month, day.day, hour ?? 9);
+    // A drag gives the end; 24 is the next midnight.
+    final end = endHour != null && hour != null && endHour > hour
+        ? DateTime(day.year, day.month, day.day, endHour)
+        : start.add(const Duration(hours: 1));
+    final timezone = ref.read(calendarZoneProvider).name;
+    final spec = await showDialog<Map<String, Object?>>(
+      context: context,
+      builder: (_) => EventForm(
+        timezone: timezone,
+        initial: {
+          'start': '${dateText(start)}T${timeText(start)}',
+          'end': '${dateText(end)}T${timeText(end)}',
+        },
+      ),
+    );
+    if (spec == null || !mounted) return;
+    _clearFailure();
+    final failure = await calendarAction(
+      context,
+      (api) => api.createEvent(randomId(), spec),
+      ref,
+    );
+    ref.invalidate(calendarItemsProvider);
+    if (mounted && failure != null) setState(() => _failure = failure);
+  }
+
+  Future<void> _newTask() async {
+    final body = await showDialog<Map<String, Object?>>(
+      context: context,
+      builder: (_) => TaskForm(timezone: ref.read(calendarZoneProvider).name),
+    );
+    if (body == null || !mounted) return;
+    _clearFailure();
+    final failure = await calendarAction(
+      context,
+      (api) => api.createSchedule(body),
+      ref,
+    );
+    ref.invalidate(calendarItemsProvider);
+    if (mounted && failure != null) setState(() => _failure = failure);
+  }
+
+  /// Only reads the calendar again; never repeats the failed write.
+  void _checkCalendar() {
+    if (!mounted) return;
+    setState(() => _failure = null);
+    ref.invalidate(calendarItemsProvider);
+    ref.invalidate(schedulesProvider);
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
     final colors = PircColorTokens.of(context);
@@ -115,9 +136,8 @@ class CalendarScreen extends ConsumerWidget {
               PircSelectOption(value: 'event', label: l10n.eventNew),
               PircSelectOption(value: 'task', label: l10n.taskNew),
             ],
-            onSelected: (what) => what == 'event'
-                ? newEvent(context, ref, position.anchor)
-                : newTask(context, ref),
+            onSelected: (what) =>
+                what == 'event' ? _newEvent(position.anchor) : _newTask(),
           ),
         ],
       ),
@@ -137,12 +157,12 @@ class CalendarScreen extends ConsumerWidget {
                         button: true,
                         label: title,
                         hint: l10n.calendarChooseMonth,
-                        onTap: () => _chooseMonth(context, ref),
+                        onTap: () => _chooseMonth(context),
                         excludeSemantics: true,
                         child: InkWell(
                           key: const ValueKey('calendar-heading'),
                           borderRadius: BorderRadius.circular(PircRadius.sm),
-                          onTap: () => _chooseMonth(context, ref),
+                          onTap: () => _chooseMonth(context),
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(
                               minHeight: PircSize.touchTargetMin,
@@ -203,6 +223,20 @@ class CalendarScreen extends ConsumerWidget {
               onSelected: moves.show,
             ),
           ),
+          if (_failure != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: PircInlineNotice(
+                key: const ValueKey('calendar-action-error'),
+                tone: _failure!.unknown
+                    ? PircInlineNoticeTone.warning
+                    : PircInlineNoticeTone.danger,
+                text: _failure!.message,
+                actionLabel: l10n.checkStatus,
+                actionKey: const ValueKey('calendar-action-check'),
+                onAction: _checkCalendar,
+              ),
+            ),
           Expanded(
             child: CalendarMonthSwipe(
               key: const ValueKey('calendar-swipe'),
@@ -215,6 +249,7 @@ class CalendarScreen extends ConsumerWidget {
                     CalendarView.month => _Month(
                       position: position,
                       items: value,
+                      onNewEvent: _newEvent,
                     ),
                     CalendarView.week => _Days(
                       days: _daysOf(position),
@@ -224,6 +259,7 @@ class CalendarScreen extends ConsumerWidget {
                     CalendarView.day => _Day(
                       day: position.anchor,
                       items: value,
+                      onNewEvent: _newEvent,
                     ),
                     CalendarView.list => _Days(
                       days: _daysOf(position),
@@ -497,12 +533,20 @@ String _stateLabel(AppLocalizations l10n, String? state) => switch (state) {
   _ => state ?? '',
 };
 
+typedef _NewEvent =
+    Future<void> Function(DateTime day, {int? hour, int? endHour});
+
 /// Month (D21): a compact grid with marks by shape, a legend, then the
 /// selected day's items. A tap selects a day; a long press opens a draft.
 class _Month extends ConsumerWidget {
-  const _Month({required this.position, required this.items});
+  const _Month({
+    required this.position,
+    required this.items,
+    required this.onNewEvent,
+  });
   final CalendarPosition position;
   final List<CalendarItem> items;
+  final _NewEvent onNewEvent;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -556,7 +600,7 @@ class _Month extends ConsumerWidget {
                         onTap: () => ref
                             .read(calendarPositionProvider.notifier)
                             .select(day),
-                        onLongPress: () => newEvent(context, ref, day),
+                        onLongPress: () => onNewEvent(day),
                         child: SizedBox(
                           height: 56,
                           child: Column(
@@ -720,9 +764,14 @@ class _Days extends StatelessWidget {
 /// (shown while dragging), and the draft opens when the finger lifts. Only
 /// Save in the draft creates the event.
 class _Day extends ConsumerStatefulWidget {
-  const _Day({required this.day, required this.items});
+  const _Day({
+    required this.day,
+    required this.items,
+    required this.onNewEvent,
+  });
   final DateTime day;
   final List<CalendarItem> items;
+  final _NewEvent onNewEvent;
 
   @override
   ConsumerState<_Day> createState() => _DayState();
@@ -768,7 +817,7 @@ class _DayState extends ConsumerState<_Day> {
     final (a, b) = range;
     final first = a < b ? a : b;
     final last = a < b ? b : a;
-    newEvent(context, ref, widget.day, hour: first, endHour: last + 1);
+    widget.onNewEvent(widget.day, hour: first, endHour: last + 1);
   }
 
   @override

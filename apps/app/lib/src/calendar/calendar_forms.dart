@@ -4,6 +4,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
@@ -406,8 +407,29 @@ class _TaskFormState extends ConsumerState<TaskForm> {
   }
 }
 
-/// Creates or edits through [run], showing a refusal.
-Future<void> calendarAction(
+/// A calendar write that did not finish, with its localized explanation.
+/// [unknown] is a sent write whose result is not known yet; [conflict] is a
+/// known revision conflict that the caller's reread shows.
+@immutable
+class CalendarActionFailure {
+  const CalendarActionFailure({
+    required this.message,
+    required this.unknown,
+    this.conflict = false,
+  });
+
+  final String message;
+  final bool unknown;
+  final bool conflict;
+}
+
+/// Reports a calendar action's failure to the still-mounted page. Null when
+/// the action succeeded or fatal routing took over.
+typedef CalendarFailureCallback = void Function(CalendarActionFailure? failure);
+
+/// Creates or edits through [run]. Returns the failure for the caller to
+/// show in place; the caller reads the calendar again afterwards.
+Future<CalendarActionFailure?> calendarAction(
   BuildContext context,
   Future<Object?> Function(CalendarApi api) run,
   WidgetRef ref,
@@ -416,12 +438,20 @@ Future<void> calendarAction(
   try {
     await run(CalendarApi(ref.read(apiProvider)!));
     if (context.mounted) PircHaptics.light(context);
+    return null;
   } on PircException catch (error) {
-    if (context.mounted) {
-      PircHaptics.light(context);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.actionFailed(error.message))));
-    }
+    if (ref.read(connectionProvider.notifier).report(error)) return null;
+    if (context.mounted) PircHaptics.light(context);
+    final unknown = error is TransportException;
+    final conflict = error is ApiError && error.status == 409;
+    return CalendarActionFailure(
+      message: unknown
+          ? l10n.calendarActionUnknown
+          : conflict
+          ? l10n.calendarChanged
+          : l10n.actionFailed(error.message),
+      unknown: unknown,
+      conflict: conflict,
+    );
   }
 }
