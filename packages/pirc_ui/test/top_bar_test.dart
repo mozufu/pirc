@@ -443,4 +443,23 @@ void main() {
     expect(find.byType(BackButton), findsNothing);
     expect(find.byType(DrawerButton), findsNothing);
   });
+
+  testWidgets('a title without a subtitle stays vertically centred', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 600);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _app(
+        child: Scaffold(
+          appBar: PircTopBar.appBar(centerTitle: true, title: 'Calendar'),
+          body: const SizedBox(),
+        ),
+      ),
+    );
+    final bar = tester.getRect(find.byType(PircTopBar));
+    final title = tester.getRect(find.text('Calendar'));
+    expect(title.center.dy, closeTo(bar.center.dy, 0.6));
+  });
 }

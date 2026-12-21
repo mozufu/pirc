@@ -151,13 +151,14 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
             textAlign: centered ? TextAlign.center : TextAlign.start,
             style: titleStyle,
           ),
-          Text(
-            subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: centered ? TextAlign.center : TextAlign.start,
-            style: subtitleStyle,
-          ),
+          if (subtitle.isNotEmpty)
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: centered ? TextAlign.center : TextAlign.start,
+              style: subtitleStyle,
+            ),
         ],
       );
     }
