@@ -4,10 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
+import 'package:pirc_app/src/web_cjk_fonts.dart';
 
 import 'support/chat_fixtures.dart';
 import 'support/fonts.dart';
 import 'support/harness.dart';
+import 'support/real_fonts.dart';
 import 'support/work_fixtures.dart';
 
 const _page = '/settings/pots';
@@ -767,6 +769,64 @@ void main() {
       expect(tester.getRect(finder).right, lessThanOrEqualTo(375));
     }
   });
+
+  appTest('large text at 320 keeps the value rows in bounds', (tester) async {
+    final (_, container) = await _pump(
+      tester,
+      PotsSettingsFixture(),
+      width: 320,
+      height: 3200,
+    );
+    container.read(textScaleProvider.notifier).select(1.3);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    for (final key in [
+      'pots-caps',
+      'pots-exhausted',
+      'pots-retention',
+      'pots-reader-model',
+    ]) {
+      final row = tester.getRect(find.byKey(ValueKey(key)));
+      expect(row.left, greaterThanOrEqualTo(0), reason: key);
+      expect(row.right, lessThanOrEqualTo(320), reason: key);
+      expect(row.bottom, lessThanOrEqualTo(3200), reason: key);
+    }
+  });
+
+  for (final language in ['en', 'zh-TW']) {
+    appTest(
+      '320 large text with real fonts keeps the value rows in bounds ($language)',
+      (tester) async {
+        await loadRealFonts(tester);
+        final gateway = PotsSettingsFixture().install();
+        await pumpApp(
+          tester,
+          gateway: gateway,
+          saved: narrowSaved(language),
+          width: 320,
+          height: 3200,
+          location: _page,
+          reduceMotion: true,
+          overrides: [
+            clockProvider.overrideWithValue(() => fixedNow),
+            webCjkFontsProvider.overrideWith(() => TestCjkFonts()),
+          ],
+        );
+        expect(tester.takeException(), isNull);
+        for (final key in [
+          'pots-caps',
+          'pots-exhausted',
+          'pots-retention',
+          'pots-reader-model',
+        ]) {
+          final row = tester.getRect(find.byKey(ValueKey(key)));
+          expect(row.left, greaterThanOrEqualTo(0), reason: key);
+          expect(row.right, lessThanOrEqualTo(320), reason: key);
+        }
+      },
+      tags: ['fonts'],
+    );
+  }
 
   group('golden images', () {
     for (final width in goldenWidths) {

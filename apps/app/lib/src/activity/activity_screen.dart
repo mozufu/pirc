@@ -594,57 +594,79 @@ class _NoticeRowState extends ConsumerState<_NoticeRow> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 3,
                   children: [
-                    Row(
-                      spacing: 6,
-                      children: [
-                        Text(
-                          who,
-                          style: title.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                        Expanded(
-                          child: Text(
-                            conditionLabel(l10n, n.condition),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: title,
-                          ),
-                        ),
-                        Text(
-                          listTime(context, n.createdAt, now: now),
-                          style: TextStyle(
-                            fontSize: PircType.captionSmall.size,
-                            color: colors['text.muted'],
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 6,
-                      children: [
-                        LogTag(
-                          n.open
-                              ? l10n.activityNoticeOpen
-                              : l10n.activityNoticeSeen,
-                          tone: n.open
-                              ? LogTagTone.attention
-                              : LogTagTone.plain,
-                        ),
-                        if (note != null)
-                          Expanded(
+                    LayoutBuilder(
+                      builder: (context, constraints) => Row(
+                        spacing: 6,
+                        children: [
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: constraints.maxWidth * 0.5,
+                            ),
                             child: Text(
-                              note,
-                              maxLines: 2,
+                              who,
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: PircType.meta.size,
-                                height: 20 / PircType.meta.size,
-                                color: colors['text.secondary'],
+                              style: title.copyWith(
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
-                      ],
+                          Expanded(
+                            child: Text(
+                              conditionLabel(l10n, n.condition),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: title,
+                            ),
+                          ),
+                          Text(
+                            listTime(context, n.createdAt, now: now),
+                            style: TextStyle(
+                              fontSize: PircType.captionSmall.size,
+                              color: colors['text.muted'],
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    LayoutBuilder(
+                      builder: (context, constraints) => Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 6,
+                        children: [
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: note == null
+                                  ? constraints.maxWidth
+                                  : constraints.maxWidth * 0.6,
+                            ),
+                            child: LogTag(
+                              n.open
+                                  ? l10n.activityNoticeOpen
+                                  : l10n.activityNoticeSeen,
+                              tone: n.open
+                                  ? LogTagTone.attention
+                                  : LogTagTone.plain,
+                            ),
+                          ),
+                          if (note != null)
+                            Expanded(
+                              child: Text(
+                                note,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: PircType.meta.size,
+                                  height: 20 / PircType.meta.size,
+                                  color: colors['text.secondary'],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                     if (n.open)
                       Align(

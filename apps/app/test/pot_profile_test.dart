@@ -8,11 +8,13 @@ import 'package:pirc_app/src/chat/pot_settings_screen.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
+import 'package:pirc_app/src/web_cjk_fonts.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/chat_fixtures.dart';
 import 'support/fonts.dart';
 import 'support/harness.dart';
+import 'support/real_fonts.dart';
 import 'support/work_fixtures.dart';
 
 const _profile = '/chat?open=pot:p-butler&side=profile';
@@ -1014,6 +1016,83 @@ void main() {
     expect(tester.getRect(body).right, lessThanOrEqualTo(375));
     expect(tester.getSize(body).height, greaterThan(20 * 1.3));
   });
+
+  appTest('large text at 320 keeps the profile rows in bounds', (tester) async {
+    final (_, container) = await _pump(
+      tester,
+      PotProfileFixture(),
+      width: 320,
+      height: 3200,
+    );
+    container.read(textScaleProvider.notifier).select(1.3);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final header = tester.getRect(find.byType(ProfileHeader));
+    expect(header.left, greaterThanOrEqualTo(0));
+    expect(header.right, lessThanOrEqualTo(320));
+    for (final row in tester.widgetList<LogRow>(find.byType(LogRow))) {
+      final rect = tester.getRect(find.byWidget(row));
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(320));
+    }
+  });
+
+  for (final language in ['en', 'zh-TW']) {
+    appTest(
+      '320 large text with real fonts keeps a long profile name and rows in '
+      'bounds ($language)',
+      (tester) async {
+        await loadRealFonts(tester);
+        final name = language == 'zh-TW'
+            ? '負責整理決策與追蹤工作的協調者，名字非常長'
+            : 'Operations coordinator with a very long display name';
+        final fixture = PotProfileFixture();
+        fixture.pots[0]['profile'] = {
+          ...(fixture.pots[0]['profile']! as Map<String, Object?>),
+          'name': name,
+        };
+        fixture.pot['profile'] = {
+          ...(fixture.pot['profile']! as Map<String, Object?>),
+          'name': name,
+        };
+        final gateway = fixture.install();
+        await pumpApp(
+          tester,
+          gateway: gateway,
+          saved: narrowSaved(language),
+          width: 320,
+          height: 3200,
+          location: _profile,
+          reduceMotion: true,
+          overrides: [
+            clockProvider.overrideWithValue(() => fixedNow),
+            webCjkFontsProvider.overrideWith(() => TestCjkFonts()),
+          ],
+        );
+        expect(tester.takeException(), isNull);
+        final header = find.byType(ProfileHeader);
+        final title = find.descendant(of: header, matching: find.text(name));
+        expect(title, findsOneWidget);
+        expect(tester.getRect(title).right, lessThanOrEqualTo(320));
+        expect(tester.getSize(title).height, greaterThan(30 * 1.3));
+        final logRows = find.byType(LogRow);
+        expect(logRows, findsWidgets);
+        final who = find.descendant(
+          of: logRows.first,
+          matching: find.text(name),
+        );
+        expect(who, findsOneWidget);
+        final whoText = tester.widget<Text>(who);
+        expect(whoText.maxLines, 1);
+        expect(whoText.overflow, TextOverflow.ellipsis);
+        for (final element in logRows.evaluate()) {
+          final rect = tester.getRect(find.byWidget(element.widget));
+          expect(rect.right, lessThanOrEqualTo(320));
+        }
+      },
+      tags: ['fonts'],
+    );
+  }
 
   group('golden images', () {
     for (final name in ['pot_settings', 'pot_pause']) {

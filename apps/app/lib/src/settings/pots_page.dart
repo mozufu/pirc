@@ -703,25 +703,37 @@ class _ValueRow extends StatelessWidget {
               horizontal: PircSpacing.gutterPhone,
               vertical: 8,
             ),
-            child: Row(
-              spacing: 12,
-              children: [
-                Text(title, style: Theme.of(context).textTheme.bodyMedium),
-                Expanded(
-                  child: Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: TextStyle(
-                      fontSize: PircType.row.size,
-                      height: 18 / PircType.row.size,
-                      color: colors['text.muted'],
+            child: LayoutBuilder(
+              builder: (context, constraints) => Row(
+                spacing: 12,
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * 0.45,
+                    ),
+                    child: Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium,
                     ),
                   ),
-                ),
-                const _Chevron(),
-              ],
+                  Expanded(
+                    child: Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: PircType.row.size,
+                        height: 18 / PircType.row.size,
+                        color: colors['text.muted'],
+                      ),
+                    ),
+                  ),
+                  const _Chevron(),
+                ],
+              ),
             ),
           ),
         ),

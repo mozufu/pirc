@@ -5,12 +5,14 @@ import 'package:pirc_app/src/activity/pov_screen.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
+import 'package:pirc_app/src/web_cjk_fonts.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/activity_fixtures.dart';
 import 'support/chat_fixtures.dart';
 import 'support/fonts.dart';
 import 'support/harness.dart';
+import 'support/real_fonts.dart';
 import 'support/work_fixtures.dart';
 
 const _pov = '/activity?pot=p-tester&open=pov:p-tester';
@@ -608,6 +610,78 @@ void main() {
     expect(tester.getRect(note).right, lessThanOrEqualTo(390));
     expect(tester.getSize(note).height, greaterThan(20 * 1.3));
   });
+
+  appTest('activity rows keep long text inside 320 at large text', (
+    tester,
+  ) async {
+    final (_, container) = await _pump(
+      tester,
+      ActivityFixture(),
+      width: 320,
+      height: 3200,
+    );
+    container.read(textScaleProvider.notifier).select(1.3);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final row = _row('e1');
+    expect(row, findsOneWidget);
+    expect(tester.getRect(row).right, lessThanOrEqualTo(320));
+    final note = find.descendant(
+      of: row,
+      matching: find.textContaining('Wants Claude Opus'),
+    );
+    expect(note, findsOneWidget);
+    expect(tester.getRect(note).right, lessThanOrEqualTo(320));
+    expect(tester.getSize(note).height, greaterThan(20 * 1.3));
+  });
+
+  for (final language in ['en', 'zh-TW']) {
+    appTest(
+      '320 large text with real fonts keeps long names in the activity rows '
+      'in bounds ($language)',
+      (tester) async {
+        await loadRealFonts(tester);
+        final name = language == 'zh-TW'
+            ? '負責整理決策與追蹤工作的協調者，名字非常長'
+            : 'Operations coordinator with a very long display name';
+        final fixture = ActivityFixture();
+        for (final index in [1, 2]) {
+          fixture.pots[index]['profile'] = {
+            ...(fixture.pots[index]['profile']! as Map<String, Object?>),
+            'name': name,
+          };
+        }
+        final gateway = fixture.install();
+        await pumpApp(
+          tester,
+          gateway: gateway,
+          saved: narrowSaved(language),
+          width: 320,
+          height: 3200,
+          location: '/activity',
+          reduceMotion: true,
+          overrides: [
+            clockProvider.overrideWithValue(() => fixedNow),
+            webCjkFontsProvider.overrideWith(() => TestCjkFonts()),
+          ],
+        );
+        expect(tester.takeException(), isNull);
+        final row = _row('e3');
+        expect(row, findsOneWidget);
+        expect(tester.getRect(row).right, lessThanOrEqualTo(320));
+        final who = find.descendant(of: row, matching: find.text(name));
+        expect(who, findsOneWidget);
+        final whoText = tester.widget<Text>(who);
+        expect(whoText.maxLines, 1);
+        expect(whoText.overflow, TextOverflow.ellipsis);
+        for (final element in find.byType(LogRow).evaluate()) {
+          final rect = tester.getRect(find.byWidget(element.widget));
+          expect(rect.right, lessThanOrEqualTo(320));
+        }
+      },
+      tags: ['fonts'],
+    );
+  }
 
   group('golden images', () {
     for (final (name, location, tap) in [
