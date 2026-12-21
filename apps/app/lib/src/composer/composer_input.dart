@@ -26,10 +26,11 @@ bool _isComposing(TextEditingValue value) =>
 /// A [TextEditingController] that keeps an IME composition restored from a
 /// remembered draft while the field is remounted and regains focus.
 ///
-/// Flutter's [EditableText] clears composing whenever a field loses focus,
-/// which would otherwise drop a composition during a column change, a panel
-/// change or a return to the same conversation. Any real text, selection or
-/// composing update ends the preserved state and behaves normally.
+/// Flutter's [EditableText] clears composing on blur through
+/// [clearComposing], which would otherwise drop a composition during a column
+/// change, a panel change or a return to the same conversation. A real IME
+/// update, including a commit that only clears the composing range, arrives
+/// through [value] and is applied normally.
 class ComposerTextEditingController extends TextEditingController {
   ComposerTextEditingController.fromValue(TextEditingValue? value)
     : this._(value, value != null && _isComposing(value));
@@ -41,15 +42,20 @@ class ComposerTextEditingController extends TextEditingController {
   bool _preserving;
 
   @override
+  void clearComposing() {
+    if (_preserving) return;
+    super.clearComposing();
+  }
+
+  @override
   set value(TextEditingValue newValue) {
     if (_preserving) {
       final current = super.value;
-      if (newValue.composing == TextRange.empty &&
-          newValue.text == current.text &&
-          newValue.selection == current.selection) {
-        return;
+      if (newValue.composing != current.composing ||
+          newValue.text != current.text ||
+          newValue.selection != current.selection) {
+        _preserving = false;
       }
-      _preserving = false;
     }
     super.value = newValue;
   }
@@ -79,6 +85,22 @@ abstract final class ComposerOverlays {
 
 class _ComposerSubmitIntent extends Intent {
   const _ComposerSubmitIntent();
+}
+
+Widget _pircComposerContextMenu(
+  BuildContext context,
+  EditableTextState editable,
+) {
+  void dismiss() {
+    editable.hideToolbar();
+    editable.widget.focusNode.requestFocus();
+  }
+
+  return PircTextSelectionToolbar(
+    anchors: editable.contextMenuAnchors,
+    buttonItems: editable.contextMenuButtonItems,
+    onDismiss: dismiss,
+  );
 }
 
 /// A multi-line composer field that grows with its content over `standard`
@@ -126,37 +148,11 @@ class ComposerField extends StatefulWidget {
 
 class _ComposerFieldState extends State<ComposerField> {
   final _scroll = ScrollController();
-  bool _composing = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _composing = _isComposing(widget.controller.value);
-    widget.controller.addListener(_onValueChanged);
-  }
-
-  @override
-  void didUpdateWidget(ComposerField old) {
-    super.didUpdateWidget(old);
-    if (!identical(old.controller, widget.controller)) {
-      old.controller.removeListener(_onValueChanged);
-      widget.controller.addListener(_onValueChanged);
-      _composing = _isComposing(widget.controller.value);
-    }
-  }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onValueChanged);
     _scroll.dispose();
     super.dispose();
-  }
-
-  void _onValueChanged() {
-    final composing = _isComposing(widget.controller.value);
-    if (composing != _composing && mounted) {
-      setState(() => _composing = composing);
-    }
   }
 
   double _maxHeight(BuildContext context) {
@@ -199,35 +195,38 @@ class _ComposerFieldState extends State<ComposerField> {
       maxLines: null,
       onChanged: widget.onChanged,
       onEditingComplete: widget.onEditingComplete,
-      contextMenuBuilder: widget.contextMenuBuilder,
+      contextMenuBuilder: widget.contextMenuBuilder ?? _pircComposerContextMenu,
       contentInsertionConfiguration: widget.contentInsertionConfiguration,
       textInputAction: widget.textInputAction,
       style: widget.style,
       decoration: widget.decoration,
     );
-    final desktop = composerDesktopKeyboard && !_composing;
-    final submit = widget.onSubmit;
-    final child = desktop && submit != null
-        ? Shortcuts(
-            shortcuts: const {
+    // Keep the same Shortcuts/Actions ancestry around the field at all times.
+    // Toggling it when composition starts or ends would remount EditableText
+    // and drop focus; the action checks the live controller value instead.
+    final child = Shortcuts(
+      shortcuts: composerDesktopKeyboard
+          ? const {
               SingleActivator(LogicalKeyboardKey.enter):
                   _ComposerSubmitIntent(),
               SingleActivator(LogicalKeyboardKey.numpadEnter):
                   _ComposerSubmitIntent(),
+            }
+          : const <ShortcutActivator, Intent>{},
+      child: Actions(
+        actions: {
+          _ComposerSubmitIntent: CallbackAction<_ComposerSubmitIntent>(
+            onInvoke: (_) {
+              if (!_isComposing(widget.controller.value)) {
+                widget.onSubmit?.call();
+              }
+              return null;
             },
-            child: Actions(
-              actions: {
-                _ComposerSubmitIntent: CallbackAction<_ComposerSubmitIntent>(
-                  onInvoke: (_) {
-                    submit();
-                    return null;
-                  },
-                ),
-              },
-              child: field,
-            ),
-          )
-        : field;
+          ),
+        },
+        child: field,
+      ),
+    );
     final constrained = ConstrainedBox(
       constraints: BoxConstraints(maxHeight: _maxHeight(context)),
       child: child,

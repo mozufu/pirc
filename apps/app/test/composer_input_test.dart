@@ -168,6 +168,32 @@ Future<void> _type(WidgetTester tester, Finder field, String text) async {
   await tester.pump();
 }
 
+void _mockClipboard(WidgetTester tester, String? text) {
+  String? current = text;
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    SystemChannels.platform,
+    (call) async {
+      switch (call.method) {
+        case 'Clipboard.getData':
+          return current == null ? null : {'text': current};
+        case 'Clipboard.hasStrings':
+          return {'value': current != null};
+        case 'Clipboard.setData':
+          current = (call.arguments as Map?)?['text'] as String?;
+          return null;
+        default:
+          return null;
+      }
+    },
+  );
+  addTearDown(
+    () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      null,
+    ),
+  );
+}
+
 Finder _chip(String name) =>
     find.ancestor(of: find.text(name), matching: find.byType(InputChip));
 
@@ -365,6 +391,146 @@ void main() {
         await tester.pump();
         expect(sent, isEmpty);
         expect(controller.text, 'Hello');
+      });
+    });
+
+    testWidgets('composition keeps EditableText identity and focus, and '
+        'Enter is guarded synchronously before the next frame', (tester) async {
+      await _withPlatform(TargetPlatform.macOS, () async {
+        final controller = TextEditingController();
+        addTearDown(controller.dispose);
+        final sent = <String>[];
+        await tester.pumpWidget(
+          _host(
+            ThreadComposer(
+              hint: 'Message',
+              controller: controller,
+              onSend: (body) async {
+                sent.add(body);
+                return true;
+              },
+            ),
+          ),
+        );
+        final field = find.byKey(const ValueKey('thread-composer-field'));
+        await _type(tester, field, 'n');
+        final editable = find.descendant(
+          of: field,
+          matching: find.byType(EditableText),
+        );
+        final element = tester.element(editable);
+        final focus = tester.widget<EditableText>(editable).focusNode;
+        expect(focus.hasFocus, isTrue);
+
+        controller.value = const TextEditingValue(
+          text: 'ni',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 0, end: 2),
+        );
+        // No pump between composition starting and Enter.
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(sent, isEmpty);
+        expect(tester.element(editable), same(element));
+        expect(focus.hasFocus, isTrue);
+        expect(controller.value.composing, const TextRange(start: 0, end: 2));
+
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: '你好',
+            selection: TextSelection.collapsed(offset: 2),
+          ),
+        );
+        await tester.pump();
+        expect(sent, isEmpty);
+        expect(tester.element(editable), same(element));
+        expect(focus.hasFocus, isTrue);
+        expect(controller.text, '你好');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        await tester.pump();
+        expect(sent, ['你好']);
+      });
+    });
+
+    testWidgets('restored IME composition survives blur and commits '
+        'through the IME value setter', (tester) async {
+      final controller = ComposerTextEditingController.fromValue(
+        const TextEditingValue(
+          text: 'ni',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 0, end: 2),
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _host(
+          ThreadComposer(
+            hint: 'Message',
+            controller: controller,
+            onSend: (_) async => true,
+          ),
+        ),
+      );
+      final field = find.byKey(const ValueKey('thread-composer-field'));
+
+      // Blur in EditableText calls clearComposing; the restored composition
+      // is kept until the IME really updates the value.
+      controller.clearComposing();
+      expect(controller.value.composing, const TextRange(start: 0, end: 2));
+      expect(controller.text, 'ni');
+
+      await tester.tap(field);
+      await tester.pump();
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'ni',
+          selection: TextSelection.collapsed(offset: 2),
+        ),
+      );
+      await tester.pump();
+      expect(controller.value.composing, TextRange.empty);
+      expect(controller.text, 'ni');
+    });
+
+    testWidgets('thread field uses the pirc selection toolbar for paste', (
+      tester,
+    ) async {
+      await _withPlatform(TargetPlatform.android, () async {
+        final controller = TextEditingController();
+        addTearDown(controller.dispose);
+        _mockClipboard(tester, 'pasted words');
+        await tester.pumpWidget(
+          _host(
+            ThreadComposer(
+              hint: 'Message',
+              controller: controller,
+              onSend: (_) async => true,
+            ),
+          ),
+        );
+        final field = find.byKey(const ValueKey('thread-composer-field'));
+        await tester.tap(field);
+        await tester.pumpAndSettle();
+        final editable = find.descendant(
+          of: field,
+          matching: find.byType(EditableText),
+        );
+        tester.state<EditableTextState>(editable).showToolbar();
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PircTextSelectionToolbar), findsOneWidget);
+        expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+        expect(find.text('Paste'), findsOneWidget);
+        await tester.tap(find.text('Paste'));
+        await tester.pumpAndSettle();
+        expect(controller.text, 'pasted words');
+        expect(find.byType(PircTextSelectionToolbar), findsNothing);
+        expect(
+          tester.widget<EditableText>(editable).focusNode.hasFocus,
+          isTrue,
+        );
       });
     });
 
