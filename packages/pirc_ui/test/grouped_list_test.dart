@@ -313,6 +313,183 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
+    testWidgets(
+      'dragging the switch follows, cancels and toggles once with one haptic',
+      (tester) async {
+        final calls = _recordHaptics(tester);
+        var value = false;
+        var changes = 0;
+        await _pump(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => GroupedList(
+              children: [
+                GroupedSwitchRow(
+                  key: const Key('switch-row'),
+                  switchKey: const Key('inner-switch'),
+                  title: 'Preference',
+                  subtitle: 'Shared detail',
+                  value: value,
+                  onChanged: (next) {
+                    changes++;
+                    setState(() => value = next);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+        final row = find.byKey(const Key('switch-row'));
+        final switchFinder = find.byKey(const Key('inner-switch'));
+        final knob = find.descendant(
+          of: row,
+          matching: find.byKey(const ValueKey('pirc-switch-knob')),
+        );
+        double knobLeft() =>
+            tester.getTopLeft(knob).dx - tester.getTopLeft(switchFinder).dx;
+        expect(knobLeft(), 4);
+
+        final cancel = await tester.startGesture(
+          tester.getCenter(switchFinder),
+        );
+        await cancel.moveBy(const Offset(24, 0));
+        await tester.pump();
+        await cancel.moveBy(const Offset(-8, 0));
+        await tester.pump();
+        expect(knobLeft(), inExclusiveRange(4, 24));
+        await cancel.cancel();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(knobLeft(), 4);
+        expect(value, isFalse);
+        expect(changes, 0);
+        expect(calls, isEmpty);
+
+        final drag = await tester.startGesture(tester.getCenter(switchFinder));
+        await drag.moveBy(const Offset(24, 0));
+        await tester.pump();
+        expect(knobLeft(), greaterThan(4));
+        await drag.up();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(value, isTrue);
+        expect(changes, 1);
+        expect(calls, hasLength(1));
+        expect(knobLeft(), 24);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets(
+      'a vertical scroll over the switch scrolls and does not toggle',
+      (tester) async {
+        final calls = _recordHaptics(tester);
+        var value = false;
+        var changes = 0;
+        await _pump(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => Column(
+              children: [
+                const SizedBox(height: 200),
+                GroupedList(
+                  children: [
+                    GroupedSwitchRow(
+                      key: const Key('switch-row'),
+                      title: 'Preference',
+                      subtitle: 'Scrollable detail',
+                      value: value,
+                      onChanged: (next) {
+                        changes++;
+                        setState(() => value = next);
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 900),
+              ],
+            ),
+          ),
+          size: const Size(375, 500),
+        );
+        final scrollable = tester.state<ScrollableState>(
+          find.byType(Scrollable).first,
+        );
+        expect(scrollable.position.pixels, 0);
+        final switchFinder = find.descendant(
+          of: find.byKey(const Key('switch-row')),
+          matching: find.byType(PircSwitch),
+        );
+        expect(scrollable.position.maxScrollExtent, greaterThan(0));
+        await tester.drag(switchFinder, const Offset(0, -120));
+        await tester.pumpAndSettle();
+        expect(scrollable.position.pixels, greaterThan(0));
+        expect(value, isFalse);
+        expect(changes, 0);
+        expect(calls, isEmpty);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets(
+      'haptic off gives no buzz; keyboard focus activates once per key',
+      (tester) async {
+        final calls = _recordHaptics(tester);
+        var value = false;
+        var changes = 0;
+        late StateSetter setState;
+        await _pump(
+          tester,
+          StatefulBuilder(
+            builder: (context, update) {
+              setState = update;
+              return Column(
+                children: [
+                  GroupedList(
+                    children: [
+                      GroupedSwitchRow(
+                        key: const Key('switch-row'),
+                        title: 'Updates',
+                        subtitle: 'Quiet row',
+                        haptic: false,
+                        value: value,
+                        onChanged: (next) {
+                          changes++;
+                          setState(() => value = next);
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+        final row = find.byKey(const Key('switch-row'));
+        Focus.of(tester.element(find.text('Updates'))).requestFocus();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(value, isTrue);
+        expect(changes, 1);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(value, isFalse);
+        expect(changes, 2);
+
+        final switchFinder = find.descendant(
+          of: row,
+          matching: find.byType(PircSwitch),
+        );
+        await tester.tapAt(tester.getCenter(switchFinder));
+        await tester.pumpAndSettle();
+        expect(value, isTrue);
+        expect(changes, 3);
+        expect(calls, isEmpty);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
     testWidgets('disabled gives zero and wraps at large text', (tester) async {
       var changes = 0;
       await _pump(

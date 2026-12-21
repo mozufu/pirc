@@ -297,6 +297,7 @@ class GroupedRow extends StatelessWidget {
     this.title,
     this.titleWidget,
     this.subtitle,
+    this.subtitleWidget,
     this.leading,
     this.trailing,
     this.onTap,
@@ -321,6 +322,11 @@ class GroupedRow extends StatelessWidget {
   /// Replaces [title] (an editable field, a "＋ Add" label).
   final Widget? titleWidget;
   final String? subtitle;
+
+  /// Replaces [subtitle] when the second line holds more than text (a
+  /// progress bar, actions or wrapped content). Its text inherits
+  /// `bodySmall`.
+  final Widget? subtitleWidget;
   final Widget? leading;
   final Widget? trailing;
   final VoidCallback? onTap;
@@ -394,7 +400,12 @@ class GroupedRow extends StatelessWidget {
                       overflow: wrapTitle ? null : TextOverflow.ellipsis,
                       style: text.bodyMedium?.copyWith(color: titleColor),
                     ),
-                  if (subtitle != null && subtitle.isNotEmpty)
+                  if (subtitleWidget != null)
+                    DefaultTextStyle.merge(
+                      style: text.bodySmall,
+                      child: subtitleWidget!,
+                    )
+                  else if (subtitle != null && subtitle.isNotEmpty)
                     Text(
                       subtitle,
                       maxLines: wrapSubtitle ? null : 1,
@@ -464,6 +475,7 @@ class GroupedSwitchRow extends StatelessWidget {
     this.semanticHint,
     this.titleColor,
     this.haptic = true,
+    this.switchKey,
   });
 
   final String title;
@@ -476,10 +488,19 @@ class GroupedSwitchRow extends StatelessWidget {
   final String? semanticHint;
   final Color? titleColor;
 
+  /// Optional key for the visual [PircSwitch]; existing call sites keep
+  /// locating and tapping it directly.
+  final Key? switchKey;
+
   /// Whether toggling the row gives the shared light haptic immediately.
   /// A caller whose save reports success or refusal with the haptic turns
   /// this off so one action still gives exactly one.
   final bool haptic;
+
+  void _change(BuildContext context, bool next) {
+    if (haptic) PircHaptics.light(context);
+    onChanged!(next);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -496,19 +517,22 @@ class GroupedSwitchRow extends StatelessWidget {
       semanticLabel: semanticLabel ?? title,
       semanticHint: semanticHint ?? subtitle,
       excludeSemantics: true,
-      onTap: enabled
-          ? () {
-              if (haptic) PircHaptics.light(context);
-              onChanged!(!value);
-            }
-          : null,
+      onTap: enabled ? () => _change(context, !value) : null,
       trailing: ExcludeFocus(
-        child: IgnorePointer(
-          child: ExcludeSemantics(
+        child: ExcludeSemantics(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            // Absorb the row's tap when the pointer is on the switch:
+            // PircSwitch handles its own tap and drag there, and this
+            // prevents a second row toggle.
+            onTap: enabled ? () {} : null,
             child: PircSwitch(
+              key: switchKey,
               value: value,
               dimWhenDisabled: false,
-              onChanged: enabled ? (_) {} : null,
+              haptic: false,
+              onChanged: enabled ? (next) => _change(context, next) : null,
             ),
           ),
         ),
@@ -529,11 +553,17 @@ class PircSwitch extends StatefulWidget {
     required this.onChanged,
     this.semanticLabel,
     this.dimWhenDisabled = true,
+    this.haptic = true,
   });
 
   final bool value;
   final ValueChanged<bool>? onChanged;
   final String? semanticLabel;
+
+  /// Whether a toggle gives the shared light haptic. A shared
+  /// [GroupedSwitchRow] owns the haptic for the whole row and turns this
+  /// off so a drag or tap on the switch still gives exactly one.
+  final bool haptic;
 
   /// A row with its own disabled treatment can suppress this one so the
   /// two opacities do not multiply.
@@ -565,7 +595,7 @@ class _PircSwitchState extends State<PircSwitch> {
 
   void _toggle() {
     if (!_enabled) return;
-    PircHaptics.light(context);
+    if (widget.haptic) PircHaptics.light(context);
     widget.onChanged!(!widget.value);
   }
 
@@ -607,7 +637,7 @@ class _PircSwitchState extends State<PircSwitch> {
     final target = (_dragFraction ?? _dragStartFraction) > 0.5;
     setState(() => _dragFraction = null);
     if (target != widget.value) {
-      PircHaptics.light(context);
+      if (widget.haptic) PircHaptics.light(context);
       widget.onChanged!(target);
     }
   }
