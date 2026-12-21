@@ -1321,4 +1321,101 @@ void main() {
       );
     });
   });
+
+  group('day long-press time selection', () {
+    Color? hourTint(WidgetTester tester, int hour) {
+      final container = tester.widget<Container>(
+        find
+            .descendant(
+              of: find.byKey(Key('hour-$hour')),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      return (container.decoration as BoxDecoration?)?.color;
+    }
+
+    appTest('a short tap adds no event and does not tint a slot', (
+      tester,
+    ) async {
+      final g = await _calendar(tester);
+      await _tap(tester, find.text('Day'));
+      await tester.tap(find.byKey(const Key('hour-10')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('New event'), findsNothing);
+      expect(g.sent('POST', '/api/calendar/events'), isEmpty);
+      for (var hour = 10; hour <= 12; hour++) {
+        expect(hourTint(tester, hour), isNull, reason: 'hour $hour');
+      }
+    });
+
+    appTest('a vertical drag scrolls the day list without drafting', (
+      tester,
+    ) async {
+      final g = await _calendar(tester);
+      await _tap(tester, find.text('Day'));
+      final scrollable = find
+          .descendant(
+            of: find.byType(CalendarScreen),
+            matching: find.byType(Scrollable),
+          )
+          .last;
+      final before = tester.state<ScrollableState>(scrollable).position.pixels;
+      await tester.drag(find.byKey(const Key('hour-10')), const Offset(0, -260));
+      await tester.pumpAndSettle();
+      final after = tester.state<ScrollableState>(scrollable).position.pixels;
+      expect(after, greaterThan(before));
+      expect(find.text('New event'), findsNothing);
+      expect(g.sent('POST', '/api/calendar/events'), isEmpty);
+    });
+
+    appTest('cancelling a long-press drag clears the tint without a draft', (
+      tester,
+    ) async {
+      final g = await _calendar(tester);
+      await _tap(tester, find.text('Day'));
+      final colors = PircColorTokens.of(
+        tester.element(find.byType(CalendarScreen)),
+      );
+      final tint = colors['accent.default'].withValues(alpha: 0.12);
+      final from = tester.getCenter(find.byKey(const Key('hour-10')));
+      final to = tester.getCenter(find.byKey(const Key('hour-12')));
+      final gesture = await tester.startGesture(from);
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+      expect(hourTint(tester, 10), tint);
+      expect(hourTint(tester, 11), isNull);
+      await gesture.moveTo(to);
+      await tester.pump();
+      for (var hour = 10; hour <= 12; hour++) {
+        expect(hourTint(tester, hour), tint, reason: 'hour $hour');
+      }
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      for (var hour = 10; hour <= 12; hour++) {
+        expect(hourTint(tester, hour), isNull, reason: 'hour $hour');
+      }
+      expect(find.text('New event'), findsNothing);
+      expect(g.sent('POST', '/api/calendar/events'), isEmpty);
+    });
+
+    appTest('a long press without moving drafts a single hour on lift', (
+      tester,
+    ) async {
+      final g = await _calendar(tester);
+      await _tap(tester, find.text('Day'));
+      await tester.longPress(find.byKey(const Key('hour-11')));
+      await tester.pumpAndSettle();
+      expect(find.text('New event'), findsOneWidget);
+      await _tap(tester, find.byKey(const Key('event-title')));
+      await tester.enterText(
+        find.byKey(const Key('event-title')),
+        'Standup',
+      );
+      await _tap(tester, find.text('Save'));
+      final create = g.sent('POST', '/api/calendar/events').single.json! as Map;
+      final event = create['event']! as Map;
+      expect(event['start'], '2026-11-25T11:00');
+      expect(event['end'], '2026-11-25T12:00');
+    });
+  });
 }
