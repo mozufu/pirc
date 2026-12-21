@@ -322,6 +322,9 @@ class WorkQueryNotifier extends Notifier<String> {
 /// The Work list as the screen shows it; loading or failed while the
 /// sessions are. The other lists are optional: a failure there shows the
 /// sessions without names or approvals rather than nothing.
+///
+/// Once there is a list, a hint re-read keeps that list in place while the
+/// next answer loads, so rows and their local state survive the refresh.
 final workListProvider = Provider<AsyncValue<WorkList>>((ref) {
   final sessions = ref.watch(sessionsProvider);
   if (sessions.hasValue) {
@@ -334,19 +337,19 @@ final workListProvider = Provider<AsyncValue<WorkList>>((ref) {
               : StartupSource.fresh,
         );
   }
-  return sessions.whenData(
-    (sessions) => buildWorkList(
-      sessions: sessions,
-      workspaces: ref.watch(workspacesProvider).value ?? const [],
-      works: ref.watch(potWorksProvider).value ?? const [],
-      pots: ref.watch(potsProvider).value ?? const [],
-      approvals: ref.watch(pendingApprovalsProvider).value ?? const [],
-      effectApprovals:
-          ref.watch(pendingEffectApprovalsProvider).value ?? const [],
-      filter: ref.watch(workFilterProvider),
-      query: ref.watch(workQueryProvider),
-    ),
+  WorkList build(List<Session> sessions) => buildWorkList(
+    sessions: sessions,
+    workspaces: ref.watch(workspacesProvider).value ?? const [],
+    works: ref.watch(potWorksProvider).value ?? const [],
+    pots: ref.watch(potsProvider).value ?? const [],
+    approvals: ref.watch(pendingApprovalsProvider).value ?? const [],
+    effectApprovals:
+        ref.watch(pendingEffectApprovalsProvider).value ?? const [],
+    filter: ref.watch(workFilterProvider),
+    query: ref.watch(workQueryProvider),
   );
+  if (sessions.hasValue) return AsyncData(build(sessions.value!));
+  return sessions.whenData(build);
 });
 
 /// The Needs you count across all rows, for the tab badge.

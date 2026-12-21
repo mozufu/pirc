@@ -351,8 +351,7 @@ class _WorkRowState extends ConsumerState<WorkRow> {
     final unread = item is SessionItem && item.session.unread;
     final settled = item is SessionItem && item.session.settled;
     final pinned = item is SessionItem && item.session.pinned;
-    final row = Container(
-      color: selected ? colors['fill.active'] : null,
+    final content = Container(
       padding: const EdgeInsets.symmetric(
         horizontal: PircSpacing.gutterPhone,
         vertical: PircSpacing.stackMd,
@@ -432,6 +431,11 @@ class _WorkRowState extends ConsumerState<WorkRow> {
           ],
         ),
       ),
+    );
+    final row = PircAttentionFlash(
+      active: item.needsYou,
+      color: selected ? colors['fill.active'] : null,
+      child: content,
     );
     if (item is ApprovalItem) {
       return MergeSemantics(
