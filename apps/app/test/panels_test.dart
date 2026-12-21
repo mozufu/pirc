@@ -1114,6 +1114,52 @@ void main() {
     expect((name, mimeType, bytes.length), ('a.webm', 'video/webm', 1024));
   });
 
+  appTest('browser: a failed share stays beside the recording and can retry', (
+    tester,
+  ) async {
+    final files = _RetryShareFiles();
+    final s = await _open(
+      tester,
+      PanelSection.browser,
+      files: files,
+      route: (r) => r.path == '$_base/browser/recording'
+          ? ApiResponse(200, List.filled(1024, 7))
+          : null,
+    );
+    s.gateway!.socket('$_base/browser/stream')!
+      ..push({
+        'type': 'state',
+        'state': {'active': true, 'url': 'https://example.test/'},
+      })
+      ..push({
+        'type': 'log',
+        'entries': [
+          {'action': 'Saved recording .pirc/recordings/a.webm'},
+        ],
+      });
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Load'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open in another app'));
+    await tester.pumpAndSettle();
+    const path = '.pirc/recordings/a.webm';
+    expect(
+      find.byKey(const ValueKey('recording-share-error:$path')),
+      findsOneWidget,
+    );
+    expect(find.text('This could not be shared.'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(files.sharedFiles, isEmpty);
+    files.fail = false;
+    await tester.tap(find.byKey(const ValueKey('recording-share-retry:$path')));
+    await tester.pumpAndSettle();
+    expect(files.sharedFiles, hasLength(1));
+    expect(
+      find.byKey(const ValueKey('recording-share-error:$path')),
+      findsNothing,
+    );
+  });
+
   group('browser: recordings play in the app on Android', () {
     final recording = List.filled(3 * 1024 * 1024, 7);
 
@@ -1508,4 +1554,19 @@ void main() {
   test('every panel route is under the session', () {
     expect(appHintKinds, contains('sessions'));
   });
+}
+
+/// Fails to share a recording once, then succeeds.
+class _RetryShareFiles extends FakeFilesPlatform {
+  bool fail = true;
+
+  @override
+  Future<void> shareFile(
+    Uint8List bytes, {
+    required String name,
+    required String mimeType,
+  }) async {
+    if (fail) throw const FilesFailure(FilesError.files);
+    return super.shareFile(bytes, name: name, mimeType: mimeType);
+  }
 }

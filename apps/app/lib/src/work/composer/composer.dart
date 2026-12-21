@@ -49,6 +49,10 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
   late final ComposerDrafts _drafts;
   late final TextEditingController _text;
 
+  /// A local picker failure or refused files, shown with the accepted
+  /// attachments until the next pick.
+  String? _attachmentNotice;
+
   @override
   void initState() {
     super.initState();
@@ -113,21 +117,42 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
   }
 
   Future<void> _attach() async {
-    final pick = await pickAttachments(context, ref);
-    if (pick == null || !mounted) return;
-    ref.read(composerProvider(widget.sessionId).notifier).addAttachments(pick);
+    if (!mounted) return;
+    setState(() => _attachmentNotice = null);
+    final result = await pickAttachments(context, ref);
+    if (!mounted) return;
+    final pick = result.pick;
+    if (pick == null) {
+      setState(() => _attachmentNotice = result.failure);
+      return;
+    }
+    if (pick.files.isNotEmpty) {
+      ref
+          .read(composerProvider(widget.sessionId).notifier)
+          .addAttachments(pick);
+    }
+    setState(
+      () => _attachmentNotice = refusedAttachmentMessage(
+        AppLocalizations.of(context),
+        pick,
+      ),
+    );
   }
 
   /// Images pasted or dropped onto the composer.
   void _take(FilePick pick) {
     final attachments = AttachmentPick.from(pick);
-    ref
-        .read(composerProvider(widget.sessionId).notifier)
-        .addAttachments(attachments);
-    showRefusedAttachments(
-      ScaffoldMessenger.maybeOf(context),
-      AppLocalizations.of(context),
-      attachments,
+    if (attachments.files.isNotEmpty) {
+      ref
+          .read(composerProvider(widget.sessionId).notifier)
+          .addAttachments(attachments);
+    }
+    if (!mounted) return;
+    setState(
+      () => _attachmentNotice = refusedAttachmentMessage(
+        AppLocalizations.of(context),
+        attachments,
+      ),
     );
   }
 
@@ -224,6 +249,17 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ComposerDock(state: state),
+          if (_attachmentNotice != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: PircInlineNotice(
+                key: const ValueKey('composer-attachment-notice'),
+                text: _attachmentNotice!,
+                actionLabel: l10n.retry,
+                actionKey: const ValueKey('composer-attachment-retry'),
+                onAction: () => _attach(),
+              ),
+            ),
           PircStatusBannerSlot(
             child: uncertain == null
                 ? null

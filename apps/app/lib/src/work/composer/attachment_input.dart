@@ -8,38 +8,47 @@ import '../../../l10n/app_localizations.dart';
 import '../../platform/files.dart';
 import 'attachments.dart';
 
-/// Opens the file picker for a composer. Returns the pick, or null when the
-/// picker could not open; either problem is shown in a snack bar. A tap
-/// while a picker is already open (`BUSY`) is ignored quietly.
-Future<AttachmentPick?> pickAttachments(
+/// What a pick attempt gave the composer: a pick (possibly cancelled) or a
+/// local failure to show in place.
+@immutable
+class AttachmentPickResult {
+  const AttachmentPickResult.picked(this.pick) : failure = null;
+  const AttachmentPickResult.failed(this.failure) : pick = null;
+
+  final AttachmentPick? pick;
+
+  /// The file picker could not open. This is a local failure, never an
+  /// unknown delivery result.
+  final String? failure;
+}
+
+/// Opens the file picker for a composer. The caller shows [failure] or the
+/// refused files in place, keeping the accepted attachments. A tap while a
+/// picker is already open (`BUSY`) is ignored quietly.
+Future<AttachmentPickResult> pickAttachments(
   BuildContext context,
   WidgetRef ref,
 ) async {
   final l10n = AppLocalizations.of(context);
-  final messenger = ScaffoldMessenger.maybeOf(context);
   final AttachmentPick pick;
   try {
     pick = await ref.read(filePickerProvider)();
   } on FilesFailure catch (error) {
-    if (error.code != FilesError.busy) {
-      messenger?.showSnackBar(SnackBar(content: Text(l10n.filePickerFailed)));
+    if (error.code == FilesError.busy) {
+      return const AttachmentPickResult.picked(AttachmentPick([]));
     }
-    return null;
+    return AttachmentPickResult.failed(l10n.filePickerFailed);
   } on Exception {
-    messenger?.showSnackBar(SnackBar(content: Text(l10n.filePickerFailed)));
-    return null;
+    return AttachmentPickResult.failed(l10n.filePickerFailed);
   }
-  showRefusedAttachments(messenger, l10n, pick);
-  return pick;
+  return AttachmentPickResult.picked(pick);
 }
 
-/// Names the files of [pick] that were not added, by reason, if any.
-void showRefusedAttachments(
-  ScaffoldMessengerState? messenger,
-  AppLocalizations l10n,
-  AttachmentPick pick,
-) {
-  if (pick.refused.isEmpty) return;
+/// Names the files of [pick] that were not added, by reason, if any. The
+/// text is shown in place with the remaining attachments; a refused file is
+/// an explicit result, not an unknown delivery.
+String? refusedAttachmentMessage(AppLocalizations l10n, AttachmentPick pick) {
+  if (pick.refused.isEmpty) return null;
   String names(String reason) => [
     for (final file in pick.refused)
       if (file.reason == reason) file.name,
@@ -52,17 +61,11 @@ void showRefusedAttachments(
           file.reason != RefusedFile.tooMany)
         file.name,
   ].join(', ');
-  messenger?.showSnackBar(
-    SnackBar(
-      content: Text(
-        [
-          if (tooLarge.isNotEmpty) l10n.filesTooLarge(tooLarge),
-          if (tooMany.isNotEmpty) l10n.filesTooMany(tooMany),
-          if (unreadable.isNotEmpty) l10n.filesUnreadable(unreadable),
-        ].join('\n'),
-      ),
-    ),
-  );
+  return [
+    if (tooLarge.isNotEmpty) l10n.filesTooLarge(tooLarge),
+    if (tooMany.isNotEmpty) l10n.filesTooMany(tooMany),
+    if (unreadable.isNotEmpty) l10n.filesUnreadable(unreadable),
+  ].join('\n');
 }
 
 /// Reads the clipboard's images through the files channel and gives them

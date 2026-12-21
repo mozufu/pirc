@@ -78,6 +78,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   ModelInfo? _model;
   String? _thinking;
 
+  /// A local picker failure or refused files, shown with the accepted
+  /// attachments until the next pick.
+  String? _attachmentNotice;
+
   List<PendingAttachment> get _attachments =>
       _drafts.attachments(newConversationKey) ?? const [];
 
@@ -180,16 +184,39 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         );
   }
 
+  Future<void> _attach() async {
+    if (!mounted) return;
+    setState(() => _attachmentNotice = null);
+    final result = await pickAttachments(context, ref);
+    if (!mounted) return;
+    final pick = result.pick;
+    if (pick == null) {
+      setState(() => _attachmentNotice = result.failure);
+      return;
+    }
+    if (pick.files.isNotEmpty) {
+      _setAttachments([..._attachments, ...pick.files]);
+    }
+    setState(
+      () => _attachmentNotice = refusedAttachmentMessage(
+        AppLocalizations.of(context),
+        pick,
+      ),
+    );
+  }
+
   /// Images pasted or dropped onto the composer.
   void _take(FilePick pick) {
     final attachments = AttachmentPick.from(pick);
     if (attachments.files.isNotEmpty) {
       _setAttachments([..._attachments, ...attachments.files]);
     }
-    showRefusedAttachments(
-      ScaffoldMessenger.maybeOf(context),
-      AppLocalizations.of(context),
-      attachments,
+    if (!mounted) return;
+    setState(
+      () => _attachmentNotice = refusedAttachmentMessage(
+        AppLocalizations.of(context),
+        attachments,
+      ),
     );
   }
 
@@ -284,145 +311,151 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
           ),
           SafeArea(
             top: false,
-            child: _dropArea(
-              files,
-              enabled: !busy && !open,
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                decoration: BoxDecoration(
-                  color: colors['surface.input'],
-                  borderRadius: BorderRadius.circular(PircRadius.panel),
-                  boxShadow: Theme.of(
-                    context,
-                  ).extension<PircElevationTokens>()?.float,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ComposerAttachmentRow(
-                      attachments: attachments,
-                      onDeleted: (id) => _setAttachments([
-                        for (final a in attachments)
-                          if (a.id != id) a,
-                      ]),
-                    ),
-                    Actions(
-                      actions: pasteActions(
-                        files: busy || open ? null : files,
-                        onPick: _take,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_attachmentNotice != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    child: PircInlineNotice(
+                      key: const ValueKey('new-conversation-attachment-notice'),
+                      text: _attachmentNotice!,
+                      actionLabel: l10n.retry,
+                      actionKey: const ValueKey(
+                        'new-conversation-attachment-retry',
                       ),
-                      child: ComposerField(
-                        fieldKey: const Key('new-conversation-field'),
-                        controller: _text,
-                        enabled: !busy && !open,
-                        onChanged: _saveDraft,
-                        onSubmit: () {
-                          if (canSend) _send();
-                        },
-                        contentInsertionConfiguration: keyboardImages(
-                          files: busy || open ? null : files,
-                          onPick: _take,
+                      onAction: () => _attach(),
+                    ),
+                  ),
+                _dropArea(
+                  files,
+                  enabled: !busy && !open,
+                  child: Container(
+                    margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    decoration: BoxDecoration(
+                      color: colors['surface.input'],
+                      borderRadius: BorderRadius.circular(PircRadius.panel),
+                      boxShadow: Theme.of(
+                        context,
+                      ).extension<PircElevationTokens>()?.float,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ComposerAttachmentRow(
+                          attachments: attachments,
+                          onDeleted: (id) => _setAttachments([
+                            for (final a in attachments)
+                              if (a.id != id) a,
+                          ]),
                         ),
-                        contextMenuBuilder: (context, editable) =>
-                            composerContextMenu(
-                              context,
-                              editable,
+                        Actions(
+                          actions: pasteActions(
+                            files: busy || open ? null : files,
+                            onPick: _take,
+                          ),
+                          child: ComposerField(
+                            fieldKey: const Key('new-conversation-field'),
+                            controller: _text,
+                            enabled: !busy && !open,
+                            onChanged: _saveDraft,
+                            onSubmit: () {
+                              if (canSend) _send();
+                            },
+                            contentInsertionConfiguration: keyboardImages(
                               files: busy || open ? null : files,
                               onPick: _take,
                             ),
-                        decoration: InputDecoration(
-                          hintText: l10n.composerHint,
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          disabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          errorBorder: InputBorder.none,
-                          focusedErrorBorder: InputBorder.none,
-                          contentPadding: const EdgeInsets.fromLTRB(
-                            20,
-                            16,
-                            20,
-                            8,
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      height: 52,
-                      child: Row(
-                        children: [
-                          const SizedBox(width: 6),
-                          IconButton(
-                            tooltip: l10n.attach,
-                            icon: const Icon(LucideIcons.plus),
-                            onPressed: busy || open
-                                ? null
-                                : () async {
-                                    final pick = await pickAttachments(
-                                      context,
-                                      ref,
-                                    );
-                                    if (pick != null && mounted) {
-                                      _setAttachments([
-                                        ..._attachments,
-                                        ...pick.files,
-                                      ]);
-                                    }
-                                  },
-                          ),
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: TextButton(
-                                onPressed: () => showModelSheet(
+                            contextMenuBuilder: (context, editable) =>
+                                composerContextMenu(
                                   context,
-                                  provider: _model?.provider,
-                                  modelId: _model?.id,
-                                  thinking: _thinking,
-                                  onModel: (model) {
-                                    setState(() => _model = model);
-                                    _rememberExtra('model', model);
-                                  },
-                                  onThinking: (level) {
-                                    setState(() => _thinking = level);
-                                    _rememberExtra('thinking', level);
-                                  },
+                                  editable,
+                                  files: busy || open ? null : files,
+                                  onPick: _take,
                                 ),
-                                style: TextButton.styleFrom(
-                                  backgroundColor: colors['fill.hover'],
-                                  shape: const StadiumBorder(),
-                                ),
-                                child: Text(
-                                  [
-                                    _model?.name ?? l10n.modelDefault,
-                                    if (_thinking != null)
-                                      thinkingLabel(l10n, _thinking),
-                                  ].join(' · '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                            decoration: InputDecoration(
+                              hintText: l10n.composerHint,
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              disabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              errorBorder: InputBorder.none,
+                              focusedErrorBorder: InputBorder.none,
+                              contentPadding: const EdgeInsets.fromLTRB(
+                                20,
+                                16,
+                                20,
+                                8,
                               ),
                             ),
                           ),
-                          IconButton.filled(
-                            tooltip: l10n.send,
-                            style: IconButton.styleFrom(
-                              backgroundColor: colors['action.primary'],
-                              foregroundColor: colors['action.onPrimary'],
-                              disabledBackgroundColor: colors['surface.subtle'],
-                              disabledForegroundColor: colors['text.faint'],
-                            ),
-                            onPressed: canSend ? _send : null,
-                            icon: const Icon(LucideIcons.arrowUp),
+                        ),
+                        SizedBox(
+                          height: 52,
+                          child: Row(
+                            children: [
+                              const SizedBox(width: 6),
+                              IconButton(
+                                tooltip: l10n.attach,
+                                icon: const Icon(LucideIcons.plus),
+                                onPressed: busy || open ? null : _attach,
+                              ),
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton(
+                                    onPressed: () => showModelSheet(
+                                      context,
+                                      provider: _model?.provider,
+                                      modelId: _model?.id,
+                                      thinking: _thinking,
+                                      onModel: (model) {
+                                        setState(() => _model = model);
+                                        _rememberExtra('model', model);
+                                      },
+                                      onThinking: (level) {
+                                        setState(() => _thinking = level);
+                                        _rememberExtra('thinking', level);
+                                      },
+                                    ),
+                                    style: TextButton.styleFrom(
+                                      backgroundColor: colors['fill.hover'],
+                                      shape: const StadiumBorder(),
+                                    ),
+                                    child: Text(
+                                      [
+                                        _model?.name ?? l10n.modelDefault,
+                                        if (_thinking != null)
+                                          thinkingLabel(l10n, _thinking),
+                                      ].join(' · '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              IconButton.filled(
+                                tooltip: l10n.send,
+                                style: IconButton.styleFrom(
+                                  backgroundColor: colors['action.primary'],
+                                  foregroundColor: colors['action.onPrimary'],
+                                  disabledBackgroundColor:
+                                      colors['surface.subtle'],
+                                  disabledForegroundColor: colors['text.faint'],
+                                ),
+                                onPressed: canSend ? _send : null,
+                                icon: const Icon(LucideIcons.arrowUp),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
                           ),
-                          const SizedBox(width: 6),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ],

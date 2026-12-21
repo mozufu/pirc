@@ -352,12 +352,56 @@ void main() {
       );
     });
 
-    appTest('a picker that cannot open says so', (tester) async {
-      await open(tester, picks: [const FilesFailure(FilesError.unavailable)]);
+    appTest('a picker that cannot open says so in place and retries', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        picks: [
+          const FilesFailure(FilesError.unavailable),
+          FilePick(files: [_image('again.png')]),
+        ],
+      );
       await tester.tap(find.byTooltip('Attach files'));
       await tester.pumpAndSettle();
       expect(find.text('The file picker could not open.'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('composer-attachment-notice')),
+        findsOne,
+      );
+      expect(find.byType(SnackBar), findsNothing);
       expect(find.byType(InputChip), findsNothing);
+      // A local picker failure offers the picker again, not a status check.
+      await tester.tap(find.byKey(const ValueKey('composer-attachment-retry')));
+      await tester.pumpAndSettle();
+      expect(chip('again.png'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('composer-attachment-notice')),
+        findsNothing,
+      );
+    });
+
+    appTest('a refused pick keeps accepted files and names the rest in place', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        picks: [
+          FilePick(
+            files: [_image('kept.png')],
+            refused: const [RefusedFile('huge.mov', RefusedFile.tooLarge)],
+          ),
+        ],
+      );
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      expect(chip('kept.png'), findsOneWidget);
+      expect(find.text('Not added, too large: huge.mov.'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('composer-attachment-notice')),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     EditableTextState field(WidgetTester tester) =>
@@ -378,6 +422,22 @@ void main() {
             _ => null,
           },
         );
+
+    appTest('a new conversation picker failure stays in place', (tester) async {
+      await open(
+        tester,
+        location: '/work?open=new',
+        picks: [const FilesFailure(FilesError.unavailable)],
+      );
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      expect(find.text('The file picker could not open.'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('new-conversation-attachment-notice')),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+    });
 
     appTest('Paste takes the images and the text of the clipboard', (
       tester,

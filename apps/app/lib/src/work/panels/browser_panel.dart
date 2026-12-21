@@ -314,6 +314,9 @@ class _RecordingsState extends ConsumerState<_Recordings> {
   /// The recording open in the in-app player (Android).
   String? _playing;
 
+  /// A recording whose share sheet could not be opened, shown in place.
+  String? _shareFailure;
+
   Future<void> _load(String path) async {
     final api = ref.read(apiProvider);
     if (api == null) return;
@@ -342,9 +345,10 @@ class _RecordingsState extends ConsumerState<_Recordings> {
   }
 
   /// "Open in another app": the files channel's share sheet on Android,
-  /// `share_plus` elsewhere.
+  /// `share_plus` elsewhere. A failure stays beside the recording and may
+  /// be tried again; sharing is a local action, not an unknown delivery.
   Future<void> _open(String path, Uint8List bytes) async {
-    final l10n = AppLocalizations.of(context);
+    if (mounted) setState(() => _shareFailure = null);
     final files = ref.read(filesPlatformProvider);
     final name = path.split('/').last;
     try {
@@ -358,11 +362,7 @@ class _RecordingsState extends ConsumerState<_Recordings> {
         );
       }
     } on Exception {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.shareFailed)));
-      }
+      if (mounted) setState(() => _shareFailure = path);
     }
   }
 
@@ -419,6 +419,17 @@ class _RecordingsState extends ConsumerState<_Recordings> {
                     ],
                   ),
           ),
+          if (_shareFailure == path)
+            Padding(
+              key: ValueKey('recording-share-error:$path'),
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: PircInlineNotice(
+                text: l10n.shareFailed,
+                actionLabel: l10n.retry,
+                actionKey: ValueKey('recording-share-retry:$path'),
+                onAction: () => _open(path, _loaded[path]!),
+              ),
+            ),
           if (media != null && _playing == path && _loaded[path] != null)
             RecordingPlayer(
               key: ValueKey('player:$path'),
