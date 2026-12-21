@@ -2,6 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import 'components/buttons.dart';
+import 'components/tab_badge.dart';
 import 'haptics.dart';
 import 'motion.dart';
 import 'theme.dart';
@@ -12,6 +14,7 @@ part 'pane_edge_gesture.dart';
 part 'pane_side.dart';
 part 'pane_presentation.dart';
 part 'pane_flight.dart';
+part 'navigation_controls.dart';
 
 /// The base content identity (no open item). Content identities never equal
 /// this object because they come from widget keys or runtime types.
@@ -1203,22 +1206,6 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
     }
   }
 
-  Widget _badged(PircDestination destination, IconData icon) {
-    final count = destination.badge ?? 0;
-    final child = Icon(icon);
-    if (count <= 0) return child;
-    // The badge keeps its design size (10/700 in 16) at every text scale,
-    // so 99+ stays beside the icon without clipping.
-    return Badge(
-      padding: const EdgeInsets.symmetric(horizontal: 3),
-      label: Text(
-        count > 99 ? '99+' : '$count',
-        textScaler: TextScaler.noScaling,
-      ),
-      child: child,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     _sideRouteActive =
@@ -1289,13 +1276,17 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
               body: SafeArea(bottom: false, child: body),
               bottomNavigationBar: NavigationBar(
                 selectedIndex: widget.selectedIndex,
+                animationDuration: Duration.zero,
                 onDestinationSelected: widget.onDestinationSelected,
                 destinations: [
-                  for (final d in widget.destinations)
-                    NavigationDestination(
-                      icon: _badged(d, d.icon),
-                      selectedIcon: _badged(d, d.selectedIcon ?? d.icon),
-                      label: d.label,
+                  for (final (index, d) in widget.destinations.indexed)
+                    _NavigationTabItem(
+                      destination: d,
+                      selected: index == widget.selectedIndex,
+                      onTap: () => widget.onDestinationSelected(index),
+                      iconSlotWidth: 60,
+                      iconSlotHeight: 32,
+                      bottomBar: true,
                     ),
                 ],
               ),
@@ -1313,7 +1304,6 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
                       selectedIndex: widget.selectedIndex,
                       onSelected: widget.onDestinationSelected,
                       trailing: widget.trailing,
-                      badged: _badged,
                     ),
                     divider,
                     Expanded(child: body),
@@ -1376,103 +1366,5 @@ class _SideKeyboardWatcherState extends State<_SideKeyboardWatcher> {
     if (open && !_open) widget.onOpened();
     _open = open;
     return const SizedBox.shrink();
-  }
-}
-
-/// The tab rail: a fixed-width column of icon-and-label buttons.
-class _Rail extends StatelessWidget {
-  const _Rail({
-    required this.width,
-    required this.destinations,
-    required this.selectedIndex,
-    required this.onSelected,
-    required this.badged,
-    this.trailing,
-  });
-
-  final double width;
-  final List<PircDestination> destinations;
-  final int selectedIndex;
-  final ValueChanged<int> onSelected;
-  final Widget Function(PircDestination, IconData) badged;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    final label = Theme.of(context).textTheme.labelSmall;
-    return Material(
-      color: colors['surface.sidebar'],
-      child: SizedBox(
-        width: width,
-        child: Column(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(height: PircSpacing.stackSm),
-                    for (final (index, destination) in destinations.indexed)
-                      Semantics(
-                        selected: index == selectedIndex,
-                        button: true,
-                        child: InkWell(
-                          onTap: () => onSelected(index),
-                          child: SizedBox(
-                            width: width,
-                            height: 64,
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                SizedBox(
-                                  width: 48,
-                                  height: 32,
-                                  child: Center(
-                                    child: IconTheme.merge(
-                                      data: IconThemeData(
-                                        size: PircSize.iconBar,
-                                        color: index == selectedIndex
-                                            ? colors['accent.onSoft']
-                                            : colors['text.muted'],
-                                      ),
-                                      child: badged(
-                                        destination,
-                                        index == selectedIndex
-                                            ? destination.selectedIcon ??
-                                                  destination.icon
-                                            : destination.icon,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                MediaQuery.withClampedTextScaling(
-                                  maxScaleFactor: _maxTabLabelScale,
-                                  child: Text(
-                                    destination.label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: label?.copyWith(
-                                      color: index == selectedIndex
-                                          ? colors['accent.onSoft']
-                                          : colors['text.muted'],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            ?trailing,
-          ],
-        ),
-      ),
-    );
   }
 }

@@ -387,7 +387,9 @@ void main() {
             final scaffold = find.byType(AdaptiveScaffold);
             final badges = find.descendant(
               of: scaffold,
-              matching: find.byType(Badge),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is PircTabBadge && (widget.count ?? 0) > 0,
+              ),
             );
             expect(
               badges,
@@ -583,6 +585,15 @@ void main() {
           focus.requestFocus();
           await tester.pump();
           expect(focus.hasFocus, isTrue, reason: '$reason focus reached');
+          final app = find.byType(AdaptiveScaffold);
+          expect(
+            find.descendant(
+              of: app,
+              matching: find.byType(NavigationIndicator),
+            ),
+            findsNothing,
+            reason: '$reason no selection indicator',
+          );
           if (width >= 600) {
             final item = find.ancestor(
               of: find.text('Work'),
@@ -594,20 +605,15 @@ void main() {
               reason: '$reason selected rail tab has no fill',
             );
           } else {
-            final indicators = tester.widgetList<NavigationIndicator>(
-              find.descendant(
-                of: find.byType(AdaptiveScaffold),
-                matching: find.byType(NavigationIndicator),
-              ),
+            final item = find.ancestor(
+              of: find.text('Work'),
+              matching: find.byType(InkResponse),
             );
-            expect(indicators, isNotEmpty, reason: reason);
-            for (final indicator in indicators) {
-              expect(
-                indicator.color,
-                Colors.transparent,
-                reason: '$reason selected bar has no fill',
-              );
-            }
+            expect(
+              find.descendant(of: item, matching: find.byType(Container)),
+              findsNothing,
+              reason: '$reason selected bar tab has no fill',
+            );
           }
           await tester.tap(find.text('Activity'));
           await tester.pumpAndSettle();

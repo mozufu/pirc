@@ -697,7 +697,6 @@ extension _PaneSideState on _AdaptiveScaffoldState {
           selectedIndex: widget.selectedIndex,
           onSelected: widget.onDestinationSelected,
           trailing: widget.trailing,
-          badged: _badged,
         ),
         divider,
         Expanded(child: _buildSlideBody(context, layout)),
