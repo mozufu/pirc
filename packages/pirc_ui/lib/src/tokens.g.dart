@@ -129,6 +129,16 @@ abstract final class PircType {
     lineHeight: 32.0,
     weight: 600,
   );
+  static const titleHero = PircTypeSpec(
+    size: 22.0,
+    lineHeight: 30.0,
+    weight: 600,
+  );
+  static const statValue = PircTypeSpec(
+    size: 20.0,
+    lineHeight: 26.0,
+    weight: 600,
+  );
   static const titleSheet = PircTypeSpec(
     size: 20.0,
     lineHeight: 28.0,
@@ -139,10 +149,20 @@ abstract final class PircType {
     lineHeight: 24.0,
     weight: 600,
   );
+  static const titleTile = PircTypeSpec(
+    size: 14.5,
+    lineHeight: 20.0,
+    weight: 600,
+  );
   static const titleBar = PircTypeSpec(
     size: 16.0,
     lineHeight: 22.0,
     weight: 600,
+  );
+  static const titleList = PircTypeSpec(
+    size: 16.0,
+    lineHeight: 22.0,
+    weight: 500,
   );
   static const bodyReading = PircTypeSpec(
     size: 16.0,
@@ -154,10 +174,33 @@ abstract final class PircType {
     lineHeight: 29.0,
     weight: 400,
   );
+  static const bodySmall = PircTypeSpec(
+    size: 14.0,
+    lineHeight: 20.0,
+    weight: 400,
+  );
+  static const input = PircTypeSpec(size: 15.5, lineHeight: 22.0, weight: 400);
+  static const composer = PircTypeSpec(
+    size: 16.0,
+    lineHeight: 24.0,
+    weight: 400,
+  );
   static const row = PircTypeSpec(size: 15.0, lineHeight: 22.0, weight: 400);
   static const button = PircTypeSpec(
     size: 15.0,
     lineHeight: 20.0,
+    weight: 500,
+    letterSpacing: 0.0,
+  );
+  static const buttonSmall = PircTypeSpec(
+    size: 14.0,
+    lineHeight: 20.0,
+    weight: 500,
+    letterSpacing: 0.0,
+  );
+  static const buttonCompact = PircTypeSpec(
+    size: 13.5,
+    lineHeight: 18.0,
     weight: 500,
     letterSpacing: 0.0,
   );
@@ -176,10 +219,31 @@ abstract final class PircType {
     lineHeight: 18.0,
     weight: 500,
   );
+  static const meta = PircTypeSpec(size: 13.5, lineHeight: 20.0, weight: 400);
   static const navigationLabel = PircTypeSpec(
     size: 11.5,
     lineHeight: 14.0,
     weight: 500,
+  );
+  static const labelSmall = PircTypeSpec(
+    size: 11.5,
+    lineHeight: 16.0,
+    weight: 400,
+  );
+  static const labelTag = PircTypeSpec(
+    size: 11.5,
+    lineHeight: 14.0,
+    weight: 500,
+  );
+  static const labelMicro = PircTypeSpec(
+    size: 11.0,
+    lineHeight: 16.0,
+    weight: 600,
+  );
+  static const labelHost = PircTypeSpec(
+    size: 10.5,
+    lineHeight: 10.5,
+    weight: 600,
   );
   static const snackbar = PircTypeSpec(
     size: 14.0,
@@ -189,6 +253,12 @@ abstract final class PircType {
   static const badge = PircTypeSpec(
     size: 10.0,
     lineHeight: 10.0,
+    weight: 700,
+    letterSpacing: 0.0,
+  );
+  static const badgeUnread = PircTypeSpec(
+    size: 11.5,
+    lineHeight: 11.5,
     weight: 700,
     letterSpacing: 0.0,
   );
@@ -210,6 +280,11 @@ abstract final class PircType {
     lineHeight: 18.0,
     weight: 400,
     color: 'text.muted',
+  );
+  static const captionSmall = PircTypeSpec(
+    size: 12.0,
+    lineHeight: 16.0,
+    weight: 400,
   );
   static const monoCode = PircTypeSpec(size: 13.0, lineHeight: 20.0);
   static const monoTerminal = PircTypeSpec(size: 12.5, lineHeight: 18.0);
