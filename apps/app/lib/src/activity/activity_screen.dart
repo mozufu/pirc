@@ -49,6 +49,10 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
   final _noticeKey = GlobalKey(debugLabel: 'pushed notification');
   String? _shownNotification;
 
+  /// The last notifications read, kept while a read fails so a row's failure
+  /// notice does not disappear with it.
+  List<ObservationNotification>? _lastNotices;
+
   Map<String, String> get _params => widget.location.queryParameters;
   String? get _potId => _params['pot'];
   String? get _kind => _params['kind'];
@@ -142,7 +146,10 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
     final savedFeed = ref.watch(
       snapshotStaleProvider(activitySnapshotKey(_query)),
     );
-    final notices = ref.watch(notificationsProvider).value ?? const [];
+    final noticed = ref.watch(notificationsProvider).value;
+    if (noticed != null) _lastNotices = noticed;
+    final notices =
+        noticed ?? _lastNotices ?? const <ObservationNotification>[];
     final pots = ref.watch(potsProvider).value ?? const <PotSummary>[];
     final works = watchPotWorks(ref);
     final threads = ref.watch(threadsProvider).value ?? const <PotThread>[];
@@ -529,24 +536,28 @@ class _NoticeRow extends ConsumerStatefulWidget {
 
 class _NoticeRowState extends ConsumerState<_NoticeRow> {
   bool _marking = false;
+  bool _checking = false;
   bool _unknown = false;
   String? _failure;
 
   Future<void> _markRead() async {
+    if (!mounted) return;
     final api = ref.read(apiProvider);
-    if (api == null) return;
-    if (mounted) {
-      setState(() {
-        _marking = true;
-        _failure = null;
-      });
-    }
+    if (api == null || _marking || _checking || _unknown) return;
+    setState(() {
+      _marking = true;
+      _unknown = false;
+      _failure = null;
+    });
     try {
       await ActivityApi(api).markNotificationRead(widget.notification.id);
+      if (!mounted) return;
       ref.invalidate(notificationsProvider);
     } on PircException catch (error) {
-      if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!mounted) return;
+      final routed = ref.read(connectionProvider.notifier).report(error);
+      if (!mounted) return;
+      if (routed) return;
       final l10n = AppLocalizations.of(context);
       final unknown = error is TransportException;
       setState(() {
@@ -562,11 +573,28 @@ class _NoticeRowState extends ConsumerState<_NoticeRow> {
     }
   }
 
-  /// Only checks the notification's current state; never marks it again.
-  void _checkStatus() {
-    if (!mounted) return;
-    setState(() => _failure = null);
+  /// Only checks the notification's current state; never marks it again. The
+  /// unknown mark-read and its notice stay until a live read succeeds.
+  Future<void> _checkStatus() async {
+    if (!mounted || _checking) return;
+    setState(() => _checking = true);
     ref.invalidate(notificationsProvider);
+    try {
+      await ref.read(notificationsProvider.future);
+      if (!mounted) return;
+      if (ref.read(snapshotStaleProvider(SnapshotKeys.notifications))) {
+        return;
+      }
+      setState(() {
+        _unknown = false;
+        _failure = null;
+      });
+    } on PircException {
+      // Keep the unknown mark-read and Check status available for another
+      // read.
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
@@ -696,37 +724,55 @@ class _NoticeRowState extends ConsumerState<_NoticeRow> {
                     if (n.open)
                       Align(
                         alignment: AlignmentDirectional.centerEnd,
-                        child: TextButton(
-                          key: ValueKey('mark-read-${n.id}'),
-                          onPressed: _marking ? null : _markRead,
-                          style: TextButton.styleFrom(
-                            backgroundColor: colors['fill.hover'],
-                            foregroundColor: colors['text.primary'],
-                            minimumSize: const Size(0, 32),
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: const StadiumBorder(),
-                            textStyle: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(
-                                  fontSize: PircType.buttonCompact.size,
-                                  fontWeight: FontWeight.w500,
-                                ),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          excludeFromSemantics: true,
+                          onTap: () {},
+                          child: TextButton(
+                            key: ValueKey('mark-read-${n.id}'),
+                            onPressed: _marking || _checking || _unknown
+                                ? null
+                                : _markRead,
+                            style: TextButton.styleFrom(
+                              backgroundColor: colors['fill.hover'],
+                              foregroundColor: colors['text.primary'],
+                              minimumSize: const Size(0, 32),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: const StadiumBorder(),
+                              textStyle: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(
+                                    fontSize: PircType.buttonCompact.size,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                            ),
+                            child: Text(l10n.activityMarkRead),
                           ),
-                          child: Text(l10n.activityMarkRead),
                         ),
                       ),
                     if (_failure != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
-                        child: PircInlineNotice(
-                          key: ValueKey('mark-read-error-${n.id}'),
-                          tone: _unknown
-                              ? PircInlineNoticeTone.warning
-                              : PircInlineNoticeTone.danger,
-                          text: _failure!,
-                          actionLabel: _unknown ? l10n.checkStatus : l10n.retry,
-                          actionKey: ValueKey('mark-read-action-${n.id}'),
-                          onAction: _unknown ? _checkStatus : _markRead,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          excludeFromSemantics: true,
+                          onTap: () {},
+                          child: PircInlineNotice(
+                            key: ValueKey('mark-read-error-${n.id}'),
+                            tone: _unknown
+                                ? PircInlineNoticeTone.warning
+                                : PircInlineNoticeTone.danger,
+                            text: _failure!,
+                            actionLabel: _unknown
+                                ? l10n.checkStatus
+                                : l10n.retry,
+                            actionKey: ValueKey('mark-read-action-${n.id}'),
+                            onAction: _unknown
+                                ? (_checking ? null : _checkStatus)
+                                : (_marking ? null : _markRead),
+                          ),
                         ),
                       ),
                   ],

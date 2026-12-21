@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -410,6 +412,151 @@ void main() {
           posts,
         );
         expect(find.byKey(const ValueKey('mark-read-error-n1')), findsNothing);
+      },
+    );
+
+    appTest(
+      'an unknown mark read keeps its notice while a delayed or failed check resolves',
+      (tester) async {
+        final fixture = ActivityFixture();
+        final (gateway, _) = await _pump(tester, fixture);
+        final originalRead = gateway.json.remove(
+          'GET /api/observation-notifications',
+        )!;
+        Completer<ApiResponse?>? heldRead;
+        gateway.routes.insert(0, (request) {
+          if (request.method == 'GET' &&
+              request.path == '/api/observation-notifications') {
+            final held = heldRead;
+            return held != null
+                ? held.future
+                : reply(200, originalRead(request));
+          }
+          return null;
+        });
+        gateway.json['POST /api/observation-notifications/n1/read'] = (_) =>
+            throw const TransportException('response lost');
+        await _tap(tester, find.byKey(const ValueKey('mark-read-n1')));
+        expect(
+          find.byKey(const ValueKey('mark-read-error-n1')),
+          findsOneWidget,
+        );
+        final posts = gateway
+            .sent('POST', '/api/observation-notifications/n1/read')
+            .length;
+        expect(posts, 1);
+        final reads = gateway
+            .sent('GET', '/api/observation-notifications')
+            .length;
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('mark-read-action-n1')),
+        );
+        await tester.pumpAndSettle();
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        await tester.tap(find.byKey(const ValueKey('mark-read-action-n1')));
+        await tester.pump();
+        expect(
+          gateway.sent('GET', '/api/observation-notifications').length,
+          reads + 1,
+        );
+        expect(
+          find.byKey(const ValueKey('mark-read-error-n1')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('mark-read-action-n1')),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const ValueKey('mark-read-n1')))
+              .onPressed,
+          isNull,
+          reason: 'an unknown mark read is not sent again',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('mark-read-action-n1')),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        expect(
+          gateway.sent('GET', '/api/observation-notifications').length,
+          reads + 1,
+        );
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read').length,
+          posts,
+        );
+
+        pending.completeError(const TransportException('still lost'));
+        heldRead = null;
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('mark-read-error-n1')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('mark-read-action-n1')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const ValueKey('mark-read-n1')))
+              .onPressed,
+          isNull,
+        );
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read').length,
+          posts,
+        );
+
+        await _tap(tester, find.byKey(const ValueKey('mark-read-action-n1')));
+        expect(find.byKey(const ValueKey('mark-read-error-n1')), findsNothing);
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read').length,
+          posts,
+        );
+      },
+    );
+
+    appTest(
+      'a mark read disposed while its request is pending ignores the failure',
+      (tester) async {
+        final fixture = ActivityFixture();
+        final (gateway, _) = await _pump(tester, fixture);
+        final pending = Completer<ApiResponse?>();
+        gateway.routes.insert(0, (request) {
+          if (request.method == 'POST' &&
+              request.path == '/api/observation-notifications/n1/read') {
+            return pending.future;
+          }
+          return null;
+        });
+        await tester.ensureVisible(find.byKey(const ValueKey('mark-read-n1')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('mark-read-n1')));
+        await tester.pump();
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read'),
+          hasLength(1),
+        );
+        await disposeApp(tester);
+        pending.completeError(const TransportException('response lost'));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read'),
+          hasLength(1),
+        );
       },
     );
 
