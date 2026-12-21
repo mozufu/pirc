@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/chat/chat_data.dart';
 import 'package:pirc_app/src/connection/connection.dart';
@@ -9,6 +10,7 @@ import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/list_ui.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/work/work_data.dart';
 import 'package:pirc_app/src/work/work_list_screen.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -238,7 +240,7 @@ void main() {
       var fail = true;
       gateway.json['GET /api/sessions'] = (_) =>
           fail ? apiError(500, 'internal') : {'sessions': fixture.sessions};
-      await pumpApp(
+      final container = await pumpApp(
         tester,
         gateway: gateway,
         width: 375,
@@ -253,8 +255,12 @@ void main() {
       gateway.holdSessions = Completer<ApiResponse>();
       await tester.tap(find.text('Try again'));
       await tester.pump();
+      final retrying = container.read(workListProvider);
+      expect(retrying.isLoading, isTrue);
+      expect(retrying.hasError, isFalse);
       expect(find.byType(PircProgress), findsNothing);
       await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('The list could not be loaded.'), findsNothing);
       expect(find.byType(PircProgress), findsNothing);
       await tester.pump(const Duration(milliseconds: 120));
       await tester.pump();

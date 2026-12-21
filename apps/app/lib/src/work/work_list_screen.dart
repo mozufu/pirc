@@ -118,13 +118,26 @@ class _WorkListScreenState extends ConsumerState<WorkListScreen> {
     if (value != null) {
       final empty = value.isEmpty;
       stateKey = empty ? 'empty' : 'content';
-      content = _Groups(
-        list: value,
-        openId: widget.openId,
-        empty: filter == WorkFilter.all ? l10n.emptyWork : l10n.emptyFilter,
-        scroll: _scroll,
-        animateNewItems: !suppressNewRows,
-        filterSignature: '${filter.name}|$query',
+      content = Stack(
+        fit: StackFit.expand,
+        children: [
+          _Groups(
+            list: value,
+            openId: widget.openId,
+            empty: filter == WorkFilter.all ? l10n.emptyWork : l10n.emptyFilter,
+            scroll: _scroll,
+            animateNewItems: !suppressNewRows,
+            filterSignature: '${filter.name}|$query',
+          ),
+          if (list.isLoading)
+            const IgnorePointer(
+              child: Center(
+                child: PircDelayedProgress(
+                  key: ValueKey('work-refresh-progress'),
+                ),
+              ),
+            ),
+        ],
       );
     } else if (!list.isLoading && error != null && error is! NotConnected) {
       stateKey = 'error';

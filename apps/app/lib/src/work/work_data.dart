@@ -325,8 +325,9 @@ class WorkQueryNotifier extends Notifier<String> {
 ///
 /// A hint re-read keeps the previous list available while the next answer
 /// loads, so rows and their local state survive the refresh, and keeps the
-/// loading flag for a delayed spinner. A failed refresh is still an
-/// [AsyncError], never a stale list and never loading.
+/// loading flag for a delayed spinner. Loading never carries a stale error,
+/// and a failed refresh is an [AsyncError], never a stale list and never
+/// loading.
 final workListProvider = Provider<AsyncValue<WorkList>>((ref) {
   final sessions = ref.watch(sessionsProvider);
   if (sessions.hasValue) {
@@ -350,15 +351,21 @@ final workListProvider = Provider<AsyncValue<WorkList>>((ref) {
     filter: ref.watch(workFilterProvider),
     query: ref.watch(workQueryProvider),
   );
+  if (sessions.isLoading) {
+    if (!sessions.hasValue || sessions.hasError) {
+      return const AsyncLoading<WorkList>();
+    }
+    // Keep the previous rows and expose isLoading until the next answer lands.
+    // ignore: invalid_use_of_internal_member
+    return AsyncLoading<WorkList>().copyWithPrevious(
+      AsyncData(build(sessions.value!)),
+    );
+  }
   if (sessions.hasError) {
     return AsyncError<WorkList>(sessions.error!, sessions.stackTrace!);
   }
   if (!sessions.hasValue) return const AsyncLoading<WorkList>();
-  final previous = build(sessions.value!);
-  if (!sessions.isLoading) return AsyncData(previous);
-  // Keep the previous rows and expose isLoading until the next answer lands.
-  // ignore: invalid_use_of_internal_member
-  return AsyncLoading<WorkList>().copyWithPrevious(AsyncData(previous));
+  return AsyncData(build(sessions.value!));
 });
 
 /// The Needs you count across all rows, for the tab badge.
