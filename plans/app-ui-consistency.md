@@ -155,6 +155,15 @@ The Dart analyzer parsed the calls and named arguments in both `lib/src` trees. 
 
 ### P2-1 | Banners, success notices, errors and confirmations
 
+**Stage 9 integration (2026-12-22).** The inventories below describe the
+original call sites. The app now uses shared status banners, success toasts,
+inline failure notices and sheets. An unknown write keeps its warning while
+the status read is pending or fails. Checking status does not repeat the
+write. A push-target read does not prove that a test notification arrived.
+The app source scan found no direct `showSnackBar` or `showModalBottomSheet`.
+See `success_toast_test.dart`, `connection_banner_contrast_test.dart` and the
+operation-specific delayed and failed status-read tests.
+
 **P2-1a Banner**: In `components/status_banner.dart`, build four kinds: normal, info, warning and danger, matching `prototype/pirc-d.css:24–32`. Support an icon, main text, a supplementary paragraph, up to two actions, and a separate dismiss button. The always-present display slot takes nullable content. Only one layer controls the `standard` expand/collapse, to avoid a parent `if` removing it directly or the double animation with P0-3.
 
 | Old implementation                            | Keep when moving                                                                                       |
@@ -223,6 +232,16 @@ Each row has its own half-frame and reduced-motion widget tests, plus the behavi
 - [ ] `calendar/calendar_screen.dart:550–556` is a **long-press drag to select a time slot**. Keep start/move/end/cancel, and a short tap does not add an event. `calendar_test.dart` tests drag select, cancel and normal scrolling. The scrim and the remote browser pointer forwarding are not ordinary buttons; do not bulk-replace `GestureDetector`.
 
 ## 6. P3 | Font size, loading and performance
+
+**Stage 10 integration (2026-12-22).** Shared typography roles replace numeric
+font sizes except for avatar initial geometry. Loading uses `PircProgress`;
+the label and static reduced-motion presentation are tested separately from
+measured download progress. `list_states_test.dart` checks lazy row creation
+with 1,000 entries, deep notification targeting and quiet reconnects.
+`work_refresh_test.dart` checks row identity during refresh, the 300 ms
+spinner delay and the transition from a failed read to a retry. The device
+measurements in item 4 remain open. A frame over the Flutter build or raster
+budget is not evidence of a dropped display frame.
 
 1. **Font size**: Add `typography.meta` 13.5/20; the existing generator can turn it into `PircType.meta`. Map the rest by role, not by rounding. For roles specified by the design, such as the tab text 11.5/14 and the badge 10/700 at `ui/theme.dart:136–166`, add tokens. Check light/dark, Traditional Chinese/English, large text and wrapping. Use `tokens_test` and the tests of the affected screens to verify the migration of the 135 literals.
 2. **Spinners**: Build on P0-2f. Replace the 54 calls across the two packages and the fixed frames. Verify 12/16/20, the corresponding stroke widths, semantics, and a static indicator under reduced motion. The first blocking page shows a non-interactive state immediately and does not delay the safety decision. The download percentage at `app_update_tile.dart:120` uses linear progress and keeps the real progress.
