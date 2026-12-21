@@ -323,8 +323,10 @@ class WorkQueryNotifier extends Notifier<String> {
 /// sessions are. The other lists are optional: a failure there shows the
 /// sessions without names or approvals rather than nothing.
 ///
-/// Once there is a list, a hint re-read keeps that list in place while the
-/// next answer loads, so rows and their local state survive the refresh.
+/// A hint re-read keeps the previous list available while the next answer
+/// loads, so rows and their local state survive the refresh, and keeps the
+/// loading flag for a delayed spinner. A failed refresh is still an
+/// [AsyncError], never a stale list and never loading.
 final workListProvider = Provider<AsyncValue<WorkList>>((ref) {
   final sessions = ref.watch(sessionsProvider);
   if (sessions.hasValue) {
@@ -348,8 +350,15 @@ final workListProvider = Provider<AsyncValue<WorkList>>((ref) {
     filter: ref.watch(workFilterProvider),
     query: ref.watch(workQueryProvider),
   );
-  if (sessions.hasValue) return AsyncData(build(sessions.value!));
-  return sessions.whenData(build);
+  if (sessions.hasError) {
+    return AsyncError<WorkList>(sessions.error!, sessions.stackTrace!);
+  }
+  if (!sessions.hasValue) return const AsyncLoading<WorkList>();
+  final previous = build(sessions.value!);
+  if (!sessions.isLoading) return AsyncData(previous);
+  // Keep the previous rows and expose isLoading until the next answer lands.
+  // ignore: invalid_use_of_internal_member
+  return AsyncLoading<WorkList>().copyWithPrevious(AsyncData(previous));
 });
 
 /// The Needs you count across all rows, for the tab badge.
