@@ -588,28 +588,54 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
         child: SettingsGroup(
           title: l10n.pushLockScreen,
           children: [
-            ListTile(
-              title: Text(l10n.pushLockScreenShows),
-              trailing: PircSelectField<String>(
-                key: const Key('lock-screen'),
-                variant: PircSelectFieldVariant.settings,
-                value: lock,
-                hint: l10n.pushChooseDistributor,
-                title: l10n.pushLockScreen,
-                closeLabel: l10n.close,
-                enabled: enabled,
-                onChanged: (value) {
-                  if (value != lock) _save(target, lockScreen: value);
-                },
-                options: [
-                  for (final (value, label) in [
-                    ('hidden', l10n.pushLockHidden),
-                    ('title', l10n.pushLockTitle),
-                    ('full', l10n.pushLockFull),
-                  ])
-                    PircSelectOption<String>(value: value, label: label),
-                ],
-              ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final select = PircSelectField<String>(
+                  key: const Key('lock-screen'),
+                  variant: PircSelectFieldVariant.settings,
+                  value: lock,
+                  hint: l10n.pushChooseDistributor,
+                  title: l10n.pushLockScreen,
+                  closeLabel: l10n.close,
+                  enabled: enabled,
+                  onChanged: (value) {
+                    if (value != lock) _save(target, lockScreen: value);
+                  },
+                  options: [
+                    for (final (value, label) in [
+                      ('hidden', l10n.pushLockHidden),
+                      ('title', l10n.pushLockTitle),
+                      ('full', l10n.pushLockFull),
+                    ])
+                      PircSelectOption<String>(value: value, label: label),
+                  ],
+                );
+                // Keep the title readable and the control whole when narrow
+                // or at large text sizes instead of squeezing the trailing
+                // select into the tile width.
+                final stacked =
+                    constraints.maxWidth < 320 ||
+                    MediaQuery.textScalerOf(context).scale(1) >= 1.5;
+                if (stacked) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ListTile(title: Text(l10n.pushLockScreenShows)),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: select,
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                return ListTile(
+                  title: Text(l10n.pushLockScreenShows),
+                  trailing: select,
+                );
+              },
             ),
           ],
         ),

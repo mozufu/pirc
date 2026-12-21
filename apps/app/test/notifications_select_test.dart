@@ -353,5 +353,63 @@ void main() {
         );
       },
     );
+
+    for (final language in ['en', 'zh-TW']) {
+      appTest('375 system 200% text stacks the lock-screen row and saves once '
+          '($language)', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final (g, _) = await _open(
+          tester,
+          width: 375,
+          saved: Saved(
+            prefs: {
+              'gatewayUrl': 'https://gateway.test/',
+              PrefKeys.language: language,
+            },
+          ),
+        );
+        await tester.scrollUntilVisible(
+          _field('lock-screen'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final l10n = AppLocalizations.of(tester.element(_field('lock-screen')));
+        final title = find.text(l10n.pushLockScreenShows);
+        expect(title, findsOneWidget);
+        final titleRect = tester.getRect(title);
+        final fieldRect = tester.getRect(_field('lock-screen'));
+        expect(titleRect.left, greaterThanOrEqualTo(0));
+        expect(titleRect.right, lessThanOrEqualTo(375));
+        expect(fieldRect.left, greaterThanOrEqualTo(0));
+        expect(fieldRect.right, lessThanOrEqualTo(375));
+        expect(titleRect.overlaps(fieldRect), isFalse);
+        expect(fieldRect.top, greaterThanOrEqualTo(titleRect.bottom - 0.5));
+
+        await _openMenu(tester, 'lock-screen');
+        expect(find.byType(PircOptionRow), findsNWidgets(3));
+        for (final label in [
+          l10n.pushLockHidden,
+          l10n.pushLockTitle,
+          l10n.pushLockFull,
+        ]) {
+          expect(_option(label), findsOneWidget);
+        }
+        await tester.tap(_option(l10n.pushLockFull));
+        await tester.pumpAndSettle();
+        expect(find.byType(PircOptionRow), findsNothing);
+        expect(_patches(g), [
+          {'revision': 4, 'lockScreen': 'full'},
+        ]);
+        expect(
+          tester.widget<PircSelectField<Object?>>(_field('lock-screen')).value,
+          'full',
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

@@ -359,7 +359,9 @@ void main() {
   group('dropdown open state', () {
     final cases = [
       (375.0, Brightness.light, 'en', 1.0, 1.0),
+      (375.0, Brightness.light, 'en', 1.0, 2.0),
       (375.0, Brightness.dark, 'zh-TW', 1.3, 1.0),
+      (375.0, Brightness.dark, 'zh-TW', 1.0, 2.0),
       (375.0, Brightness.light, 'zh-TW', 1.3, 1.0),
       (700.0, Brightness.light, 'zh-TW', 1.3, 1.0),
       (700.0, Brightness.dark, 'en', 1.0, 1.0),
@@ -481,6 +483,7 @@ void main() {
       (375.0, Brightness.light, 'en', 1.0, 1.0),
       (375.0, Brightness.dark, 'zh-TW', 1.3, 1.0),
       (375.0, Brightness.dark, 'en', 1.0, 2.0),
+      (375.0, Brightness.light, 'zh-TW', 1.0, 2.0),
       (700.0, Brightness.light, 'zh-TW', 1.3, 1.0),
       (1000.0, Brightness.dark, 'en', 1.0, 1.0),
       (1300.0, Brightness.light, 'zh-TW', 1.0, 1.0),
@@ -734,7 +737,9 @@ void main() {
   group('time picker open state', () {
     final cases = [
       (375.0, Brightness.light, 'en', 1.0, 1.0),
+      (375.0, Brightness.light, 'en', 1.0, 2.0),
       (375.0, Brightness.dark, 'zh-TW', 1.3, 1.0),
+      (375.0, Brightness.dark, 'zh-TW', 1.0, 2.0),
       (375.0, Brightness.light, 'zh-TW', 1.3, 1.0),
       (700.0, Brightness.light, 'zh-TW', 1.3, 1.0),
       (700.0, Brightness.dark, 'en', 1.0, 2.0),
