@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/src/calendar/calendar_data.dart';
 import 'package:pirc_app/src/calendar/calendar_detail.dart';
+import 'package:pirc_app/src/calendar/calendar_month_swipe.dart';
 import 'package:pirc_app/src/calendar/calendar_screen.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
@@ -110,12 +111,23 @@ Future<FakeGateway> _calendar(
   String location = '/calendar',
   bool gone = false,
   Map<String, Object> prefs = const {},
+  Future<ApiResponse?> Function(ApiRequest request)? calendarResponse,
+  bool settle = true,
+  bool reduceMotion = false,
 }) async {
   final g = FakeGateway();
-  g.json['GET /api/calendar'] = (_) => {
-    'items': items ?? [_event(), _allDay, _task()],
-    'nextCursor': null,
-  };
+  if (calendarResponse != null) {
+    g.routes.add(
+      (r) => r.method == 'GET' && r.path == '/api/calendar'
+          ? calendarResponse(r)
+          : null,
+    );
+  } else {
+    g.json['GET /api/calendar'] = (_) => {
+      'items': items ?? [_event(), _allDay, _task()],
+      'nextCursor': null,
+    };
+  }
   g.json['GET /api/calendar/events/e1'] = (_) => {
     'event': {
       ...(_event(
@@ -154,6 +166,8 @@ Future<FakeGateway> _calendar(
       prefs: {PrefKeys.gatewayUrl: 'https://gateway.test/', ...prefs},
     ),
     overrides: [clockProvider.overrideWithValue(() => _now)],
+    settle: settle,
+    reduceMotion: reduceMotion,
   );
   return g;
 }
@@ -1136,5 +1150,175 @@ void main() {
     await tester.pumpAndSettle();
     final answer = g.requests.lastWhere((r) => r.path.endsWith('/answer'));
     expect((answer.json! as Map)['answer'], {'confirmed': true});
+  });
+
+  group('calendar loading states', () {
+    List<Map<String, Object?>> pageItems() => [_event(), _allDay, _task()];
+    Map<String, Object?> page(List<Map<String, Object?>> items) => {
+      'items': items,
+      'nextCursor': null,
+    };
+
+    appTest('first load shows a static skeleton and never a spinner', (
+      tester,
+    ) async {
+      final hold = Completer<ApiResponse?>();
+      await _calendar(
+        tester,
+        calendarResponse: (_) => hold.future,
+        settle: false,
+        reduceMotion: true,
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('calendar-skeleton')), findsOneWidget);
+      expect(find.byType(PircProgress), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const ValueKey('calendar-skeleton')), findsOneWidget);
+      expect(find.byType(PircProgress), findsNothing);
+      hold.complete(reply(200, page([_event()])));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('calendar-skeleton')), findsNothing);
+      expect(find.text('Dentist'), findsOneWidget);
+    });
+
+    appTest('a later load keeps the previous content for 300 ms, then shows '
+        'the spinner', (tester) async {
+      var calls = 0;
+      final hold = Completer<ApiResponse?>();
+      await _calendar(
+        tester,
+        calendarResponse: (_) {
+          if (calls++ == 0) return Future.value(reply(200, page(pageItems())));
+          return hold.future;
+        },
+        reduceMotion: true,
+      );
+      expect(find.text('Dentist'), findsOneWidget);
+      final swipeState = tester.state(find.byType(CalendarMonthSwipe));
+      await tester.tap(find.text('Week'));
+      await tester.pump();
+      await tester.pump();
+      // During the grace period the previous content stays and no spinner
+      // or skeleton appears.
+      expect(find.text('Dentist'), findsOneWidget);
+      expect(find.byType(PircProgress), findsNothing);
+      expect(find.byKey(const ValueKey('calendar-skeleton')), findsNothing);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Dentist'), findsOneWidget);
+      expect(find.byType(PircProgress), findsNothing);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('calendar-spinner')), findsOneWidget);
+      expect(find.byType(PircProgress), findsOneWidget);
+      hold.complete(reply(200, page(pageItems())));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('calendar-spinner')), findsNothing);
+      expect(find.text('Dentist'), findsOneWidget);
+      expect(tester.state(find.byType(CalendarMonthSwipe)), same(swipeState));
+    });
+
+    appTest('a short later load completes without flashing the spinner', (
+      tester,
+    ) async {
+      var calls = 0;
+      final hold = Completer<ApiResponse?>();
+      await _calendar(
+        tester,
+        calendarResponse: (_) {
+          if (calls++ == 0) return Future.value(reply(200, page(pageItems())));
+          return hold.future;
+        },
+        reduceMotion: true,
+      );
+      await tester.tap(find.text('Week'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(PircProgress), findsNothing);
+      hold.complete(reply(200, page(pageItems())));
+      await tester.pumpAndSettle();
+      expect(find.byType(PircProgress), findsNothing);
+      expect(find.text('Dentist'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(PircProgress), findsNothing);
+    });
+
+    appTest('a refresh keeps the original list and reuses the same swipe '
+        'state', (tester) async {
+      var calls = 0;
+      final hold = Completer<ApiResponse?>();
+      final g = await _calendar(
+        tester,
+        calendarResponse: (_) {
+          if (calls++ == 0) return Future.value(reply(200, page(pageItems())));
+          return hold.future;
+        },
+        reduceMotion: true,
+      );
+      expect(find.text('Dentist'), findsOneWidget);
+      final swipeState = tester.state(find.byType(CalendarMonthSwipe));
+      final requests = g.sent('GET', '/api/calendar').length;
+      g.socket('/api/hints')!.push({'type': 'schedules_changed'});
+      for (
+        var i = 0;
+        i < 30 && g.sent('GET', '/api/calendar').length == requests;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(g.sent('GET', '/api/calendar').length, requests + 1);
+      await tester.pump();
+      expect(find.text('Dentist'), findsOneWidget);
+      expect(find.byType(PircProgress), findsNothing);
+      expect(find.byKey(const ValueKey('calendar-skeleton')), findsNothing);
+      hold.complete(
+        reply(
+          200,
+          page([
+            {..._event(), 'title': 'Cleaned'},
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Cleaned'), findsOneWidget);
+      expect(find.text('Dentist'), findsNothing);
+      expect(tester.state(find.byType(CalendarMonthSwipe)), same(swipeState));
+    });
+
+    appTest('view and empty changes fade over fast, and off skips the fade', (
+      tester,
+    ) async {
+      await _calendar(tester, reduceMotion: true);
+      await tester.tap(find.text('Week'));
+      await tester.pump();
+      final fades = find.descendant(
+        of: find.byType(CalendarMonthPage),
+        matching: find.byType(Opacity),
+      );
+      expect(fades, findsWidgets);
+      await tester.pumpAndSettle();
+      expect(find.text('Dentist'), findsOneWidget);
+    });
+
+    appTest('view and empty changes are immediate with motion off', (
+      tester,
+    ) async {
+      await _calendar(
+        tester,
+        prefs: {PrefKeys.motion: PircMotionPreference.off.name},
+        reduceMotion: true,
+      );
+      await tester.tap(find.text('Week'));
+      await tester.pump();
+      expect(find.text('Dentist'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(CalendarMonthPage),
+          matching: find.byType(Opacity),
+        ),
+        findsNothing,
+      );
+    });
   });
 }

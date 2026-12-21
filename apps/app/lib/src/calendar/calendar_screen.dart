@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart' hide DrawerButton;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -138,6 +140,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final position = ref.watch(calendarPositionProvider);
     final moves = ref.read(calendarPositionProvider.notifier);
     final items = ref.watch(calendarItemsProvider);
+    final zone = ref.watch(calendarZoneProvider);
+    final (rangeFrom, rangeTo) = viewRange(position);
+    final rangeKey =
+        '${zone.epoch(rangeFrom)}:${zone.epoch(rangeTo)}:${zone.name}';
     final locale = Localizations.localeOf(context).toLanguageTag();
     final title = switch (position.view) {
       CalendarView.day => DateFormat.yMMMEd(locale).format(position.anchor),
@@ -148,7 +154,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         leading: const DrawerButton(),
         centerTitle: true,
         title: l10n.tabCalendar,
-        subtitle: 'UTC${ref.watch(calendarZoneProvider).name}',
+        subtitle: 'UTC${zone.name}',
         actions: [
           PircActionMenu<String>(
             tooltip: l10n.calendarNew,
@@ -274,60 +280,18 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               ),
             ),
           Expanded(
-            child: CalendarMonthSwipe(
-              key: const ValueKey('calendar-swipe'),
-              enabled: position.view != CalendarView.list,
+            child: _CalendarBody(
+              position: position,
+              items: items,
+              rangeKey: rangeKey,
               onSwipe: moves.shiftMonth,
-              child: CalendarMonthPage(
-                month: position.anchor,
-                child: switch (items) {
-                  AsyncValue(:final value?) => switch (position.view) {
-                    CalendarView.month => _Month(
-                      position: position,
-                      items: value,
-                      onNewEvent: _newEvent,
-                    ),
-                    CalendarView.week => _Days(
-                      days: _daysOf(position),
-                      items: value,
-                      emptyLabel: l10n.calendarWeekEmpty,
-                    ),
-                    CalendarView.day => _Day(
-                      day: position.anchor,
-                      items: value,
-                      onNewEvent: _newEvent,
-                    ),
-                    CalendarView.list => _Days(
-                      days: _daysOf(position),
-                      items: value,
-                      skipEmpty: true,
-                    ),
-                  },
-                  AsyncValue(:final error?) when error is! NotConnected =>
-                    Center(
-                      child: TextButton(
-                        onPressed: () => ref.invalidate(calendarItemsProvider),
-                        child: Text('${l10n.listFailed} ${l10n.retry}'),
-                      ),
-                    ),
-                  _ => const Center(
-                    child: PircProgress(size: PircProgressSize.block),
-                  ),
-                },
-              ),
+              onRetry: () => ref.invalidate(calendarItemsProvider),
+              onNewEvent: _newEvent,
             ),
           ),
         ],
       ),
     );
-  }
-
-  static List<DateTime> _daysOf(CalendarPosition position) {
-    final (from, to) = viewRange(position);
-    return [
-      for (var d = from; d.isBefore(to); d = d.add(const Duration(days: 1)))
-        DateUtils.dateOnly(d),
-    ];
   }
 }
 
@@ -771,6 +735,317 @@ class _DayState extends ConsumerState<_Day> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// The month/week/day/list body with the shared loading rules: a static
+/// skeleton on the first load, a spinner only after 300 ms on a later
+/// range load (keeping the previous content during the grace period), a
+/// refresh keeping the original list, and a fast fade between view/empty
+/// and content states.
+class _CalendarBody extends StatefulWidget {
+  const _CalendarBody({
+    required this.position,
+    required this.items,
+    required this.rangeKey,
+    required this.onSwipe,
+    required this.onRetry,
+    required this.onNewEvent,
+  });
+
+  final CalendarPosition position;
+  final AsyncValue<List<CalendarItem>> items;
+  final String rangeKey;
+  final ValueChanged<int> onSwipe;
+  final VoidCallback onRetry;
+  final _NewEvent onNewEvent;
+
+  @override
+  State<_CalendarBody> createState() => _CalendarBodyState();
+}
+
+class _CalendarBodyState extends State<_CalendarBody> {
+  Timer? _spinnerTimer;
+  bool _showSpinner = false;
+  bool _loadedOnce = false;
+  List<CalendarItem>? _cached;
+  String? _cachedKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_CalendarBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    _spinnerTimer?.cancel();
+    super.dispose();
+  }
+
+  void _cancelTimer() {
+    _spinnerTimer?.cancel();
+    _spinnerTimer = null;
+  }
+
+  void _sync() {
+    final items = widget.items;
+    final settled = items.hasValue && !items.isLoading && !items.hasError;
+    if (settled) {
+      _cached = items.value;
+      _cachedKey = widget.rangeKey;
+      _loadedOnce = true;
+      _cancelTimer();
+      _showSpinner = false;
+      return;
+    }
+    final sameRange = _cachedKey == widget.rangeKey && _cached != null;
+    if (sameRange) {
+      // A refresh of the same range keeps the original list visible.
+      _cancelTimer();
+      _showSpinner = false;
+      return;
+    }
+    final failed =
+        items.hasError && !items.isLoading && items.error is! NotConnected;
+    if (failed) {
+      _cancelTimer();
+      _showSpinner = false;
+      return;
+    }
+    if (!_loadedOnce) {
+      // First load: a static skeleton, never a delayed spinner.
+      _cancelTimer();
+      _showSpinner = false;
+      return;
+    }
+    if (_showSpinner || _spinnerTimer != null) return;
+    _spinnerTimer = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      _spinnerTimer = null;
+      setState(() => _showSpinner = true);
+    });
+  }
+
+  List<DateTime> _daysOf(CalendarPosition position) {
+    final (from, to) = viewRange(position);
+    return [
+      for (var d = from; d.isBefore(to); d = d.add(const Duration(days: 1)))
+        DateUtils.dateOnly(d),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final position = widget.position;
+    final items = widget.items;
+    final sameRange = _cachedKey == widget.rangeKey && _cached != null;
+    final failed =
+        items.hasError && !items.isLoading && items.error is! NotConnected;
+    final previous = _cached;
+    final showPrevious =
+        previous != null && !sameRange && !_showSpinner && !failed;
+
+    final policy = PircMotionPolicy.of(context);
+    String stateKey;
+    Widget child;
+
+    if (sameRange) {
+      stateKey =
+          'content-${position.view.name}-${_cached!.isEmpty ? 'empty' : 'items'}';
+      child = _views(context, position, _cached!);
+    } else if (failed) {
+      stateKey = 'error';
+      child = Center(
+        key: const ValueKey('calendar-error'),
+        child: TextButton(
+          onPressed: widget.onRetry,
+          child: Text('${l10n.listFailed} ${l10n.retry}'),
+        ),
+      );
+    } else if (showPrevious) {
+      // During the 300 ms grace period the previous range stays visible.
+      stateKey =
+          'content-${position.view.name}-${previous.isEmpty ? 'empty' : 'items'}';
+      child = _views(context, position, previous);
+    } else if (_showSpinner) {
+      stateKey = 'spinner';
+      child = const Center(
+        key: ValueKey('calendar-spinner'),
+        child: PircSpinner(size: PircProgressSize.block),
+      );
+    } else {
+      stateKey = 'skeleton';
+      child = const _CalendarSkeleton();
+    }
+
+    final body = policy.isOff
+        ? child
+        : _FastFade(key: ValueKey('calendar-state-$stateKey'), child: child);
+
+    return CalendarMonthSwipe(
+      key: const ValueKey('calendar-swipe'),
+      enabled: position.view != CalendarView.list,
+      onSwipe: widget.onSwipe,
+      child: CalendarMonthPage(month: position.anchor, child: body),
+    );
+  }
+
+  Widget _views(
+    BuildContext context,
+    CalendarPosition position,
+    List<CalendarItem> items,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    return switch (position.view) {
+      CalendarView.month => _Month(
+        position: position,
+        items: items,
+        onNewEvent: widget.onNewEvent,
+      ),
+      CalendarView.week => _Days(
+        days: _daysOf(position),
+        items: items,
+        emptyLabel: l10n.calendarWeekEmpty,
+      ),
+      CalendarView.day => _Day(
+        day: position.anchor,
+        items: items,
+        onNewEvent: widget.onNewEvent,
+      ),
+      CalendarView.list => _Days(
+        days: _daysOf(position),
+        items: items,
+        skipEmpty: true,
+      ),
+    };
+  }
+}
+
+/// A static month-grid placeholder: weekday bones and six rows of circles
+/// and short bars. It never loops, so reduced motion and the first load
+/// look the same.
+class _CalendarSkeleton extends StatelessWidget {
+  const _CalendarSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PircColorTokens.of(context);
+    final bone = colors['surface.subtle'];
+    Widget box(double width, double height, {bool circle = false}) => Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: bone,
+        shape: circle ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: circle ? null : BorderRadius.circular(height / 2),
+      ),
+    );
+    return ExcludeSemantics(
+      key: const ValueKey('calendar-skeleton'),
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(8, 12, 8, 16),
+        children: [
+          Row(
+            children: [
+              for (var i = 0; i < 7; i++)
+                Expanded(child: Center(child: box(20, 8))),
+            ],
+          ),
+          const SizedBox(height: 12),
+          for (var week = 0; week < 6; week++)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                children: [
+                  for (var day = 0; day < 7; day++)
+                    Expanded(
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            box(30, 30, circle: true),
+                            const SizedBox(height: 5),
+                            box(14, 4),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The 150 ms fade for calendar view, empty and content state changes:
+/// the standard ease with full motion, linear under reduced motion. Off
+/// returns the child without this wrapper.
+class _FastFade extends StatefulWidget {
+  const _FastFade({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_FastFade> createState() => _FastFadeState();
+}
+
+class _FastFadeState extends State<_FastFade>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: PircMotion.fast,
+  );
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final policy = PircMotionPolicy.of(context);
+    _controller.duration = policy.fadeDuration;
+    if (!_started) {
+      _started = true;
+      if (policy.isOff) {
+        _controller.value = 1;
+      } else {
+        _controller.forward(from: 0);
+      }
+    } else if (policy.isOff) {
+      _controller.value = 1;
+    } else if (!_controller.isAnimating && _controller.value < 1) {
+      _controller.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final policy = PircMotionPolicy.of(context);
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (context, child) => Opacity(
+        opacity: policy.fadeCurve
+            .transform(_controller.value.clamp(0.0, 1.0))
+            .clamp(0.0, 1.0),
+        child: child,
+      ),
     );
   }
 }
