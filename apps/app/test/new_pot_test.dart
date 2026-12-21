@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/chat/pot_draft.dart';
+import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
@@ -97,6 +98,8 @@ Future<(FakeGateway, _NewPot, ProviderContainer)> _pump(
   _NewPot? newPot,
   double width = 375,
   double height = 812,
+  bool reduceMotion = true,
+  PircMotionPreference? motion,
 }) async {
   final n = newPot ?? _NewPot();
   final gateway = n.install();
@@ -106,7 +109,15 @@ Future<(FakeGateway, _NewPot, ProviderContainer)> _pump(
     width: width,
     height: height,
     location: '/chat?open=new-pot',
-    reduceMotion: true,
+    saved: motion == null
+        ? null
+        : Saved(
+            prefs: {
+              PrefKeys.gatewayUrl: 'https://gateway.test/',
+              PrefKeys.motion: motion.name,
+            },
+          ),
+    reduceMotion: reduceMotion,
     overrides: [
       clockProvider.overrideWithValue(() => fixedNow),
       avatarPicturePickerProvider.overrideWithValue(() async => _picture),
@@ -978,6 +989,193 @@ void main() {
       expect(_location(container), '/chat');
     });
   });
+
+
+  group('step motion', () {
+    double dx(WidgetTester tester, String step) => tester
+        .getTopLeft(find.byKey(ValueKey('pot-step-$step')))
+        .dx;
+    double opacity(WidgetTester tester, String step) => tester
+        .widgetList<Opacity>(
+          find.ancestor(
+            of: find.byKey(ValueKey('pot-step-$step')),
+            matching: find.byType(Opacity),
+          ),
+        )
+        .first
+        .opacity;
+
+    Future<void> tapNoSettle(WidgetTester tester, Finder finder) async {
+      await tester.tap(finder);
+      await tester.pump();
+    }
+
+    appTest('forward and back slide with standard in the travel direction', (
+      tester,
+    ) async {
+      await _pump(tester, reduceMotion: false);
+      await _type(tester, 'pot-name', 'Researcher');
+      await tapNoSettle(tester, find.byKey(const ValueKey('pot-next')));
+      expect(find.byKey(const ValueKey('pot-step-look')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pot-step-work')), findsOneWidget);
+      expect(dx(tester, 'work'), greaterThan(0));
+      expect(dx(tester, 'look'), closeTo(0, 0.01));
+      await tester.pump(PircMotion.standard ~/ 2);
+      expect(dx(tester, 'work'), inExclusiveRange(0, PircSpacing.stackXl));
+      expect(dx(tester, 'look'), inExclusiveRange(-PircSpacing.stackXl, 0));
+      expect(opacity(tester, 'work'), inExclusiveRange(0, 1));
+      expect(opacity(tester, 'look'), inExclusiveRange(0, 1));
+      // The exiting form blocks taps and focus while it slides out.
+      expect(
+        tester
+            .widget<IgnorePointer>(
+              find
+                  .ancestor(
+                    of: find.byKey(const ValueKey('pot-step-look')),
+                    matching: find.byType(IgnorePointer),
+                  )
+                  .first,
+            )
+            .ignoring,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<ExcludeFocus>(
+              find
+                  .ancestor(
+                    of: find.byKey(const ValueKey('pot-step-look')),
+                    matching: find.byType(ExcludeFocus),
+                  )
+                  .first,
+            )
+            .excluding,
+        isTrue,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pot-step-look')), findsNothing);
+      expect(dx(tester, 'work'), closeTo(0, 0.01));
+
+      // Back slides the other way and keeps the draft.
+      await tapNoSettle(tester, find.byKey(const ValueKey('pot-back')));
+      expect(dx(tester, 'look'), lessThan(0));
+      expect(dx(tester, 'work'), closeTo(0, 0.01));
+      await tester.pump(PircMotion.standard ~/ 2);
+      expect(dx(tester, 'look'), inExclusiveRange(-PircSpacing.stackXl, 0));
+      expect(dx(tester, 'work'), inExclusiveRange(0, PircSpacing.stackXl));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pot-step-work')), findsNothing);
+      expect(find.text('Researcher'), findsOneWidget);
+    });
+
+    appTest('reduced motion fades only over fast and off jumps directly', (
+      tester,
+    ) async {
+      final (_, _, container) = await _pump(
+        tester,
+        reduceMotion: false,
+        motion: PircMotionPreference.reduced,
+      );
+      await _type(tester, 'pot-name', 'Researcher');
+      await tapNoSettle(tester, find.byKey(const ValueKey('pot-next')));
+      expect(dx(tester, 'work'), 0);
+      expect(dx(tester, 'look'), 0);
+      expect(opacity(tester, 'work'), lessThan(0.2));
+      await tester.pump(PircMotion.fast ~/ 2);
+      expect(dx(tester, 'work'), 0);
+      expect(dx(tester, 'look'), 0);
+      expect(opacity(tester, 'work'), closeTo(0.5, 0.1));
+      expect(opacity(tester, 'look'), closeTo(0.5, 0.1));
+      await tester.pump(PircMotion.fast ~/ 2);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pot-step-look')), findsNothing);
+
+      // Off puts the new step directly in place, with no old layer.
+      container
+          .read(motionPreferenceProvider.notifier)
+          .select(PircMotionPreference.off);
+      await tester.pumpAndSettle();
+      final next = find.byKey(const ValueKey('pot-next'));
+      await tester.ensureVisible(next);
+      await tester.pumpAndSettle();
+      await tapNoSettle(tester, next);
+      expect(find.byKey(const ValueKey('pot-step-work')), findsNothing);
+      expect(find.byKey(const ValueKey('pot-step-reach')), findsOneWidget);
+      expect(dx(tester, 'reach'), 0);
+      expect(opacity(tester, 'reach'), 1);
+    });
+
+    appTest('a preference change midway finishes at the new step', (
+      tester,
+    ) async {
+      final (_, _, container) = await _pump(tester, reduceMotion: false);
+      await _type(tester, 'pot-name', 'Researcher');
+      await tapNoSettle(tester, find.byKey(const ValueKey('pot-next')));
+      await tester.pump(PircMotion.standard ~/ 2);
+      expect(find.byKey(const ValueKey('pot-step-look')), findsOneWidget);
+      container
+          .read(motionPreferenceProvider.notifier)
+          .select(PircMotionPreference.reduced);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('pot-step-look')), findsNothing);
+      expect(find.byKey(const ValueKey('pot-step-work')), findsOneWidget);
+      expect(dx(tester, 'work'), 0);
+      expect(opacity(tester, 'work'), 1);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+
+    appTest('moving steps scrolls back to the top and keeps the draft', (
+      tester,
+    ) async {
+      await _pump(tester, reduceMotion: false, height: 420);
+      await _type(tester, 'pot-name', 'Researcher');
+      await _next(tester);
+      await _type(tester, 'pot-intro', 'Looks things up');
+      final scrollable = find
+          .descendant(
+            of: find.byKey(const ValueKey('pot-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final position = tester.state<ScrollableState>(scrollable).position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(0));
+      await _next(tester);
+      await tester.pumpAndSettle();
+      expect(position.pixels, 0);
+      await _back(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Looks things up'), findsOneWidget);
+    });
+
+    appTest('a refused create slides back to the step with the message', (
+      tester,
+    ) async {
+      final n = _NewPot()
+        ..refuse = apiError(
+          400,
+          'invalid_input',
+          'Unknown thinking level',
+        );
+      await _pump(tester, newPot: n, reduceMotion: false);
+      await _type(tester, 'pot-name', 'Researcher');
+      for (var i = 0; i < 3; i++) {
+        await _next(tester);
+      }
+      expect(_step(4), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('pot-next')));
+      // Wait for the refused create to settle back on step ④.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pumpAndSettle();
+      expect(_step(4), findsOneWidget);
+      expect(find.text('Unknown thinking level'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pot-error')), findsOneWidget);
+    });
+  });
+
 
   group('wide layouts', () {
     appTest('desktop keeps the steps 720 wide beside the list', (tester) async {

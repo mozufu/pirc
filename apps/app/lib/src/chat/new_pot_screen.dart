@@ -247,6 +247,40 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
         : name.isEmpty
         ? l10n.newPotCreatePlain
         : l10n.newPotCreate(name);
+    final stepContent = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (error != null)
+          Container(
+            key: const ValueKey('pot-error'),
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: colors['status.dangerSoft'],
+              borderRadius: BorderRadius.circular(PircRadius.md),
+            ),
+            child: Text(
+              error,
+              style: TextStyle(
+                fontSize: PircType.meta.size,
+                height: 20 / PircType.meta.size,
+                color: colors['status.danger'],
+              ),
+            ),
+          ),
+        section,
+        if (warn)
+          KeyedSubtree(
+            key: _warningKey,
+            child: CombinationWarning(
+              confirmed: _confirmed,
+              onChanged: _busy
+                  ? null
+                  : (value) => setState(() => _confirmed = value),
+            ),
+          ),
+      ],
+    );
     Widget narrow(Widget child) => Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720),
@@ -295,43 +329,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
                 controller: _scroll,
                 padding: const EdgeInsets.only(bottom: 16),
                 child: narrow(
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (error != null)
-                        Container(
-                          key: const ValueKey('pot-error'),
-                          margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors['status.dangerSoft'],
-                            borderRadius: BorderRadius.circular(PircRadius.md),
-                          ),
-                          child: Text(
-                            error,
-                            style: TextStyle(
-                              fontSize: PircType.meta.size,
-                              height: 20 / PircType.meta.size,
-                              color: colors['status.danger'],
-                            ),
-                          ),
-                        ),
-                      section,
-                      if (warn)
-                        KeyedSubtree(
-                          key: _warningKey,
-                          child: CombinationWarning(
-                            confirmed: _confirmed,
-                            onChanged: _busy
-                                ? null
-                                : (value) => setState(() => _confirmed = value),
-                          ),
-                        ),
-                    ],
-                  ),
+                  _StepSwitcher(step: _step, child: stepContent),
                 ),
               ),
             ),
@@ -357,6 +355,160 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+/// Slides the New pot steps in the direction of travel with the shared
+/// `standard` motion, or only fades over `fast` under reduced motion.
+///
+/// The previous step keeps its original element until the transition ends
+/// so its fields and draft are never remounted; while exiting it cannot be
+/// tapped, focused or read by a screen reader.
+class _StepSwitcher extends StatefulWidget {
+  const _StepSwitcher({required this.step, required this.child});
+
+  final int step;
+  final Widget child;
+
+  @override
+  State<_StepSwitcher> createState() => _StepSwitcherState();
+}
+
+class _StepSwitcherState extends State<_StepSwitcher>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    value: 1,
+  )..addStatusListener(_handleStatus);
+  Widget? _previous;
+  int? _previousStep;
+  int _direction = 1;
+  PircMotionLevel _level = PircMotionLevel.full;
+  bool _initialized = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final policy = PircMotionPolicy.of(context);
+    final was = _level;
+    _level = policy.level;
+    if (!_initialized) {
+      _initialized = true;
+      _configure(policy);
+      return;
+    }
+    if (was == policy.level) return;
+    _configure(policy);
+    if (!policy.isFull && _previous != null) {
+      // Reduced motion fades linearly; off jumps straight to the new step.
+      _controller.stop();
+      _controller.value = 1;
+      setState(() {
+        _previous = null;
+        _previousStep = null;
+      });
+    }
+  }
+
+  void _configure(PircMotionPolicy policy) {
+    _controller.duration = policy.isOff
+        ? Duration.zero
+        : policy.transition(PircMotion.standard);
+  }
+
+  @override
+  void didUpdateWidget(_StepSwitcher oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.step == widget.step) return;
+    final policy = PircMotionPolicy.of(context);
+    _configure(policy);
+    _direction = widget.step > oldWidget.step ? 1 : -1;
+    if (policy.isOff) {
+      _controller.stop();
+      _controller.value = 1;
+      _previous = null;
+      _previousStep = null;
+      return;
+    }
+    setState(() {
+      _previous = oldWidget.child;
+      _previousStep = oldWidget.step;
+    });
+    _controller.forward(from: 0);
+  }
+
+  void _handleStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && _previous != null && mounted) {
+      setState(() {
+        _previous = null;
+        _previousStep = null;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeStatusListener(_handleStatus);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final policy = PircMotionPolicy.of(context);
+    final outgoing = _previous;
+    if (outgoing == null || policy.isOff) return widget.child;
+    final curve = policy.transitionCurve(PircMotion.ease);
+    final distance = PircSpacing.stackXl;
+    Widget layer({
+      required Key key,
+      required Widget child,
+      required bool exiting,
+    }) => AnimatedBuilder(
+      key: key,
+      animation: _controller,
+      child: child,
+      builder: (context, child) {
+        final t = curve.transform(_controller.value.clamp(0.0, 1.0));
+        final opacity = exiting ? (1 - t).clamp(0.0, 1.0) : t;
+        final dx = policy.moves
+            ? (exiting ? -_direction * t : _direction * (1 - t)) * distance
+            : 0.0;
+        return IgnorePointer(
+          ignoring: exiting,
+          child: ExcludeFocus(
+            excluding: exiting,
+            child: ExcludeSemantics(
+              excluding: exiting,
+              child: Opacity(
+                opacity: opacity,
+                child: Transform.translate(
+                  offset: Offset(dx, 0),
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    return Stack(
+      alignment: Alignment.topCenter,
+      children: [
+        layer(
+          key: ValueKey('pot-step-layer-$_previousStep'),
+          child: outgoing,
+          exiting: true,
+        ),
+        layer(
+          key: ValueKey('pot-step-layer-${widget.step}'),
+          child: widget.child,
+          exiting: false,
+        ),
+      ],
     );
   }
 }
