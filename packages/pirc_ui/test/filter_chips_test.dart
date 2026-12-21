@@ -47,12 +47,16 @@ class _Host extends StatefulWidget {
     this.initial,
     this.revealSelected = false,
     this.padding = EdgeInsets.zero,
+    this.width = 375,
+    this.textScale = 1.0,
   });
 
   final List<FilterChipItem<String>> items;
   final String? initial;
   final bool revealSelected;
   final EdgeInsets padding;
+  final double width;
+  final double textScale;
 
   @override
   State<_Host> createState() => _HostState();
@@ -78,7 +82,13 @@ class _HostState extends State<_Host> {
     );
     return Align(
       alignment: Alignment.topLeft,
-      child: SizedBox(width: 375, child: chips),
+      child: MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          size: Size(widget.width, 500),
+          textScaler: TextScaler.linear(widget.textScale),
+        ),
+        child: SizedBox(width: widget.width, child: chips),
+      ),
     );
   }
 }
@@ -420,5 +430,165 @@ void main() {
     final jumpRect = tester.getRect(find.byKey(const ValueKey('i7')));
     expect(jumpRect.left, greaterThanOrEqualTo(0));
     expect(jumpRect.right, lessThanOrEqualTo(300));
+  });
+
+  testWidgets('a width change reveals a newly clipped active chip and does not '
+      'move the row when it is still visible', (tester) async {
+    const items = [
+      FilterChipItem('a', 'A', key: ValueKey('a')),
+      FilterChipItem('b', 'B', key: ValueKey('b')),
+      FilterChipItem('c', 'C', key: ValueKey('c')),
+      FilterChipItem('d', 'D', key: ValueKey('d')),
+      FilterChipItem('e', 'E', key: ValueKey('e')),
+    ];
+    await _pump(
+      tester,
+      _Host(items: items, initial: 'a', revealSelected: true, width: 200),
+      width: 200,
+    );
+    await tester.pumpAndSettle();
+    final scroll = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(FilterChips<String>),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(scroll.position.pixels, 0);
+    // Selecting a visible chip does not move the row.
+    await tester.tap(find.byKey(const ValueKey('d')));
+    await tester.pumpAndSettle();
+    expect(scroll.position.pixels, 0);
+    final original = tester.getRect(find.byKey(const ValueKey('d')));
+    expect(original.right, lessThanOrEqualTo(200));
+
+    await _pump(
+      tester,
+      _Host(items: items, initial: 'a', revealSelected: true, width: 140),
+      width: 140,
+    );
+    await tester.pumpAndSettle();
+    final target = original.right - 140;
+    expect(target, greaterThan(0));
+    expect(scroll.position.pixels, closeTo(target, 0.5));
+    final clipped = tester.getRect(find.byKey(const ValueKey('d')));
+    expect(clipped.left, closeTo(original.left - target, 0.5));
+    expect(clipped.right, closeTo(140, 0.5));
+
+    // Growing the strip again while D is already visible keeps the offset.
+    await _pump(
+      tester,
+      _Host(items: items, initial: 'a', revealSelected: true, width: 180),
+      width: 180,
+    );
+    await tester.pumpAndSettle();
+    expect(scroll.position.pixels, closeTo(target, 0.5));
+    final visible = tester.getRect(find.byKey(const ValueKey('d')));
+    expect(visible.left, closeTo(clipped.left, 0.5));
+    expect(visible.right, closeTo(clipped.right, 0.5));
+  });
+
+  testWidgets('larger text reveals a clipped active chip and leaves a visible '
+      'one in place', (tester) async {
+    const items = [
+      FilterChipItem('all', 'All', key: ValueKey('all')),
+      FilterChipItem('unread', 'Unread', key: ValueKey('unread')),
+      FilterChipItem('pots', 'Pots', key: ValueKey('pots')),
+      FilterChipItem('groups', 'Groups', key: ValueKey('groups')),
+    ];
+    await _pump(
+      tester,
+      _Host(items: items, initial: 'pots', revealSelected: true, width: 300),
+      width: 300,
+    );
+    await tester.pumpAndSettle();
+    final scroll = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(FilterChips<String>),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(scroll.position.pixels, 0);
+    expect(
+      tester.getRect(find.byKey(const ValueKey('pots'))).right,
+      lessThanOrEqualTo(300),
+    );
+
+    await _pump(
+      tester,
+      _Host(
+        items: items,
+        initial: 'pots',
+        revealSelected: true,
+        width: 300,
+        textScale: 1.3,
+      ),
+      width: 300,
+    );
+    await tester.pumpAndSettle();
+    expect(scroll.position.pixels, greaterThan(0));
+    final revealed = tester.getRect(find.byKey(const ValueKey('pots')));
+    expect(revealed.left, greaterThanOrEqualTo(0));
+    expect(revealed.right, lessThanOrEqualTo(300));
+
+    // Selecting a different chip that already fits keeps the same offset.
+    final before = scroll.position.pixels;
+    await tester.tap(find.byKey(const ValueKey('unread')));
+    await tester.pumpAndSettle();
+    expect(scroll.position.pixels, before);
+    final visible = tester.getRect(find.byKey(const ValueKey('unread')));
+    expect(visible.left, greaterThanOrEqualTo(0));
+    expect(visible.right, lessThanOrEqualTo(300));
+  });
+
+  testWidgets('manual scrolling cancels the reveal and is not overridden by '
+      'later width or text changes', (tester) async {
+    final items = [
+      for (var i = 0; i < 10; i++)
+        FilterChipItem('i$i', 'Item $i', key: ValueKey('i$i')),
+    ];
+    await _pump(
+      tester,
+      _Host(
+        items: items,
+        initial: 'i7',
+        revealSelected: true,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        width: 300,
+      ),
+      width: 300,
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final scroll = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(FilterChips<String>),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(scroll.position.pixels, greaterThan(0));
+
+    // Drag back toward the start while the reveal animation is running.
+    await tester.drag(find.byType(FilterChips<String>), const Offset(500, 0));
+    await tester.pumpAndSettle();
+    final manualOffset = scroll.position.pixels;
+    expect(manualOffset, 0);
+    expect(find.byKey(const ValueKey('i7')), findsNothing);
+
+    await _pump(
+      tester,
+      _Host(
+        items: items,
+        initial: 'i7',
+        revealSelected: true,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        width: 280,
+        textScale: 1.2,
+      ),
+      width: 280,
+    );
+    await tester.pumpAndSettle();
+    expect(scroll.position.pixels, manualOffset);
+    expect(find.byKey(const ValueKey('i7')), findsNothing);
   });
 }

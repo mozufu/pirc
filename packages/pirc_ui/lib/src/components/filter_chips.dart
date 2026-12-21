@@ -78,8 +78,14 @@ class FilterChips<T> extends StatefulWidget {
 class _FilterChipsState<T> extends State<FilterChips<T>> {
   final _scroll = ScrollController(debugLabel: 'filter chips');
   final _labelWidths = <T, ({String signature, double width})>{};
-  bool _revealScheduled = false;
+  int? _scheduledEpoch;
+  int _revealEpoch = 0;
   int _revealPasses = 0;
+  bool _revealAnimating = false;
+  bool _programmaticJump = false;
+  bool _manualScroll = false;
+  double? _lastWidth;
+  String? _lastGeometry;
 
   @override
   void initState() {
@@ -99,9 +105,11 @@ class _FilterChipsState<T> extends State<FilterChips<T>> {
                 oldWidget.items[i].value != widget.items[i].value)
               i,
         ].isNotEmpty;
-    if (oldWidget.selected != widget.selected || keysChanged) {
-      _revealPasses = 0;
-      _scheduleReveal();
+    if (oldWidget.selected != widget.selected ||
+        keysChanged ||
+        !oldWidget.revealSelected) {
+      _manualScroll = false;
+      _restartReveal();
     }
   }
 
@@ -111,21 +119,65 @@ class _FilterChipsState<T> extends State<FilterChips<T>> {
     super.dispose();
   }
 
+  void _restartReveal() {
+    _revealEpoch++;
+    _revealPasses = 0;
+    _scheduleReveal();
+  }
+
   void _scheduleReveal() {
-    if (_revealScheduled) return;
-    _revealScheduled = true;
+    final epoch = _revealEpoch;
+    if (_scheduledEpoch == epoch) return;
+    _scheduledEpoch = epoch;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _revealScheduled = false;
+      if (_scheduledEpoch == epoch) _scheduledEpoch = null;
       if (!mounted || !widget.revealSelected || !_scroll.hasClients) return;
-      _reveal();
+      if (epoch != _revealEpoch || _manualScroll) return;
+      _stopRevealAnimation();
+      _reveal(epoch);
     });
+  }
+
+  void _stopRevealAnimation() {
+    if (!_revealAnimating) return;
+    _revealAnimating = false;
+    if (!_scroll.hasClients) return;
+    _programmaticJump = true;
+    try {
+      _scroll.jumpTo(_scroll.position.pixels);
+    } finally {
+      _programmaticJump = false;
+    }
+  }
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    final dragged =
+        (notification is ScrollStartNotification &&
+            notification.dragDetails != null) ||
+        (notification is ScrollUpdateNotification &&
+            notification.dragDetails != null);
+    final manualUpdate =
+        notification is ScrollUpdateNotification &&
+        notification.dragDetails == null &&
+        !_revealAnimating &&
+        !_programmaticJump;
+    if (!dragged && !manualUpdate) return false;
+    _revealAnimating = false;
+    if (!_manualScroll) {
+      _manualScroll = true;
+      _revealEpoch++;
+      _revealPasses = 0;
+    }
+    return false;
   }
 
   /// Scrolls the selected chip into view with `standard` / `ease` (or jumps
   /// under reduced motion and when motion is off). Chip widths are measured
   /// with the same text painter as the labels, so a chip beyond the lazily
-  /// built part of the row is found too.
-  void _reveal() {
+  /// built part of the row is found too. A visible chip keeps the current
+  /// offset; manual scrolling cancels the reveal and stays respected.
+  void _reveal(int epoch) {
+    if (_manualScroll || epoch != _revealEpoch) return;
     final index = widget.items.indexWhere(
       (item) => item.value == widget.selected,
     );
@@ -162,34 +214,58 @@ class _FilterChipsState<T> extends State<FilterChips<T>> {
     _revealPasses++;
     final policy = PircMotionPolicy.of(context);
     if (policy.moves) {
+      _revealAnimating = true;
       _scroll
           .animateTo(
             target,
             duration: PircMotion.standard,
             curve: PircMotion.ease,
           )
-          .whenComplete(_continueReveal);
+          .whenComplete(() {
+            if (epoch != _revealEpoch) return;
+            _revealAnimating = false;
+            if (!_manualScroll) _continueReveal(epoch);
+          });
     } else {
-      _scroll.jumpTo(target);
-      _continueReveal();
+      _programmaticJump = true;
+      try {
+        _scroll.jumpTo(target);
+      } finally {
+        _programmaticJump = false;
+      }
+      if (epoch == _revealEpoch && !_manualScroll) _continueReveal(epoch);
     }
   }
 
   /// A lazily built horizontal list estimates its extent from the children
   /// already laid out. After a scroll reveals more items, check the selected
   /// chip once more so it ends up fully in view.
-  void _continueReveal() {
-    if (!mounted) return;
+  void _continueReveal(int epoch) {
+    if (!mounted || epoch != _revealEpoch || _manualScroll) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _scheduleReveal();
+      if (!mounted || !widget.revealSelected || !_scroll.hasClients) return;
+      if (epoch != _revealEpoch || _manualScroll) return;
+      _reveal(epoch);
     });
     WidgetsBinding.instance.scheduleFrame();
+  }
+
+  String _layoutSignature(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    return [
+      Directionality.maybeOf(context)?.name ?? '',
+      scaler.scale(PircType.bodySmall.size),
+      scaler.scale(PircType.captionSmall.size),
+      for (final item in widget.items)
+        '${item.label}\u0000${item.count ?? 0}\u0000${item.leading != null}',
+    ].join('\u0001');
   }
 
   String _labelSignature(BuildContext context, FilterChipItem<T> item) {
     final scaler = MediaQuery.textScalerOf(context);
     return '${item.label}|${item.count ?? 0}|'
-        '${Directionality.of(context).name}|${scaler.scale(1)}';
+        '${Directionality.of(context).name}|'
+        '${scaler.scale(PircType.bodySmall.size)}';
   }
 
   /// Locks a chip's label width to its first laid-out selection state so
@@ -215,31 +291,53 @@ class _FilterChipsState<T> extends State<FilterChips<T>> {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    return SizedBox(
-      height: widget.height,
-      child: ListView.separated(
-        controller: _scroll,
-        scrollDirection: Axis.horizontal,
-        padding: widget.padding,
-        itemCount: widget.items.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 6),
-        itemBuilder: (context, index) {
-          final item = widget.items[index];
-          final on = item.value == widget.selected;
-          final labelWidth = _labelWidth(context, item, selected: on);
-          return Center(
-            child: _AnimatedFilterChip(
-              key: ValueKey<Object?>(item.value),
-              item: item,
-              selected: on,
-              colors: colors,
-              labelWidth: labelWidth,
-              chipHeight: widget.chipHeight,
-              onTap: () => widget.onSelected(item.value),
+    final geometry = _layoutSignature(context);
+    if (_lastGeometry != null &&
+        _lastGeometry != geometry &&
+        widget.revealSelected &&
+        !_manualScroll) {
+      _restartReveal();
+    }
+    _lastGeometry = geometry;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.hasBoundedWidth ? constraints.maxWidth : null;
+        if (width != null &&
+            _lastWidth != null &&
+            (width - _lastWidth!).abs() > 0.5) {
+          if (widget.revealSelected && !_manualScroll) _restartReveal();
+        }
+        if (width != null) _lastWidth = width;
+        return SizedBox(
+          height: widget.height,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onScrollNotification,
+            child: ListView.separated(
+              controller: _scroll,
+              scrollDirection: Axis.horizontal,
+              padding: widget.padding,
+              itemCount: widget.items.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
+              itemBuilder: (context, index) {
+                final item = widget.items[index];
+                final on = item.value == widget.selected;
+                final labelWidth = _labelWidth(context, item, selected: on);
+                return Center(
+                  child: _AnimatedFilterChip(
+                    key: ValueKey<Object?>(item.value),
+                    item: item,
+                    selected: on,
+                    colors: colors,
+                    labelWidth: labelWidth,
+                    chipHeight: widget.chipHeight,
+                    onTap: () => widget.onSelected(item.value),
+                  ),
+                );
+              },
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 }
