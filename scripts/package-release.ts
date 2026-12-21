@@ -101,7 +101,7 @@ if (webArchive) {
   webBuild = path.join(input, webName, 'web');
 } else {
   // Resolve the Dart workspace exactly as pubspec.lock records it, then build the bundle
-  // with the same script CI uses (self-hosted CanvasKit and fonts, no service worker).
+  // with the same script CI uses (self-hosted CanvasKit and fonts, the app's own service worker).
   run([flutter, 'pub', 'get', '--enforce-lockfile'], root, flutterEnv);
   run(['bash', path.join(root, 'apps/app/tool/build_web.sh'), '--no-pub'], root, flutterEnv);
 }

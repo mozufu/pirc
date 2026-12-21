@@ -27,7 +27,7 @@ credentials/state never enter that build. The web source (the Dart workspace:
 `apps/app` and the packages it uses) is separately allowlisted in `web.nix`. The
 bundle is built with `flutter344.buildFlutterApplication` for the Web target, from the
 hosted packages `pubspec.lock` names, by the same `apps/app/tool/build_web.sh` that CI
-and the release script run (self-hosted CanvasKit and fonts, no service worker).
+and the release script run (self-hosted CanvasKit and fonts, the app's own service worker).
 Reading `pubspec.lock` is import-from-derivation, so evaluation builds a small
 YAML-to-JSON step.
 

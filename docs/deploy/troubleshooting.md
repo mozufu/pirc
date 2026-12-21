@@ -72,8 +72,8 @@ Symptoms first, then the cause and the command that confirms it. Log locations: 
 
 ## Web client
 
-| Symptom                                   | Cause and fix                                                                                                                                                      |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The page still shows the previous version | The static server sent cacheable headers for `index.html`/`sw.js`, or a waiting service worker. Serve them `no-cache`; reload, or unregister `/sw.js` in DevTools. |
-| "reset" / snapshot refetch loops          | The client's cursor is from another runner epoch (a node or gateway restarted). One refetch is normal; loops suggest two gateways behind one proxy.                |
-| Notifications never arrive                | Push needs https (or localhost); a LAN distributor on http needs `PIRC_PUSH_ALLOW_HTTP=true`; changing the VAPID key invalidated subscriptions.                    |
+| Symptom                                   | Cause and fix                                                                                                                                                                                                                                                           |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The page still shows the previous version | The static server sent cacheable headers for `index.html`/`sw.js`, or a waiting service worker: a new build takes over when every tab of the old one is closed. Serve them `no-cache`; close all tabs of the app and open it again, or unregister `/sw.js` in DevTools. |
+| "reset" / snapshot refetch loops          | The client's cursor is from another runner epoch (a node or gateway restarted). One refetch is normal; loops suggest two gateways behind one proxy.                                                                                                                     |
+| Notifications never arrive                | Push needs https (or localhost); a LAN distributor on http needs `PIRC_PUSH_ALLOW_HTTP=true`; changing the VAPID key invalidated subscriptions.                                                                                                                         |

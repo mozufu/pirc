@@ -7,11 +7,13 @@
 #
 #   --no-web-resources-cdn  CanvasKit is served from the bundle (build/web/canvaskit),
 #                           not from www.gstatic.com.
-#   --pwa-strategy=none     No generated service worker. The flag is deprecated
+#   --pwa-strategy=none     No service worker of Flutter's own (it caches by file
+#                           name and would hold old builds). The flag is deprecated
 #                           (flutter/flutter#156910) but still works in the pinned
-#                           Flutter; web/flutter_bootstrap.js registers no worker
-#                           either, so dropping the flag once Flutter removes it
-#                           changes nothing at run time.
+#                           Flutter; the app's own worker (web/sw.js, filled in by
+#                           tool/generate_web_sw.py below) is registered by
+#                           web/flutter_bootstrap.js, so dropping the flag once
+#                           Flutter removes it changes nothing at run time.
 #
 # Fonts: the engine's fallback fonts are mirrored in web/fonts; the check below
 # fails if a Flutter upgrade made the engine name slices that are not mirrored.
@@ -27,6 +29,9 @@ python3 -I tool/mirror_web_fonts.py --check
 # Generated files the bundle does not use: an empty service worker stub and the
 # build marker.
 rm -f build/web/flutter_service_worker.js build/web/.last_build_id
+
+# The app's service worker: the build's static files and an id made from them.
+python3 -I tool/generate_web_sw.py
 
 # CanvasKit must come from the bundle. (flutter.js still names www.gstatic.com as
 # the fallback for a build without `useLocalCanvasKit`; it is never used here.)

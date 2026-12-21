@@ -19,6 +19,7 @@ let
       ../apps/app/web
       ../apps/app/tool/build_web.sh
       ../apps/app/tool/mirror_web_fonts.py
+      ../apps/app/tool/generate_web_sw.py
       ../packages/pirc_client/pubspec.yaml
       ../packages/pirc_client/lib
       ../packages/pirc_render/pubspec.yaml
@@ -40,8 +41,9 @@ flutter344.buildFlutterApplication {
   targetFlutterPlatform = "web";
   autoPubspecLock = ../pubspec.lock;
   nativeBuildInputs = [ python3 ];
-  # The same script CI and the release use: self-hosted CanvasKit and fonts, no
-  # service worker. It runs in the app directory, inside the Dart workspace.
+  # The same script CI and the release use: self-hosted CanvasKit and fonts, the
+  # app's own service worker, written for the build. It runs in the app
+  # directory, inside the Dart workspace.
   buildPhase = ''
     runHook preBuild
     bash apps/app/tool/build_web.sh --no-pub

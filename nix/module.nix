@@ -868,8 +868,11 @@ in
         # modification time, so the ETag and Last-Modified nginx derives from it and
         # the size would let a conditional request keep the old bytes of a new build
         # of the same size (main.dart.js, an asset or an entry file alike).
-        # sw.js is listed although no service worker is shipped: asking for it gets a
-        # 404, not index.html.
+        # sw.js is the app shell's service worker (apps/app/web/sw.js). It is
+        # listed here so it is always revalidated, with no validators: a browser
+        # checks it for a new build on each start, and an old copy kept anywhere
+        # would hold back the new build. It sits at the root, so its scope is the
+        # whole app; it never sees /api/ or /node/ (it ignores them itself).
         locations."~ ^/(?:index\\.html|flutter_bootstrap\\.js|flutter\\.js|version\\.json|manifest\\.json|sw\\.js)$" =
           {
             extraConfig = ''

@@ -5,7 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// The Web bundle's page and bootstrap (web/index.html, web/flutter_bootstrap.js)
 /// must keep working under the page's own Content-Security-Policy: no inline
-/// script, no third-party host, no service worker. tool/build_web.sh and
+/// script, no third-party host, and a service worker that touches nothing but
+/// the app's own static files. tool/build_web.sh and
 /// docs/deploy/reverse-proxy.md describe the same rules.
 void main() {
   final index = File('web/index.html').readAsStringSync();
@@ -68,14 +69,37 @@ void main() {
     expect(directives['connect-src'], ["'self'"]);
   });
 
-  test('the bootstrap is external, self-hosts fonts and has no worker', () {
+  test('the bootstrap is external, self-hosts fonts, registers only sw.js', () {
     expect(index, contains('src="flutter_bootstrap.js"'));
     expect(bootstrap, contains('{{flutter_js}}'));
     expect(bootstrap, contains('{{flutter_build_config}}'));
     expect(bootstrap, contains('fontFallbackBaseUrl'));
     expect(bootstrap, isNot(contains('gstatic')));
+    // Flutter's own worker stays off; the app's is registered after the first
+    // frame, from the root, with no other script.
     expect(bootstrap, isNot(contains('serviceWorkerSettings:')));
-    expect(File('web/sw.js').existsSync(), isFalse);
+    expect(bootstrap, contains("register('sw.js'"));
+    expect(bootstrap, contains('flutter-first-frame'));
+    expect(RegExp(r'\.register\(').allMatches(bootstrap), hasLength(1));
+    expect(index, contains("worker-src 'self'"));
+  });
+
+  test('the worker template never answers the Gateway or the proxy', () {
+    final worker = File('web/sw.js').readAsStringSync();
+    // Filled in by tool/generate_web_sw.py, once each.
+    expect("'__PIRC_BUILD__'".allMatches(worker), hasLength(1));
+    expect('/* PIRC_MANIFEST */ null'.allMatches(worker), hasLength(1));
+    // Only a GET of this origin reaches a handler, and the Gateway's and the
+    // proxy's paths are left to the network.
+    expect(worker, contains("request.method !== 'GET'"));
+    expect(worker, contains('url.origin !== self.location.origin'));
+    expect(worker, contains("'api/', 'node/', '_pirc_auth'"));
+    // It sets no worker to take over a page that is already running.
+    final code = worker.replaceAll(RegExp(r'//.*'), '');
+    expect(code, isNot(contains('skipWaiting')));
+    expect(code, isNot(contains('clients.claim')));
+    // A cached answer is never an API answer or a redirect.
+    expect(code, contains('response.redirected'));
   });
 
   test('mirrored fallback fonts carry their licence', () {
