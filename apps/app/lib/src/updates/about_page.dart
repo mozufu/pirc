@@ -378,6 +378,7 @@ class _Settings extends ConsumerStatefulWidget {
 
 class _SettingsState extends ConsumerState<_Settings> {
   var _busy = false;
+  var _checking = false;
 
   /// The settings a change returned, until a newer report shows them.
   UpdateSettings? _changed;
@@ -408,7 +409,7 @@ class _SettingsState extends ConsumerState<_Settings> {
     bool hapticOnSuccess = false,
   }) async {
     final api = ref.read(connectionProvider).connection?.api;
-    if (api == null || _busy) return;
+    if (api == null || _busy || _checking || _failureUnknown) return;
     setState(() {
       _busy = true;
       _failure = null;
@@ -420,10 +421,12 @@ class _SettingsState extends ConsumerState<_Settings> {
       await action(UpdatesApi(api));
       if (hapticOnSuccess && mounted) PircHaptics.light(context);
     } on PircException catch (error) {
-      if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!mounted) return;
-      PircHaptics.light(context);
+      final routed = ref.read(connectionProvider.notifier).report(error);
+      if (!mounted) return;
+      if (routed) return;
       final unknown = error is TransportException;
+      if (!unknown) PircHaptics.light(context);
       final text = unknown
           ? l10n.updatesOutcomeUnknown
           : error is ApiError && error.status == 429
@@ -447,21 +450,31 @@ class _SettingsState extends ConsumerState<_Settings> {
     }
   }
 
-  /// Only reads the update state again; never repeats the failed action.
-  void _checkUpdates() {
-    if (!mounted) return;
-    setState(() {
-      _failure = null;
-      _failureUnknown = false;
-      _failureRetry = null;
-    });
+  /// Only reads the update state again; retains an unknown outcome until
+  /// the read succeeds so the failed action cannot be sent again meanwhile.
+  Future<void> _checkUpdates() async {
+    if (!mounted || _checking || _busy) return;
+    setState(() => _checking = true);
     ref.invalidate(updatesProvider);
+    try {
+      await ref.read(updatesProvider.future);
+      if (!mounted) return;
+      setState(() {
+        _checking = false;
+        _failure = null;
+        _failureUnknown = false;
+        _failureRetry = null;
+      });
+    } on Object {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final settings = _settings;
+    final locked = _busy || _checking || _failureUnknown;
     final group = SettingsGroup(
       children: [
         SwitchListTile(
@@ -469,7 +482,7 @@ class _SettingsState extends ConsumerState<_Settings> {
           title: Text(l10n.updatesCheckSetting),
           subtitle: Text(l10n.updatesCheckSettingNote),
           value: settings.checkForUpdates,
-          onChanged: _busy
+          onChanged: locked
               ? null
               : (value) => unawaited(_change(checkForUpdates: value)),
         ),
@@ -477,13 +490,13 @@ class _SettingsState extends ConsumerState<_Settings> {
           key: const Key('updates-prerelease-setting'),
           title: Text(l10n.updatesPrereleaseSetting),
           value: settings.alsoOfferPrereleases,
-          onChanged: _busy
+          onChanged: locked
               ? null
               : (value) => unawaited(_change(alsoOfferPrereleases: value)),
         ),
         ListTile(
           key: const Key('updates-check-now'),
-          enabled: !_busy,
+          enabled: !locked,
           leading: const Icon(Icons.refresh),
           title: Text(l10n.updatesCheckNow),
           onTap: () => unawaited(_run((api) => api.checkNow())),
@@ -508,7 +521,9 @@ class _SettingsState extends ConsumerState<_Settings> {
                 ? l10n.retry
                 : null,
             actionKey: const ValueKey('updates-settings-action'),
-            onAction: _failureUnknown ? _checkUpdates : _failureRetry,
+            onAction: _failureUnknown
+                ? (_checking || _busy ? null : _checkUpdates)
+                : (_busy || _checking ? null : _failureRetry),
           ),
         ),
         group,

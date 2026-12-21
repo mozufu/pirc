@@ -1,6 +1,9 @@
 // plans/updates.md step 2: the About and updates page, the advisory banner
 // on the Chat and Work tabs, and the 426 page that names the release.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/hints.dart';
@@ -352,6 +355,128 @@ void main() {
         find.byKey(const ValueKey('updates-settings-error')),
         findsNothing,
       );
+    });
+
+    appTest(
+      'a delayed or failed update check retains unknown and never checks twice',
+      (tester) async {
+        final gateway = _gateway(updatesJson());
+        final originalRead = gateway.json.remove('GET /api/updates')!;
+        Completer<ApiResponse?>? heldRead;
+        gateway.routes.insert(0, (request) {
+          if (request.method == 'GET' && request.path == '/api/updates') {
+            final held = heldRead;
+            return held != null
+                ? held.future
+                : reply(200, originalRead(request));
+          }
+          return null;
+        });
+        gateway.json['POST /api/updates/check'] = (_) =>
+            throw const TransportException('response lost');
+        await pumpApp(
+          tester,
+          gateway: gateway,
+          location: '/settings/about',
+          overrides: [_clock],
+        );
+        await _tapVisible(tester, find.byKey(const Key('updates-check-now')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('updates-settings-error')),
+          findsOneWidget,
+        );
+        final posts = gateway.sent('POST', '/api/updates/check').length;
+        expect(posts, 1);
+        expect(
+          tester
+              .widget<ListTile>(find.byKey(const Key('updates-check-now')))
+              .enabled,
+          isFalse,
+        );
+
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        final reads = gateway.sent('GET', '/api/updates').length;
+        await tester.tap(find.byKey(const ValueKey('updates-settings-action')));
+        await tester.pump();
+        expect(gateway.sent('GET', '/api/updates').length, reads + 1);
+        expect(
+          find.byKey(const ValueKey('updates-settings-error')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('updates-settings-action')),
+              )
+              .onPressed,
+          isNull,
+        );
+
+        pending.completeError(const TransportException('still lost'));
+        heldRead = null;
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('updates-settings-error')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Not sure this reached the Gateway. The update state was read '
+            'again.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('updates-settings-action')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(gateway.sent('POST', '/api/updates/check').length, posts);
+
+        await _tapVisible(
+          tester,
+          find.byKey(const ValueKey('updates-settings-action')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('updates-settings-error')),
+          findsNothing,
+        );
+        expect(gateway.sent('POST', '/api/updates/check').length, posts);
+      },
+    );
+
+    appTest('an unknown update check does not buzz', (tester) async {
+      final calls = <MethodCall>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') calls.add(call);
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final gateway = _gateway(updatesJson());
+      gateway.json['POST /api/updates/check'] = (_) =>
+          throw const TransportException('response lost');
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        location: '/settings/about',
+        overrides: [_clock],
+      );
+      await _tapVisible(tester, find.byKey(const Key('updates-check-now')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('updates-settings-error')),
+        findsOneWidget,
+      );
+      expect(calls, isEmpty);
     });
 
     appTest('release texts follow the language', (tester) async {
