@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -303,6 +305,363 @@ void main() {
         posts,
       );
       expect(find.byKey(const ValueKey('project-rules-error')), findsNothing);
+    },
+  );
+
+  appTest(
+    'a delayed or failed project removal check keeps its notice and never removes twice',
+    (tester) async {
+      final calls = <MethodCall>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') calls.add(call);
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final g = await _project(tester);
+      final originalRead = g.json.remove('GET /api/workspaces')!;
+      Completer<ApiResponse?>? heldRead;
+      g.routes.insert(0, (request) {
+        if (request.method == 'GET' && request.path == '/api/workspaces') {
+          final held = heldRead;
+          return held != null ? held.future : reply(200, originalRead(request));
+        }
+        return null;
+      });
+      g.json['DELETE /api/workspaces/laptop%3Apirc'] = (_) =>
+          throw const TransportException('response lost');
+      await tester.tap(find.byTooltip('More actions').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove project…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('project-error')), findsOneWidget);
+      expect(calls, isEmpty);
+      final deletes = g.sent('DELETE', '/api/workspaces/laptop%3Apirc').length;
+      expect(deletes, 1);
+
+      final pending = Completer<ApiResponse?>();
+      heldRead = pending;
+      final reads = g.sent('GET', '/api/workspaces').length;
+      await tester.tap(find.byKey(const ValueKey('project-error-action')));
+      await tester.pump();
+      expect(g.sent('GET', '/api/workspaces').length, reads + 1);
+      expect(find.byKey(const ValueKey('project-error')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('project-error-action')),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      pending.completeError(const TransportException('still lost'));
+      heldRead = null;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('project-error')), findsOneWidget);
+      expect(
+        find.text(
+          'Not sure the project was removed. Check the list; it was not '
+          'removed again.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('project-error-action')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(g.sent('DELETE', '/api/workspaces/laptop%3Apirc').length, deletes);
+      expect(calls, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('project-error-action')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('project-error')), findsNothing);
+      expect(g.sent('DELETE', '/api/workspaces/laptop%3Apirc').length, deletes);
+    },
+  );
+
+  appTest(
+    'a delayed or failed resource check keeps its notice and never patches twice',
+    (tester) async {
+      final g = await _project(tester);
+      await tester.tap(find.text('Resources'));
+      await tester.pumpAndSettle();
+      final originalRead = g.json.remove(
+        'GET /api/workspaces/laptop%3Apirc/capabilities',
+      )!;
+      Completer<ApiResponse?>? heldRead;
+      g.routes.insert(0, (request) {
+        if (request.method == 'GET' &&
+            request.path == '/api/workspaces/laptop%3Apirc/capabilities') {
+          final held = heldRead;
+          return held != null ? held.future : reply(200, originalRead(request));
+        }
+        return null;
+      });
+      g.json['PATCH /api/workspaces/laptop%3Apirc/capabilities'] = (_) =>
+          throw const TransportException('response lost');
+      await tester.tap(find.text('Search the web'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('project-resources-error')),
+        findsOneWidget,
+      );
+      final patches = g
+          .sent('PATCH', '/api/workspaces/laptop%3Apirc/capabilities')
+          .length;
+      expect(patches, 1);
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.widgetWithText(SwitchListTile, 'Search the web'),
+            )
+            .onChanged,
+        isNull,
+      );
+
+      final pending = Completer<ApiResponse?>();
+      heldRead = pending;
+      final reads = g
+          .sent('GET', '/api/workspaces/laptop%3Apirc/capabilities')
+          .length;
+      await tester.tap(find.byKey(const ValueKey('project-resources-check')));
+      await tester.pump();
+      expect(
+        g.sent('GET', '/api/workspaces/laptop%3Apirc/capabilities').length,
+        reads + 1,
+      );
+      expect(
+        find.byKey(const ValueKey('project-resources-error')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('project-resources-check')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.widgetWithText(SwitchListTile, 'Search the web'),
+            )
+            .onChanged,
+        isNull,
+      );
+
+      pending.completeError(const TransportException('still lost'));
+      heldRead = null;
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('project-resources-error')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('project-resources-check')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.widgetWithText(SwitchListTile, 'Search the web'),
+            )
+            .onChanged,
+        isNull,
+      );
+      expect(
+        g.sent('PATCH', '/api/workspaces/laptop%3Apirc/capabilities').length,
+        patches,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('project-resources-check')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('project-resources-error')),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.widgetWithText(SwitchListTile, 'Search the web'),
+            )
+            .onChanged,
+        isNotNull,
+      );
+      expect(
+        g.sent('PATCH', '/api/workspaces/laptop%3Apirc/capabilities').length,
+        patches,
+      );
+    },
+  );
+
+  appTest('a pending resource change ignores another tap and disposal', (
+    tester,
+  ) async {
+    final g = await _project(tester);
+    await tester.tap(find.text('Resources'));
+    await tester.pumpAndSettle();
+    g.json.remove('PATCH /api/workspaces/laptop%3Apirc/capabilities');
+    final pending = Completer<ApiResponse?>();
+    g.routes.insert(0, (request) {
+      if (request.method == 'PATCH' &&
+          request.path == '/api/workspaces/laptop%3Apirc/capabilities') {
+        return pending.future;
+      }
+      return null;
+    });
+    await tester.tap(find.text('Search the web'));
+    await tester.pump();
+    expect(
+      g.sent('PATCH', '/api/workspaces/laptop%3Apirc/capabilities'),
+      hasLength(1),
+    );
+    await tester.tap(find.text('Search the web'), warnIfMissed: false);
+    await tester.pump();
+    expect(
+      g.sent('PATCH', '/api/workspaces/laptop%3Apirc/capabilities'),
+      hasLength(1),
+    );
+    await disposeApp(tester);
+    pending.completeError(const TransportException('response lost'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(
+      g.sent('PATCH', '/api/workspaces/laptop%3Apirc/capabilities'),
+      hasLength(1),
+    );
+  });
+
+  appTest(
+    'a delayed or failed trust check keeps its notice and never trusts twice',
+    (tester) async {
+      final g = await _project(tester);
+      await tester.tap(find.text('Rules'));
+      await tester.pumpAndSettle();
+      final originalRead = g.json.remove(
+        'GET /api/workspaces/laptop%3Apirc/project-config',
+      )!;
+      Completer<ApiResponse?>? heldRead;
+      g.routes.insert(0, (request) {
+        if (request.method == 'GET' &&
+            request.path == '/api/workspaces/laptop%3Apirc/project-config') {
+          final held = heldRead;
+          return held != null ? held.future : reply(200, originalRead(request));
+        }
+        return null;
+      });
+      g.json['POST /api/workspaces/laptop%3Apirc/project-trust'] = (_) =>
+          throw const TransportException('response lost');
+      await tester.tap(find.text('Trust'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('project-rules-error')), findsOneWidget);
+      final posts = g
+          .sent('POST', '/api/workspaces/laptop%3Apirc/project-trust')
+          .length;
+      expect(posts, 1);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.ancestor(
+                of: find.text('Trust'),
+                matching: find.byType(FilledButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      final pending = Completer<ApiResponse?>();
+      heldRead = pending;
+      final reads = g
+          .sent('GET', '/api/workspaces/laptop%3Apirc/project-config')
+          .length;
+      await tester.tap(find.byKey(const ValueKey('project-rules-check')));
+      await tester.pump();
+      expect(
+        g.sent('GET', '/api/workspaces/laptop%3Apirc/project-config').length,
+        reads + 1,
+      );
+      expect(find.byKey(const ValueKey('project-rules-error')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('project-rules-check')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.ancestor(
+                of: find.text('Trust'),
+                matching: find.byType(FilledButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      pending.completeError(const TransportException('still lost'));
+      heldRead = null;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('project-rules-error')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('project-rules-check')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.ancestor(
+                of: find.text('Trust'),
+                matching: find.byType(FilledButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        g.sent('POST', '/api/workspaces/laptop%3Apirc/project-trust').length,
+        posts,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('project-rules-check')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('project-rules-error')), findsNothing);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.ancestor(
+                of: find.text('Trust'),
+                matching: find.byType(FilledButton),
+              ),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        g.sent('POST', '/api/workspaces/laptop%3Apirc/project-trust').length,
+        posts,
+      );
     },
   );
 

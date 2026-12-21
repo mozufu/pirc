@@ -8,6 +8,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import 'work_data.dart';
@@ -50,21 +51,36 @@ class ProjectScreen extends ConsumerStatefulWidget {
 
 class _ProjectScreenState extends ConsumerState<ProjectScreen> {
   ({String text, bool unknown, VoidCallback? retry})? _failure;
+  bool _removing = false;
+  bool _checkingRemove = false;
+
+  bool get _removeLocked =>
+      _removing || _checkingRemove || (_failure?.unknown ?? false);
 
   /// Only reads the project list again; if the project is gone it leaves.
+  /// The unknown outcome and its notice stay until a fresh read resolves it.
   Future<void> _checkRemove() async {
-    if (!mounted) return;
-    final previous = _failure;
-    setState(() => _failure = null);
+    if (!mounted || _checkingRemove || _removing) return;
+    setState(() => _checkingRemove = true);
     ref.invalidate(workspacesProvider);
     try {
       final list = await ref.read(workspacesProvider.future);
       if (!mounted) return;
-      if (!list.any((w) => w.id == widget.workspaceId)) context.go('/work');
-    } on Object {
-      if (mounted && previous != null) {
-        setState(() => _failure = previous);
+      final stale = ref.read(snapshotStaleProvider(SnapshotKeys.workspaces));
+      if (!stale && !list.any((w) => w.id == widget.workspaceId)) {
+        setState(() {
+          _checkingRemove = false;
+          _failure = null;
+        });
+        context.go('/work');
+        return;
       }
+      setState(() {
+        _checkingRemove = false;
+        if (!stale) _failure = null;
+      });
+    } on Object {
+      if (mounted) setState(() => _checkingRemove = false);
     }
   }
 
@@ -121,6 +137,7 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
           actions: [
             PircActionMenu<String>(
               tooltip: l10n.moreActions,
+              enabled: !_removeLocked,
               items: [
                 PircSelectOption(
                   value: 'remove',
@@ -157,7 +174,9 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
                       ? l10n.retry
                       : null,
                   actionKey: const ValueKey('project-error-action'),
-                  onAction: _failure!.unknown ? _checkRemove : _failure!.retry,
+                  onAction: _failure!.unknown
+                      ? (_removing || _checkingRemove ? null : _checkRemove)
+                      : (_removing ? null : _failure!.retry),
                 ),
               ),
             Expanded(
@@ -178,44 +197,51 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
   /// Removes the project from the lists. Its host must be online to check
   /// that it is idle; offline, the user tries again later.
   Future<void> _remove(WorkspaceInfo? workspace) async {
+    if (!mounted || _removeLocked) return;
     final l10n = AppLocalizations.of(context);
-    final sure = await showPircConfirmSheet(
-      context,
-      title: l10n.projectRemoveTitle(workspace?.displayName ?? ''),
-      message: l10n.projectRemoveBody,
-      cancelLabel: l10n.cancel,
-      confirmLabel: l10n.projectRemoveConfirm,
-      danger: true,
-    );
-    if (!sure || !mounted) return;
-    setState(() => _failure = null);
+    setState(() => _removing = true);
     try {
-      await DirectoryApi(
-        ref.read(apiProvider)!,
-      ).removeWorkspace(widget.workspaceId);
-      ref.invalidate(workspacesProvider);
-      if (mounted) {
+      final sure = await showPircConfirmSheet(
+        context,
+        title: l10n.projectRemoveTitle(workspace?.displayName ?? ''),
+        message: l10n.projectRemoveBody,
+        cancelLabel: l10n.cancel,
+        confirmLabel: l10n.projectRemoveConfirm,
+        danger: true,
+      );
+      if (!sure || !mounted) return;
+      setState(() => _failure = null);
+      try {
+        await DirectoryApi(
+          ref.read(apiProvider)!,
+        ).removeWorkspace(widget.workspaceId);
+        if (!mounted) return;
+        ref.invalidate(workspacesProvider);
         PircHaptics.light(context);
         context.go('/work');
+      } on PircException catch (error) {
+        if (!mounted) return;
+        final routed = ref.read(connectionProvider.notifier).report(error);
+        if (!mounted) return;
+        if (routed) return;
+        final offline = error is ApiError && error.code == 'node_offline';
+        final unknown = error is TransportException;
+        if (!unknown) PircHaptics.light(context);
+        setState(() {
+          _failure = (
+            text: unknown
+                ? l10n.projectRemoveUnknown
+                : offline
+                ? l10n.projectRemoveOffline
+                : l10n.actionFailed(error.message),
+            unknown: unknown,
+            retry: () => _remove(workspace),
+          );
+        });
+        ref.invalidate(workspacesProvider);
       }
-    } on PircException catch (error) {
-      if (ref.read(connectionProvider.notifier).report(error)) return;
-      if (!mounted) return;
-      PircHaptics.light(context);
-      final offline = error is ApiError && error.code == 'node_offline';
-      final unknown = error is TransportException;
-      setState(() {
-        _failure = (
-          text: unknown
-              ? l10n.projectRemoveUnknown
-              : offline
-              ? l10n.projectRemoveOffline
-              : l10n.actionFailed(error.message),
-          unknown: unknown,
-          retry: () => _remove(workspace),
-        );
-      });
-      ref.invalidate(workspacesProvider);
+    } finally {
+      if (mounted) setState(() => _removing = false);
     }
   }
 }
@@ -260,16 +286,26 @@ class _Resources extends ConsumerStatefulWidget {
 
 class _ResourcesState extends ConsumerState<_Resources> {
   ({String text, bool unknown})? _failure;
+  bool _saving = false;
+  bool _checking = false;
+
+  bool get _locked => _saving || _checking || (_failure?.unknown ?? false);
 
   Future<void> _set(String key, bool on) async {
-    if (mounted) setState(() => _failure = null);
+    if (!mounted || _locked) return;
+    setState(() {
+      _saving = true;
+      _failure = null;
+    });
     try {
       await DirectoryApi(
         ref.read(apiProvider)!,
       ).setCapabilities(widget.workspaceId, {key: on});
     } on PircException catch (error) {
-      if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!mounted) return;
+      final routed = ref.read(connectionProvider.notifier).report(error);
+      if (!mounted) return;
+      if (routed) return;
       final l10n = AppLocalizations.of(context);
       final unknown = error is TransportException;
       setState(() {
@@ -281,37 +317,40 @@ class _ResourcesState extends ConsumerState<_Resources> {
         );
       });
     } finally {
-      if (mounted) ref.invalidate(_capabilitiesProvider(widget.workspaceId));
+      if (mounted) {
+        ref.invalidate(_capabilitiesProvider(widget.workspaceId));
+        setState(() => _saving = false);
+      }
     }
   }
 
-  void _check() {
-    if (!mounted) return;
-    setState(() => _failure = null);
+  /// Only reads the capabilities again; never repeats the failed change.
+  /// The unknown outcome and its notice stay until the read succeeds.
+  Future<void> _check() async {
+    if (!mounted || _checking || _saving) return;
+    setState(() => _checking = true);
     ref.invalidate(_capabilitiesProvider(widget.workspaceId));
+    try {
+      await ref.read(_capabilitiesProvider(widget.workspaceId).future);
+      if (!mounted) return;
+      setState(() {
+        _checking = false;
+        _failure = null;
+      });
+    } on Object {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final value = ref.watch(_capabilitiesProvider(widget.workspaceId));
-    return switch (value) {
+    final pending = _saving || _checking;
+    final locked = pending || (_failure?.unknown ?? false);
+    final content = switch (value) {
       AsyncValue(:final value?) => ListView(
         children: [
-          if (_failure != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: PircInlineNotice(
-                key: const ValueKey('project-resources-error'),
-                tone: _failure!.unknown
-                    ? PircInlineNoticeTone.warning
-                    : PircInlineNoticeTone.danger,
-                text: _failure!.text,
-                actionLabel: _failure!.unknown ? l10n.checkStatus : null,
-                actionKey: const ValueKey('project-resources-check'),
-                onAction: _failure!.unknown ? _check : null,
-              ),
-            ),
           for (final (key, label) in [
             ('memory_search', l10n.capMemorySearch),
             ('remote_recall', l10n.capRemoteRecall),
@@ -321,10 +360,12 @@ class _ResourcesState extends ConsumerState<_Resources> {
             SwitchListTile(
               title: Text(label),
               value: value[key] == true,
-              onChanged: (on) {
-                PircHaptics.light(context);
-                unawaited(_set(key, on));
-              },
+              onChanged: locked
+                  ? null
+                  : (on) {
+                      PircHaptics.light(context);
+                      unawaited(_set(key, on));
+                    },
             ),
         ],
       ),
@@ -337,6 +378,26 @@ class _ResourcesState extends ConsumerState<_Resources> {
       ),
       _ => const Center(child: PircProgress(size: PircProgressSize.block)),
     };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_failure != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: PircInlineNotice(
+              key: const ValueKey('project-resources-error'),
+              tone: _failure!.unknown
+                  ? PircInlineNoticeTone.warning
+                  : PircInlineNoticeTone.danger,
+              text: _failure!.text,
+              actionLabel: _failure!.unknown ? l10n.checkStatus : null,
+              actionKey: const ValueKey('project-resources-check'),
+              onAction: _failure!.unknown && !pending ? _check : null,
+            ),
+          ),
+        Expanded(child: content),
+      ],
+    );
   }
 }
 
@@ -353,16 +414,26 @@ class _Rules extends ConsumerStatefulWidget {
 
 class _RulesState extends ConsumerState<_Rules> {
   ({String text, bool unknown})? _failure;
+  bool _trusting = false;
+  bool _checking = false;
+
+  bool get _locked => _trusting || _checking || (_failure?.unknown ?? false);
 
   Future<void> trust(String? hash) async {
-    if (mounted) setState(() => _failure = null);
+    if (!mounted || _locked) return;
+    setState(() {
+      _trusting = true;
+      _failure = null;
+    });
     try {
       await DirectoryApi(
         ref.read(apiProvider)!,
       ).trustProject(widget.workspaceId, hash: hash);
     } on PircException catch (error) {
-      if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!mounted) return;
+      final routed = ref.read(connectionProvider.notifier).report(error);
+      if (!mounted) return;
+      if (routed) return;
       final l10n = AppLocalizations.of(context);
       final conflict = error is ApiError && error.status == 409;
       final unknown = error is TransportException;
@@ -377,37 +448,40 @@ class _RulesState extends ConsumerState<_Rules> {
         );
       });
     } finally {
-      if (mounted) ref.invalidate(_configProvider(widget.workspaceId));
+      if (mounted) {
+        ref.invalidate(_configProvider(widget.workspaceId));
+        setState(() => _trusting = false);
+      }
     }
   }
 
-  void _check() {
-    if (!mounted) return;
-    setState(() => _failure = null);
+  /// Only reads the rules again; never repeats the failed trust change.
+  /// The unknown outcome and its notice stay until the read succeeds.
+  Future<void> _check() async {
+    if (!mounted || _checking || _trusting) return;
+    setState(() => _checking = true);
     ref.invalidate(_configProvider(widget.workspaceId));
+    try {
+      await ref.read(_configProvider(widget.workspaceId).future);
+      if (!mounted) return;
+      setState(() {
+        _checking = false;
+        _failure = null;
+      });
+    } on Object {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final value = ref.watch(_configProvider(widget.workspaceId));
-    return switch (value) {
+    final pending = _trusting || _checking;
+    final locked = pending || (_failure?.unknown ?? false);
+    final content = switch (value) {
       AsyncValue(:final value?) => ListView(
         children: [
-          if (_failure != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: PircInlineNotice(
-                key: const ValueKey('project-rules-error'),
-                tone: _failure!.unknown
-                    ? PircInlineNoticeTone.warning
-                    : PircInlineNoticeTone.danger,
-                text: _failure!.text,
-                actionLabel: _failure!.unknown ? l10n.checkStatus : null,
-                actionKey: const ValueKey('project-rules-check'),
-                onAction: _failure!.unknown ? _check : null,
-              ),
-            ),
           if (value['error'] != null)
             ListTile(
               leading: const Icon(LucideIcons.circleAlert),
@@ -430,11 +504,13 @@ class _RulesState extends ConsumerState<_Rules> {
               ),
               trailing: value['trusted'] == true
                   ? TextButton(
-                      onPressed: () => trust(null),
+                      onPressed: locked ? null : () => trust(null),
                       child: Text(l10n.projectUntrust),
                     )
                   : FilledButton(
-                      onPressed: () => trust('${value['hash']}'),
+                      onPressed: locked
+                          ? null
+                          : () => trust('${value['hash']}'),
                       child: Text(l10n.projectTrust),
                     ),
             ),
@@ -474,6 +550,26 @@ class _RulesState extends ConsumerState<_Rules> {
       ),
       _ => const Center(child: PircProgress(size: PircProgressSize.block)),
     };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_failure != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: PircInlineNotice(
+              key: const ValueKey('project-rules-error'),
+              tone: _failure!.unknown
+                  ? PircInlineNoticeTone.warning
+                  : PircInlineNoticeTone.danger,
+              text: _failure!.text,
+              actionLabel: _failure!.unknown ? l10n.checkStatus : null,
+              actionKey: const ValueKey('project-rules-check'),
+              onAction: _failure!.unknown && !pending ? _check : null,
+            ),
+          ),
+        Expanded(child: content),
+      ],
+    );
   }
 }
 
