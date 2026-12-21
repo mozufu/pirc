@@ -299,14 +299,19 @@ no node protocol change; the features are announced as `features.threadReplies`
 
 ### Keyboard and composer
 
+**Stage 8:** Widget tests simulate keyboard insets, key events and editing values.
+Device acceptance still needs a real Chinese input method, a hardware keyboard
+and a check of system haptic settings. In-memory drafts are scoped to the current
+Gateway and account; the existing on-device draft storage follows P80.
+
 - [x] Check together `ThreadComposer`, `work/composer/composer.dart`, `work/new_conversation/` and the attachment row. The keyboard inset is consumed by only one layer. Do not apply a second displacement. Multi-line input grows by content over `standard` 250ms, first capped at six lines or one third of the available height. At the cap it scrolls internally. With large font and in landscape, at least the current line and send must remain operable.
 - [x] Adding and removing attachments expands, collapses and fills the gap locally. Keep attachments that succeeded, per-item failures and the re-pick entry. Returning to the foreground, changing columns, opening and closing a panel, and switching back to the original conversation keep the draft, cursor, selection and attachments, and do not reset input-method composition. Enter while choosing Chinese candidates does not send. Desktop keeps the original send / newline shortcuts. If the next text is typed while sending, the receipt of the previous message must not clear the new draft.
 - [x] Test system keyboard open and close, a physical keyboard, rapid taps, pasting long text, keyboard occlusion, a reply arriving at the same time, and both the scrolled-up and follow-the-bottom modes. Back closes the keyboard or the topmost overlay first. It must not leave the page by mistake.
 
 ### Haptics and message actions
 
-- [ ] A shared light haptic entry. Give feedback only when a segmented value changes, a switch is toggled, a long press opens a menu, a drag threshold is crossed (once), an important confirmation succeeds, or there is an explicit invalid / refusal. Do not stack it when the system already gives feedback. Swiping back and forth does not buzz continuously. A cancel does not report success. A message arriving, background completion, character-by-character display and ordinary typing do not buzz. Test off, unsupported, and the count per valid action.
-- [ ] A long press, right-click or keyboard menu opens near the bubble. The selected item lifts slightly and the scrim is restrained. Tapping outside or Esc closes it in place and restores focus. Provide copy whole message, select text, code block copy, and share where available. Coordinate with native selection, links, horizontal scrolling and swipe-back. On mobile with too little space, use the pirc sheet. On desktop, use an anchored menu. Do not show the default toolbar skin.
+- [x] A shared light haptic entry. Give feedback only when a segmented value changes, a switch is toggled, a long press opens a menu, a drag threshold is crossed (once), an important confirmation succeeds, or there is an explicit invalid / refusal. Do not stack it when the system already gives feedback. Swiping back and forth does not buzz continuously. A cancel does not report success. A message arriving, background completion, character-by-character display and ordinary typing do not buzz. Test off, unsupported, and the count per valid action.
+- [x] A long press, right-click or keyboard menu opens near the bubble. The selected item lifts slightly and the scrim is restrained. Tapping outside or Esc closes it in place and restores focus. Provide copy whole message, select text, code block copy, and share where available. Coordinate with native selection, links, horizontal scrolling and swipe-back. On mobile with too little space, use the pirc sheet. On desktop, use an anchored menu. Do not show the default toolbar skin.
 - [ ] Quoting a specific message is evaluated separately for data association, deletion and permissions. Until it is supported, do not place a fake button.
 
 ### Search, tabs and four widths
