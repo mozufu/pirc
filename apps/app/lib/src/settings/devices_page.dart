@@ -132,6 +132,10 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
   String? _failure;
   bool _failureUnknown = false;
   VoidCallback? _failureRetry;
+  bool _busy = false;
+  bool _checking = false;
+
+  bool get _blocked => _busy || _checking || _failureUnknown;
 
   void _fail(String message, {bool unknown = false, VoidCallback? retry}) {
     if (!mounted) return;
@@ -151,10 +155,25 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
     });
   }
 
-  /// Only reads the devices again; never repeats the failed request.
-  void _checkDevices() {
-    _clearFailure();
+  /// Only reads the devices again; never repeats the failed request. The
+  /// warning and disabled actions stay until a read succeeds.
+  Future<void> _checkDevices() async {
+    if (!mounted || _checking || _busy) return;
+    setState(() => _checking = true);
     ref.invalidate(devicesProvider);
+    try {
+      await ref.read(devicesProvider.future);
+      if (!mounted) return;
+      setState(() {
+        _failure = null;
+        _failureUnknown = false;
+        _failureRetry = null;
+      });
+    } catch (_) {
+      // Keep the unknown outcome and Check status available for another read.
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
@@ -184,7 +203,9 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
                         ? l10n.retry
                         : null,
                     actionKey: const ValueKey('devices-error-action'),
-                    onAction: _failureUnknown ? _checkDevices : _failureRetry,
+                    onAction: _failureUnknown
+                        ? (_checking || _busy ? null : _checkDevices)
+                        : (_blocked ? null : _failureRetry),
                   ),
                 ),
               if (!access.covers('devices:read'))
@@ -210,7 +231,9 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
                         ),
                         trailing: access.covers('devices:revoke')
                             ? TextButton(
-                                onPressed: () => _revoke(context, ref, device),
+                                onPressed: _blocked
+                                    ? null
+                                    : () => _revoke(device),
                                 child: Text(l10n.deviceRevoke),
                               )
                             : null,
@@ -248,7 +271,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
                 ListTile(
                   leading: const Icon(LucideIcons.qrCode),
                   title: Text(l10n.devicePair),
-                  onTap: () => _pair(context, ref),
+                  onTap: _blocked ? null : _pair,
                 )
               else
                 AccessCard(
@@ -282,50 +305,56 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
         : l10n.devicePendingRevocation(name, pending.nodeId, time);
   }
 
-  Future<void> _revoke(
-    BuildContext context,
-    WidgetRef ref,
-    DeviceSummary device,
-  ) async {
-    final l10n = AppLocalizations.of(context);
-    final sure = await showPircConfirmSheet(
-      context,
-      title: l10n.deviceRevokeTitle(device.name),
-      message: l10n.deviceRevokeBody,
-      cancelLabel: l10n.cancel,
-      confirmLabel: l10n.deviceRevoke,
-      danger: true,
-    );
-    if (!sure) return;
-    _clearFailure();
+  Future<void> _revoke(DeviceSummary device) async {
+    if (!mounted || _blocked) return;
+    setState(() => _busy = true);
     try {
+      final l10n = AppLocalizations.of(context);
+      final sure = await showPircConfirmSheet(
+        context,
+        title: l10n.deviceRevokeTitle(device.name),
+        message: l10n.deviceRevokeBody,
+        cancelLabel: l10n.cancel,
+        confirmLabel: l10n.deviceRevoke,
+        danger: true,
+      );
+      if (!sure || !mounted) return;
+      _clearFailure();
       await DevicesApi(ref.read(apiProvider)!).revoke(device.id);
+      if (!mounted) return;
       ref.invalidate(devicesProvider);
     } on PircException catch (error) {
+      if (!mounted) return;
       if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
       final unknown = error is TransportException;
       _fail(
         unknown ? l10n.deviceRevokeUnknown : l10n.deviceRevokeFailed,
         unknown: unknown,
-        retry: unknown ? null : () => _revoke(context, ref, device),
+        retry: unknown ? null : () => _revoke(device),
       );
       ref.invalidate(devicesProvider);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _pair(BuildContext context, WidgetRef ref) async {
-    final l10n = AppLocalizations.of(context);
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => _NameDialog(title: l10n.devicePair),
-    );
-    if (name == null || name.isEmpty || !context.mounted) return;
-    _clearFailure();
+  Future<void> _pair() async {
+    if (!mounted || _blocked) return;
+    setState(() => _busy = true);
     try {
+      final l10n = AppLocalizations.of(context);
+      final name = await showDialog<String>(
+        context: context,
+        builder: (context) => _NameDialog(title: l10n.devicePair),
+      );
+      if (name == null || name.isEmpty || !mounted) return;
+      _clearFailure();
       final (device, token) = await DevicesApi(
         ref.read(apiProvider)!,
       ).pair(name);
+      if (!mounted) return;
       // The Gateway's origin: the app's own on Web (the page's address can
       // carry a path, a query or a fragment), the paired one on a native app.
       final gateway = ref.read(connectionProvider).connection!.gateway;
@@ -335,7 +364,13 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
         queryParameters: {'url': gateway.origin, 'token': token},
       ).toString();
       ref.invalidate(devicesProvider);
-      if (!context.mounted) return;
+      if (!mounted) return;
+      final expiresAt = device.expiresAt;
+      final expires = expiresAt > 0
+          ? l10n.deviceExpires(
+              listTime(context, expiresAt, now: ref.read(clockProvider)()),
+            )
+          : null;
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
@@ -354,16 +389,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
                 ),
                 const SizedBox(height: 12),
                 SelectableText(link, key: const Key('pair-link')),
-                if (device.expiresAt > 0)
-                  Text(
-                    l10n.deviceExpires(
-                      listTime(
-                        context,
-                        device.expiresAt,
-                        now: ref.read(clockProvider)(),
-                      ),
-                    ),
-                  ),
+                if (expires != null) Text(expires),
               ],
             ),
           ),
@@ -380,15 +406,19 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
         ),
       );
     } on PircException catch (error) {
+      if (!mounted) return;
       if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
       final unknown = error is TransportException;
       _fail(
         unknown ? l10n.devicePairUnknown : l10n.devicePairFailed,
         unknown: unknown,
-        retry: unknown ? null : () => _pair(context, ref),
+        retry: unknown ? null : _pair,
       );
       ref.invalidate(devicesProvider);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -275,6 +277,173 @@ void main() {
     expect(m.gateway.sent('DELETE', '/api/devices/d1').length, deletes);
     expect(find.byKey(const ValueKey('devices-error')), findsNothing);
   });
+
+  appTest(
+    'an unknown device revoke keeps its notice while a delayed or failed check resolves',
+    (tester) async {
+      final m = await _devices(tester);
+      await tester.tap(find.text('Ask for access').first);
+      await tester.pumpAndSettle();
+      await _approve(tester, m);
+      m.gateway.json['DELETE /api/devices/d1'] = (_) =>
+          throw const TransportException('response lost');
+      final originalRead = m.gateway.json.remove('GET /api/devices')!;
+      Completer<ApiResponse?>? heldRead;
+      m.gateway.routes.insert(0, (request) {
+        if (request.method == 'GET' && request.path == '/api/devices') {
+          final held = heldRead;
+          return held != null ? held.future : reply(200, originalRead(request));
+        }
+        return null;
+      });
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('devices-error')), findsOneWidget);
+      final deletes = m.gateway.sent('DELETE', '/api/devices/d1').length;
+      expect(deletes, 1);
+      final reads = m.gateway.sent('GET', '/api/devices').length;
+
+      // A delayed check keeps the warning, disables the check and keeps
+      // writes disabled for the unknown removal.
+      final pending = Completer<ApiResponse?>();
+      heldRead = pending;
+      await tester.tap(find.byKey(const ValueKey('devices-error-action')));
+      await tester.pump();
+      expect(m.gateway.sent('GET', '/api/devices').length, reads + 1);
+      expect(find.byKey(const ValueKey('devices-error')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('devices-error-action')),
+            )
+            .onPressed,
+        isNull,
+        reason: 'a check in flight is not started again',
+      );
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Remove'))
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('devices-error-action')),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(m.gateway.sent('GET', '/api/devices').length, reads + 1);
+      expect(m.gateway.sent('DELETE', '/api/devices/d1').length, deletes);
+
+      // A failed check keeps the warning and its action.
+      final failed = pending;
+      heldRead = null;
+      failed.completeError(const TransportException('still lost'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('devices-error')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('devices-error-action')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Remove'))
+            .onPressed,
+        isNull,
+      );
+      expect(m.gateway.sent('DELETE', '/api/devices/d1').length, deletes);
+
+      // A successful read clears the warning and re-enables the actions.
+      await tester.tap(find.byKey(const ValueKey('devices-error-action')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('devices-error')), findsNothing);
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Remove'))
+            .onPressed,
+        isNotNull,
+      );
+      expect(m.gateway.sent('DELETE', '/api/devices/d1').length, deletes);
+      expect(m.gateway.sent('GET', '/api/devices').length, greaterThan(reads));
+    },
+  );
+
+  for (final fails in [false, true]) {
+    appTest('a device revoke disposed while pending ignores the '
+        '${fails ? 'failure' : 'success'} safely', (tester) async {
+      final m = await _devices(tester);
+      await tester.tap(find.text('Ask for access').first);
+      await tester.pumpAndSettle();
+      await _approve(tester, m);
+      final pending = Completer<ApiResponse?>();
+      m.gateway.json.remove('DELETE /api/devices/d1');
+      m.gateway.routes.insert(0, (request) {
+        if (request.method == 'DELETE' && request.path == '/api/devices/d1') {
+          return pending.future;
+        }
+        return null;
+      });
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pump();
+      expect(m.gateway.sent('DELETE', '/api/devices/d1'), hasLength(1));
+      await disposeApp(tester);
+      if (fails) {
+        pending.completeError(const TransportException('response lost'));
+      } else {
+        pending.complete(reply(204));
+      }
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(m.gateway.sent('DELETE', '/api/devices/d1'), hasLength(1));
+    });
+
+    appTest('a device pairing disposed while pending ignores the '
+        '${fails ? 'failure' : 'success'} safely', (tester) async {
+      final m = await _devices(tester);
+      await tester.tap(find.text('Ask for access').last);
+      await tester.pumpAndSettle();
+      await _approve(tester, m);
+      final pending = Completer<ApiResponse?>();
+      m.gateway.json.remove('POST /api/devices');
+      m.gateway.routes.insert(0, (request) {
+        if (request.method == 'POST' && request.path == '/api/devices') {
+          return pending.future;
+        }
+        return null;
+      });
+      await tester.tap(find.text('Pair a new device'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('device-name')), 'Tablet');
+      await tester.tap(find.text('Pair'));
+      await tester.pump();
+      expect(m.gateway.sent('POST', '/api/devices'), hasLength(1));
+      await disposeApp(tester);
+      if (fails) {
+        pending.completeError(const TransportException('response lost'));
+      } else {
+        pending.complete(
+          reply(201, {
+            'device': {
+              'id': 'd2',
+              'name': 'Tablet',
+              'expiresAt': _ms(const Duration(days: 30)),
+            },
+            'token': 'pirc_dev_new',
+          }),
+        );
+      }
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(m.gateway.sent('POST', '/api/devices'), hasLength(1));
+    });
+  }
 
   appTest('a refused device pairing stays on the page without raw errors', (
     tester,
