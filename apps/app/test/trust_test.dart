@@ -288,31 +288,36 @@ void main() {
       );
       expect(scrollable.position.maxScrollExtent, 0);
       expect(tester.takeException(), isNull);
-    });
+    }, tags: ['fonts']);
 
-    appTest('scrolls to its actions when content is taller than the screen', (
-      tester,
-    ) async {
-      await tester.runAsync(loadGoldenFonts);
-      final fixture = _Effects();
-      await _pump(tester, fixture, width: 375, height: 500);
-      final scrollable = tester.state<ScrollableState>(
-        find
-            .descendant(
-              of: find.byKey(const ValueKey('pirc-sheet-scroll')),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      expect(scrollable.position.maxScrollExtent, greaterThan(0));
-      final allow = find.byKey(const ValueKey('effect-allow-once-e1'));
-      await _tap(tester, allow);
-      expect(fixture.answers['e1'], [
-        {'answer': 'allow_once', 'argsDigest': argsDigest('bash', _shortArgs)},
-      ]);
-      expect(find.text('Butler asks before an action'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+    appTest(
+      'scrolls to its actions when content is taller than the screen',
+      (tester) async {
+        await tester.runAsync(loadGoldenFonts);
+        final fixture = _Effects();
+        await _pump(tester, fixture, width: 375, height: 500);
+        final scrollable = tester.state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byKey(const ValueKey('pirc-sheet-scroll')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        expect(scrollable.position.maxScrollExtent, greaterThan(0));
+        final allow = find.byKey(const ValueKey('effect-allow-once-e1'));
+        await _tap(tester, allow);
+        expect(fixture.answers['e1'], [
+          {
+            'answer': 'allow_once',
+            'argsDigest': argsDigest('bash', _shortArgs),
+          },
+        ]);
+        expect(find.text('Butler asks before an action'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+      tags: ['fonts'],
+    );
 
     appTest('a card of the work of a deleted pot names that pot', (
       tester,
