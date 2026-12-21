@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/work/project_screen.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
+import 'support/chat_fixtures.dart';
 import 'support/harness.dart';
 import 'support/session_fixture.dart';
 
@@ -199,4 +200,58 @@ void main() {
     expect(find.text('app was added.'), findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
   });
+
+  appTest(
+    'copying a chat message shows one shared toast, not a second prompt',
+    (tester) async {
+      final copied = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied.add((call.arguments as Map)['text'] as String);
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final fixture = ConversationFixture()
+        ..messages = [
+          messageJson(1, 'What should we check?', authorKind: 'user'),
+          messageJson(
+            2,
+            'Release checklist\nShare the report',
+            authorId: 'p-butler',
+          ),
+        ];
+      await pumpApp(
+        tester,
+        gateway: fixture.install(),
+        location: '/chat?open=pot:p-butler',
+        width: 375,
+        height: 812,
+        reduceMotion: true,
+      );
+      final preview = find.textContaining('Release checklist');
+      await tester.longPressAt(
+        tester.getTopLeft(preview) + const Offset(18, 10),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy whole message'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(copied, hasLength(1));
+      expect(find.byType(PircToast), findsOneWidget);
+      expect(find.text('Copied'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('Copied'), findsNothing);
+    },
+  );
 }

@@ -208,6 +208,7 @@ void main() {
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 300));
             expect(copied, endsWith('13  Share the report'));
+            expect(find.byType(PircToast), findsOneWidget);
             expect(find.text('Copied'), findsOneWidget);
           }
           if (scene == _Reading.search || scene == _Reading.empty) {
@@ -252,7 +253,7 @@ void main() {
             await tester.pumpAndSettle();
           }
           if (scene == _Reading.copied) {
-            await tester.pump(const Duration(seconds: 2));
+            await tester.pump(const Duration(seconds: 3));
             await tester.pumpAndSettle();
             expect(find.text('Copied'), findsNothing);
           }
