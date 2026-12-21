@@ -11,6 +11,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../composer/composer_input.dart';
 import '../format.dart';
 import '../ime_anchor.dart';
 import '../message_search.dart';
@@ -921,6 +922,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
       expandLabel: l10n.showFullMessage,
       collapseLabel: l10n.collapseMessage,
       reveal: reveal,
+      selectTextLabel: l10n.selectText,
       onCopyWhole: () => copyMessage(context, _wholeText(context, message)),
       copyWholeLabel: l10n.copyWholeMessage,
       shareLabel: l10n.share,
@@ -1404,13 +1406,14 @@ class _ThreadComposerState extends State<ThreadComposer>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ?widget.above,
-            TextField(
-              key: const ValueKey('thread-composer-field'),
+            ComposerField(
+              fieldKey: const ValueKey('thread-composer-field'),
               controller: _text,
               enabled: widget.enabled,
               onEditingComplete: showStop ? () {} : null,
-              minLines: 1,
-              maxLines: 8,
+              onSubmit: () {
+                if (canSend) _send();
+              },
               style: TextStyle(
                 fontSize: 16,
                 height: 24 / 16,

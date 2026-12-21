@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirc_client/pirc_client.dart';
 
+import '../../composer/composer_drafts.dart';
 import '../../connection/connection.dart';
 import '../../connection/storage.dart';
 import '../session_controller.dart';
@@ -105,9 +107,17 @@ class ComposerController extends Notifier<ComposerState> {
 
   String get _draftKey => '${PrefKeys.draftPrefix}$sessionId';
 
+  ComposerDrafts get _drafts => ref.read(composerDraftsProvider);
+
   ComposerState _draftState() {
     final saved = ref.read(sharedPreferencesProvider).getString(_draftKey);
-    return ComposerState(draft: saved ?? '');
+    final stored = _drafts.text(sessionId);
+    final when = _drafts.extra(sessionId, 'when');
+    return ComposerState(
+      draft: stored?.text ?? saved ?? '',
+      when: when is SendWhen ? when : SendWhen.steer,
+      attachments: _drafts.attachments(sessionId) ?? const [],
+    );
   }
 
   bool _isCurrent(int generation, Connection connection) =>
@@ -149,13 +159,12 @@ class ComposerController extends Notifier<ComposerState> {
     UncertainSend? uncertain,
   }) {
     if (state.draft == submittedDraft) setDraft('');
-    state = state.copyWith(
-      attachments: [
-        for (final attachment in state.attachments)
-          if (!submittedAttachmentIds.contains(attachment.id)) attachment,
-      ],
-      uncertain: uncertain,
-    );
+    final remaining = [
+      for (final attachment in state.attachments)
+        if (!submittedAttachmentIds.contains(attachment.id)) attachment,
+    ];
+    _drafts.setAttachments(sessionId, remaining);
+    state = state.copyWith(attachments: remaining, uncertain: uncertain);
   }
 
   @override
@@ -240,6 +249,18 @@ class ComposerController extends Notifier<ComposerState> {
   void setDraft(String text) {
     state = state.copyWith(draft: text, clearError: true);
     _writeDraft(text);
+    final stored = _drafts.text(sessionId);
+    if (text.isEmpty) {
+      _drafts.setText(sessionId, TextEditingValue.empty);
+    } else if (stored == null || stored.text != text) {
+      _drafts.setText(
+        sessionId,
+        TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        ),
+      );
+    }
   }
 
   String _recoverDraft(String current, String returned) {
@@ -264,22 +285,27 @@ class ComposerController extends Notifier<ComposerState> {
     );
   }
 
-  void setWhen(SendWhen when) => state = state.copyWith(when: when);
+  void setWhen(SendWhen when) {
+    state = state.copyWith(when: when);
+    _drafts.setExtra(sessionId, 'when', when);
+  }
 
   /// Adds picked, pasted or dropped files to the next message.
   void addAttachments(AttachmentPick picked) {
     if (picked.files.isEmpty) return;
-    state = state.copyWith(
-      attachments: [...state.attachments, ...picked.files],
-    );
+    final next = [...state.attachments, ...picked.files];
+    _drafts.setAttachments(sessionId, next);
+    state = state.copyWith(attachments: next);
   }
 
-  void removeAttachment(String id) => state = state.copyWith(
-    attachments: [
+  void removeAttachment(String id) {
+    final next = [
       for (final a in state.attachments)
         if (a.id != id) a,
-    ],
-  );
+    ];
+    _drafts.setAttachments(sessionId, next);
+    state = state.copyWith(attachments: next);
+  }
 
   /// Sends the draft: a `prompt` when idle, `steer` or `follow_up` while a
   /// run is active. Sending takes control; [confirmTakeover] asks first when

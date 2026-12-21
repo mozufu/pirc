@@ -7,6 +7,8 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../composer/composer_drafts.dart';
+import '../composer/composer_input.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
@@ -51,7 +53,12 @@ class _GroupConversationScreenState
 
   /// The last send did not reach the Gateway; the draft stays in [_draft].
   bool _notSent = false;
-  final _draft = TextEditingController();
+  late final ComposerDrafts _drafts;
+  late final String _draftKey;
+  late final TextEditingController _draft;
+  int _draftVersion = 0;
+  String _lastDraftText = '';
+  TextRange _lastDraftComposing = TextRange.empty;
   List<RefusedWake> _refused = const [];
   GroupTargets _targets = const GroupTargets();
   bool _mentionOpen = false;
@@ -76,20 +83,100 @@ class _GroupConversationScreenState
   List<String> _memberIds = const [];
 
   @override
+  void initState() {
+    super.initState();
+    _drafts = ref.read(composerDraftsProvider);
+    _draftKey = 'group:${widget.threadId}';
+    final restored = _drafts.text(_draftKey);
+    _draft = restored == null
+        ? TextEditingController()
+        : ComposerTextEditingController.fromValue(restored);
+    _lastDraftText = _draft.text;
+    _lastDraftComposing = _draft.value.composing;
+    final targets = _drafts.extra(_draftKey, 'targets');
+    if (targets is GroupTargets) _targets = targets;
+    _draft.addListener(_rememberDraft);
+    _drafts.addListener(_onDraftsCleared);
+  }
+
+  void _rememberDraft() {
+    final value = _draft.value;
+    if (value.text != _lastDraftText ||
+        value.composing != _lastDraftComposing) {
+      _lastDraftText = value.text;
+      _lastDraftComposing = value.composing;
+      _draftVersion++;
+    }
+    _drafts.setText(_draftKey, value);
+  }
+
+  void _onDraftsCleared() {
+    if (!mounted || _drafts.text(_draftKey) != null) return;
+    if (_draft.value.text.isNotEmpty ||
+        _draft.value.composing != TextRange.empty) {
+      _draft.value = TextEditingValue.empty;
+    }
+    if (_mentionOpen) ComposerOverlays.unregister(this);
+    if (!_targets.isEmpty || _mentionOpen) {
+      setState(() {
+        _targets = const GroupTargets();
+        _mentionOpen = false;
+      });
+    }
+  }
+
+  void _saveTargets(GroupTargets targets) {
+    _drafts.setExtra(_draftKey, 'targets', targets);
+  }
+
+  void _closeMention() {
+    if (!_mentionOpen) return;
+    ComposerOverlays.unregister(this);
+    setState(() => _mentionOpen = false);
+  }
+
+  void _toggleMention() {
+    if (_mentionOpen) {
+      _closeMention();
+      return;
+    }
+    setState(() => _mentionOpen = true);
+    ComposerOverlays.register(this, _dismissMentionOverlay);
+  }
+
+  bool _dismissMentionOverlay() {
+    if (!mounted || !_mentionOpen) return false;
+    if (!TickerMode.valuesOf(context).enabled) return false;
+    _closeMention();
+    return true;
+  }
+
+  @override
   void dispose() {
+    ComposerOverlays.unregister(this);
+    _drafts.removeListener(_onDraftsCleared);
+    _draft.removeListener(_rememberDraft);
     _draft.dispose();
     super.dispose();
   }
 
   /// Sends the kept draft again (never automatically).
   Future<void> _retry() async {
-    final body = _draft.text.trim();
+    final controller = _draft;
+    final body = controller.text.trim();
     if (body.isEmpty) return;
-    if (await _send(body)) _draft.clear();
+    final version = _draftVersion;
+    if (await _send(body) &&
+        mounted &&
+        identical(_draft, controller) &&
+        _draftVersion == version) {
+      controller.clear();
+    }
   }
 
   Future<bool> _send(String body) async {
     final targets = _targets.within(_memberIds);
+    if (_mentionOpen) ComposerOverlays.unregister(this);
     setState(() {
       _notSent = false;
       _postError = null;
@@ -107,6 +194,7 @@ class _GroupConversationScreenState
           _refused = posted.refused;
           _targets = const GroupTargets();
         });
+        _saveTargets(const GroupTargets());
       }
       return true;
     } on PircException catch (error) {
@@ -126,10 +214,21 @@ class _GroupConversationScreenState
     }
   }
 
-  void _pick(String? potId) => setState(() {
-    _targets = _targets.pick(potId);
-    _mentionOpen = false;
-  });
+  void _pick(String? potId) {
+    final next = _targets.pick(potId);
+    if (_mentionOpen) ComposerOverlays.unregister(this);
+    setState(() {
+      _targets = next;
+      _mentionOpen = false;
+    });
+    _saveTargets(next);
+  }
+
+  void _removeTarget(String? id) {
+    final next = _targets.remove(id);
+    setState(() => _targets = next);
+    _saveTargets(next);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -300,8 +399,7 @@ class _GroupConversationScreenState
                     if (targets.all) (null, l10n.groupMentionAll),
                     for (final id in targets.mentions) (id, nameOf(id)),
                   ],
-                  onRemove: (id) =>
-                      setState(() => _targets = _targets.remove(id)),
+                  onRemove: _removeTarget,
                 ),
           tools: [
             Semantics(
@@ -314,7 +412,7 @@ class _GroupConversationScreenState
                   padding: EdgeInsets.zero,
                   color: colors['text.secondary'],
                   onPressed: view.loaded && members.isNotEmpty
-                      ? () => setState(() => _mentionOpen = !_mentionOpen)
+                      ? _toggleMention
                       : null,
                   icon: const Icon(LucideIcons.atSign, size: 21),
                 ),
@@ -335,9 +433,7 @@ class _GroupConversationScreenState
         : () => context.go(groupInfoLocation(thread.id));
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () {
-          if (_mentionOpen) setState(() => _mentionOpen = false);
-        },
+        const SingleActivator(LogicalKeyboardKey.escape): _closeMention,
       },
       child: Scaffold(
         backgroundColor: colors['surface.page'],
@@ -380,7 +476,7 @@ class _GroupConversationScreenState
                       child: GestureDetector(
                         key: const ValueKey('group-mentions-barrier'),
                         behavior: HitTestBehavior.opaque,
-                        onTap: () => setState(() => _mentionOpen = false),
+                        onTap: _closeMention,
                       ),
                     ),
                     Positioned(left: 12, right: 12, bottom: 0, child: popover),

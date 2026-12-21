@@ -27,6 +27,7 @@ import 'chat/pot_profile_screen.dart';
 import 'chat/pot_settings_screen.dart';
 import 'chat/retire_screen.dart';
 import 'chat/thread_data.dart';
+import 'composer/composer_input.dart';
 import 'connection/connection.dart';
 import 'preferences.dart';
 import 'router.dart';
@@ -574,6 +575,7 @@ class _BackPopScopeState extends ConsumerState<_BackPopScope> {
         // not also close the item or panel under it.
         if (widget.drawerOpen) return;
         if (dismissEditableFocus()) return;
+        if (ComposerOverlays.dismissTop()) return;
         if (widget.canGoBack) widget.onBack?.call();
       },
       child: widget.child,

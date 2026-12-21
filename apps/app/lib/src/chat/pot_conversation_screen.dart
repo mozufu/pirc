@@ -6,6 +6,8 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../composer/composer_drafts.dart';
+import '../composer/composer_input.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
@@ -52,7 +54,12 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
 
   /// The last send did not reach the Gateway; the draft stays in [_draft].
   bool _notSent = false;
-  final _draft = TextEditingController();
+  late final ComposerDrafts _drafts;
+  late final String _draftKey;
+  late final TextEditingController _draft;
+  int _draftVersion = 0;
+  String _lastDraftText = '';
+  TextRange _lastDraftComposing = TextRange.empty;
   List<RefusedWake> _refused = const [];
   String? _avatarName;
   int? _avatarColor;
@@ -62,16 +69,59 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
       ref.read(threadControllerProvider(widget.chatKey).notifier);
 
   @override
+  void initState() {
+    super.initState();
+    _drafts = ref.read(composerDraftsProvider);
+    _draftKey = 'pot:${widget.chatKey}';
+    final restored = _drafts.text(_draftKey);
+    _draft = restored == null
+        ? TextEditingController()
+        : ComposerTextEditingController.fromValue(restored);
+    _lastDraftText = _draft.text;
+    _lastDraftComposing = _draft.value.composing;
+    _draft.addListener(_rememberDraft);
+    _drafts.addListener(_onDraftsCleared);
+  }
+
+  void _rememberDraft() {
+    final value = _draft.value;
+    if (value.text != _lastDraftText ||
+        value.composing != _lastDraftComposing) {
+      _lastDraftText = value.text;
+      _lastDraftComposing = value.composing;
+      _draftVersion++;
+    }
+    _drafts.setText(_draftKey, value);
+  }
+
+  void _onDraftsCleared() {
+    if (!mounted || _drafts.text(_draftKey) != null) return;
+    if (_draft.value.text.isNotEmpty ||
+        _draft.value.composing != TextRange.empty) {
+      _draft.value = TextEditingValue.empty;
+    }
+  }
+
+  @override
   void dispose() {
+    _drafts.removeListener(_onDraftsCleared);
+    _draft.removeListener(_rememberDraft);
     _draft.dispose();
     super.dispose();
   }
 
   /// Sends the kept draft again (never automatically).
   Future<void> _retry() async {
-    final body = _draft.text.trim();
+    final controller = _draft;
+    final body = controller.text.trim();
     if (body.isEmpty) return;
-    if (await _send(body)) _draft.clear();
+    final version = _draftVersion;
+    if (await _send(body) &&
+        mounted &&
+        identical(_draft, controller) &&
+        _draftVersion == version) {
+      controller.clear();
+    }
   }
 
   Future<bool> _send(String body) async {

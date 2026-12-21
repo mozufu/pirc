@@ -1,0 +1,1250 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/l10n/app_localizations.dart';
+import 'package:pirc_app/src/chat/group_conversation_screen.dart';
+import 'package:pirc_app/src/chat/thread_view.dart';
+import 'package:pirc_app/src/composer/composer_drafts.dart';
+import 'package:pirc_app/src/composer/composer_input.dart';
+import 'package:pirc_app/src/connection/connection.dart';
+import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/platform/files.dart';
+import 'package:pirc_app/src/render_bridge.dart';
+import 'package:pirc_app/src/router.dart';
+import 'package:pirc_app/src/work/composer/attachments.dart';
+import 'package:pirc_app/src/work/composer/composer_controller.dart';
+import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
+
+import 'support/chat_fixtures.dart';
+import 'support/harness.dart';
+import 'support/session_fixture.dart';
+import 'support/work_fixtures.dart';
+
+const _binding = {
+  'version': 1,
+  'membership': {'revision': 3, 'legacyWorkspaceId': 'm3air:notes'},
+  'execution': {
+    'generation': 7,
+    'workspaceId': 'm3air:notes',
+    'nodeId': null,
+    'modeId': 'default',
+  },
+};
+
+const _models = [
+  {
+    'provider': 'anthropic',
+    'id': 'opus',
+    'name': 'Opus',
+    'reasoning': true,
+    'thinkingLevels': ['low', 'medium', 'high', 'max'],
+  },
+];
+
+class _WorkSession {
+  _WorkSession() {
+    final fixture = FixtureSession('joined-mid-stream.json');
+    session = fixture;
+    final sessionJson = fixture.snapshot['session']! as Map;
+    sessionJson['name'] = 'Composer work';
+    sessionJson['binding'] = _binding;
+    fixture.snapshot['agent'] = {
+      'model': {'provider': 'anthropic', 'id': 'opus'},
+      'thinkingLevel': 'medium',
+    };
+    final gateway = fixture.install();
+    this.gateway = gateway;
+    gateway.json['GET /api/models'] = (_) => {'models': _models};
+    gateway.json['GET /api/workspaces'] = (_) => {
+      'workspaces': [
+        {
+          'id': 'm3air:notes',
+          'hostId': 'h',
+          'displayName': 'Notes',
+          'mode': 'default',
+          'kind': 'directory',
+        },
+      ],
+    };
+    gateway.json['GET /api/modes'] = (_) => {
+      'modes': [
+        {'id': 'default', 'label': 'Coding', 'project_config': false},
+      ],
+    };
+    gateway.json['GET /api/nodes'] = (_) => {
+      'nodes': [
+        {'id': 'h', 'workspaces': <Object?>[]},
+      ],
+    };
+    gateway.json['GET /api/pots'] = (_) => {'pots': <Object?>[]};
+    gateway.json['GET /api/pot-works'] = (_) => {'works': <Object?>[]};
+    gateway.json['GET /api/model-approvals'] = (_) => {
+      'approvals': <Object?>[],
+    };
+    gateway.json['GET /api/effect-approvals'] = (_) => {
+      'effectApprovals': <Object?>[],
+    };
+    gateway.json['POST /api/sessions/s2/commands'] = (request) => reply(202, {
+      'command': {
+        'id': (request.json! as Map)['commandId'],
+        'sessionId': 's2',
+        'status': 'accepted',
+      },
+    });
+  }
+
+  late final FixtureSession session;
+  late final FakeGateway gateway;
+
+  List<Map> get payloads => [
+    for (final request in gateway.sent('POST', '/api/sessions/s2/commands'))
+      (request.json! as Map)['payload'] as Map,
+  ];
+}
+
+Widget _host(
+  Widget child, {
+  Size size = const Size(375, 812),
+  double inset = 0,
+  double textScale = 1,
+}) => PircMotionScope(
+  preference: PircMotionPreference.full,
+  child: MaterialApp(
+    theme: appTheme(Brightness.light),
+    locale: const Locale('en'),
+    supportedLocales: AppLocalizations.supportedLocales,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    builder: (context, child) {
+      final media = MediaQuery.of(context);
+      return MediaQuery(
+        data: media.copyWith(
+          size: size,
+          viewInsets: EdgeInsets.only(bottom: inset),
+          textScaler: TextScaler.linear(textScale),
+        ),
+        child: child!,
+      );
+    },
+    home: Scaffold(
+      body: Align(alignment: Alignment.bottomCenter, child: child),
+    ),
+  ),
+);
+
+Future<void> _setView(WidgetTester tester, Size size) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+}
+
+String _location(ProviderContainer container) => container
+    .read(routerProvider)
+    .routeInformationProvider
+    .value
+    .uri
+    .toString();
+
+Future<void> _withPlatform(
+  TargetPlatform platform,
+  Future<void> Function() body,
+) async {
+  debugDefaultTargetPlatformOverride = platform;
+  try {
+    await body();
+  } finally {
+    debugDefaultTargetPlatformOverride = null;
+  }
+}
+
+Future<void> _type(WidgetTester tester, Finder field, String text) async {
+  await tester.tap(field);
+  await tester.pump();
+  await tester.enterText(field, text);
+  await tester.pump();
+}
+
+Finder _chip(String name) =>
+    find.ancestor(of: find.text(name), matching: find.byType(InputChip));
+
+void main() {
+  group('composer field', () {
+    testWidgets('grows over 250ms, caps at six lines and scrolls inside', (
+      tester,
+    ) async {
+      await _setView(tester, const Size(375, 812));
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _host(
+          ThreadComposer(
+            hint: 'Message',
+            controller: controller,
+            onSend: (_) async => true,
+          ),
+        ),
+      );
+      final field = find.byKey(const ValueKey('thread-composer-field'));
+      final sizeOf = find.byType(ComposerField);
+      final restHeight = tester.getSize(sizeOf).height;
+      expect(restHeight, closeTo(52, 1));
+
+      await tester.enterText(field, 'one\ntwo\nthree\nfour');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 125));
+      final middle = tester.getSize(sizeOf).height;
+      expect(middle, greaterThan(restHeight + 1));
+      expect(middle, lessThan(restHeight + 72 - 1));
+      await tester.pump(const Duration(milliseconds: 125));
+      expect(tester.getSize(sizeOf).height, closeTo(4 * 24 + 28, 2));
+
+      await tester.enterText(field, List.filled(10, 'line').join('\n'));
+      await tester.pumpAndSettle();
+      final capped = tester.getSize(sizeOf).height;
+      expect(capped, closeTo(6 * 24 + 28, 2));
+      final scrollable = find.descendant(
+        of: field,
+        matching: find.byType(Scrollable),
+      );
+      expect(scrollable, findsWidgets);
+      expect(
+        tester
+            .state<ScrollableState>(scrollable.first)
+            .position
+            .maxScrollExtent,
+        greaterThan(0),
+      );
+    });
+
+    testWidgets('one third of available height caps a short window', (
+      tester,
+    ) async {
+      await _setView(tester, const Size(600, 300));
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _host(
+          ThreadComposer(
+            hint: 'Message',
+            controller: controller,
+            onSend: (_) async => true,
+          ),
+          size: const Size(600, 300),
+        ),
+      );
+      final field = find.byKey(const ValueKey('thread-composer-field'));
+      await tester.enterText(field, List.filled(10, 'line').join('\n'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(ComposerField)).height,
+        lessThanOrEqualTo(100.5),
+      );
+      expect(
+        tester.getSize(find.byType(ComposerField)).height,
+        greaterThan(52),
+      );
+    });
+
+    testWidgets('large font in landscape keeps the line and send usable', (
+      tester,
+    ) async {
+      await _setView(tester, const Size(812, 375));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 120);
+      addTearDown(tester.view.resetViewInsets);
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _host(
+          ThreadComposer(
+            hint: 'Message',
+            controller: controller,
+            onSend: (_) async => true,
+          ),
+          size: const Size(812, 375),
+          textScale: 1.3,
+          inset: 120,
+        ),
+      );
+      final field = find.byKey(const ValueKey('thread-composer-field'));
+      await tester.enterText(field, List.filled(10, 'line').join('\n'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(ComposerField)).height,
+        lessThanOrEqualTo((375 - 120) / 3 + 0.5),
+      );
+      final send = tester.getRect(find.byKey(const ValueKey('thread-send')));
+      expect(send.top, greaterThanOrEqualTo(0));
+      expect(send.bottom, lessThanOrEqualTo(375 - 120 + 0.5));
+      expect(
+        tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: field, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position
+            .maxScrollExtent,
+        greaterThan(0),
+      );
+    });
+
+    testWidgets('desktop Enter sends, Shift+Enter and IME Enter do not', (
+      tester,
+    ) async {
+      await _withPlatform(TargetPlatform.macOS, () async {
+        final controller = TextEditingController();
+        addTearDown(controller.dispose);
+        final sent = <String>[];
+        await tester.pumpWidget(
+          _host(
+            ThreadComposer(
+              hint: 'Message',
+              controller: controller,
+              onSend: (body) async {
+                sent.add(body);
+                return true;
+              },
+            ),
+          ),
+        );
+        final field = find.byKey(const ValueKey('thread-composer-field'));
+        await _type(tester, field, 'Hello');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        await tester.pump();
+        expect(sent, ['Hello']);
+
+        await _type(tester, field, 'Line');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        expect(sent, ['Hello']);
+
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: 'ni',
+            selection: TextSelection.collapsed(offset: 2),
+            composing: TextRange(start: 0, end: 2),
+          ),
+        );
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(sent, ['Hello']);
+        expect(controller.value.composing, const TextRange(start: 0, end: 2));
+      });
+    });
+
+    testWidgets('touch keyboard Enter inserts a newline instead of sending', (
+      tester,
+    ) async {
+      await _withPlatform(TargetPlatform.android, () async {
+        final controller = TextEditingController();
+        addTearDown(controller.dispose);
+        final sent = <String>[];
+        await tester.pumpWidget(
+          _host(
+            ThreadComposer(
+              hint: 'Message',
+              controller: controller,
+              onSend: (body) async {
+                sent.add(body);
+                return true;
+              },
+            ),
+          ),
+        );
+        final field = find.byKey(const ValueKey('thread-composer-field'));
+        await _type(tester, field, 'Hello');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(sent, isEmpty);
+        expect(controller.text, 'Hello');
+      });
+    });
+
+    testWidgets('rapid send taps call onSend once and keep a newer draft', (
+      tester,
+    ) async {
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      final request = Completer<bool>();
+      var sends = 0;
+      await tester.pumpWidget(
+        _host(
+          ThreadComposer(
+            hint: 'Message',
+            controller: controller,
+            onSend: (_) {
+              sends++;
+              return request.future;
+            },
+          ),
+        ),
+      );
+      final field = find.byKey(const ValueKey('thread-composer-field'));
+      await _type(tester, field, 'First');
+      await tester.tap(find.byKey(const ValueKey('thread-send')));
+      await tester.tap(find.byKey(const ValueKey('thread-send')));
+      await tester.pump();
+      expect(sends, 1);
+      await tester.enterText(field, 'Next');
+      await tester.pump();
+      request.complete(true);
+      await tester.pump();
+      expect(controller.text, 'Next');
+    });
+
+    testWidgets('attachment row expands and collapses in place', (
+      tester,
+    ) async {
+      final removed = <String>[];
+      final attachments = <PendingAttachment>[
+        PendingAttachment(
+          id: 'a',
+          name: 'a.png',
+          mimeType: 'image/png',
+          bytes: Uint8List(1),
+        ),
+      ];
+      Widget build() => PircMotionScope(
+        preference: PircMotionPreference.full,
+        child: MaterialApp(
+          theme: appTheme(Brightness.light),
+          locale: const Locale('en'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 120,
+                child: ComposerAttachmentRow(
+                  attachments: attachments,
+                  onDeleted: removed.add,
+                  padding: const EdgeInsets.all(8),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(build());
+      final row = find.byType(ComposerAttachmentRow);
+      final one = tester.getSize(row).height;
+      expect(one, greaterThan(0));
+      expect(_chip('a.png'), findsOneWidget);
+
+      attachments.add(
+        PendingAttachment(
+          id: 'b',
+          name: 'b.png',
+          mimeType: 'image/png',
+          bytes: Uint8List(1),
+        ),
+      );
+      await tester.pumpWidget(build());
+      await tester.pumpAndSettle();
+      final two = tester.getSize(row).height;
+      expect(two, greaterThan(one));
+
+      attachments.removeAt(0);
+      await tester.pumpWidget(build());
+      await tester.pump(const Duration(milliseconds: 125));
+      expect(tester.getSize(row).height, inExclusiveRange(one, two));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(row).height, one);
+      expect(_chip('b.png'), findsOneWidget);
+      expect(tester.widget<InputChip>(_chip('b.png')).onDeleted, isNotNull);
+
+      attachments.add(
+        PendingAttachment(
+          id: 'c',
+          name: 'c.png',
+          mimeType: 'image/png',
+          bytes: Uint8List(1),
+        ),
+      );
+      await tester.pumpWidget(build());
+      await tester.pump(const Duration(milliseconds: 125));
+      expect(tester.getSize(row).height, inExclusiveRange(one, two));
+      await tester.pumpAndSettle();
+      attachments.clear();
+      await tester.pumpWidget(build());
+      await tester.pump(const Duration(milliseconds: 125));
+      expect(tester.getSize(row).height, inExclusiveRange(0, two));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(row).height, 0);
+    });
+  });
+
+  group('drafts', () {
+    appTest('pot drafts keep text, cursor, selection and composition, and '
+        'clear when the account changes', (tester) async {
+      final fixture = ConversationFixture();
+      final gateway = fixture.install();
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 1200,
+        location: '/chat?open=pot:p-butler',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      final field = find.byKey(const ValueKey('thread-composer-field'));
+      await _type(tester, field, 'Hello world');
+      final controller = tester.widget<TextField>(field).controller!;
+      controller.value = const TextEditingValue(
+        text: 'Hello world',
+        selection: TextSelection.collapsed(offset: 4),
+        composing: TextRange(start: 0, end: 4),
+      );
+      await tester.pump();
+      expect(
+        container
+            .read(composerDraftsProvider)
+            .text('pot:pot:p-butler')
+            ?.composing,
+        const TextRange(start: 0, end: 4),
+      );
+      container.read(routerProvider).go('/chat');
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      container.read(routerProvider).go('/chat?open=pot:p-butler');
+      await tester.pumpAndSettle();
+      final restored = tester.widget<TextField>(field).controller!;
+      expect(restored.text, 'Hello world');
+      expect(restored.selection, const TextSelection.collapsed(offset: 4));
+      expect(restored.value.composing, const TextRange(start: 0, end: 4));
+
+      // Switching the account clears the in-memory draft.
+      gateway.capabilities = {
+        ...capabilitiesJson(),
+        'account': {'user': 'bob'},
+      };
+      await container.read(connectionProvider.notifier).start();
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).connection?.account, 'bob');
+      expect(
+        container.read(composerDraftsProvider).text('pot:pot:p-butler'),
+        isNull,
+      );
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    });
+
+    appTest('group draft and mention targets survive switching away', (
+      tester,
+    ) async {
+      final fixture = GroupFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.install(),
+        width: 375,
+        height: 1200,
+        location: '/chat?open=t-mobile',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      final field = find.byKey(const ValueKey('thread-composer-field'));
+      await _type(tester, field, 'Group draft');
+      await tester.tap(find.byKey(const ValueKey('group-mention')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('group-mentions')),
+          matching: find.text('Tester'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('group-target-p-tester')),
+        findsOneWidget,
+      );
+      final controller = tester.widget<TextField>(field).controller!;
+      controller.selection = const TextSelection.collapsed(offset: 3);
+      await tester.pump();
+
+      container.read(routerProvider).go('/chat');
+      await tester.pumpAndSettle();
+      container.read(routerProvider).go('/chat?open=t-mobile');
+      await tester.pumpAndSettle();
+      final restored = tester.widget<TextField>(field).controller!;
+      expect(restored.text, 'Group draft');
+      expect(restored.selection, const TextSelection.collapsed(offset: 3));
+      expect(
+        find.byKey(const ValueKey('group-target-p-tester')),
+        findsOneWidget,
+      );
+    });
+
+    appTest('mention overlay closes on Back before leaving the group', (
+      tester,
+    ) async {
+      final fixture = GroupFixture();
+      final container = await pumpApp(
+        tester,
+        gateway: fixture.install(),
+        width: 375,
+        height: 1200,
+        location: '/chat?open=t-mobile',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      await tester.tap(find.byKey(const ValueKey('group-mention')));
+      await tester.pumpAndSettle();
+      expect(find.byType(MentionPopover<String?>), findsOneWidget);
+      final before = _location(container);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(MentionPopover<String?>), findsNothing);
+      expect(find.byType(GroupConversationScreen), findsOneWidget);
+      expect(_location(container), before);
+    });
+  });
+
+  group('work composer', () {
+    appTest('desktop Enter sends once; Shift+Enter does not', (tester) async {
+      await _withPlatform(TargetPlatform.macOS, () async {
+        final work = _WorkSession();
+        await pumpApp(
+          tester,
+          gateway: work.gateway,
+          width: 375,
+          height: 812,
+          location: '/work?open=s2',
+          overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+          reduceMotion: true,
+        );
+        final field = find.byKey(const Key('composer-field'));
+        await _type(tester, field, 'Hello work');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(work.payloads, [
+          {'type': 'prompt', 'message': 'Hello work'},
+        ]);
+        await _type(tester, field, 'Line');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+        expect(work.payloads, hasLength(1));
+      });
+    });
+
+    appTest('draft, cursor, selection, composition and attachments survive '
+        'switching away and back', (tester) async {
+      final work = _WorkSession();
+      final container = await pumpApp(
+        tester,
+        gateway: work.gateway,
+        width: 375,
+        height: 812,
+        location: '/work?open=s2',
+        overrides: [
+          clockProvider.overrideWithValue(() => fixedNow),
+          filePickerProvider.overrideWithValue(
+            () async => AttachmentPick([
+              PendingAttachment(
+                id: 'a1',
+                name: 'photo.png',
+                mimeType: 'image/png',
+                bytes: Uint8List(3),
+              ),
+            ]),
+          ),
+        ],
+        reduceMotion: true,
+      );
+      final field = find.byKey(const Key('composer-field'));
+      await _type(tester, field, 'Work draft');
+      final controller = tester.widget<TextField>(field).controller!;
+      controller.value = const TextEditingValue(
+        text: 'Work draft',
+        selection: TextSelection(baseOffset: 2, extentOffset: 6),
+        composing: TextRange(start: 0, end: 3),
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      expect(_chip('photo.png'), findsOneWidget);
+
+      container.read(routerProvider).go('/work');
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      container.read(routerProvider).go('/work?open=s2');
+      await tester.pumpAndSettle();
+      final restored = tester.widget<TextField>(field).controller!;
+      expect(restored.text, 'Work draft');
+      expect(
+        restored.selection,
+        const TextSelection(baseOffset: 2, extentOffset: 6),
+      );
+      expect(restored.value.composing, const TextRange(start: 0, end: 3));
+      expect(_chip('photo.png'), findsOneWidget);
+
+      // The account scope clears the in-memory draft when it changes.
+      work.gateway.capabilities = {
+        ...capabilitiesJson(),
+        'account': {'user': 'bob'},
+      };
+      await container.read(connectionProvider.notifier).start();
+      await tester.pumpAndSettle();
+      expect(container.read(connectionProvider).connection?.account, 'bob');
+      final drafts = container.read(composerDraftsProvider);
+      expect(drafts.text('s2'), isNull);
+      expect(drafts.attachments('s2'), isNull);
+      expect(container.read(composerProvider('s2')).attachments, isEmpty);
+    });
+
+    appTest('new conversation keeps draft, cursor, selection and attachments', (
+      tester,
+    ) async {
+      final gateway = WorkFixture().install();
+      gateway.json['GET /api/models'] = (_) => {'models': _models};
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 812,
+        location: '/work?open=new',
+        overrides: [
+          filePickerProvider.overrideWithValue(
+            () async => AttachmentPick([
+              PendingAttachment(
+                id: 'n1',
+                name: 'note.png',
+                mimeType: 'image/png',
+                bytes: Uint8List(2),
+              ),
+            ]),
+          ),
+        ],
+        reduceMotion: true,
+      );
+      final field = find.byKey(const Key('new-conversation-field'));
+      await _type(tester, field, 'New draft');
+      final controller = tester.widget<TextField>(field).controller!;
+      controller.value = const TextEditingValue(
+        text: 'New draft',
+        selection: TextSelection(baseOffset: 1, extentOffset: 4),
+        composing: TextRange(start: 0, end: 3),
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      expect(_chip('note.png'), findsOneWidget);
+
+      container.read(routerProvider).go('/work');
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      container.read(routerProvider).go('/work?open=new');
+      await tester.pumpAndSettle();
+      final restored = tester.widget<TextField>(field).controller!;
+      expect(restored.text, 'New draft');
+      expect(
+        restored.selection,
+        const TextSelection(baseOffset: 1, extentOffset: 4),
+      );
+      expect(restored.value.composing, const TextRange(start: 0, end: 3));
+      expect(_chip('note.png'), findsOneWidget);
+    });
+
+    appTest('attachment row keeps successes, names failures and re-picks', (
+      tester,
+    ) async {
+      final work = _WorkSession();
+      var pick = 0;
+      await pumpApp(
+        tester,
+        gateway: work.gateway,
+        width: 375,
+        height: 812,
+        location: '/work?open=s2',
+        overrides: [
+          clockProvider.overrideWithValue(() => fixedNow),
+          filePickerProvider.overrideWithValue(() async {
+            pick++;
+            if (pick == 1) {
+              return AttachmentPick(
+                [
+                  PendingAttachment(
+                    id: 'ok',
+                    name: 'ok.png',
+                    mimeType: 'image/png',
+                    bytes: Uint8List(1),
+                  ),
+                ],
+                refused: const [RefusedFile('big.mov', RefusedFile.tooLarge)],
+              );
+            }
+            return AttachmentPick([
+              PendingAttachment(
+                id: 'again',
+                name: 'again.png',
+                mimeType: 'image/png',
+                bytes: Uint8List(1),
+              ),
+            ]);
+          }),
+        ],
+        reduceMotion: true,
+      );
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      expect(_chip('ok.png'), findsOneWidget);
+      expect(find.text('Not added, too large: big.mov.'), findsOneWidget);
+      expect(
+        tester
+            .widget<IconButton>(
+              find.ancestor(
+                of: find.byTooltip('Attach files'),
+                matching: find.byType(IconButton),
+              ),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      expect(_chip('ok.png'), findsOneWidget);
+      expect(_chip('again.png'), findsOneWidget);
+    });
+  });
+
+  group('retry', () {
+    appTest('pot retry keeps newer text typed while it is sent', (
+      tester,
+    ) async {
+      final fixture = ConversationFixture();
+      final gateway = fixture.install();
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 1200,
+        location: '/chat?open=pot:p-butler',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      final field = find.byKey(const ValueKey('thread-composer-field'));
+      await _type(tester, field, 'Hello');
+      gateway.sendError = const TransportException('down');
+      await tester.tap(find.byKey(const ValueKey('thread-send')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('not-sent-retry')), findsOneWidget);
+
+      gateway.sendError = null;
+      final hold = Completer<ApiResponse>();
+      gateway.routes.insert(0, (request) {
+        if (request.method == 'POST' &&
+            request.path == '/api/threads/t-butler/messages') {
+          return hold.future;
+        }
+        return null;
+      });
+      await tester.tap(find.byKey(const ValueKey('not-sent-retry')));
+      await tester.pump();
+      await tester.enterText(field, 'Newer draft');
+      await tester.pump();
+      hold.complete(
+        reply(200, {
+          'message': messageJson(6, 'Hello', authorKind: 'user'),
+          'woken': <String>[],
+          'refused': <Object?>[],
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, 'Newer draft');
+    });
+
+    appTest('group retry ignores a late result after the screen is disposed', (
+      tester,
+    ) async {
+      final fixture = GroupFixture();
+      final gateway = fixture.install();
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 1200,
+        location: '/chat?open=t-mobile',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      final field = find.byKey(const ValueKey('thread-composer-field'));
+      await _type(tester, field, 'Anyone there?');
+      gateway.sendError = const TransportException('down');
+      await tester.tap(find.byKey(const ValueKey('thread-send')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('not-sent-retry')), findsOneWidget);
+
+      gateway.sendError = null;
+      final hold = Completer<ApiResponse>();
+      gateway.routes.insert(0, (request) {
+        if (request.method == 'POST' &&
+            request.path == '/api/threads/t-mobile/messages') {
+          return hold.future;
+        }
+        return null;
+      });
+      await tester.tap(find.byKey(const ValueKey('not-sent-retry')));
+      await tester.pump();
+      container.read(routerProvider).go('/chat');
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      hold.complete(
+        reply(200, {
+          'message': messageJson(
+            8,
+            'Anyone there?',
+            authorKind: 'user',
+            threadId: 't-mobile',
+          ),
+          'woken': <String>[],
+          'refused': <Object?>[],
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('keyboard, panels and background', () {
+    Future<void> expectOneKeyboardInset(
+      WidgetTester tester,
+      Finder field,
+      Finder send,
+    ) async {
+      final resting = tester.getRect(field).bottom;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
+      final open = tester.getRect(field);
+      final button = tester.getRect(send);
+      expect(open.bottom, lessThanOrEqualTo(812 - 300 + 0.5));
+      expect(
+        open.bottom,
+        greaterThan(812 - 300 - 160),
+        reason: 'the keyboard inset is consumed by one layer only',
+      );
+      expect(button.bottom, lessThanOrEqualTo(812 - 300 + 0.5));
+      expect(tester.takeException(), isNull);
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pump();
+      expect(tester.getRect(field).bottom, closeTo(resting, 1));
+    }
+
+    appTest('pot composer sits above one keyboard inset', (tester) async {
+      final fixture = ConversationFixture();
+      await pumpApp(
+        tester,
+        gateway: fixture.install(),
+        width: 375,
+        height: 812,
+        location: '/chat?open=pot:p-butler',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      await expectOneKeyboardInset(
+        tester,
+        find.byKey(const ValueKey('thread-composer-field')),
+        find.byKey(const ValueKey('thread-send')),
+      );
+    });
+
+    appTest('group composer sits above one keyboard inset', (tester) async {
+      final fixture = GroupFixture();
+      await pumpApp(
+        tester,
+        gateway: fixture.install(),
+        width: 375,
+        height: 812,
+        location: '/chat?open=t-mobile',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      await expectOneKeyboardInset(
+        tester,
+        find.byKey(const ValueKey('thread-composer-field')),
+        find.byKey(const ValueKey('thread-send')),
+      );
+    });
+
+    appTest('work composer sits above one keyboard inset', (tester) async {
+      final work = _WorkSession();
+      await pumpApp(
+        tester,
+        gateway: work.gateway,
+        width: 375,
+        height: 812,
+        location: '/work?open=s2',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      final send = find
+          .ancestor(
+            of: find.byTooltip('Send'),
+            matching: find.byType(IconButton),
+          )
+          .first;
+      await expectOneKeyboardInset(
+        tester,
+        find.byKey(const Key('composer-field')),
+        send,
+      );
+    });
+
+    appTest('new conversation composer sits above one keyboard inset', (
+      tester,
+    ) async {
+      final gateway = WorkFixture().install();
+      gateway.json['GET /api/models'] = (_) => {'models': _models};
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 812,
+        location: '/work?open=new',
+        reduceMotion: true,
+      );
+      final send = find
+          .ancestor(
+            of: find.byTooltip('Send'),
+            matching: find.byType(IconButton),
+          )
+          .first;
+      await expectOneKeyboardInset(
+        tester,
+        find.byKey(const Key('new-conversation-field')),
+        send,
+      );
+    });
+
+    appTest('work composer grows to its capped height and scrolls inside', (
+      tester,
+    ) async {
+      final work = _WorkSession();
+      await pumpApp(
+        tester,
+        gateway: work.gateway,
+        width: 375,
+        height: 812,
+        location: '/work?open=s2',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      final field = find.byKey(const Key('composer-field'));
+      await tester.enterText(field, List.filled(10, 'line').join('\n'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(ComposerField)).height,
+        closeTo(6 * 28 + 24, 2),
+      );
+      final scrollable = find.descendant(
+        of: field,
+        matching: find.byType(Scrollable),
+      );
+      expect(
+        tester
+            .state<ScrollableState>(scrollable.first)
+            .position
+            .maxScrollExtent,
+        greaterThan(0),
+      );
+    });
+
+    appTest('work draft, cursor, selection, composition and attachments '
+        'survive background, columns and a panel', (tester) async {
+      final work = _WorkSession();
+      final container = await pumpApp(
+        tester,
+        gateway: work.gateway,
+        width: 1300,
+        height: 900,
+        location: '/work?open=s2',
+        overrides: [
+          clockProvider.overrideWithValue(() => fixedNow),
+          filePickerProvider.overrideWithValue(
+            () async => AttachmentPick([
+              PendingAttachment(
+                id: 'p1',
+                name: 'panel.png',
+                mimeType: 'image/png',
+                bytes: Uint8List(2),
+              ),
+            ]),
+          ),
+        ],
+        reduceMotion: true,
+      );
+      final field = find.byKey(const Key('composer-field'));
+      await _type(tester, field, 'Across layouts');
+      final controller = tester.widget<TextField>(field).controller!;
+      controller.value = const TextEditingValue(
+        text: 'Across layouts',
+        selection: TextSelection(baseOffset: 2, extentOffset: 6),
+        composing: TextRange(start: 0, end: 4),
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      expect(_chip('panel.png'), findsOneWidget);
+
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+        await tester.pump();
+      }
+      expect(controller.text, 'Across layouts');
+      expect(
+        controller.selection,
+        const TextSelection(baseOffset: 2, extentOffset: 6),
+      );
+      expect(controller.value.composing, const TextRange(start: 0, end: 4));
+
+      tester.view.physicalSize = const Size(700, 900);
+      await tester.pumpAndSettle();
+      final narrow = find.byKey(const Key('composer-field'));
+      expect(
+        tester.widget<TextField>(narrow).controller!.text,
+        'Across layouts',
+      );
+      expect(_chip('panel.png'), findsOneWidget);
+      tester.view.physicalSize = const Size(1300, 900);
+      await tester.pumpAndSettle();
+
+      container.read(routerProvider).go('/work?open=s2&side=panel:files');
+      await tester.pumpAndSettle();
+      container.read(routerProvider).go('/work?open=s2');
+      await tester.pumpAndSettle();
+      final restored = tester.widget<TextField>(field).controller!;
+      expect(restored.text, 'Across layouts');
+      expect(
+        restored.selection,
+        const TextSelection(baseOffset: 2, extentOffset: 6),
+      );
+      expect(restored.value.composing, const TextRange(start: 0, end: 4));
+      expect(_chip('panel.png'), findsOneWidget);
+    });
+
+    appTest('new conversation desktop Enter sends with workspace', (
+      tester,
+    ) async {
+      final gateway = FakeGateway();
+      gateway.json['GET /api/sessions'] = (_) => {'sessions': <Object?>[]};
+      gateway.json['GET /api/nodes'] = (_) => {
+        'nodes': [
+          {'id': 'laptop', 'workspaces': <Object?>[]},
+        ],
+      };
+      gateway.json['GET /api/workspaces'] = (_) => {
+        'workspaces': [
+          {'id': 'laptop:pirc', 'hostId': 'laptop', 'displayName': 'pirc'},
+        ],
+      };
+      gateway.json['GET /api/models'] = (_) => {'models': _models};
+      gateway.json['POST /api/sessions/new-s/control/acquire'] = (_) => {
+        'lease': {'clientId': 'me', 'generation': 1},
+      };
+      Map<String, Object?> preparation(String op, String state) => {
+        'preparation': {
+          'operationId': op,
+          'state': state,
+          'sessionId': 'new-s',
+          'workspaceId': 'laptop:pirc',
+        },
+      };
+      gateway.routes.add((request) {
+        final match = RegExp(
+          r'^/api/conversation-submissions/(?:([^/]+)/)?([a-z/-]+)$',
+        ).firstMatch(request.path);
+        if (match == null) return null;
+        final op =
+            match[1] ??
+            ((request.json as Map?)?['operationId'] as String?) ??
+            '';
+        return switch (match[2]) {
+          'prepare' ||
+          'accept' ||
+          'materialize' => reply(200, preparation(op, 'preparing')),
+          'dispatch' ||
+          'receipt' ||
+          'retry' => reply(200, preparation(op, 'admitted')),
+          _ => null,
+        };
+      });
+      await _withPlatform(TargetPlatform.macOS, () async {
+        final container = await pumpApp(
+          tester,
+          gateway: gateway,
+          width: 1300,
+          height: 900,
+          location: '/work?open=new',
+          reduceMotion: true,
+        );
+        await tester.tap(find.byKey(const Key('workspace-row')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('pirc').last);
+        await tester.pumpAndSettle();
+        final field = find.byKey(const Key('new-conversation-field'));
+        await tester.enterText(field, 'Start by keyboard');
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        final prepare = gateway.requests.firstWhere(
+          (r) => r.path.endsWith('/prepare'),
+        );
+        expect(
+          ((prepare.json! as Map)['submission'] as Map)['message'],
+          'Start by keyboard',
+        );
+        expect(_location(container), '/work?open=new-s');
+      });
+    });
+
+    appTest('rapid work send taps request one command', (tester) async {
+      final work = _WorkSession();
+      await pumpApp(
+        tester,
+        gateway: work.gateway,
+        width: 375,
+        height: 812,
+        location: '/work?open=s2',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+      );
+      final field = find.byKey(const Key('composer-field'));
+      await _type(tester, field, 'Only once');
+      final send = find
+          .ancestor(
+            of: find.byTooltip('Send'),
+            matching: find.byType(IconButton),
+          )
+          .first;
+      await tester.tap(send);
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(work.payloads, [
+        {'type': 'prompt', 'message': 'Only once'},
+      ]);
+      expect(
+        work.gateway.sent('POST', '/api/sessions/s2/commands'),
+        hasLength(1),
+      );
+    });
+  });
+}

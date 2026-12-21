@@ -6,6 +6,8 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../composer/composer_drafts.dart';
+import '../../composer/composer_input.dart';
 import '../../connection/connection.dart';
 import '../../connection/data.dart';
 import '../../connection/hints.dart';
@@ -69,20 +71,65 @@ class NewConversationScreen extends ConsumerStatefulWidget {
 }
 
 class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
-  late final _text = TextEditingController(
-    text:
-        ref.read(firstSendProvider).message.isNotEmpty &&
-            ref.read(firstSendProvider).phase != FirstSendPhase.idle
-        ? ref.read(firstSendProvider).message
-        : ref.read(sharedPreferencesProvider).getString(_draftKey) ?? '',
-  );
+  late final ComposerDrafts _drafts;
+  late final TextEditingController _text;
   WorkspaceInfo? _workspace;
   ModelInfo? _model;
   String? _thinking;
-  final _attachments = <PendingAttachment>[];
+
+  List<PendingAttachment> get _attachments =>
+      _drafts.attachments(newConversationKey) ?? const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _drafts = ref.read(composerDraftsProvider);
+    final stored = _drafts.text(newConversationKey);
+    TextEditingValue initial;
+    if (stored != null) {
+      initial = stored;
+    } else {
+      final first = ref.read(firstSendProvider);
+      final text =
+          first.message.isNotEmpty && first.phase != FirstSendPhase.idle
+          ? first.message
+          : ref.read(sharedPreferencesProvider).getString(_draftKey) ?? '';
+      initial = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+    _text = stored != null
+        ? ComposerTextEditingController.fromValue(stored)
+        : TextEditingController.fromValue(initial);
+    final workspace = _drafts.extra(newConversationKey, 'workspace');
+    if (workspace is WorkspaceInfo) _workspace = workspace;
+    final model = _drafts.extra(newConversationKey, 'model');
+    if (model is ModelInfo) _model = model;
+    final thinking = _drafts.extra(newConversationKey, 'thinking');
+    if (thinking is String) _thinking = thinking;
+    _text.addListener(_rememberText);
+    _drafts.addListener(_onDraftsCleared);
+  }
+
+  void _rememberText() {
+    _drafts.setText(newConversationKey, _text.value);
+  }
+
+  void _onDraftsCleared() {
+    if (!mounted || _drafts.text(newConversationKey) != null) return;
+    _text.value = TextEditingValue.empty;
+    setState(() {
+      _workspace = null;
+      _model = null;
+      _thinking = null;
+    });
+  }
 
   @override
   void dispose() {
+    _drafts.removeListener(_onDraftsCleared);
+    _text.removeListener(_rememberText);
     _text.dispose();
     super.dispose();
   }
@@ -93,6 +140,15 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     setState(() {});
   }
 
+  void _setAttachments(List<PendingAttachment> next) {
+    _drafts.setAttachments(newConversationKey, next);
+    setState(() {});
+  }
+
+  void _rememberExtra(String name, Object? value) {
+    _drafts.setExtra(newConversationKey, name, value);
+  }
+
   Future<void> _pickWorkspace() async {
     final picked = await showModalBottomSheet<WorkspaceInfo>(
       context: context,
@@ -100,7 +156,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       isScrollControlled: true,
       builder: (context) => const _WorkspaceSheet(),
     );
-    if (picked != null) setState(() => _workspace = picked);
+    if (picked != null && mounted) {
+      setState(() => _workspace = picked);
+      _rememberExtra('workspace', picked);
+    }
   }
 
   Future<void> _send() async {
@@ -121,7 +180,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   void _take(FilePick pick) {
     final attachments = AttachmentPick.from(pick);
     if (attachments.files.isNotEmpty) {
-      setState(() => _attachments.addAll(attachments.files));
+      _setAttachments([..._attachments, ...attachments.files]);
     }
     showRefusedAttachments(
       ScaffoldMessenger.maybeOf(context),
@@ -152,6 +211,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     ref.listen(firstSendProvider, (_, next) {
       if (next.phase == FirstSendPhase.done && next.sessionId != null) {
         ref.read(sharedPreferencesProvider).remove(_draftKey);
+        _drafts.remove(newConversationKey);
         ref.read(firstSendProvider.notifier).reset();
         context.go(
           Uri(
@@ -168,11 +228,12 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     final open =
         first.phase == FirstSendPhase.uncertain ||
         first.phase == FirstSendPhase.refused;
+    final attachments = _attachments;
     final canSend =
         online &&
         !busy &&
         !open &&
-        (_text.text.trim().isNotEmpty || _attachments.isNotEmpty);
+        (_text.text.trim().isNotEmpty || attachments.isNotEmpty);
     final workspaceName =
         _workspace?.displayName ??
         ref
@@ -234,33 +295,26 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (_attachments.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                        child: Wrap(
-                          spacing: 6,
-                          children: [
-                            for (final a in _attachments)
-                              InputChip(
-                                label: Text(a.name),
-                                onDeleted: () =>
-                                    setState(() => _attachments.remove(a)),
-                              ),
-                          ],
-                        ),
-                      ),
+                    ComposerAttachmentRow(
+                      attachments: attachments,
+                      onDeleted: (id) => _setAttachments([
+                        for (final a in attachments)
+                          if (a.id != id) a,
+                      ]),
+                    ),
                     Actions(
                       actions: pasteActions(
                         files: busy || open ? null : files,
                         onPick: _take,
                       ),
-                      child: TextField(
-                        key: const Key('new-conversation-field'),
+                      child: ComposerField(
+                        fieldKey: const Key('new-conversation-field'),
                         controller: _text,
                         enabled: !busy && !open,
-                        minLines: 1,
-                        maxLines: 8,
                         onChanged: _saveDraft,
+                        onSubmit: () {
+                          if (canSend) _send();
+                        },
                         contentInsertionConfiguration: keyboardImages(
                           files: busy || open ? null : files,
                           onPick: _take,
@@ -306,9 +360,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                       ref,
                                     );
                                     if (pick != null && mounted) {
-                                      setState(
-                                        () => _attachments.addAll(pick.files),
-                                      );
+                                      _setAttachments([
+                                        ..._attachments,
+                                        ...pick.files,
+                                      ]);
                                     }
                                   },
                           ),
@@ -321,10 +376,14 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                                   provider: _model?.provider,
                                   modelId: _model?.id,
                                   thinking: _thinking,
-                                  onModel: (model) =>
-                                      setState(() => _model = model),
-                                  onThinking: (level) =>
-                                      setState(() => _thinking = level),
+                                  onModel: (model) {
+                                    setState(() => _model = model);
+                                    _rememberExtra('model', model);
+                                  },
+                                  onThinking: (level) {
+                                    setState(() => _thinking = level);
+                                    _rememberExtra('thinking', level);
+                                  },
                                 ),
                                 style: TextButton.styleFrom(
                                   backgroundColor: colors['fill.hover'],

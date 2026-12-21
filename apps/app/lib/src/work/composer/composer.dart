@@ -5,6 +5,8 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../composer/composer_drafts.dart';
+import '../../composer/composer_input.dart';
 import '../../connection/connection.dart';
 import '../../connection/hints.dart';
 import '../../platform/files.dart';
@@ -44,14 +46,58 @@ class SessionComposer extends ConsumerStatefulWidget {
 }
 
 class _SessionComposerState extends ConsumerState<SessionComposer> {
-  late final _text = TextEditingController(
-    text: ref.read(composerProvider(widget.sessionId)).draft,
-  );
+  late final ComposerDrafts _drafts;
+  late final TextEditingController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    _drafts = ref.read(composerDraftsProvider);
+    final draft = ref.read(composerProvider(widget.sessionId)).draft;
+    final stored = _drafts.text(widget.sessionId);
+    _text = stored != null && stored.text == draft
+        ? ComposerTextEditingController.fromValue(stored)
+        : TextEditingController(text: draft);
+    _text.addListener(_rememberText);
+  }
+
+  void _rememberText() {
+    _drafts.setText(widget.sessionId, _text.value);
+  }
 
   @override
   void dispose() {
+    _text.removeListener(_rememberText);
     _text.dispose();
     super.dispose();
+  }
+
+  /// Desktop Enter sends when the same rules as the button allow it, and
+  /// never inserts a newline by accident.
+  void _submitFromKeyboard() {
+    if (!mounted) return;
+    final state = ref.read(composerProvider(widget.sessionId));
+    final view = widget.view.state;
+    if (view == null) return;
+    final active = runActive(view);
+    final serverStopping = view.run?.status == 'stopping';
+    final stopping = serverStopping || (state.stopRequested && active);
+    final online =
+        ref.read(appConnectionStateProvider) == AppConnectionState.online;
+    final canWrite = online && widget.messagesAllowed;
+    final canSend =
+        canWrite &&
+        !stopping &&
+        !state.sending &&
+        state.uncertain == null &&
+        (state.draft.trim().isNotEmpty || state.attachments.isNotEmpty);
+    if (!canSend) return;
+    ref
+        .read(composerProvider(widget.sessionId).notifier)
+        .send(
+          runActive: active,
+          confirmTakeover: (name) => _confirmTakeover(context, name),
+        );
   }
 
   Future<bool> _confirmTakeover(BuildContext context, String name) async {
@@ -143,7 +189,12 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
       _,
       draft,
     ) {
-      if (_text.text != draft) _text.text = draft;
+      if (_text.text != draft) {
+        _text.value = TextEditingValue(
+          text: draft,
+          selection: TextSelection.collapsed(offset: draft.length),
+        );
+      }
     });
     final state = widget.view.state!;
     final active = runActive(state);
@@ -217,33 +268,21 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (attachments.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final a in attachments)
-                            InputChip(
-                              label: Text(a.name),
-                              onDeleted: () => actions.removeAttachment(a.id),
-                            ),
-                        ],
-                      ),
-                    ),
+                  ComposerAttachmentRow(
+                    attachments: attachments,
+                    onDeleted: actions.removeAttachment,
+                  ),
                   Actions(
                     actions: pasteActions(
                       files: canWrite ? files : null,
                       onPick: _take,
                     ),
-                    child: TextField(
-                      key: const Key('composer-field'),
+                    child: ComposerField(
+                      fieldKey: const Key('composer-field'),
                       controller: _text,
                       enabled: canWrite,
-                      minLines: 1,
-                      maxLines: 8,
                       onChanged: actions.setDraft,
+                      onSubmit: _submitFromKeyboard,
                       contentInsertionConfiguration: keyboardImages(
                         files: canWrite ? files : null,
                         onPick: _take,
