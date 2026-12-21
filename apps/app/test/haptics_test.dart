@@ -1,10 +1,12 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
@@ -15,8 +17,7 @@ List<MethodCall> _recordHaptics(WidgetTester tester) {
   final calls = <MethodCall>[];
   final messenger = tester.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-    if (call.method == 'HapticFeedback.vibrate' &&
-        call.arguments == 'HapticFeedbackType.lightImpact') {
+    if (call.method == 'HapticFeedback.vibrate') {
       calls.add(call);
     }
     return null;
@@ -136,19 +137,42 @@ void main() {
     expect(calls, isEmpty);
   });
 
-  appTest('an unsupported platform does not call the haptic channel', (
+  testWidgets(
+    'an unsupported platform does not call the haptic channel',
+    (tester) async {
+      final calls = _recordHaptics(tester);
+      final gateway = _pairingGateway(() => _pairingView('pending'));
+      gateway.json['POST /api/pairing/approvals/p1/approve'] = (_) =>
+          _pairingView('approved', code: '042917');
+      await _openPairing(tester, gateway);
+      await tester.tap(find.byKey(const Key('pairing-approval-approve')));
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      expect(find.byKey(const Key('pairing-approval-code')), findsOneWidget);
+      await disposeApp(tester);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  appTest('cancelling while an approval request is in flight stays silent', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final calls = _recordHaptics(tester);
+    final pending = Completer<ApiResponse?>();
     final gateway = _pairingGateway(() => _pairingView('pending'));
-    gateway.json['POST /api/pairing/approvals/p1/approve'] = (_) =>
-        _pairingView('approved', code: '042917');
+    gateway.routes.add((request) {
+      expect(request.method, 'POST');
+      return pending.future;
+    });
     await _openPairing(tester, gateway);
     await tester.tap(find.byKey(const Key('pairing-approval-approve')));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(calls, isEmpty);
-    expect(find.byKey(const Key('pairing-approval-code')), findsOneWidget);
+    // Leave the page before the response arrives.
+    await tester.pumpWidget(const SizedBox());
+    pending.complete(reply(200, _pairingView('approved', code: '042917')));
+    await tester.pump();
+    await tester.pump();
+    expect(calls, isEmpty);
   });
 }

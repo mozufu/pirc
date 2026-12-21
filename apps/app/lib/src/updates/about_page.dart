@@ -397,9 +397,12 @@ class _SettingsState extends ConsumerState<_Settings> {
           alsoOfferPrereleases: alsoOfferPrereleases,
         );
         if (mounted) setState(() => _changed = changed);
-      });
+      }, hapticOnSuccess: true);
 
-  Future<void> _run(Future<void> Function(UpdatesApi api) action) async {
+  Future<void> _run(
+    Future<void> Function(UpdatesApi api) action, {
+    bool hapticOnSuccess = false,
+  }) async {
     final api = ref.read(connectionProvider).connection?.api;
     if (api == null || _busy) return;
     setState(() => _busy = true);
@@ -407,7 +410,7 @@ class _SettingsState extends ConsumerState<_Settings> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await action(UpdatesApi(api));
-      if (mounted) PircHaptics.light(context);
+      if (hapticOnSuccess && mounted) PircHaptics.light(context);
     } on ApiError catch (error) {
       if (mounted) PircHaptics.light(context);
       messenger.showSnackBar(

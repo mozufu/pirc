@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +5,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 
 const _destinations = [
   PircDestination(icon: Icons.chat_bubble_outline, label: 'Chat'),
+  PircDestination(icon: Icons.work_outline, label: 'Work'),
 ];
 
 class _SideCounts {
@@ -72,8 +72,7 @@ List<MethodCall> _recordHaptics(WidgetTester tester) {
   final calls = <MethodCall>[];
   final messenger = tester.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-    if (call.method == 'HapticFeedback.vibrate' &&
-        call.arguments == 'HapticFeedbackType.lightImpact') {
+    if (call.method == 'HapticFeedback.vibrate') {
       calls.add(call);
     }
     return null;
@@ -102,173 +101,182 @@ Future<BuildContext> _context(
 }
 
 void main() {
-  testWidgets('PircHaptics.light calls the light impact once on Android', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final calls = _recordHaptics(tester);
-    final context = await _context(tester);
-    expect(PircHaptics.isSupported, isTrue);
-    PircHaptics.light(context);
-    await tester.pump();
-    expect(calls, hasLength(1));
-    expect(calls.single.arguments, 'HapticFeedbackType.lightImpact');
-  });
+  testWidgets(
+    'PircHaptics.light calls the light impact once on Android',
+    (tester) async {
+      final calls = _recordHaptics(tester);
+      final context = await _context(tester);
+      expect(PircHaptics.isSupported, isTrue);
+      PircHaptics.light(context);
+      await tester.pump();
+      expect(calls, hasLength(1));
+      expect(calls.single.arguments, 'HapticFeedbackType.lightImpact');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
-  testWidgets('PircHaptics.light works on iOS', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final calls = _recordHaptics(tester);
-    final context = await _context(tester);
-    expect(PircHaptics.isSupported, isTrue);
-    PircHaptics.light(context);
-    await tester.pump();
-    expect(calls, hasLength(1));
-  });
+  testWidgets(
+    'PircHaptics.light works on iOS',
+    (tester) async {
+      final calls = _recordHaptics(tester);
+      final context = await _context(tester);
+      expect(PircHaptics.isSupported, isTrue);
+      PircHaptics.light(context);
+      await tester.pump();
+      expect(calls, hasLength(1));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
-  testWidgets('haptics disabled in the scope never call the platform', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final calls = _recordHaptics(tester);
-    final context = await _context(tester, enabled: false);
-    PircHaptics.light(context);
-    await tester.pump();
-    expect(calls, isEmpty);
-  });
+  testWidgets(
+    'haptics disabled in the scope never call the platform',
+    (tester) async {
+      final calls = _recordHaptics(tester);
+      final context = await _context(tester, enabled: false);
+      PircHaptics.light(context);
+      await tester.pump();
+      expect(calls, isEmpty);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
-  testWidgets('unsupported platforms never call the platform', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final calls = _recordHaptics(tester);
-    final context = await _context(tester);
-    expect(PircHaptics.isSupported, isFalse);
-    PircHaptics.light(context);
-    await tester.pump();
-    expect(calls, isEmpty);
-  });
+  testWidgets(
+    'unsupported platforms never call the platform',
+    (tester) async {
+      final calls = _recordHaptics(tester);
+      final context = await _context(tester);
+      expect(PircHaptics.isSupported, isFalse);
+      PircHaptics.light(context);
+      await tester.pump();
+      expect(calls, isEmpty);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
 
-  testWidgets('a switch toggles with one light haptic; disabled is silent', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final calls = _recordHaptics(tester);
-    var value = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: StatefulBuilder(
-            builder: (context, setState) => Column(
-              children: [
-                PircSwitch(
-                  key: const Key('on'),
-                  value: value,
-                  onChanged: (next) => setState(() => value = next),
-                ),
-                const PircSwitch(key: Key('off'), value: true, onChanged: null),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.byKey(const Key('off')));
-    await tester.pump();
-    expect(calls, isEmpty);
-    await tester.tap(find.byKey(const Key('on')));
-    await tester.pump();
-    expect(calls, hasLength(1));
-    expect(value, isTrue);
-    await tester.tap(find.byKey(const Key('on')));
-    await tester.pump();
-    expect(calls, hasLength(2));
-    expect(value, isFalse);
-  });
-
-  testWidgets('a switch does not buzz while the preference is off', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final calls = _recordHaptics(tester);
-    var value = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: PircHapticsScope(
-            enabled: false,
-            child: StatefulBuilder(
-              builder: (context, setState) => PircSwitch(
-                key: const Key('on'),
-                value: value,
-                onChanged: (next) => setState(() => value = next),
+  testWidgets(
+    'a switch toggles with one light haptic; disabled is silent',
+    (tester) async {
+      final calls = _recordHaptics(tester);
+      var value = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PircTheme.of(Brightness.light),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => Column(
+                children: [
+                  PircSwitch(
+                    key: const Key('on'),
+                    value: value,
+                    onChanged: (next) => setState(() => value = next),
+                  ),
+                  const PircSwitch(
+                    key: Key('off'),
+                    value: true,
+                    onChanged: null,
+                  ),
+                ],
               ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.byKey(const Key('on')));
-    await tester.pump();
-    expect(calls, isEmpty);
-    expect(value, isTrue);
-  });
+      );
+      await tester.tap(find.byKey(const Key('off')));
+      await tester.pump();
+      expect(calls, isEmpty);
+      await tester.tap(find.byKey(const Key('on')));
+      await tester.pump();
+      expect(calls, hasLength(1));
+      expect(value, isTrue);
+      await tester.tap(find.byKey(const Key('on')));
+      await tester.pump();
+      expect(calls, hasLength(2));
+      expect(value, isFalse);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
-  testWidgets('a segmented value change buzzes once; the same value does not', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final calls = _recordHaptics(tester);
-    var selected = 'a';
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: StatefulBuilder(
-            builder: (context, setState) => Column(
-              children: [
-                Segmented<String>(
-                  items: const [
-                    SegmentedItem('a', 'All'),
-                    SegmentedItem('b', 'Off'),
-                  ],
-                  selected: selected,
-                  onSelected: (value) => setState(() => selected = value),
+  testWidgets(
+    'a switch does not buzz while the preference is off',
+    (tester) async {
+      final calls = _recordHaptics(tester);
+      var value = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PircTheme.of(Brightness.light),
+          home: Scaffold(
+            body: PircHapticsScope(
+              enabled: false,
+              child: StatefulBuilder(
+                builder: (context, setState) => PircSwitch(
+                  key: const Key('on'),
+                  value: value,
+                  onChanged: (next) => setState(() => value = next),
                 ),
-                const Segmented<String>(
-                  key: Key('locked'),
-                  items: [SegmentedItem('x', 'X'), SegmentedItem('y', 'Y')],
-                  selected: 'x',
-                  onSelected: null,
-                ),
-              ],
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('All'));
-    await tester.pump();
-    expect(calls, isEmpty);
-    await tester.tap(find.text('Off'));
-    await tester.pump();
-    expect(calls, hasLength(1));
-    expect(selected, 'b');
-    await tester.tap(find.text('Off'));
-    await tester.pump();
-    expect(calls, hasLength(1));
-    await tester.tap(find.text('X'));
-    await tester.pump();
-    expect(calls, hasLength(1));
-  });
+      );
+      await tester.tap(find.byKey(const Key('on')));
+      await tester.pump();
+      expect(calls, isEmpty);
+      expect(value, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'a segmented value change buzzes once; the same value does not',
+    (tester) async {
+      final calls = _recordHaptics(tester);
+      var selected = 'a';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PircTheme.of(Brightness.light),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => Column(
+                children: [
+                  Segmented<String>(
+                    items: const [
+                      SegmentedItem('a', 'All'),
+                      SegmentedItem('b', 'Off'),
+                    ],
+                    selected: selected,
+                    onSelected: (value) => setState(() => selected = value),
+                  ),
+                  const Segmented<String>(
+                    key: Key('locked'),
+                    items: [SegmentedItem('x', 'X'), SegmentedItem('y', 'Y')],
+                    selected: 'x',
+                    onSelected: null,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('All'));
+      await tester.pump();
+      expect(calls, isEmpty);
+      await tester.tap(find.text('Off'));
+      await tester.pump();
+      expect(calls, hasLength(1));
+      expect(selected, 'b');
+      await tester.tap(find.text('Off'));
+      await tester.pump();
+      expect(calls, hasLength(1));
+      await tester.tap(find.text('X'));
+      await tester.pump();
+      expect(calls, hasLength(1));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   testWidgets('the back drag threshold buzzes once per gesture, not while '
       'moving back and forth', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(375, 800);
     addTearDown(tester.view.reset);
@@ -304,12 +312,10 @@ void main() {
     await second.up();
     await tester.pumpAndSettle();
     expect(counts.backs, 1);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('the drawer drag threshold buzzes once per gesture, and not on '
       'a cancelled drag', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(375, 800);
     addTearDown(tester.view.reset);
@@ -346,5 +352,5 @@ void main() {
     await opened.up();
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('drawer')), findsOneWidget);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }
