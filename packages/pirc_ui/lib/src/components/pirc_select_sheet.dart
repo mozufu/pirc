@@ -197,6 +197,7 @@ Future<PircSelectResult<T>> showPircSelectSheet<T>(
   String? semanticLabel,
   bool barrierDismissible = true,
   bool showHandle = true,
+  Color? scrimColor,
   bool Function(T value)? canSelect,
 }) {
   final colors = PircColorTokens.of(context);
@@ -211,7 +212,7 @@ Future<PircSelectResult<T>> showPircSelectSheet<T>(
     title: title,
     closeLabel: resolvedLabel,
     semanticLabel: semanticLabel,
-    scrimColor: colors['scrim'],
+    scrimColor: scrimColor ?? colors['scrim'],
     dismissible: barrierDismissible,
     dismissLabel: resolvedBarrier,
     showHandle: showHandle,

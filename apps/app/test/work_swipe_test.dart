@@ -361,8 +361,9 @@ void main() {
         expect(tester.widget<InputChip>(intact).onDeleted, isNotNull);
         expect(_location(container), before);
 
-        // Long press selects work text; a following near-edge drag extends
-        // the selection instead of navigating.
+        // A long press opens the message menu; Select text enters native
+        // selection, and a following near-edge drag extends the selection
+        // instead of navigating.
         final target = find.textContaining(
           'Swipe selection target',
           findRichText: true,
@@ -374,6 +375,9 @@ void main() {
         final press = await tester.startGesture(selectStart);
         await tester.pump(const Duration(milliseconds: 650));
         await press.up();
+        await tester.pumpAndSettle();
+        expect(find.text('Select text'), findsOneWidget);
+        await tester.tap(find.text('Select text'));
         await tester.pumpAndSettle();
         expect(
           find.byWidgetPredicate(

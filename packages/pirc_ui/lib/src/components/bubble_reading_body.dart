@@ -4,14 +4,17 @@ part of 'bubble.dart';
 /// selection and whole-message actions, and optional grapheme-cluster reveal.
 class _BubbleReadingBody extends StatefulWidget {
   const _BubbleReadingBody({
+    super.key,
     required this.text,
     required this.style,
     required this.meta,
+    this.onSelectingChanged,
   });
 
   final Object text;
   final TextStyle style;
   final String? meta;
+  final ValueChanged<bool>? onSelectingChanged;
 
   @override
   State<_BubbleReadingBody> createState() => _BubbleReadingBodyState();
@@ -50,6 +53,12 @@ class _BubbleReadingBodyState extends State<_BubbleReadingBody> {
   bool _revealActive = false;
   bool _revealConsumed = false;
   bool _hasSelection = false;
+  bool _selecting = false;
+  bool _selectionMade = false;
+  bool _menuOpen = false;
+  final _selectionKey = GlobalKey<SelectionAreaState>(
+    debugLabel: 'bubble-selection',
+  );
 
   // Fold motion choice. Only a transition between collapsed and expanded
   // decides whether the height change is short or spans a viewport.
@@ -78,7 +87,7 @@ class _BubbleReadingBodyState extends State<_BubbleReadingBody> {
     }
     // Selection and its long-press menu take priority; changes wait until the
     // reader dismisses the selection.
-    if (_hasSelection) return;
+    if (_hasSelection || _menuOpen) return;
     final limit = _revealLimit;
     final next = math.min(limit, _revealShown + _revealBatch);
     if (next >= limit) {
@@ -210,6 +219,10 @@ class _BubbleReadingBodyState extends State<_BubbleReadingBody> {
 
   void _toggleFold(BubbleReading reading) {
     _hasSelection = false;
+    final wasSelecting = _selecting;
+    if (wasSelecting) {
+      _selectionKey.currentState?.selectableRegion.clearSelection();
+    }
     if (_revealActive) {
       _cancelRevealTimer();
       setState(() {
@@ -218,14 +231,60 @@ class _BubbleReadingBodyState extends State<_BubbleReadingBody> {
         _revealShown = _revealTotal;
       });
     }
+    if (wasSelecting) {
+      setState(() {
+        _selecting = false;
+        _selectionMade = false;
+      });
+      widget.onSelectingChanged?.call(false);
+    }
     reading.onExpandedChanged(!reading.expanded);
+  }
+
+  void enterSelectionMode() {
+    if (_revealActive) _finishRevealFromTap();
+    setState(() {
+      _selecting = true;
+      _selectionMade = false;
+      _hasSelection = false;
+    });
+    widget.onSelectingChanged?.call(true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_selecting) return;
+      final region = _selectionKey.currentState?.selectableRegion;
+      if (region == null) return;
+      region.selectAll();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_selecting) return;
+        _selectionKey.currentState?.selectableRegion.selectAll(
+          SelectionChangedCause.toolbar,
+        );
+      });
+    });
+  }
+
+  void setMenuOpen(bool open) {
+    if (!mounted || _menuOpen == open) return;
+    setState(() => _menuOpen = open);
   }
 
   void _onSelectionChanged(SelectedContent? content) {
     final selected = content != null && content.plainText.trim().isNotEmpty;
+    if (selected && _selecting) _selectionMade = true;
     if (selected == _hasSelection) return;
     if (selected && _revealActive) _cancelRevealTimer();
     setState(() => _hasSelection = selected);
+    if (!selected && _selecting && _selectionMade) {
+      _selectionMade = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_selecting) return;
+        setState(() {
+          _selecting = false;
+          _hasSelection = false;
+        });
+        widget.onSelectingChanged?.call(false);
+      });
+    }
   }
 
   _BubbleFoldLayout _foldFor(
@@ -309,63 +368,13 @@ class _BubbleReadingBodyState extends State<_BubbleReadingBody> {
     SelectableRegionState state,
     BubbleReading reading,
   ) {
-    final items = [...state.contextMenuButtonItems];
-    final shareText = reading.shareLabel;
-    final hasShare =
-        reading.onShareWhole != null &&
-        (shareText == null || shareText.isNotEmpty);
-    if (hasShare) {
-      items.removeWhere((item) => item.type == ContextMenuButtonType.share);
-    }
-    final custom = <ContextMenuButtonItem>[];
-    final onCopyWhole = reading.onCopyWhole;
-    if (onCopyWhole != null) {
-      custom.add(
-        ContextMenuButtonItem(
-          label:
-              reading.copyWholeLabel ??
-              MaterialLocalizations.of(context).copyButtonLabel,
-          onPressed: () {
-            state.hideToolbar();
-            state.clearSelection();
-            onCopyWhole();
-          },
-        ),
-      );
-    }
-    final onShareWhole = reading.onShareWhole;
-    if (hasShare && onShareWhole != null) {
-      custom.add(
-        ContextMenuButtonItem(
-          label:
-              shareText ?? MaterialLocalizations.of(context).shareButtonLabel,
-          onPressed: () {
-            state.hideToolbar();
-            state.clearSelection();
-            onShareWhole();
-          },
-        ),
-      );
-    }
-    if (custom.isNotEmpty) {
-      var at = items.indexWhere(
-        (item) => item.type == ContextMenuButtonType.copy,
-      );
-      if (at < 0) {
-        at = items.indexWhere(
-          (item) => item.type == ContextMenuButtonType.selectAll,
-        );
-      }
-      if (at < 0) {
-        items.addAll(custom);
-      } else {
-        items.insertAll(at + 1, custom);
-      }
-    }
-    return PircTextSelectionToolbar(
-      anchors: state.contextMenuAnchors,
-      buttonItems: items,
-      onDismiss: () => state.hideToolbar(),
+    return pircMessageSelectionMenu(
+      context,
+      state,
+      onCopyWhole: reading.onCopyWhole,
+      copyWholeLabel: reading.copyWholeLabel,
+      shareLabel: reading.shareLabel,
+      onShareWhole: reading.onShareWhole,
     );
   }
 
@@ -537,21 +546,20 @@ class _BubbleReadingBodyState extends State<_BubbleReadingBody> {
         if (revealActive) {
           tappable = GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: _hasSelection ? null : _finishRevealFromTap,
+            onTap: _hasSelection || _selecting ? null : _finishRevealFromTap,
             child: textWidget,
           );
         }
-        final selectable = SelectionArea(
-          key: ValueKey(
-            expanded
-                ? 'bubble-selection-expanded'
-                : 'bubble-selection-collapsed',
-          ),
-          onSelectionChanged: _onSelectionChanged,
-          contextMenuBuilder: (menuContext, state) =>
-              _buildSelectionMenu(menuContext, state, reading),
-          child: tappable,
-        );
+        Widget selectable = tappable;
+        if (_selecting) {
+          selectable = SelectionArea(
+            key: _selectionKey,
+            onSelectionChanged: _onSelectionChanged,
+            contextMenuBuilder: (menuContext, state) =>
+                _buildSelectionMenu(menuContext, state, reading),
+            child: tappable,
+          );
+        }
 
         Widget body = selectable;
         if (fold.overflows) {

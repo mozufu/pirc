@@ -1507,6 +1507,8 @@
   "showFullMessage": "顯示完整訊息",
   "collapseMessage": "收合",
   "copyWholeMessage": "複製整則",
+  "selectText": "選取文字",
+  "copyCode": "複製程式碼",
   "jumpToNewMessages": "新訊息",
   "searchMessages": "搜尋訊息",
   "searchHistoryFailed": "無法搜尋全部訊息。",

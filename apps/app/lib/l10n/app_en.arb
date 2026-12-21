@@ -3535,6 +3535,8 @@
   "showFullMessage": "Show full message",
   "collapseMessage": "Collapse",
   "copyWholeMessage": "Copy whole message",
+  "selectText": "Select text",
+  "copyCode": "Copy code",
   "jumpToNewMessages": "New messages",
   "searchMessages": "Search messages",
   "searchHistoryFailed": "Could not search all messages.",

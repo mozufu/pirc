@@ -1,7 +1,10 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -49,6 +52,9 @@ class _ReadingHost extends StatefulWidget {
     this.onChanged,
     this.onCopyWhole,
     this.copyWholeLabel,
+    this.onCopyCode,
+    this.copyCodeLabel,
+    this.selectTextLabel,
     this.shareLabel = 'Share message',
     this.onShareWhole,
     this.mine = false,
@@ -61,6 +67,9 @@ class _ReadingHost extends StatefulWidget {
   final ValueChanged<bool>? onChanged;
   final VoidCallback? onCopyWhole;
   final String? copyWholeLabel;
+  final VoidCallback? onCopyCode;
+  final String? copyCodeLabel;
+  final String? selectTextLabel;
   final String? shareLabel;
   final VoidCallback? onShareWhole;
   final bool mine;
@@ -86,6 +95,9 @@ class _ReadingHostState extends State<_ReadingHost> {
       reveal: widget.reveal,
       onCopyWhole: widget.onCopyWhole,
       copyWholeLabel: widget.copyWholeLabel,
+      onCopyCode: widget.onCopyCode,
+      copyCodeLabel: widget.copyCodeLabel,
+      selectTextLabel: widget.selectTextLabel,
       shareLabel: widget.shareLabel,
       onShareWhole: widget.onShareWhole,
       child: widget.mine
@@ -138,7 +150,8 @@ void main() {
       expect(find.text(text), findsOneWidget);
       expect(find.text('Woke Tester'), findsOneWidget);
       expect(find.text('Show full message'), findsNothing);
-      expect(find.byType(SelectionArea), findsOneWidget);
+      expect(find.byType(SelectionArea), findsNothing);
+      expect(find.byType(PircMessageActions), findsOneWidget);
       expect(tester.getRect(find.text(text)), plainRect);
       expect(tester.getSize(find.byType(Bubble)), plainBubble);
     },
@@ -595,7 +608,7 @@ void main() {
   });
 
   testWidgets(
-    'selection toolbar offers whole copy and share, partial copy stays',
+    'long press opens the pirc message menu with whole copy and share',
     (tester) async {
       var copied = 0;
       var shared = 0;
@@ -606,16 +619,19 @@ void main() {
           meta: 'Woke Tester',
           onCopyWhole: () => copied++,
           copyWholeLabel: 'Copy whole message',
+          selectTextLabel: 'Select text',
           shareLabel: 'Share message',
           onShareWhole: () => shared++,
         ),
       );
-      expect(find.byType(SelectionArea), findsOneWidget);
       await tester.longPress(find.text('Hello world'));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pirc-select-menu')), findsOneWidget);
       expect(find.text('Copy whole message'), findsOneWidget);
+      expect(find.text('Select text'), findsOneWidget);
       expect(find.text('Share message'), findsOneWidget);
-      expect(find.text('Copy'), findsOneWidget);
+      expect(find.byType(PircTextSelectionToolbar), findsNothing);
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
       await tester.tap(find.text('Copy whole message'));
       await tester.pumpAndSettle();
       expect(copied, 1);
@@ -841,5 +857,260 @@ void main() {
     expect(find.text('Collapse'), findsOneWidget);
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byType(Bubble)).height, closeTo(opened, 0.01));
+  });
+  testWidgets('the message menu opens near the bubble, lifts it and uses a '
+      'restrained scrim', (tester) async {
+    await _pump(
+      tester,
+      _ReadingHost(
+        text: 'Hello world',
+        onCopyWhole: () {},
+        copyWholeLabel: 'Copy whole message',
+        shareLabel: 'Share message',
+        onShareWhole: () {},
+      ),
+      size: const Size(700, 900),
+    );
+    final bubble = find.byType(Bubble);
+    final bodyText = find.text('Hello world');
+    final before = tester.getTopLeft(bodyText);
+    await tester.longPress(bodyText);
+    await tester.pumpAndSettle();
+    final menu = find.byKey(const ValueKey('pirc-select-menu'));
+    expect(menu, findsOneWidget);
+    expect(find.byKey(const ValueKey('pirc-select-sheet')), findsNothing);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+    final menuRect = tester.getRect(menu);
+    final bubbleRect = tester.getRect(bubble);
+    final distance = menuRect.top >= bubbleRect.bottom
+        ? menuRect.top - bubbleRect.bottom
+        : bubbleRect.top - menuRect.bottom;
+    expect(distance, lessThan(48));
+    final lifted = tester.getTopLeft(bodyText);
+    expect(lifted.dy, lessThan(before.dy));
+    expect(lifted.dy, closeTo(before.dy - 2, 0.6));
+
+    final colors = PircTheme.colors(Brightness.light);
+    final barrier = tester
+        .widgetList<ModalBarrier>(find.byType(ModalBarrier))
+        .map((barrier) => barrier.color)
+        .whereType<Color>()
+        .toList();
+    expect(barrier, isNotEmpty);
+    expect(
+      barrier.any((color) => color.a > 0 && color.a < colors['scrim']!.a),
+      isTrue,
+    );
+
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
+    expect(tester.getTopLeft(bodyText).dy, closeTo(before.dy, 0.01));
+  });
+
+  testWidgets('right click opens the menu and Esc closes it in place', (
+    tester,
+  ) async {
+    final focus = FocusNode(debugLabel: 'message');
+    addTearDown(focus.dispose);
+    final picked = <String>[];
+    await _pump(
+      tester,
+      PircMessageActions(
+        focusNode: focus,
+        onCopyWhole: () => picked.add('copy'),
+        copyWholeLabel: 'Copy whole message',
+        onSelectText: () => picked.add('select'),
+        onShareWhole: () => picked.add('share'),
+        shareLabel: 'Share message',
+        child: const Text('Right click me'),
+      ),
+    );
+    focus.requestFocus();
+    await tester.pump();
+    await tester.tapAt(
+      tester.getCenter(find.text('Right click me')),
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pirc-select-menu')), findsOneWidget);
+    expect(picked, isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pirc-select-menu')), findsNothing);
+    expect(focus.hasFocus, isTrue);
+    expect(picked, isEmpty);
+  });
+
+  testWidgets('keyboard menu opens with ContextMenu and Shift+F10 and returns '
+      'focus on Esc', (tester) async {
+    final focus = FocusNode(debugLabel: 'message');
+    addTearDown(focus.dispose);
+    await _pump(
+      tester,
+      PircMessageActions(
+        focusNode: focus,
+        onCopyWhole: () {},
+        copyWholeLabel: 'Copy whole message',
+        onSelectText: () {},
+        child: const Text('Keyboard menu'),
+      ),
+    );
+    focus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pirc-select-menu')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pirc-select-menu')), findsNothing);
+    expect(focus.hasFocus, isTrue);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pirc-select-menu')), findsOneWidget);
+  });
+
+  testWidgets('Select text enters native selection with the pirc toolbar and '
+      'partial copy stays', (tester) async {
+    await _pump(
+      tester,
+      _ReadingHost(
+        text: 'Hello world',
+        onCopyWhole: () {},
+        copyWholeLabel: 'Copy whole message',
+        shareLabel: 'Share message',
+        onShareWhole: () {},
+      ),
+    );
+    await tester.longPress(find.text('Hello world'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select text'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectionArea), findsOneWidget);
+    expect(find.byType(PircTextSelectionToolbar), findsOneWidget);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+    expect(find.text('Copy'), findsOneWidget);
+    expect(find.text('Select all'), findsOneWidget);
+    expect(find.text('Copy whole message'), findsOneWidget);
+    expect(find.text('Share message'), findsOneWidget);
+  });
+
+  testWidgets('a narrow window with too little room uses the pirc sheet', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _ReadingHost(
+        text: 'Hello world',
+        onCopyWhole: () {},
+        copyWholeLabel: 'Copy whole message',
+        shareLabel: 'Share message',
+        onShareWhole: () {},
+      ),
+      size: const Size(375, 200),
+    );
+    await tester.longPress(find.text('Hello world'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pirc-select-sheet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pirc-select-menu')), findsNothing);
+    expect(find.text('Copy whole message'), findsOneWidget);
+    await tester.tap(find.text('Copy whole message'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pirc-select-sheet')), findsNothing);
+  });
+
+  testWidgets('code block copy is offered only when available', (tester) async {
+    var codeCopied = 0;
+    await _pump(
+      tester,
+      _ReadingHost(
+        text: 'Hello world',
+        onCopyWhole: () {},
+        copyWholeLabel: 'Copy whole message',
+        onCopyCode: () => codeCopied++,
+        copyCodeLabel: 'Copy code',
+      ),
+    );
+    await tester.longPress(find.text('Hello world'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy code'), findsOneWidget);
+    await tester.tap(find.text('Copy code'));
+    await tester.pumpAndSettle();
+    expect(codeCopied, 1);
+    expect(find.byKey(const ValueKey('pirc-select-menu')), findsNothing);
+
+    await _pump(tester, _ReadingHost(text: 'Hello world', onCopyWhole: () {}));
+    await tester.longPress(find.text('Hello world'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy code'), findsNothing);
+  });
+
+  testWidgets('only a long press that opens the menu fires one light haptic', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'HapticFeedback.vibrate' &&
+          call.arguments == 'HapticFeedbackType.lightImpact') {
+        calls.add(call);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await _pump(
+      tester,
+      _ReadingHost(
+        text: 'Hello world',
+        onCopyWhole: () {},
+        copyWholeLabel: 'Copy whole message',
+        shareLabel: 'Share message',
+        onShareWhole: () {},
+      ),
+    );
+    await tester.longPress(find.text('Hello world'));
+    await tester.pumpAndSettle();
+    expect(calls, hasLength(1));
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(calls, hasLength(1));
+
+    await tester.tapAt(
+      tester.getCenter(find.text('Hello world')),
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pirc-select-menu')), findsOneWidget);
+    expect(calls, hasLength(1));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    try {
+      await _pump(
+        tester,
+        PircHapticsScope(
+          enabled: false,
+          child: _ReadingHost(
+            text: 'Quiet world',
+            onCopyWhole: () {},
+            copyWholeLabel: 'Copy whole message',
+          ),
+        ),
+      );
+      await tester.longPress(find.text('Quiet world'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pirc-select-menu')), findsOneWidget);
+      expect(calls, hasLength(1));
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 }

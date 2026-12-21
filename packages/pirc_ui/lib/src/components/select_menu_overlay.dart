@@ -432,6 +432,7 @@ Future<PircSelectResult<T>> showPircAnchoredMenu<T>(
   double maxHeight = 336,
   double gap = PircSpacing.stackXs,
   bool selectionGroup = true,
+  Color? barrierColor,
   bool Function(T value)? canSelect,
 }) {
   final policy = PircMotionPolicy.of(context);
@@ -454,6 +455,7 @@ Future<PircSelectResult<T>> showPircAnchoredMenu<T>(
     maxHeight: maxHeight,
     gap: gap,
     selectionGroup: selectionGroup,
+    menuBarrierColor: barrierColor,
     canSelect: canSelect,
     policy: policy,
   );
@@ -475,6 +477,7 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
     required this.maxHeight,
     required this.gap,
     required this.selectionGroup,
+    required this.menuBarrierColor,
     required this.canSelect,
     required PircMotionPolicy policy,
   }) : _level = policy.level;
@@ -491,6 +494,7 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
   final double maxHeight;
   final double gap;
   final bool selectionGroup;
+  final Color? menuBarrierColor;
   final bool Function(T value)? canSelect;
   PircMotionLevel _level;
   final Completer<PircSelectResult<T>> _result =
@@ -527,7 +531,7 @@ class _PircAnchoredMenuRoute<T> extends PopupRoute<PircSelectResult<T>> {
   }
 
   @override
-  Color? get barrierColor => Colors.transparent;
+  Color? get barrierColor => menuBarrierColor ?? Colors.transparent;
 
   @override
   bool get barrierDismissible => true;

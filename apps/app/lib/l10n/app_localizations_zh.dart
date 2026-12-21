@@ -5045,6 +5045,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get copyWholeMessage => '複製整則';
 
   @override
+  String get selectText => '選取文字';
+
+  @override
+  String get copyCode => '複製程式碼';
+
+  @override
   String get jumpToNewMessages => '新訊息';
 
   @override

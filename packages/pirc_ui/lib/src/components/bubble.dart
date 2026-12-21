@@ -3,17 +3,23 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show SelectedContent;
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../haptics.dart';
 import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
 import 'avatar.dart';
 import 'buttons.dart';
+import 'pirc_select_sheet.dart';
+import 'select_menu_overlay.dart';
+import 'select_option_row.dart';
 import 'selection_toolbar.dart';
 
 part 'bubble_fold.dart';
 part 'bubble_reading_body.dart';
+part 'message_actions.dart';
 
 /// Reading state for a [Bubble] row (plan F §7 and §6.2.5).
 ///
@@ -36,8 +42,11 @@ class BubbleReading extends InheritedWidget {
     required this.collapseLabel,
     required this.reveal,
     this.onPreviewMeasured,
+    this.selectTextLabel,
     this.onCopyWhole,
     this.copyWholeLabel,
+    this.onCopyCode,
+    this.copyCodeLabel,
     this.shareLabel,
     this.onShareWhole,
   });
@@ -68,14 +77,26 @@ class BubbleReading extends InheritedWidget {
   /// fade a long preview without scaling it. Must not trigger a rebuild.
   final ValueChanged<bool>? onPreviewMeasured;
 
+  /// Localized label for the message menu's "Select text" action. Null lets
+  /// the shared menu use the English fallback; the app should pass its
+  /// localized string.
+  final String? selectTextLabel;
+
   /// Copies the complete original source of this message. It is offered from
-  /// the pirc selection toolbar; partial selection continues to copy only the
-  /// selected range.
+  /// the message menu and the pirc selection toolbar; partial selection
+  /// continues to copy only the selected range.
   final VoidCallback? onCopyWhole;
 
   /// Localized label for [onCopyWhole]. When null, the platform's copy label
   /// is used; the app should pass its "Copy whole message" l10n string.
   final String? copyWholeLabel;
+
+  /// Copies a code block in this bubble body, when one is available. The
+  /// message menu offers it alongside copy, select text and share.
+  final VoidCallback? onCopyCode;
+
+  /// Localized label for [onCopyCode]. Null uses the platform copy label.
+  final String? copyCodeLabel;
 
   /// Localized label for [onShareWhole]. When null, the platform's share
   /// label is used. An empty label hides the share action.
@@ -96,8 +117,11 @@ class BubbleReading extends InheritedWidget {
       expandLabel != oldWidget.expandLabel ||
       collapseLabel != oldWidget.collapseLabel ||
       reveal != oldWidget.reveal ||
+      selectTextLabel != oldWidget.selectTextLabel ||
       onCopyWhole != oldWidget.onCopyWhole ||
       copyWholeLabel != oldWidget.copyWholeLabel ||
+      onCopyCode != oldWidget.onCopyCode ||
+      copyCodeLabel != oldWidget.copyCodeLabel ||
       shareLabel != oldWidget.shareLabel ||
       onShareWhole != oldWidget.onShareWhole;
 }
@@ -111,7 +135,7 @@ class BubbleReading extends InheritedWidget {
 ///   [hostLabel] tag in groups), `surface.subtle`, at most 282 wide.
 /// - In a point of view the pot's own messages are on the right
 ///   ([rightSide]) with its avatar, tinted 18 % of its colour ([tint]).
-class Bubble extends StatelessWidget {
+class Bubble extends StatefulWidget {
   const Bubble({
     super.key,
     required this.text,
@@ -179,7 +203,32 @@ class Bubble extends StatelessWidget {
   }
 
   @override
+  State<Bubble> createState() => _BubbleState();
+}
+
+class _BubbleState extends State<Bubble> {
+  final _bodyKey = GlobalKey<_BubbleReadingBodyState>(
+    debugLabel: 'bubble-reading-body',
+  );
+  bool _selecting = false;
+
+  void _onSelectingChanged(bool selecting) {
+    if (!mounted || _selecting == selecting) return;
+    setState(() => _selecting = selecting);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final text = widget.text;
+    final mine = widget.mine;
+    final avatar = widget.avatar;
+    final name = widget.name;
+    final hostLabel = widget.hostLabel;
+    final meta = widget.meta;
+    final footer = widget.footer;
+    final footerGap = widget.footerGap;
+    final rightSide = widget.rightSide;
+    final tint = widget.tint;
     final colors = PircColorTokens.of(context);
     final body = TextStyle(
       fontSize: 15,
@@ -189,20 +238,26 @@ class Bubble extends StatelessWidget {
     Widget content() {
       final reading = BubbleReading.maybeOf(context);
       if (reading != null) {
-        return _BubbleReadingBody(text: text, style: body, meta: meta);
+        return _BubbleReadingBody(
+          key: _bodyKey,
+          text: text,
+          style: body,
+          meta: meta,
+          onSelectingChanged: _onSelectingChanged,
+        );
       }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           text is InlineSpan
-              ? Text.rich(text as InlineSpan, style: body)
+              ? Text.rich(text, style: body)
               : Text('$text', style: body),
           if (meta != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                meta!,
+                meta,
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 18 / 12.5,
@@ -256,7 +311,7 @@ class Bubble extends StatelessWidget {
         ? colors['surface.subtle']
         : Color.lerp(
             colors['surface.page'],
-            colors[avatarColorToken(tint!)],
+            colors[avatarColorToken(tint)],
             0.18,
           )!;
     const big = Radius.circular(18);
@@ -295,7 +350,7 @@ class Bubble extends StatelessWidget {
                 children: [
                   Flexible(
                     child: Text(
-                      name!,
+                      name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -305,7 +360,7 @@ class Bubble extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (hostLabel != null) HostTag(hostLabel!),
+                  if (hostLabel != null) HostTag(hostLabel),
                 ],
               ),
             ),
@@ -320,7 +375,7 @@ class Bubble extends StatelessWidget {
     );
     // `.r` is `row-reverse`: the avatar at the right edge, the bubble left
     // of it. In a right-to-left row, start is the right edge.
-    return Row(
+    Widget result = Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       textDirection: rightSide ? TextDirection.rtl : TextDirection.ltr,
       spacing: 8,
@@ -335,6 +390,32 @@ class Bubble extends StatelessWidget {
         ),
       ],
     );
+    final reading = BubbleReading.maybeOf(context);
+    if (reading != null) {
+      final onCopyCode = reading.onCopyCode;
+      result = PircMessageActions(
+        enabled: !_selecting,
+        onCopyWhole: reading.onCopyWhole,
+        copyWholeLabel: reading.copyWholeLabel,
+        onSelectText: () => _bodyKey.currentState?.enterSelectionMode(),
+        selectTextLabel: reading.selectTextLabel,
+        onShareWhole: reading.onShareWhole,
+        shareLabel: reading.shareLabel,
+        codeActionsBuilder: onCopyCode == null
+            ? null
+            : (_) => [
+                PircMessageCodeAction(
+                  label:
+                      reading.copyCodeLabel ??
+                      MaterialLocalizations.of(context).copyButtonLabel,
+                  onSelected: onCopyCode,
+                ),
+              ],
+        onMenuOpenChanged: (open) => _bodyKey.currentState?.setMenuOpen(open),
+        child: result,
+      );
+    }
+    return result;
   }
 }
 

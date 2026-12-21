@@ -9002,6 +9002,18 @@ abstract class AppLocalizations {
   /// **'Copy whole message'**
   String get copyWholeMessage;
 
+  /// No description provided for @selectText.
+  ///
+  /// In en, this message translates to:
+  /// **'Select text'**
+  String get selectText;
+
+  /// No description provided for @copyCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy code'**
+  String get copyCode;
+
   /// No description provided for @jumpToNewMessages.
   ///
   /// In en, this message translates to:

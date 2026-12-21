@@ -5309,6 +5309,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get copyWholeMessage => 'Copy whole message';
 
   @override
+  String get selectText => 'Select text';
+
+  @override
+  String get copyCode => 'Copy code';
+
+  @override
   String get jumpToNewMessages => 'New messages';
 
   @override
