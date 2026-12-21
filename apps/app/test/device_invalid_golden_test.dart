@@ -26,36 +26,46 @@ FakeGateway _gateway() {
 void main() {
   setUpAll(loadGoldenFonts);
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('invalid device name at phone width, ${mode.name}', (
-      tester,
-    ) async {
-      final container = await pumpApp(
-        tester,
-        gateway: _gateway(),
-        width: 375,
-        height: 812,
-        location: '/settings/device',
+  for (final width in goldenWidths) {
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets(
+        'invalid device name at ${width.toInt()} px, ${mode.name}',
+        (tester) async {
+          final container = await pumpApp(
+            tester,
+            gateway: _gateway(),
+            width: width,
+            height: goldenHeight(width),
+            location: '/settings/device',
+          );
+          container.read(themeModeProvider.notifier).select(mode);
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.byKey(const Key('this-device-name')),
+            '   ',
+          );
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('this-device-save')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 120));
+          expect(
+            find.text('A name must be 1 to 60 characters.'),
+            findsOneWidget,
+          );
+          final transform = tester.widget<Transform>(
+            find.byKey(PircInvalidShake.defaultTransformKey),
+          );
+          expect(transform.transform.storage[12], closeTo(-6, 1e-6));
+          expect(tester.takeException(), isNull);
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile(
+              'goldens/feedback_device_invalid_${width.toInt()}_${mode.name}.png',
+            ),
+          );
+        },
+        tags: ['golden'],
       );
-      container.read(themeModeProvider.notifier).select(mode);
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('this-device-name')), '   ');
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('this-device-save')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 120));
-      expect(find.text('A name must be 1 to 60 characters.'), findsOneWidget);
-      final transform = tester.widget<Transform>(
-        find.byKey(PircInvalidShake.defaultTransformKey),
-      );
-      expect(transform.transform.storage[12], closeTo(-6, 1e-6));
-      expect(tester.takeException(), isNull);
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile(
-          'goldens/feedback_device_invalid_375_${mode.name}.png',
-        ),
-      );
-    }, tags: ['golden']);
+    }
   }
 }
