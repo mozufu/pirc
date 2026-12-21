@@ -241,12 +241,44 @@ class PircListStateSwitcher extends StatelessWidget {
       reverseDuration: policy.fadeDuration,
       switchInCurve: policy.fadeCurve,
       switchOutCurve: policy.fadeCurve,
+      transitionBuilder: (child, animation) =>
+          _ListStateTransition(animation: animation, child: child),
       layoutBuilder: (current, previous) => Stack(
         fit: StackFit.expand,
         alignment: Alignment.topCenter,
         children: [...previous, ?current],
       ),
       child: KeyedSubtree(key: ValueKey('list-state:$stateKey'), child: child),
+    );
+  }
+}
+
+/// A state fade whose outgoing child can no longer be tapped, focused or
+/// reached by semantics while it fades out.
+class _ListStateTransition extends StatelessWidget {
+  const _ListStateTransition({required this.animation, required this.child});
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, child) {
+        final leaving = animation.status == AnimationStatus.reverse;
+        return IgnorePointer(
+          ignoring: leaving,
+          child: ExcludeFocus(
+            excluding: leaving,
+            child: ExcludeSemantics(
+              excluding: leaving,
+              child: FadeTransition(opacity: animation, child: child!),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -855,10 +887,15 @@ class _AnimatedEntryState extends State<_AnimatedEntry>
             ),
           );
         }
-        return Opacity(
+        final opacity = Opacity(
           key: ValueKey('list-motion-opacity:${widget.entryKey}'),
           opacity: t,
           child: result,
+        );
+        if (phase != _RowPhase.exitingFilter) return opacity;
+        return IgnorePointer(
+          key: ValueKey('list-motion-ignore:${widget.entryKey}'),
+          child: ExcludeFocus(child: ExcludeSemantics(child: opacity)),
         );
       },
     );

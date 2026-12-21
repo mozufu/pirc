@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -141,7 +142,23 @@ void main() {
 
     container.read(workFilterProvider.notifier).select(WorkFilter.needsYou);
     await tester.pump();
+    expect(
+      find.byKey(const ValueKey('list-motion-opacity:session:s-flutter')),
+      findsOneWidget,
+      reason: 'leaving rows still animate out in the intermediate frame',
+    );
+    expect(
+      find.byKey(const ValueKey('list-motion-ignore:session:s-flutter')),
+      findsOneWidget,
+    );
+    expect(find.byType(WorkRow), findsAtLeastNWidgets(2));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
     expect(find.byType(WorkRow), findsNWidgets(2));
+    expect(
+      find.byKey(const ValueKey('list-motion-opacity:session:s-flutter')),
+      findsNothing,
+    );
     await tester.pump(const Duration(milliseconds: 250));
     expect(_rowBackground(tester, 'Check the nightly test').a, 0);
     expect(_rowBackground(tester, 'Compare three API specs').a, 0);
@@ -174,6 +191,90 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.binding.transientCallbackCount, 0);
     expect(calls, isEmpty);
+  });
+
+  appTest('a filter or query change makes exiting rows inert while retained '
+      'row actions stay on their own row', (tester) async {
+    final fixture = WorkFixture();
+    final gateway = fixture.install();
+    final container = await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 375,
+      height: 812,
+      location: '/work',
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+    );
+    Uri location() =>
+        container.read(routerProvider).routeInformationProvider.value.uri;
+    expect(location().path, '/work');
+
+    Future<void> expectExitingRowInert(String title) async {
+      final row = _rowFor(title);
+      expect(row, findsOneWidget);
+      final center = tester.getCenter(row);
+      await tester.tapAt(center);
+      await tester.pump();
+      expect(location().path, '/work');
+      expect(
+        gateway.requests.where(
+          (request) =>
+              request.method == 'POST' && request.path.endsWith('/read'),
+        ),
+        isEmpty,
+      );
+      expect(
+        gateway.requests.where((request) => request.method == 'PATCH'),
+        isEmpty,
+      );
+      expect(find.byKey(const ValueKey('pirc-sheet')), findsNothing);
+      await tester.tapAt(
+        center,
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pirc-sheet')), findsNothing);
+      expect(location().path, '/work');
+      expect(
+        gateway.requests.where((request) => request.method == 'PATCH'),
+        isEmpty,
+      );
+      expect(_rowFor(title), findsNothing);
+    }
+
+    container.read(workFilterProvider.notifier).select(WorkFilter.running);
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('list-motion-ignore:session:s-nightly')),
+      findsOneWidget,
+    );
+    await expectExitingRowInert('Check the nightly test');
+
+    container.read(workFilterProvider.notifier).select(WorkFilter.all);
+    await tester.pumpAndSettle();
+    container.read(workQueryProvider.notifier).set('travel');
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('list-motion-ignore:session:s-nightly')),
+      findsOneWidget,
+    );
+    await expectExitingRowInert('Check the nightly test');
+    final retained = _rowFor('Weekend trip budget');
+    expect(retained, findsOneWidget);
+    gateway.json['PATCH /api/sessions/s-trip'] = (_) => {
+      'session': sessionJson('s-trip', 'Weekend trip budget'),
+    };
+    await tester.longPress(retained);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pirc-sheet')), findsOneWidget);
+    await tester.tap(find.text('Pin'));
+    await tester.pumpAndSettle();
+    expect(gateway.sent('PATCH', '/api/sessions/s-trip'), hasLength(1));
+    expect(
+      gateway.requests.where((request) => request.method == 'PATCH'),
+      hasLength(1),
+    );
   });
 
   for (final mode in ['reduced', 'off']) {
