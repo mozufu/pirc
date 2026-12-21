@@ -48,7 +48,7 @@ class ActivityListScreen extends ConsumerStatefulWidget {
 
 class _ActivityListState extends ConsumerState<ActivityListScreen> {
   final _scroll = ScrollController(debugLabel: 'activity list');
-  final _noticeAnchors = <String, GlobalKey>{};
+  GlobalKey _noticeAnchor = GlobalKey(debugLabel: 'pushed notification');
   String? _shownNotification;
   String? _revealingId;
   late PircMotionPolicy _policy;
@@ -91,6 +91,7 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
     super.didUpdateWidget(oldWidget);
     final previous = oldWidget.location.queryParameters['notification'];
     if (_notification != previous) {
+      _noticeAnchor = GlobalKey(debugLabel: 'pushed notification');
       _revealingId = null;
       _shownNotification = null;
     }
@@ -101,9 +102,6 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
     _scroll.dispose();
     super.dispose();
   }
-
-  GlobalKey _noticeAnchor(String id) =>
-      _noticeAnchors.putIfAbsent(id, () => GlobalKey(debugLabel: 'notice $id'));
 
   void _check() {
     if (!_scroll.hasClients) return;
@@ -148,7 +146,6 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
     if (_revealingId != null) return;
     final index = _rowIndex('notice:$id');
     if (index < 0) return;
-    _noticeAnchor(id);
     _revealingId = id;
     _revealLow = 0;
     _revealHigh = 0;
@@ -175,7 +172,7 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
       return;
     }
     if (_shownNotification == id || _revealingId != id) return;
-    final target = _noticeAnchors[id]?.currentContext;
+    final target = _noticeAnchor.currentContext;
     final box = target?.findRenderObject();
     if (target != null && box is RenderBox && box.attached && box.hasSize) {
       _revealingId = null;
@@ -373,7 +370,7 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
               'notice:${n.id}',
               (context) => _NoticeRow(
                 key: ValueKey('notice-${n.id}'),
-                anchorKey: n.id == _notification ? _noticeAnchor(n.id) : null,
+                anchorKey: n.id == _notification ? _noticeAnchor : null,
                 notification: n,
                 selected: n.id == _notification,
               ),
@@ -695,7 +692,10 @@ class _NoticeRowState extends ConsumerState<_NoticeRow>
       // A refusal or an unknown outcome reads the item's current state.
       ref.invalidate(notificationsProvider);
     } finally {
-      if (mounted) setState(() => _marking = false);
+      if (mounted) {
+        setState(() => _marking = false);
+        updateKeepAlive();
+      }
     }
   }
 
@@ -719,7 +719,10 @@ class _NoticeRowState extends ConsumerState<_NoticeRow>
       // Keep the unknown mark-read and Check status available for another
       // read.
     } finally {
-      if (mounted) setState(() => _checking = false);
+      if (mounted) {
+        setState(() => _checking = false);
+        updateKeepAlive();
+      }
     }
   }
 
