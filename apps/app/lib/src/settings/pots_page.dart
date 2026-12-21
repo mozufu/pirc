@@ -292,18 +292,15 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
                   builder: (start) => _RetentionSheet(start: start),
                 ),
               ),
-              GroupedRow(
+              GroupedSwitchRow(
                 key: const ValueKey('pots-api-equivalent'),
                 title: l10n.potsApiEquivalent,
                 subtitle: l10n.potsApiEquivalentDetail,
                 wrapSubtitle: true,
-                trailing: PircSwitch(
-                  value: limits.countSubscriptionMoney,
-                  semanticLabel: l10n.potsApiEquivalent,
-                  onChanged: _saving
-                      ? null
-                      : (value) => _setApiEquivalent(limits, value),
-                ),
+                value: limits.countSubscriptionMoney,
+                onChanged: _saving
+                    ? null
+                    : (value) => _setApiEquivalent(limits, value),
               ),
             ],
           ),

@@ -1556,7 +1556,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
           if (scope.kind == 'workspace' ||
               scope.kind == 'project' ||
               scope.kind == 'session')
-            GroupedRow(
+            GroupedSwitchRow(
               key: ValueKey('scope-${scope.kind}-${scope.ref}'),
               title: scope.kind == 'session'
                   ? sessionName(scope.ref)
@@ -1569,11 +1569,8 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
                 },
                 if (scope.kind != 'session') ?host(scope.ref),
               ].where((part) => part.isNotEmpty).join(' · '),
-              trailing: PircSwitch(
-                value: true,
-                semanticLabel: scope.ref,
-                onChanged: (_) => _removeScope(scope),
-              ),
+              value: true,
+              onChanged: (_) => _removeScope(scope),
             ),
         for (final (kind, title, detail) in [
           ('calendar', l10n.potObserveCalendar, l10n.potObserveCalendarDetail),
@@ -1583,15 +1580,12 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
             l10n.potObserveSchedulesDetail,
           ),
         ])
-          GroupedRow(
+          GroupedSwitchRow(
             key: ValueKey('observe-$kind'),
             title: title,
             subtitle: detail,
-            trailing: PircSwitch(
-              value: _observes(kind),
-              semanticLabel: title,
-              onChanged: (on) => _toggleGlobal(kind, on),
-            ),
+            value: _observes(kind),
+            onChanged: (on) => _toggleGlobal(kind, on),
           ),
         _AddRow(
           key: const ValueKey('observe-add'),
@@ -1661,16 +1655,13 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
     GroupLabel(l10n.potGroupBrowser),
     GroupedList(
       children: [
-        GroupedRow(
+        GroupedSwitchRow(
           key: const ValueKey('browser-keep'),
+          switchKey: const ValueKey('browser-keep-switch'),
           title: l10n.potBrowserKeep,
           subtitle: l10n.potBrowserKeepDetail,
-          trailing: PircSwitch(
-            key: const ValueKey('browser-keep-switch'),
-            value: _draft.keepBrowserLogins,
-            semanticLabel: l10n.potBrowserKeep,
-            onChanged: (on) => _set(_draft.copyWith(keepBrowserLogins: on)),
-          ),
+          value: _draft.keepBrowserLogins,
+          onChanged: (on) => _set(_draft.copyWith(keepBrowserLogins: on)),
         ),
       ],
     ),
@@ -1857,16 +1848,13 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
       GroupLabel(l10n.potGroupBudget),
       GroupedList(
         children: [
-          GroupedRow(
+          GroupedSwitchRow(
+            switchKey: const ValueKey('budget-money-switch'),
             title: l10n.potBudgetMoney,
-            trailing: PircSwitch(
-              key: const ValueKey('budget-money-switch'),
-              value: _draft.moneyOn,
-              semanticLabel: l10n.potBudgetMoney,
-              onChanged: moneyLocked
-                  ? null
-                  : (on) => _set(_draft.copyWith(moneyOn: on)),
-            ),
+            value: _draft.moneyOn,
+            onChanged: moneyLocked
+                ? null
+                : (on) => _set(_draft.copyWith(moneyOn: on)),
           ),
           if (_draft.moneyOn)
             FormInputRow(
@@ -1886,16 +1874,13 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
                 decoration: plainField(context, '20'),
               ),
             ),
-          GroupedRow(
+          GroupedSwitchRow(
+            switchKey: const ValueKey('budget-tokens-switch'),
             title: l10n.potBudgetTokens,
-            trailing: PircSwitch(
-              key: const ValueKey('budget-tokens-switch'),
-              value: _draft.tokensOn,
-              semanticLabel: l10n.potBudgetTokens,
-              onChanged: tokensLocked
-                  ? null
-                  : (on) => _set(_draft.copyWith(tokensOn: on)),
-            ),
+            value: _draft.tokensOn,
+            onChanged: tokensLocked
+                ? null
+                : (on) => _set(_draft.copyWith(tokensOn: on)),
           ),
           if (_draft.tokensOn)
             FormInputRow(
@@ -2171,19 +2156,15 @@ class PotModelsForm extends ConsumerWidget {
         const SizedBox(height: 10),
         GroupedList(
           children: [
-            GroupedRow(
+            GroupedSwitchRow(
+              switchKey: const ValueKey('thinking-auto'),
               title: l10n.potThinkingAuto,
               subtitle: l10n.potThinkingAutoDetail,
               wrapSubtitle: true,
-              enabled: levels.isNotEmpty,
-              trailing: PircSwitch(
-                key: const ValueKey('thinking-auto'),
-                value: draft.thinkingAuto,
-                semanticLabel: l10n.potThinkingAuto,
-                onChanged: levels.isEmpty
-                    ? null
-                    : (on) => onChanged(draft.copyWith(thinkingAuto: on)),
-              ),
+              value: draft.thinkingAuto,
+              onChanged: levels.isEmpty
+                  ? null
+                  : (on) => onChanged(draft.copyWith(thinkingAuto: on)),
             ),
           ],
         ),

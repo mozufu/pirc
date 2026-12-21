@@ -10,6 +10,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
+import 'support/updates_fixture.dart';
 
 final _now = DateTime(2026, 11, 27, 9);
 
@@ -175,4 +176,123 @@ void main() {
     await tester.pump();
     expect(calls, isEmpty);
   });
+  testWidgets(
+    'a real grouped settings switch drags, cancels, scrolls and buzzes once',
+    (tester) async {
+      final calls = _recordHaptics(tester);
+      final container = await pumpApp(
+        tester,
+        gateway: FakeGateway(),
+        width: 375,
+        height: 640,
+        location: '/settings/general',
+      );
+      final row = find.byKey(const ValueKey('avatar-movement'));
+      await tester.scrollUntilVisible(row, 200);
+      await tester.pumpAndSettle();
+      final switchFinder = find.descendant(
+        of: row,
+        matching: find.byType(PircSwitch),
+      );
+      final knob = find.descendant(
+        of: row,
+        matching: find.byKey(const ValueKey('pirc-switch-knob')),
+      );
+      double knobLeft() =>
+          tester.getTopLeft(knob).dx - tester.getTopLeft(switchFinder).dx;
+      final page = tester.state<ScrollableState>(find.byType(Scrollable).first);
+      final scrolled = page.position.pixels;
+      expect(container.read(avatarMovementProvider), isFalse);
+      expect(knobLeft(), 4);
+
+      // A drag cancelled before release restores the knob, no toggle or buzz.
+      final cancel = await tester.startGesture(tester.getCenter(switchFinder));
+      await cancel.moveBy(const Offset(24, 0));
+      await tester.pump();
+      await cancel.moveBy(const Offset(-8, 0));
+      await tester.pump();
+      expect(knobLeft(), inExclusiveRange(4, 24));
+      await cancel.cancel();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(knobLeft(), 4);
+      expect(container.read(avatarMovementProvider), isFalse);
+      expect(calls, isEmpty);
+
+      // A vertical drag scrolls the page instead of toggling.
+      await tester.drag(switchFinder, const Offset(0, 80));
+      await tester.pumpAndSettle();
+      expect(page.position.pixels, lessThan(scrolled));
+      expect(container.read(avatarMovementProvider), isFalse);
+      expect(calls, isEmpty);
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+
+      // Dragging the knob switches once with one haptic.
+      final drag = await tester.startGesture(tester.getCenter(switchFinder));
+      await drag.moveBy(const Offset(24, 0));
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(container.read(avatarMovementProvider), isTrue);
+      expect(calls, hasLength(1));
+      expect(knobLeft(), 24);
+
+      // The row and the switch each toggle once, one haptic each.
+      await tester.tap(find.text('Avatar movement'));
+      await tester.pumpAndSettle();
+      expect(container.read(avatarMovementProvider), isFalse);
+      expect(calls, hasLength(2));
+      await tester.tapAt(tester.getCenter(switchFinder));
+      await tester.pumpAndSettle();
+      expect(container.read(avatarMovementProvider), isTrue);
+      expect(calls, hasLength(3));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'the update switch with deferred haptics still gives one on save',
+    (tester) async {
+      final calls = _recordHaptics(tester);
+      final gateway = FakeGateway();
+      gateway.json['GET /api/updates'] = (_) => updatesJson();
+      gateway.json['PATCH /api/updates/settings'] = (_) => {
+        'settings': {
+          'checkForUpdates': false,
+          'alsoOfferPrereleases': false,
+          'revision': 5,
+        },
+      };
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 1600,
+        location: '/settings/about',
+        overrides: [clockProvider.overrideWithValue(() => updatesNow)],
+      );
+      final row = find.byKey(const Key('updates-check-setting'));
+      await tester.scrollUntilVisible(row, 200);
+      await tester.pumpAndSettle();
+      final switchFinder = find.descendant(
+        of: row,
+        matching: find.byType(PircSwitch),
+      );
+      expect(tester.widget<PircSwitch>(switchFinder).value, isTrue);
+      final drag = await tester.startGesture(tester.getCenter(switchFinder));
+      await drag.moveBy(const Offset(-24, 0));
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(gateway.sent('PATCH', '/api/updates/settings').single.json, {
+        'revision': 4,
+        'checkForUpdates': false,
+      });
+      expect(tester.widget<PircSwitch>(switchFinder).value, isFalse);
+      expect(calls, hasLength(1));
+      await disposeApp(tester);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 }

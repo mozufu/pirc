@@ -83,6 +83,7 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
     final offered = ref.watch(appUpdateProvider);
     // Without an offer there is nothing to show unless a run is going on.
     if (offered == null && !ref.watch(appUpdateControllerProvider.exists)) {
@@ -98,11 +99,11 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
         ref.watch(updatesProvider).value?.check.installAllowed ?? false;
     switch (run.phase) {
       case AppUpdatePhase.downloading:
-        return ListTile(
+        return GroupedRow(
           key: const Key('app-update-downloading'),
-          leading: const Icon(Icons.downloading),
-          title: Text(l10n.appUpdateDownloading(version)),
-          subtitle: Padding(
+          leading: Icon(Icons.downloading, color: colors['text.secondary']),
+          title: l10n.appUpdateDownloading(version),
+          subtitleWidget: Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Row(
               spacing: 12,
@@ -124,11 +125,12 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
           ),
         );
       case AppUpdatePhase.needsPermission:
-        return ListTile(
+        return GroupedRow(
           key: const Key('app-update-allow'),
-          leading: const Icon(Icons.shield_outlined),
-          title: Text(l10n.appUpdateAllowTitle),
-          subtitle: Column(
+          leading: Icon(Icons.shield_outlined, color: colors['text.secondary']),
+          title: l10n.appUpdateAllowTitle,
+          subtitleWidget: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 8,
             children: [
@@ -142,18 +144,19 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
           ),
         );
       case AppUpdatePhase.installing:
-        return ListTile(
+        return GroupedRow(
           key: const Key('app-update-installing'),
           leading: const PircProgress(size: PircProgressSize.block),
-          title: Text(l10n.appUpdateInstalling),
-          subtitle: Text(l10n.appUpdateInstallingBody),
+          title: l10n.appUpdateInstalling,
+          subtitle: l10n.appUpdateInstallingBody,
+          wrapSubtitle: true,
         );
       case AppUpdatePhase.failed:
-        return ListTile(
+        return GroupedRow(
           key: const Key('app-update-failed'),
-          leading: const Icon(Icons.error_outline),
-          title: Text(_problem(l10n, run.problem ?? AppUpdateProblem.failed)),
-          subtitle: Padding(
+          leading: Icon(Icons.error_outline, color: colors['text.secondary']),
+          title: _problem(l10n, run.problem ?? AppUpdateProblem.failed),
+          subtitleWidget: Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Wrap(
               spacing: 8,
@@ -175,12 +178,13 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
           ),
         );
       case AppUpdatePhase.idle:
-        return ListTile(
+        return GroupedRow(
           key: const Key('app-update'),
           enabled: installAllowed,
-          leading: const Icon(Icons.system_update),
-          title: Text(l10n.appUpdateDetail(version, _size(update.asset.size))),
-          subtitle: installAllowed ? null : Text(l10n.appUpdateCheckFirst),
+          leading: Icon(Icons.system_update, color: colors['text.secondary']),
+          title: l10n.appUpdateDetail(version, _size(update.asset.size)),
+          subtitle: installAllowed ? null : l10n.appUpdateCheckFirst,
+          wrapSubtitle: true,
           trailing: FilledButton(
             key: const Key('app-update-start'),
             onPressed: installAllowed ? () => unawaited(_start(update)) : null,
