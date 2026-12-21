@@ -169,9 +169,7 @@ class _CopyShare extends ConsumerWidget {
           onPressed: () async {
             await Clipboard.setData(ClipboardData(text: artifact.shareText));
             if (context.mounted) {
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(SnackBar(content: Text(l10n.copied)));
+              showPircToast(context, l10n.copied);
             }
           },
         ),

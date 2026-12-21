@@ -200,9 +200,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     try {
       final count = await PushApi(ref.read(apiProvider)!).sendTest();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.pushSent(count))));
+        showPircToast(context, l10n.pushSent(count));
       }
     } on PircException catch (error) {
       _failed(error.message);

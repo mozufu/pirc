@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -164,199 +162,42 @@ class PairingSuccessFeedback extends ConsumerStatefulWidget {
       _PairingSuccessFeedbackState();
 }
 
-class _PairingSuccessFeedbackState extends ConsumerState<PairingSuccessFeedback>
-    with SingleTickerProviderStateMixin {
-  static const _visibleFor = Duration(seconds: 4);
-
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: PircMotion.enter,
-    // The policy already supplies the 150 ms linear reduced fade; preserve it
-    // under the system's disableAnimations flag instead of letting the
-    // framework shorten it to 5%.
-    animationBehavior: AnimationBehavior.preserve,
-  );
-  Timer? _timer;
-  bool _visible = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final policy = PircMotionPolicy.of(context);
-    if (policy.isOff) {
-      final target = _visible ? 1.0 : 0.0;
-      if (_controller.value != target || _controller.isAnimating) {
-        _controller.stop();
-        _controller.value = target;
-      }
-    }
-  }
+class _PairingSuccessFeedbackState
+    extends ConsumerState<PairingSuccessFeedback> {
+  final _toast = PircToastController();
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _controller.dispose();
+    _toast.dispose();
     super.dispose();
   }
 
-  void _show() {
+  void _showPairingSuccess(String message) {
     if (!mounted) return;
-    _timer?.cancel();
-    final policy = PircMotionPolicy.of(context);
-    setState(() => _visible = true);
-    _controller.stop();
-    if (policy.isOff) {
-      _controller.value = 1;
-    } else {
-      _controller.animateTo(
-        1,
-        duration: policy.moves ? PircMotion.enter : policy.fadeDuration,
-        curve: policy.moves ? PircMotion.enterCurve : Curves.linear,
-      );
-    }
-    _timer = Timer(_visibleFor, _hide);
-  }
-
-  void _hide() {
-    if (!mounted) return;
-    final policy = PircMotionPolicy.of(context);
-    setState(() => _visible = false);
-    _controller.stop();
-    if (policy.isOff) {
-      _controller.value = 0;
-      return;
-    }
-    _controller.animateTo(
-      0,
-      duration: policy.moves ? PircMotion.exit : policy.fadeDuration,
-      curve: policy.moves ? PircMotion.exitCurve : Curves.linear,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    ref.listen(connectionProvider, (previous, next) {
-      if (!(previous?.pairingSucceeded ?? false) && next.pairingSucceeded) {
-        _show();
-      }
-    });
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        widget.child,
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: IgnorePointer(
-            child: AnimatedBuilder(
-              animation: _controller,
-              builder: (context, _) {
-                final value = _controller.value.clamp(0.0, 1.0);
-                if (!_visible && value == 0) return const SizedBox.shrink();
-                final policy = PircMotionPolicy.of(context);
-                final media = MediaQuery.of(context);
-                final offset = policy.moves ? (1 - value) * 8 : 0.0;
-                // Compact layouts have a bottom NavigationBar (56) above the
-                // bottom safe area; wider layouts use only the rail and must
-                // not reserve a nonexistent tab bar.
-                final bottomTabs =
-                    PircLayout.forWidth(media.size.width) == PircLayout.compact
-                    ? PircSize.tabBarHeight
-                    : 0.0;
-                return Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    PircSpacing.gutterPhone,
-                    0,
-                    PircSpacing.gutterPhone,
-                    media.padding.bottom +
-                        bottomTabs +
-                        media.viewInsets.bottom +
-                        PircSpacing.stackLg,
-                  ),
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: Opacity(
-                      opacity: value,
-                      child: Transform.translate(
-                        key: const Key('pairing-success-motion'),
-                        offset: Offset(0, offset),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: PircSize.snackbarWidth,
-                          ),
-                          child: const _PairingSuccessToast(),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
+    _toast.show(
+      PircToastData(
+        message: message,
+        leading: const OnboardingAvatar(
+          key: Key('pairing-success-avatar'),
+          mood: OnboardingMood.success,
+          diameter: 24,
         ),
-      ],
+        surfaceKey: const Key('pairing-success'),
+        motionKey: const Key('pairing-success-motion'),
+        messageKey: const Key('pairing-success-text'),
+      ),
     );
   }
-}
-
-/// The inverted pirc toast surface used by the shared snackbar theme.
-class _PairingSuccessToast extends StatelessWidget {
-  const _PairingSuccessToast();
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
-    final text = Theme.of(context).textTheme;
-    final elevation = Theme.of(context).extension<PircElevationTokens>();
-    final style = text.bodyMedium?.copyWith(
-      fontSize: PircType.snackbar.size,
-      height: PircType.snackbar.lineHeight! / PircType.snackbar.size,
-      fontWeight: pircFontWeight(PircType.snackbar.weight),
-      letterSpacing: PircType.snackbar.letterSpacing,
-      color: colors['surface.page'],
-    );
-    return Semantics(
-      liveRegion: true,
-      container: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(PircRadius.pill),
-          boxShadow: elevation?.overlayFloat,
-        ),
-        child: Material(
-          key: const Key('pairing-success'),
-          color: colors['text.primary'],
-          shape: const StadiumBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: PircSpacing.stackLg,
-              vertical: PircSpacing.stackSm,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const OnboardingAvatar(
-                  key: Key('pairing-success-avatar'),
-                  mood: OnboardingMood.success,
-                  diameter: 24,
-                ),
-                const SizedBox(width: PircSpacing.stackSm),
-                Flexible(
-                  child: Text(
-                    l10n.pairingSuccess,
-                    key: const Key('pairing-success-text'),
-                    style: style,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+    ref.listen(connectionProvider, (previous, next) {
+      if (!(previous?.pairingSucceeded ?? false) && next.pairingSucceeded) {
+        _showPairingSuccess(l10n.pairingSuccess);
+      }
+    });
+    return PircToastHost(controller: _toast, child: widget.child);
   }
 }
 

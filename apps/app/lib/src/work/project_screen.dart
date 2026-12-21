@@ -377,9 +377,9 @@ Future<void> newProject(BuildContext context, WidgetRef ref) async {
       queryParameters: {'open': projectOpen(created.id)},
     ).toString(),
   );
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text(l10n.projectCreated(created.displayName))),
-  );
+  if (context.mounted) {
+    showPircToast(context, l10n.projectCreated(created.displayName));
+  }
 }
 
 class _NewProjectDialog extends ConsumerStatefulWidget {

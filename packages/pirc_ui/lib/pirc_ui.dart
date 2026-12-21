@@ -11,6 +11,7 @@ export 'src/components/pirc_action_menu.dart';
 export 'src/components/pirc_form_dialog.dart';
 export 'src/components/pirc_expansion_tile.dart';
 export 'src/components/pirc_sheet.dart';
+export 'src/components/pirc_toast.dart';
 export 'src/components/pirc_select_field.dart';
 export 'src/components/pirc_select_sheet.dart';
 export 'src/components/select_option_row.dart';

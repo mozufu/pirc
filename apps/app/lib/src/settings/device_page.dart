@@ -80,9 +80,7 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
         _edited = true;
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.thisDeviceSaved)));
+      showPircToast(context, l10n.thisDeviceSaved);
     } on PircException catch (error) {
       if (mounted) setState(() => _error = l10n.actionFailed(error.message));
     } finally {
