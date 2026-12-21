@@ -193,13 +193,12 @@ Future<bool> _guard(
 }
 
 /// Opens the update sheet for the active plan.
-Future<void> showUpdateSheet(BuildContext context) =>
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (context) => const UpdateSheet(),
-    );
+Future<void> showUpdateSheet(BuildContext context) => showPircSheet<void>(
+  context,
+  useSafeArea: true,
+  showCloseButton: false,
+  builder: (context) => const UpdateSheet(),
+);
 
 /// The consent sheet (plans/updates.md step 6 item 2): what the owner
 /// approves, what stops, **Update now** or **Update when idle** with its
@@ -251,26 +250,16 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
     final l10n = AppLocalizations.of(context);
     if (waiting) {
       final hours = _hoursSince(view);
-      final sure = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          key: const Key('update-confirm'),
-          title: Text(l10n.updateSheetConfirmTitle),
-          content: Text(l10n.updateSheetConfirmBody(hours, _waitingHours)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              key: const Key('update-confirm-yes'),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(l10n.updateSheetNow),
-            ),
-          ],
-        ),
+      final sure = await showPircConfirmSheet(
+        context,
+        key: const Key('update-confirm'),
+        title: l10n.updateSheetConfirmTitle,
+        message: l10n.updateSheetConfirmBody(hours, _waitingHours),
+        cancelLabel: l10n.cancel,
+        confirmLabel: l10n.updateSheetNow,
+        confirmKey: const Key('update-confirm-yes'),
       );
-      if (sure != true) return;
+      if (!sure) return;
     }
     final deadline = _choice == UpdateChoice.whenIdle
         ? ref.read(clockProvider)().add(Duration(hours: _deadline))
@@ -293,32 +282,19 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
     final l10n = AppLocalizations.of(context);
     final api = ref.read(connectionProvider).connection?.api;
     if (api == null) return;
-    Future<bool> confirm(
-      Key key,
-      String title,
-      String body,
-      String yes,
-    ) async =>
-        await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            key: key,
-            title: Text(title),
-            content: Text(body),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: Text(l10n.cancel),
-              ),
-              FilledButton(
-                key: Key('${(key as ValueKey<String>).value}-yes'),
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(yes),
-              ),
-            ],
-          ),
-        ) ==
-        true;
+    Future<bool> confirm(Key key, String title, String body, String yes) async {
+      final value = (key as ValueKey<String>).value;
+      return showPircConfirmSheet(
+        context,
+        key: key,
+        title: title,
+        message: body,
+        cancelLabel: l10n.cancel,
+        confirmLabel: yes,
+        confirmKey: Key('$value-yes'),
+      );
+    }
+
     if (waiting &&
         !await confirm(
           const Key('update-confirm'),
@@ -578,7 +554,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
           ),
       ]);
     }
-    return SingleChildScrollView(
+    return Padding(
       key: const Key('update-sheet'),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       child: Column(

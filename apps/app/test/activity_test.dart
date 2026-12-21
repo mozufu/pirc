@@ -293,14 +293,14 @@ void main() {
       final (gateway, _) = await _pump(tester, ActivityFixture());
       await _tap(tester, _row('e1'));
       expect(gateway.sent('GET', '/api/model-approvals/a1'), isNotEmpty);
-      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byKey(const ValueKey('pirc-sheet')), findsOneWidget);
     });
 
     appTest('a budget request opens its sheet', (tester) async {
       final (gateway, _) = await _pump(tester, ActivityFixture());
       await _scrollTap(tester, _row('e11'));
       expect(gateway.sent('GET', '/api/budget-requests/b1'), isNotEmpty);
-      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byKey(const ValueKey('pirc-sheet')), findsOneWidget);
     });
 
     appTest('a row without a reference opens nothing', (tester) async {

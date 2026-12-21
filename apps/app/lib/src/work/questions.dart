@@ -695,24 +695,15 @@ class ApprovalModeButton extends ConsumerWidget {
       onSelected: (next) async {
         if (next == mode) return;
         if (next == 'full-access') {
-          final sure = await showDialog<bool>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: Text(l10n.approvalFullAccess),
-              content: Text(l10n.approvalFullAccessWarning),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: Text(l10n.cancel),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: Text(l10n.approvalFullAccessConfirm),
-                ),
-              ],
-            ),
+          final sure = await showPircConfirmSheet(
+            context,
+            title: l10n.approvalFullAccess,
+            message: l10n.approvalFullAccessWarning,
+            cancelLabel: l10n.cancel,
+            confirmLabel: l10n.approvalFullAccessConfirm,
+            danger: true,
           );
-          if (sure != true) return;
+          if (!sure) return;
         }
         onSelected(next);
       },

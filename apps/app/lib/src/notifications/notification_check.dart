@@ -342,10 +342,10 @@ class _NotificationAnswerOpenerState
         .take(widget.sessionId);
     if (answer == null) return;
     unawaited(
-      showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
+      showPircSheet<void>(
+        context,
+        titleBuilder: (context) =>
+            AppLocalizations.of(context).answerSheetTitle,
         builder: (_) => NotificationAnswerSheet(answer: answer),
       ),
     );
@@ -435,152 +435,146 @@ class _NotificationAnswerSheetState
         !sending &&
         !_taking;
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          PircSpacing.gutterPhone,
-          0,
-          PircSpacing.gutterPhone,
-          PircSpacing.stackLg,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(l10n.answerSheetTitle, style: text.titleLarge),
-            const SizedBox(height: PircSpacing.stackMd),
-            Container(
-              padding: const EdgeInsets.all(PircSpacing.stackMd),
-              decoration: BoxDecoration(
-                color: colors['fill.hover'],
-                borderRadius: BorderRadius.circular(PircRadius.md),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: ended || other
-                          ? colors['status.warning']
-                          : colors['status.success'],
-                    ),
-                  ),
-                  const SizedBox(width: PircSpacing.stackSm),
-                  Expanded(
-                    child: Text(
-                      ended
-                          ? l10n.notificationHandled
-                          : other
-                          ? l10n.answerSheetControlledBy(
-                              holder == null || holder.isEmpty
-                                  ? l10n.anotherDevice
-                                  : holder,
-                            )
-                          : view.control == ControlState.mine
-                          ? l10n.answerSheetCheckedHere(checked)
-                          : l10n.answerSheetChecked(checked),
-                      style: text.bodySmall,
-                    ),
-                  ),
-                  if (other && !ended)
-                    TextButton(
-                      onPressed: _taking ? null : _takeControl,
-                      child: Text(l10n.answerSheetTakeControl),
-                    ),
-                ],
-              ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        PircSpacing.gutterPhone,
+        0,
+        PircSpacing.gutterPhone,
+        PircSpacing.stackLg,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(PircSpacing.stackMd),
+            decoration: BoxDecoration(
+              color: colors['fill.hover'],
+              borderRadius: BorderRadius.circular(PircRadius.md),
             ),
-            const SizedBox(height: PircSpacing.stackLg),
-            if (_a.title.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: PircSpacing.stackMd),
-                child: Text(_a.title, style: text.titleMedium),
-              ),
-            for (final choice in _a.choices)
-              Padding(
-                padding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
-                child: Material(
-                  color: _picked == choice.id
-                      ? colors['accent.soft']
-                      : colors['fill.hover'],
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(PircRadius.md),
-                    side: _picked == choice.id
-                        ? BorderSide(color: colors['accent.default'])
-                        : BorderSide.none,
+            child: Row(
+              children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: ended || other
+                        ? colors['status.warning']
+                        : colors['status.success'],
                   ),
-                  child: InkWell(
-                    key: Key('answer-choice-${choice.id}'),
-                    borderRadius: BorderRadius.circular(PircRadius.md),
-                    onTap: ended || sending
-                        ? null
-                        : () => setState(() => _picked = choice.id),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              _picked == choice.id
-                                  ? LucideIcons.circleDot
-                                  : LucideIcons.circle,
-                              size: 18,
-                              color: _picked == choice.id
-                                  ? colors['accent.default']
-                                  : colors['text.faint'],
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(child: Text(choice.label)),
-                          ],
-                        ),
+                ),
+                const SizedBox(width: PircSpacing.stackSm),
+                Expanded(
+                  child: Text(
+                    ended
+                        ? l10n.notificationHandled
+                        : other
+                        ? l10n.answerSheetControlledBy(
+                            holder == null || holder.isEmpty
+                                ? l10n.anotherDevice
+                                : holder,
+                          )
+                        : view.control == ControlState.mine
+                        ? l10n.answerSheetCheckedHere(checked)
+                        : l10n.answerSheetChecked(checked),
+                    style: text.bodySmall,
+                  ),
+                ),
+                if (other && !ended)
+                  TextButton(
+                    onPressed: _taking ? null : _takeControl,
+                    child: Text(l10n.answerSheetTakeControl),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: PircSpacing.stackLg),
+          if (_a.title.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: PircSpacing.stackMd),
+              child: Text(_a.title, style: text.titleMedium),
+            ),
+          for (final choice in _a.choices)
+            Padding(
+              padding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
+              child: Material(
+                color: _picked == choice.id
+                    ? colors['accent.soft']
+                    : colors['fill.hover'],
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(PircRadius.md),
+                  side: _picked == choice.id
+                      ? BorderSide(color: colors['accent.default'])
+                      : BorderSide.none,
+                ),
+                child: InkWell(
+                  key: Key('answer-choice-${choice.id}'),
+                  borderRadius: BorderRadius.circular(PircRadius.md),
+                  onTap: ended || sending
+                      ? null
+                      : () => setState(() => _picked = choice.id),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _picked == choice.id
+                                ? LucideIcons.circleDot
+                                : LucideIcons.circle,
+                            size: 18,
+                            color: _picked == choice.id
+                                ? colors['accent.default']
+                                : colors['text.faint'],
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(child: Text(choice.label)),
+                        ],
                       ),
                     ),
                   ),
                 ),
               ),
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
-                child: Text(
-                  error,
-                  style: text.bodySmall?.copyWith(
-                    color: colors['status.danger'],
-                  ),
+            ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
+              child: Text(
+                error,
+                style: text.bodySmall?.copyWith(color: colors['status.danger']),
+              ),
+            ),
+          const SizedBox(height: PircSpacing.stackSm),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(l10n.cancel),
                 ),
               ),
-            const SizedBox(height: PircSpacing.stackSm),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: Text(l10n.cancel),
-                  ),
+              const SizedBox(width: PircSpacing.stackMd),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  key: const Key('send-answer'),
+                  onPressed: canSend ? () => _send(interaction) : null,
+                  child: sending
+                      ? PircProgress(
+                          size: PircProgressSize.inline,
+                          semanticLabel: l10n.answerSheetSend,
+                        )
+                      : Text(l10n.answerSheetSend),
                 ),
-                const SizedBox(width: PircSpacing.stackMd),
-                Expanded(
-                  flex: 2,
-                  child: FilledButton(
-                    key: const Key('send-answer'),
-                    onPressed: canSend ? () => _send(interaction) : null,
-                    child: sending
-                        ? PircProgress(
-                            size: PircProgressSize.inline,
-                            semanticLabel: l10n.answerSheetSend,
-                          )
-                        : Text(l10n.answerSheetSend),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

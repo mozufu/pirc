@@ -56,21 +56,16 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
   );
 
   Future<void> _pick(String mode, List<HeldItem> held, {HeldItem? item}) async {
-    final chosen = await showModalBottomSheet<HandoverTo>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
+    final chosen = await showPircSheet<HandoverTo>(
+      context,
       useRootNavigator: true,
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          child: _PickSheet(
-            potId: widget.potId,
-            mode: mode,
-            held: held,
-            item: item,
-            current: item == null ? null : _targetOf(item),
-          ),
-        ),
+      showCloseButton: false,
+      builder: (context) => _PickSheet(
+        potId: widget.potId,
+        mode: mode,
+        held: held,
+        item: item,
+        current: item == null ? null : _targetOf(item),
       ),
     );
     if (chosen == null || !mounted) return;
@@ -82,9 +77,12 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
   }
 
   Future<bool> _confirmDelete(String name) async {
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => _DeleteDialog(name: name),
+    final l10n = AppLocalizations.of(context);
+    final sure = await showPircSheet<bool>(
+      context,
+      useRootNavigator: true,
+      title: l10n.retireDeleteTitle(name),
+      builder: (context) => _DeleteConfirmSheet(name: name),
     );
     return sure == true;
   }
@@ -690,15 +688,15 @@ class _PickRow extends StatelessWidget {
 }
 
 /// Delete asks once more: the pot's name must be typed.
-class _DeleteDialog extends StatefulWidget {
-  const _DeleteDialog({required this.name});
+class _DeleteConfirmSheet extends StatefulWidget {
+  const _DeleteConfirmSheet({required this.name});
   final String name;
 
   @override
-  State<_DeleteDialog> createState() => _DeleteDialogState();
+  State<_DeleteConfirmSheet> createState() => _DeleteConfirmSheetState();
 }
 
-class _DeleteDialogState extends State<_DeleteDialog> {
+class _DeleteConfirmSheetState extends State<_DeleteConfirmSheet> {
   final _field = TextEditingController();
 
   @override
@@ -710,43 +708,25 @@ class _DeleteDialogState extends State<_DeleteDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
     final typed =
         widget.name.trim().isNotEmpty &&
         _field.text.trim() == widget.name.trim();
-    return AlertDialog(
+    return PircConfirmSheet(
       key: const ValueKey('retire-delete-dialog'),
-      title: Text(l10n.retireDeleteTitle(widget.name)),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
-        children: [
-          Text(l10n.retireDeleteBody(widget.name)),
-          TextField(
-            key: const ValueKey('retire-delete-name'),
-            controller: _field,
-            autofocus: true,
-            decoration: InputDecoration(hintText: l10n.retireDeleteField),
-            onChanged: (_) => setState(() {}),
-          ),
-        ],
+      message: l10n.retireDeleteBody(widget.name),
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.retireDelete,
+      danger: true,
+      confirmKey: const ValueKey('retire-delete-confirm'),
+      onCancel: () => Navigator.pop(context, false),
+      onConfirm: typed ? () => Navigator.pop(context, true) : null,
+      child: TextField(
+        key: const ValueKey('retire-delete-name'),
+        controller: _field,
+        autofocus: true,
+        decoration: InputDecoration(hintText: l10n.retireDeleteField),
+        onChanged: (_) => setState(() {}),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          key: const ValueKey('retire-delete-confirm'),
-          style: FilledButton.styleFrom(
-            backgroundColor: colors['status.danger'],
-            foregroundColor: Colors.white,
-          ),
-          onPressed: typed ? () => Navigator.pop(context, true) : null,
-          child: Text(l10n.retireDelete),
-        ),
-      ],
     );
   }
 }

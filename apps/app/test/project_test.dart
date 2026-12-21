@@ -276,10 +276,10 @@ void main() {
     await tester.tap(find.widgetWithText(PircOptionRow, 'Remove project…'));
     await tester.pumpAndSettle();
     expect(find.text('Remove pirc mobile?'), findsOneWidget);
-    expect(find.byType(AlertDialog), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    expect(find.byKey(const ValueKey('pirc-sheet')), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Cancel'));
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byKey(const ValueKey('pirc-sheet')), findsNothing);
     expect(g.sent('DELETE', '/api/workspaces/laptop%3Apirc'), isEmpty);
 
     await tester.tap(trigger);

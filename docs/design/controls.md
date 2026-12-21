@@ -55,6 +55,54 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
 - **Tokens/difference:** `surface.page`/`surface.layer`, `line.hairline`, `text.primary`, `accent.default`, `PircRadius`, `PircSpacing`, `PircSize.topBar`/`touchTargetMin`, `PircElevationTokens.overlayFloat` via the dialog theme, and `PircMotionPolicy` for focus scrolling. Nearest E25/E26 dialog and pirc full-screen top bar (New pot, appearance editor); no dedicated mock. Unlike the stock AlertDialog content, the shared form scrolls the whole field column above the keyboard and never moves the header actions under the IME.
 - **Code/tests:** `lib/src/components/pirc_form_dialog.dart`; gallery `test/support/pirc_form_dialog_gallery.dart`; `test/form_dialog_test.dart`; app callers `apps/app/lib/src/work/project_screen.dart` and `apps/app/lib/src/calendar/calendar_forms.dart`, app tests `apps/app/test/creation_forms_test.dart`.
 
+## P2-1d sheet and confirmation migration
+
+- **Shared entry points:** remaining app `showModalBottomSheet` call sites use
+  `showPircSheet` (see the sheet legend in
+  [first-run-controls.md](first-run-controls.md#shared-sheet-wrapper-pircsheet));
+  confirmations use `showPircConfirmSheet` or `PircConfirmSheet` inside
+  `showPircSheet` for typed-name and asynchronously loaded preview states.
+  Root-navigator sheets keep `useRootNavigator: true`; the decision sheet
+  still opens from the root overlay so an open sheet follows live theme and
+  locale changes. Danger confirmations use the shared soft danger action.
+- **Migrated confirmations:** restore pot, unpair this device, remove a
+  device, remove a provider, delete a calendar event, skip a missed run,
+  delete a group, delete a pot (typed name), promote an external memory note,
+  stop a causal chain, reset trust, Android app update waiting period,
+  Gateway update waiting and Web version confirmations, delete a work item,
+  take-over "send anyway", full-access approval mode, remove a project and
+  the host-switch preview. Cancel, close, Escape, Back and the scrim resolve
+  non-true and write nothing; the confirm action resolves once.
+- **Kept dialogs by purpose:**
+  - **Forms:** device pairing name, provider API key, add provider, memory
+    note editor, work rename, environment add-folder and the existing
+    `PircFormDialog` event/task/new-project/calendar forms stay dialogs or
+    full-screen forms because they collect input with validation, not a
+    yes/no confirmation. Moving a single-field form to a sheet would not
+    improve its keyboard or field error behavior.
+  - **Information and necessary interruptions:** the device pairing result
+    (QR code, one-time link and its expiry), released-address copy fallback,
+    provider sign-in progress/prompts and the conversation image viewer stay
+    dialogs because they display selectable information or hold an ongoing
+    system/browser flow that is not a confirmation.
+  - **Picker:** the environment host list stays a `SimpleDialog` selection
+    step before its migrated preview sheet; it is a list picker rather than a
+    confirmation and does not write on cancel.
+- **Difference/reference:** confirmations use the shared `surface.layer`
+  sheet with the pirc title header, handle, 16 px body inset, fixed Cancel /
+  confirm order and wrapped buttons at large text, instead of the framework
+  AlertDialog's centered card and right-aligned action row. Nearest references
+  are E22 sheets and E25/E26 confirmations. New goldens cover the confirm
+  sheet narrow long text and desktop keyboard focus in light and dark.
+- **Code/tests:** `packages/pirc_ui/lib/src/components/pirc_sheet.dart`,
+  `packages/pirc_ui/test/pirc_sheet_test.dart`,
+  `packages/pirc_ui/test/pirc_confirm_sheet_golden_test.dart`; app tests
+  `handover_test`, `group_test`, `update_plan_test`, `app_update_test`,
+  `providers_page_test`, `trust_test`, `project_test`, `calendar_test`,
+  `devices_test`, `settings_test`, `settings_pots_test`, `questions_test`,
+  `composer_test`, `environment_test`, `decision_sheet_test`,
+  `notifications_test` and `ui_gate_test`.
+
 ## P0-2d Fields and rows
 
 - **Symbols/tokens:** `inputDecorationTheme`, `listTileTheme`, `checkboxTheme`, `radioTheme`, `textSelectionTheme` in `PircTheme.of`. Input

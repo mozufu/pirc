@@ -103,24 +103,13 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
   Future<bool> _confirmTakeover(BuildContext context, String name) async {
     final l10n = AppLocalizations.of(context);
     final holder = name.isEmpty ? l10n.anotherDevice : name;
-    final send = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.takeoverConfirm(holder)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            key: const Key('send-anyway'),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.send),
-          ),
-        ],
-      ),
+    return showPircConfirmSheet(
+      context,
+      title: l10n.takeoverConfirm(holder),
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.send,
+      confirmKey: const Key('send-anyway'),
     );
-    return send == true;
   }
 
   Future<void> _attach() async {

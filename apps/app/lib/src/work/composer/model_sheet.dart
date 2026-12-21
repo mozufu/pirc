@@ -83,10 +83,11 @@ Future<void> showModelSheet(
   required String? thinking,
   required ValueChanged<ModelInfo> onModel,
   required ValueChanged<String> onThinking,
-}) => showModalBottomSheet<void>(
-  context: context,
-  showDragHandle: true,
-  isScrollControlled: true,
+}) => showPircSheet<void>(
+  context,
+  showCloseButton: false,
+  maxHeightRatio: 0.8,
+  contentPadding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
   builder: (context) => _ModelSheet(
     provider: provider,
     modelId: modelId,
@@ -130,78 +131,67 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
     Widget check(bool on) => on
         ? Icon(LucideIcons.check, color: colors['accent.default'])
         : const SizedBox(width: 24);
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          title: Text(l10n.modelRow),
+          subtitle: Text(current?.name ?? widget.modelId ?? l10n.modelDefault),
+          trailing: Icon(
+            _open == 'model' ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+          ),
+          onTap: () =>
+              setState(() => _open = _open == 'model' ? null : 'model'),
         ),
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            ListTile(
-              title: Text(l10n.modelRow),
-              subtitle: Text(
-                current?.name ?? widget.modelId ?? l10n.modelDefault,
+        if (_open == 'model')
+          if (models.isLoading && list.isEmpty)
+            Center(
+              child: PircProgress(
+                size: PircProgressSize.block,
+                semanticLabel: l10n.potModelsLoading,
               ),
-              trailing: Icon(
-                _open == 'model'
-                    ? LucideIcons.chevronUp
-                    : LucideIcons.chevronDown,
+            )
+          else
+            for (final model in list)
+              ListTile(
+                contentPadding: const EdgeInsets.only(left: 32, right: 16),
+                title: Text(model.name),
+                subtitle: Text(model.provider),
+                trailing: check(identical(model, current)),
+                onTap: () {
+                  Navigator.pop(context);
+                  widget.onModel(model);
+                },
               ),
-              onTap: () =>
-                  setState(() => _open = _open == 'model' ? null : 'model'),
-            ),
-            if (_open == 'model')
-              if (models.isLoading && list.isEmpty)
-                Center(
-                  child: PircProgress(
-                    size: PircProgressSize.block,
-                    semanticLabel: l10n.potModelsLoading,
-                  ),
-                )
-              else
-                for (final model in list)
-                  ListTile(
-                    contentPadding: const EdgeInsets.only(left: 32, right: 16),
-                    title: Text(model.name),
-                    subtitle: Text(model.provider),
-                    trailing: check(identical(model, current)),
-                    onTap: () {
-                      Navigator.pop(context);
-                      widget.onModel(model);
-                    },
-                  ),
-            ListTile(
-              enabled: thinkingEnabled,
-              title: Text(l10n.thinkingRow),
-              subtitle: Text(
-                thinkingEnabled
-                    ? thinkingLabel(l10n, widget.thinking)
-                    : l10n.thinkingUnsupported,
-              ),
-              trailing: Icon(
-                _open == 'thinking'
-                    ? LucideIcons.chevronUp
-                    : LucideIcons.chevronDown,
-              ),
-              onTap: () => setState(
-                () => _open = _open == 'thinking' ? null : 'thinking',
-              ),
-            ),
-            if (_open == 'thinking' && thinkingEnabled)
-              for (final level in levels)
-                ListTile(
-                  contentPadding: const EdgeInsets.only(left: 32, right: 16),
-                  title: Text(thinkingLabel(l10n, level)),
-                  trailing: check(level == widget.thinking),
-                  onTap: () {
-                    Navigator.pop(context);
-                    widget.onThinking(level);
-                  },
-                ),
-          ],
+        ListTile(
+          enabled: thinkingEnabled,
+          title: Text(l10n.thinkingRow),
+          subtitle: Text(
+            thinkingEnabled
+                ? thinkingLabel(l10n, widget.thinking)
+                : l10n.thinkingUnsupported,
+          ),
+          trailing: Icon(
+            _open == 'thinking'
+                ? LucideIcons.chevronUp
+                : LucideIcons.chevronDown,
+          ),
+          onTap: () =>
+              setState(() => _open = _open == 'thinking' ? null : 'thinking'),
         ),
-      ),
+        if (_open == 'thinking' && thinkingEnabled)
+          for (final level in levels)
+            ListTile(
+              contentPadding: const EdgeInsets.only(left: 32, right: 16),
+              title: Text(thinkingLabel(l10n, level)),
+              trailing: check(level == widget.thinking),
+              onTap: () {
+                Navigator.pop(context);
+                widget.onThinking(level);
+              },
+            ),
+      ],
     );
   }
 }

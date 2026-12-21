@@ -183,26 +183,16 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
 
   Future<void> _restore(Pot pot) async {
     final l10n = AppLocalizations.of(context);
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.potsRestoreTitle(pot.name)),
-        content: Text(l10n.potsRestoreBody(pot.name)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            key: const ValueKey('pots-restore-confirm'),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.potsRestoreConfirm),
-          ),
-        ],
-      ),
+    final yes = await showPircConfirmSheet(
+      context,
+      title: l10n.potsRestoreTitle(pot.name),
+      message: l10n.potsRestoreBody(pot.name),
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.potsRestoreConfirm,
+      confirmKey: const ValueKey('pots-restore-confirm'),
     );
     final api = ref.read(apiProvider);
-    if (yes != true || api == null || !mounted) return;
+    if (!yes || api == null || !mounted) return;
     setState(() {
       _restoring.add(pot.id);
       _restoreError = null;
@@ -276,7 +266,8 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
                 value: capsText(context, limits),
                 onTap: () => _showLimitsSheet(
                   context,
-                  (start) => _CapsSheet(start: start),
+                  title: l10n.potsCaps,
+                  builder: (start) => _CapsSheet(start: start),
                 ),
               ),
               _ValueRow(
@@ -287,7 +278,8 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
                     : l10n.potsExhaustedAsk,
                 onTap: () => _showLimitsSheet(
                   context,
-                  (start) => _ExhaustedSheet(start: start),
+                  title: l10n.potsExhausted,
+                  builder: (start) => _ExhaustedSheet(start: start),
                 ),
               ),
               _ValueRow(
@@ -296,7 +288,8 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
                 value: l10n.potsRetentionDays(limits.activityRetentionDays),
                 onTap: () => _showLimitsSheet(
                   context,
-                  (start) => _RetentionSheet(start: start),
+                  title: l10n.potsRetention,
+                  builder: (start) => _RetentionSheet(start: start),
                 ),
               ),
               GroupedRow(
@@ -749,32 +742,20 @@ class _Chevron extends StatelessWidget {
 }
 
 Future<void> _showLimitsSheet(
-  BuildContext context,
-  Widget Function(PotSettings start) builder,
-) async {
+  BuildContext context, {
+  required String title,
+  required Widget Function(PotSettings start) builder,
+}) async {
   final container = ProviderScope.containerOf(context);
   final start = container.read(potLimitsProvider).value;
   if (start == null) return;
-  await showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (context) => SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-          ),
-          child: ColoredBox(
-            color: PircColorTokens.of(context)['surface.grouped'],
-            child: builder(start),
-          ),
-        ),
-      ),
-    ),
+  await showPircSheet<void>(
+    context,
+    title: title,
+    grouped: true,
+    maxHeightRatio: 0.85,
+    contentPadding: const EdgeInsets.only(top: PircSpacing.stackSm),
+    builder: (context) => builder(start),
   );
 }
 
@@ -790,72 +771,48 @@ Future<_ReaderPick?> _showReaderSheet(
 ) {
   final l10n = AppLocalizations.of(context);
   final chosen = setting.readerModel;
-  return showModalBottomSheet<_ReaderPick>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (context) => SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-        ),
-        child: ColoredBox(
-          color: PircColorTokens.of(context)['surface.grouped'],
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                child: Text(
-                  l10n.potsReaderModel,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.only(top: 8, bottom: 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      GroupedList(
-                        children: [
-                          RadioRow(
-                            key: const ValueKey('reader-default'),
-                            title: l10n.potsReaderModelUseDefault,
-                            subtitle: l10n.potsReaderModelUseDefaultDetail,
-                            selected: chosen == null,
-                            onTap: () => Navigator.pop(context, (model: null)),
-                          ),
-                          for (final model in models)
-                            RadioRow(
-                              key: ValueKey(
-                                'reader-pick-${model.provider}-${model.id}',
-                              ),
-                              title: model.name,
-                              subtitle: providerLabel(model.provider),
-                              selected:
-                                  chosen?.provider == model.provider &&
-                                  chosen?.model == model.id,
-                              onTap: () => Navigator.pop(context, (
-                                model: PotModelChoice(
-                                  provider: model.provider,
-                                  model: model.id,
-                                ),
-                              )),
-                            ),
-                        ],
-                      ),
-                      if (models.isEmpty) GroupNote(l10n.potNoModels),
-                      GroupNote(l10n.potsReaderModelNote),
-                    ],
+  return showPircSheet<_ReaderPick>(
+    context,
+    title: l10n.potsReaderModel,
+    grouped: true,
+    maxHeightRatio: 0.85,
+    contentPadding: const EdgeInsets.only(
+      top: PircSpacing.stackSm,
+      bottom: PircSpacing.stackLg,
+    ),
+    builder: (context) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GroupedList(
+          children: [
+            RadioRow(
+              key: const ValueKey('reader-default'),
+              title: l10n.potsReaderModelUseDefault,
+              subtitle: l10n.potsReaderModelUseDefaultDetail,
+              selected: chosen == null,
+              onTap: () => Navigator.pop(context, (model: null)),
+            ),
+            for (final model in models)
+              RadioRow(
+                key: ValueKey('reader-pick-${model.provider}-${model.id}'),
+                title: model.name,
+                subtitle: providerLabel(model.provider),
+                selected:
+                    chosen?.provider == model.provider &&
+                    chosen?.model == model.id,
+                onTap: () => Navigator.pop(context, (
+                  model: PotModelChoice(
+                    provider: model.provider,
+                    model: model.id,
                   ),
-                ),
+                )),
               ),
-            ],
-          ),
+          ],
         ),
-      ),
+        if (models.isEmpty) GroupNote(l10n.potNoModels),
+        GroupNote(l10n.potsReaderModelNote),
+      ],
     ),
   );
 }
@@ -924,73 +881,55 @@ abstract class _LimitsState<T extends ConsumerStatefulWidget>
     }
   }
 
-  Widget sheet({
-    required String title,
-    required List<Widget> children,
-    String? note,
-  }) {
+  Widget sheet({required List<Widget> children, String? note}) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final problem = this.problem;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-          child: Text(title, style: Theme.of(context).textTheme.titleLarge),
-        ),
-        Flexible(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.only(top: 8, bottom: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_conflict)
-                  Container(
-                    key: const ValueKey('pots-limits-conflict'),
-                    margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors['status.warningSoft'],
-                      borderRadius: BorderRadius.circular(PircRadius.md),
-                    ),
-                    child: Text(
-                      l10n.potsSettingsConflict,
-                      style: TextStyle(
-                        fontSize: PircType.meta.size,
-                        height: 20 / PircType.meta.size,
-                        color: colors['text.warning'],
-                      ),
-                    ),
-                  ),
-                if (_error != null)
-                  ErrorBox(_error!, key: const ValueKey('pots-limits-error')),
-                ...children,
-                if (problem != null)
-                  GroupNote(
-                    problem,
-                    error: true,
-                    key: const ValueKey('pots-limits-problem'),
-                  ),
-                if (note != null) GroupNote(note),
-              ],
+    return Padding(
+      padding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_conflict)
+            Container(
+              key: const ValueKey('pots-limits-conflict'),
+              margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: colors['status.warningSoft'],
+                borderRadius: BorderRadius.circular(PircRadius.md),
+              ),
+              child: Text(
+                l10n.potsSettingsConflict,
+                style: TextStyle(
+                  fontSize: PircType.meta.size,
+                  height: 20 / PircType.meta.size,
+                  color: colors['text.warning'],
+                ),
+              ),
+            ),
+          if (_error != null)
+            ErrorBox(_error!, key: const ValueKey('pots-limits-error')),
+          ...children,
+          if (problem != null)
+            GroupNote(
+              problem,
+              error: true,
+              key: const ValueKey('pots-limits-problem'),
+            ),
+          if (note != null) GroupNote(note),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+            child: FilledButton(
+              key: const ValueKey('pots-limits-save'),
+              style: inkButtonStyle(context),
+              onPressed: _busy || !changed || problem != null ? null : save,
+              child: Text(l10n.save),
             ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-          child: FilledButton(
-            key: const ValueKey('pots-limits-save'),
-            style: inkButtonStyle(context),
-            onPressed: _busy || !changed || problem != null ? null : save,
-            child: Text(l10n.save),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -1064,7 +1003,6 @@ class _CapsSheetState extends _LimitsState<_CapsSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return sheet(
-      title: l10n.potsCaps,
       note: l10n.potsCapsSheetNote,
       children: [
         GroupedList(
@@ -1124,7 +1062,6 @@ class _ExhaustedSheetState extends _LimitsState<_ExhaustedSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return sheet(
-      title: l10n.potsExhausted,
       children: [
         GroupedList(
           children: [
@@ -1192,7 +1129,6 @@ class _RetentionSheetState extends _LimitsState<_RetentionSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return sheet(
-      title: l10n.potsRetention,
       note: l10n.potsRetentionNote,
       children: [
         GroupedList(

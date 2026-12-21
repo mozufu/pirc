@@ -512,41 +512,36 @@ Future<void> showWorkRowActions(
   Session session,
 ) async {
   final l10n = AppLocalizations.of(context);
-  final choice = await showModalBottomSheet<String>(
-    context: context,
-    showDragHandle: true,
-    builder: (context) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(LucideIcons.pencil),
-            title: Text(l10n.actionRename),
-            onTap: () => Navigator.pop(context, 'rename'),
-          ),
-          ListTile(
-            leading: Icon(
-              session.pinned ? LucideIcons.pinOff : LucideIcons.pin,
-            ),
-            title: Text(session.pinned ? l10n.actionUnpin : l10n.actionPin),
-            onTap: () => Navigator.pop(context, 'pin'),
-          ),
-          ListTile(
-            leading: Icon(
-              session.settled ? LucideIcons.rotateCcw : LucideIcons.check,
-            ),
-            title: Text(
-              session.settled ? l10n.actionUnsettle : l10n.actionSettle,
-            ),
-            onTap: () => Navigator.pop(context, 'settle'),
-          ),
-          ListTile(
-            leading: const Icon(LucideIcons.trash2),
-            title: Text(l10n.actionDelete),
-            onTap: () => Navigator.pop(context, 'delete'),
-          ),
-        ],
-      ),
+  final choice = await showPircSheet<String>(
+    context,
+    showCloseButton: false,
+    contentPadding: const EdgeInsets.all(PircSpacing.stackSm),
+    builder: (context) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PircOptionRow(
+          icon: LucideIcons.pencil,
+          label: l10n.actionRename,
+          onTap: () => Navigator.pop(context, 'rename'),
+        ),
+        PircOptionRow(
+          icon: session.pinned ? LucideIcons.pinOff : LucideIcons.pin,
+          label: session.pinned ? l10n.actionUnpin : l10n.actionPin,
+          onTap: () => Navigator.pop(context, 'pin'),
+        ),
+        PircOptionRow(
+          icon: session.settled ? LucideIcons.rotateCcw : LucideIcons.check,
+          label: session.settled ? l10n.actionUnsettle : l10n.actionSettle,
+          onTap: () => Navigator.pop(context, 'settle'),
+        ),
+        PircOptionRow(
+          icon: LucideIcons.trash2,
+          label: l10n.actionDelete,
+          danger: true,
+          onTap: () => Navigator.pop(context, 'delete'),
+        ),
+      ],
     ),
   );
   if (choice == null || !context.mounted) return;
@@ -576,27 +571,15 @@ Future<void> showWorkRowActions(
     case 'settle':
       await run(() => sessions.update(session.id, settled: !session.settled));
     case 'delete':
-      final sure = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(l10n.deleteWorkTitle),
-          content: Text(l10n.deleteWorkBody),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: PircColorTokens.of(context)['status.danger'],
-              ),
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(l10n.delete),
-            ),
-          ],
-        ),
+      final sure = await showPircConfirmSheet(
+        context,
+        title: l10n.deleteWorkTitle,
+        message: l10n.deleteWorkBody,
+        cancelLabel: l10n.cancel,
+        confirmLabel: l10n.delete,
+        danger: true,
       );
-      if (sure == true) await run(() => sessions.delete(session.id));
+      if (sure) await run(() => sessions.delete(session.id));
   }
 }
 

@@ -730,7 +730,9 @@ void main() {
       );
       await _key(tester, 'group-delete');
       expect(find.text('Delete Mobile team?'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pirc-sheet')), findsOneWidget);
       await _tap(tester, find.text('Cancel'));
+      expect(find.byKey(const ValueKey('pirc-sheet')), findsNothing);
       expect(gateway.sent('DELETE', '/api/threads/t-mobile'), isEmpty);
       await _key(tester, 'group-delete');
       await _key(tester, 'confirm-delete-group');

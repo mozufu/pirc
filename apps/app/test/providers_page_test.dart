@@ -348,7 +348,7 @@ void main() {
         expect(confirm, findsOneWidget);
         expect(find.text('移除 OpenRouter（openrouter）？'), findsOneWidget);
         expect(find.text('它儲存的 API key 和模型會從這個 Gateway 移除。'), findsOneWidget);
-        expect(find.widgetWithText(TextButton, '取消'), findsOneWidget);
+        expect(find.widgetWithText(FilledButton, '取消'), findsOneWidget);
         _expectDangerStyle(
           tester,
           find.byKey(const ValueKey('provider-remove-confirm-yes')),
@@ -392,13 +392,13 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.widgetWithText(TextButton, 'Cancel'), findsOneWidget);
+        expect(find.widgetWithText(FilledButton, 'Cancel'), findsOneWidget);
         expect(find.widgetWithText(FilledButton, 'Remove'), findsOneWidget);
         expect(g.sent('DELETE', '/api/providers/openrouter'), isEmpty);
       }
 
       await openRemove();
-      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Cancel'));
       await tester.pumpAndSettle();
       expect(confirm, findsNothing);
       expect(find.byKey(const ValueKey('provider-openrouter')), findsOneWidget);
@@ -716,21 +716,21 @@ void main() {
         await tester.pumpAndSettle();
         final confirm = find.byKey(const ValueKey('provider-remove-confirm'));
         expect(confirm, findsOneWidget);
-        expect(tester.widget<AlertDialog>(confirm).scrollable, isTrue);
+        expect(find.byKey(const ValueKey('pirc-sheet')), findsOneWidget);
         expect(find.text('Remove $name ($id)?'), findsOneWidget);
         expect(
-          find.descendant(
+          find.ancestor(
             of: confirm,
-            matching: find.byType(SingleChildScrollView),
+            matching: find.byKey(const ValueKey('pirc-sheet-scroll')),
           ),
           findsOneWidget,
         );
-        final cancel = find.widgetWithText(TextButton, 'Cancel');
+        final cancel = find.widgetWithText(FilledButton, 'Cancel');
         final yes = find.byKey(const ValueKey('provider-remove-confirm-yes'));
-        expect(tester.getRect(cancel).bottom, lessThanOrEqualTo(568));
-        expect(tester.getRect(yes).bottom, lessThanOrEqualTo(568));
         await tester.ensureVisible(cancel);
         await tester.pumpAndSettle();
+        expect(tester.getRect(cancel).bottom, lessThanOrEqualTo(568));
+        expect(tester.getRect(yes).bottom, lessThanOrEqualTo(568));
         await tester.tap(cancel);
         await tester.pumpAndSettle();
         expect(confirm, findsNothing);

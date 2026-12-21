@@ -52,26 +52,16 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
       // As for the Gateway's update (P54): inside the waiting period, after
       // an extra confirmation that shows the release's age.
       final hours = now.toUtc().difference(update.publishedAt).inHours;
-      final sure = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          key: const Key('app-update-confirm'),
-          title: Text(l10n.appUpdateConfirmTitle),
-          content: Text(l10n.updateSheetConfirmBody(hours, update.waitHours)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              key: const Key('app-update-confirm-yes'),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(l10n.appUpdateAction),
-            ),
-          ],
-        ),
+      final sure = await showPircConfirmSheet(
+        context,
+        key: const Key('app-update-confirm'),
+        title: l10n.appUpdateConfirmTitle,
+        message: l10n.updateSheetConfirmBody(hours, update.waitHours),
+        cancelLabel: l10n.cancel,
+        confirmLabel: l10n.appUpdateAction,
+        confirmKey: const Key('app-update-confirm-yes'),
       );
-      if (sure != true) return;
+      if (!sure) return;
     }
     await controller.start(update);
   }

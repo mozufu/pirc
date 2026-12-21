@@ -288,7 +288,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
     final api = ref.read(apiProvider);
     if (pot == null || api == null || _resetting) return;
     final reset = await showResetTrustDialog(context, pot.name);
-    if (reset != true || !mounted) return;
+    if (!reset || !mounted) return;
     setState(() => _resetting = true);
     final pots = PotsApi(
       api,
@@ -521,26 +521,17 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
 
 /// The reset confirmation: the pot will not remember the conversation; the
 /// transcript stays readable; notes and reminders keep their own level.
-Future<bool?> showResetTrustDialog(BuildContext context, String name) {
+Future<bool> showResetTrustDialog(BuildContext context, String name) {
   final l10n = AppLocalizations.of(context);
-  return showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      key: const ValueKey('reset-trust-dialog'),
-      title: Text(l10n.potResetTrustTitle(name)),
-      content: Text(l10n.potResetTrustBody(name)),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          key: const ValueKey('confirm-reset-trust'),
-          onPressed: () => Navigator.pop(context, true),
-          child: Text(l10n.potResetTrustConfirm),
-        ),
-      ],
-    ),
+  return showPircConfirmSheet(
+    context,
+    key: const ValueKey('reset-trust-dialog'),
+    title: l10n.potResetTrustTitle(name),
+    message: l10n.potResetTrustBody(name),
+    cancelLabel: l10n.cancel,
+    confirmLabel: l10n.potResetTrustConfirm,
+    confirmKey: const ValueKey('confirm-reset-trust'),
+    danger: true,
   );
 }
 

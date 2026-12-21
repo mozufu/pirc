@@ -101,61 +101,32 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
 
   Future<void> _pickKind() async {
     final l10n = AppLocalizations.of(context);
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (context) {
-        final text = Theme.of(context).textTheme;
-        final colors = PircColorTokens.of(context);
-        Widget row(String label, String value) {
-          final on = (_kind ?? '') == value;
-          return InkWell(
-            key: ValueKey('kind-filter-${value.isEmpty ? 'all' : value}'),
-            onTap: () => Navigator.pop(context, value),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              child: Row(
-                children: [
-                  Expanded(child: Text(label, style: text.bodyMedium)),
-                  if (on)
-                    Icon(
-                      LucideIcons.check,
-                      size: 18,
-                      color: colors['accent.default'],
-                    ),
-                ],
-              ),
+    final picked = await showPircSheet<String>(
+      context,
+      title: l10n.activityFilterKind,
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: PircSpacing.stackSm,
+        vertical: PircSpacing.stackSm,
+      ),
+      builder: (context) => Column(
+        key: const ValueKey('kind-filters'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (label, value) in [
+            (l10n.activityAllKinds, ''),
+            for (final kinds in activityKindFilters)
+              (activityKindLabel(l10n, kinds.first), kinds.join(',')),
+          ])
+            PircOptionRow(
+              key: ValueKey('kind-filter-${value.isEmpty ? 'all' : value}'),
+              label: label,
+              selected: (_kind ?? '') == value,
+              selectionGroup: true,
+              onTap: () => Navigator.pop(context, value),
             ),
-          );
-        }
-
-        return ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.8,
-          ),
-          child: SafeArea(
-            child: ListView(
-              key: const ValueKey('kind-filters'),
-              shrinkWrap: true,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: Text(
-                    l10n.activityFilterKind,
-                    style: text.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                row(l10n.activityAllKinds, ''),
-                for (final kinds in activityKindFilters)
-                  row(activityKindLabel(l10n, kinds.first), kinds.join(',')),
-              ],
-            ),
-          ),
-        );
-      },
+        ],
+      ),
     );
     if (picked == null || !mounted) return;
     _filter(pot: _potId, kind: picked.isEmpty ? null : picked);

@@ -1231,9 +1231,8 @@ void main() {
       );
     });
 
-    appTest('reset trust dialog centers complete long text at every width', (
-      tester,
-    ) async {
+    appTest('reset trust confirmation keeps complete long text readable at '
+        'every width', (tester) async {
       for (final width in const [375.0, 700.0, 1000.0, 1300.0]) {
         final fixture = PotProfileFixture();
         fixture.pot['contextTrust'] = 'external';
@@ -1262,22 +1261,19 @@ void main() {
           greaterThan(44),
           reason: 'long body wraps at width $width',
         );
-        final rect = tester.getRect(
-          find.descendant(of: dialog, matching: find.byType(Material)).first,
-        );
-        final availableWidth = width - 2 * PircSpacing.stackXl;
-        final expectedWidth = availableWidth > PircSize.readingMaxWidth
-            ? PircSize.readingMaxWidth
-            : availableWidth;
+        final sheet = find.byKey(const ValueKey('pirc-sheet'));
+        expect(sheet, findsOneWidget);
+        final rect = tester.getRect(sheet);
+        final expectedWidth = width > 640 ? 640.0 : width;
         expect(rect.width, closeTo(expectedWidth, 0.5), reason: 'width $width');
         expect(rect.center.dx, closeTo(width / 2, 1));
-        expect(rect.left, greaterThanOrEqualTo(PircSpacing.stackXl));
-        expect(rect.right, lessThanOrEqualTo(width - PircSpacing.stackXl));
-        expect(rect.top, greaterThanOrEqualTo(PircSpacing.stackXl));
-        expect(rect.bottom, lessThanOrEqualTo(2400 - PircSpacing.stackXl));
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(width));
+        expect(rect.top, greaterThanOrEqualTo(0));
+        expect(rect.bottom, lessThanOrEqualTo(2400));
         final cancel = find.descendant(
           of: dialog,
-          matching: find.widgetWithText(TextButton, 'Cancel'),
+          matching: find.widgetWithText(FilledButton, 'Cancel'),
         );
         final confirm = find.byKey(const ValueKey('confirm-reset-trust'));
         expect(cancel, findsOneWidget);

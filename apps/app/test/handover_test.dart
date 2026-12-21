@@ -725,6 +725,28 @@ void main() {
       expect(find.byType(RetireScreen), findsOneWidget);
     });
 
+    appTest('dismissing the typed name with Back or the scrim deletes '
+        'nothing', (tester) async {
+      final fixture = HandoverFixture();
+      await _pump(tester, fixture, location: _retire);
+      await _tap(tester, _in('retire-mode', find.text('Delete')));
+      await _tapKey(tester, 'retire-confirm');
+      expect(find.byKey(const ValueKey('retire-delete-dialog')), findsOne);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('retire-delete-dialog')), findsNothing);
+      expect(find.byType(RetireScreen), findsOneWidget);
+      expect(fixture.retires, isEmpty);
+
+      await _tapKey(tester, 'retire-confirm');
+      expect(find.byKey(const ValueKey('retire-delete-dialog')), findsOne);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('retire-delete-dialog')), findsNothing);
+      expect(find.byType(RetireScreen), findsOneWidget);
+      expect(fixture.retires, isEmpty);
+    });
+
     appTest('a 409 shows the message and reads the preview again', (
       tester,
     ) async {

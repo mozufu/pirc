@@ -857,24 +857,16 @@ class _LoopGuardCardViewState extends ConsumerState<LoopGuardCardView> {
 
   Future<void> _stop() async {
     final l10n = AppLocalizations.of(context);
-    final stop = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        content: Text(l10n.cardLoopStopConfirm),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            key: const ValueKey('confirm-stop-chain'),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.cardLoopStop),
-          ),
-        ],
-      ),
+    final stop = await showPircConfirmSheet(
+      context,
+      title: l10n.cardLoopStop,
+      message: l10n.cardLoopStopConfirm,
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.cardLoopStop,
+      confirmKey: const ValueKey('confirm-stop-chain'),
+      danger: true,
     );
-    if (stop != true) return;
+    if (!stop) return;
     await _run((api) async => DecisionsApi(api).stopCausalRoot(widget.rootId));
   }
 

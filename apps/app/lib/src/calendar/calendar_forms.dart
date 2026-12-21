@@ -14,24 +14,25 @@ String timeText(DateTime d) => '${_two(d.hour)}:${_two(d.minute)}';
 /// this and later, or the whole series.
 Future<String?> askRepeatScope(BuildContext context) {
   final l10n = AppLocalizations.of(context);
-  return showModalBottomSheet<String>(
-    context: context,
-    showDragHandle: true,
-    builder: (sheet) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (scope, label) in [
-            ('occurrence', l10n.scopeOccurrence),
-            ('following', l10n.scopeFollowing),
-            ('series', l10n.scopeSeries),
-          ])
-            ListTile(
-              title: Text(label),
-              onTap: () => Navigator.pop(sheet, scope),
-            ),
-        ],
-      ),
+  return showPircSheet<String>(
+    context,
+    showCloseButton: false,
+    contentPadding: const EdgeInsets.all(PircSpacing.stackSm),
+    builder: (sheet) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (scope, label) in [
+          ('occurrence', l10n.scopeOccurrence),
+          ('following', l10n.scopeFollowing),
+          ('series', l10n.scopeSeries),
+        ])
+          PircOptionRow(
+            label: label,
+            selectionGroup: true,
+            onTap: () => Navigator.pop(sheet, scope),
+          ),
+      ],
     ),
   );
 }

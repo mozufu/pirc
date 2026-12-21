@@ -135,10 +135,9 @@ Future<void> showWorkspaceSheet(
   BuildContext context,
   WidgetRef ref,
   String sessionId,
-) => showModalBottomSheet<void>(
-  context: context,
-  showDragHandle: true,
-  isScrollControlled: true,
+) => showPircSheet<void>(
+  context,
+  showCloseButton: false,
   builder: (_) => _WorkspaceSheet(sessionId: sessionId),
 );
 
@@ -163,105 +162,104 @@ class _WorkspaceSheet extends ConsumerWidget {
     final controls =
         ref.watch(sessionControllerProvider(sessionId)).control ==
         ControlState.mine;
-    return SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          ListTile(
-            leading: const Icon(LucideIcons.server),
-            title: Text(
-              current?.nodeId ?? binding?['nodeId'] as String? ?? '—',
-            ),
-            subtitle: Text(current?.displayName ?? workspaceId ?? ''),
-          ),
-          if (env.transitioning) ListTile(title: Text(l10n.transitionTitle)),
-          ListTile(title: Text(l10n.envFolders)),
-          ...switch (grants) {
-            AsyncValue(:final value?) => [
-              for (final g
-                  in ((value['effectiveAccess'] as Map?)?['grants'] as List? ??
-                          const [])
-                      .cast<Map>())
-                ListTile(
-                  dense: true,
-                  leading: Icon(switch (g['effective']) {
-                    'write' => LucideIcons.pencil,
-                    'deny' => LucideIcons.ban,
-                    _ => LucideIcons.eye,
-                  }, size: 18),
-                  title: Text('${g['path']}'),
-                  subtitle: Text(switch (g['effective']) {
-                    'write' => l10n.envWrite,
-                    'deny' => l10n.envDeny,
-                    _ => l10n.envRead,
-                  }),
-                  trailing: controls
-                      ? TextButton(
-                          onPressed: () async {
-                            await ref
-                                .read(environmentProvider(sessionId).notifier)
-                                .revokeGrant('${g['grantId']}');
-                            ref.invalidate(_grantsProvider(sessionId));
-                          },
-                          child: Text(l10n.envRevoke),
-                        )
-                      : null,
-                ),
-              if (value['grantsEnabled'] == true && controls)
-                ListTile(
-                  leading: const Icon(LucideIcons.plus, size: 18),
-                  title: Text(l10n.envAddFolder),
-                  onTap: () async {
-                    final added = await showDialog<(String, String)>(
-                      context: context,
-                      builder: (_) => const _GrantDialog(),
-                    );
-                    if (added == null) return;
-                    await ref
-                        .read(environmentProvider(sessionId).notifier)
-                        .addGrant(added.$1, added.$2);
-                    ref.invalidate(_grantsProvider(sessionId));
-                  },
-                ),
-            ],
-            AsyncValue(:final error?) when error is! NotConnected => [
-              ListTile(title: Text(l10n.listFailed)),
-            ],
-            _ => [
-              const Center(child: PircProgress(size: PircProgressSize.block)),
-            ],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          leading: const Icon(LucideIcons.server),
+          title: Text(current?.nodeId ?? binding?['nodeId'] as String? ?? '—'),
+          subtitle: Text(current?.displayName ?? workspaceId ?? ''),
+        ),
+        if (env.transitioning) ListTile(title: Text(l10n.transitionTitle)),
+        ListTile(title: Text(l10n.envFolders)),
+        ...switch (grants) {
+          AsyncValue(:final value?) => [
+            for (final g
+                in ((value['effectiveAccess'] as Map?)?['grants'] as List? ??
+                        const [])
+                    .cast<Map>())
+              ListTile(
+                dense: true,
+                leading: Icon(switch (g['effective']) {
+                  'write' => LucideIcons.pencil,
+                  'deny' => LucideIcons.ban,
+                  _ => LucideIcons.eye,
+                }, size: 18),
+                title: Text('${g['path']}'),
+                subtitle: Text(switch (g['effective']) {
+                  'write' => l10n.envWrite,
+                  'deny' => l10n.envDeny,
+                  _ => l10n.envRead,
+                }),
+                trailing: controls
+                    ? TextButton(
+                        onPressed: () async {
+                          await ref
+                              .read(environmentProvider(sessionId).notifier)
+                              .revokeGrant('${g['grantId']}');
+                          ref.invalidate(_grantsProvider(sessionId));
+                        },
+                        child: Text(l10n.envRevoke),
+                      )
+                    : null,
+              ),
+            if (value['grantsEnabled'] == true && controls)
+              ListTile(
+                leading: const Icon(LucideIcons.plus, size: 18),
+                title: Text(l10n.envAddFolder),
+                onTap: () async {
+                  final added = await showDialog<(String, String)>(
+                    context: context,
+                    builder: (_) => const _GrantDialog(),
+                  );
+                  if (added == null) return;
+                  await ref
+                      .read(environmentProvider(sessionId).notifier)
+                      .addGrant(added.$1, added.$2);
+                  ref.invalidate(_grantsProvider(sessionId));
+                },
+              ),
+          ],
+          AsyncValue(:final error?) when error is! NotConnected => [
+            ListTile(title: Text(l10n.listFailed)),
+          ],
+          _ => [
+            const Center(child: PircProgress(size: PircProgressSize.block)),
+          ],
+        },
+        const Divider(),
+        ListTile(
+          leading: const Icon(LucideIcons.arrowLeftRight),
+          title: Text(l10n.envSwitch),
+          enabled: controls && !env.transitioning,
+          onTap: () async {
+            final target = await showDialog<WorkspaceInfo>(
+              context: context,
+              builder: (dialog) => SimpleDialog(
+                title: Text(l10n.envSwitchTo),
+                children: [
+                  for (final w in workspaces)
+                    if (w.id != workspaceId)
+                      SimpleDialogOption(
+                        onPressed: () => Navigator.pop(dialog, w),
+                        child: Text('${w.displayName} · ${w.nodeId}'),
+                      ),
+                ],
+              ),
+            );
+            if (target == null || !context.mounted) return;
+            await showPircSheet<void>(
+              context,
+              useRootNavigator: true,
+              title: l10n.envPreviewTitle(target.displayName),
+              builder: (_) =>
+                  _PreviewDialog(sessionId: sessionId, target: target),
+            );
+            if (context.mounted) Navigator.pop(context);
           },
-          const Divider(),
-          ListTile(
-            leading: const Icon(LucideIcons.arrowLeftRight),
-            title: Text(l10n.envSwitch),
-            enabled: controls && !env.transitioning,
-            onTap: () async {
-              final target = await showDialog<WorkspaceInfo>(
-                context: context,
-                builder: (dialog) => SimpleDialog(
-                  title: Text(l10n.envSwitchTo),
-                  children: [
-                    for (final w in workspaces)
-                      if (w.id != workspaceId)
-                        SimpleDialogOption(
-                          onPressed: () => Navigator.pop(dialog, w),
-                          child: Text('${w.displayName} · ${w.nodeId}'),
-                        ),
-                  ],
-                ),
-              );
-              if (target == null || !context.mounted) return;
-              await showDialog<void>(
-                context: context,
-                builder: (_) =>
-                    _PreviewDialog(sessionId: sessionId, target: target),
-              );
-              if (context.mounted) Navigator.pop(context);
-            },
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -373,55 +371,45 @@ class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
     final blocked = (preview?['blockedBy'] as List? ?? const []).cast<String>();
     final canConfirm = preview?['canConfirm'] == true;
     final envError = ref.watch(environmentProvider(widget.sessionId)).error;
-    return AlertDialog(
-      title: Text(l10n.envPreviewTitle(widget.target.displayName)),
-      content: SizedBox(
-        width: 420,
-        child: preview == null && _error == null
-            ? const Center(
-                heightFactor: 2,
-                child: PircProgress(size: PircProgressSize.block),
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(l10n.envPreviewStops),
-                  const SizedBox(height: 4),
-                  Text(l10n.envPreviewStays),
-                  const SizedBox(height: 8),
-                  for (final reason in blocked)
-                    Text('• ${_reason(l10n, reason)}'),
-                  if (_error != null) Text(_error!),
-                  if (envError != null && _confirming) Text(envError),
-                ],
-              ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          key: const Key('confirm-switch'),
-          onPressed: canConfirm && !_confirming
-              ? () async {
-                  setState(() => _confirming = true);
-                  final ok = await ref
-                      .read(environmentProvider(widget.sessionId).notifier)
-                      .confirm(preview!);
-                  if (!context.mounted) return;
-                  PircHaptics.light(context);
-                  if (ok) {
-                    Navigator.pop(context);
-                  } else {
-                    setState(() => _confirming = false);
-                  }
-                }
-              : null,
-          child: Text(l10n.envConfirm),
-        ),
-      ],
+    return PircConfirmSheet(
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.envConfirm,
+      confirmKey: const Key('confirm-switch'),
+      onCancel: () => Navigator.pop(context),
+      onConfirm: canConfirm && !_confirming
+          ? () async {
+              setState(() => _confirming = true);
+              final ok = await ref
+                  .read(environmentProvider(widget.sessionId).notifier)
+                  .confirm(preview!);
+              if (!context.mounted) return;
+              PircHaptics.light(context);
+              if (ok) {
+                Navigator.pop(context);
+              } else {
+                setState(() => _confirming = false);
+              }
+            }
+          : null,
+      child: preview == null && _error == null
+          ? const Center(
+              heightFactor: 2,
+              child: PircProgress(size: PircProgressSize.block),
+            )
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l10n.envPreviewStops),
+                const SizedBox(height: 4),
+                Text(l10n.envPreviewStays),
+                const SizedBox(height: 8),
+                for (final reason in blocked)
+                  Text('• ${_reason(l10n, reason)}'),
+                if (_error != null) Text(_error!),
+                if (envError != null && _confirming) Text(envError),
+              ],
+            ),
     );
   }
 

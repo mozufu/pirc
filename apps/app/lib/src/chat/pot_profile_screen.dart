@@ -573,25 +573,15 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
     if (!note.promoted && note.external) {
       final l10n = AppLocalizations.of(context);
       final name = widget.pot.name;
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(l10n.potNotePromoteTitle),
-          content: Text(l10n.potNotePromoteExternal(name)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              key: const ValueKey('promote-confirm'),
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(l10n.potNotePromote),
-            ),
-          ],
-        ),
+      final yes = await showPircConfirmSheet(
+        context,
+        title: l10n.potNotePromoteTitle,
+        message: l10n.potNotePromoteExternal(name),
+        cancelLabel: l10n.cancel,
+        confirmLabel: l10n.potNotePromote,
+        confirmKey: const ValueKey('promote-confirm'),
       );
-      if (yes != true || !mounted) return;
+      if (!yes || !mounted) return;
     }
     await _change(
       note,

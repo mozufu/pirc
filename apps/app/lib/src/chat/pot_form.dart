@@ -230,31 +230,18 @@ List<Widget> _errors(
       ),
 ];
 
-Future<T?> _sheet<T>(BuildContext context, WidgetBuilder builder) =>
-    showModalBottomSheet<T>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.8,
-          ),
-          child: builder(context),
-        ),
-      ),
-    );
-
-class _SheetTitle extends StatelessWidget {
-  const _SheetTitle(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-    child: Text(text, style: Theme.of(context).textTheme.titleLarge),
-  );
-}
+Future<T?> _sheet<T>(
+  BuildContext context, {
+  required String title,
+  required WidgetBuilder builder,
+  EdgeInsetsGeometry? contentPadding,
+}) => showPircSheet<T>(
+  context,
+  title: title,
+  maxHeightRatio: 0.8,
+  contentPadding: contentPadding,
+  builder: builder,
+);
 
 // ① Look and personality (E7).
 
@@ -583,19 +570,22 @@ class _AvatarPickerState extends ConsumerState<AvatarPicker> {
   Future<void> _pickPicture() async {
     final l10n = AppLocalizations.of(context);
     if (widget.image != null) {
-      final remove = await _sheet<bool>(
+      final remove = await showPircSheet<bool>(
         context,
-        (context) => ListView(
-          shrinkWrap: true,
+        showCloseButton: false,
+        contentPadding: const EdgeInsets.all(PircSpacing.stackSm),
+        builder: (context) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ListTile(
-              leading: const Icon(LucideIcons.image),
-              title: Text(l10n.potAvatarChoose),
+            PircOptionRow(
+              icon: LucideIcons.image,
+              label: l10n.potAvatarChoose,
               onTap: () => Navigator.pop(context, false),
             ),
-            ListTile(
-              leading: const Icon(LucideIcons.trash2),
-              title: Text(l10n.potAvatarRemove),
+            PircOptionRow(
+              icon: LucideIcons.trash2,
+              label: l10n.potAvatarRemove,
               onTap: () => Navigator.pop(context, true),
             ),
           ],
@@ -914,10 +904,14 @@ class _PotWorkFormState extends State<PotWorkForm> {
   }
 
   Future<void> _edit(int? index) async {
+    final l10n = AppLocalizations.of(context);
     final list = widget.draft.responsibilities;
     final result = await _sheet<_ResponsibilityAction>(
       context,
-      (context) => _ResponsibilitySheet(
+      title: index == null
+          ? l10n.potResponsibilityNew
+          : l10n.potResponsibilityEdit,
+      builder: (context) => _ResponsibilitySheet(
         initial: index == null ? null : list[index],
         canMoveUp: index != null && index > 0,
         canMoveDown: index != null && index < list.length - 1,
@@ -1069,14 +1063,11 @@ class _ResponsibilitySheetState extends State<_ResponsibilitySheet> {
         title >= 1 && title <= 200 && potTextLength(_detail.text) <= 2000;
     final editing = widget.initial != null;
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: PircSpacing.stackLg),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SheetTitle(
-            editing ? l10n.potResponsibilityEdit : l10n.potResponsibilityNew,
-          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: TextField(
@@ -1333,22 +1324,28 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
     ];
     final picked = await _sheet<ObserveScope>(
       context,
-      (context) => ListView(
-        shrinkWrap: true,
+      title: l10n.potObserveAdd,
+      contentPadding: const EdgeInsets.only(bottom: PircSpacing.stackLg),
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SheetTitle(l10n.potObserveAdd),
           if (options.every((o) => o.$2.isEmpty))
-            ListTile(title: Text(l10n.potObserveNothing)),
+            GroupNote(l10n.potObserveNothing),
           for (final (title, items) in options)
             if (items.isNotEmpty) ...[
               GroupLabel(title),
-              for (final (scope, name, sub) in items)
-                ListTile(
-                  key: ValueKey('observe-${scope.kind}-${scope.ref}'),
-                  title: Text(name),
-                  subtitle: sub.isEmpty ? null : Text(sub),
-                  onTap: () => Navigator.pop(context, scope),
-                ),
+              GroupedList(
+                children: [
+                  for (final (scope, name, sub) in items)
+                    GroupedRow(
+                      key: ValueKey('observe-${scope.kind}-${scope.ref}'),
+                      title: name,
+                      subtitle: sub.isEmpty ? null : sub,
+                      onTap: () => Navigator.pop(context, scope),
+                    ),
+                ],
+              ),
             ],
         ],
       ),
@@ -1367,18 +1364,25 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
     ];
     final picked = await _sheet<WorkspaceInfo>(
       context,
-      (context) => ListView(
-        shrinkWrap: true,
+      title: l10n.potWorkLocationAdd,
+      contentPadding: const EdgeInsets.only(bottom: PircSpacing.stackLg),
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SheetTitle(l10n.potWorkLocationAdd),
           if (workspaces.isEmpty)
-            ListTile(title: Text(l10n.potWorkLocationsNone)),
-          for (final w in workspaces)
-            ListTile(
-              key: ValueKey('location-${w.id}'),
-              title: Text(w.displayName),
-              subtitle: w.hostId.isEmpty ? null : Text(w.hostId),
-              onTap: () => Navigator.pop(context, w),
+            GroupNote(l10n.potWorkLocationsNone)
+          else
+            GroupedList(
+              children: [
+                for (final w in workspaces)
+                  GroupedRow(
+                    key: ValueKey('location-${w.id}'),
+                    title: w.displayName,
+                    subtitle: w.hostId.isEmpty ? null : w.hostId,
+                    onTap: () => Navigator.pop(context, w),
+                  ),
+              ],
             ),
         ],
       ),
@@ -2000,30 +2004,31 @@ class PotModelsForm extends ConsumerWidget {
     VoidCallback? onRemove,
   }) async {
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
     final picked = await _sheet<Object>(
       context,
-      (context) => ListView(
-        shrinkWrap: true,
+      title: l10n.potPickModel,
+      contentPadding: const EdgeInsets.symmetric(vertical: PircSpacing.stackSm),
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SheetTitle(l10n.potPickModel),
           for (final model in models)
-            ListTile(
+            PircOptionRow(
               key: ValueKey('pick-${model.provider}-${model.id}'),
-              title: Text(model.name),
-              subtitle: Text(providerLabel(model.provider)),
-              trailing:
+              label: model.name,
+              subtitle: providerLabel(model.provider),
+              selected:
                   current?.provider == model.provider &&
-                      current?.model == model.id
-                  ? Icon(LucideIcons.check, color: colors['accent.default'])
-                  : null,
+                  current?.model == model.id,
+              selectionGroup: true,
               onTap: () => Navigator.pop(context, model),
             ),
           if (onRemove != null)
-            ListTile(
+            PircOptionRow(
               key: const ValueKey('remove-fallback'),
-              leading: const Icon(LucideIcons.trash2),
-              title: Text(l10n.potRemoveFallback),
+              icon: LucideIcons.trash2,
+              label: l10n.potRemoveFallback,
+              showCheck: false,
               onTap: () => Navigator.pop(context, false),
             ),
         ],

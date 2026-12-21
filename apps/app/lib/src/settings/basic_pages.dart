@@ -395,36 +395,34 @@ String _zoneLabel(AppLocalizations l10n, WidgetRef ref, String? offset) =>
     : l10n.timeZoneUtc(offset);
 
 Future<void> _pickTimeZone(BuildContext context, WidgetRef ref) =>
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) {
-        final l10n = AppLocalizations.of(context);
+    showPircSheet<void>(
+      context,
+      title: AppLocalizations.of(context).timeZone,
+      contentPadding: const EdgeInsets.symmetric(vertical: PircSpacing.stackSm),
+      builder: (sheet) {
+        final l10n = AppLocalizations.of(sheet);
         final current = ref.read(timeZoneProvider);
         void pick(String? offset) {
           ref.read(timeZoneProvider.notifier).select(offset);
-          Navigator.pop(context);
+          Navigator.of(sheet).pop();
         }
 
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.6,
-          builder: (context, scroll) => ListView(
-            controller: scroll,
-            children: [
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ChoiceRow(
+              label: _zoneLabel(l10n, ref, null),
+              selected: current == null,
+              onTap: () => pick(null),
+            ),
+            for (final offset in timeZoneChoices)
               ChoiceRow(
-                label: _zoneLabel(l10n, ref, null),
-                selected: current == null,
-                onTap: () => pick(null),
+                label: l10n.timeZoneUtc(offset),
+                selected: current == offset,
+                onTap: () => pick(offset),
               ),
-              for (final offset in timeZoneChoices)
-                ChoiceRow(
-                  label: l10n.timeZoneUtc(offset),
-                  selected: current == offset,
-                  onTap: () => pick(offset),
-                ),
-            ],
-          ),
+          ],
         );
       },
     );
@@ -464,24 +462,15 @@ class AccountPage extends ConsumerWidget {
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
                 onTap: () async {
-                  final sure = await showDialog<bool>(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      title: Text(l10n.unpairTitle),
-                      content: Text(l10n.unpairBody),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context, false),
-                          child: Text(l10n.cancel),
-                        ),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(context, true),
-                          child: Text(l10n.unpairConfirm),
-                        ),
-                      ],
-                    ),
+                  final sure = await showPircConfirmSheet(
+                    context,
+                    title: l10n.unpairTitle,
+                    message: l10n.unpairBody,
+                    cancelLabel: l10n.cancel,
+                    confirmLabel: l10n.unpairConfirm,
+                    danger: true,
                   );
-                  if (sure == true) {
+                  if (sure) {
                     await ref.read(connectionProvider.notifier).unpair();
                   }
                 },

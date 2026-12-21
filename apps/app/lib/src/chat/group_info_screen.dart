@@ -104,29 +104,17 @@ class _InfoBody extends ConsumerWidget {
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context);
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.groupDeleteTitle(thread.name)),
-        content: Text(l10n.groupDeleteBody),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            key: const ValueKey('confirm-delete-group'),
-            style: FilledButton.styleFrom(
-              backgroundColor: PircColorTokens.of(context)['status.danger'],
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.delete),
-          ),
-        ],
-      ),
+    final sure = await showPircConfirmSheet(
+      context,
+      title: l10n.groupDeleteTitle(thread.name),
+      message: l10n.groupDeleteBody,
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.delete,
+      confirmKey: const ValueKey('confirm-delete-group'),
+      danger: true,
     );
     final api = ref.read(apiProvider);
-    if (sure != true || api == null || !context.mounted) return;
+    if (!sure || api == null || !context.mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       await ThreadsApi(api).delete(thread.id);
@@ -184,7 +172,9 @@ class _InfoBody extends ConsumerWidget {
                   key: const ValueKey('group-edit-look'),
                   onPressed: () => _showSheet(
                     context,
-                    (_) => _LookSheet(thread: thread, members: members),
+                    title: l10n.groupEditLook,
+                    builder: (_) =>
+                        _LookSheet(thread: thread, members: members),
                   ),
                   style: FilledButton.styleFrom(
                     backgroundColor: colors['surface.layer'],
@@ -249,8 +239,11 @@ class _InfoBody extends ConsumerWidget {
               ),
             GroupedRow(
               key: const ValueKey('group-edit-members'),
-              onTap: () =>
-                  _showSheet(context, (_) => _MembersSheet(thread: thread)),
+              onTap: () => _showSheet(
+                context,
+                title: l10n.groupMembers,
+                builder: (_) => _MembersSheet(thread: thread),
+              ),
               titleWidget: Row(
                 spacing: 6,
                 children: [
@@ -295,7 +288,8 @@ class _InfoBody extends ConsumerWidget {
               ),
               onTap: () => _showSheet(
                 context,
-                (_) => _HostSheet(thread: thread, members: members),
+                title: l10n.groupHost,
+                builder: (_) => _HostSheet(thread: thread, members: members),
               ),
             ),
           ],
@@ -327,28 +321,18 @@ class _InfoBody extends ConsumerWidget {
   }
 }
 
-Future<void> _showSheet(BuildContext context, WidgetBuilder builder) =>
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-            ),
-            child: ColoredBox(
-              color: PircColorTokens.of(context)['surface.grouped'],
-              child: builder(context),
-            ),
-          ),
-        ),
-      ),
-    );
+Future<void> _showSheet(
+  BuildContext context, {
+  required String title,
+  required WidgetBuilder builder,
+}) => showPircSheet<void>(
+  context,
+  title: title,
+  grouped: true,
+  maxHeightRatio: 0.85,
+  contentPadding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
+  builder: builder,
+);
 
 /// Saving an edit of a group: the revision the edit started from, the
 /// refusal or conflict to show, and the sheet around the fields.
@@ -414,11 +398,7 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
     }
   }
 
-  Widget sheet({
-    required String title,
-    required List<Widget> children,
-    String? note,
-  }) {
+  Widget sheet({required List<Widget> children, String? note}) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final problem = this.problem;
@@ -426,51 +406,34 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-          child: Text(title, style: Theme.of(context).textTheme.titleLarge),
-        ),
-        Flexible(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_conflict)
-                  Container(
-                    key: const ValueKey('group-conflict'),
-                    margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors['status.warningSoft'],
-                      borderRadius: BorderRadius.circular(PircRadius.md),
-                    ),
-                    child: Text(
-                      l10n.groupConflict,
-                      style: TextStyle(
-                        fontSize: PircType.meta.size,
-                        height: 20 / PircType.meta.size,
-                        color: colors['text.warning'],
-                      ),
-                    ),
-                  ),
-                if (_error != null)
-                  ErrorBox(_error!, key: const ValueKey('group-edit-error')),
-                ...children,
-                if (problem != null)
-                  GroupNote(
-                    problem,
-                    error: true,
-                    key: const ValueKey('group-edit-problem'),
-                  ),
-                if (note != null) GroupNote(note),
-              ],
+        if (_conflict)
+          Container(
+            key: const ValueKey('group-conflict'),
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: colors['status.warningSoft'],
+              borderRadius: BorderRadius.circular(PircRadius.md),
+            ),
+            child: Text(
+              l10n.groupConflict,
+              style: TextStyle(
+                fontSize: PircType.meta.size,
+                height: 20 / PircType.meta.size,
+                color: colors['text.warning'],
+              ),
             ),
           ),
-        ),
+        if (_error != null)
+          ErrorBox(_error!, key: const ValueKey('group-edit-error')),
+        ...children,
+        if (problem != null)
+          GroupNote(
+            problem,
+            error: true,
+            key: const ValueKey('group-edit-problem'),
+          ),
+        if (note != null) GroupNote(note),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
           child: FilledButton(
@@ -551,7 +514,6 @@ class _LookSheetState extends _EditState<_LookSheet> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     return sheet(
-      title: l10n.groupEditLook,
       children: [
         Center(
           child: GroupThreadAvatar(
@@ -642,7 +604,6 @@ class _MembersSheetState extends _EditState<_MembersSheet> {
     final full = watchFullPots(ref, [for (final p in pots) p.id]);
     final atMost = _members.length >= groupMaxMembers;
     return sheet(
-      title: l10n.groupMembers,
       children: [
         const SizedBox(height: 8),
         GroupedList(
@@ -699,7 +660,6 @@ class _HostSheetState extends _EditState<_HostSheet> {
     final l10n = AppLocalizations.of(context);
     final full = watchFullPots(ref, [for (final p in widget.members) p.id]);
     return sheet(
-      title: l10n.groupHost,
       note: l10n.groupHostNote,
       children: [
         const SizedBox(height: 8),

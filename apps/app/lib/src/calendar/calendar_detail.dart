@@ -111,23 +111,14 @@ class _EventDetail extends ConsumerWidget {
     if (event['recurrence'] != null) {
       scope = await askRepeatScope(context);
     } else {
-      final sure = await showDialog<bool>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          title: Text(l10n.eventDeleteTitle),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: Text(l10n.delete),
-            ),
-          ],
-        ),
+      final sure = await showPircConfirmSheet(
+        context,
+        title: l10n.eventDeleteTitle,
+        cancelLabel: l10n.cancel,
+        confirmLabel: l10n.delete,
+        danger: true,
       );
-      if (sure == true) scope = 'series';
+      if (sure) scope = 'series';
     }
     if (scope == null || !context.mounted) return;
     await calendarAction(
@@ -226,25 +217,15 @@ class _SkipAskerState extends ConsumerState<_SkipAsker> {
           .toString(),
     );
     final l10n = AppLocalizations.of(context);
-    final skip = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.taskSkipAsk),
-        content: Text(l10n.taskSkipAskNote),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            key: const Key('confirm-skip'),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.taskDismiss),
-          ),
-        ],
-      ),
+    final skip = await showPircConfirmSheet(
+      context,
+      title: l10n.taskSkipAsk,
+      message: l10n.taskSkipAskNote,
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.taskDismiss,
+      confirmKey: const Key('confirm-skip'),
     );
-    if (skip != true || !mounted) return;
+    if (!skip || !mounted) return;
     final run = widget.item.run;
     await calendarAction(
       context,

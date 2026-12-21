@@ -131,24 +131,15 @@ class ProjectScreen extends ConsumerWidget {
     WorkspaceInfo? workspace,
   ) async {
     final l10n = AppLocalizations.of(context);
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(l10n.projectRemoveTitle(workspace?.displayName ?? '')),
-        content: Text(l10n.projectRemoveBody),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(l10n.projectRemoveConfirm),
-          ),
-        ],
-      ),
+    final sure = await showPircConfirmSheet(
+      context,
+      title: l10n.projectRemoveTitle(workspace?.displayName ?? ''),
+      message: l10n.projectRemoveBody,
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.projectRemoveConfirm,
+      danger: true,
     );
-    if (sure != true || !context.mounted) return;
+    if (!sure || !context.mounted) return;
     try {
       await DirectoryApi(ref.read(apiProvider)!).removeWorkspace(workspaceId);
       ref.invalidate(workspacesProvider);

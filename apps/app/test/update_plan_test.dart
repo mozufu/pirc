@@ -295,6 +295,47 @@ void main() {
       );
     });
 
+    appTest('backing out of the waiting confirmation keeps the update sheet '
+        'open and writes nothing', (tester) async {
+      final plan = _gateway(active: _view('ready'));
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock, _poll],
+      );
+      await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+      await _tapVisible(tester, find.byKey(const Key('update-approve')));
+      expect(find.byKey(const Key('update-confirm')), findsOneWidget);
+      expect(find.byKey(const Key('update-sheet')), findsOneWidget);
+
+      // Back closes only the confirmation, leaving the plan sheet open.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('update-confirm')), findsNothing);
+      expect(find.byKey(const Key('update-sheet')), findsOneWidget);
+      expect(plan.gateway.sent('POST', '/api/updates/plan/approval'), isEmpty);
+      expect(plan.gateway.sent('POST', '/api/updates/plan/consent'), isEmpty);
+
+      // Cancel on the confirmation does the same.
+      await _tapVisible(tester, find.byKey(const Key('update-approve')));
+      expect(find.byKey(const Key('update-confirm')), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('update-confirm')), findsNothing);
+      expect(find.byKey(const Key('update-sheet')), findsOneWidget);
+      expect(plan.gateway.sent('POST', '/api/updates/plan/approval'), isEmpty);
+
+      // Confirming sends the approval exactly once.
+      await _tapVisible(tester, find.byKey(const Key('update-approve')));
+      await tester.tap(find.byKey(const Key('update-confirm-yes')));
+      await tester.pumpAndSettle();
+      expect(
+        plan.gateway.sent('POST', '/api/updates/plan/approval'),
+        hasLength(1),
+      );
+    });
+
     appTest('after the waiting period: Update when idle with a deadline and '
         'a longer wait', (tester) async {
       final plan = _gateway(

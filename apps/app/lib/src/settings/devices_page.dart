@@ -237,24 +237,15 @@ class DevicesPage extends ConsumerWidget {
     DeviceSummary device,
   ) async {
     final l10n = AppLocalizations.of(context);
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.deviceRevokeTitle(device.name)),
-        content: Text(l10n.deviceRevokeBody),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.deviceRevoke),
-          ),
-        ],
-      ),
+    final sure = await showPircConfirmSheet(
+      context,
+      title: l10n.deviceRevokeTitle(device.name),
+      message: l10n.deviceRevokeBody,
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.deviceRevoke,
+      danger: true,
     );
-    if (sure != true) return;
+    if (!sure) return;
     try {
       await DevicesApi(ref.read(apiProvider)!).revoke(device.id);
       ref.invalidate(devicesProvider);

@@ -571,7 +571,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(gateway.sent('GET', '/api/model-approvals/a-api'), hasLength(1));
-      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byKey(const ValueKey('pirc-sheet')), findsOneWidget);
       expect(
         gateway.requests.where((r) => r.path.startsWith('/api/sessions/')),
         isEmpty,

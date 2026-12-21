@@ -656,51 +656,40 @@ Future<void> showNewSheet(BuildContext context, WidgetRef ref) async {
   final l10n = AppLocalizations.of(context);
   final pots = ref.read(potsProvider).value ?? const <PotSummary>[];
   final canGroup = pots.where((p) => p.state != 'archived').length >= 2;
-  final choice = await showModalBottomSheet<String>(
-    context: context,
-    showDragHandle: true,
-    builder: (context) {
-      final text = Theme.of(context).textTheme;
-      return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 2),
-              child: Text(
-                l10n.newSheetTitle,
-                style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-              child: Text(l10n.newSheetNote, style: text.bodySmall),
-            ),
-            ChatRow(
-              key: const ValueKey('new-pot'),
-              avatar: const _IconAvatar(icon: LucideIcons.userPlus, color: 3),
-              title: l10n.chatNewPot,
-              preview: l10n.newPotDetail,
-              previewMaxLines: null,
-              divider: false,
-              onTap: () => Navigator.pop(context, newPotKey),
-            ),
-            ChatRow(
-              key: const ValueKey('new-group'),
-              avatar: const _IconAvatar(icon: LucideIcons.users, color: 1),
-              title: l10n.chatNewGroup,
-              preview: canGroup ? l10n.newGroupDetail : l10n.newGroupNeedsTwo,
-              previewMaxLines: null,
-              onTap: canGroup
-                  ? () => Navigator.pop(context, newGroupKey)
-                  : null,
-            ),
-            const SizedBox(height: PircSpacing.stackMd),
-          ],
+  final choice = await showPircSheet<String>(
+    context,
+    title: l10n.newSheetTitle,
+    builder: (context) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+          child: Text(
+            l10n.newSheetNote,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
-      );
-    },
+        ChatRow(
+          key: const ValueKey('new-pot'),
+          avatar: const _IconAvatar(icon: LucideIcons.userPlus, color: 3),
+          title: l10n.chatNewPot,
+          preview: l10n.newPotDetail,
+          previewMaxLines: null,
+          divider: false,
+          onTap: () => Navigator.pop(context, newPotKey),
+        ),
+        ChatRow(
+          key: const ValueKey('new-group'),
+          avatar: const _IconAvatar(icon: LucideIcons.users, color: 1),
+          title: l10n.chatNewGroup,
+          preview: canGroup ? l10n.newGroupDetail : l10n.newGroupNeedsTwo,
+          previewMaxLines: null,
+          onTap: canGroup ? () => Navigator.pop(context, newGroupKey) : null,
+        ),
+        const SizedBox(height: PircSpacing.stackMd),
+      ],
+    ),
   );
   if (choice != null && context.mounted) context.go(chatLocation(choice));
 }

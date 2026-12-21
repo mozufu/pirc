@@ -154,10 +154,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   }
 
   Future<void> _pickWorkspace() async {
-    final picked = await showModalBottomSheet<WorkspaceInfo>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
+    final picked = await showPircSheet<WorkspaceInfo>(
+      context,
+      showCloseButton: false,
+      maxHeightRatio: 0.8,
       builder: (context) => const _WorkspaceSheet(),
     );
     if (picked != null && mounted) {
@@ -516,56 +516,49 @@ class _WorkspaceSheet extends ConsumerWidget {
     return SizedBox(
       key: const ValueKey<String>('workspace-sheet'),
       width: double.infinity,
-      child: SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.8,
-          ),
-          child: switch (choices) {
-            AsyncValue(:final value?) when value.isEmpty => Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(l10n.noWorkspaces),
-            ),
-            AsyncValue(:final value?) => ListView(
-              shrinkWrap: true,
-              children: [
-                for (final MapEntry(key: host, value: list)
-                    in value.entries) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
-                    child: Text(
-                      list.first.offline ? l10n.hostOffline(host) : host,
-                      style: text.labelMedium,
-                    ),
-                  ),
-                  for (final choice in list)
-                    ListTile(
-                      enabled: choice.pickable,
-                      leading: const Icon(LucideIcons.folder),
-                      title: Text(choice.workspace.displayName),
-                      subtitle: choice.pickable
-                          ? null
-                          : Text(
-                              choice.offline
-                                  ? l10n.workspaceHostOffline
-                                  : l10n.workspaceUnavailable,
-                            ),
-                      onTap: () => Navigator.pop(context, choice.workspace),
-                    ),
-                ],
-              ],
-            ),
-            AsyncValue(:final error?) when error is! NotConnected => Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(l10n.listFailed),
-            ),
-            _ => const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: PircProgress(size: PircProgressSize.block)),
-            ),
-          },
+      child: switch (choices) {
+        AsyncValue(:final value?) when value.isEmpty => Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(l10n.noWorkspaces),
         ),
-      ),
+        AsyncValue(:final value?) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final MapEntry(key: host, value: list) in value.entries) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
+                child: Text(
+                  list.first.offline ? l10n.hostOffline(host) : host,
+                  style: text.labelMedium,
+                ),
+              ),
+              for (final choice in list)
+                ListTile(
+                  enabled: choice.pickable,
+                  leading: const Icon(LucideIcons.folder),
+                  title: Text(choice.workspace.displayName),
+                  subtitle: choice.pickable
+                      ? null
+                      : Text(
+                          choice.offline
+                              ? l10n.workspaceHostOffline
+                              : l10n.workspaceUnavailable,
+                        ),
+                  onTap: () => Navigator.pop(context, choice.workspace),
+                ),
+            ],
+          ],
+        ),
+        AsyncValue(:final error?) when error is! NotConnected => Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(l10n.listFailed),
+        ),
+        _ => const Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(child: PircProgress(size: PircProgressSize.block)),
+        ),
+      },
     );
   }
 }

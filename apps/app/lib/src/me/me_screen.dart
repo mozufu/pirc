@@ -480,23 +480,11 @@ class _ByModel extends ConsumerWidget {
 Future<void> showEditProfileSheet(BuildContext context) {
   final start = ProviderScope.containerOf(context).read(meProvider).value;
   if (start == null) return Future.value();
-  return showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (context) => SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.86,
-          ),
-          child: _EditProfileSheet(start: start),
-        ),
-      ),
-    ),
+  return showPircSheet<void>(
+    context,
+    title: AppLocalizations.of(context).meEditTitle,
+    maxHeightRatio: 0.86,
+    builder: (context) => _EditProfileSheet(start: start),
   );
 }
 
@@ -597,96 +585,77 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-          child: Text(
-            l10n.meEditTitle,
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-        ),
-        Flexible(
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_conflict)
-                  Container(
-                    key: const ValueKey('me-conflict'),
-                    margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors['status.warningSoft'],
-                      borderRadius: BorderRadius.circular(PircRadius.md),
-                    ),
-                    child: Text(
-                      l10n.meConflict,
-                      style: TextStyle(
-                        fontSize: PircType.meta.size,
-                        height: 20 / PircType.meta.size,
-                        color: colors['text.warning'],
-                      ),
-                    ),
-                  ),
-                if (_error != null)
-                  ErrorBox(_error!, key: const ValueKey('me-edit-error')),
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Center(
-                    child: MeAvatar(
-                      key: const ValueKey('me-edit-avatar'),
-                      size: AvatarSize.lg,
-                      name: _name.text.trim(),
-                      color: _color,
-                      image: _image,
-                      picture: avatarPicture(ref, _image, _bytes),
-                    ),
-                  ),
-                ),
-                AvatarPicker(
-                  color: _color,
-                  image: _image,
-                  bytes: _bytes,
-                  note: '',
-                  onColor: (color) => setState(() => _color = color),
-                  onPicture: (id, bytes) => setState(() {
-                    _image = id;
-                    _bytes = bytes;
-                  }),
-                ),
-                Container(
-                  margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                  decoration: BoxDecoration(
-                    color: colors['surface.subtle'],
-                    borderRadius: BorderRadius.circular(PircRadius.lg),
-                  ),
-                  child: FormInputRow(
-                    label: l10n.meName,
-                    field: TextField(
-                      key: const ValueKey('me-edit-name'),
-                      controller: _name,
-                      onChanged: (_) => setState(() {}),
-                      style: formFieldStyle(context, size: PircType.input.size),
-                      decoration: plainField(context, l10n.meNameHint),
-                    ),
-                  ),
-                ),
-                if (!_nameOk)
-                  GroupNote(
-                    l10n.meNameInvalid,
-                    error: true,
-                    key: const ValueKey('me-edit-problem'),
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  ),
-                GroupNote(
-                  l10n.meNameNote,
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                ),
-              ],
+        if (_conflict)
+          Container(
+            key: const ValueKey('me-conflict'),
+            margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: colors['status.warningSoft'],
+              borderRadius: BorderRadius.circular(PircRadius.md),
+            ),
+            child: Text(
+              l10n.meConflict,
+              style: TextStyle(
+                fontSize: PircType.meta.size,
+                height: 20 / PircType.meta.size,
+                color: colors['text.warning'],
+              ),
             ),
           ),
+        if (_error != null)
+          ErrorBox(_error!, key: const ValueKey('me-edit-error')),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Center(
+            child: MeAvatar(
+              key: const ValueKey('me-edit-avatar'),
+              size: AvatarSize.lg,
+              name: _name.text.trim(),
+              color: _color,
+              image: _image,
+              picture: avatarPicture(ref, _image, _bytes),
+            ),
+          ),
+        ),
+        AvatarPicker(
+          color: _color,
+          image: _image,
+          bytes: _bytes,
+          note: '',
+          onColor: (color) => setState(() => _color = color),
+          onPicture: (id, bytes) => setState(() {
+            _image = id;
+            _bytes = bytes;
+          }),
+        ),
+        Container(
+          margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          decoration: BoxDecoration(
+            color: colors['surface.subtle'],
+            borderRadius: BorderRadius.circular(PircRadius.lg),
+          ),
+          child: FormInputRow(
+            label: l10n.meName,
+            field: TextField(
+              key: const ValueKey('me-edit-name'),
+              controller: _name,
+              onChanged: (_) => setState(() {}),
+              style: formFieldStyle(context, size: PircType.input.size),
+              decoration: plainField(context, l10n.meNameHint),
+            ),
+          ),
+        ),
+        if (!_nameOk)
+          GroupNote(
+            l10n.meNameInvalid,
+            error: true,
+            key: const ValueKey('me-edit-problem'),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          ),
+        GroupNote(
+          l10n.meNameNote,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),

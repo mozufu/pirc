@@ -248,30 +248,18 @@ class ProvidersPage extends ConsumerWidget {
     BuildContext context, {
     required String name,
     required String id,
-  }) async {
+  }) {
     final l10n = AppLocalizations.of(context);
-    final sure = await _providerActionDialog<bool>(
+    return showPircConfirmSheet(
       context,
-      (dialog) => AlertDialog(
-        key: const ValueKey('provider-remove-confirm'),
-        scrollable: true,
-        title: Text(l10n.providersRemoveTitle(name, id)),
-        content: Text(l10n.providersRemoveBody),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            key: const ValueKey('provider-remove-confirm-yes'),
-            style: dangerButtonStyle(dialog),
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(l10n.providersRemove),
-          ),
-        ],
-      ),
+      key: const ValueKey('provider-remove-confirm'),
+      title: l10n.providersRemoveTitle(name, id),
+      message: l10n.providersRemoveBody,
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.providersRemove,
+      confirmKey: const ValueKey('provider-remove-confirm-yes'),
+      danger: true,
     );
-    return sure == true;
   }
 
   static Future<T?> _providerActionDialog<T>(

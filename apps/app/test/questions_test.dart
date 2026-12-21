@@ -530,7 +530,7 @@ void main() {
     await tester.tap(find.widgetWithText(PircOptionRow, 'Full access'));
     await tester.pumpAndSettle();
     expect(find.textContaining('without asking'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Cancel'));
     await tester.pumpAndSettle();
     expect(s.gateway!.sent('POST', '/api/sessions/s2/commands'), isEmpty);
 

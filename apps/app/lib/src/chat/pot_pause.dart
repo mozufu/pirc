@@ -12,15 +12,11 @@ import 'thread_data.dart';
 /// The pause sheet (E13): what waits while the pot is paused and what goes
 /// on; its button pauses the pot with its current revision.
 Future<void> showPotPauseSheet(BuildContext context, String potId) =>
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      // Above the tabs, so a change of location under it keeps it open.
+    showPircSheet<void>(
+      context,
       useRootNavigator: true,
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(child: _PauseSheet(potId: potId)),
-      ),
+      showCloseButton: false,
+      builder: (_) => _PauseSheet(potId: potId),
     );
 
 /// Resumes [potId] with its current revision; a refusal shows its message.
