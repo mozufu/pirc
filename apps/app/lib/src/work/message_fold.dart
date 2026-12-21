@@ -135,6 +135,13 @@ class FoldableMessageBody extends StatefulWidget {
 
 class _FoldableMessageBodyState extends State<FoldableMessageBody> {
   final _selectionKey = GlobalKey<SelectionAreaState>();
+  final _bodyKey = GlobalKey(debugLabel: 'foldable-message-body');
+
+  /// Keeps NativeMarkdown from adding its own gesture-owning SelectionArea
+  /// while the message menu owns long press and right click. Selection mode
+  /// replaces this with the real SelectionArea.
+  final _idleSelection = StaticSelectionContainerDelegate();
+
   bool _overflow = false;
   bool _localExpanded = false;
   bool? _lastExpanded;
@@ -142,6 +149,12 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
   int _fadeRevision = 0;
   bool _selecting = false;
   bool _selectionMade = false;
+
+  @override
+  void dispose() {
+    _idleSelection.dispose();
+    super.dispose();
+  }
 
   void _onPreviewOverflow(bool value) {
     if (!mounted) return;
@@ -192,55 +205,48 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
     }
   }
 
-  List<String> _codeBlocks() {
-    final blocks = <String>[];
-    for (final match in RegExp(
-      r'```[^\n]*\n([\s\S]*?)\n```',
-    ).allMatches(widget.source)) {
-      blocks.add(match.group(1)!);
-    }
-    if (blocks.isNotEmpty) return blocks;
-    for (final match in RegExp(
-      r'~~~[^\n]*\n([\s\S]*?)\n~~~',
-    ).allMatches(widget.source)) {
-      blocks.add(match.group(1)!);
-    }
-    return blocks;
-  }
-
-  String? _codeAt(Offset globalPosition) {
-    String? source;
+  List<({String source, Rect? rect})> _renderedCodeBlocks() {
+    final root = _bodyKey.currentContext;
+    if (root == null) return const [];
+    final blocks = <({String source, Rect? rect})>[];
     void visit(Element element) {
       final child = element.widget;
       if (child is NativeCodeBlock) {
         final box = element.findRenderObject();
-        if (box is RenderBox && box.hasSize) {
-          final rect = box.localToGlobal(Offset.zero) & box.size;
-          if (rect.contains(globalPosition)) source = child.source;
-        }
+        final rect = box is RenderBox && box.hasSize
+            ? box.localToGlobal(Offset.zero) & box.size
+            : null;
+        blocks.add((source: child.source, rect: rect));
+        // Code blocks do not contain other code blocks; do not walk their
+        // selectable/highlighted text descendants.
+        return;
       }
       element.visitChildren(visit);
     }
 
-    context.visitChildElements(visit);
-    return source;
+    root.visitChildElements(visit);
+    return blocks;
   }
 
   List<PircMessageCodeAction> _codeActions(Offset? globalPosition) {
-    final blocks = _codeBlocks();
+    final blocks = _renderedCodeBlocks();
     if (blocks.isEmpty) return const [];
     final l10n = AppLocalizations.of(context);
-    final underPress = globalPosition == null ? null : _codeAt(globalPosition);
-    if (underPress != null) {
-      return [
-        PircMessageCodeAction(
-          label: l10n.copyCode,
-          onSelected: () => copyMessage(context, underPress),
-        ),
-      ];
+    if (globalPosition != null) {
+      for (final block in blocks) {
+        if (block.rect?.contains(globalPosition) ?? false) {
+          final source = block.source;
+          return [
+            PircMessageCodeAction(
+              label: l10n.copyCode,
+              onSelected: () => copyMessage(context, source),
+            ),
+          ];
+        }
+      }
     }
     if (blocks.length == 1) {
-      final source = blocks.single;
+      final source = blocks.single.source;
       return [
         PircMessageCodeAction(
           label: l10n.copyCode,
@@ -252,7 +258,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
       for (var i = 0; i < blocks.length; i++)
         PircMessageCodeAction(
           label: '${l10n.copyCode} ${i + 1}',
-          onSelected: () => copyMessage(context, blocks[i]),
+          onSelected: () => copyMessage(context, blocks[i].source),
         ),
     ];
   }
@@ -350,6 +356,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
             onPreviewOverflowChanged: _onPreviewOverflow,
           );
     final onShare = scope?.onShare;
+    final keyedBody = KeyedSubtree(key: _bodyKey, child: body);
     final Widget selectable;
     if (_selecting) {
       selectable = SelectionArea(
@@ -365,7 +372,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
               ? null
               : () => onShare(context, widget.source),
         ),
-        child: body,
+        child: keyedBody,
       );
     } else {
       selectable = PircMessageActions(
@@ -378,7 +385,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
             ? null
             : () => onShare(context, widget.source),
         codeActionsBuilder: _codeActions,
-        child: body,
+        child: SelectionContainer(delegate: _idleSelection, child: keyedBody),
       );
     }
     final footer = _overflow

@@ -961,7 +961,14 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('pirc-select-menu')), findsOneWidget);
+    final menu = find.byKey(const ValueKey('pirc-select-menu'));
+    expect(menu, findsOneWidget);
+    final anchor = tester.getRect(find.text('Keyboard menu'));
+    final menuRect = tester.getRect(menu);
+    final gap = menuRect.top >= anchor.bottom
+        ? menuRect.top - anchor.bottom
+        : anchor.top - menuRect.bottom;
+    expect(gap, inInclusiveRange(0, 48));
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('pirc-select-menu')), findsNothing);
@@ -1021,6 +1028,106 @@ void main() {
     await tester.tap(find.text('Copy whole message'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('pirc-select-sheet')), findsNothing);
+  });
+
+  testWidgets('right click on a long offscreen message anchors near the '
+      'pointer', (tester) async {
+    await _pump(
+      tester,
+      PircMessageActions(
+        onCopyWhole: () {},
+        copyWholeLabel: 'Copy whole message',
+        onSelectText: () {},
+        child: const SizedBox(
+          width: 600,
+          height: 2400,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Text('Long message'),
+          ),
+        ),
+      ),
+      size: const Size(800, 600),
+    );
+    await tester.tapAt(
+      const Offset(300, 180),
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    final menu = find.byKey(const ValueKey('pirc-select-menu'));
+    expect(menu, findsOneWidget);
+    final rect = tester.getRect(menu);
+    expect(rect.top, closeTo(188, 12));
+    expect(rect.top, greaterThan(180));
+    expect(rect.left, closeTo(300, 12));
+    expect(rect.bottom, lessThanOrEqualTo(600));
+    expect(find.text('Copy whole message').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('keyboard menu on a long document stays in the visible area', (
+    tester,
+  ) async {
+    final focus = FocusNode(debugLabel: 'long-message');
+    addTearDown(focus.dispose);
+    await _pump(
+      tester,
+      PircMessageActions(
+        focusNode: focus,
+        onCopyWhole: () {},
+        copyWholeLabel: 'Copy whole message',
+        onSelectText: () {},
+        child: const SizedBox(
+          width: 600,
+          height: 2400,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Text('Long message'),
+          ),
+        ),
+      ),
+      size: const Size(800, 600),
+    );
+    focus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+    await tester.pumpAndSettle();
+    final menu = find.byKey(const ValueKey('pirc-select-menu'));
+    expect(menu, findsOneWidget);
+    final rect = tester.getRect(menu);
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.bottom, lessThanOrEqualTo(600));
+    expect(find.text('Copy whole message').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('narrow short right click on a long document falls back to the '
+      'pirc sheet', (tester) async {
+    await _pump(
+      tester,
+      PircMessageActions(
+        onCopyWhole: () {},
+        copyWholeLabel: 'Copy whole message',
+        onSelectText: () {},
+        child: const SizedBox(
+          width: 300,
+          height: 1800,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Text('Long message'),
+          ),
+        ),
+      ),
+      size: const Size(375, 200),
+    );
+    await tester.tapAt(
+      const Offset(180, 100),
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pirc-select-sheet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pirc-select-menu')), findsNothing);
+    expect(find.text('Copy whole message').hitTestable(), findsOneWidget);
   });
 
   testWidgets('code block copy is offered only when available', (tester) async {

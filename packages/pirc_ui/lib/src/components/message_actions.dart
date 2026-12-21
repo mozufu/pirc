@@ -227,6 +227,54 @@ class _PircMessageActionsState extends State<PircMessageActions> {
     return Rect.zero;
   }
 
+  Rect _visibleViewport(BuildContext context) {
+    final size = MediaQuery.maybeSizeOf(context);
+    if (size == null) return _globalRect();
+    final padding = MediaQuery.maybePaddingOf(context) ?? EdgeInsets.zero;
+    final insets = MediaQuery.maybeViewInsetsOf(context) ?? EdgeInsets.zero;
+    return Rect.fromLTRB(
+      padding.left,
+      padding.top,
+      size.width - padding.right,
+      size.height - math.max(padding.bottom, insets.bottom),
+    );
+  }
+
+  Rect _anchorRectFor(BuildContext context, Offset? pointerPosition) {
+    final rect = _globalRect();
+    final viewport = _visibleViewport(context);
+    final fullyVisible =
+        rect.isFinite &&
+        rect.left >= viewport.left - 0.5 &&
+        rect.right <= viewport.right + 0.5 &&
+        rect.top >= viewport.top - 0.5 &&
+        rect.bottom <= viewport.bottom + 0.5;
+    final tall = rect.isFinite && rect.height > viewport.height * 0.5;
+    if (pointerPosition != null) {
+      if (!fullyVisible || tall) {
+        // A long or partly offscreen document has no useful single rectangle:
+        // anchor the menu at the pointer that opened it.
+        return Rect.fromLTWH(pointerPosition.dx, pointerPosition.dy, 0, 0);
+      }
+      final visible = rect.intersect(viewport);
+      return visible.isEmpty ? rect : visible;
+    }
+    // A normal bubble keeps its rectangle as the keyboard anchor. A long or
+    // partly offscreen body has no usable edges, so anchor at its visible
+    // start instead of a 2,000 px rectangle that leaves no room.
+    if (!fullyVisible || tall) {
+      final visible = rect.isFinite ? rect.intersect(viewport) : rect;
+      if (visible.isFinite && !visible.isEmpty) {
+        return Rect.fromLTWH(visible.left, visible.top, 0, 0);
+      }
+    }
+    if (rect.isFinite) {
+      final visible = rect.intersect(viewport);
+      if (!visible.isEmpty) return visible;
+    }
+    return rect;
+  }
+
   List<_MessageMenuCommand> _buildCommands(
     BuildContext context,
     Offset? globalPosition,
@@ -371,7 +419,7 @@ class _PircMessageActionsState extends State<PircMessageActions> {
     if (commands.isEmpty) return;
     _opening = true;
     final previousFocus = FocusManager.instance.primaryFocus;
-    final anchorRect = _globalRect();
+    final anchorRect = _anchorRectFor(context, globalPosition);
     if (haptic) PircHaptics.light(context);
     setState(() => _menuOpen = true);
     widget.onMenuOpenChanged?.call(true);

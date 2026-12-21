@@ -412,4 +412,77 @@ void main() {
     expect(files.sharedTexts.single.$1, source);
     expect(files.sharedTexts.single.$2, isNull);
   });
+  testWidgets('message menu copies rendered mixed and nested code blocks', (
+    tester,
+  ) async {
+    await _size(tester, width: 700, height: 1000);
+    final clipboard = <String>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clipboard.add((call.arguments as Map)['text'] as String);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    const first = 'final answer = 42;';
+    const second = 'echo "tilde block";';
+    const nested = '```\ninside nested fence\n```';
+    final source =
+        'Intro paragraph\n\n'
+        '```dart\n$first\n```\n\n'
+        'Middle paragraph\n\n'
+        '~~~sh\n$second\n~~~\n\n'
+        'Outer paragraph\n\n'
+        '````text\n$nested\n````';
+    await tester.pumpWidget(
+      _app(
+        WorkTimeline(
+          messages: [_assistant('mixed', source)],
+          sessionId: 'mixed-code',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final expand = find.text('Show full message');
+    if (expand.evaluate().isNotEmpty) {
+      await tester.tap(expand);
+      await tester.pumpAndSettle();
+    }
+    expect(find.byType(NativeCodeBlock), findsNWidgets(3));
+
+    // Pressing a tilde block targets that rendered block, not a regex match.
+    final blocks = find.byType(NativeCodeBlock);
+    await tester.longPressAt(tester.getCenter(blocks.at(1)));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy code'), findsOneWidget);
+    expect(find.text('Copy code 1'), findsNothing);
+    await tester.tap(find.text('Copy code'));
+    await tester.pumpAndSettle();
+    expect(clipboard, [second]);
+
+    // Pressing outside code blocks falls back to all rendered blocks in
+    // document order, including the long fence with nested backticks.
+    await tester.longPress(
+      find.textContaining('Intro paragraph', findRichText: true),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Copy code 1'), findsOneWidget);
+    expect(find.text('Copy code 2'), findsOneWidget);
+    expect(find.text('Copy code 3'), findsOneWidget);
+    await tester.tap(find.text('Copy code 3'));
+    await tester.pumpAndSettle();
+    expect(clipboard, [second, nested]);
+
+    await tester.longPress(
+      find.textContaining('Middle paragraph', findRichText: true),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy code 1'));
+    await tester.pumpAndSettle();
+    expect(clipboard, [second, nested, first]);
+  });
 }

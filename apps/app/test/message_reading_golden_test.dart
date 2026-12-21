@@ -167,36 +167,48 @@ void main() {
           } else {
             expect(expand.hitTestable(), findsOneWidget);
           }
-          if (scene == _Reading.selection || scene == _Reading.copied) {
+          if (scene == _Reading.selection) {
             final preview = find.textContaining('Release checklist');
             await tester.longPressAt(
               tester.getTopLeft(preview) + const Offset(18, 10),
             );
             await tester.pumpAndSettle();
             expect(find.text('Copy whole message'), findsOneWidget);
-            if (scene == _Reading.copied) {
-              final messenger = tester.binding.defaultBinaryMessenger;
-              String? copied;
-              messenger.setMockMethodCallHandler(SystemChannels.platform, (
-                call,
-              ) async {
-                if (call.method == 'Clipboard.setData') {
-                  copied = (call.arguments as Map)['text'] as String;
-                }
-                return null;
-              });
-              addTearDown(
-                () => messenger.setMockMethodCallHandler(
-                  SystemChannels.platform,
-                  null,
-                ),
-              );
-              await tester.tap(find.text('Copy whole message'));
-              await tester.pump();
-              await tester.pump(const Duration(milliseconds: 300));
-              expect(copied, endsWith('13  Share the report'));
-              expect(find.text('Copied'), findsOneWidget);
-            }
+            await tester.tap(find.text('Select text'));
+            await tester.pumpAndSettle();
+            expect(find.byType(PircTextSelectionToolbar), findsOneWidget);
+            expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+            expect(find.text('Copy'), findsOneWidget);
+            expect(find.text('Copy whole message'), findsOneWidget);
+          }
+          if (scene == _Reading.copied) {
+            final preview = find.textContaining('Release checklist');
+            await tester.longPressAt(
+              tester.getTopLeft(preview) + const Offset(18, 10),
+            );
+            await tester.pumpAndSettle();
+            expect(find.text('Copy whole message'), findsOneWidget);
+            final messenger = tester.binding.defaultBinaryMessenger;
+            String? copied;
+            messenger.setMockMethodCallHandler(SystemChannels.platform, (
+              call,
+            ) async {
+              if (call.method == 'Clipboard.setData') {
+                copied = (call.arguments as Map)['text'] as String;
+              }
+              return null;
+            });
+            addTearDown(
+              () => messenger.setMockMethodCallHandler(
+                SystemChannels.platform,
+                null,
+              ),
+            );
+            await tester.tap(find.text('Copy whole message'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 300));
+            expect(copied, endsWith('13  Share the report'));
+            expect(find.text('Copied'), findsOneWidget);
           }
           if (scene == _Reading.search || scene == _Reading.empty) {
             await tester.tap(find.byTooltip('Search messages'));
