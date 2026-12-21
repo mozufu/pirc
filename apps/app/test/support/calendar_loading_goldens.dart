@@ -79,6 +79,9 @@ void runCalendarLoadingGoldens({required bool chinese}) {
           width: width,
           chinese: chinese,
         );
+        // Let the 150 ms reduced-motion state fade settle so the skeleton
+        // bones are visible in the golden.
+        await tester.pump(const Duration(milliseconds: 200));
         expect(find.byKey(const ValueKey('calendar-skeleton')), findsOneWidget);
         await expectLater(
           find.byType(MaterialApp),
