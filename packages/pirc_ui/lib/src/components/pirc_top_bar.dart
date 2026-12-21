@@ -26,6 +26,7 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.bottom,
     this.bottomHeight = kTextTabBarHeight,
     this.centerTitle = true,
+    this.automaticallyImplyLeading = false,
     this.backgroundColor,
     this.foregroundColor,
     this.showDivider = false,
@@ -46,6 +47,7 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.bottom,
     this.bottomHeight = kTextTabBarHeight,
     this.centerTitle,
+    this.automaticallyImplyLeading = true,
     this.backgroundColor,
     this.foregroundColor,
     this.showDivider = false,
@@ -70,6 +72,11 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   /// True, false, or null to follow the theme's compact/wide alignment.
   final bool? centerTitle;
+
+  /// Whether a null [leading] is filled like [AppBar] does: a drawer button
+  /// when the scaffold has a drawer, otherwise a back button when the route
+  /// can pop. The raw bar defaults to false; the appBar form defaults to true.
+  final bool automaticallyImplyLeading;
 
   final Color? backgroundColor;
   final Color? foregroundColor;
@@ -155,6 +162,17 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
       );
     }
 
+    Widget? effectiveLeading = leading;
+    if (effectiveLeading == null &&
+        _appBarGeometry &&
+        automaticallyImplyLeading) {
+      if (Scaffold.maybeOf(context)?.hasDrawer ?? false) {
+        effectiveLeading = const DrawerButton();
+      } else if (ModalRoute.of(context)?.canPop ?? false) {
+        effectiveLeading = const BackButton();
+      }
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final fixedBelow =
@@ -174,8 +192,8 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
               leadingWidth: leadingWidth,
             ),
             children: [
-              if (leading != null)
-                LayoutId(id: _PircTopBarSlot.leading, child: leading!),
+              if (effectiveLeading != null)
+                LayoutId(id: _PircTopBarSlot.leading, child: effectiveLeading),
               if (actions.isNotEmpty)
                 LayoutId(
                   id: _PircTopBarSlot.trailing,

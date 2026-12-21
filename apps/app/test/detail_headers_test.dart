@@ -51,7 +51,7 @@ FakeGateway _projectGateway({String workspaceName = 'pirc mobile'}) {
 FakeGateway _newConversationGateway() => WorkFixture().install();
 
 Finder _screenAppBar(Type screen) =>
-    find.descendant(of: find.byType(screen), matching: find.byType(AppBar));
+    find.descendant(of: find.byType(screen), matching: find.byType(PircTopBar));
 
 Finder _headerText(Type screen, String text) =>
     find.descendant(of: _screenAppBar(screen), matching: find.text(text));

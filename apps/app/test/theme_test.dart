@@ -72,7 +72,7 @@ void main() {
       final centered = width < PircBreakpoints.portrait;
       expect(Theme.of(context).appBarTheme.centerTitle, centered);
       final titleFinder = find.descendant(
-        of: find.byType(AppBar),
+        of: find.byType(PircTopBar),
         matching: find.text('Settings'),
       );
       expect(titleFinder, findsOneWidget);

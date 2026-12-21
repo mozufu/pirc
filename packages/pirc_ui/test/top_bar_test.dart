@@ -370,4 +370,77 @@ void main() {
     expect(title.left, greaterThanOrEqualTo(96 + 16));
     expect(title.right, lessThanOrEqualTo(375 - 96 - 16));
   });
+
+  testWidgets('appBar form implies a drawer button when the scaffold has a '
+      'drawer', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        child: Scaffold(
+          drawer: const Drawer(child: Text('Drawer body')),
+          appBar: PircTopBar.appBar(title: 'Work'),
+          body: const SizedBox(),
+        ),
+      ),
+    );
+    expect(find.byType(BackButton), findsNothing);
+    final drawer = find.byType(DrawerButton);
+    expect(drawer, findsOneWidget);
+    await tester.tap(drawer);
+    await tester.pumpAndSettle();
+    expect(find.text('Drawer body'), findsOneWidget);
+  });
+
+  testWidgets('appBar form implies a back button when the route can pop', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        child: Builder(
+          builder: (context) => Scaffold(
+            appBar: PircTopBar.appBar(title: 'Root'),
+            body: Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(
+                      appBar: PircTopBar.appBar(title: 'Detail'),
+                      body: const Text('Detail body'),
+                    ),
+                  ),
+                ),
+                child: const Text('Open detail'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(BackButton), findsNothing);
+    await tester.tap(find.text('Open detail'));
+    await tester.pumpAndSettle();
+    expect(find.text('Detail body'), findsOneWidget);
+    final back = find.byType(BackButton);
+    expect(back, findsOneWidget);
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    expect(find.text('Root'), findsOneWidget);
+    expect(find.byType(BackButton), findsNothing);
+  });
+
+  testWidgets('raw top bar does not imply leading controls', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        child: Scaffold(
+          drawer: const Drawer(child: Text('Drawer body')),
+          appBar: const PreferredSize(
+            preferredSize: Size.fromHeight(PircSize.topBar),
+            child: PircTopBar(title: 'Custom'),
+          ),
+          body: const SizedBox(),
+        ),
+      ),
+    );
+    expect(find.byType(BackButton), findsNothing);
+    expect(find.byType(DrawerButton), findsNothing);
+  });
 }
