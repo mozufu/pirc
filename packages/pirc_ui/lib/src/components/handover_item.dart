@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
 import 'log_row.dart';
@@ -144,7 +147,12 @@ class RoundCheck extends StatelessWidget {
 /// The [kind] tag and [title] with a chevron that opens the [details];
 /// under them the [subtitle] and either the receiver ([target], after
 /// [toLabel]) or a [RoundCheck] ([checked]); then the [fit] line.
-class HandoverItem extends StatelessWidget {
+///
+/// The chevron and the details share [PircMotion.standard] and the
+/// standard curve. Under reduced motion and when motion is off the
+/// expansion snaps to its end, and a collapsing details box immediately
+/// leaves pointer, focus and semantics before it is unmounted.
+class HandoverItem extends StatefulWidget {
   const HandoverItem({
     super.key,
     required this.kind,
@@ -192,38 +200,169 @@ class HandoverItem extends StatelessWidget {
   final bool first;
 
   @override
+  State<HandoverItem> createState() => _HandoverItemState();
+}
+
+class _HandoverItemState extends State<HandoverItem>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _expansion = AnimationController(
+    vsync: this,
+    duration: PircMotion.standard,
+    value: widget.expanded ? 1 : 0,
+  )..addStatusListener(_handleStatus);
+
+  PircMotionLevel _level = PircMotionLevel.full;
+  bool _hasPolicy = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final policy = PircMotionPolicy.of(context);
+    final previous = _level;
+    _level = policy.level;
+    final snap = policy.snap(PircMotion.standard);
+    _expansion.duration = snap;
+    if (!_hasPolicy) {
+      _hasPolicy = true;
+      _expansion.value = widget.expanded ? 1 : 0;
+      return;
+    }
+    if (_level != previous && !policy.isFull) {
+      // Reduced or off motion snaps an in-flight expansion to its end.
+      _expansion.stop();
+      _expansion.value = widget.expanded ? 1 : 0;
+      if (mounted) setState(() {});
+    }
+  }
+
+  @override
+  void didUpdateWidget(HandoverItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.expanded == widget.expanded) return;
+    final policy = PircMotionPolicy(_level);
+    final target = widget.expanded ? 1.0 : 0.0;
+    if (!policy.isFull) {
+      _expansion.stop();
+      _expansion.value = target;
+      return;
+    }
+    _expansion.duration = policy.snap(PircMotion.standard);
+    if (widget.expanded) {
+      _expansion.forward();
+    } else {
+      _expansion.reverse();
+    }
+  }
+
+  void _handleStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _expansion.removeStatusListener(_handleStatus);
+    _expansion.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
+    final policy = PircMotionPolicy.of(context);
+    final curve = policy.snapCurve(PircMotion.ease);
     final meta = TextStyle(
       fontSize: PircType.caption.size,
       height: 18 / PircType.caption.size,
       color: colors['text.muted'],
     );
+    final hasDetails =
+        widget.details.isNotEmpty || widget.detailsAction != null;
+    final showDetails =
+        hasDetails &&
+        (widget.expanded ||
+            _expansion.status == AnimationStatus.forward ||
+            _expansion.status == AnimationStatus.reverse ||
+            _expansion.value > 0);
+    Widget? details;
+    if (showDetails) {
+      final size = CurvedAnimation(parent: _expansion, curve: curve);
+      details = ClipRect(
+        child: SizeTransition(
+          key: const ValueKey('handover-details-size'),
+          sizeFactor: size,
+          alignment: Alignment.topCenter,
+          child: FadeTransition(
+            key: const ValueKey('handover-details-fade'),
+            opacity: size,
+            child: ExcludeFocus(
+              excluding: !widget.expanded,
+              child: IgnorePointer(
+                ignoring: !widget.expanded,
+                child: ExcludeSemantics(
+                  excluding: !widget.expanded,
+                  child: Container(
+                    key: const ValueKey('handover-details'),
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(top: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors['surface.subtle'],
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 4,
+                      children: [
+                        for (final line in widget.details)
+                          Text(
+                            line,
+                            style: TextStyle(
+                              fontSize: PircType.secondary.size,
+                              height: 19 / PircType.secondary.size,
+                              color: colors['text.secondary'],
+                            ),
+                          ),
+                        if (widget.detailsAction != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: widget.detailsAction,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return CustomPaint(
-      painter: first ? null : _Line(colors['line.hairline']),
+      painter: widget.first ? null : _Line(colors['line.hairline']),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Semantics(
-              button: onExpand != null,
-              expanded: details.isEmpty && detailsAction == null
-                  ? null
-                  : expanded,
+              button: widget.onExpand != null,
+              expanded: !hasDetails ? null : widget.expanded,
               child: InkWell(
-                onTap: onExpand,
+                onTap: widget.onExpand,
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 8,
                   children: [
                     Padding(
                       padding: const EdgeInsets.only(top: 1),
-                      child: LogTag(kind),
+                      child: LogTag(widget.kind),
                     ),
                     Expanded(
                       child: Text(
-                        title,
+                        widget.title,
                         style: TextStyle(
                           fontSize: PircType.row.size,
                           height: 21 / PircType.row.size,
@@ -232,12 +371,18 @@ class HandoverItem extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (onExpand != null)
+                    if (widget.onExpand != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 3),
-                        child: AnimatedRotation(
-                          turns: expanded ? 0.5 : 0,
-                          duration: const Duration(milliseconds: 150),
+                        child: AnimatedBuilder(
+                          animation: _expansion,
+                          builder: (context, child) => Transform.rotate(
+                            key: const ValueKey('handover-chevron-transform'),
+                            angle: math.pi * curve.transform(
+                              _expansion.value.clamp(0.0, 1.0),
+                            ),
+                            child: child,
+                          ),
                           child: Icon(
                             LucideIcons.chevronDown,
                             size: 16,
@@ -249,7 +394,9 @@ class HandoverItem extends StatelessWidget {
                 ),
               ),
             ),
-            if (subtitle != null || target != null || checked != null)
+            if (widget.subtitle != null ||
+                widget.target != null ||
+                widget.checked != null)
               ConstrainedBox(
                 key: const Key('handover-to'),
                 constraints: const BoxConstraints(minHeight: 36),
@@ -260,17 +407,18 @@ class HandoverItem extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          subtitle ?? '',
+                          widget.subtitle ?? '',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: meta,
                         ),
                       ),
-                      if (target != null) ...[
-                        if (toLabel != null) Text(toLabel!, style: meta),
-                        target!,
+                      if (widget.target != null) ...[
+                        if (widget.toLabel != null)
+                          Text(widget.toLabel!, style: meta),
+                        widget.target!,
                       ],
-                      if (checked != null)
+                      if (widget.checked != null)
                         SizedBox(
                           width: 26,
                           height: 26,
@@ -278,9 +426,9 @@ class HandoverItem extends StatelessWidget {
                             maxWidth: 44,
                             maxHeight: 44,
                             child: RoundCheck(
-                              value: checked!,
-                              onChanged: onChecked,
-                              semanticLabel: checkLabel,
+                              value: widget.checked!,
+                              onChanged: widget.onChecked,
+                              semanticLabel: widget.checkLabel,
                             ),
                           ),
                         ),
@@ -288,39 +436,9 @@ class HandoverItem extends StatelessWidget {
                   ),
                 ),
               ),
-            if (fit != null && fitText != null) _FitLine(fit!, fitText!),
-            if (expanded && (details.isNotEmpty || detailsAction != null))
-              Container(
-                margin: const EdgeInsets.only(top: 10),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: colors['surface.subtle'],
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 4,
-                  children: [
-                    for (final line in details)
-                      Text(
-                        line,
-                        style: TextStyle(
-                          fontSize: PircType.secondary.size,
-                          height: 19 / PircType.secondary.size,
-                          color: colors['text.secondary'],
-                        ),
-                      ),
-                    if (detailsAction != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: detailsAction,
-                      ),
-                  ],
-                ),
-              ),
+            if (widget.fit != null && widget.fitText != null)
+              _FitLine(widget.fit!, widget.fitText!),
+            ?details,
           ],
         ),
       ),
