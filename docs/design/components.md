@@ -370,9 +370,10 @@ work (surface, buttons, overlays, fields, menus/pickers) lives in
 
 ### PircNavigationBar / tabs (reference F-手機 08/09, plan §8)
 
-- Bottom bar/rail indicator block 60x32 radius 16 `accent.soft`, slide 300 ms
-  enter; selected icon 420 ms spring bounce 1 -> 1.14 -> 1, fill fades 18% over 250
-  ms, text 250 ms; new badge pop 400 ms spring, number roll up 320 ms enter;
+- Bottom bar and rail use icon and label color for selection, without a filled
+  background or sliding marker. The selected bottom label is heavier. Selected
+  icon 420 ms spring bounce 1 -> 1.14 -> 1, text 250 ms; new badge pop 400 ms
+  spring, number roll up 320 ms enter;
   content fade + 16 local shift 250 ms; fast reversal converges latest; hidden tabs
   not rebuilt; no stacked route transitions.
 - Shared slider/switch press feedback uses `standard`/`enter`/`fast` tokens; press

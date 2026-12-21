@@ -502,10 +502,9 @@ Group animates only live speaker.
 
 ### 5.8 Bottom tabs and rail
 
-- **Indicator block:** 60x32, radius 16, `accent.soft`; translates between tabs with
-  `enter` 300 ms. Rail/bottom share axis from actual item position.
-- **Selected icon:** scale 1 -> 1.14 -> 1 over 420 ms `spring`; inner fill fades to
-  18% over 250 ms.
+- **Selection:** use icon and label color, with a heavier selected label on the
+  bottom bar. Do not paint a selection background or sliding marker.
+- **Selected icon:** scale 1 -> 1.14 -> 1 over 420 ms `spring`.
 - **Text color:** 250 ms.
 - **Badge number change:** new number enters from 70% below over 320 ms `enter`
   (AnimatedSwitcher). **New badge:** 0.4 -> 1.12 -> 1 over 400 ms `spring`.
@@ -701,7 +700,7 @@ with badge, 28, dark 48; footer reset, change image.
     simulate backend events with fixed delays.
   - `tokens.json` lists core motion duration/curve/loop/press and pot values;
     additional prototype timings (tab icon 420 ms, badge pop 400 ms, badge roll
-    320 ms, handoff/work-row cues, small eye 32, crop 280, tab block 60x32, light
+    320 ms, handoff/work-row cues, small eye 32, crop 280, light
     and dark badge colors, 20/32 avatar sizes) must be added to tokens and
     generated while keeping existing E calls compiling. Do not hardcode a second
     set in pages.

@@ -375,10 +375,10 @@ selected check and shared switches.
 
 ### 3.6 Tabs, buttons and content
 
-- **Bottom tabs / rail:** selected indicator block is 60x32, radius 16,
-  `accent.soft`, sliding between items over 300 ms (`enter`). Selected icon bounces
-  1 -> 1.14 -> 1 over 420 ms (`spring`); its fill fades to 18% over 250 ms; label
-  color transitions 250 ms.
+- **Bottom tabs / rail:** selection uses icon and label color, with a heavier
+  selected label on the bottom bar. No filled background or sliding marker.
+  The selected icon bounces 1 -> 1.14 -> 1 over 420 ms (`spring`); label color
+  transitions over 250 ms.
 - **Badge:** a new badge pops 0.4 -> 1.12 -> 1 over 400 ms (`spring`); a number
   change rolls up from 70% below over 320 ms (`enter`). Badges follow real counts
   and do not replay for every progress event.
