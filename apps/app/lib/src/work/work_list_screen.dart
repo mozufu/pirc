@@ -9,6 +9,7 @@ import 'package:pirc_ui/pirc_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../known_text.dart';
 import '../cache/snapshot_reads.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../format.dart';
 import '../chat/decision_sheet.dart';
@@ -256,7 +257,7 @@ class _GroupHeader extends StatelessWidget {
 
 /// One Work row: line 1 the name, who started it and the time; line 2 the
 /// host and the state, with a symbol and text.
-class WorkRow extends ConsumerWidget {
+class WorkRow extends ConsumerStatefulWidget {
   const WorkRow({
     super.key,
     required this.item,
@@ -271,13 +272,36 @@ class WorkRow extends ConsumerWidget {
   final bool selected;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WorkRow> createState() => _WorkRowState();
+}
+
+class _WorkRowState extends ConsumerState<WorkRow> {
+  WorkActionFailure? _failure;
+
+  Future<void> _actions() async {
+    final item = widget.item;
+    if (item is! SessionItem || !mounted) return;
+    setState(() => _failure = null);
+    final failure = await showWorkRowActions(context, ref, item.session);
+    if (mounted && failure != null) setState(() => _failure = failure);
+  }
+
+  /// Only reads the work list again; never repeats the failed change.
+  void _checkStatus() {
+    if (!mounted) return;
+    setState(() => _failure = null);
+    ref.invalidate(sessionsProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
     final colors = PircColorTokens.of(context);
     final warning = colors['text.warning'];
     final secondary = colors['text.secondary'];
-    final item = this.item;
+    final item = widget.item;
+    final selected = widget.selected;
     // A pending approval that comes from a saved list may already have been
     // answered or have run out: it is not opened until the Gateway's own
     // list confirms it, and the row says so.
@@ -431,18 +455,38 @@ class WorkRow extends ConsumerWidget {
       );
     }
     if (item is! SessionItem) return MergeSemantics(child: row);
-    void actions() => showWorkRowActions(context, ref, item.session);
-    return Semantics(
-      selected: selected,
-      customSemanticsActions: {
-        CustomSemanticsAction(label: l10n.moreActions): actions,
-      },
-      child: InkWell(
-        onTap: () => openWorkSession(context, ref, item.session, from: from),
-        onLongPress: actions,
-        onSecondaryTap: actions,
-        child: row,
-      ),
+    void actions() => _actions();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          selected: selected,
+          customSemanticsActions: {
+            CustomSemanticsAction(label: l10n.moreActions): actions,
+          },
+          child: InkWell(
+            onTap: () =>
+                openWorkSession(context, ref, item.session, from: widget.from),
+            onLongPress: actions,
+            onSecondaryTap: actions,
+            child: row,
+          ),
+        ),
+        if (_failure != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: PircInlineNotice(
+              key: ValueKey('work-row-error-${item.session.id}'),
+              tone: _failure!.unknown
+                  ? PircInlineNoticeTone.warning
+                  : PircInlineNoticeTone.danger,
+              text: _failure!.message,
+              actionLabel: _failure!.unknown ? l10n.checkStatus : null,
+              actionKey: ValueKey('work-row-check-${item.session.id}'),
+              onAction: _failure!.unknown ? _checkStatus : null,
+            ),
+          ),
+      ],
     );
   }
 
@@ -505,8 +549,17 @@ void openWorkSession(
   }
 }
 
-/// Rename, pin, settle and delete.
-Future<void> showWorkRowActions(
+/// Why a work row action did not finish.
+@immutable
+class WorkActionFailure {
+  const WorkActionFailure({required this.message, required this.unknown});
+  final String message;
+  final bool unknown;
+}
+
+/// Rename, pin, settle and delete. Returns a failure for the row to show in
+/// place; null when it succeeded or fatal routing took over.
+Future<WorkActionFailure?> showWorkRowActions(
   BuildContext context,
   WidgetRef ref,
   Session session,
@@ -544,32 +597,38 @@ Future<void> showWorkRowActions(
       ],
     ),
   );
-  if (choice == null || !context.mounted) return;
+  if (choice == null || !context.mounted) return null;
   final api = ref.read(apiProvider);
-  if (api == null) return;
+  if (api == null) return null;
   final sessions = SessionsApi(api);
-  Future<void> run(Future<void> Function() action) async {
+  Future<WorkActionFailure?> run(Future<void> Function() action) async {
     try {
       await action();
       ref.invalidate(sessionsProvider);
+      return null;
     } on PircException catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.actionFailed(error.message))));
+      if (ref.read(connectionProvider.notifier).report(error)) return null;
+      final unknown = error is TransportException;
+      ref.invalidate(sessionsProvider);
+      if (!context.mounted) return null;
+      return WorkActionFailure(
+        message: unknown
+            ? l10n.workActionUnknown
+            : l10n.actionFailed(error.message),
+        unknown: unknown,
+      );
     }
   }
 
   switch (choice) {
     case 'rename':
       final name = await _askName(context, session.name);
-      if (name != null) {
-        await run(() => sessions.update(session.id, name: name));
-      }
+      if (name == null) return null;
+      return run(() => sessions.update(session.id, name: name));
     case 'pin':
-      await run(() => sessions.update(session.id, pinned: !session.pinned));
+      return run(() => sessions.update(session.id, pinned: !session.pinned));
     case 'settle':
-      await run(() => sessions.update(session.id, settled: !session.settled));
+      return run(() => sessions.update(session.id, settled: !session.settled));
     case 'delete':
       final sure = await showPircConfirmSheet(
         context,
@@ -579,8 +638,10 @@ Future<void> showWorkRowActions(
         confirmLabel: l10n.delete,
         danger: true,
       );
-      if (sure) await run(() => sessions.delete(session.id));
+      if (!sure) return null;
+      return run(() => sessions.delete(session.id));
   }
+  return null;
 }
 
 Future<String?> _askName(BuildContext context, String current) =>

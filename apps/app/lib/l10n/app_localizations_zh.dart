@@ -5381,4 +5381,31 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updatesOutcomeUnknown => '不確定這個動作是否送達 Gateway。已重新讀取更新狀態。';
+
+  @override
+  String get takeOverUnknown => '不確定接管是否送達 Gateway。請確認這個工作的目前狀態；沒有再次接管。';
+
+  @override
+  String get workActionUnknown => '不確定這項變更是否送達 Gateway。請確認工作清單；沒有再次送出。';
+
+  @override
+  String get projectRemoveUnknown => '不確定專案是否已移除。請確認清單；沒有再次移除。';
+
+  @override
+  String get projectResourceUnknown => '不確定資源設定是否送達 Gateway。已重新讀取目前的值。';
+
+  @override
+  String get projectTrustUnknown => '不確定專案信任變更是否送達 Gateway。已重新讀取規則。';
+
+  @override
+  String get taskStopUnknown => '不確定停止要求是否送達主機。請確認工作的目前狀態；沒有再次停止。';
+
+  @override
+  String get terminalStartUnknown => '不確定終端是否已啟動。請確認狀態；沒有再次要求新終端。';
+
+  @override
+  String get terminalStillStarting => '終端仍在啟動中。請再次確認是否已就緒。';
+
+  @override
+  String get potPauseUnknown => '不確定 pot 是否已暫停。請確認目前狀態；沒有再次暫停。';
 }

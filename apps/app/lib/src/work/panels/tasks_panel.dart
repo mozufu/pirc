@@ -5,6 +5,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../connection/connection.dart';
 import '../../connection/data.dart';
 import 'panel_common.dart';
 import '../labels.dart';
@@ -110,7 +111,7 @@ class _Section extends StatelessWidget {
   );
 }
 
-class _TaskDetail extends ConsumerWidget {
+class _TaskDetail extends ConsumerStatefulWidget {
   const _TaskDetail({
     required this.sessionId,
     required this.taskId,
@@ -122,14 +123,66 @@ class _TaskDetail extends ConsumerWidget {
   final VoidCallback onBack;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_TaskDetail> createState() => _TaskDetailState();
+}
+
+class _TaskDetailState extends ConsumerState<_TaskDetail> {
+  ({String text, bool unknown})? _failure;
+
+  PanelKey get _key => panelKey(
+    widget.sessionId,
+    'panel/background/${Uri.encodeComponent(widget.taskId)}',
+    sections: const ['background'],
+  );
+
+  Future<void> _stop() async {
+    final body = leaseBody(ref, widget.sessionId);
+    if (body == null) return;
+    if (mounted) setState(() => _failure = null);
+    try {
+      await ref
+          .read(apiProvider)!
+          .post(
+            sessionPath(
+              widget.sessionId,
+              'panel/background/${Uri.encodeComponent(widget.taskId)}/stop',
+            ),
+            body,
+          );
+    } on PircException catch (error) {
+      if (ref.read(connectionProvider.notifier).report(error)) {
+        if (mounted) ref.invalidate(panelReadProvider(_key));
+        return;
+      }
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      final unknown = error is TransportException;
+      setState(() {
+        _failure = (
+          text: unknown
+              ? l10n.taskStopUnknown
+              : l10n.actionFailed(error.message),
+          unknown: unknown,
+        );
+      });
+    } finally {
+      if (mounted) ref.invalidate(panelReadProvider(_key));
+    }
+  }
+
+  /// Only reads the task's current state; never repeats the stop.
+  void _check() {
+    if (!mounted) return;
+    setState(() => _failure = null);
+    ref.invalidate(panelReadProvider(_key));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
-    final key = panelKey(
-      sessionId,
-      'panel/background/${Uri.encodeComponent(taskId)}',
-      sections: const ['background'],
-    );
+    final sessionId = widget.sessionId;
+    final key = _key;
     final value = ref.watch(panelReadProvider(key));
     final control = canControl(ref, sessionId);
     final status = field(field(value.value, 'task'), 'status');
@@ -141,42 +194,31 @@ class _TaskDetail extends ConsumerWidget {
             IconButton(
               tooltip: l10n.back,
               icon: const Icon(LucideIcons.chevronLeft),
-              onPressed: onBack,
+              onPressed: widget.onBack,
             ),
             const Spacer(),
             if (status == 'running')
               TextButton.icon(
-                onPressed: control
-                    ? () async {
-                        final body = leaseBody(ref, sessionId);
-                        if (body == null) return;
-                        try {
-                          await ref
-                              .read(apiProvider)!
-                              .post(
-                                sessionPath(
-                                  sessionId,
-                                  'panel/background/${Uri.encodeComponent(taskId)}/stop',
-                                ),
-                                body,
-                              );
-                        } on PircException catch (error) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(l10n.actionFailed(error.message)),
-                              ),
-                            );
-                          }
-                        }
-                        ref.invalidate(panelReadProvider(key));
-                      }
-                    : null,
+                onPressed: control ? _stop : null,
                 icon: const Icon(LucideIcons.square, size: 14),
                 label: Text(l10n.tasksStop),
               ),
           ],
         ),
+        if (_failure != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: PircInlineNotice(
+              key: const ValueKey('task-stop-error'),
+              tone: _failure!.unknown
+                  ? PircInlineNoticeTone.warning
+                  : PircInlineNoticeTone.danger,
+              text: _failure!.text,
+              actionLabel: _failure!.unknown ? l10n.checkStatus : l10n.retry,
+              actionKey: const ValueKey('task-stop-action'),
+              onAction: _failure!.unknown ? _check : _stop,
+            ),
+          ),
         if (!control) ReadOnlyNote(sessionId: sessionId),
         Expanded(
           child: PanelBody<Object?>(

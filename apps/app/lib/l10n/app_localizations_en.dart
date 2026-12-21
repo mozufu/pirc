@@ -5676,4 +5676,40 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get updatesOutcomeUnknown =>
       'Not sure this reached the Gateway. The update state was read again.';
+
+  @override
+  String get takeOverUnknown =>
+      'Not sure the take-over reached the Gateway. Check the work\'s current state; it was not taken over again.';
+
+  @override
+  String get workActionUnknown =>
+      'Not sure this change reached the Gateway. Check the work list; it was not sent again.';
+
+  @override
+  String get projectRemoveUnknown =>
+      'Not sure the project was removed. Check the list; it was not removed again.';
+
+  @override
+  String get projectResourceUnknown =>
+      'Not sure this resource setting reached the Gateway. The current values were read again.';
+
+  @override
+  String get projectTrustUnknown =>
+      'Not sure the project trust change reached the Gateway. The rules were read again.';
+
+  @override
+  String get taskStopUnknown =>
+      'Not sure the stop reached the host. Check the task\'s current state; it was not stopped again.';
+
+  @override
+  String get terminalStartUnknown =>
+      'Not sure the terminal started. Check its status; no new terminal was requested.';
+
+  @override
+  String get terminalStillStarting =>
+      'The terminal is still starting. Check again to see whether it is ready.';
+
+  @override
+  String get potPauseUnknown =>
+      'Not sure the pot paused. Check its current state; it was not paused again.';
 }

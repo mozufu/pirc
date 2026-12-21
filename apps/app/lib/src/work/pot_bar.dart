@@ -14,30 +14,45 @@ import '../connection/data.dart';
 import 'timeline.dart';
 import 'work_data.dart';
 
+/// Why a take-over did not finish.
+@immutable
+class PotTakeOverFailure {
+  const PotTakeOverFailure({required this.message, required this.unknown});
+  final String message;
+  final bool unknown;
+}
+
 /// Takes the work over: the pot sends no more instructions to it. A second
-/// device's `409 taken_over` is success.
-Future<void> takeOverWork(
+/// device's `409 taken_over` is success. Returns a failure for the bar to
+/// show in place; null when it succeeded or fatal routing took over.
+Future<PotTakeOverFailure?> takeOverWork(
   BuildContext context,
   WidgetRef ref,
   PotWork work,
 ) async {
   final l10n = AppLocalizations.of(context);
   final api = ref.read(apiProvider);
-  if (api == null) return;
+  if (api == null) return null;
+  PotTakeOverFailure? failure;
   try {
     await PotsApi(api).takeOver(work.id);
   } on TakenOver {
     // Another device took it over first: the result is the same.
   } on PircException catch (error) {
-    if (ref.read(connectionProvider.notifier).report(error)) return;
-    if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.actionFailed(error.message))));
+    if (ref.read(connectionProvider.notifier).report(error)) {
+      ref.invalidate(potWorksProvider);
+      return null;
     }
-    return;
+    final unknown = error is TransportException;
+    failure = PotTakeOverFailure(
+      message: unknown
+          ? l10n.takeOverUnknown
+          : l10n.actionFailed(error.message),
+      unknown: unknown,
+    );
   }
   ref.invalidate(potWorksProvider);
+  return failure;
 }
 
 /// While a pot coordinates the work (E36): a low-contrast compact row with
@@ -47,16 +62,36 @@ Future<void> takeOverWork(
 /// The avatar and the coordinating text link back to the pot's conversation
 /// while the pot is known; an unknown or deleted pot keeps a clear fallback
 /// without a broken layout.
-class PotBar extends ConsumerWidget {
+class PotBar extends ConsumerStatefulWidget {
   const PotBar({super.key, required this.sessionId});
   final String sessionId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PotBar> createState() => _PotBarState();
+}
+
+class _PotBarState extends ConsumerState<PotBar> {
+  PotTakeOverFailure? _failure;
+
+  Future<void> _takeOver(PotWork work) async {
+    if (mounted) setState(() => _failure = null);
+    final failure = await takeOverWork(context, ref, work);
+    if (mounted && failure != null) setState(() => _failure = failure);
+  }
+
+  /// Only reads the work's current state; never takes it over again.
+  void _checkStatus() {
+    if (!mounted) return;
+    setState(() => _failure = null);
+    ref.invalidate(potWorksProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
-    final work = ref.watch(potWorkOfSessionProvider(sessionId));
+    final work = ref.watch(potWorkOfSessionProvider(widget.sessionId));
     if (work == null) return const SizedBox.shrink();
     final pot = potById(ref, work.potId);
     final name = pot?.name.isNotEmpty == true ? pot!.name : l10n.potUnknownName;
@@ -95,7 +130,7 @@ class PotBar extends ConsumerWidget {
         ),
       );
     }
-    return Padding(
+    final bar = Padding(
       padding: const EdgeInsets.fromLTRB(
         PircSpacing.stackMd,
         PircSpacing.stackSm,
@@ -163,7 +198,7 @@ class PotBar extends ConsumerWidget {
                   ),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                onPressed: () => takeOverWork(context, ref, work),
+                onPressed: () => _takeOver(work),
                 child: Text(
                   l10n.takeOver,
                   maxLines: 1,
@@ -174,6 +209,33 @@ class PotBar extends ConsumerWidget {
           ],
         ),
       ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        bar,
+        if (_failure != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              PircSpacing.gutterPhone,
+              PircSpacing.stackSm,
+              PircSpacing.gutterPhone,
+              0,
+            ),
+            child: PircInlineNotice(
+              key: const ValueKey('pot-bar-error'),
+              tone: _failure!.unknown
+                  ? PircInlineNoticeTone.warning
+                  : PircInlineNoticeTone.danger,
+              text: _failure!.message,
+              actionLabel: _failure!.unknown ? l10n.checkStatus : l10n.retry,
+              actionKey: const ValueKey('pot-bar-error-action'),
+              onAction: _failure!.unknown
+                  ? _checkStatus
+                  : () => _takeOver(work),
+            ),
+          ),
+      ],
     );
   }
 }

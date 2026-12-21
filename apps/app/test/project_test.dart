@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/work/project_screen.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
@@ -193,6 +194,117 @@ void main() {
     expect(g.sent('DELETE', '/api/workspaces/laptop%3Apirc'), hasLength(2));
     expect(find.byType(ProjectScreen), findsNothing);
   });
+
+  appTest('an unknown project removal checks the list and never removes twice', (
+    tester,
+  ) async {
+    final g = await _project(tester);
+    g.json['DELETE /api/workspaces/laptop%3Apirc'] = (_) =>
+        throw const TransportException('response lost');
+    await tester.tap(find.byTooltip('More actions').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove project…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('project-error')), findsOneWidget);
+    expect(
+      find.text(
+        'Not sure the project was removed. Check the list; it was not removed '
+        'again.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Check status'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    final deletes = g.sent('DELETE', '/api/workspaces/laptop%3Apirc').length;
+    expect(deletes, 1);
+    final reads = g.sent('GET', '/api/workspaces').length;
+    await tester.tap(find.byKey(const ValueKey('project-error-action')));
+    await tester.pumpAndSettle();
+    expect(g.sent('GET', '/api/workspaces').length, greaterThan(reads));
+    expect(g.sent('DELETE', '/api/workspaces/laptop%3Apirc').length, deletes);
+  });
+
+  appTest(
+    'unknown resource and trust changes only read the current state again',
+    (tester) async {
+      final g = await _project(tester);
+      await tester.tap(find.text('Resources'));
+      await tester.pumpAndSettle();
+      g.json['PATCH /api/workspaces/laptop%3Apirc/capabilities'] = (_) =>
+          throw const TransportException('response lost');
+      await tester.tap(find.text('Search the web'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('project-resources-error')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Not sure this resource setting reached the Gateway. The current '
+          'values were read again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      final patches = g
+          .sent('PATCH', '/api/workspaces/laptop%3Apirc/capabilities')
+          .length;
+      expect(patches, 1);
+      final capReads = g
+          .sent('GET', '/api/workspaces/laptop%3Apirc/capabilities')
+          .length;
+      await tester.tap(find.byKey(const ValueKey('project-resources-check')));
+      await tester.pumpAndSettle();
+      expect(
+        g.sent('GET', '/api/workspaces/laptop%3Apirc/capabilities').length,
+        greaterThan(capReads),
+      );
+      expect(
+        g.sent('PATCH', '/api/workspaces/laptop%3Apirc/capabilities').length,
+        patches,
+      );
+      expect(
+        find.byKey(const ValueKey('project-resources-error')),
+        findsNothing,
+      );
+
+      await tester.tap(find.text('Rules'));
+      await tester.pumpAndSettle();
+      g.json['POST /api/workspaces/laptop%3Apirc/project-trust'] = (_) =>
+          throw const TransportException('response lost');
+      await tester.tap(find.text('Trust'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('project-rules-error')), findsOneWidget);
+      expect(
+        find.text(
+          'Not sure the project trust change reached the Gateway. The rules '
+          'were read again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      final posts = g
+          .sent('POST', '/api/workspaces/laptop%3Apirc/project-trust')
+          .length;
+      expect(posts, 1);
+      final configReads = g
+          .sent('GET', '/api/workspaces/laptop%3Apirc/project-config')
+          .length;
+      await tester.tap(find.byKey(const ValueKey('project-rules-check')));
+      await tester.pumpAndSettle();
+      expect(
+        g.sent('GET', '/api/workspaces/laptop%3Apirc/project-config').length,
+        greaterThan(configReads),
+      );
+      expect(
+        g.sent('POST', '/api/workspaces/laptop%3Apirc/project-trust').length,
+        posts,
+      );
+      expect(find.byKey(const ValueKey('project-rules-error')), findsNothing);
+    },
+  );
 
   appTest('a new project is a folder on a connected host', (tester) async {
     final g = FakeGateway();

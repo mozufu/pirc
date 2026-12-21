@@ -9661,6 +9661,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not sure this reached the Gateway. The update state was read again.'**
   String get updatesOutcomeUnknown;
+
+  /// No description provided for @takeOverUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the take-over reached the Gateway. Check the work\'s current state; it was not taken over again.'**
+  String get takeOverUnknown;
+
+  /// No description provided for @workActionUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure this change reached the Gateway. Check the work list; it was not sent again.'**
+  String get workActionUnknown;
+
+  /// No description provided for @projectRemoveUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the project was removed. Check the list; it was not removed again.'**
+  String get projectRemoveUnknown;
+
+  /// No description provided for @projectResourceUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure this resource setting reached the Gateway. The current values were read again.'**
+  String get projectResourceUnknown;
+
+  /// No description provided for @projectTrustUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the project trust change reached the Gateway. The rules were read again.'**
+  String get projectTrustUnknown;
+
+  /// No description provided for @taskStopUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the stop reached the host. Check the task\'s current state; it was not stopped again.'**
+  String get taskStopUnknown;
+
+  /// No description provided for @terminalStartUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the terminal started. Check its status; no new terminal was requested.'**
+  String get terminalStartUnknown;
+
+  /// No description provided for @terminalStillStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'The terminal is still starting. Check again to see whether it is ready.'**
+  String get terminalStillStarting;
+
+  /// No description provided for @potPauseUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the pot paused. Check its current state; it was not paused again.'**
+  String get potPauseUnknown;
 }
 
 class _AppLocalizationsDelegate

@@ -3669,5 +3669,14 @@
   "devicePairFailed": "The new device could not be paired. Try again.",
   "devicePairUnknown": "Not sure the new device was paired. Check the device list before trying again.",
   "updatesActionFailed": "The update action did not go through. Check the update state and try again.",
-  "updatesOutcomeUnknown": "Not sure this reached the Gateway. The update state was read again."
+  "updatesOutcomeUnknown": "Not sure this reached the Gateway. The update state was read again.",
+  "takeOverUnknown": "Not sure the take-over reached the Gateway. Check the work's current state; it was not taken over again.",
+  "workActionUnknown": "Not sure this change reached the Gateway. Check the work list; it was not sent again.",
+  "projectRemoveUnknown": "Not sure the project was removed. Check the list; it was not removed again.",
+  "projectResourceUnknown": "Not sure this resource setting reached the Gateway. The current values were read again.",
+  "projectTrustUnknown": "Not sure the project trust change reached the Gateway. The rules were read again.",
+  "taskStopUnknown": "Not sure the stop reached the host. Check the task's current state; it was not stopped again.",
+  "terminalStartUnknown": "Not sure the terminal started. Check its status; no new terminal was requested.",
+  "terminalStillStarting": "The terminal is still starting. Check again to see whether it is ready.",
+  "potPauseUnknown": "Not sure the pot paused. Check its current state; it was not paused again."
 }

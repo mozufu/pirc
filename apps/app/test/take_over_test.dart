@@ -5,6 +5,7 @@ import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/work/questions.dart';
 import 'package:pirc_app/src/work/work_data.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
@@ -274,6 +275,43 @@ void main() {
       isTrue,
     );
   });
+
+  appTest(
+    'an unknown take-over stays in the bar, checks again and never repeats',
+    (tester) async {
+      final s = await _open(tester);
+      s.gateway!.json['POST /api/pot-works/w1/take-over'] = (_) =>
+          throw const TransportException('response lost');
+      await tester.tap(find.text('Take over'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pot-bar-error')), findsOneWidget);
+      expect(
+        find.text(
+          'Not sure the take-over reached the Gateway. Check the work\'s '
+          'current state; it was not taken over again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Check status'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      final posts = s.gateway!
+          .sent('POST', '/api/pot-works/w1/take-over')
+          .length;
+      expect(posts, 1);
+      final reads = s.gateway!.sent('GET', '/api/pot-works').length;
+      await tester.tap(find.byKey(const ValueKey('pot-bar-error-action')));
+      await tester.pumpAndSettle();
+      expect(
+        s.gateway!.sent('GET', '/api/pot-works').length,
+        greaterThan(reads),
+      );
+      expect(
+        s.gateway!.sent('POST', '/api/pot-works/w1/take-over').length,
+        posts,
+      );
+    },
+  );
 
   appTest('409 taken_over from a second device counts as success', (
     tester,

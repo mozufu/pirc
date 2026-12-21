@@ -31,15 +31,24 @@ class TerminalsPanel extends ConsumerStatefulWidget {
 
 class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
   bool _creating = false;
+  ({String text, bool unknown, VoidCallback? action})? _failure;
 
   PanelKey get _key =>
       panelKey(widget.sessionId, 'terminals', sections: const [anyPanelChange]);
+
+  String _notStarted(AppLocalizations l10n, Object? code, Object? state) =>
+      code == 'isolated_terminal_unavailable'
+      ? l10n.terminalIsolatedUnavailable
+      : l10n.terminalNotStarted('${code ?? state ?? '-'}');
 
   Future<void> _create() async {
     final body = leaseBody(ref, widget.sessionId);
     final api = ref.read(apiProvider);
     if (body == null || api == null) return;
-    setState(() => _creating = true);
+    setState(() {
+      _creating = true;
+      _failure = null;
+    });
     final requestId = randomId();
     final path = sessionPath(widget.sessionId, 'terminals');
     try {
@@ -64,33 +73,115 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
       if (!mounted) return;
       if (terminal is Map) {
         _open(terminal);
+        return;
+      }
+      final request = reply is Map ? reply['workRequest'] : null;
+      final code = request is Map ? request['errorCode'] : null;
+      final state = request is Map ? request['state'] : null;
+      final l10n = AppLocalizations.of(context);
+      if (state == 'not_started') {
+        setState(() {
+          _failure = (
+            text: _notStarted(l10n, code, state),
+            unknown: false,
+            action: () => _create(),
+          );
+        });
+      } else if (state == 'outcome_unknown') {
+        setState(() {
+          _failure = (
+            text: l10n.terminalStartUnknown,
+            unknown: true,
+            action: () => _check(requestId),
+          );
+        });
       } else {
-        // The Node refused (`not_started`), the outcome is unknown, or the
-        // environment was still being prepared after the last read.
-        final request = reply is Map ? reply['workRequest'] : null;
-        final code = request is Map ? request['errorCode'] : null;
-        final state = request is Map ? request['state'] : null;
-        final l10n = AppLocalizations.of(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              code == 'isolated_terminal_unavailable'
-                  ? l10n.terminalIsolatedUnavailable
-                  : l10n.terminalNotStarted('${code ?? state ?? '-'}'),
-            ),
-          ),
-        );
+        // The environment was still being prepared after the last read.
+        setState(() {
+          _failure = (
+            text: l10n.terminalStillStarting,
+            unknown: true,
+            action: () => _check(requestId),
+          );
+        });
       }
     } on PircException catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppLocalizations.of(context).actionFailed(error.message),
-            ),
-          ),
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      final unknown = error is TransportException;
+      setState(() {
+        _failure = (
+          text: unknown
+              ? l10n.terminalStartUnknown
+              : l10n.actionFailed(error.message),
+          unknown: unknown,
+          action: unknown ? () => _check(requestId) : () => _create(),
         );
+      });
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  /// Only reads this request's state; never creates another terminal.
+  Future<void> _check(String requestId) async {
+    final api = ref.read(apiProvider);
+    if (api == null) return;
+    setState(() {
+      _creating = true;
+      _failure = null;
+    });
+    final path = sessionPath(widget.sessionId, 'terminals');
+    try {
+      final reply = await api.get(path, query: {'workRequestId': requestId});
+      ref.invalidate(panelReadProvider(_key));
+      if (!mounted) return;
+      final terminal = (reply as Map?)?['terminal'];
+      if (terminal is Map) {
+        _open(terminal);
+        return;
       }
+      final request = reply is Map ? reply['workRequest'] : null;
+      final state = request is Map ? request['state'] : null;
+      final code = request is Map ? request['errorCode'] : null;
+      final l10n = AppLocalizations.of(context);
+      if (state == 'not_started') {
+        setState(() {
+          _failure = (
+            text: _notStarted(l10n, code, state),
+            unknown: false,
+            action: () => _create(),
+          );
+        });
+      } else if (state == 'outcome_unknown') {
+        setState(() {
+          _failure = (
+            text: l10n.terminalStartUnknown,
+            unknown: true,
+            action: () => _check(requestId),
+          );
+        });
+      } else {
+        setState(() {
+          _failure = (
+            text: l10n.terminalStillStarting,
+            unknown: true,
+            action: () => _check(requestId),
+          );
+        });
+      }
+    } on PircException catch (error) {
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      setState(() {
+        _failure = (
+          text: l10n.terminalStartUnknown,
+          unknown: true,
+          action: () => _check(requestId),
+        );
+      });
     } finally {
       if (mounted) setState(() => _creating = false);
     }
@@ -125,6 +216,24 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
             ),
           ),
         ),
+        if (_failure != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: PircInlineNotice(
+              key: const ValueKey('terminal-error'),
+              tone: _failure!.unknown
+                  ? PircInlineNoticeTone.warning
+                  : PircInlineNoticeTone.danger,
+              text: _failure!.text,
+              actionLabel: _failure!.action == null
+                  ? null
+                  : _failure!.unknown
+                  ? l10n.checkStatus
+                  : l10n.retry,
+              actionKey: const ValueKey('terminal-error-action'),
+              onAction: _failure!.action,
+            ),
+          ),
         Expanded(
           child: PanelBody<Object?>(
             value: ref.watch(panelReadProvider(_key)),

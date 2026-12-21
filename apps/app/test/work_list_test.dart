@@ -523,6 +523,45 @@ void main() {
         find.text('That did not work: Stop the work before deleting it'),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const ValueKey('work-row-error-s-fix')),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('an unknown row action checks the list and never repeats', (
+      tester,
+    ) async {
+      final gateway = await _pumpWork(tester);
+      gateway.json['DELETE /api/sessions/s-fix'] = (r) =>
+          throw const TransportException('response lost');
+      await _openActions(tester, 'Fix the login keyboard  You');
+      await tester.tap(find.text('Delete…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('work-row-error-s-fix')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Not sure this change reached the Gateway. Check the work list; it '
+          'was not sent again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Check status'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      final deletes = gateway.sent('DELETE', '/api/sessions/s-fix').length;
+      expect(deletes, 1);
+      final reads = gateway.sent('GET', '/api/sessions').length;
+      await tester.tap(find.byKey(const ValueKey('work-row-check-s-fix')));
+      await tester.pumpAndSettle();
+      expect(gateway.sent('GET', '/api/sessions').length, greaterThan(reads));
+      expect(gateway.sent('DELETE', '/api/sessions/s-fix').length, deletes);
+      expect(find.byKey(const ValueKey('work-row-error-s-fix')), findsNothing);
     });
 
     testWidgets('a work conversation a pot opened can be deleted', (

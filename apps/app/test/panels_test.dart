@@ -594,6 +594,63 @@ void main() {
       expect(stop.onPressed, isNull);
     });
 
+    appTest(
+      'tasks: an unknown stop says so, checks the task and never stops twice',
+      (tester) async {
+        final s = await _open(
+          tester,
+          PanelSection.tasks,
+          route: (r) {
+            if (r.path == '$_base/panel/background/t1') {
+              return reply(200, {
+                'task': {'id': 't1', 'status': 'running'},
+                'output': 'listening on :5173',
+              });
+            }
+            if (r.method == 'POST' &&
+                r.path == '$_base/panel/background/t1/stop') {
+              throw const TransportException('response lost');
+            }
+            return null;
+          },
+        );
+        await tester.tap(find.text('npm run dev'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Stop'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('task-stop-error')), findsOneWidget);
+        expect(
+          find.text(
+            'Not sure the stop reached the host. Check the task\'s current '
+            'state; it was not stopped again.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Check status'), findsOneWidget);
+        expect(find.text('Try again'), findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+        final posts = s.gateway!
+            .sent('POST', '$_base/panel/background/t1/stop')
+            .length;
+        expect(posts, 1);
+        final reads = s.gateway!
+            .sent('GET', '$_base/panel/background/t1')
+            .length;
+        await tester.tap(find.byKey(const ValueKey('task-stop-action')));
+        await tester.pumpAndSettle();
+        expect(
+          s.gateway!.sent('GET', '$_base/panel/background/t1').length,
+          greaterThan(reads),
+        );
+        expect(
+          s.gateway!.sent('POST', '$_base/panel/background/t1/stop').length,
+          posts,
+        );
+        expect(find.byKey(const ValueKey('task-stop-error')), findsNothing);
+        expect(find.text('Stop'), findsOneWidget);
+      },
+    );
+
     appTest('checkpoints: read-only without the lease; Recover is disabled', (
       tester,
     ) async {
@@ -920,6 +977,99 @@ void main() {
       expect(find.byType(TerminalPage), findsNothing);
     });
   }
+
+  appTest(
+    'terminal: an outcome_unknown start says so, checks status and never posts again',
+    (tester) async {
+      final s = await _open(
+        tester,
+        PanelSection.terminal,
+        route: (r) {
+          if (r.method == 'POST' && r.path == '$_base/terminals') {
+            return reply(202, {
+              'workRequest': {'state': 'outcome_unknown'},
+              'terminal': null,
+            });
+          }
+          if (r.method == 'GET' &&
+              r.path == '$_base/terminals' &&
+              r.query.containsKey('workRequestId')) {
+            return reply(200, {
+              'workRequest': {'state': 'outcome_unknown'},
+              'terminal': null,
+            });
+          }
+          return null;
+        },
+      );
+      await tester.tap(find.text('New terminal'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('terminal-error')), findsOneWidget);
+      expect(
+        find.text(
+          'Not sure the terminal started. Check its status; no new terminal '
+          'was requested.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Check status'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byType(TerminalPage), findsNothing);
+      final posts = s.gateway!.sent('POST', '$_base/terminals').length;
+      expect(posts, 1);
+      final reads = s.gateway!.sent('GET', '$_base/terminals').length;
+      await tester.tap(find.byKey(const ValueKey('terminal-error-action')));
+      await tester.pumpAndSettle();
+      expect(
+        s.gateway!.sent('GET', '$_base/terminals').length,
+        greaterThan(reads),
+      );
+      expect(s.gateway!.sent('POST', '$_base/terminals').length, posts);
+      expect(find.byType(TerminalPage), findsNothing);
+    },
+  );
+
+  appTest(
+    'terminal: a lost create response checks status and never posts again',
+    (tester) async {
+      final s = await _open(
+        tester,
+        PanelSection.terminal,
+        route: (r) {
+          if (r.method == 'POST' && r.path == '$_base/terminals') {
+            throw const TransportException('response lost');
+          }
+          if (r.method == 'GET' &&
+              r.path == '$_base/terminals' &&
+              r.query.containsKey('workRequestId')) {
+            return reply(200, {
+              'workRequest': {'state': 'outcome_unknown'},
+              'terminal': null,
+            });
+          }
+          return null;
+        },
+      );
+      await tester.tap(find.text('New terminal'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('terminal-error')), findsOneWidget);
+      expect(
+        find.text(
+          'Not sure the terminal started. Check its status; no new terminal '
+          'was requested.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      final posts = s.gateway!.sent('POST', '$_base/terminals').length;
+      expect(posts, 1);
+      await tester.tap(find.byKey(const ValueKey('terminal-error-action')));
+      await tester.pumpAndSettle();
+      expect(s.gateway!.sent('POST', '$_base/terminals').length, posts);
+      expect(find.text('Check status'), findsOneWidget);
+    },
+  );
 
   appTest('git: a staged file asks for the staged diff', (tester) async {
     final s = await _open(

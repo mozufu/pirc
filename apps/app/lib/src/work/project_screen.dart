@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +8,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import 'work_data.dart';
 import 'work_list_screen.dart';
@@ -31,7 +34,7 @@ final _configProvider = FutureProvider.autoDispose
 /// use) and its rules (the project config and its trust). Notes, Board and
 /// leaving a project are not built; project files, instructions and the
 /// delete preview have no Gateway route since M4 10b.
-class ProjectScreen extends ConsumerWidget {
+class ProjectScreen extends ConsumerStatefulWidget {
   const ProjectScreen({
     super.key,
     required this.workspaceId,
@@ -42,12 +45,36 @@ class ProjectScreen extends ConsumerWidget {
   final bool showBack;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProjectScreen> createState() => _ProjectScreenState();
+}
+
+class _ProjectScreenState extends ConsumerState<ProjectScreen> {
+  ({String text, bool unknown, VoidCallback? retry})? _failure;
+
+  /// Only reads the project list again; if the project is gone it leaves.
+  Future<void> _checkRemove() async {
+    if (!mounted) return;
+    final previous = _failure;
+    setState(() => _failure = null);
+    ref.invalidate(workspacesProvider);
+    try {
+      final list = await ref.read(workspacesProvider.future);
+      if (!mounted) return;
+      if (!list.any((w) => w.id == widget.workspaceId)) context.go('/work');
+    } on Object {
+      if (mounted && previous != null) {
+        setState(() => _failure = previous);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final workspace = ref
         .watch(workspacesProvider)
         .value
-        ?.where((w) => w.id == workspaceId)
+        ?.where((w) => w.id == widget.workspaceId)
         .firstOrNull;
     final mode = ref
         .watch(_modesProvider)
@@ -63,7 +90,7 @@ class ProjectScreen extends ConsumerWidget {
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: false,
-          leading: showBack
+          leading: widget.showBack
               ? IconButton(
                   tooltip: l10n.back,
                   icon: const Icon(LucideIcons.chevronLeft),
@@ -101,7 +128,7 @@ class ProjectScreen extends ConsumerWidget {
                   danger: true,
                 ),
               ],
-              onSelected: (_) => _remove(context, ref, workspace),
+              onSelected: (_) => _remove(workspace),
             ),
           ],
           bottom: TabBar(
@@ -112,11 +139,36 @@ class ProjectScreen extends ConsumerWidget {
             ],
           ),
         ),
-        body: TabBarView(
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _Conversations(workspaceId: workspaceId),
-            _Resources(workspaceId: workspaceId),
-            if (rules) _Rules(workspaceId: workspaceId),
+            if (_failure != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: PircInlineNotice(
+                  key: const ValueKey('project-error'),
+                  tone: _failure!.unknown
+                      ? PircInlineNoticeTone.warning
+                      : PircInlineNoticeTone.danger,
+                  text: _failure!.text,
+                  actionLabel: _failure!.unknown
+                      ? l10n.checkStatus
+                      : _failure!.retry != null
+                      ? l10n.retry
+                      : null,
+                  actionKey: const ValueKey('project-error-action'),
+                  onAction: _failure!.unknown ? _checkRemove : _failure!.retry,
+                ),
+              ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  _Conversations(workspaceId: widget.workspaceId),
+                  _Resources(workspaceId: widget.workspaceId),
+                  if (rules) _Rules(workspaceId: widget.workspaceId),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -125,11 +177,7 @@ class ProjectScreen extends ConsumerWidget {
 
   /// Removes the project from the lists. Its host must be online to check
   /// that it is idle; offline, the user tries again later.
-  Future<void> _remove(
-    BuildContext context,
-    WidgetRef ref,
-    WorkspaceInfo? workspace,
-  ) async {
+  Future<void> _remove(WorkspaceInfo? workspace) async {
     final l10n = AppLocalizations.of(context);
     final sure = await showPircConfirmSheet(
       context,
@@ -139,33 +187,35 @@ class ProjectScreen extends ConsumerWidget {
       confirmLabel: l10n.projectRemoveConfirm,
       danger: true,
     );
-    if (!sure || !context.mounted) return;
+    if (!sure || !mounted) return;
+    setState(() => _failure = null);
     try {
-      await DirectoryApi(ref.read(apiProvider)!).removeWorkspace(workspaceId);
+      await DirectoryApi(
+        ref.read(apiProvider)!,
+      ).removeWorkspace(widget.workspaceId);
       ref.invalidate(workspacesProvider);
-      if (context.mounted) {
+      if (mounted) {
         PircHaptics.light(context);
         context.go('/work');
       }
     } on PircException catch (error) {
-      if (!context.mounted) return;
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
       PircHaptics.light(context);
       final offline = error is ApiError && error.code == 'node_offline';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            offline
-                ? l10n.projectRemoveOffline
-                : l10n.actionFailed(error.message),
-          ),
-          action: offline
-              ? SnackBarAction(
-                  label: l10n.retry,
-                  onPressed: () => _remove(context, ref, workspace),
-                )
-              : null,
-        ),
-      );
+      final unknown = error is TransportException;
+      setState(() {
+        _failure = (
+          text: unknown
+              ? l10n.projectRemoveUnknown
+              : offline
+              ? l10n.projectRemoveOffline
+              : l10n.actionFailed(error.message),
+          unknown: unknown,
+          retry: () => _remove(workspace),
+        );
+      });
+      ref.invalidate(workspacesProvider);
     }
   }
 }
@@ -200,17 +250,68 @@ class _Conversations extends ConsumerWidget {
   }
 }
 
-class _Resources extends ConsumerWidget {
+class _Resources extends ConsumerStatefulWidget {
   const _Resources({required this.workspaceId});
   final String workspaceId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Resources> createState() => _ResourcesState();
+}
+
+class _ResourcesState extends ConsumerState<_Resources> {
+  ({String text, bool unknown})? _failure;
+
+  Future<void> _set(String key, bool on) async {
+    if (mounted) setState(() => _failure = null);
+    try {
+      await DirectoryApi(
+        ref.read(apiProvider)!,
+      ).setCapabilities(widget.workspaceId, {key: on});
+    } on PircException catch (error) {
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      final unknown = error is TransportException;
+      setState(() {
+        _failure = (
+          text: unknown
+              ? l10n.projectResourceUnknown
+              : l10n.actionFailed(error.message),
+          unknown: unknown,
+        );
+      });
+    } finally {
+      if (mounted) ref.invalidate(_capabilitiesProvider(widget.workspaceId));
+    }
+  }
+
+  void _check() {
+    if (!mounted) return;
+    setState(() => _failure = null);
+    ref.invalidate(_capabilitiesProvider(widget.workspaceId));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final value = ref.watch(_capabilitiesProvider(workspaceId));
+    final value = ref.watch(_capabilitiesProvider(widget.workspaceId));
     return switch (value) {
       AsyncValue(:final value?) => ListView(
         children: [
+          if (_failure != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: PircInlineNotice(
+                key: const ValueKey('project-resources-error'),
+                tone: _failure!.unknown
+                    ? PircInlineNoticeTone.warning
+                    : PircInlineNoticeTone.danger,
+                text: _failure!.text,
+                actionLabel: _failure!.unknown ? l10n.checkStatus : null,
+                actionKey: const ValueKey('project-resources-check'),
+                onAction: _failure!.unknown ? _check : null,
+              ),
+            ),
           for (final (key, label) in [
             ('memory_search', l10n.capMemorySearch),
             ('remote_recall', l10n.capRemoteRecall),
@@ -220,27 +321,17 @@ class _Resources extends ConsumerWidget {
             SwitchListTile(
               title: Text(label),
               value: value[key] == true,
-              onChanged: (on) async {
+              onChanged: (on) {
                 PircHaptics.light(context);
-                try {
-                  await DirectoryApi(
-                    ref.read(apiProvider)!,
-                  ).setCapabilities(workspaceId, {key: on});
-                } on PircException catch (error) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(l10n.actionFailed(error.message))),
-                    );
-                  }
-                }
-                ref.invalidate(_capabilitiesProvider(workspaceId));
+                unawaited(_set(key, on));
               },
             ),
         ],
       ),
       AsyncValue(:final error?) when error is! NotConnected => Center(
         child: TextButton(
-          onPressed: () => ref.invalidate(_capabilitiesProvider(workspaceId)),
+          onPressed: () =>
+              ref.invalidate(_capabilitiesProvider(widget.workspaceId)),
           child: Text('${l10n.listFailed} ${l10n.retry}'),
         ),
       ),
@@ -252,38 +343,71 @@ class _Resources extends ConsumerWidget {
 /// The project config (`.pirc/config.json`): hooks, environment, allowed
 /// paths and default model. It runs only once trusted; a changed config
 /// must be reviewed again.
-class _Rules extends ConsumerWidget {
+class _Rules extends ConsumerStatefulWidget {
   const _Rules({required this.workspaceId});
   final String workspaceId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final value = ref.watch(_configProvider(workspaceId));
-    Future<void> trust(String? hash) async {
-      try {
-        await DirectoryApi(
-          ref.read(apiProvider)!,
-        ).trustProject(workspaceId, hash: hash);
-      } on PircException catch (error) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                error is ApiError && error.status == 409
-                    ? l10n.projectConfigChanged
-                    : l10n.actionFailed(error.message),
-              ),
-            ),
-          );
-        }
-      }
-      ref.invalidate(_configProvider(workspaceId));
-    }
+  ConsumerState<_Rules> createState() => _RulesState();
+}
 
+class _RulesState extends ConsumerState<_Rules> {
+  ({String text, bool unknown})? _failure;
+
+  Future<void> trust(String? hash) async {
+    if (mounted) setState(() => _failure = null);
+    try {
+      await DirectoryApi(
+        ref.read(apiProvider)!,
+      ).trustProject(widget.workspaceId, hash: hash);
+    } on PircException catch (error) {
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      final conflict = error is ApiError && error.status == 409;
+      final unknown = error is TransportException;
+      setState(() {
+        _failure = (
+          text: conflict
+              ? l10n.projectConfigChanged
+              : unknown
+              ? l10n.projectTrustUnknown
+              : l10n.actionFailed(error.message),
+          unknown: unknown,
+        );
+      });
+    } finally {
+      if (mounted) ref.invalidate(_configProvider(widget.workspaceId));
+    }
+  }
+
+  void _check() {
+    if (!mounted) return;
+    setState(() => _failure = null);
+    ref.invalidate(_configProvider(widget.workspaceId));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final value = ref.watch(_configProvider(widget.workspaceId));
     return switch (value) {
       AsyncValue(:final value?) => ListView(
         children: [
+          if (_failure != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: PircInlineNotice(
+                key: const ValueKey('project-rules-error'),
+                tone: _failure!.unknown
+                    ? PircInlineNoticeTone.warning
+                    : PircInlineNoticeTone.danger,
+                text: _failure!.text,
+                actionLabel: _failure!.unknown ? l10n.checkStatus : null,
+                actionKey: const ValueKey('project-rules-check'),
+                onAction: _failure!.unknown ? _check : null,
+              ),
+            ),
           if (value['error'] != null)
             ListTile(
               leading: const Icon(LucideIcons.circleAlert),
@@ -340,7 +464,7 @@ class _Rules extends ConsumerWidget {
       ),
       AsyncValue(:final error?) when error is! NotConnected => Center(
         child: TextButton(
-          onPressed: () => ref.invalidate(_configProvider(workspaceId)),
+          onPressed: () => ref.invalidate(_configProvider(widget.workspaceId)),
           child: Text(
             error is ApiError && error.code == 'node_offline'
                 ? l10n.panelHostOffline
