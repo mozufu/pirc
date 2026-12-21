@@ -265,7 +265,7 @@ void main() {
         expect(find.byKey(const ValueKey('update-plan-error')), findsOneWidget);
         final posts = plan.gateway.sent('POST', '/api/updates/plan').length;
         expect(posts, 1);
-        expect(tester.widget<ListTile>(prepare).onTap, isNull);
+        expect(tester.widget<GroupedRow>(prepare).onTap, isNull);
 
         final pending = Completer<ApiResponse?>();
         heldRead = pending;
@@ -274,7 +274,7 @@ void main() {
         await tester.pump();
         expect(plan.gateway.sent('GET', '/api/updates/plan').length, reads + 1);
         expect(find.byKey(const ValueKey('update-plan-error')), findsOneWidget);
-        expect(tester.widget<ListTile>(prepare).onTap, isNull);
+        expect(tester.widget<GroupedRow>(prepare).onTap, isNull);
         expect(
           tester
               .widget<TextButton>(
@@ -295,7 +295,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(tester.widget<ListTile>(prepare).onTap, isNull);
+        expect(tester.widget<GroupedRow>(prepare).onTap, isNull);
         expect(
           tester
               .widget<TextButton>(
@@ -309,7 +309,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('update-plan-check')));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('update-plan-error')), findsNothing);
-        expect(tester.widget<ListTile>(prepare).onTap, isNotNull);
+        expect(tester.widget<GroupedRow>(prepare).onTap, isNotNull);
         expect(plan.gateway.sent('POST', '/api/updates/plan').length, posts);
       },
     );

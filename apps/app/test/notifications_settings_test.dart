@@ -527,13 +527,13 @@ void main() {
       );
       expect(
         tester
-            .widget<SwitchListTile>(find.byKey(const Key('quiet-hours')))
+            .widget<GroupedSwitchRow>(find.byKey(const Key('quiet-hours')))
             .onChanged,
         isNull,
       );
       expect(
         tester
-            .widget<SwitchListTile>(find.byKey(const Key('push-switch')))
+            .widget<GroupedSwitchRow>(find.byKey(const Key('push-switch')))
             .onChanged,
         isNull,
       );
@@ -840,7 +840,7 @@ void main() {
     expect(find.text('Try again'), findsNothing);
     expect(
       tester
-          .widget<SwitchListTile>(find.byKey(const Key('push-switch')))
+          .widget<GroupedSwitchRow>(find.byKey(const Key('push-switch')))
           .onChanged,
       isNull,
     );

@@ -390,7 +390,7 @@ void main() {
         expect(posts, 1);
         expect(
           tester
-              .widget<ListTile>(find.byKey(const Key('updates-check-now')))
+              .widget<GroupedRow>(find.byKey(const Key('updates-check-now')))
               .enabled,
           isFalse,
         );

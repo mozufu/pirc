@@ -420,8 +420,8 @@ void main() {
       expect(patches, 1);
       expect(
         tester
-            .widget<SwitchListTile>(
-              find.widgetWithText(SwitchListTile, 'Search the web'),
+            .widget<GroupedSwitchRow>(
+              find.widgetWithText(GroupedSwitchRow, 'Search the web'),
             )
             .onChanged,
         isNull,
@@ -452,8 +452,8 @@ void main() {
       );
       expect(
         tester
-            .widget<SwitchListTile>(
-              find.widgetWithText(SwitchListTile, 'Search the web'),
+            .widget<GroupedSwitchRow>(
+              find.widgetWithText(GroupedSwitchRow, 'Search the web'),
             )
             .onChanged,
         isNull,
@@ -476,8 +476,8 @@ void main() {
       );
       expect(
         tester
-            .widget<SwitchListTile>(
-              find.widgetWithText(SwitchListTile, 'Search the web'),
+            .widget<GroupedSwitchRow>(
+              find.widgetWithText(GroupedSwitchRow, 'Search the web'),
             )
             .onChanged,
         isNull,
@@ -495,8 +495,8 @@ void main() {
       );
       expect(
         tester
-            .widget<SwitchListTile>(
-              find.widgetWithText(SwitchListTile, 'Search the web'),
+            .widget<GroupedSwitchRow>(
+              find.widgetWithText(GroupedSwitchRow, 'Search the web'),
             )
             .onChanged,
         isNotNull,

@@ -334,12 +334,14 @@ class _CalendarAccessPageState extends ConsumerState<CalendarAccessPage> {
                 children: [
                   GroupedSwitchRow(
                     key: const ValueKey('calendar-allow-read'),
+                    haptic: false,
                     title: l10n.calendarAllowRead,
                     value: read,
                     onChanged: blocked ? null : (on) => set(on, on && propose),
                   ),
                   GroupedSwitchRow(
                     key: const ValueKey('calendar-allow-propose'),
+                    haptic: false,
                     title: l10n.calendarAllowPropose,
                     subtitle: l10n.calendarAllowProposeNote,
                     wrapSubtitle: true,

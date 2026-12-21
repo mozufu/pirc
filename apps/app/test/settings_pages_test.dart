@@ -621,11 +621,8 @@ void main() {
         );
         expect(
           tester
-              .widget<SwitchListTile>(
-                find.widgetWithText(
-                  SwitchListTile,
-                  'Agents may read the calendar',
-                ),
+              .widget<GroupedSwitchRow>(
+                find.byKey(const ValueKey('calendar-allow-read')),
               )
               .onChanged,
           isNull,
@@ -656,11 +653,8 @@ void main() {
         );
         expect(
           tester
-              .widget<SwitchListTile>(
-                find.widgetWithText(
-                  SwitchListTile,
-                  'Agents may read the calendar',
-                ),
+              .widget<GroupedSwitchRow>(
+                find.byKey(const ValueKey('calendar-allow-read')),
               )
               .onChanged,
           isNull,
@@ -675,11 +669,8 @@ void main() {
         );
         expect(
           tester
-              .widget<SwitchListTile>(
-                find.widgetWithText(
-                  SwitchListTile,
-                  'Agents may read the calendar',
-                ),
+              .widget<GroupedSwitchRow>(
+                find.byKey(const ValueKey('calendar-allow-read')),
               )
               .onChanged,
           isNotNull,
