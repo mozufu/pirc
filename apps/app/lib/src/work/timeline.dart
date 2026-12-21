@@ -105,18 +105,28 @@ class _TimelineRowState extends State<_TimelineRow> {
   }
 }
 
-class _WorkTimelineState extends ConsumerState<WorkTimeline> {
+class _WorkTimelineState extends ConsumerState<WorkTimeline>
+    with SingleTickerProviderStateMixin {
   static const _bottomSlack = 48.0;
 
   late final ImeAnchorTracker _imeAnchor;
   late final ImeAnchorScrollController _controller;
   late final ImeAnchorScrollPhysics _imePhysics;
+  late final AnimationController _jump;
   bool _atBottom = true;
   bool _unseen = false;
   double? _extent;
   double? _extentCompensated;
   bool _imeCheckScheduled = false;
   bool _motionMoves = true;
+  PircMotionPolicy _policy = const PircMotionPolicy(PircMotionLevel.full);
+  Curve _jumpCurve = PircMotion.ease;
+  bool _jumpTarget = false;
+  bool _jumpMoves = true;
+  bool _tickerEnabled = true;
+  String _entranceScope = '';
+  final _knownIds = <String>{};
+  final _entranceIds = <String>{};
   final _messageIndex = <String, int>{};
   List<Message>? _indexedMessages;
   final _rowKeys = <String, GlobalKey>{};
@@ -134,18 +144,33 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline> {
     _controller = ImeAnchorScrollController(tracker: _imeAnchor);
     _imePhysics = ImeAnchorScrollPhysics(tracker: _imeAnchor);
     _controller.addListener(_onScroll);
+    _jump = AnimationController(
+      vsync: this,
+      duration: PircMotion.fast,
+      animationBehavior: AnimationBehavior.preserve,
+    );
+    _entranceScope = widget.sessionId ?? '';
+    _knownIds.addAll(widget.messages.map((message) => message.id));
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _motionMoves = PircMotionPolicy.of(context).moves;
+    final previous = _policy;
+    final next = PircMotionPolicy.of(context);
+    _policy = next;
+    _motionMoves = next.moves;
+    final ticker = TickerMode.valuesOf(context).enabled;
+    final tickerChanged = ticker != _tickerEnabled;
+    _tickerEnabled = ticker;
     _imeAnchor.initialize(View.of(context));
+    if (next != previous || tickerChanged) _syncJumpPolicy();
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _jump.dispose();
     super.dispose();
   }
 
@@ -166,34 +191,130 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline> {
         _atBottom = atBottom;
         if (atBottom) _unseen = false;
       });
+      _syncJumpTarget();
+    }
+  }
+
+  /// The jump pill's presence follows only real facts: scrolled away and
+  /// either unseen content grew below or a question waits. Turning the pill
+  /// on or off never marks anything read or moves the reading anchor.
+  bool get _showJump => !_atBottom && (_unseen || widget.questionWaiting);
+
+  void _syncJumpTarget() => _syncJumpTo(_showJump);
+
+  void _syncJumpTo(bool visible) {
+    if (_jumpTarget == visible) return;
+    _jumpTarget = visible;
+    final target = visible ? 1.0 : 0.0;
+    if (_policy.isOff || !_tickerEnabled) {
+      _jump.stop();
+      _jump.value = target;
+      return;
+    }
+    _jumpMoves = _policy.moves;
+    _jumpCurve = _policy.transitionCurve(PircMotion.ease);
+    final duration = _policy.transition(PircMotion.fast);
+    if (duration == Duration.zero) {
+      _jump.stop();
+      _jump.value = target;
+      return;
+    }
+    _jump.animateTo(target, duration: duration, curve: Curves.linear);
+  }
+
+  /// Preference or visibility changes while the pill is moving finish the
+  /// latest target; reduced motion keeps only a linear fade and off jumps.
+  void _syncJumpPolicy() {
+    final target = _jumpTarget ? 1.0 : 0.0;
+    if (_policy.isOff || !_tickerEnabled) {
+      _jump.stop();
+      _jump.value = target;
+      return;
+    }
+    if (!_jump.isAnimating) return;
+    final current = _jumpCurve.transform(_jump.value.clamp(0.0, 1.0));
+    _jumpMoves = false;
+    _jumpCurve = Curves.linear;
+    _jump.stop();
+    _jump.value = current.clamp(0.0, 1.0);
+    _jump.animateTo(
+      target,
+      duration: _policy.fadeDuration,
+      curve: Curves.linear,
+    );
+  }
+
+  /// Records the first entrance of each message by session + message.id.
+  /// Initial history and backfilled older pages are remembered silently;
+  /// streaming updates with the same id never take part.
+  void _syncEntrances(WorkTimeline old) {
+    final scope = widget.sessionId ?? '';
+    final messages = widget.messages;
+    if (scope != _entranceScope) {
+      _entranceScope = scope;
+      _knownIds
+        ..clear()
+        ..addAll(messages.map((message) => message.id));
+      _entranceIds.clear();
+      return;
+    }
+    if (identical(old.messages, messages)) return;
+    final oldIds = {for (final message in old.messages) message.id};
+    final currentIds = {for (final message in messages) message.id};
+    // A full replacement (snapshot reload or another route's history) is
+    // shown directly, not replayed as an entrance.
+    if (oldIds.isNotEmpty && !messages.any((m) => oldIds.contains(m.id))) {
+      _knownIds
+        ..clear()
+        ..addAll(currentIds);
+      _entranceIds.clear();
+      return;
+    }
+    _entranceIds.removeWhere((id) => !currentIds.contains(id));
+    var previousMax = 0;
+    for (final message in old.messages) {
+      if (message.createdAt > previousMax) previousMax = message.createdAt;
+    }
+    var lastKnownIndex = -1;
+    for (var i = 0; i < messages.length; i++) {
+      if (oldIds.contains(messages[i].id)) lastKnownIndex = i;
+    }
+    for (var i = 0; i < messages.length; i++) {
+      final message = messages[i];
+      if (!_knownIds.add(message.id)) continue;
+      final appended = i > lastKnownIndex;
+      final newer = message.createdAt > previousMax;
+      if (appended || newer) _entranceIds.add(message.id);
     }
   }
 
   @override
   void didUpdateWidget(WorkTimeline old) {
     super.didUpdateWidget(old);
+    _syncEntrances(old);
     final grew =
         !identical(old.messages, widget.messages) ||
         old.footer.length != widget.footer.length;
-    if (!grew || !_controller.hasClients) return;
-    if (_atBottom) return;
-    // Keep what the reader sees: content grew below them. The physics has
-    // already shifted for any concurrent IME viewport change, so subtract
-    // that compensation from the extent delta.
-    _extent = _controller.position.maxScrollExtent;
-    _extentCompensated = _imeAnchor.compensated;
-    _unseen = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_controller.hasClients || _extent == null) return;
-      final compensated =
-          _imeAnchor.compensated -
-          (_extentCompensated ?? _imeAnchor.compensated);
-      final delta =
-          _controller.position.maxScrollExtent - _extent! - compensated;
-      _extent = null;
-      _extentCompensated = null;
-      if (delta > 0) _controller.jumpTo(_controller.offset + delta);
-    });
+    if (grew && _controller.hasClients && !_atBottom) {
+      // Keep what the reader sees: content grew below them. The physics has
+      // already shifted for any concurrent IME viewport change, so subtract
+      // that compensation from the extent delta.
+      _extent = _controller.position.maxScrollExtent;
+      _extentCompensated = _imeAnchor.compensated;
+      _unseen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_controller.hasClients || _extent == null) return;
+        final compensated =
+            _imeAnchor.compensated -
+            (_extentCompensated ?? _imeAnchor.compensated);
+        final delta =
+            _controller.position.maxScrollExtent - _extent! - compensated;
+        _extent = null;
+        _extentCompensated = null;
+        if (delta > 0) _controller.jumpTo(_controller.offset + delta);
+      });
+    }
+    _syncJumpTarget();
   }
 
   void _toBottom() {
@@ -284,10 +405,14 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline> {
     key: ValueKey<String>('work-message-${message.id}'),
     child: MessageSearchRow(
       id: message.id,
-      child: _TimelineRow(
-        key: _rowKey(message.id),
-        message: message,
-        messageBuilder: widget.messageBuilder,
+      child: _EntryMotion(
+        key: ValueKey<String>('work-entry-${message.id}'),
+        animate: _entranceIds.remove(message.id),
+        child: _TimelineRow(
+          key: _rowKey(message.id),
+          message: message,
+          messageBuilder: widget.messageBuilder,
+        ),
       ),
     ),
   );
@@ -446,7 +571,6 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline> {
     final messages = widget.messages;
     final footer = widget.footer;
     final total = messages.length + footer.length;
-    final showJump = !_atBottom && (_unseen || widget.questionWaiting);
     final foldScope = _foldScopeKey;
     ref.listen(messageFoldProvider, (_, _) => _scheduleFoldCheck());
     return LayoutBuilder(
@@ -485,27 +609,210 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline> {
                   return _footerRow(footerIndex, footer[footerIndex]);
                 },
               ),
-              if (showJump)
-                Positioned(
-                  bottom: PircSpacing.stackMd,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: FilledButton.tonalIcon(
-                      onPressed: _toBottom,
-                      icon: const Icon(LucideIcons.arrowDown, size: 16),
-                      label: Text(
-                        widget.questionWaiting
-                            ? l10n.questionWaits
-                            : l10n.jumpToNewMessages,
-                      ),
-                    ),
+              Positioned(
+                bottom: PircSpacing.stackMd,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: AnimatedBuilder(
+                    animation: _jump,
+                    builder: (context, _) {
+                      final raw = _jump.value.clamp(0.0, 1.0);
+                      if (!_jumpTarget && raw <= 0) {
+                        return const SizedBox.shrink();
+                      }
+                      final progress = _jumpCurve
+                          .transform(raw)
+                          .clamp(0.0, 1.0);
+                      final opacity = _policy.isOff ? 1.0 : progress;
+                      final scale = _policy.moves && _jumpMoves
+                          ? PircMotion.pressScale +
+                                (1 - PircMotion.pressScale) * progress
+                          : 1.0;
+                      return IgnorePointer(
+                        ignoring: !_jumpTarget,
+                        child: ExcludeSemantics(
+                          excluding: !_jumpTarget,
+                          child: Opacity(
+                            key: const ValueKey('work-jump-opacity'),
+                            opacity: opacity,
+                            child: Transform.scale(
+                              key: const ValueKey('work-jump-scale'),
+                              scale: scale,
+                              child: _JumpPill(
+                                label: widget.questionWaiting
+                                    ? l10n.questionWaits
+                                    : l10n.jumpToNewMessages,
+                                onPressed: _toBottom,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
+              ),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+/// The first entrance of one work document item: fade in with `fast` and
+/// rise from 8 below ([PircSize.messageRiseSmall]). Reduced motion keeps
+/// the 150 ms linear fade with no offset; off shows the end state directly.
+/// Only paint transforms are used, so the reverse list's layout and anchor
+/// stay intact while the row enters.
+class _EntryMotion extends StatefulWidget {
+  const _EntryMotion({super.key, required this.animate, required this.child});
+
+  final bool animate;
+  final Widget child;
+
+  @override
+  State<_EntryMotion> createState() => _EntryMotionState();
+}
+
+class _EntryMotionState extends State<_EntryMotion>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: PircMotion.fast,
+    value: widget.animate ? 0 : 1,
+    animationBehavior: AnimationBehavior.preserve,
+  );
+  late final bool _animated = widget.animate;
+  PircMotionPolicy _policy = const PircMotionPolicy(PircMotionLevel.full);
+  Curve _curve = PircMotion.ease;
+  bool _moves = true;
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = PircMotionPolicy.of(context);
+    final tickerEnabled = TickerMode.valuesOf(context).enabled;
+    final first = !_started;
+    final policyChanged = next != _policy;
+    _policy = next;
+    if (!_animated || next.isOff || !tickerEnabled) {
+      _controller.stop();
+      _controller.value = 1;
+      _started = true;
+      return;
+    }
+    if (first) {
+      _started = true;
+      _moves = next.moves;
+      _curve = next.transitionCurve(PircMotion.ease);
+      _controller.duration = next.transition(PircMotion.fast);
+      _controller.forward(from: 0);
+    } else if (policyChanged && _controller.isAnimating) {
+      final current = _curve.transform(_controller.value.clamp(0.0, 1.0));
+      _moves = false;
+      _curve = Curves.linear;
+      _controller.stop();
+      _controller.value = current.clamp(0.0, 1.0);
+      _controller.animateTo(
+        1,
+        duration: next.fadeDuration,
+        curve: Curves.linear,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_animated) return widget.child;
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (context, child) {
+        if (_policy.isOff) return child!;
+        final progress = _curve
+            .transform(_controller.value.clamp(0.0, 1.0))
+            .clamp(0.0, 1.0);
+        final moves = _policy.moves && _moves;
+        final offset = moves ? PircSize.messageRiseSmall * (1 - progress) : 0.0;
+        return Opacity(
+          opacity: progress,
+          child: Transform.translate(offset: Offset(0, offset), child: child),
+        );
+      },
+    );
+  }
+}
+
+/// `c-jump`: the floating "New messages" / "A question waits for you" pill.
+/// It floats above the timeline (surface.layer + elevation.pop) in warning
+/// ink over a 44 px hit target; its visual pill is 36 high.
+class _JumpPill extends StatelessWidget {
+  const _JumpPill({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PircColorTokens.of(context);
+    final elevation = Theme.of(context).extension<PircElevationTokens>();
+    final ink = colors['text.warning'];
+    final style = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500, color: ink);
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: const ValueKey('work-jump-pill'),
+          onTap: onPressed,
+          customBorder: const StadiumBorder(),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: PircSize.touchTargetMin,
+              minWidth: PircSize.touchTargetMin,
+            ),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors['surface.layer'],
+                  borderRadius: BorderRadius.circular(PircRadius.pill),
+                  boxShadow: elevation?.pop,
+                ),
+                child: SizedBox(
+                  height: 36,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(LucideIcons.arrowDown, size: 16, color: ink),
+                        const SizedBox(width: 6),
+                        Text(label, style: style),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
