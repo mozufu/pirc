@@ -647,6 +647,97 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSize(row).height, 0);
     });
+
+    testWidgets('one or two chips keep their natural height; many chips '
+        'scroll inside a capped row', (tester) async {
+      await _setView(tester, const Size(375, 812));
+      final attachments = <PendingAttachment>[];
+      Widget build({double inset = 0}) => _host(
+        Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 375,
+            child: ComposerAttachmentRow(
+              attachments: attachments,
+              onDeleted: (_) {},
+            ),
+          ),
+        ),
+        inset: inset,
+      );
+      PendingAttachment chip(String name) => PendingAttachment(
+        id: name,
+        name: name,
+        mimeType: 'image/png',
+        bytes: Uint8List(1),
+      );
+
+      attachments.add(chip('a.png'));
+      await tester.pumpWidget(build());
+      await tester.pumpAndSettle();
+      final oneHeight = tester
+          .getSize(find.byType(ComposerAttachmentRow))
+          .height;
+      expect(oneHeight, greaterThan(0));
+      expect(
+        find.byKey(const ValueKey('composer-attachment-scroll')),
+        findsNothing,
+      );
+
+      attachments.add(chip('b.png'));
+      await tester.pumpWidget(build());
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(ComposerAttachmentRow)).height,
+        closeTo(oneHeight, 0.5),
+        reason: 'two short chips stay one normal row without a scroll area',
+      );
+      expect(
+        find.byKey(const ValueKey('composer-attachment-scroll')),
+        findsNothing,
+      );
+
+      attachments
+        ..clear()
+        ..addAll([
+          for (var i = 0; i < 16; i++)
+            chip(
+              'a-very-long-attachment-file-name-that-should-truncate-'
+              'without-widening-the-composer-$i.png',
+            ),
+        ]);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpWidget(build(inset: 300));
+      await tester.pumpAndSettle();
+      final row = find.byType(ComposerAttachmentRow);
+      expect(
+        tester.getSize(row).height,
+        lessThanOrEqualTo((812 - 300) / 3 + 0.5),
+      );
+      final scroll = find.byKey(const ValueKey('composer-attachment-scroll'));
+      expect(scroll, findsOneWidget);
+      final scrollable = find.descendant(
+        of: scroll,
+        matching: find.byType(Scrollable),
+      );
+      expect(
+        tester
+            .state<ScrollableState>(scrollable.first)
+            .position
+            .maxScrollExtent,
+        greaterThan(0),
+      );
+      final label = tester.widget<Text>(
+        find.text(
+          'a-very-long-attachment-file-name-that-should-truncate-'
+          'without-widening-the-composer-0.png',
+        ),
+      );
+      expect(label.maxLines, 1);
+      expect(label.overflow, TextOverflow.ellipsis);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('drafts', () {
@@ -1380,6 +1471,83 @@ void main() {
         );
         expect(_location(container), '/work?open=new-s');
       });
+    });
+
+    appTest('many long attachments scroll inside the row with the keyboard '
+        'open and keep the field and send operable', (tester) async {
+      final work = _WorkSession();
+      final attachments = [
+        for (var i = 0; i < 16; i++)
+          PendingAttachment(
+            id: 'f$i',
+            name:
+                'a-very-long-attachment-file-name-that-should-truncate-'
+                'without-pushing-the-composer-off-screen-$i.png',
+            mimeType: 'image/png',
+            bytes: Uint8List(1),
+          ),
+      ];
+      await pumpApp(
+        tester,
+        gateway: work.gateway,
+        width: 375,
+        height: 812,
+        location: '/work?open=s2',
+        overrides: [
+          clockProvider.overrideWithValue(() => fixedNow),
+          filePickerProvider.overrideWithValue(
+            () async => AttachmentPick(attachments),
+          ),
+        ],
+        reduceMotion: true,
+      );
+      await tester.tap(find.byTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsNWidgets(16));
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+
+      final field = find.byKey(const Key('composer-field'));
+      final send = find
+          .ancestor(
+            of: find.byTooltip('Send'),
+            matching: find.byType(IconButton),
+          )
+          .first;
+      expect(tester.getRect(field).bottom, lessThanOrEqualTo(512 + 0.5));
+      expect(tester.getRect(send).bottom, lessThanOrEqualTo(512 + 0.5));
+      expect(tester.getRect(send).top, greaterThanOrEqualTo(0));
+
+      final scroll = find.byKey(const ValueKey('composer-attachment-scroll'));
+      expect(scroll, findsOneWidget);
+      expect(
+        tester.getSize(scroll).height,
+        lessThanOrEqualTo((812 - 300) / 3 + 0.5),
+      );
+      final scrollable = find.descendant(
+        of: scroll,
+        matching: find.byType(Scrollable),
+      );
+      expect(
+        tester
+            .state<ScrollableState>(scrollable.first)
+            .position
+            .maxScrollExtent,
+        greaterThan(0),
+      );
+
+      final lastChip = find.byKey(const ValueKey('attachment-f15'));
+      await tester.ensureVisible(lastChip);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(lastChip).bottom, lessThanOrEqualTo(512 + 0.5));
+      expect(tester.getRect(field).bottom, lessThanOrEqualTo(512 + 0.5));
+      expect(tester.getRect(send).bottom, lessThanOrEqualTo(512 + 0.5));
+      final label = tester.widget<Text>(find.text(attachments.last.name));
+      expect(label.maxLines, 1);
+      expect(label.overflow, TextOverflow.ellipsis);
+      expect(tester.takeException(), isNull);
     });
 
     appTest('rapid work send taps request one command', (tester) async {

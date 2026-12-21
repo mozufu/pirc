@@ -23,6 +23,23 @@ bool get composerDesktopKeyboard => switch (defaultTargetPlatform) {
 bool _isComposing(TextEditingValue value) =>
     value.composing.isValid && !value.composing.isCollapsed;
 
+double _composerAvailableHeight(BuildContext context) {
+  final media = MediaQuery.of(context);
+  final view = View.of(context);
+  final ratio = view.devicePixelRatio;
+  final rawHeight = ratio > 0
+      ? view.physicalSize.height / ratio
+      : media.size.height;
+  final rawKeyboard = ratio > 0
+      ? view.viewInsets.bottom / ratio
+      : media.viewInsets.bottom;
+  final keyboard = math.max(rawKeyboard, media.viewInsets.bottom);
+  return math.max(
+    0.0,
+    rawHeight - keyboard - media.padding.top - media.padding.bottom,
+  );
+}
+
 /// A [TextEditingController] that keeps an IME composition restored from a
 /// remembered draft while the field is remounted and regains focus.
 ///
@@ -165,19 +182,7 @@ class _ComposerFieldState extends State<ComposerField> {
     final verticalPadding = padding == null
         ? 0.0
         : padding.resolve(Directionality.of(context)).vertical;
-    final view = View.of(context);
-    final ratio = view.devicePixelRatio;
-    final rawHeight = ratio > 0
-        ? view.physicalSize.height / ratio
-        : media.size.height;
-    final rawKeyboard = ratio > 0
-        ? view.viewInsets.bottom / ratio
-        : media.viewInsets.bottom;
-    final keyboard = math.max(rawKeyboard, media.viewInsets.bottom);
-    final available = math.max(
-      0.0,
-      rawHeight - keyboard - media.padding.top - media.padding.bottom,
-    );
+    final available = _composerAvailableHeight(context);
     final lineCap = lineHeight * composerMaxLines + verticalPadding;
     final heightCap = available / 3;
     return math.max(lineHeight + verticalPadding, math.min(lineCap, heightCap));
@@ -245,7 +250,10 @@ class _ComposerFieldState extends State<ComposerField> {
 /// The attachment row shared by the work composer and a new conversation.
 ///
 /// Adding or removing an attachment changes the row's height over `standard`
-/// in place; the remaining chips reflow into the gap immediately.
+/// in place; the remaining chips reflow into the gap immediately. One or two
+/// chips keep their natural height. With more chips, the row is capped so the
+/// field and send button remain on screen with the keyboard open and scroll
+/// internally instead.
 class ComposerAttachmentRow extends StatelessWidget {
   const ComposerAttachmentRow({
     super.key,
@@ -258,24 +266,44 @@ class ComposerAttachmentRow extends StatelessWidget {
   final ValueChanged<String> onDeleted;
   final EdgeInsetsGeometry padding;
 
+  double _maxHeight(BuildContext context) {
+    final available = _composerAvailableHeight(context);
+    // Leave room for the field, toolbar and composer margins.
+    return math.max(0.0, math.min(available / 3, available - 126));
+  }
+
   @override
   Widget build(BuildContext context) {
     final policy = PircMotionPolicy.of(context);
+    final wrap = Padding(
+      padding: padding,
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final attachment in attachments)
+            InputChip(
+              key: ValueKey('attachment-${attachment.id}'),
+              label: Text(
+                attachment.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onDeleted: () => onDeleted(attachment.id),
+            ),
+        ],
+      ),
+    );
     final content = attachments.isEmpty
         ? const SizedBox(width: double.infinity, height: 0)
-        : Padding(
-            padding: padding,
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final attachment in attachments)
-                  InputChip(
-                    key: ValueKey('attachment-${attachment.id}'),
-                    label: Text(attachment.name),
-                    onDeleted: () => onDeleted(attachment.id),
-                  ),
-              ],
+        : attachments.length <= 2
+        ? wrap
+        : ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: _maxHeight(context)),
+            child: SingleChildScrollView(
+              key: const ValueKey('composer-attachment-scroll'),
+              primary: false,
+              child: wrap,
             ),
           );
     if (policy.isOff) return content;
