@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -312,6 +314,105 @@ void main() {
       );
     },
   );
+
+  appTest(
+    'a delayed or failed take-over check keeps its notice and never repeats',
+    (tester) async {
+      final s = await _open(tester);
+      final gateway = s.gateway!;
+      final originalRead = gateway.json.remove('GET /api/pot-works')!;
+      Completer<ApiResponse?>? heldRead;
+      gateway.routes.insert(0, (request) {
+        if (request.method == 'GET' && request.path == '/api/pot-works') {
+          final held = heldRead;
+          return held != null ? held.future : reply(200, originalRead(request));
+        }
+        return null;
+      });
+      gateway.json['POST /api/pot-works/w1/take-over'] = (_) =>
+          throw const TransportException('response lost');
+      await tester.tap(find.text('Take over'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pot-bar-error')), findsOneWidget);
+      final posts = gateway.sent('POST', '/api/pot-works/w1/take-over').length;
+      expect(posts, 1);
+      final takeOver = find.byKey(const ValueKey('pot-bar-take-over'));
+      expect(tester.widget<TextButton>(takeOver).onPressed, isNull);
+
+      final pending = Completer<ApiResponse?>();
+      heldRead = pending;
+      final reads = gateway.sent('GET', '/api/pot-works').length;
+      await tester.tap(find.byKey(const ValueKey('pot-bar-error-action')));
+      await tester.pump();
+      expect(gateway.sent('GET', '/api/pot-works').length, reads + 1);
+      expect(find.byKey(const ValueKey('pot-bar-error')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('pot-bar-error-action')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(tester.widget<TextButton>(takeOver).onPressed, isNull);
+
+      pending.completeError(const TransportException('still lost'));
+      heldRead = null;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pot-bar-error')), findsOneWidget);
+      expect(
+        find.text(
+          'Not sure the take-over reached the Gateway. Check the work\'s '
+          'current state; it was not taken over again.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('pot-bar-error-action')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(tester.widget<TextButton>(takeOver).onPressed, isNull);
+      expect(gateway.sent('POST', '/api/pot-works/w1/take-over').length, posts);
+
+      await tester.tap(find.byKey(const ValueKey('pot-bar-error-action')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pot-bar-error')), findsNothing);
+      expect(tester.widget<TextButton>(takeOver).onPressed, isNotNull);
+      expect(gateway.sent('POST', '/api/pot-works/w1/take-over').length, posts);
+    },
+  );
+
+  appTest('a pending take-over ignores another tap and disposal', (
+    tester,
+  ) async {
+    final s = await _open(tester);
+    final gateway = s.gateway!;
+    final pending = Completer<ApiResponse?>();
+    gateway.json.remove('POST /api/pot-works/w1/take-over');
+    gateway.routes.insert(0, (request) {
+      if (request.method == 'POST' &&
+          request.path == '/api/pot-works/w1/take-over') {
+        return pending.future;
+      }
+      return null;
+    });
+    final takeOver = find.byKey(const ValueKey('pot-bar-take-over'));
+    await tester.tap(takeOver);
+    await tester.pump();
+    expect(gateway.sent('POST', '/api/pot-works/w1/take-over'), hasLength(1));
+    await tester.tap(takeOver, warnIfMissed: false);
+    await tester.pump();
+    expect(gateway.sent('POST', '/api/pot-works/w1/take-over'), hasLength(1));
+    await disposeApp(tester);
+    pending.completeError(const TransportException('response lost'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(gateway.sent('POST', '/api/pot-works/w1/take-over'), hasLength(1));
+  });
 
   appTest('409 taken_over from a second device counts as success', (
     tester,

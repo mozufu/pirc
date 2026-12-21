@@ -9,6 +9,7 @@ import '../chat/chat_data.dart';
 import '../chat/chat_list_screen.dart';
 import '../chat/effect_sheet.dart';
 import '../chat/thread_cards.dart';
+import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
 import 'timeline.dart';
@@ -39,7 +40,10 @@ Future<PotTakeOverFailure?> takeOverWork(
   } on TakenOver {
     // Another device took it over first: the result is the same.
   } on PircException catch (error) {
-    if (ref.read(connectionProvider.notifier).report(error)) {
+    if (!context.mounted) return null;
+    final routed = ref.read(connectionProvider.notifier).report(error);
+    if (!context.mounted) return null;
+    if (routed) {
       ref.invalidate(potWorksProvider);
       return null;
     }
@@ -51,7 +55,7 @@ Future<PotTakeOverFailure?> takeOverWork(
       unknown: unknown,
     );
   }
-  ref.invalidate(potWorksProvider);
+  if (context.mounted) ref.invalidate(potWorksProvider);
   return failure;
 }
 
@@ -72,18 +76,43 @@ class PotBar extends ConsumerStatefulWidget {
 
 class _PotBarState extends ConsumerState<PotBar> {
   PotTakeOverFailure? _failure;
+  PotWork? _lastWork;
+  bool _takingOver = false;
+  bool _checking = false;
 
   Future<void> _takeOver(PotWork work) async {
-    if (mounted) setState(() => _failure = null);
+    if (!mounted || _takingOver || _checking || (_failure?.unknown ?? false)) {
+      return;
+    }
+    setState(() {
+      _takingOver = true;
+      _failure = null;
+    });
     final failure = await takeOverWork(context, ref, work);
-    if (mounted && failure != null) setState(() => _failure = failure);
+    if (!mounted) return;
+    setState(() {
+      _takingOver = false;
+      if (failure != null) _failure = failure;
+    });
   }
 
-  /// Only reads the work's current state; never takes it over again.
-  void _checkStatus() {
-    if (!mounted) return;
-    setState(() => _failure = null);
+  /// Only reads the work's current state; never takes it over again. The
+  /// unknown take-over and its notice stay until the read succeeds.
+  Future<void> _checkStatus() async {
+    if (!mounted || _checking || _takingOver) return;
+    setState(() => _checking = true);
     ref.invalidate(potWorksProvider);
+    try {
+      await ref.read(potWorksProvider.future);
+      if (!mounted) return;
+      final stale = ref.read(snapshotStaleProvider(SnapshotKeys.potWorks));
+      setState(() {
+        _checking = false;
+        if (!stale) _failure = null;
+      });
+    } on Object {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
@@ -91,7 +120,11 @@ class _PotBarState extends ConsumerState<PotBar> {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
-    final work = ref.watch(potWorkOfSessionProvider(widget.sessionId));
+    final works = ref.watch(potWorksProvider);
+    final current = ref.watch(potWorkOfSessionProvider(widget.sessionId));
+    if (current != null) _lastWork = current;
+    final work =
+        current ?? ((works.isLoading || works.hasError) ? _lastWork : null);
     if (work == null) return const SizedBox.shrink();
     final pot = potById(ref, work.potId);
     final name = pot?.name.isNotEmpty == true ? pot!.name : l10n.potUnknownName;
@@ -198,7 +231,10 @@ class _PotBarState extends ConsumerState<PotBar> {
                   ),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                onPressed: () => _takeOver(work),
+                onPressed:
+                    _takingOver || _checking || (_failure?.unknown ?? false)
+                    ? null
+                    : () => _takeOver(work),
                 child: Text(
                   l10n.takeOver,
                   maxLines: 1,
@@ -230,7 +266,9 @@ class _PotBarState extends ConsumerState<PotBar> {
               text: _failure!.message,
               actionLabel: _failure!.unknown ? l10n.checkStatus : l10n.retry,
               actionKey: const ValueKey('pot-bar-error-action'),
-              onAction: _failure!.unknown
+              onAction: _takingOver || _checking
+                  ? null
+                  : _failure!.unknown
                   ? _checkStatus
                   : () => _takeOver(work),
             ),
