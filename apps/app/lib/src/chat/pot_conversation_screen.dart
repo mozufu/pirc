@@ -228,8 +228,8 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
               : l10n.threadReadOnlyArchived(name),
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 13.5,
-            height: 19 / 13.5,
+            fontSize: PircType.meta.size,
+            height: 19 / PircType.meta.size,
             color: colors['text.muted'],
           ),
         ),
@@ -254,8 +254,8 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
               child: Text(
                 note,
                 style: TextStyle(
-                  fontSize: 12.5,
-                  height: 18 / 12.5,
+                  fontSize: PircType.caption.size,
+                  height: 18 / PircType.caption.size,
                   color: note == l10n.composerOffline
                       ? colors['text.muted']
                       : colors['status.danger'],
@@ -530,8 +530,8 @@ class ThreadHeader extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 16,
-                              height: 22 / 16,
+                              fontSize: PircType.titleBar.size,
+                              height: 22 / PircType.titleBar.size,
                               fontWeight: FontWeight.w600,
                               color: colors['text.primary'],
                             ),
@@ -552,8 +552,8 @@ class ThreadHeader extends StatelessWidget {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      height: 16 / 12,
+                                      fontSize: PircType.captionSmall.size,
+                                      height: 16 / PircType.captionSmall.size,
                                       color: colors['text.muted'],
                                     ),
                                   ),

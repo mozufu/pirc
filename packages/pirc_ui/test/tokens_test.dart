@@ -193,6 +193,98 @@ void main() {
     expect(PircElevation.overlayDark, 0);
   });
 
+  test('migrated typography roles keep exact sizes without rounding', () {
+    expect(PircType.meta.size, 13.5);
+    expect(PircType.meta.lineHeight, 20);
+    expect(PircType.meta.weight, 400);
+    expect(PircType.bodySmall.size, 14);
+    expect(PircType.bodySmall.lineHeight, 20);
+    expect(PircType.bodySmall.weight, 400);
+    expect(PircType.captionSmall.size, 12);
+    expect(PircType.captionSmall.lineHeight, 16);
+    expect(PircType.captionSmall.weight, 400);
+    expect(PircType.titleList.size, 16);
+    expect(PircType.titleList.lineHeight, 22);
+    expect(PircType.titleList.weight, 500);
+    expect(PircType.titleTile.size, 14.5);
+    expect(PircType.titleTile.lineHeight, 20);
+    expect(PircType.titleTile.weight, 600);
+    expect(PircType.titleHero.size, 22);
+    expect(PircType.titleHero.lineHeight, 30);
+    expect(PircType.titleHero.weight, 600);
+    expect(PircType.statValue.size, 20);
+    expect(PircType.statValue.lineHeight, 26);
+    expect(PircType.statValue.weight, 600);
+    expect(PircType.input.size, 15.5);
+    expect(PircType.input.lineHeight, 22);
+    expect(PircType.input.weight, 400);
+    expect(PircType.composer.size, 16);
+    expect(PircType.composer.lineHeight, 24);
+    expect(PircType.composer.weight, 400);
+    expect(PircType.buttonSmall.size, 14);
+    expect(PircType.buttonSmall.lineHeight, 20);
+    expect(PircType.buttonSmall.weight, 500);
+    expect(PircType.buttonSmall.letterSpacing, 0);
+    expect(PircType.buttonCompact.size, 13.5);
+    expect(PircType.buttonCompact.lineHeight, 18);
+    expect(PircType.buttonCompact.weight, 500);
+    expect(PircType.buttonCompact.letterSpacing, 0);
+    expect(PircType.labelSmall.size, 11.5);
+    expect(PircType.labelSmall.lineHeight, 16);
+    expect(PircType.labelSmall.weight, 400);
+    expect(PircType.labelTag.size, 11.5);
+    expect(PircType.labelTag.lineHeight, 14);
+    expect(PircType.labelTag.weight, 500);
+    expect(PircType.labelMicro.size, 11);
+    expect(PircType.labelMicro.lineHeight, 16);
+    expect(PircType.labelMicro.weight, 600);
+    expect(PircType.labelHost.size, 10.5);
+    expect(PircType.labelHost.lineHeight, 10.5);
+    expect(PircType.labelHost.weight, 600);
+    expect(PircType.badgeUnread.size, 11.5);
+    expect(PircType.badgeUnread.lineHeight, 11.5);
+    expect(PircType.badgeUnread.weight, 700);
+    expect(PircType.badgeUnread.letterSpacing, 0);
+
+    final meta = PircType.meta.style(color: const Color(0xFF0F1115));
+    expect(meta.fontSize, 13.5);
+    expect(meta.height, closeTo(20 / 13.5, 1e-9));
+    expect(meta.fontWeight, FontWeight.w400);
+    final host = PircType.labelHost.style();
+    expect(host.fontSize, 10.5);
+    expect(host.height, 1);
+    expect(host.fontWeight, FontWeight.w600);
+  });
+
+  test('production text sizes come from typography tokens', () {
+    final files = <File>[
+      for (final directory in [
+        Directory('lib/src'),
+        Directory('../../apps/app/lib/src'),
+      ])
+        ...directory
+            .listSync(recursive: true, followLinks: false)
+            .whereType<File>()
+            .where((file) => file.path.endsWith('.dart')),
+    ];
+    expect(files, isNotEmpty);
+    final fontSize = RegExp(r'fontSize:\s*[0-9]');
+    final formSize = RegExp(r'formFieldStyle\([^;{}]*size:\s*[0-9]');
+    final leaks = <String>[];
+    for (final file in files) {
+      final source = file.readAsStringSync();
+      final lines = source.split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        final line = lines[i];
+        if ((fontSize.hasMatch(line) || formSize.hasMatch(line)) &&
+            !line.contains('Avatar initial geometry')) {
+          leaks.add('${file.path}:${i + 1}: ${line.trim()}');
+        }
+      }
+    }
+    expect(leaks, isEmpty, reason: leaks.join('\n'));
+  });
+
   test('pot tokens carry badge, contrast and random-shape values', () {
     expect(PircPot.paletteDefault.length, 8);
     expect(PircPot.paletteDefault.first, const Color(0xFFA9BCDD));

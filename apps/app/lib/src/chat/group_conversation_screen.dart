@@ -400,8 +400,8 @@ class _GroupConversationScreenState
             child: Text(
               note,
               style: TextStyle(
-                fontSize: 12.5,
-                height: 18 / 12.5,
+                fontSize: PircType.caption.size,
+                height: 18 / PircType.caption.size,
                 color: note == l10n.composerOffline
                     ? colors['text.muted']
                     : colors['status.danger'],
@@ -583,8 +583,8 @@ class _TargetRow extends StatelessWidget {
           Text(
             l10n.groupTargetTo,
             style: TextStyle(
-              fontSize: 12.5,
-              height: 18 / 12.5,
+              fontSize: PircType.caption.size,
+              height: 18 / PircType.caption.size,
               color: colors['text.muted'],
             ),
           ),
@@ -614,7 +614,7 @@ class _TargetRow extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: PircType.caption.size,
                               fontWeight: FontWeight.w500,
                               color: colors['text.primary'],
                             ),

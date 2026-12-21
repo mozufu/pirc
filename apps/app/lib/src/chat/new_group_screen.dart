@@ -138,9 +138,8 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
                         minimumSize: const Size(0, 36),
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         shape: const StadiumBorder(),
-                        textStyle: Theme.of(
-                          context,
-                        ).textTheme.labelLarge?.copyWith(fontSize: 14),
+                        textStyle: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(fontSize: PircType.buttonSmall.size),
                       ),
                       child: Text(l10n.cancel),
                     )
@@ -196,7 +195,10 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
                               key: const ValueKey('group-name'),
                               controller: _name,
                               onChanged: (_) => setState(() {}),
-                              style: formFieldStyle(context, size: 15.5),
+                              style: formFieldStyle(
+                                context,
+                                size: PircType.input.size,
+                              ),
                               decoration: plainField(
                                 context,
                                 l10n.groupNameHint,

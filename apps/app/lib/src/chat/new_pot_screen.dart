@@ -284,9 +284,8 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
                         minimumSize: const Size(0, 36),
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         shape: const StadiumBorder(),
-                        textStyle: Theme.of(
-                          context,
-                        ).textTheme.labelLarge?.copyWith(fontSize: 14),
+                        textStyle: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(fontSize: PircType.buttonSmall.size),
                       ),
                       child: Text(l10n.cancel),
                     )
@@ -316,8 +315,8 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
                           child: Text(
                             error,
                             style: TextStyle(
-                              fontSize: 13.5,
-                              height: 20 / 13.5,
+                              fontSize: PircType.meta.size,
+                              height: 20 / PircType.meta.size,
                               color: colors['status.danger'],
                             ),
                           ),
@@ -386,13 +385,13 @@ class PotTopBar extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final titleStyle = text.titleSmall;
     final subtitleStyle = text.labelSmall?.copyWith(
-      fontSize: 12,
-      height: 16 / 12,
+      fontSize: PircType.captionSmall.size,
+      height: 16 / PircType.captionSmall.size,
     );
     final scaler = MediaQuery.textScalerOf(context);
     double lineHeight(TextStyle? style, String value) {
       if (value.isEmpty || style == null) return 0;
-      final size = style.fontSize ?? 14;
+      final size = style.fontSize ?? PircType.bodySmall.size;
       return scaler.scale(size) * (style.height ?? 1);
     }
 

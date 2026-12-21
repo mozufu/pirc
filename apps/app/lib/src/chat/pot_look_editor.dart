@@ -1086,8 +1086,8 @@ class _ModeChipState extends State<_ModeChip> {
               child: Text(
                 widget.label,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  fontSize: 14,
-                  height: 20 / 14,
+                  fontSize: PircType.bodySmall.size,
+                  height: 20 / PircType.bodySmall.size,
                   fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
                   color: foreground,
                 ),

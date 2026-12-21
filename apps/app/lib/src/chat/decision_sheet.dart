@@ -591,8 +591,8 @@ class DecisionSheetBody extends StatelessWidget {
                             child: Text(
                               row.label,
                               style: TextStyle(
-                                fontSize: 14,
-                                height: 20 / 14,
+                                fontSize: PircType.bodySmall.size,
+                                height: 20 / PircType.bodySmall.size,
                                 color: colors['text.muted'],
                               ),
                             ),

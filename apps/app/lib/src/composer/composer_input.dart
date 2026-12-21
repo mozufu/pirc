@@ -175,7 +175,7 @@ class _ComposerFieldState extends State<ComposerField> {
   double _maxHeight(BuildContext context) {
     final media = MediaQuery.of(context);
     final textStyle = widget.style ?? Theme.of(context).textTheme.bodyLarge;
-    final fontSize = textStyle?.fontSize ?? 16;
+    final fontSize = textStyle?.fontSize ?? PircType.composer.size;
     final heightFactor = textStyle?.height ?? 1.2;
     final lineHeight = media.textScaler.scale(fontSize) * heightFactor;
     final padding = widget.decoration.contentPadding;

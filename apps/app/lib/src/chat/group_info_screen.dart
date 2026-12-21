@@ -171,8 +171,8 @@ class _InfoBody extends ConsumerWidget {
                   key: const ValueKey('group-info-name'),
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 22,
-                    height: 30 / 22,
+                    fontSize: PircType.titleHero.size,
+                    height: 30 / PircType.titleHero.size,
                     fontWeight: FontWeight.w600,
                     color: colors['text.primary'],
                   ),
@@ -193,7 +193,7 @@ class _InfoBody extends ConsumerWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     shape: const StadiumBorder(),
                     textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      fontSize: 14,
+                      fontSize: PircType.buttonSmall.size,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -285,7 +285,10 @@ class _InfoBody extends ConsumerWidget {
                 children: [
                   Text(
                     host?.name ?? l10n.groupNoHost,
-                    style: TextStyle(fontSize: 15, color: colors['text.muted']),
+                    style: TextStyle(
+                      fontSize: PircType.row.size,
+                      color: colors['text.muted'],
+                    ),
                   ),
                   chevron,
                 ],
@@ -309,7 +312,7 @@ class _InfoBody extends ConsumerWidget {
               shape: const StadiumBorder(),
               textStyle: Theme.of(
                 context,
-              ).textTheme.labelLarge?.copyWith(fontSize: 15),
+              ).textTheme.labelLarge?.copyWith(fontSize: PircType.button.size),
             ),
             child: Text(l10n.groupDelete),
           ),
@@ -448,8 +451,8 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
                     child: Text(
                       l10n.groupConflict,
                       style: TextStyle(
-                        fontSize: 13.5,
-                        height: 20 / 13.5,
+                        fontSize: PircType.meta.size,
+                        height: 20 / PircType.meta.size,
                         color: colors['text.warning'],
                       ),
                     ),
@@ -586,7 +589,7 @@ class _LookSheetState extends _EditState<_LookSheet> {
                 key: const ValueKey('group-edit-name'),
                 controller: _name,
                 onChanged: (_) => setState(() {}),
-                style: formFieldStyle(context, size: 15.5),
+                style: formFieldStyle(context, size: PircType.input.size),
                 decoration: plainField(context, l10n.groupNameHint),
               ),
             ),

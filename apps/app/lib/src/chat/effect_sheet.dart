@@ -209,8 +209,8 @@ class TrustLabel extends ConsumerWidget {
                 clockTime(context, since, now: ref.read(clockProvider)()),
               ),
         style: TextStyle(
-          fontSize: 11.5,
-          height: 14 / 11.5,
+          fontSize: PircType.labelTag.size,
+          height: 14 / PircType.labelTag.size,
           fontWeight: FontWeight.w500,
           color: colors['text.secondary'],
         ),

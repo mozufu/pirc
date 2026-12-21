@@ -746,6 +746,28 @@ void main() {
     });
   });
 
+  appTest('large text at 375 keeps totals, limits and pot rows in bounds', (
+    tester,
+  ) async {
+    final (_, container) = await _pump(
+      tester,
+      PotsSettingsFixture(),
+      width: 375,
+      height: 3200,
+    );
+    container.read(textScaleProvider.notifier).select(1.3);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    for (final finder in [
+      _inRow('pots-caps', r'$50/month · 5M/day'),
+      _inRow('pots-reader-model', 'Default (Claude Haiku)'),
+      find.text('4 pots'),
+    ]) {
+      expect(finder, findsOneWidget);
+      expect(tester.getRect(finder).right, lessThanOrEqualTo(375));
+    }
+  });
+
   group('golden images', () {
     for (final width in goldenWidths) {
       for (final mode in [ThemeMode.light, ThemeMode.dark]) {

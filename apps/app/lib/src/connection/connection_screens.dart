@@ -1483,8 +1483,8 @@ class PairingEndWarning extends ConsumerWidget {
         message,
         key: const Key('pairing-end-warning'),
         style: TextStyle(
-          fontSize: 13,
-          height: 18 / 13,
+          fontSize: PircType.secondary.size,
+          height: 18 / PircType.secondary.size,
           color: colors['status.warning'],
         ),
       );

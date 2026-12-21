@@ -198,8 +198,8 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
                   child: Text(
                     l10n.retireItemsNote,
                     style: TextStyle(
-                      fontSize: 12.5,
-                      height: 18 / 12.5,
+                      fontSize: PircType.caption.size,
+                      height: 18 / PircType.caption.size,
                       color: colors['text.muted'],
                     ),
                   ),
@@ -405,7 +405,7 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
                 ),
                 textStyle: WidgetStatePropertyAll(
                   Theme.of(context).textTheme.labelLarge?.copyWith(
-                    fontSize: 14,
+                    fontSize: PircType.buttonSmall.size,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -555,8 +555,8 @@ class _PickSheet extends ConsumerWidget {
                 ? l10n.retirePickAllTitle
                 : l10n.retirePickTitle(l10n.handoverQuoted(item.label)),
             style: TextStyle(
-              fontSize: 20,
-              height: 28 / 20,
+              fontSize: PircType.titleSheet.size,
+              height: 28 / PircType.titleSheet.size,
               fontWeight: FontWeight.w600,
               color: colors['text.primary'],
             ),
@@ -567,8 +567,8 @@ class _PickSheet extends ConsumerWidget {
           child: Text(
             item == null ? l10n.retirePickAllSub : l10n.retirePickSub,
             style: TextStyle(
-              fontSize: 12.5,
-              height: 18 / 12.5,
+              fontSize: PircType.caption.size,
+              height: 18 / PircType.caption.size,
               color: colors['text.muted'],
             ),
           ),
@@ -612,7 +612,11 @@ class _PickRow extends StatelessWidget {
       HandoverFit.stop => colors['status.danger'],
       _ => colors['text.muted'],
     };
-    final fitStyle = TextStyle(fontSize: 13, height: 19 / 13, color: color);
+    final fitStyle = TextStyle(
+      fontSize: PircType.secondary.size,
+      height: 19 / PircType.secondary.size,
+      color: color,
+    );
     return Semantics(
       inMutuallyExclusiveGroup: true,
       checked: selected,
@@ -642,8 +646,8 @@ class _PickRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 15,
-                        height: 22 / 15,
+                        fontSize: PircType.row.size,
+                        height: 22 / PircType.row.size,
                         color: colors['text.primary'],
                       ),
                     ),

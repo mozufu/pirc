@@ -111,7 +111,7 @@ class FoldableMessageBody extends StatefulWidget {
     required this.messageId,
     required this.source,
     this.streaming = false,
-    this.fontSize = 15,
+    this.fontSize,
     this.lineHeight,
     this.compact = false,
     this.textColor,
@@ -122,7 +122,7 @@ class FoldableMessageBody extends StatefulWidget {
   final String messageId;
   final String source;
   final bool streaming;
-  final double fontSize;
+  final double? fontSize;
   final double? lineHeight;
   final bool compact;
   final Color? textColor;
@@ -266,7 +266,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
   double _budget(BuildContext context, WorkMessageFoldScope? scope) {
     final lineHeight = NativeMarkdown.lineHeightFor(
       context,
-      fontSize: widget.fontSize,
+      fontSize: widget.fontSize ?? PircType.row.size,
       lineHeight: widget.lineHeight,
       compact: widget.compact,
     );
@@ -298,7 +298,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
   double _estimatedFullHeight(BuildContext context) {
     final lineHeight = NativeMarkdown.lineHeightFor(
       context,
-      fontSize: widget.fontSize,
+      fontSize: widget.fontSize ?? PircType.row.size,
       lineHeight: widget.lineHeight,
       compact: widget.compact,
     );
@@ -337,7 +337,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
             child: NativeMarkdown(
               source: widget.source,
               streaming: widget.streaming,
-              fontSize: widget.fontSize,
+              fontSize: widget.fontSize ?? PircType.row.size,
               lineHeight: widget.lineHeight,
               textColor: widget.textColor,
               compact: widget.compact,
@@ -347,7 +347,7 @@ class _FoldableMessageBodyState extends State<FoldableMessageBody> {
         : NativeMarkdown(
             source: widget.source,
             streaming: widget.streaming,
-            fontSize: widget.fontSize,
+            fontSize: widget.fontSize ?? PircType.row.size,
             lineHeight: widget.lineHeight,
             textColor: widget.textColor,
             compact: widget.compact,

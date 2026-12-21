@@ -1527,8 +1527,8 @@ class _MessageSearchBarState extends State<_MessageSearchBar> {
     if (controller.query.trim().isEmpty) return const SizedBox.shrink();
     final colors = PircColorTokens.of(context);
     final style = TextStyle(
-      fontSize: 12.5,
-      height: 18 / 12.5,
+      fontSize: PircType.caption.size,
+      height: 18 / PircType.caption.size,
       color: colors['text.muted'],
     );
     final status = <Widget>[];

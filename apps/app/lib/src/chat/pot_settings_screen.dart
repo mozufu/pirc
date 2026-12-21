@@ -598,8 +598,8 @@ class _Section extends StatelessWidget {
             child: Text(
               '${'①②③④'[step]} $title',
               style: TextStyle(
-                fontSize: 17,
-                height: 24 / 17,
+                fontSize: PircType.titleCard.size,
+                height: 24 / PircType.titleCard.size,
                 fontWeight: FontWeight.w600,
                 color: colors['text.primary'],
               ),
@@ -620,8 +620,8 @@ class _Section extends StatelessWidget {
             child: Text(
               conflict!,
               style: TextStyle(
-                fontSize: 13.5,
-                height: 20 / 13.5,
+                fontSize: PircType.meta.size,
+                height: 20 / PircType.meta.size,
                 color: colors['text.warning'],
               ),
             ),
@@ -638,7 +638,10 @@ class _Section extends StatelessWidget {
                 Text(
                   l10n.potSettingsSaved,
                   key: ValueKey('saved-$name'),
-                  style: TextStyle(fontSize: 13.5, color: colors['text.muted']),
+                  style: TextStyle(
+                    fontSize: PircType.meta.size,
+                    color: colors['text.muted'],
+                  ),
                 ),
               FilledButton(
                 key: ValueKey('save-$name'),

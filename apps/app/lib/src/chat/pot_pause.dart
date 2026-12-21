@@ -103,8 +103,8 @@ class _PauseSheetState extends ConsumerState<_PauseSheet> {
           child: Text(
             l10n.potPauseTitle(name),
             style: TextStyle(
-              fontSize: 20,
-              height: 28 / 20,
+              fontSize: PircType.titleSheet.size,
+              height: 28 / PircType.titleSheet.size,
               fontWeight: FontWeight.w600,
               color: colors['text.primary'],
             ),
@@ -135,8 +135,8 @@ class _PauseSheetState extends ConsumerState<_PauseSheet> {
               _error!,
               key: const ValueKey('pause-error'),
               style: TextStyle(
-                fontSize: 13,
-                height: 18 / 13,
+                fontSize: PircType.secondary.size,
+                height: 18 / PircType.secondary.size,
                 color: colors['status.danger'],
               ),
             ),
@@ -180,7 +180,7 @@ class _PreviewHeader extends StatelessWidget {
     child: Text(
       text,
       style: TextStyle(
-        fontSize: 12.5,
+        fontSize: PircType.labelSection.size,
         fontWeight: FontWeight.w600,
         letterSpacing: 0.5,
         color: PircColorTokens.of(context)['text.muted'],
@@ -229,8 +229,8 @@ class _PreviewItem extends StatelessWidget {
                 Text(
                   text,
                   style: TextStyle(
-                    fontSize: 14,
-                    height: 20 / 14,
+                    fontSize: PircType.bodySmall.size,
+                    height: 20 / PircType.bodySmall.size,
                     color: colors['text.primary'],
                   ),
                 ),
@@ -238,8 +238,8 @@ class _PreviewItem extends StatelessWidget {
                   Text(
                     detail!,
                     style: TextStyle(
-                      fontSize: 12.5,
-                      height: 18 / 12.5,
+                      fontSize: PircType.caption.size,
+                      height: 18 / PircType.caption.size,
                       color: colors['text.muted'],
                     ),
                   ),

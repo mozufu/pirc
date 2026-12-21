@@ -991,6 +991,20 @@ void main() {
     });
   });
 
+  appTest('new pot fields and errors stay usable at 375 with large text', (
+    tester,
+  ) async {
+    final (_, _, container) = await _pump(tester, width: 375, height: 1600);
+    container.read(textScaleProvider.notifier).select(1.3);
+    await tester.pumpAndSettle();
+    await _next(tester);
+    expect(tester.takeException(), isNull);
+    final field = find.byKey(const ValueKey('pot-name'));
+    expect(field, findsOneWidget);
+    expect(tester.getRect(field).right, lessThanOrEqualTo(375));
+    expect(find.text('Give it a name'), findsOneWidget);
+  });
+
   group('golden images', () {
     // ③'s trust presets (security.md, Step 3), scrolled into view.
     for (final width in goldenWidths) {

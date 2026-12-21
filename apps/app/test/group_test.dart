@@ -756,6 +756,28 @@ void main() {
     });
   });
 
+  appTest('a long group name wraps in group info at 375 with large text', (
+    tester,
+  ) async {
+    const name = '研究小組與行動版測試協調團隊，還有一個額外很長的群組名稱';
+    final fixture = GroupFixture();
+    fixture.group['name'] = name;
+    final (_, container) = await _pump(
+      tester,
+      fixture,
+      location: _info,
+      width: 375,
+      height: 2400,
+    );
+    container.read(textScaleProvider.notifier).select(1.3);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final title = find.byKey(const ValueKey('group-info-name'));
+    expect(title, findsOneWidget);
+    expect(tester.getRect(title).right, lessThanOrEqualTo(375));
+    expect(tester.getSize(title).height, greaterThan(30 * 1.3));
+  });
+
   group('golden images', () {
     Future<void> golden(
       WidgetTester tester,

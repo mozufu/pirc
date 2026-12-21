@@ -73,8 +73,8 @@ class ChatListScreen extends ConsumerWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
-                      height: 16 / 12,
+                      fontSize: PircType.captionSmall.size,
+                      height: 16 / PircType.captionSmall.size,
                       color: colors['text.muted'],
                     ),
                   ),
@@ -546,8 +546,8 @@ class _AddRow extends StatelessWidget {
             Text(
               title,
               style: TextStyle(
-                fontSize: 15,
-                height: 22 / 15,
+                fontSize: PircType.row.size,
+                height: 22 / PircType.row.size,
                 color: colors[enabled ? 'text.primary' : 'text.faint'],
               ),
             ),

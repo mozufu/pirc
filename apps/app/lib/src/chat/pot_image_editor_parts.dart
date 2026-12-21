@@ -199,8 +199,8 @@ class _PotCropPillButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14),
         shape: const StadiumBorder(),
         textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-          fontSize: 14,
-          height: 20 / 14,
+          fontSize: PircType.buttonSmall.size,
+          height: 20 / PircType.buttonSmall.size,
           fontWeight: FontWeight.w500,
         ),
       ),
@@ -270,8 +270,8 @@ class _PotCropPreview extends StatelessWidget {
               overflow: TextOverflow.fade,
               softWrap: false,
               style: TextStyle(
-                fontSize: 12,
-                height: 16 / 12,
+                fontSize: PircType.captionSmall.size,
+                height: 16 / PircType.captionSmall.size,
                 color: colors['text.muted'],
                 fontFeatures: [ui.FontFeature.tabularFigures()],
               ),

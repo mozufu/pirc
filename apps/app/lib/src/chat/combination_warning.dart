@@ -58,8 +58,8 @@ class CombinationWarning extends StatelessWidget {
                       child: Text(
                         l10n.combinationTitle,
                         style: TextStyle(
-                          fontSize: 14,
-                          height: 20 / 14,
+                          fontSize: PircType.bodySmall.size,
+                          height: 20 / PircType.bodySmall.size,
                           fontWeight: FontWeight.w600,
                           color: colors['text.warning'],
                         ),
@@ -68,8 +68,8 @@ class CombinationWarning extends StatelessWidget {
                     Text(
                       l10n.combinationBody,
                       style: TextStyle(
-                        fontSize: 13.5,
-                        height: 20 / 13.5,
+                        fontSize: PircType.meta.size,
+                        height: 20 / PircType.meta.size,
                         color: colors['text.primary'],
                       ),
                     ),
@@ -97,8 +97,8 @@ class CombinationWarning extends StatelessWidget {
                       child: Text(
                         l10n.combinationConfirm,
                         style: TextStyle(
-                          fontSize: 14,
-                          height: 20 / 14,
+                          fontSize: PircType.bodySmall.size,
+                          height: 20 / PircType.bodySmall.size,
                           color: colors['text.primary'],
                         ),
                       ),

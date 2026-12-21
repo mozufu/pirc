@@ -117,8 +117,8 @@ class MeDrawerRow extends ConsumerWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 15,
-                          height: 22 / 15,
+                          fontSize: PircType.row.size,
+                          height: 22 / PircType.row.size,
                           fontWeight: FontWeight.w500,
                           color: colors['text.primary'],
                         ),
@@ -129,8 +129,8 @@ class MeDrawerRow extends ConsumerWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 13,
-                            height: 18 / 13,
+                            fontSize: PircType.secondary.size,
+                            height: 18 / PircType.secondary.size,
                             color: colors['text.muted'],
                           ),
                         ),
@@ -276,7 +276,7 @@ class _MeScreenState extends ConsumerState<MeScreen> {
                   minimumSize: const Size(0, 36),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    fontSize: 14,
+                    fontSize: PircType.buttonSmall.size,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -624,8 +624,8 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                     child: Text(
                       l10n.meConflict,
                       style: TextStyle(
-                        fontSize: 13.5,
-                        height: 20 / 13.5,
+                        fontSize: PircType.meta.size,
+                        height: 20 / PircType.meta.size,
                         color: colors['text.warning'],
                       ),
                     ),
@@ -668,7 +668,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                       key: const ValueKey('me-edit-name'),
                       controller: _name,
                       onChanged: (_) => setState(() {}),
-                      style: formFieldStyle(context, size: 15.5),
+                      style: formFieldStyle(context, size: PircType.input.size),
                       decoration: plainField(context, l10n.meNameHint),
                     ),
                   ),

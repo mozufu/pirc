@@ -779,7 +779,10 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
       return Center(
         child: Text(
           AppLocalizations.of(context).chatNoMessages,
-          style: TextStyle(fontSize: 13.5, color: colors['text.muted']),
+          style: TextStyle(
+            fontSize: PircType.meta.size,
+            color: colors['text.muted'],
+          ),
         ),
       );
     }
@@ -1080,8 +1083,8 @@ class _DayLine extends StatelessWidget {
       text,
       textAlign: TextAlign.center,
       style: TextStyle(
-        fontSize: 12,
-        height: 16 / 12,
+        fontSize: PircType.captionSmall.size,
+        height: 16 / PircType.captionSmall.size,
         color: PircColorTokens.of(context)['text.muted'],
       ),
     ),
@@ -1412,15 +1415,15 @@ class _ThreadComposerState extends State<ThreadComposer>
                 if (canSend) _send();
               },
               style: TextStyle(
-                fontSize: 16,
-                height: 24 / 16,
+                fontSize: PircType.composer.size,
+                height: 24 / PircType.composer.size,
                 color: colors['text.primary'],
               ),
               decoration: InputDecoration(
                 hintText: widget.hint,
                 hintStyle: TextStyle(
-                  fontSize: 16,
-                  height: 24 / 16,
+                  fontSize: PircType.composer.size,
+                  height: 24 / PircType.composer.size,
                   color: colors['text.faint'],
                 ),
                 filled: false,

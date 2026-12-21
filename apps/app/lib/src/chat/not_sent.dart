@@ -38,8 +38,8 @@ class NotSentNote extends ConsumerWidget {
             child: Text(
               l10n.sendNotSentReason(reason),
               style: TextStyle(
-                fontSize: 12.5,
-                height: 18 / 12.5,
+                fontSize: PircType.caption.size,
+                height: 18 / PircType.caption.size,
                 color: colors['status.danger'],
               ),
             ),

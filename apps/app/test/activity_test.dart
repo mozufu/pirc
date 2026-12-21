@@ -585,6 +585,30 @@ void main() {
     );
   });
 
+  appTest('activity rows keep long text inside 390 at large text', (
+    tester,
+  ) async {
+    final (_, container) = await _pump(
+      tester,
+      ActivityFixture(),
+      width: 390,
+      height: 3200,
+    );
+    container.read(textScaleProvider.notifier).select(1.3);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final row = _row('e1');
+    expect(row, findsOneWidget);
+    expect(tester.getRect(row).right, lessThanOrEqualTo(390));
+    final note = find.descendant(
+      of: row,
+      matching: find.textContaining('Wants Claude Opus'),
+    );
+    expect(note, findsOneWidget);
+    expect(tester.getRect(note).right, lessThanOrEqualTo(390));
+    expect(tester.getSize(note).height, greaterThan(20 * 1.3));
+  });
+
   group('golden images', () {
     for (final (name, location, tap) in [
       ('activity_pot', '/activity?pot=p-research', null),

@@ -92,9 +92,10 @@ ButtonStyle _small(BuildContext context, ButtonStyle style) => style.copyWith(
   minimumSize: const WidgetStatePropertyAll(Size(0, 36)),
   padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)),
   textStyle: WidgetStatePropertyAll(
-    Theme.of(
-      context,
-    ).textTheme.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+    Theme.of(context).textTheme.labelLarge?.copyWith(
+      fontSize: PircType.buttonSmall.size,
+      fontWeight: FontWeight.w500,
+    ),
   ),
 );
 
@@ -228,8 +229,8 @@ class DecisionCard extends StatelessWidget {
                       Text(
                         title,
                         style: TextStyle(
-                          fontSize: 17,
-                          height: 24 / 17,
+                          fontSize: PircType.titleCard.size,
+                          height: 24 / PircType.titleCard.size,
                           fontWeight: FontWeight.w600,
                           color: colors['text.primary'],
                         ),
@@ -238,7 +239,7 @@ class DecisionCard extends StatelessWidget {
                         Text(
                           body!,
                           style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: PircType.meta.size,
                             height: 1.55,
                             color: colors['text.secondary'],
                           ),
@@ -250,8 +251,8 @@ class DecisionCard extends StatelessWidget {
                   Text(
                     meta!,
                     style: TextStyle(
-                      fontSize: 12.5,
-                      height: 18 / 12.5,
+                      fontSize: PircType.caption.size,
+                      height: 18 / PircType.caption.size,
                       color: colors['text.muted'],
                     ),
                   ),
@@ -262,8 +263,8 @@ class DecisionCard extends StatelessWidget {
                     key: const ValueKey('card-waiting'),
                     textAlign: TextAlign.end,
                     style: TextStyle(
-                      fontSize: 12.5,
-                      height: 18 / 12.5,
+                      fontSize: PircType.caption.size,
+                      height: 18 / PircType.caption.size,
                       color: colors['text.muted'],
                     ),
                   ),
@@ -271,8 +272,8 @@ class DecisionCard extends StatelessWidget {
                   Text(
                     error!,
                     style: TextStyle(
-                      fontSize: 12.5,
-                      height: 18 / 12.5,
+                      fontSize: PircType.caption.size,
+                      height: 18 / PircType.caption.size,
                       color: colors['status.danger'],
                     ),
                   ),
@@ -318,8 +319,8 @@ class DecidedLine extends StatelessWidget {
                 Text(
                   ok ? '✓' : '✕',
                   style: TextStyle(
-                    fontSize: 12.5,
-                    height: 18 / 12.5,
+                    fontSize: PircType.caption.size,
+                    height: 18 / PircType.caption.size,
                     fontWeight: FontWeight.w500,
                     color: ok ? colors['text.success'] : colors['text.muted'],
                   ),
@@ -330,8 +331,8 @@ class DecidedLine extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13.5,
-                      height: 19 / 13.5,
+                      fontSize: PircType.meta.size,
+                      height: 19 / PircType.meta.size,
                       color: colors['text.secondary'],
                     ),
                   ),

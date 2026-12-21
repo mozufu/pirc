@@ -331,8 +331,8 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
           child: Text(
             l10n.activityFootnote,
             style: TextStyle(
-              fontSize: 12.5,
-              height: 18 / 12.5,
+              fontSize: PircType.caption.size,
+              height: 18 / PircType.caption.size,
               color: colors['text.muted'],
             ),
           ),
@@ -361,8 +361,8 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
             Text(
               l10n.activitySubtitle,
               style: TextStyle(
-                fontSize: 12,
-                height: 16 / 12,
+                fontSize: PircType.captionSmall.size,
+                height: 16 / PircType.captionSmall.size,
                 color: colors['text.muted'],
               ),
             ),
@@ -481,8 +481,8 @@ class _PotChipsState extends State<_PotChips> {
                   Text(
                     label,
                     style: TextStyle(
-                      fontSize: 14,
-                      height: 20 / 14,
+                      fontSize: PircType.bodySmall.size,
+                      height: 20 / PircType.bodySmall.size,
                       fontWeight: on ? FontWeight.w500 : FontWeight.w400,
                       color: on
                           ? colors['action.onPrimary']
@@ -597,8 +597,8 @@ class _NoticeRowState extends ConsumerState<_NoticeRow> {
       _ => null,
     };
     final title = TextStyle(
-      fontSize: 14,
-      height: 20 / 14,
+      fontSize: PircType.bodySmall.size,
+      height: 20 / PircType.bodySmall.size,
       color: colors['text.primary'],
     );
     return Material(
@@ -641,7 +641,7 @@ class _NoticeRowState extends ConsumerState<_NoticeRow> {
                         Text(
                           listTime(context, n.createdAt, now: now),
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: PircType.captionSmall.size,
                             color: colors['text.muted'],
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
@@ -667,8 +667,8 @@ class _NoticeRowState extends ConsumerState<_NoticeRow> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 13.5,
-                                height: 20 / 13.5,
+                                fontSize: PircType.meta.size,
+                                height: 20 / PircType.meta.size,
                                 color: colors['text.secondary'],
                               ),
                             ),
@@ -690,7 +690,7 @@ class _NoticeRowState extends ConsumerState<_NoticeRow> {
                             shape: const StadiumBorder(),
                             textStyle: Theme.of(context).textTheme.labelLarge
                                 ?.copyWith(
-                                  fontSize: 13.5,
+                                  fontSize: PircType.buttonCompact.size,
                                   fontWeight: FontWeight.w500,
                                 ),
                           ),

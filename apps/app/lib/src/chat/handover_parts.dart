@@ -28,6 +28,7 @@ class ReceiverAvatar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    // Avatar initial geometry follows the receiver diameter; not a type role.
     final fontSize = diameter <= 26 ? 11.0 : 14.0;
     final pot = this.pot;
     if (to.kind == 'pot' && pot != null) {
@@ -97,8 +98,8 @@ class ReceiverCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 14,
-                    height: 20 / 14,
+                    fontSize: PircType.bodySmall.size,
+                    height: 20 / PircType.bodySmall.size,
                     fontWeight: FontWeight.w500,
                     color: colors['text.primary'],
                   ),
@@ -107,8 +108,8 @@ class ReceiverCard extends StatelessWidget {
                   subtitle,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 12,
-                    height: 16 / 12,
+                    fontSize: PircType.captionSmall.size,
+                    height: 16 / PircType.captionSmall.size,
                     color: colors['text.muted'],
                   ),
                 ),
@@ -216,8 +217,8 @@ class ErrorBox extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 13.5,
-          height: 20 / 13.5,
+          fontSize: PircType.meta.size,
+          height: 20 / PircType.meta.size,
           color: colors['status.danger'],
         ),
       ),
@@ -277,7 +278,7 @@ class PreviewLine extends StatelessWidget {
               stop ? '■' : '✓',
               textScaler: TextScaler.noScaling,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: PircType.captionSmall.size,
                 height: 1,
                 fontWeight: FontWeight.w700,
                 color: stop
@@ -290,8 +291,8 @@ class PreviewLine extends StatelessWidget {
             child: Text(
               text,
               style: TextStyle(
-                fontSize: 14,
-                height: 20 / 14,
+                fontSize: PircType.bodySmall.size,
+                height: 20 / PircType.bodySmall.size,
                 color: colors['text.primary'],
               ),
             ),
@@ -321,7 +322,9 @@ class TopTextButton extends StatelessWidget {
       minimumSize: const Size(0, 36),
       padding: const EdgeInsets.symmetric(horizontal: 14),
       shape: const StadiumBorder(),
-      textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 14),
+      textStyle: Theme.of(
+        context,
+      ).textTheme.labelLarge?.copyWith(fontSize: PircType.buttonSmall.size),
     ),
     child: Text(label),
   );

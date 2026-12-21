@@ -108,8 +108,8 @@ class PircStatusBanner extends StatelessWidget {
     };
     final base = (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
         .copyWith(
-          fontSize: 13.5,
-          height: 20 / 13.5,
+          fontSize: PircType.meta.size,
+          height: PircType.meta.lineHeight! / PircType.meta.size,
           fontWeight: FontWeight.w400,
           color: foreground,
         );

@@ -400,7 +400,7 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
                         ),
                         textStyle: WidgetStatePropertyAll(
                           Theme.of(context).textTheme.labelLarge?.copyWith(
-                            fontSize: 14,
+                            fontSize: PircType.buttonSmall.size,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -545,8 +545,8 @@ class _Totals extends ConsumerWidget {
     final colors = PircColorTokens.of(context);
     final totals = ref.watch(potTotalsProvider).value;
     final meta = TextStyle(
-      fontSize: 13.5,
-      height: 18 / 13.5,
+      fontSize: PircType.meta.size,
+      height: 18 / PircType.meta.size,
       color: colors['text.muted'],
       fontFeatures: const [FontFeature.tabularFigures()],
     );
@@ -669,7 +669,10 @@ class _NameLine extends StatelessWidget {
           if (intro.isNotEmpty)
             TextSpan(
               text: ' $intro',
-              style: TextStyle(fontSize: 12.5, color: colors['text.muted']),
+              style: TextStyle(
+                fontSize: PircType.caption.size,
+                color: colors['text.muted'],
+              ),
             ),
         ],
       ),
@@ -718,8 +721,8 @@ class _ValueRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.end,
                     style: TextStyle(
-                      fontSize: 15,
-                      height: 18 / 15,
+                      fontSize: PircType.row.size,
+                      height: 18 / PircType.row.size,
                       color: colors['text.muted'],
                     ),
                   ),
@@ -958,8 +961,8 @@ abstract class _LimitsState<T extends ConsumerStatefulWidget>
                     child: Text(
                       l10n.potsSettingsConflict,
                       style: TextStyle(
-                        fontSize: 13.5,
-                        height: 20 / 13.5,
+                        fontSize: PircType.meta.size,
+                        height: 20 / PircType.meta.size,
                         color: colors['text.warning'],
                       ),
                     ),
@@ -1076,7 +1079,7 @@ class _CapsSheetState extends _LimitsState<_CapsSheet> {
                   decimal: true,
                 ),
                 onChanged: (_) => setState(() {}),
-                style: formFieldStyle(context, size: 15.5),
+                style: formFieldStyle(context, size: PircType.input.size),
                 decoration: plainField(context, '0'),
               ),
             ),
@@ -1088,7 +1091,7 @@ class _CapsSheetState extends _LimitsState<_CapsSheet> {
                 controller: _tokens,
                 keyboardType: TextInputType.number,
                 onChanged: (_) => setState(() {}),
-                style: formFieldStyle(context, size: 15.5),
+                style: formFieldStyle(context, size: PircType.input.size),
                 decoration: plainField(context, '0'),
               ),
             ),
@@ -1202,7 +1205,7 @@ class _RetentionSheetState extends _LimitsState<_RetentionSheet> {
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 onChanged: (_) => setState(() {}),
-                style: formFieldStyle(context, size: 15.5),
+                style: formFieldStyle(context, size: PircType.input.size),
                 decoration: plainField(context, '90'),
               ),
             ),

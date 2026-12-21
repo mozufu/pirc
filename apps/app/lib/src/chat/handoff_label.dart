@@ -280,7 +280,7 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
         name: l10n.chatAuthorYou,
         me: true,
         diameter: PircSize.avatarXs,
-        fontSize: 11,
+        fontSize: 11, // Avatar initial geometry, not a typography role.
       );
     } else if (receiver != null) {
       avatar = PotAvatarView(
@@ -374,8 +374,8 @@ class _HandoffLabelState extends ConsumerState<HandoffLabel> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13,
-                        height: 18 / 13,
+                        fontSize: PircType.secondary.size,
+                        height: 18 / PircType.secondary.size,
                         color: colors['text.secondary'],
                       ),
                     ),

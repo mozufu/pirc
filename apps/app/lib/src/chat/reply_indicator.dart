@@ -574,8 +574,8 @@ class _ReplyIndicatorState extends ConsumerState<ReplyIndicator>
                 AppLocalizations.of(context).replyStopping,
                 style: TextStyle(
                   color: PircColorTokens.of(context)['text.secondary'],
-                  fontSize: 13,
-                  height: 18 / 13,
+                  fontSize: PircType.secondary.size,
+                  height: 18 / PircType.secondary.size,
                 ),
               ),
             ),
@@ -790,8 +790,8 @@ class _OverflowBadge extends StatelessWidget {
           '+$count',
           textScaler: TextScaler.noScaling,
           style: TextStyle(
-            fontSize: 12,
-            height: 16 / 12,
+            fontSize: PircType.captionSmall.size,
+            height: 16 / PircType.captionSmall.size,
             fontWeight: FontWeight.w600,
             color: colors['text.secondary'],
           ),

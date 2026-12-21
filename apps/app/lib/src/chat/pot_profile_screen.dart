@@ -119,9 +119,9 @@ class PotProfileScreen extends ConsumerWidget {
                   minimumSize: const Size(0, 36),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   shape: const StadiumBorder(),
-                  textStyle: Theme.of(
-                    context,
-                  ).textTheme.labelLarge?.copyWith(fontSize: 14),
+                  textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    fontSize: PircType.buttonSmall.size,
+                  ),
                 ),
                 child: Text(l10n.settings),
               ),
@@ -250,8 +250,8 @@ class _ProfileBody extends ConsumerWidget {
                 ],
               ),
               style: TextStyle(
-                fontSize: 13.5,
-                height: 20 / 13.5,
+                fontSize: PircType.meta.size,
+                height: 20 / PircType.meta.size,
                 color: colors['text.warning'],
               ),
             ),
@@ -426,7 +426,7 @@ TextButton _smallButton(
       shape: const StadiumBorder(),
       textStyle: Theme.of(
         context,
-      ).textTheme.labelLarge?.copyWith(fontSize: 13.5),
+      ).textTheme.labelLarge?.copyWith(fontSize: PircType.buttonCompact.size),
     ),
     child: Text(label),
   );
@@ -647,8 +647,8 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
           Text(
             note.content,
             style: TextStyle(
-              fontSize: 14,
-              height: 21 / 14,
+              fontSize: PircType.bodySmall.size,
+              height: 21 / PircType.bodySmall.size,
               color: colors['text.primary'],
             ),
           ),
@@ -672,8 +672,8 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
                   child: Text(
                     l10n.potNoteConfirmed,
                     style: TextStyle(
-                      fontSize: 11.5,
-                      height: 14 / 11.5,
+                      fontSize: PircType.labelTag.size,
+                      height: 14 / PircType.labelTag.size,
                       fontWeight: FontWeight.w500,
                       color: colors['text.secondary'],
                     ),

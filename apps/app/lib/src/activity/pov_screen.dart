@@ -298,8 +298,8 @@ class _Head extends StatelessWidget {
               Text(
                 count!,
                 style: TextStyle(
-                  fontSize: 12.5,
-                  height: 18 / 12.5,
+                  fontSize: PircType.caption.size,
+                  height: 18 / PircType.caption.size,
                   letterSpacing: 0,
                   color: colors['text.muted'],
                 ),
@@ -520,7 +520,10 @@ class PovWorkScreen extends ConsumerWidget {
           child: Text(
             l10n.povNoInstructions,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13.5, color: colors['text.muted']),
+            style: TextStyle(
+              fontSize: PircType.meta.size,
+              color: colors['text.muted'],
+            ),
           ),
         ),
       );

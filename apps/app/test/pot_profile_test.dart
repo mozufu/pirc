@@ -980,6 +980,41 @@ void main() {
     });
   });
 
+  appTest('a long profile name and intro wrap at 375 with large text', (
+    tester,
+  ) async {
+    const name = 'Operations coordinator with a very long display name';
+    const intro =
+        'A very long intro that wraps over several lines in a narrow pane '
+        'without pushing the actions out of the window.';
+    final fixture = PotProfileFixture();
+    fixture.pot['profile'] = {
+      ...(fixture.pot['profile']! as Map<String, Object?>),
+      'name': name,
+    };
+    fixture.pot['work'] = {
+      ...(fixture.pot['work']! as Map<String, Object?>),
+      'intro': intro,
+    };
+    final (_, container) = await _pump(
+      tester,
+      fixture,
+      width: 375,
+      height: 3200,
+    );
+    container.read(textScaleProvider.notifier).select(1.3);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final title = find.text(name);
+    expect(title, findsOneWidget);
+    expect(tester.getRect(title).right, lessThanOrEqualTo(375));
+    expect(tester.getSize(title).height, greaterThan(30 * 1.3));
+    final body = find.text(intro);
+    expect(body, findsOneWidget);
+    expect(tester.getRect(body).right, lessThanOrEqualTo(375));
+    expect(tester.getSize(body).height, greaterThan(20 * 1.3));
+  });
+
   group('golden images', () {
     for (final name in ['pot_settings', 'pot_pause']) {
       for (final width in goldenWidths) {

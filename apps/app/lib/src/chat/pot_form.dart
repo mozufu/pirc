@@ -84,8 +84,9 @@ String modelLabel(List<ModelInfo> models, String provider, String model) {
   return '${providerLabel(provider)} · ${info?.name ?? model}';
 }
 
-TextStyle? formFieldStyle(BuildContext context, {double size = 15}) =>
-    Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: size);
+TextStyle? formFieldStyle(BuildContext context, {double? size}) => Theme.of(
+  context,
+).textTheme.bodyMedium?.copyWith(fontSize: size ?? PircType.row.size);
 
 InputDecoration plainField(BuildContext context, String hint) {
   final colors = PircColorTokens.of(context);
@@ -106,7 +107,10 @@ class FormInputRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    final muted = TextStyle(fontSize: 14, color: colors['text.muted']);
+    final muted = TextStyle(
+      fontSize: PircType.bodySmall.size,
+      color: colors['text.muted'],
+    );
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 52),
       child: Padding(
@@ -151,7 +155,9 @@ class _TextArea extends StatelessWidget {
         minLines: 2,
         maxLines: null,
         keyboardType: TextInputType.multiline,
-        style: formFieldStyle(context)?.copyWith(height: 23 / 15),
+        style: formFieldStyle(
+          context,
+        )?.copyWith(height: 23 / PircType.row.size),
         decoration: plainField(context, hint),
       ),
     ),
@@ -462,7 +468,7 @@ class _PotLookFormState extends ConsumerState<PotLookForm> {
                 controller: _name,
                 onChanged: (value) =>
                     widget.onChanged(_draft.copyWith(name: value)),
-                style: formFieldStyle(context, size: 15.5),
+                style: formFieldStyle(context, size: PircType.input.size),
                 decoration: plainField(context, l10n.potNameHint),
                 textInputAction: TextInputAction.next,
               ),
@@ -953,7 +959,7 @@ class _PotWorkFormState extends State<PotWorkForm> {
                     widget.onChanged(widget.draft.copyWith(intro: value)),
                 minLines: 1,
                 maxLines: 3,
-                style: formFieldStyle(context, size: 15.5),
+                style: formFieldStyle(context, size: PircType.input.size),
                 decoration: plainField(context, l10n.potIntroHint),
               ),
             ),
@@ -1709,7 +1715,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
                   setState(() => _outboundError = null);
                 }
               },
-              style: formFieldStyle(context, size: 15.5),
+              style: formFieldStyle(context, size: PircType.input.size),
               decoration: plainField(context, l10n.potOutboundHint),
             ),
           ),
@@ -1745,7 +1751,10 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
     final count = _draft.maxConcurrentWorks;
     final moneyLocked = _draft.moneyOn && !_draft.tokensOn;
     final tokensLocked = _draft.tokensOn && !_draft.moneyOn;
-    final muted = TextStyle(fontSize: 15, color: colors['text.muted']);
+    final muted = TextStyle(
+      fontSize: PircType.row.size,
+      color: colors['text.muted'],
+    );
     return [
       GroupLabel(l10n.potGroupWork),
       GroupedList(
@@ -1869,7 +1878,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
                 ],
                 onChanged: (text) =>
                     _set(_draft.copyWith(moneyMicros: _micros(text))),
-                style: formFieldStyle(context, size: 15.5),
+                style: formFieldStyle(context, size: PircType.input.size),
                 decoration: plainField(context, '20'),
               ),
             ),
@@ -1893,7 +1902,7 @@ class _PotReachFormState extends ConsumerState<PotReachForm> {
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 onChanged: (text) =>
                     _set(_draft.copyWith(tokens: _tokens(text))),
-                style: formFieldStyle(context, size: 15.5),
+                style: formFieldStyle(context, size: PircType.input.size),
                 decoration: plainField(context, '2000000'),
               ),
               suffix: l10n.potBudgetTokenUnit,
@@ -2235,8 +2244,8 @@ class PotModelsForm extends ConsumerWidget {
             child: Text(
               l10n.potWorkModelsOff(reachLabel(l10n, draft.reach), name),
               style: TextStyle(
-                fontSize: 13.5,
-                height: 20 / 13.5,
+                fontSize: PircType.meta.size,
+                height: 20 / PircType.meta.size,
                 color: colors['text.secondary'],
               ),
             ),

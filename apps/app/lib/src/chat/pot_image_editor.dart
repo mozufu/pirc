@@ -730,8 +730,8 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontSize: 17,
-                      height: 22 / 17,
+                      fontSize: PircType.titleCard.size,
+                      height: 22 / PircType.titleCard.size,
                       fontWeight: FontWeight.w600,
                       color: colors['text.primary'],
                     ),
@@ -756,8 +756,8 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   shape: const StadiumBorder(),
                   textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    fontSize: 15,
-                    height: 20 / 15,
+                    fontSize: PircType.button.size,
+                    height: 20 / PircType.button.size,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -890,9 +890,9 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
                                 : l10n.potCropHint,
                             key: const ValueKey('pot-crop-hint'),
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              height: 18 / 12.5,
+                            style: TextStyle(
+                              fontSize: PircType.caption.size,
+                              height: 18 / PircType.caption.size,
                               color: Color.fromRGBO(255, 255, 255, 0.78),
                             ),
                           ),
@@ -914,9 +914,9 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
 
   double _labelWidth(BuildContext context, AppLocalizations l10n) {
     final style = DefaultTextStyle.of(context).style.merge(
-      const TextStyle(
-        fontSize: 14,
-        height: 20 / 14,
+      TextStyle(
+        fontSize: PircType.bodySmall.size,
+        height: 20 / PircType.bodySmall.size,
         fontWeight: FontWeight.w600,
       ),
     );
@@ -945,8 +945,8 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
     child: Text(
       text,
       style: TextStyle(
-        fontSize: 14,
-        height: 20 / 14,
+        fontSize: PircType.bodySmall.size,
+        height: 20 / PircType.bodySmall.size,
         fontWeight: FontWeight.w600,
         color: color,
       ),
@@ -956,8 +956,8 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
   Widget _controls(BuildContext context, AppLocalizations l10n) {
     final colors = PircColorTokens.of(context);
     final valueStyle = TextStyle(
-      fontSize: 13,
-      height: 18 / 13,
+      fontSize: PircType.secondary.size,
+      height: 18 / PircType.secondary.size,
       color: colors['text.secondary'],
       fontFeatures: [ui.FontFeature.tabularFigures()],
     );
