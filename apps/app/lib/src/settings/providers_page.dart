@@ -36,19 +36,24 @@ class ProvidersPage extends ConsumerStatefulWidget {
 class _ProvidersPageState extends ConsumerState<ProvidersPage> {
   String? _failure;
   bool _failureUnknown = false;
+  bool _busy = false;
+  bool _checking = false;
+
+  bool get _blocked => _busy || _checking || _failureUnknown;
 
   Future<void> _run(Future<Object?> Function(ProvidersApi p) action) async {
+    if (!mounted || _blocked) return;
     final api = ref.read(apiProvider);
     if (api == null) return;
-    if (mounted) {
-      setState(() {
-        _failure = null;
-        _failureUnknown = false;
-      });
-    }
+    setState(() {
+      _busy = true;
+      _failure = null;
+      _failureUnknown = false;
+    });
     try {
       await action(ProvidersApi(api));
     } on PircException catch (error) {
+      if (!mounted) return;
       if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!mounted) return;
       final l10n = AppLocalizations.of(context);
@@ -63,18 +68,31 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
             : l10n.providersActionFailed;
       });
     } finally {
-      if (mounted) ref.invalidate(providersProvider);
+      if (mounted) {
+        setState(() => _busy = false);
+        ref.invalidate(providersProvider);
+      }
     }
   }
 
-  /// Only reads the providers again; never repeats the failed change.
-  void _checkProviders() {
-    if (!mounted) return;
-    setState(() {
-      _failure = null;
-      _failureUnknown = false;
-    });
+  /// Only reads the providers again; never repeats the failed change. The
+  /// warning and disabled writes stay until a read succeeds.
+  Future<void> _checkProviders() async {
+    if (!mounted || _checking || _busy) return;
+    setState(() => _checking = true);
     ref.invalidate(providersProvider);
+    try {
+      await ref.read(providersProvider.future);
+      if (!mounted) return;
+      setState(() {
+        _failure = null;
+        _failureUnknown = false;
+      });
+    } catch (_) {
+      // Keep the unknown outcome and Check status available for another read.
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
@@ -94,7 +112,9 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
       AsyncValue(:final value?) => [
         SettingsGroup(
           title: l10n.providersDefaultModel,
-          children: [_DefaultModel(snapshot: value, run: _run)],
+          children: [
+            _DefaultModel(snapshot: value, run: _run, enabled: !_blocked),
+          ],
         ),
         SettingsGroup(
           title: l10n.providersList,
@@ -105,13 +125,15 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
             ListTile(
               leading: const Icon(LucideIcons.plus, size: 20),
               title: Text(l10n.providersAdd),
-              onTap: () async {
-                final body = await showDialog<Map<String, Object?>>(
-                  context: context,
-                  builder: (_) => const _AddProvider(),
-                );
-                if (body != null) await _run((api) => api.add(body));
-              },
+              onTap: _blocked
+                  ? null
+                  : () async {
+                      final body = await showDialog<Map<String, Object?>>(
+                        context: context,
+                        builder: (_) => const _AddProvider(),
+                      );
+                      if (body != null) await _run((api) => api.add(body));
+                    },
             ),
           ],
         ),
@@ -143,7 +165,9 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
               text: _failure!,
               actionLabel: _failureUnknown ? l10n.checkStatus : null,
               actionKey: const ValueKey('providers-action-check'),
-              onAction: _failureUnknown ? _checkProviders : null,
+              onAction: _failureUnknown && !_checking && !_busy
+                  ? _checkProviders
+                  : null,
             ),
           ),
         ...children,
@@ -177,6 +201,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
               tooltip: l10n.moreActions,
               semanticLabel: l10n.moreActions,
               barrierLabel: l10n.close,
+              enabled: !_blocked,
               items: [
                 PircSelectOption(value: 'key', label: l10n.providersReplaceKey),
                 PircSelectOption(
@@ -247,21 +272,26 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     );
     final action = connected
         ? TextButton(
-            onPressed: () => run((api) => api.remove('${o['providerId']}')),
+            onPressed: _blocked
+                ? null
+                : () => run((api) => api.remove('${o['providerId']}')),
             child: Text(l10n.providersSignOut),
           )
         : TextButton(
-            onPressed: () async {
-              await showDialog<void>(
-                context: context,
-                builder: (_) => _SignIn(
-                  providerId: id,
-                  name: '${o['name']}',
-                  consent: o['requiresPolicyConsent'] == true,
-                ),
-              );
-              ref.invalidate(providersProvider);
-            },
+            onPressed: _blocked
+                ? null
+                : () async {
+                    await showDialog<void>(
+                      context: context,
+                      builder: (_) => _SignIn(
+                        providerId: id,
+                        name: '${o['name']}',
+                        consent: o['requiresPolicyConsent'] == true,
+                      ),
+                    );
+                    if (!mounted) return;
+                    ref.invalidate(providersProvider);
+                  },
             child: Text(l10n.providersSignIn),
           );
     return LayoutBuilder(
@@ -324,9 +354,14 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
 }
 
 class _DefaultModel extends StatelessWidget {
-  const _DefaultModel({required this.snapshot, required this.run});
+  const _DefaultModel({
+    required this.snapshot,
+    required this.run,
+    required this.enabled,
+  });
   final Map<String, Object?> snapshot;
   final Future<void> Function(Future<Object?> Function(ProvidersApi p)) run;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -343,6 +378,7 @@ class _DefaultModel extends StatelessWidget {
     final select = PircSelectField<String?>(
       key: const Key('default-model'),
       variant: PircSelectFieldVariant.settings,
+      enabled: enabled,
       value: options.any((o) => '${o.$1}/${o.$2}' == selected)
           ? selected
           : null,

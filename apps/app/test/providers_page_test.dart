@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -617,6 +619,183 @@ void main() {
           find.byKey(const ValueKey('providers-action-error')),
           findsNothing,
         );
+      },
+    );
+
+    appTest(
+      'an unknown provider change keeps its notice while a delayed or failed check resolves',
+      (tester) async {
+        Completer<ApiResponse?>? heldRead;
+        final g = await _page(tester, (g) {
+          g.routes.insert(0, (request) {
+            if (request.method == 'GET' && request.path == '/api/providers') {
+              final held = heldRead;
+              return held != null ? held.future : reply(200, _snapshot());
+            }
+            return null;
+          });
+          g.json['DELETE /api/providers/openrouter'] = (_) =>
+              throw const TransportException('response lost');
+        });
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('provider-remove-confirm-yes')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('providers-action-error')),
+          findsOneWidget,
+        );
+        final deletes = g.sent('DELETE', '/api/providers/openrouter').length;
+        expect(deletes, 1);
+        final reads = g.sent('GET', '/api/providers').length;
+
+        // A delayed check keeps the warning, disables the check and leaves
+        // the writes disabled until the read resolves.
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        await tester.tap(find.byKey(const ValueKey('providers-action-check')));
+        await tester.pump();
+        expect(g.sent('GET', '/api/providers').length, reads + 1);
+        expect(
+          find.byKey(const ValueKey('providers-action-error')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('providers-action-check')),
+              )
+              .onPressed,
+          isNull,
+          reason: 'a check in flight is not started again',
+        );
+        expect(
+          tester
+              .widget<PircSelectField<String?>>(
+                find.byKey(const Key('default-model')),
+              )
+              .enabled,
+          isFalse,
+        );
+        expect(
+          tester
+              .widget<PircActionMenu<String>>(
+                find.byKey(const ValueKey('provider-actions-openrouter')),
+              )
+              .enabled,
+          isFalse,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('providers-action-check')),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        expect(g.sent('GET', '/api/providers').length, reads + 1);
+        expect(g.sent('DELETE', '/api/providers/openrouter').length, deletes);
+
+        // A failed check keeps the warning and its action.
+        final failed = pending;
+        heldRead = null;
+        failed.completeError(const TransportException('still lost'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('providers-action-error')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('providers-action-check')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(g.sent('DELETE', '/api/providers/openrouter').length, deletes);
+
+        // A successful read clears the warning without sending a write.
+        await tester.tap(find.byKey(const ValueKey('providers-action-check')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('providers-action-error')),
+          findsNothing,
+        );
+        expect(g.sent('DELETE', '/api/providers/openrouter').length, deletes);
+        expect(g.sent('GET', '/api/providers').length, greaterThan(reads));
+      },
+    );
+
+    for (final fails in [false, true]) {
+      appTest('a provider change disposed while pending ignores the '
+          '${fails ? 'failure' : 'success'} safely', (tester) async {
+        final pending = Completer<ApiResponse?>();
+        final g = await _page(tester, (g) {
+          g.json['GET /api/providers'] = (_) => _snapshot();
+          g.routes.insert(0, (request) {
+            if (request.method == 'DELETE' &&
+                request.path == '/api/providers/openrouter') {
+              return pending.future;
+            }
+            return null;
+          });
+        });
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('provider-remove-confirm-yes')),
+        );
+        await tester.pump();
+        expect(g.sent('DELETE', '/api/providers/openrouter'), hasLength(1));
+        await disposeApp(tester);
+        if (fails) {
+          pending.completeError(const TransportException('response lost'));
+        } else {
+          pending.complete(reply(200, _snapshot()));
+        }
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(g.sent('DELETE', '/api/providers/openrouter'), hasLength(1));
+      });
+    }
+
+    appTest(
+      'a provider check disposed while reading leaves no pending update',
+      (tester) async {
+        Completer<ApiResponse?>? heldRead;
+        final g = await _page(tester, (g) {
+          g.routes.insert(0, (request) {
+            if (request.method == 'GET' && request.path == '/api/providers') {
+              final held = heldRead;
+              return held != null ? held.future : reply(200, _snapshot());
+            }
+            return null;
+          });
+          g.json['DELETE /api/providers/openrouter'] = (_) =>
+              throw const TransportException('response lost');
+        });
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('provider-remove-confirm-yes')),
+        );
+        await tester.pumpAndSettle();
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        await tester.tap(find.byKey(const ValueKey('providers-action-check')));
+        await tester.pump();
+        await disposeApp(tester);
+        heldRead = null;
+        pending.completeError(const TransportException('still lost'));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(g.sent('DELETE', '/api/providers/openrouter'), hasLength(1));
       },
     );
 
