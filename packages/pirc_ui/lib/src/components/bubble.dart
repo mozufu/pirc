@@ -120,18 +120,24 @@ class Bubble extends StatelessWidget {
     this.hostLabel,
     this.meta,
     this.footer,
+    this.footerGap = 4,
     this.rightSide = false,
     this.tint,
   }) : mine = false;
 
   /// The user's own message.
-  const Bubble.mine({super.key, required this.text, this.meta, this.footer})
-    : mine = true,
-      avatar = null,
-      name = null,
-      hostLabel = null,
-      rightSide = true,
-      tint = null;
+  const Bubble.mine({
+    super.key,
+    required this.text,
+    this.meta,
+    this.footer,
+    this.footerGap = 4,
+  }) : mine = true,
+       avatar = null,
+       name = null,
+       hostLabel = null,
+       rightSide = true,
+       tint = null;
 
   /// The message; a [String] or an [InlineSpan] (mentions in `e-at`).
   final Object text;
@@ -148,6 +154,11 @@ class Bubble extends StatelessWidget {
   /// Content under the bubble in the same column (a handoff label). It stays
   /// outside the bubble body, so folding a long message never hides it.
   final Widget? footer;
+
+  /// The vertical gap between the bubble and [footer]. A caller that mounts a
+  /// footer that may render nothing passes 0 and lets the footer own its gap,
+  /// so an empty footer adds no height.
+  final double footerGap;
   final bool rightSide;
 
   /// The avatar colour (1–5) whose 18 % tints this bubble, or null.
@@ -227,12 +238,14 @@ class Bubble extends StatelessWidget {
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.end,
-                  spacing: 4,
                   children: [
                     Align(alignment: Alignment.centerRight, child: bubble),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 282),
-                      child: footer,
+                    Padding(
+                      padding: EdgeInsets.only(top: footerGap),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 282),
+                        child: footer,
+                      ),
                     ),
                   ],
                 ),
@@ -268,13 +281,14 @@ class Bubble extends StatelessWidget {
             ? CrossAxisAlignment.end
             : CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
-        spacing: 4,
         children: [
           if (name != null)
             Padding(
-              padding: rightSide
-                  ? const EdgeInsets.only(right: 4)
-                  : const EdgeInsets.only(left: 4),
+              padding: EdgeInsets.only(
+                left: rightSide ? 0 : 4,
+                right: rightSide ? 4 : 0,
+                bottom: 4,
+              ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 6,
@@ -296,7 +310,11 @@ class Bubble extends StatelessWidget {
               ),
             ),
           bubble,
-          ?footer,
+          if (footer != null)
+            Padding(
+              padding: EdgeInsets.only(top: footerGap),
+              child: footer,
+            ),
         ],
       ),
     );

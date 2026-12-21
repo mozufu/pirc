@@ -969,6 +969,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
         Bubble.mine(
           text: widget.mineTextOf?.call(message) ?? message.body,
           footer: _handoffFooter(message),
+          footerGap: 0,
         ),
         animate: animate,
         reveal: reveal,
@@ -985,6 +986,7 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
           name: widget.nameOf?.call(message),
           hostLabel: widget.hostLabelOf?.call(message),
           footer: _handoffFooter(message),
+          footerGap: 0,
         ),
         animate: animate,
         reveal: reveal,

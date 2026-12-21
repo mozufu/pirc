@@ -78,13 +78,21 @@ class _MessageHandoffLabelsState extends ConsumerState<MessageHandoffLabels> {
       mainAxisSize: MainAxisSize.min,
       spacing: PircSpacing.stackXs,
       children: [
-        for (final entry in entries)
+        for (final (index, entry) in entries.indexed)
           _HandoffEntrance(
             key: ValueKey('handoff-entry-${entry.key}'),
             animate: added.contains(entry.key),
-            child: HandoffLabel(
-              key: ValueKey('handoff-label-${entry.key}'),
-              entry: entry,
+            child: Padding(
+              // The bubble footer slot has no gap of its own, so the first
+              // label carries the 4 px separation from the bubble. It is
+              // inside the entrance so a live reveal grows from zero height.
+              padding: EdgeInsets.only(
+                top: index == 0 ? PircSpacing.stackXs : 0,
+              ),
+              child: HandoffLabel(
+                key: ValueKey('handoff-label-${entry.key}'),
+                entry: entry,
+              ),
             ),
           ),
       ],

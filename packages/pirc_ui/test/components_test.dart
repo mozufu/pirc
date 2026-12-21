@@ -315,6 +315,93 @@ void main() {
       expect(tester.getSize(find.byType(Bubble)).width, lessThanOrEqualTo(375));
     });
 
+    testWidgets('a zero-gap empty footer adds no size to either bubble', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const Column(
+          children: [
+            Bubble.mine(key: Key('mine'), text: 'Hello'),
+            Bubble.mine(
+              key: Key('mine-empty'),
+              text: 'Hello',
+              footer: SizedBox.shrink(),
+              footerGap: 0,
+            ),
+            Bubble(key: Key('other'), name: 'Butler', text: 'Hi'),
+            Bubble(
+              key: Key('other-empty'),
+              name: 'Butler',
+              text: 'Hi',
+              footer: SizedBox.shrink(),
+              footerGap: 0,
+            ),
+          ],
+        ),
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('mine-empty'))),
+        tester.getSize(find.byKey(const Key('mine'))),
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('other-empty'))),
+        tester.getSize(find.byKey(const Key('other'))),
+      );
+      double textOffset(String key, String text) =>
+          tester
+              .getTopLeft(
+                find.descendant(
+                  of: find.byKey(Key(key)),
+                  matching: find.text(text),
+                ),
+              )
+              .dy -
+          tester.getTopLeft(find.byKey(Key(key))).dy;
+      expect(textOffset('mine-empty', 'Hello'), textOffset('mine', 'Hello'));
+      expect(textOffset('other-empty', 'Hi'), textOffset('other', 'Hi'));
+    });
+
+    testWidgets('footerGap controls only the space under a real footer', (
+      tester,
+    ) async {
+      const footer = SizedBox(key: Key('footer'), width: 10, height: 10);
+      await _pump(
+        tester,
+        const Column(
+          children: [
+            Bubble.mine(key: Key('mine'), text: 'Hello'),
+            Bubble.mine(key: Key('mine-gap4'), text: 'Hello', footer: footer),
+            Bubble.mine(
+              key: Key('mine-gap0'),
+              text: 'Hello',
+              footer: footer,
+              footerGap: 0,
+            ),
+            Bubble(key: Key('other'), name: 'Butler', text: 'Hi'),
+            Bubble(
+              key: Key('other-gap4'),
+              name: 'Butler',
+              text: 'Hi',
+              footer: footer,
+            ),
+            Bubble(
+              key: Key('other-gap0'),
+              name: 'Butler',
+              text: 'Hi',
+              footer: footer,
+              footerGap: 0,
+            ),
+          ],
+        ),
+      );
+      double height(Key key) => tester.getSize(find.byKey(key)).height;
+      expect(height(const Key('mine-gap4')), height(const Key('mine')) + 14);
+      expect(height(const Key('mine-gap0')), height(const Key('mine')) + 10);
+      expect(height(const Key('other-gap4')), height(const Key('other')) + 14);
+      expect(height(const Key('other-gap0')), height(const Key('other')) + 10);
+    });
+
     testWidgets('in a point of view the pot is on the right, tinted 18 %', (
       tester,
     ) async {

@@ -21,26 +21,24 @@ Future<FakeGateway> _pump(
     gateway,
     supported ? messageHandoversCapabilityJson : null,
   );
-  if (supported) {
-    fixture.dmMessages[0]['handovers'] = [
-      {
-        'id': 'h-pov',
-        'fromPotId': 'p-butler',
-        'toKind': 'pot',
-        'toPotId': 'p-tester',
-        'state': 'applied',
-        'appliedAt': at(10, 41),
-        'items': [
-          {
-            'kind': 'work',
-            'ref': 'w-nightly',
-            'label': 'Check the nightly test',
-            'fit': 'ok',
-          },
-        ],
-      },
-    ];
-  }
+  fixture.dmMessages[0]['handovers'] = [
+    {
+      'id': 'h-pov',
+      'fromPotId': 'p-butler',
+      'toKind': 'pot',
+      'toPotId': 'p-tester',
+      'state': 'applied',
+      'appliedAt': at(10, 41),
+      'items': [
+        {
+          'kind': 'work',
+          'ref': 'w-nightly',
+          'label': 'Check the nightly test',
+          'fit': 'ok',
+        },
+      ],
+    },
+  ];
   await pumpApp(
     tester,
     gateway: gateway,
@@ -80,15 +78,39 @@ void main() {
       ),
       findsOneWidget,
     );
+    final body = find
+        .ancestor(of: source, matching: find.byType(Container))
+        .first;
+    expect(
+      tester
+              .getTopLeft(
+                find.byKey(
+                  const ValueKey('handoff-label-h-pov:work:w-nightly'),
+                ),
+              )
+              .dy -
+          tester.getBottomLeft(body).dy,
+      PircSpacing.stackXs,
+    );
     expect(gateway.sent('GET', '/api/handovers'), isEmpty);
     expect(gateway.sent('GET', '/api/handovers/h-pov'), isEmpty);
   });
 
-  appTest('a Gateway without features.messageHandovers shows no label in '
-      'the point-of-view thread', (tester) async {
+  appTest('a Gateway without features.messageHandovers shows no label or '
+      'footer gap in the point-of-view thread', (tester) async {
     final gateway = await _pump(tester, ActivityFixture(), supported: false);
     expect(find.byType(PovThreadScreen), findsOneWidget);
     expect(find.byType(HandoffLabel), findsNothing);
+    final source = find.text(
+      "Please take the nightly: find the cause first, don't change code.",
+    );
+    final bubble = find.ancestor(of: source, matching: find.byType(Bubble));
+    expect(tester.widget<Bubble>(bubble).footer, isNotNull);
+    expect(tester.widget<Bubble>(bubble).footerGap, 0);
+    final body = find
+        .ancestor(of: source, matching: find.byType(Container))
+        .first;
+    expect(tester.getBottomLeft(bubble).dy, tester.getBottomLeft(body).dy);
     expect(gateway.sent('GET', '/api/handovers'), isEmpty);
   });
 }

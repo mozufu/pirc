@@ -113,6 +113,75 @@ void main() {
     expect(find.byType(HandoffLabel), findsOneWidget);
   });
 
+  appTest('a message without handoff labels reserves no footer space; a '
+      'label keeps the 4 px separation from its bubble', (tester) async {
+    final fixture = HandoffFixture(sessionStatus: 'idle');
+    await _pump(tester, fixture, reduceMotion: true);
+    final question = find.text('Who can fix #412 and update the changelog?');
+    final answer = find.text(
+      'I looked; it is the test timeout. I asked Tester to rerun.',
+    );
+    final mineBubble = find.ancestor(
+      of: question,
+      matching: find.byType(Bubble),
+    );
+    final mineBody = find
+        .ancestor(of: question, matching: find.byType(Container))
+        .first;
+    final mineSlot = find.byKey(const ValueKey('handoff-slot-m1'));
+    expect(mineSlot, findsOneWidget);
+    expect(tester.getSize(mineSlot), Size.zero);
+    expect(tester.getSize(mineBubble).height, tester.getSize(mineBody).height);
+    expect(
+      tester.getBottomLeft(mineBubble).dy,
+      tester.getBottomLeft(mineBody).dy,
+    );
+
+    final potBubble = find.ancestor(of: answer, matching: find.byType(Bubble));
+    final potBody = find
+        .ancestor(of: answer, matching: find.byType(Container))
+        .first;
+    expect(find.byType(HandoffLabel), findsOneWidget);
+    expect(
+      tester.getTopLeft(_labelFinder()).dy - tester.getBottomLeft(potBody).dy,
+      PircSpacing.stackXs,
+    );
+    expect(
+      tester.getBottomLeft(potBubble).dy,
+      greaterThan(tester.getBottomLeft(potBody).dy),
+    );
+  });
+
+  appTest('absent or disabled handoff capability keeps the no-label layout '
+      'without a footer gap', (tester) async {
+    final cases = <String, Map<String, Object?>?>{
+      'absent': null,
+      'disabled': {'supported': true, 'enabled': false, 'version': 1},
+    };
+    for (final MapEntry(key: name, value: capability) in cases.entries) {
+      final fixture = HandoffFixture(sessionStatus: 'idle');
+      fixture.messageHandoversCapability = capability;
+      await _pump(tester, fixture, reduceMotion: true);
+      expect(find.byType(HandoffLabel), findsNothing, reason: name);
+      final answer = find.text(
+        'I looked; it is the test timeout. I asked Tester to rerun.',
+      );
+      final bubble = find.ancestor(of: answer, matching: find.byType(Bubble));
+      final body = find
+          .ancestor(of: answer, matching: find.byType(Container))
+          .first;
+      final slot = find.byKey(const ValueKey('handoff-slot-m2'));
+      expect(slot, findsOneWidget, reason: name);
+      expect(tester.getSize(slot), Size.zero, reason: name);
+      expect(
+        tester.getBottomLeft(bubble).dy,
+        tester.getBottomLeft(body).dy,
+        reason: name,
+      );
+      await disposeApp(tester);
+    }
+  });
+
   appTest('a pot-proposed handover recorded on the user message it answers '
       'stays under that user bubble, never the later pot reply', (
     tester,
@@ -772,6 +841,11 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(
+      tester.getTopLeft(_labelFinder('h-later:reminder:r1')).dy -
+          tester.getBottomLeft(_labelFinder('h-earlier:reminder:r1')).dy,
+      PircSpacing.stackXs,
+    );
     expect(gateway.sent('GET', '/api/handovers'), isEmpty);
   });
 
@@ -1016,6 +1090,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
     expect(_opacity(tester), 1);
     expect(tester.getSize(_entryFinder()).height, greaterThan(midHeight));
+    expect(
+      tester.getSize(_entryFinder()).height,
+      tester.getSize(_labelFinder()).height + PircSpacing.stackXs,
+    );
     await disposeApp(tester);
 
     // Reduced motion goes straight to the end.

@@ -396,6 +396,7 @@ class PovThreadScreen extends ConsumerWidget {
               rightSide: true,
               tint: pot?.avatarColor ?? 1,
               footer: footer,
+              footerGap: 0,
             );
           }
           if (message.fromPot) {
@@ -406,6 +407,7 @@ class PovThreadScreen extends ConsumerWidget {
                   ? message.authorName
                   : potNames[message.authorId] ?? message.authorName,
               footer: footer,
+              footerGap: 0,
             );
           }
           return Bubble(
@@ -413,6 +415,7 @@ class PovThreadScreen extends ConsumerWidget {
             avatar: const MeAvatar(size: AvatarSize.sm),
             name: l10n.chatAuthorYou,
             footer: footer,
+            footerGap: 0,
           );
         },
         onLoadOlder: controller.loadOlder,
