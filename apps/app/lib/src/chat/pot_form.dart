@@ -659,9 +659,11 @@ class _AvatarPickerState extends ConsumerState<AvatarPicker> {
           container: true,
           child: Padding(
             padding: const EdgeInsets.only(top: 12, bottom: 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              spacing: 10,
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 4,
               children: [
                 ...widget.leading,
                 for (var color = 1; color <= 5; color++)
@@ -735,14 +737,15 @@ class AvatarSwatch extends StatelessWidget {
     final check = showCheck && selected && image == null && child == null
         ? Icon(LucideIcons.check, size: 16, color: _checkColor(color))
         : child;
-    return Semantics(
-      label: label,
-      button: true,
+    return PircPressable(
+      onTap: onTap,
+      shape: PircPressableShape.circle,
       selected: selected,
+      semanticLabel: label,
       inMutuallyExclusiveGroup: true,
       excludeSemantics: true,
-      child: GestureDetector(
-        onTap: onTap,
+      constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+      child: Center(
         child: Container(
           width: 32,
           height: 32,

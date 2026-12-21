@@ -7,6 +7,7 @@ import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
 import 'log_row.dart';
+import 'pirc_pressable.dart';
 
 /// How well an item fits its receiver (`e-fit`).
 enum HandoverFit {
@@ -47,38 +48,37 @@ class HandoverTarget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    return Material(
-      color: color ?? colors['fill.hover'],
-      shape: const StadiumBorder(),
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const StadiumBorder(),
-        child: Container(
-          height: 34,
-          padding: EdgeInsets.only(
-            left: none || avatar == null ? 12 : 4,
-            right: 10,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 6,
-            children: [
-              if (!none) ?avatar,
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: PircType.buttonCompact.size,
-                  fontWeight: FontWeight.w500,
-                  color: none ? colors['text.muted'] : colors['text.primary'],
-                ),
+    return PircPressable(
+      onTap: onTap,
+      baseColor: color ?? colors['fill.hover'],
+      shape: PircPressableShape.pill,
+      semanticLabel: label,
+      excludeSemantics: true,
+      child: Container(
+        height: 34,
+        padding: EdgeInsets.only(
+          left: none || avatar == null ? 12 : 4,
+          right: 10,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            if (!none) ?avatar,
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: PircType.buttonCompact.size,
+                fontWeight: FontWeight.w500,
+                color: none ? colors['text.muted'] : colors['text.primary'],
               ),
-              Icon(
-                LucideIcons.chevronDown,
-                size: 12,
-                color: colors['text.muted'],
-              ),
-            ],
-          ),
+            ),
+            Icon(
+              LucideIcons.chevronDown,
+              size: 12,
+              color: colors['text.muted'],
+            ),
+          ],
         ),
       ),
     );
@@ -106,36 +106,33 @@ class RoundCheck extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    return Semantics(
+    return PircPressable(
+      onTap: onChanged == null ? null : () => onChanged!(!value),
+      button: false,
       checked: value,
-      label: semanticLabel,
-      enabled: onChanged != null,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onChanged == null ? null : () => onChanged!(!value),
-        child: SizedBox.square(
-          dimension: hitSize,
-          child: Center(
-            child: Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: value ? colors['text.primary'] : null,
-                border: value
-                    ? null
-                    : Border.all(color: colors['line.strong'], width: 1.5),
-              ),
-              child: value
-                  ? Icon(
-                      LucideIcons.check,
-                      size: 13,
-                      weight: 700,
-                      color: colors['surface.page'],
-                    )
-                  : null,
-            ),
+      semanticLabel: semanticLabel,
+      excludeSemantics: true,
+      shape: PircPressableShape.circle,
+      constraints: BoxConstraints.tightFor(width: hitSize, height: hitSize),
+      child: Center(
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: value ? colors['text.primary'] : null,
+            border: value
+                ? null
+                : Border.all(color: colors['line.strong'], width: 1.5),
           ),
+          child: value
+              ? Icon(
+                  LucideIcons.check,
+                  size: 13,
+                  weight: 700,
+                  color: colors['surface.page'],
+                )
+              : null,
         ),
       ),
     );
@@ -347,51 +344,51 @@ class _HandoverItemState extends State<HandoverItem>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Semantics(
+            PircPressable(
+              onTap: widget.onExpand,
               button: widget.onExpand != null,
               expanded: !hasDetails ? null : widget.expanded,
-              child: InkWell(
-                onTap: widget.onExpand,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 8,
-                  children: [
+              shrinkOnPress: false,
+              borderRadius: BorderRadius.circular(PircRadius.sm),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: LogTag(widget.kind),
+                  ),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: TextStyle(
+                        fontSize: PircType.row.size,
+                        height: 21 / PircType.row.size,
+                        fontWeight: FontWeight.w500,
+                        color: colors['text.primary'],
+                      ),
+                    ),
+                  ),
+                  if (widget.onExpand != null)
                     Padding(
-                      padding: const EdgeInsets.only(top: 1),
-                      child: LogTag(widget.kind),
-                    ),
-                    Expanded(
-                      child: Text(
-                        widget.title,
-                        style: TextStyle(
-                          fontSize: PircType.row.size,
-                          height: 21 / PircType.row.size,
-                          fontWeight: FontWeight.w500,
-                          color: colors['text.primary'],
+                      padding: const EdgeInsets.only(top: 3),
+                      child: AnimatedBuilder(
+                        animation: _expansion,
+                        builder: (context, child) => Transform.rotate(
+                          key: const ValueKey('handover-chevron-transform'),
+                          angle:
+                              math.pi *
+                              curve.transform(_expansion.value.clamp(0.0, 1.0)),
+                          child: child,
+                        ),
+                        child: Icon(
+                          LucideIcons.chevronDown,
+                          size: 16,
+                          color: colors['text.muted'],
                         ),
                       ),
                     ),
-                    if (widget.onExpand != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 3),
-                        child: AnimatedBuilder(
-                          animation: _expansion,
-                          builder: (context, child) => Transform.rotate(
-                            key: const ValueKey('handover-chevron-transform'),
-                            angle: math.pi * curve.transform(
-                              _expansion.value.clamp(0.0, 1.0),
-                            ),
-                            child: child,
-                          ),
-                          child: Icon(
-                            LucideIcons.chevronDown,
-                            size: 16,
-                            color: colors['text.muted'],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+                ],
               ),
             ),
             if (widget.subtitle != null ||
@@ -516,39 +513,33 @@ class ModelAccess extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    return Semantics(
-      button: true,
-      label: semanticLabel,
-      excludeSemantics: semanticLabel != null,
-      child: Material(
-        color: colors['fill.hover'],
-        shape: const StadiumBorder(),
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const StadiumBorder(),
-          child: Container(
-            height: 32,
-            padding: const EdgeInsets.only(left: 12, right: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 4,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: PircType.secondary.size,
-                    fontWeight: FontWeight.w500,
-                    color: colors['text.primary'],
-                  ),
-                ),
-                Icon(
-                  LucideIcons.chevronDown,
-                  size: 12,
-                  color: colors['text.muted'],
-                ),
-              ],
+    return PircPressable(
+      onTap: onTap,
+      baseColor: colors['fill.hover'],
+      shape: PircPressableShape.pill,
+      semanticLabel: semanticLabel ?? label,
+      excludeSemantics: true,
+      child: Container(
+        height: 32,
+        padding: const EdgeInsets.only(left: 12, right: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: PircType.secondary.size,
+                fontWeight: FontWeight.w500,
+                color: colors['text.primary'],
+              ),
             ),
-          ),
+            Icon(
+              LucideIcons.chevronDown,
+              size: 12,
+              color: colors['text.muted'],
+            ),
+          ],
         ),
       ),
     );
