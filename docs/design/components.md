@@ -408,6 +408,13 @@ work (surface, buttons, overlays, fields, menus/pickers) lives in
 
 ---
 
+### PircInlineNotice (P2-1c failure and next-step notice)
+
+- **Purpose:** show a failure, explicit refusal or unknown-outcome explanation in place, beside the content it concerns, with an optional safe next step. Replaces transient failure snack bars; success notices use the shared toast instead.
+- **Tones:** danger (`status.dangerSoft`/`status.danger`, `circleAlert`) for local failures, read failures and explicit refusals; warning (`status.warningSoft`/`text.warning`, `circleHelp`) only for a sent request whose result is unknown, with a "Check status" action that only re-reads or checks the receipt; info (`accent.soft`/`accent.onSoft`) for neutral state. No new bubble shell, border or shadow: grouped tint, `PircRadius.md`, body small text, 16 px icon and an optional text action with 44 px target under the text.
+- **Behavior:** stays until its cause is resolved or replaced; live region once; wraps long text at narrow widths and large text; action can be disabled or omitted. Explicit rejection or an oversized file is never worded as an unknown delivery.
+- **Reference/tests:** reuses the E/C failure note style (`ErrorBox`, `_Uncertain`), no separate mock; `packages/pirc_ui/test/inline_notice_test.dart`, gallery `PircInlineNotice`, goldens `test/goldens/inline_notice_{light,dark}.png`; app callers listed in `docs/design/controls.md`.
+
 ## Shared selection and action menus (P0-2g)
 
 Reference screens and prototypes: E10 model fields (`.c-field`), E22 settings

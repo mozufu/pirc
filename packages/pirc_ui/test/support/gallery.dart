@@ -727,6 +727,32 @@ abstract final class Samples {
           ),
         ),
       ),
+      (
+        'PircInlineNotice',
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            PircInlineNotice(
+              text: 'The file could not be shared. Choose Share again.',
+              actionLabel: 'Try again',
+              onAction: () {},
+            ),
+            PircInlineNotice(
+              text:
+                  'Not sure this reached the Gateway. Check the current state; '
+                  'nothing was sent again.',
+              tone: PircInlineNoticeTone.warning,
+              actionLabel: 'Check status',
+              onAction: () {},
+            ),
+            PircInlineNotice(
+              text: 'The latest values are shown.',
+              tone: PircInlineNoticeTone.info,
+            ),
+          ],
+        ),
+      ),
     ];
   }
 }
