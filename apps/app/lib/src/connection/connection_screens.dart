@@ -1246,6 +1246,7 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
     final state = ref.watch(appConnectionStateProvider);
     _rememberFocus(state);
     final connection = ref.watch(connectionProvider);
@@ -1405,21 +1406,28 @@ class _ConnectionFrameState extends ConsumerState<ConnectionFrame>
             if (!showing) factor = 0;
           }
 
+          // The banner's warning fill is translucent in the dark theme. The
+          // hint slot sits above the router with no page behind it, so paint
+          // the page ground under the banner to blend against the real theme
+          // surface instead of the window's transparent backdrop.
           final slot = ClipRect(
             key: const Key('connection-hint-slot'),
-            child: Align(
-              alignment: Alignment.topCenter,
-              heightFactor: factor,
-              child: hint == null
-                  ? const SizedBox(width: double.infinity, height: 0)
-                  : Opacity(
-                      opacity: opacity,
-                      child: ConnectionBanner(
-                        text: hint.text,
-                        reconnecting: hint.reconnecting,
-                        topInset: topInset,
+            child: ColoredBox(
+              color: colors['surface.page'],
+              child: Align(
+                alignment: Alignment.topCenter,
+                heightFactor: factor,
+                child: hint == null
+                    ? const SizedBox(width: double.infinity, height: 0)
+                    : Opacity(
+                        opacity: opacity,
+                        child: ConnectionBanner(
+                          text: hint.text,
+                          reconnecting: hint.reconnecting,
+                          topInset: topInset,
+                        ),
                       ),
-                    ),
+              ),
             ),
           );
 
