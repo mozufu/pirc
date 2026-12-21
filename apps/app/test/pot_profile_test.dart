@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/chat/pot_conversation_screen.dart';
@@ -698,6 +701,229 @@ void main() {
       },
     );
 
+    appTest(
+      'an unknown pause keeps its notice while a delayed or failed check resolves',
+      (tester) async {
+        final fixture = PotProfileFixture();
+        final gateway = fixture.install();
+        final originalRead = gateway.json.remove('GET /api/pots/p-butler')!;
+        Completer<ApiResponse?>? heldRead;
+        gateway.routes.insert(0, (request) {
+          if (request.method == 'GET' && request.path == '/api/pots/p-butler') {
+            final held = heldRead;
+            return held != null
+                ? held.future
+                : reply(200, originalRead(request));
+          }
+          return null;
+        });
+        gateway.json['POST /api/pots/p-butler/pause'] = (_) =>
+            throw const TransportException('response lost');
+        await pumpApp(
+          tester,
+          gateway: gateway,
+          width: 375,
+          height: 2400,
+          location: _profile,
+          reduceMotion: true,
+          overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        );
+        await _tap(tester, _action('Pause'));
+        await _tapKey(tester, 'pause-confirm');
+        expect(find.byKey(const ValueKey('pause-error')), findsOneWidget);
+        final posts = gateway.sent('POST', '/api/pots/p-butler/pause').length;
+        expect(posts, 1);
+        final reads = gateway.sent('GET', '/api/pots/p-butler').length;
+
+        // A delayed check stays unresolved, keeps the warning and cannot be
+        // started again or repeat the pause.
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        await tester.tap(find.byKey(const ValueKey('pause-error-check')));
+        await tester.pump();
+        expect(gateway.sent('GET', '/api/pots/p-butler').length, reads + 1);
+        expect(find.byKey(const ValueKey('pause-error')), findsOneWidget);
+        expect(
+          find.text(
+            'Not sure the pot paused. Check its current state; it was not '
+            'paused again.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('pause-error-check')),
+              )
+              .onPressed,
+          isNull,
+          reason: 'a check in flight is not started again',
+        );
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const ValueKey('pause-confirm')))
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('pause-error-check')),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        expect(gateway.sent('GET', '/api/pots/p-butler').length, reads + 1);
+        expect(gateway.sent('POST', '/api/pots/p-butler/pause').length, posts);
+
+        // A failed check keeps the unknown outcome and offers the check
+        // again; the pause is never sent a second time.
+        pending.completeError(const TransportException('still lost'));
+        heldRead = null;
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('pause-error')), findsOneWidget);
+        expect(
+          find.text(
+            'Not sure the pot paused. Check its current state; it was not '
+            'paused again.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('pause-error-check')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const ValueKey('pause-confirm')))
+              .onPressed,
+          isNull,
+        );
+        expect(gateway.sent('POST', '/api/pots/p-butler/pause').length, posts);
+
+        // A successful check that finds the pot not paused clears the notice
+        // without sending another pause.
+        await tester.tap(find.byKey(const ValueKey('pause-error-check')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('pause-error')), findsNothing);
+        expect(gateway.sent('POST', '/api/pots/p-butler/pause').length, posts);
+      },
+    );
+
+    appTest('an unknown pause does not buzz', (tester) async {
+      final calls = <MethodCall>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') calls.add(call);
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final fixture = PotProfileFixture();
+      final gateway = fixture.install();
+      gateway.json['POST /api/pots/p-butler/pause'] = (_) =>
+          throw const TransportException('response lost');
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 2400,
+        location: _profile,
+        reduceMotion: true,
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+      );
+      await _tap(tester, _action('Pause'));
+      await _tapKey(tester, 'pause-confirm');
+      expect(find.byKey(const ValueKey('pause-error')), findsOneWidget);
+      expect(calls, isEmpty);
+    });
+
+    for (final fails in [false, true]) {
+      appTest('a pause sheet disposed while its request is pending ignores the '
+          '${fails ? 'failure' : 'success'} safely', (tester) async {
+        final fixture = PotProfileFixture();
+        final gateway = fixture.install();
+        gateway.json.remove('POST /api/pots/p-butler/pause');
+        final pending = Completer<ApiResponse?>();
+        gateway.routes.insert(0, (request) {
+          if (request.method == 'POST' &&
+              request.path == '/api/pots/p-butler/pause') {
+            return pending.future;
+          }
+          return null;
+        });
+        await pumpApp(
+          tester,
+          gateway: gateway,
+          width: 375,
+          height: 2400,
+          location: _profile,
+          reduceMotion: true,
+          overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        );
+        await _tap(tester, _action('Pause'));
+        await _tapKey(tester, 'pause-confirm');
+        expect(gateway.sent('POST', '/api/pots/p-butler/pause'), hasLength(1));
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('pause-sheet')), findsNothing);
+        if (fails) {
+          pending.completeError(const TransportException('response lost'));
+        } else {
+          pending.complete(
+            reply(200, {
+              'pot': {...fixture.pot, 'state': 'paused', 'revision': 8},
+            }),
+          );
+        }
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(gateway.sent('POST', '/api/pots/p-butler/pause'), hasLength(1));
+      });
+    }
+
+    appTest(
+      'a pause status check disposed while reading leaves no pending update',
+      (tester) async {
+        final fixture = PotProfileFixture();
+        final gateway = fixture.install();
+        final originalRead = gateway.json.remove('GET /api/pots/p-butler')!;
+        final pending = Completer<ApiResponse?>();
+        var hold = false;
+        gateway.routes.insert(0, (request) {
+          if (request.method == 'GET' && request.path == '/api/pots/p-butler') {
+            return hold ? pending.future : reply(200, originalRead(request));
+          }
+          return null;
+        });
+        gateway.json['POST /api/pots/p-butler/pause'] = (_) =>
+            throw const TransportException('response lost');
+        await pumpApp(
+          tester,
+          gateway: gateway,
+          width: 375,
+          height: 2400,
+          location: _profile,
+          reduceMotion: true,
+          overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        );
+        await _tap(tester, _action('Pause'));
+        await _tapKey(tester, 'pause-confirm');
+        hold = true;
+        await tester.tap(find.byKey(const ValueKey('pause-error-check')));
+        await tester.pump();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('pause-sheet')), findsNothing);
+        pending.completeError(const TransportException('still lost'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(gateway.sent('POST', '/api/pots/p-butler/pause'), hasLength(1));
+      },
+    );
+
     appTest('Resume resumes a paused pot with the revision', (tester) async {
       final fixture = PotProfileFixture();
       fixture.pot = {...fixture.pot, 'state': 'paused'};
@@ -730,6 +956,15 @@ void main() {
   appTest(
     'an unknown resume stays on the profile, checks again and never resumes twice',
     (tester) async {
+      final calls = <MethodCall>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') calls.add(call);
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
       final fixture = PotProfileFixture();
       fixture.pot = {...fixture.pot, 'state': 'paused'};
       fixture.pots[0]['state'] = 'paused';
@@ -737,6 +972,7 @@ void main() {
       gateway.json['POST /api/pots/p-butler/resume'] = (_) =>
           throw const TransportException('response lost');
       await _tap(tester, _action('Resume'));
+      expect(calls, isEmpty);
       expect(
         find.byKey(const ValueKey('profile-resume-error')),
         findsOneWidget,
@@ -761,6 +997,32 @@ void main() {
       );
       expect(gateway.sent('POST', '/api/pots/p-butler/resume').length, posts);
       expect(find.byKey(const ValueKey('profile-resume-error')), findsNothing);
+    },
+  );
+
+  appTest(
+    'a resume page disposed while its request is pending ignores the failure',
+    (tester) async {
+      final fixture = PotProfileFixture();
+      fixture.pot = {...fixture.pot, 'state': 'paused'};
+      fixture.pots[0]['state'] = 'paused';
+      final (gateway, _) = await _pump(tester, fixture);
+      gateway.json.remove('POST /api/pots/p-butler/resume');
+      final pending = Completer<ApiResponse?>();
+      gateway.routes.insert(0, (request) {
+        if (request.method == 'POST' &&
+            request.path == '/api/pots/p-butler/resume') {
+          return pending.future;
+        }
+        return null;
+      });
+      await _tap(tester, _action('Resume'));
+      expect(gateway.sent('POST', '/api/pots/p-butler/resume'), hasLength(1));
+      await disposeApp(tester);
+      pending.completeError(const TransportException('response lost'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(gateway.sent('POST', '/api/pots/p-butler/resume'), hasLength(1));
     },
   );
 

@@ -33,13 +33,15 @@ Future<PotResumeFailure?> resumePot(
   final l10n = AppLocalizations.of(context);
   try {
     final pot = await ref.read(potProvider(potId).future);
+    if (!context.mounted) return null;
     await PotsApi(api).resume(potId, revision: pot.revision);
     if (context.mounted) PircHaptics.light(context);
     return null;
   } on PircException catch (error) {
-    if (context.mounted) PircHaptics.light(context);
-    if (ref.read(connectionProvider.notifier).report(error)) return null;
     final unknown = error is TransportException;
+    if (!context.mounted) return null;
+    if (!unknown) PircHaptics.light(context);
+    if (ref.read(connectionProvider.notifier).report(error)) return null;
     return PotResumeFailure(
       message: unknown
           ? l10n.potResumeUnknown
@@ -47,8 +49,10 @@ Future<PotResumeFailure?> resumePot(
       unknown: unknown,
     );
   } finally {
-    ref.invalidate(potProvider(potId));
-    ref.invalidate(potsProvider);
+    if (context.mounted) {
+      ref.invalidate(potProvider(potId));
+      ref.invalidate(potsProvider);
+    }
   }
 }
 
@@ -70,12 +74,14 @@ class _PauseSheet extends ConsumerStatefulWidget {
 
 class _PauseSheetState extends ConsumerState<_PauseSheet> {
   bool _busy = false;
+  bool _checking = false;
   bool _unknown = false;
   String? _error;
 
   Future<void> _pause() async {
+    if (!mounted) return;
     final api = ref.read(apiProvider);
-    if (api == null || _busy || _unknown) return;
+    if (api == null || _busy || _checking || _unknown) return;
     final l10n = AppLocalizations.of(context);
     setState(() {
       _busy = true;
@@ -84,45 +90,57 @@ class _PauseSheetState extends ConsumerState<_PauseSheet> {
     });
     try {
       final pot = await ref.read(potProvider(widget.potId).future);
+      if (!mounted) return;
       await PotsApi(api).pause(widget.potId, revision: pot.revision);
       if (mounted) {
         PircHaptics.light(context);
         Navigator.pop(context);
       }
     } on PircException catch (error) {
-      if (ref.read(connectionProvider.notifier).report(error)) {
-        if (mounted) setState(() => _busy = false);
+      if (!mounted) return;
+      final routed = ref.read(connectionProvider.notifier).report(error);
+      if (!mounted) return;
+      if (routed) {
+        setState(() => _busy = false);
         return;
       }
-      if (mounted) {
-        final unknown = error is TransportException;
-        setState(() {
-          _busy = false;
-          _unknown = unknown;
-          _error = unknown ? l10n.potPauseUnknown : error.message;
-        });
-        PircHaptics.light(context);
-      }
+      final unknown = error is TransportException;
+      setState(() {
+        _busy = false;
+        _unknown = unknown;
+        _error = unknown ? l10n.potPauseUnknown : error.message;
+      });
+      if (!unknown) PircHaptics.light(context);
     } finally {
-      ref.invalidate(potProvider(widget.potId));
-      ref.invalidate(potsProvider);
+      if (mounted) {
+        ref.invalidate(potProvider(widget.potId));
+        ref.invalidate(potsProvider);
+      }
     }
   }
 
-  /// Only reads the pot's current state; never pauses it again.
+  /// Only reads the pot's current state; never pauses it again. The unknown
+  /// pause and its notice stay until a read succeeds.
   Future<void> _checkStatus() async {
-    if (!mounted) return;
-    setState(() {
-      _error = null;
-      _unknown = false;
-    });
+    if (!mounted || _checking) return;
+    setState(() => _checking = true);
     ref.invalidate(potProvider(widget.potId));
     ref.invalidate(potsProvider);
     try {
       final fresh = await ref.read(potProvider(widget.potId).future);
-      if (mounted && fresh.state == 'paused') Navigator.pop(context);
+      if (!mounted) return;
+      if (fresh.state == 'paused') {
+        Navigator.pop(context);
+        return;
+      }
+      setState(() {
+        _unknown = false;
+        _error = null;
+      });
     } on PircException {
-      // The sheet stays open; the error stays cleared after the check.
+      // Keep the unknown pause and Check status available for another read.
+    } finally {
+      if (mounted) setState(() => _checking = false);
     }
   }
 
@@ -178,7 +196,7 @@ class _PauseSheetState extends ConsumerState<_PauseSheet> {
               text: _error!,
               actionLabel: _unknown ? l10n.checkStatus : null,
               actionKey: const ValueKey('pause-error-check'),
-              onAction: _unknown ? _checkStatus : null,
+              onAction: _unknown && !_checking ? _checkStatus : null,
             ),
           ),
         Padding(
@@ -197,7 +215,9 @@ class _PauseSheetState extends ConsumerState<_PauseSheet> {
                 child: FilledButton(
                   key: const ValueKey('pause-confirm'),
                   style: inkButtonStyle(context),
-                  onPressed: _busy || _unknown || pot == null ? null : _pause,
+                  onPressed: _busy || _checking || _unknown || pot == null
+                      ? null
+                      : _pause,
                   child: Text(l10n.potActionPause),
                 ),
               ),
