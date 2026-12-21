@@ -72,6 +72,7 @@ class NewConversationScreen extends ConsumerStatefulWidget {
 
 class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   late final ComposerDrafts _drafts;
+  late int _draftEpoch;
   late final TextEditingController _text;
   WorkspaceInfo? _workspace;
   ModelInfo? _model;
@@ -84,6 +85,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   void initState() {
     super.initState();
     _drafts = ref.read(composerDraftsProvider);
+    _draftEpoch = _drafts.epoch;
     final stored = _drafts.text(newConversationKey);
     TextEditingValue initial;
     if (stored != null) {
@@ -117,7 +119,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   }
 
   void _onDraftsCleared() {
-    if (!mounted || _drafts.text(newConversationKey) != null) return;
+    // A receipt for another conversation also notifies this listener.
+    if (!mounted || _draftEpoch == _drafts.epoch) return;
+    _draftEpoch = _drafts.epoch;
     _text.value = TextEditingValue.empty;
     setState(() {
       _workspace = null;

@@ -959,6 +959,28 @@ void main() {
       expect(container.read(composerProvider('s2')).attachments, isEmpty);
     });
 
+    appTest('a late chat receipt preserves a restored first-send draft', (
+      tester,
+    ) async {
+      final saved = Saved();
+      saved.prefs['draft.new'] = 'Not sent yet';
+      final container = await pumpApp(
+        tester,
+        gateway: WorkFixture().install(),
+        saved: saved,
+        location: '/work?open=new',
+      );
+      final field = find.byKey(const Key('new-conversation-field'));
+      final controller = tester.widget<TextField>(field).controller!;
+      expect(controller.text, 'Not sent yet');
+      final drafts = container.read(composerDraftsProvider);
+      const chat = 'pot:other';
+      drafts.setText(chat, const TextEditingValue(text: 'Sent'));
+      drafts.clearTextIfVersion(chat, drafts.textVersion(chat));
+      await tester.pump();
+      expect(controller.text, 'Not sent yet');
+    });
+
     appTest('new conversation keeps draft, cursor, selection and attachments', (
       tester,
     ) async {
