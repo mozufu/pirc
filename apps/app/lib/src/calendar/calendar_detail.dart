@@ -108,8 +108,7 @@ class _CalendarDetailState extends ConsumerState<CalendarDetail> {
             ),
           );
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
+      appBar: PircTopBar.appBar(
         leading: widget.showBack
             ? IconButton(
                 tooltip: l10n.back,
@@ -117,7 +116,7 @@ class _CalendarDetailState extends ConsumerState<CalendarDetail> {
                 onPressed: close,
               )
             : null,
-        title: Text(item?.title ?? ''),
+        title: item?.title ?? '',
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

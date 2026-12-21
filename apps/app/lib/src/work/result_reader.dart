@@ -246,7 +246,7 @@ class _ResultReaderState extends ConsumerState<ResultReader> {
     final versions = artifactVersions(messages, widget.artifactId);
     if (versions.isEmpty) {
       return Scaffold(
-        appBar: AppBar(
+        appBar: PircTopBar.appBar(
           leading: IconButton(
             tooltip: l10n.close,
             icon: const Icon(LucideIcons.x),
@@ -281,18 +281,13 @@ class _ResultReaderState extends ConsumerState<ResultReader> {
     }
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: PircTopBar.appBar(
         leading: IconButton(
           tooltip: l10n.close,
           icon: const Icon(LucideIcons.x),
           onPressed: widget.onClose,
         ),
-        title: Text(
-          '${selected.title} · v${selected.version}',
-          style: text.titleSmall,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: '${selected.title} · v${selected.version}',
         actions: [
           if (versions.length > 1)
             PircActionMenu<int>(

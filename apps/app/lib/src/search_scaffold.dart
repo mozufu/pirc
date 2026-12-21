@@ -364,10 +364,10 @@ class _PircSearchScaffoldState extends State<PircSearchScaffold>
     return Stack(
       children: [
         Scaffold(
-          appBar: AppBar(
+          appBar: PircTopBar.appBar(
             leading: widget.leading,
             centerTitle: true,
-            title: title,
+            titleWidget: title,
             actions: [actions],
           ),
           body: Column(

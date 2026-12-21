@@ -1,0 +1,307 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../theme.dart';
+import '../tokens.g.dart';
+
+/// `c-top`: a 56 high top bar with a leading action, a centered or
+/// start-aligned title and subtitle, trailing actions and an optional
+/// bottom band such as a tab bar. It fills the top safe area with its own
+/// background and can be used as [Scaffold.appBar] or inside a body column.
+///
+/// The title is centered on the screen when there is room, or uses the
+/// outer layout's alignment through the theme. It never uses a fixed inset
+/// on both sides: the actual leading and trailing controls reserve space,
+/// so long titles ellipsize instead of overlapping the actions.
+class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
+  const PircTopBar({
+    super.key,
+    this.title = '',
+    this.subtitle = '',
+    this.titleWidget,
+    this.leading,
+    this.actions = const [],
+    this.bottom,
+    this.bottomHeight = kTextTabBarHeight,
+    this.centerTitle = true,
+    this.backgroundColor,
+    this.foregroundColor,
+    this.showDivider = false,
+  }) : _appBarGeometry = false;
+
+  /// Material-compatible geometry for replacing [AppBar] screen by screen:
+  /// the leading control centers in the 56 slot (48 buttons start at 4),
+  /// actions end at the edge, and a start-aligned title sits 16 after the
+  /// slot (or 16 from the edge without a leading control).
+  const PircTopBar.appBar({
+    super.key,
+    this.title = '',
+    this.subtitle = '',
+    this.titleWidget,
+    this.leading,
+    this.actions = const [],
+    this.bottom,
+    this.bottomHeight = kTextTabBarHeight,
+    this.centerTitle,
+    this.backgroundColor,
+    this.foregroundColor,
+    this.showDivider = false,
+  }) : _appBarGeometry = true;
+
+  final String title;
+  final String subtitle;
+
+  /// A custom title widget instead of [title]/[subtitle], such as a title
+  /// with a status dot or an interactive environment line.
+  final Widget? titleWidget;
+
+  final Widget? leading;
+  final List<Widget> actions;
+  final Widget? bottom;
+  final double bottomHeight;
+
+  /// True, false, or null to follow the theme's compact/wide alignment.
+  final bool? centerTitle;
+
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+
+  /// Draws a hairline under the bar (used by custom surfaces).
+  final bool showDivider;
+
+  final bool _appBarGeometry;
+
+  @override
+  Size get preferredSize =>
+      Size.fromHeight(PircSize.topBar + (bottom == null ? 0 : bottomHeight));
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PircColorTokens.of(context);
+    final text = Theme.of(context).textTheme;
+    final appBarTheme = Theme.of(context).appBarTheme;
+    final background =
+        backgroundColor ??
+        (_appBarGeometry
+            ? (appBarTheme.backgroundColor ?? colors['surface.page'])
+            : Colors.transparent);
+    final foreground =
+        foregroundColor ??
+        appBarTheme.foregroundColor ??
+        colors['text.primary'];
+    final centered = centerTitle ?? appBarTheme.centerTitle ?? false;
+    final topInset = MediaQuery.paddingOf(context).top;
+    final scaler = MediaQuery.textScalerOf(context);
+    final titleStyle = (appBarTheme.titleTextStyle ?? text.titleSmall)
+        ?.copyWith(color: foreground);
+    final subtitleStyle = PircType.captionSmall.style(
+      color: colors['text.muted'],
+    );
+    double lineHeight(TextStyle? style, String value) {
+      if (value.isEmpty || style == null) return 0;
+      final size = style.fontSize ?? 14;
+      return scaler.scale(size) * (style.height ?? 1);
+    }
+
+    final contentHeight = math.max(
+      PircSize.topBar,
+      lineHeight(titleStyle, title) +
+          lineHeight(subtitleStyle, subtitle) +
+          PircSpacing.stackSm +
+          2,
+    );
+
+    Widget titleContent;
+    if (titleWidget != null) {
+      titleContent = DefaultTextStyle(
+        style: titleStyle ?? const TextStyle(),
+        overflow: TextOverflow.ellipsis,
+        maxLines: 1,
+        child: titleWidget!,
+      );
+    } else {
+      titleContent = Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: centered
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: centered ? TextAlign.center : TextAlign.start,
+            style: titleStyle,
+          ),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: centered ? TextAlign.center : TextAlign.start,
+            style: subtitleStyle,
+          ),
+        ],
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final fixedBelow =
+            (bottom == null ? 0.0 : bottomHeight) +
+            (showDivider ? PircSize.strokeBorder : 0.0);
+        final available = constraints.hasBoundedHeight
+            ? math.max(0.0, constraints.maxHeight - topInset - fixedBelow)
+            : double.infinity;
+        final barHeight = math.min(contentHeight, available);
+        final bar = SizedBox(
+          height: barHeight,
+          child: CustomMultiChildLayout(
+            delegate: _PircTopBarLayout(
+              centered: centered,
+              appBarGeometry: _appBarGeometry,
+              trailingCount: actions.length,
+            ),
+            children: [
+              if (leading != null)
+                LayoutId(id: _PircTopBarSlot.leading, child: leading!),
+              if (actions.isNotEmpty)
+                LayoutId(
+                  id: _PircTopBarSlot.trailing,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+                ),
+              LayoutId(
+                id: _PircTopBarSlot.title,
+                child: Align(
+                  alignment: centered
+                      ? Alignment.center
+                      : AlignmentDirectional.centerStart,
+                  child: ClipRect(
+                    child: LayoutBuilder(
+                      builder: (context, titleConstraints) => OverflowBox(
+                        alignment: centered
+                            ? Alignment.center
+                            : AlignmentDirectional.centerStart,
+                        minWidth: 0,
+                        maxWidth: titleConstraints.maxWidth,
+                        minHeight: 0,
+                        maxHeight: double.infinity,
+                        child: titleContent,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+        final content = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            bar,
+            if (bottom != null) SizedBox(height: bottomHeight, child: bottom),
+            if (showDivider)
+              SizedBox(
+                height: PircSize.strokeBorder,
+                child: ColoredBox(color: colors['line.hairline']),
+              ),
+          ],
+        );
+
+        return Material(
+          color: background,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          shadowColor: Colors.transparent,
+          child: Padding(
+            padding: EdgeInsets.only(top: topInset),
+            child: content,
+          ),
+        );
+      },
+    );
+  }
+}
+
+enum _PircTopBarSlot { leading, trailing, title }
+
+class _PircTopBarLayout extends MultiChildLayoutDelegate {
+  _PircTopBarLayout({
+    required this.centered,
+    required this.appBarGeometry,
+    required this.trailingCount,
+  });
+
+  final bool centered;
+  final bool appBarGeometry;
+  final int trailingCount;
+
+  @override
+  void performLayout(Size size) {
+    const edge = 6.0;
+    const gap = PircSpacing.stackSm;
+    const appBarTitleSpacing = PircSpacing.gutterPhone;
+    var leadingReserve = appBarGeometry ? appBarTitleSpacing : edge + gap;
+    var trailingReserve = appBarGeometry ? appBarTitleSpacing : edge + gap;
+
+    if (hasChild(_PircTopBarSlot.leading)) {
+      final child = layoutChild(
+        _PircTopBarSlot.leading,
+        BoxConstraints(maxWidth: size.width, maxHeight: size.height),
+      );
+      final x = appBarGeometry
+          ? (math.max(PircSize.topBar, child.width) - child.width) / 2
+          : edge;
+      positionChild(
+        _PircTopBarSlot.leading,
+        Offset(x, (size.height - child.height) / 2),
+      );
+      leadingReserve += appBarGeometry
+          ? math.max(PircSize.topBar, child.width)
+          : child.width + gap;
+    }
+    if (hasChild(_PircTopBarSlot.trailing)) {
+      final child = layoutChild(
+        _PircTopBarSlot.trailing,
+        BoxConstraints(maxWidth: size.width, maxHeight: size.height),
+      );
+      positionChild(
+        _PircTopBarSlot.trailing,
+        Offset(
+          size.width - (appBarGeometry ? 0 : edge) - child.width,
+          (size.height - child.height) / 2,
+        ),
+      );
+      trailingReserve += appBarGeometry ? child.width : child.width + gap;
+    }
+
+    final reserve = centered
+        ? math.max(leadingReserve, trailingReserve)
+        : (hasChild(_PircTopBarSlot.leading)
+              ? leadingReserve
+              : appBarGeometry
+              ? appBarTitleSpacing
+              : edge);
+    final rightReserve = centered
+        ? reserve
+        : (hasChild(_PircTopBarSlot.trailing)
+              ? trailingReserve
+              : appBarGeometry
+              ? appBarTitleSpacing
+              : edge);
+    final width = math.max(0.0, size.width - reserve - rightReserve);
+    layoutChild(
+      _PircTopBarSlot.title,
+      BoxConstraints.tightFor(width: width, height: size.height),
+    );
+    positionChild(_PircTopBarSlot.title, Offset(reserve, 0));
+  }
+
+  @override
+  bool shouldRelayout(covariant _PircTopBarLayout oldDelegate) =>
+      oldDelegate.centered != centered ||
+      oldDelegate.appBarGeometry != appBarGeometry ||
+      oldDelegate.trailingCount != trailingCount;
+}

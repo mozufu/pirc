@@ -182,7 +182,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
     final access = ref.watch(managementAccessProvider);
     final devices = ref.watch(devicesProvider);
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.settingsDevices)),
+      appBar: PircTopBar.appBar(title: l10n.settingsDevices),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),

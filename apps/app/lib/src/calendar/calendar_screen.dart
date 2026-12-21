@@ -144,19 +144,11 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       _ => DateFormat.yMMMM(locale).format(position.anchor),
     };
     return Scaffold(
-      appBar: AppBar(
+      appBar: PircTopBar.appBar(
         leading: const DrawerButton(),
         centerTitle: true,
-        title: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(l10n.tabCalendar, style: text.titleSmall),
-            Text(
-              'UTC${ref.watch(calendarZoneProvider).name}',
-              style: text.labelSmall,
-            ),
-          ],
-        ),
+        title: l10n.tabCalendar,
+        subtitle: 'UTC${ref.watch(calendarZoneProvider).name}',
         actions: [
           PircActionMenu<String>(
             tooltip: l10n.calendarNew,

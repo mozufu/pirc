@@ -17,7 +17,6 @@ import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'chat_list_screen.dart';
 import 'pot_avatar_adapter.dart';
-import 'new_pot_screen.dart';
 import 'pot_conversation_screen.dart';
 import 'pot_form.dart';
 import 'pot_pause.dart';
@@ -102,7 +101,7 @@ class PotProfileScreen extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PotTopBar(
+            PircTopBar(
               leading: IconButton(
                 tooltip: closeIcon ? l10n.close : l10n.back,
                 color: colors['text.secondary'],
@@ -112,20 +111,22 @@ class PotProfileScreen extends ConsumerWidget {
                   size: PircSize.iconBar,
                 ),
               ),
-              trailing: TextButton(
-                key: const ValueKey('profile-settings'),
-                onPressed: () => context.go(potSettingsLocation(potId)),
-                style: TextButton.styleFrom(
-                  foregroundColor: colors['text.primary'],
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  shape: const StadiumBorder(),
-                  textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    fontSize: PircType.buttonSmall.size,
+              actions: [
+                TextButton(
+                  key: const ValueKey('profile-settings'),
+                  onPressed: () => context.go(potSettingsLocation(potId)),
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors['text.primary'],
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    shape: const StadiumBorder(),
+                    textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      fontSize: PircType.buttonSmall.size,
+                    ),
                   ),
+                  child: Text(l10n.settings),
                 ),
-                child: Text(l10n.settings),
-              ),
+              ],
             ),
             Expanded(child: body),
           ],

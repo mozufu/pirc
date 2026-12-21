@@ -11,7 +11,6 @@ import '../../l10n/app_localizations.dart';
 import '../chat/chat_data.dart';
 import '../chat/chat_list_screen.dart';
 import '../chat/handover_parts.dart';
-import '../chat/new_pot_screen.dart';
 import '../chat/pot_conversation_screen.dart';
 import '../chat/pot_form.dart';
 import '../connection/data.dart';
@@ -422,7 +421,7 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PotTopBar(
+            PircTopBar(
               title: l10n.settingsPots,
               subtitle: l10n.potsPageSubtitle,
               leading: IconButton(
@@ -435,13 +434,18 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
                   size: PircSize.iconBar,
                 ),
               ),
-              trailing: IconButton(
-                key: const ValueKey('pots-new'),
-                tooltip: l10n.newPotTitle,
-                color: colors['text.primary'],
-                onPressed: () => context.go(chatLocation(newPotKey)),
-                icon: const Icon(LucideIcons.userPlus, size: PircSize.iconBar),
-              ),
+              actions: [
+                IconButton(
+                  key: const ValueKey('pots-new'),
+                  tooltip: l10n.newPotTitle,
+                  color: colors['text.primary'],
+                  onPressed: () => context.go(chatLocation(newPotKey)),
+                  icon: const Icon(
+                    LucideIcons.userPlus,
+                    size: PircSize.iconBar,
+                  ),
+                ),
+              ],
             ),
             Expanded(
               child: Align(

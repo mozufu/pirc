@@ -15,7 +15,6 @@ import 'chat_list_screen.dart';
 import 'group_data.dart';
 import 'handover_parts.dart';
 import 'new_group_screen.dart';
-import 'new_pot_screen.dart';
 import 'pot_form.dart';
 
 /// A group's info (E35): its avatar and name with "Change name and
@@ -79,7 +78,7 @@ class GroupInfoScreen extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PotTopBar(
+            PircTopBar(
               title: l10n.groupInfo,
               leading: IconButton(
                 tooltip: closeIcon ? l10n.close : l10n.back,

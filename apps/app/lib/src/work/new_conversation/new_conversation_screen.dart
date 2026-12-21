@@ -274,8 +274,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             .firstOrNull
             ?.displayName;
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
+      appBar: PircTopBar.appBar(
         leading: widget.showBack
             ? IconButton(
                 tooltip: l10n.back,
@@ -283,11 +282,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                 onPressed: () => context.go('/work'),
               )
             : null,
-        title: Text(
-          l10n.newConversation,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: l10n.newConversation,
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

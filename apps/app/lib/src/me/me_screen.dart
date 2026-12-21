@@ -11,7 +11,6 @@ import '../../l10n/app_localizations.dart';
 import '../chat/chat_data.dart';
 import '../chat/chat_list_screen.dart';
 import '../chat/handover_parts.dart';
-import '../chat/new_pot_screen.dart';
 import '../chat/pot_form.dart';
 import '../connection/connection.dart';
 import '../connection/connection_screens.dart' show PairingEndWarning;
@@ -258,7 +257,7 @@ class _MeScreenState extends ConsumerState<MeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PotTopBar(
+            PircTopBar(
               leading: IconButton(
                 tooltip: l10n.back,
                 color: colors['text.secondary'],
@@ -269,22 +268,24 @@ class _MeScreenState extends ConsumerState<MeScreen> {
                   size: PircSize.iconBar,
                 ),
               ),
-              trailing: TextButton(
-                key: const ValueKey('me-edit'),
-                style: TextButton.styleFrom(
-                  foregroundColor: colors['text.primary'],
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    fontSize: PircType.buttonSmall.size,
-                    fontWeight: FontWeight.w500,
+              actions: [
+                TextButton(
+                  key: const ValueKey('me-edit'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors['text.primary'],
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      fontSize: PircType.buttonSmall.size,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
+                  onPressed: ref.watch(meProvider).value == null
+                      ? null
+                      : () => showEditProfileSheet(context),
+                  child: Text(l10n.meEdit),
                 ),
-                onPressed: ref.watch(meProvider).value == null
-                    ? null
-                    : () => showEditProfileSheet(context),
-                child: Text(l10n.meEdit),
-              ),
+              ],
             ),
             Expanded(
               child: Align(

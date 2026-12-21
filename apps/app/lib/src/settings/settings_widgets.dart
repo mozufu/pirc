@@ -39,10 +39,10 @@ class SettingsPage extends StatelessWidget {
     }
     return Scaffold(
       backgroundColor: colors['surface.grouped'],
-      appBar: AppBar(
-        title: Text(title),
+      appBar: PircTopBar.appBar(
+        title: title,
         backgroundColor: colors['surface.grouped'],
-        actions: actions,
+        actions: actions ?? const [],
       ),
       body: Align(
         alignment: Alignment.topCenter,

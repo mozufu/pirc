@@ -544,23 +544,11 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
         if (p.state != 'archived' || p.id == potId) p,
     ];
     return Scaffold(
-      appBar: AppBar(
+      appBar: PircTopBar.appBar(
         leading: const DrawerButton(),
         centerTitle: true,
-        title: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(l10n.tabActivity, style: text.titleSmall),
-            Text(
-              l10n.activitySubtitle,
-              style: TextStyle(
-                fontSize: PircType.captionSmall.size,
-                height: 16 / PircType.captionSmall.size,
-                color: colors['text.muted'],
-              ),
-            ),
-          ],
-        ),
+        title: l10n.tabActivity,
+        subtitle: l10n.activitySubtitle,
         actions: [
           IconButton(
             key: const ValueKey('activity-kind'),

@@ -48,13 +48,13 @@ class PanelContainer extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return Scaffold(
-      appBar: AppBar(
+      appBar: PircTopBar.appBar(
         leading: IconButton(
           tooltip: l10n.close,
           icon: const Icon(LucideIcons.x),
           onPressed: onClose,
         ),
-        title: Text(l10n.panelsTitle),
+        title: l10n.panelsTitle,
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

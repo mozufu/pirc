@@ -113,9 +113,7 @@ class ConversationScreen extends ConsumerWidget {
       onPressed: () => context.go(workBackLocation(context)),
     );
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leadingWidth: searchAtStart ? 96 : null,
+      appBar: PircTopBar.appBar(
         leading: searchAtStart
             ? Row(
                 children: [
@@ -126,7 +124,7 @@ class ConversationScreen extends ConsumerWidget {
             : showBack
             ? back
             : null,
-        title: session == null
+        titleWidget: session == null
             ? null
             : InkWell(
                 key: const Key('environment-line'),
@@ -134,7 +132,7 @@ class ConversationScreen extends ConsumerWidget {
                 child: _Title(session: session),
               ),
         actions: state == null
-            ? null
+            ? const []
             : [
                 if (!searchAtStart)
                   ConversationSearchButton(onPressed: search.open),

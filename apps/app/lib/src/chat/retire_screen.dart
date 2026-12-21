@@ -10,7 +10,6 @@ import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'handover_data.dart';
 import 'handover_parts.dart';
-import 'new_pot_screen.dart';
 import 'thread_data.dart';
 
 /// Archive or delete a pot (E15–E17) in the Chat tab's content pane.
@@ -270,7 +269,7 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PotTopBar(
+            PircTopBar(
               title: l10n.retireTitle(name),
               subtitle: l10n.retireSubtitle,
               leading: TopTextButton(

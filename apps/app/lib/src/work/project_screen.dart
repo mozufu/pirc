@@ -98,14 +98,10 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
         ?.where((m) => m['id'] == workspace?.mode)
         .firstOrNull;
     final rules = mode?['project_config'] == true;
-    final text = Theme.of(context).textTheme;
-    final centered =
-        MediaQuery.sizeOf(context).width < PircBreakpoints.portrait;
     return DefaultTabController(
       length: rules ? 3 : 2,
       child: Scaffold(
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
+        appBar: PircTopBar.appBar(
           leading: widget.showBack
               ? IconButton(
                   tooltip: l10n.back,
@@ -113,27 +109,8 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
                   onPressed: () => context.go('/work'),
                 )
               : null,
-          title: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: centered
-                ? CrossAxisAlignment.center
-                : CrossAxisAlignment.start,
-            children: [
-              Text(
-                workspace?.displayName ?? '',
-                style: text.titleSmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (workspace != null)
-                Text(
-                  workspace.nodeId,
-                  style: text.labelSmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-            ],
-          ),
+          title: workspace?.displayName ?? '',
+          subtitle: workspace?.nodeId ?? '',
           actions: [
             PircActionMenu<String>(
               tooltip: l10n.moreActions,

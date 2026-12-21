@@ -12,7 +12,6 @@ import 'chat_data.dart';
 import 'chat_list_screen.dart';
 import 'group_data.dart';
 import 'handover_parts.dart';
-import 'new_pot_screen.dart';
 import 'pot_form.dart';
 
 /// New group (E32): the avatar (the members' faces, a colour or a
@@ -126,7 +125,7 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PotTopBar(
+            PircTopBar(
               title: l10n.chatNewGroup,
               subtitle: l10n.groupNewCount(members.length),
               leading: widget.showBack

@@ -247,8 +247,7 @@ class _NotificationCheckScreenState
       ),
     };
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
+      appBar: PircTopBar.appBar(
         leading: _result == CheckResult.checking
             ? null
             : IconButton(

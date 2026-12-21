@@ -10,7 +10,6 @@ import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'handover_data.dart';
 import 'handover_parts.dart';
-import 'new_pot_screen.dart';
 import 'thread_data.dart';
 
 /// A handover (E14) in the Chat tab's content pane.
@@ -173,7 +172,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PotTopBar(
+            PircTopBar(
               title: l10n.handoverTitle,
               subtitle: subtitle,
               leading: leading,

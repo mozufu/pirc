@@ -12,7 +12,6 @@ import '../format.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
 import 'combination_warning.dart';
-import 'new_pot_screen.dart';
 import 'pot_draft.dart';
 import 'pot_form.dart';
 import 'pot_pause.dart';
@@ -622,7 +621,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PotTopBar(
+            PircTopBar(
               title: l10n.potSettingsTitle(name),
               subtitle: l10n.potSettingsSubtitle,
               leading: IconButton(

@@ -408,9 +408,9 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
       data: PircTheme.of(Brightness.dark),
       child: Scaffold(
         backgroundColor: background,
-        appBar: AppBar(
+        appBar: PircTopBar.appBar(
           backgroundColor: background,
-          title: Text(widget.title),
+          title: widget.title,
           actions: [
             if (!_exited)
               TextButton(
