@@ -145,22 +145,42 @@ class _ProfileBody extends ConsumerStatefulWidget {
 
 class _ProfileBodyState extends ConsumerState<_ProfileBody> {
   PotResumeFailure? _resumeFailure;
+  bool _resuming = false;
+  bool _resumeChecking = false;
+
+  bool get _resumeBlocked =>
+      _resuming || _resumeChecking || (_resumeFailure?.unknown ?? false);
 
   Future<void> _resume() async {
-    if (!mounted) return;
-    setState(() => _resumeFailure = null);
+    if (!mounted || _resumeBlocked) return;
+    setState(() {
+      _resuming = true;
+      _resumeFailure = null;
+    });
     final failure = await resumePot(context, ref, widget.pot.id);
-    if (mounted && failure != null) {
-      setState(() => _resumeFailure = failure);
-    }
+    if (!mounted) return;
+    setState(() {
+      _resuming = false;
+      if (failure != null) _resumeFailure = failure;
+    });
   }
 
-  /// Only checks the pot's current state; never resumes it again.
-  void _checkResume() {
-    if (!mounted) return;
-    setState(() => _resumeFailure = null);
+  /// Only checks the pot's current state; never resumes it again. The unknown
+  /// resume and its notice stay until a read succeeds.
+  Future<void> _checkResume() async {
+    if (!mounted || _resumeChecking) return;
+    setState(() => _resumeChecking = true);
     ref.invalidate(potProvider(widget.pot.id));
     ref.invalidate(potsProvider);
+    try {
+      await ref.read(potProvider(widget.pot.id).future);
+      if (!mounted) return;
+      setState(() => _resumeFailure = null);
+    } on PircException {
+      // Keep the unknown resume and Check status available for another read.
+    } finally {
+      if (mounted) setState(() => _resumeChecking = false);
+    }
   }
 
   @override
@@ -211,7 +231,9 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
         ProfileAction(
           icon: paused ? LucideIcons.play : LucideIcons.pause,
           label: paused ? l10n.potActionResume : l10n.potActionPause,
-          onTap: paused ? _resume : () => showPotPauseSheet(context, pot.id),
+          onTap: paused
+              ? (_resumeBlocked ? null : _resume)
+              : () => showPotPauseSheet(context, pot.id),
         ),
       if (!archived)
         ProfileAction(
@@ -267,7 +289,9 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
                   ? l10n.checkStatus
                   : l10n.retry,
               actionKey: const ValueKey('profile-resume-action'),
-              onAction: _resumeFailure!.unknown ? _checkResume : _resume,
+              onAction: _resumeFailure!.unknown
+                  ? (_resumeChecking ? null : _checkResume)
+                  : (_resuming ? null : _resume),
             ),
           ),
         if (paused)
@@ -573,6 +597,9 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
   /// Notes with a change in flight; their buttons wait.
   final _busy = <String>{};
 
+  /// Notes whose state is being read again after an unknown change.
+  final _checking = <String>{};
+
   /// The last failure on a note, shown on that note; [unknown] is a sent
   /// change whose result is not known yet.
   final _failures = <String, ({String text, bool unknown})>{};
@@ -581,8 +608,14 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
     PotNote note,
     Future<void> Function(PotsApi pots) send,
   ) async {
+    if (!mounted) return;
     final api = ref.read(apiProvider);
     if (api == null) return;
+    if (_busy.contains(note.id) ||
+        _checking.contains(note.id) ||
+        (_failures[note.id]?.unknown ?? false)) {
+      return;
+    }
     final l10n = AppLocalizations.of(context);
     setState(() {
       _busy.add(note.id);
@@ -591,7 +624,10 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
     try {
       await send(PotsApi(api));
     } on PircException catch (error) {
-      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final routed = ref.read(connectionProvider.notifier).report(error);
+      if (!mounted) return;
+      if (routed) return;
       final conflict =
           error is ApiError &&
           error.status == 409 &&
@@ -602,9 +638,7 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
           : unknown
           ? l10n.potNoteUpdateUnknown
           : l10n.actionFailed(error.message);
-      if (mounted) {
-        setState(() => _failures[note.id] = (text: text, unknown: unknown));
-      }
+      setState(() => _failures[note.id] = (text: text, unknown: unknown));
       // The note's current state is read again after a refusal or an
       // unknown outcome; the failed change is never sent again here.
     } finally {
@@ -615,11 +649,22 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
     }
   }
 
-  /// Only reads the notes again; never changes them.
-  void _checkNote(String id) {
-    if (!mounted) return;
-    setState(() => _failures.remove(id));
+  /// Only reads the notes again; never changes them. The unknown change and
+  /// its notice stay until a read succeeds.
+  Future<void> _checkNote(String id) async {
+    if (!mounted || _checking.contains(id)) return;
+    setState(() => _checking.add(id));
     ref.invalidate(potMemoryProvider(widget.pot.id));
+    try {
+      await ref.read(potMemoryProvider(widget.pot.id).future);
+      if (!mounted) return;
+      setState(() => _failures.remove(id));
+    } on PircException {
+      // Keep the unknown note change and Check status available for another
+      // read.
+    } finally {
+      if (mounted) setState(() => _checking.remove(id));
+    }
   }
 
   Future<void> _forget(PotNote note) => _change(
@@ -688,6 +733,9 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
         clockTime(context, written, now: ref.read(clockProvider)()),
     ].join(' · ');
     final busy = _busy.contains(note.id);
+    final checking = _checking.contains(note.id);
+    final unknown = _failures[note.id]?.unknown ?? false;
+    final locked = busy || checking || unknown;
     return GroupedRow(
       key: ValueKey('note-${note.id}'),
       titleWidget: Column(
@@ -749,20 +797,20 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
                   label: note.promoted
                       ? l10n.potNoteUnpromote
                       : l10n.potNotePromote,
-                  onPressed: busy ? null : () => _promote(note),
+                  onPressed: locked ? null : () => _promote(note),
                 ),
                 _smallButton(
                   context,
                   key: ValueKey('edit-${note.id}'),
                   label: l10n.potNoteEdit,
-                  onPressed: busy ? null : () => _edit(note),
+                  onPressed: locked ? null : () => _edit(note),
                 ),
                 _smallButton(
                   context,
                   key: ValueKey('forget-${note.id}'),
                   label: l10n.potProfileForget,
                   color: colors['status.danger'],
-                  onPressed: busy ? null : () => _forget(note),
+                  onPressed: locked ? null : () => _forget(note),
                 ),
               ],
             ),
@@ -778,7 +826,9 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
                 text: failure.text,
                 actionLabel: failure.unknown ? l10n.checkStatus : null,
                 actionKey: ValueKey('note-check-${note.id}'),
-                onAction: failure.unknown ? () => _checkNote(note.id) : null,
+                onAction: failure.unknown && !checking
+                    ? () => _checkNote(note.id)
+                    : null,
               ),
             ),
         ],

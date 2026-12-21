@@ -279,36 +279,62 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
   }
 
   bool _resetting = false;
+  bool _resetTrustChecking = false;
   String? _resetTrustError;
   bool _resetTrustUnknown = false;
   bool _resetTrustConflict = false;
   PotResumeFailure? _resumeFailure;
+  bool _resuming = false;
+  bool _resumeChecking = false;
+
+  bool get _resumeBlocked =>
+      _resuming || _resumeChecking || (_resumeFailure?.unknown ?? false);
 
   Future<void> _resume() async {
-    if (!mounted) return;
-    setState(() => _resumeFailure = null);
+    if (!mounted || _resumeBlocked) return;
+    setState(() {
+      _resuming = true;
+      _resumeFailure = null;
+    });
     final failure = await resumePot(context, ref, widget.potId);
-    if (mounted && failure != null) {
-      setState(() => _resumeFailure = failure);
-    }
+    if (!mounted) return;
+    setState(() {
+      _resuming = false;
+      if (failure != null) _resumeFailure = failure;
+    });
   }
 
-  void _checkResume() {
-    if (!mounted) return;
-    setState(() => _resumeFailure = null);
+  /// Only checks the pot's current state; never resumes it again. The unknown
+  /// resume and its notice stay until a read succeeds.
+  Future<void> _checkResume() async {
+    if (!mounted || _resumeChecking) return;
+    setState(() => _resumeChecking = true);
     ref.invalidate(potProvider(widget.potId));
     ref.invalidate(potsProvider);
+    try {
+      await ref.read(potProvider(widget.potId).future);
+      if (!mounted) return;
+      setState(() => _resumeFailure = null);
+    } on PircException {
+      // Keep the unknown resume and Check status available for another read.
+    } finally {
+      if (mounted) setState(() => _resumeChecking = false);
+    }
   }
 
   /// Reset trust (security.md, Step 3): confirmed first, because the pot
   /// will not remember the conversation. Saved with the pot's revision; a
   /// 409 reads the pot again.
   Future<void> _resetTrust() async {
+    if (!mounted || _resetting || _resetTrustChecking || _resetTrustUnknown) {
+      return;
+    }
     final pot = _pot;
     final api = ref.read(apiProvider);
-    if (pot == null || api == null || _resetting) return;
+    if (pot == null || api == null) return;
     final reset = await showResetTrustDialog(context, pot.name);
     if (!reset || !mounted) return;
+    if (_resetting || _resetTrustChecking || _resetTrustUnknown) return;
     setState(() => _resetting = true);
     final pots = PotsApi(
       api,
@@ -320,17 +346,21 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
       setState(() {
         _resetting = false;
         _resetTrustError = null;
+        _resetTrustUnknown = false;
+        _resetTrustConflict = false;
         _conflicts.addAll(_adopt(fresh, force: true));
       });
       ref.invalidate(potProvider(widget.potId));
       ref.invalidate(potsProvider);
       PircHaptics.light(context);
     } on PircException catch (error) {
-      if (ref.read(connectionProvider.notifier).report(error)) {
-        if (mounted) setState(() => _resetting = false);
+      if (!mounted) return;
+      final routed = ref.read(connectionProvider.notifier).report(error);
+      if (!mounted) return;
+      if (routed) {
+        setState(() => _resetting = false);
         return;
       }
-      if (!mounted) return;
       final l10n = AppLocalizations.of(context);
       final unknown = error is TransportException;
       final conflict = error is ApiError && error.status == 409;
@@ -342,17 +372,32 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
             ? l10n.potResetTrustUnknown
             : l10n.potResetTrustFailed(error.message);
       });
-      PircHaptics.light(context);
+      if (!unknown) PircHaptics.light(context);
       ref.invalidate(potProvider(widget.potId));
       ref.invalidate(potsProvider);
     }
   }
 
-  void _checkResetTrust() {
-    if (!mounted) return;
-    setState(() => _resetTrustError = null);
+  /// Only checks the pot's current state; never resets trust again. The
+  /// unknown reset and its notice stay until a read succeeds.
+  Future<void> _checkResetTrust() async {
+    if (!mounted || _resetTrustChecking) return;
+    setState(() => _resetTrustChecking = true);
     ref.invalidate(potProvider(widget.potId));
     ref.invalidate(potsProvider);
+    try {
+      await ref.read(potProvider(widget.potId).future);
+      if (!mounted) return;
+      setState(() {
+        _resetTrustError = null;
+        _resetTrustUnknown = false;
+        _resetTrustConflict = false;
+      });
+    } on PircException {
+      // Keep the unknown reset and Check status available for another read.
+    } finally {
+      if (mounted) setState(() => _resetTrustChecking = false);
+    }
   }
 
   void _scrollToSection() {
@@ -480,7 +525,8 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                     title: paused
                         ? l10n.potSettingsResume
                         : l10n.potSettingsPause,
-                    enabled: pot.state != 'archived',
+                    enabled:
+                        pot.state != 'archived' && (!paused || !_resumeBlocked),
                     onTap: paused
                         ? _resume
                         : () => showPotPauseSheet(context, widget.potId),
@@ -507,7 +553,11 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                               now: ref.read(clockProvider)(),
                             ),
                           ),
-                    enabled: pot.state != 'archived' && !_resetting,
+                    enabled:
+                        pot.state != 'archived' &&
+                        !_resetting &&
+                        !_resetTrustChecking &&
+                        !_resetTrustUnknown,
                     onTap: _resetTrust,
                   ),
                   GroupedRow(
@@ -532,7 +582,9 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                         ? l10n.checkStatus
                         : l10n.retry,
                     actionKey: const ValueKey('settings-resume-action'),
-                    onAction: _resumeFailure!.unknown ? _checkResume : _resume,
+                    onAction: _resumeFailure!.unknown
+                        ? (_resumeChecking ? null : _checkResume)
+                        : (_resuming ? null : _resume),
                   ),
                 ),
               if (_resetTrustError != null)
@@ -551,10 +603,10 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                         : l10n.retry,
                     actionKey: const ValueKey('settings-reset-trust-action'),
                     onAction: _resetTrustUnknown
-                        ? _checkResetTrust
+                        ? (_resetTrustChecking ? null : _checkResetTrust)
                         : _resetTrustConflict
                         ? null
-                        : _resetTrust,
+                        : (_resetting ? null : _resetTrust),
                   ),
                 ),
             ],

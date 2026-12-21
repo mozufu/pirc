@@ -556,6 +556,101 @@ void main() {
       },
     );
 
+    appTest(
+      'an unknown note change keeps its notice while a delayed or failed check resolves',
+      (tester) async {
+        final fixture = PotProfileFixture();
+        final (gateway, _) = await _pump(tester, fixture);
+        final originalRead = gateway.json.remove(
+          'GET /api/pots/p-butler/memory',
+        )!;
+        Completer<ApiResponse?>? heldRead;
+        gateway.routes.insert(0, (request) {
+          if (request.method == 'GET' &&
+              request.path == '/api/pots/p-butler/memory') {
+            final held = heldRead;
+            return held != null
+                ? held.future
+                : reply(200, originalRead(request));
+          }
+          return null;
+        });
+        gateway.json['POST /api/pots/p-butler/memory/n0/promote'] = (_) =>
+            throw const TransportException('response lost');
+        await _tapKey(tester, 'promote-n0');
+        expect(find.byKey(const ValueKey('note-error-n0')), findsOneWidget);
+        final posts = gateway
+            .sent('POST', '/api/pots/p-butler/memory/n0/promote')
+            .length;
+        expect(posts, 1);
+        final reads = gateway.sent('GET', '/api/pots/p-butler/memory').length;
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        await tester.tap(find.byKey(const ValueKey('note-check-n0')));
+        await tester.pump();
+        expect(
+          gateway.sent('GET', '/api/pots/p-butler/memory').length,
+          reads + 1,
+        );
+        expect(find.byKey(const ValueKey('note-error-n0')), findsOneWidget);
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const ValueKey('note-check-n0')))
+              .onPressed,
+          isNull,
+          reason: 'a check in flight is not started again',
+        );
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const ValueKey('promote-n0')))
+              .onPressed,
+          isNull,
+          reason: 'the note waits while its state is read',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('note-check-n0')),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        expect(
+          gateway.sent('GET', '/api/pots/p-butler/memory').length,
+          reads + 1,
+        );
+        expect(
+          gateway.sent('POST', '/api/pots/p-butler/memory/n0/promote').length,
+          posts,
+        );
+
+        pending.completeError(const TransportException('still lost'));
+        heldRead = null;
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('note-error-n0')), findsOneWidget);
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const ValueKey('note-check-n0')))
+              .onPressed,
+          isNotNull,
+        );
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const ValueKey('promote-n0')))
+              .onPressed,
+          isNull,
+        );
+        expect(
+          gateway.sent('POST', '/api/pots/p-butler/memory/n0/promote').length,
+          posts,
+        );
+
+        await _tapKey(tester, 'note-check-n0');
+        expect(find.byKey(const ValueKey('note-error-n0')), findsNothing);
+        expect(
+          gateway.sent('POST', '/api/pots/p-butler/memory/n0/promote').length,
+          posts,
+        );
+      },
+    );
+
     appTest('a refused note change stays on the note with its reason', (
       tester,
     ) async {
@@ -1001,6 +1096,94 @@ void main() {
   );
 
   appTest(
+    'an unknown resume keeps its notice while a delayed or failed check resolves',
+    (tester) async {
+      final fixture = PotProfileFixture();
+      fixture.pot = {...fixture.pot, 'state': 'paused'};
+      fixture.pots[0]['state'] = 'paused';
+      final (gateway, _) = await _pump(tester, fixture);
+      final originalRead = gateway.json.remove('GET /api/pots/p-butler')!;
+      Completer<ApiResponse?>? heldRead;
+      gateway.routes.insert(0, (request) {
+        if (request.method == 'GET' && request.path == '/api/pots/p-butler') {
+          final held = heldRead;
+          return held != null ? held.future : reply(200, originalRead(request));
+        }
+        return null;
+      });
+      gateway.json['POST /api/pots/p-butler/resume'] = (_) =>
+          throw const TransportException('response lost');
+      await _tap(tester, _action('Resume'));
+      expect(
+        find.byKey(const ValueKey('profile-resume-error')),
+        findsOneWidget,
+      );
+      final posts = gateway.sent('POST', '/api/pots/p-butler/resume').length;
+      expect(posts, 1);
+      final reads = gateway.sent('GET', '/api/pots/p-butler').length;
+      final pending = Completer<ApiResponse?>();
+      heldRead = pending;
+      await tester.tap(find.byKey(const ValueKey('profile-resume-action')));
+      await tester.pump();
+      expect(gateway.sent('GET', '/api/pots/p-butler').length, reads + 1);
+      expect(
+        find.byKey(const ValueKey('profile-resume-error')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('profile-resume-action')),
+            )
+            .onPressed,
+        isNull,
+      );
+      final header = tester.widget<ProfileHeader>(find.byType(ProfileHeader));
+      expect(
+        header.actions.firstWhere((a) => a.label == 'Resume').onTap,
+        isNull,
+        reason: 'an unknown resume is not sent again',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('profile-resume-action')),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(gateway.sent('GET', '/api/pots/p-butler').length, reads + 1);
+      expect(gateway.sent('POST', '/api/pots/p-butler/resume').length, posts);
+
+      pending.completeError(const TransportException('still lost'));
+      heldRead = null;
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('profile-resume-error')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('profile-resume-action')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<ProfileHeader>(find.byType(ProfileHeader))
+            .actions
+            .firstWhere((a) => a.label == 'Resume')
+            .onTap,
+        isNull,
+      );
+      expect(gateway.sent('POST', '/api/pots/p-butler/resume').length, posts);
+
+      await _tap(tester, find.byKey(const ValueKey('profile-resume-action')));
+      expect(find.byKey(const ValueKey('profile-resume-error')), findsNothing);
+      expect(gateway.sent('POST', '/api/pots/p-butler/resume').length, posts);
+    },
+  );
+
+  appTest(
     'a resume page disposed while its request is pending ignores the failure',
     (tester) async {
       final fixture = PotProfileFixture();
@@ -1415,6 +1598,133 @@ void main() {
           find.byKey(const ValueKey('settings-reset-trust-error')),
           findsNothing,
         );
+      },
+    );
+
+    appTest(
+      'an unknown reset trust keeps its notice while a delayed or failed check resolves',
+      (tester) async {
+        final calls = <MethodCall>[];
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'HapticFeedback.vibrate') calls.add(call);
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        final fixture = PotProfileFixture();
+        fixture.pot['contextTrust'] = 'external';
+        fixture.pot['contextExternalSince'] = at(9, 30);
+        final (gateway, _) = await _pump(tester, fixture, location: _settings);
+        final originalRead = gateway.json.remove('GET /api/pots/p-butler')!;
+        Completer<ApiResponse?>? heldRead;
+        gateway.routes.insert(0, (request) {
+          if (request.method == 'GET' && request.path == '/api/pots/p-butler') {
+            final held = heldRead;
+            return held != null
+                ? held.future
+                : reply(200, originalRead(request));
+          }
+          return null;
+        });
+        gateway.json['POST /api/pots/p-butler/reset-trust'] = (_) =>
+            throw const TransportException('response lost');
+        await _tapKey(tester, 'settings-reset-trust');
+        await _tapKey(tester, 'confirm-reset-trust');
+        expect(
+          find.byKey(const ValueKey('settings-reset-trust-error')),
+          findsOneWidget,
+        );
+        expect(calls, isEmpty, reason: 'an unknown reset trust does not buzz');
+        final posts = gateway
+            .sent('POST', '/api/pots/p-butler/reset-trust')
+            .length;
+        expect(posts, 1);
+        final reads = gateway.sent('GET', '/api/pots/p-butler').length;
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('settings-reset-trust-action')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('settings-reset-trust-action')),
+        );
+        await tester.pump();
+        expect(gateway.sent('GET', '/api/pots/p-butler').length, reads + 1);
+        expect(
+          find.byKey(const ValueKey('settings-reset-trust-error')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('settings-reset-trust-action')),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<GroupedRow>(
+                find.byKey(const ValueKey('settings-reset-trust')),
+              )
+              .enabled,
+          isFalse,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('settings-reset-trust-action')),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        expect(gateway.sent('GET', '/api/pots/p-butler').length, reads + 1);
+        expect(
+          gateway.sent('POST', '/api/pots/p-butler/reset-trust').length,
+          posts,
+        );
+
+        pending.completeError(const TransportException('still lost'));
+        heldRead = null;
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('settings-reset-trust-error')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('settings-reset-trust-action')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(
+          tester
+              .widget<GroupedRow>(
+                find.byKey(const ValueKey('settings-reset-trust')),
+              )
+              .enabled,
+          isFalse,
+        );
+        expect(
+          gateway.sent('POST', '/api/pots/p-butler/reset-trust').length,
+          posts,
+        );
+
+        await _tapKey(tester, 'settings-reset-trust-action');
+        expect(
+          find.byKey(const ValueKey('settings-reset-trust-error')),
+          findsNothing,
+        );
+        expect(
+          gateway.sent('POST', '/api/pots/p-butler/reset-trust').length,
+          posts,
+        );
+        expect(calls, isEmpty);
       },
     );
 
