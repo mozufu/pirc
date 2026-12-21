@@ -56,7 +56,9 @@ class _GroupConversationScreenState
   late final ComposerDrafts _drafts;
   late final String _draftKey;
   late final TextEditingController _draft;
+  int _draftEpoch = 0;
   int _draftVersion = 0;
+  bool _posting = false;
   String _lastDraftText = '';
   TextRange _lastDraftComposing = TextRange.empty;
   List<RefusedWake> _refused = const [];
@@ -87,6 +89,7 @@ class _GroupConversationScreenState
     super.initState();
     _drafts = ref.read(composerDraftsProvider);
     _draftKey = 'group:${widget.threadId}';
+    _draftEpoch = _drafts.epoch;
     final restored = _drafts.text(_draftKey);
     _draft = restored == null
         ? TextEditingController()
@@ -96,7 +99,7 @@ class _GroupConversationScreenState
     final targets = _drafts.extra(_draftKey, 'targets');
     if (targets is GroupTargets) _targets = targets;
     _draft.addListener(_rememberDraft);
-    _drafts.addListener(_onDraftsCleared);
+    _drafts.addListener(_onDraftsChanged);
   }
 
   void _rememberDraft() {
@@ -110,17 +113,24 @@ class _GroupConversationScreenState
     _drafts.setText(_draftKey, value);
   }
 
-  void _onDraftsCleared() {
-    if (!mounted || _drafts.text(_draftKey) != null) return;
-    if (_draft.value.text.isNotEmpty ||
-        _draft.value.composing != TextRange.empty) {
+  void _onDraftsChanged() {
+    if (!mounted) return;
+    final accountChanged = _drafts.epoch != _draftEpoch;
+    _draftEpoch = _drafts.epoch;
+    final textCleared = accountChanged || _drafts.text(_draftKey) == null;
+    final targetsCleared =
+        accountChanged || _drafts.extra(_draftKey, 'targets') == null;
+    if (textCleared &&
+        (_draft.value.text.isNotEmpty ||
+            _draft.value.composing != TextRange.empty)) {
       _draft.value = TextEditingValue.empty;
     }
-    if (_mentionOpen) ComposerOverlays.unregister(this);
-    if (!_targets.isEmpty || _mentionOpen) {
+    if (accountChanged && _mentionOpen) ComposerOverlays.unregister(this);
+    if ((targetsCleared && !_targets.isEmpty) ||
+        (accountChanged && _mentionOpen)) {
       setState(() {
-        _targets = const GroupTargets();
-        _mentionOpen = false;
+        if (targetsCleared) _targets = const GroupTargets();
+        if (accountChanged) _mentionOpen = false;
       });
     }
   }
@@ -154,7 +164,7 @@ class _GroupConversationScreenState
   @override
   void dispose() {
     ComposerOverlays.unregister(this);
-    _drafts.removeListener(_onDraftsCleared);
+    _drafts.removeListener(_onDraftsChanged);
     _draft.removeListener(_rememberDraft);
     _draft.dispose();
     super.dispose();
@@ -162,20 +172,27 @@ class _GroupConversationScreenState
 
   /// Sends the kept draft again (never automatically).
   Future<void> _retry() async {
+    if (_posting) return;
     final controller = _draft;
     final body = controller.text.trim();
     if (body.isEmpty) return;
     final version = _draftVersion;
+    final epoch = _drafts.epoch;
     if (await _send(body) &&
         mounted &&
         identical(_draft, controller) &&
-        _draftVersion == version) {
+        _draftVersion == version &&
+        _drafts.epoch == epoch) {
       controller.clear();
     }
   }
 
   Future<bool> _send(String body) async {
+    if (_posting) return false;
+    _posting = true;
     final targets = _targets.within(_memberIds);
+    final textVersion = _drafts.textVersion(_draftKey);
+    final targetsVersion = _drafts.extraVersion(_draftKey, 'targets');
     if (_mentionOpen) ComposerOverlays.unregister(this);
     setState(() {
       _notSent = false;
@@ -189,12 +206,17 @@ class _GroupConversationScreenState
         mentions: targets.all ? const [] : targets.mentions,
         all: targets.all,
       );
+      _drafts.clearTextIfVersion(_draftKey, textVersion);
+      final targetsCleared = _drafts.clearExtraIfVersion(
+        _draftKey,
+        'targets',
+        targetsVersion,
+      );
       if (mounted) {
         setState(() {
           _refused = posted.refused;
-          _targets = const GroupTargets();
+          if (targetsCleared) _targets = const GroupTargets();
         });
-        _saveTargets(const GroupTargets());
       }
       return true;
     } on PircException catch (error) {
@@ -211,6 +233,8 @@ class _GroupConversationScreenState
     } on NotConnected {
       if (mounted) setState(() => _notSent = true);
       return false;
+    } finally {
+      _posting = false;
     }
   }
 

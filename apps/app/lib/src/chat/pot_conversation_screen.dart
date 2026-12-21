@@ -57,7 +57,9 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
   late final ComposerDrafts _drafts;
   late final String _draftKey;
   late final TextEditingController _draft;
+  int _draftEpoch = 0;
   int _draftVersion = 0;
+  bool _posting = false;
   String _lastDraftText = '';
   TextRange _lastDraftComposing = TextRange.empty;
   List<RefusedWake> _refused = const [];
@@ -73,6 +75,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     super.initState();
     _drafts = ref.read(composerDraftsProvider);
     _draftKey = 'pot:${widget.chatKey}';
+    _draftEpoch = _drafts.epoch;
     final restored = _drafts.text(_draftKey);
     _draft = restored == null
         ? TextEditingController()
@@ -80,7 +83,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     _lastDraftText = _draft.text;
     _lastDraftComposing = _draft.value.composing;
     _draft.addListener(_rememberDraft);
-    _drafts.addListener(_onDraftsCleared);
+    _drafts.addListener(_onDraftsChanged);
   }
 
   void _rememberDraft() {
@@ -94,8 +97,11 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     _drafts.setText(_draftKey, value);
   }
 
-  void _onDraftsCleared() {
-    if (!mounted || _drafts.text(_draftKey) != null) return;
+  void _onDraftsChanged() {
+    if (!mounted) return;
+    final accountChanged = _drafts.epoch != _draftEpoch;
+    _draftEpoch = _drafts.epoch;
+    if (!accountChanged && _drafts.text(_draftKey) != null) return;
     if (_draft.value.text.isNotEmpty ||
         _draft.value.composing != TextRange.empty) {
       _draft.value = TextEditingValue.empty;
@@ -104,7 +110,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
 
   @override
   void dispose() {
-    _drafts.removeListener(_onDraftsCleared);
+    _drafts.removeListener(_onDraftsChanged);
     _draft.removeListener(_rememberDraft);
     _draft.dispose();
     super.dispose();
@@ -112,19 +118,25 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
 
   /// Sends the kept draft again (never automatically).
   Future<void> _retry() async {
+    if (_posting) return;
     final controller = _draft;
     final body = controller.text.trim();
     if (body.isEmpty) return;
     final version = _draftVersion;
+    final epoch = _drafts.epoch;
     if (await _send(body) &&
         mounted &&
         identical(_draft, controller) &&
-        _draftVersion == version) {
+        _draftVersion == version &&
+        _drafts.epoch == epoch) {
       controller.clear();
     }
   }
 
   Future<bool> _send(String body) async {
+    if (_posting) return false;
+    _posting = true;
+    final textVersion = _drafts.textVersion(_draftKey);
     setState(() {
       _notSent = false;
       _postError = null;
@@ -132,6 +144,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     });
     try {
       final posted = await _controller.post(body);
+      _drafts.clearTextIfVersion(_draftKey, textVersion);
       if (mounted) setState(() => _refused = posted.refused);
       return true;
     } on PircException catch (error) {
@@ -148,6 +161,8 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     } on NotConnected {
       if (mounted) setState(() => _notSent = true);
       return false;
+    } finally {
+      _posting = false;
     }
   }
 

@@ -5,6 +5,34 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../cache/snapshot_reads.dart';
 import '../work/composer/attachments.dart';
 
+/// Identifies one draft value inside one account epoch.
+///
+/// An in-flight send captures the version it sent and clears the stored draft
+/// only if the same version is still current, so a late success never drops a
+/// newer edit or another account's draft after [ComposerDrafts.clearAll].
+@immutable
+class ComposerDraftVersion {
+  const ComposerDraftVersion(this.epoch, this.revision);
+
+  /// The account scope when the draft was captured.
+  final int epoch;
+
+  /// The content revision within [epoch]; 0 means the slot was empty.
+  final int revision;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ComposerDraftVersion &&
+      other.epoch == epoch &&
+      other.revision == revision;
+
+  @override
+  int get hashCode => Object.hash(epoch, revision);
+
+  @override
+  String toString() => 'ComposerDraftVersion($epoch, $revision)';
+}
+
 /// In-memory composer work for one signed-in Gateway account.
 ///
 /// Values are plain data (text with its cursor, selection and IME
@@ -16,23 +44,48 @@ import '../work/composer/attachments.dart';
 /// account's unsaved input is never shown to another.
 class ComposerDrafts extends ChangeNotifier {
   final _text = <String, TextEditingValue>{};
+  final _textRevision = <String, int>{};
   final _attachments = <String, List<PendingAttachment>>{};
   final _extra = <String, Object?>{};
+  final _extraRevision = <String, int>{};
   int _epoch = 0;
+  int _revision = 0;
 
   /// Bumped whenever the account scope ends and all drafts are dropped.
   int get epoch => _epoch;
 
   TextEditingValue? text(String key) => _text[key];
 
+  /// The current version of [key]'s text draft in this account epoch.
+  ComposerDraftVersion textVersion(String key) =>
+      ComposerDraftVersion(_epoch, _textRevision[key] ?? 0);
+
   void setText(String key, TextEditingValue value) {
-    if (value.text.isEmpty &&
-        value.selection == TextSelection.collapsed(offset: -1) &&
-        value.composing == TextRange.empty) {
+    if (value.text.isEmpty && value.composing == TextRange.empty) {
       _text.remove(key);
+      _textRevision.remove(key);
       return;
     }
+    final previous = _text[key];
+    if (previous == null ||
+        previous.text != value.text ||
+        previous.composing != value.composing) {
+      _textRevision[key] = ++_revision;
+    }
     _text[key] = value;
+  }
+
+  /// Clears [key]'s text draft only if it still matches [version]; returns
+  /// whether the draft was cleared or already absent at that version.
+  bool clearTextIfVersion(String key, ComposerDraftVersion version) {
+    if (version.epoch != _epoch ||
+        (_textRevision[key] ?? 0) != version.revision) {
+      return false;
+    }
+    final removed = _text.remove(key) != null;
+    _textRevision.remove(key);
+    if (removed) notifyListeners();
+    return true;
   }
 
   List<PendingAttachment>? attachments(String key) {
@@ -50,28 +103,58 @@ class ComposerDrafts extends ChangeNotifier {
 
   Object? extra(String key, String name) => _extra['$key\u0000$name'];
 
+  /// The current version of one extra slot in this account epoch.
+  ComposerDraftVersion extraVersion(String key, String name) {
+    final slot = '$key\u0000$name';
+    return ComposerDraftVersion(_epoch, _extraRevision[slot] ?? 0);
+  }
+
   void setExtra(String key, String name, Object? value) {
     final slot = '$key\u0000$name';
     if (value == null) {
       _extra.remove(slot);
-    } else {
-      _extra[slot] = value;
+      _extraRevision.remove(slot);
+      return;
     }
+    _extraRevision[slot] = ++_revision;
+    _extra[slot] = value;
+  }
+
+  /// Clears one extra slot only if it still matches [version]; returns
+  /// whether the slot was cleared or already absent at that version.
+  bool clearExtraIfVersion(
+    String key,
+    String name,
+    ComposerDraftVersion version,
+  ) {
+    final slot = '$key\u0000$name';
+    if (version.epoch != _epoch ||
+        (_extraRevision[slot] ?? 0) != version.revision) {
+      return false;
+    }
+    final removed = _extra.remove(slot) != null;
+    _extraRevision.remove(slot);
+    if (removed) notifyListeners();
+    return true;
   }
 
   /// Drops everything remembered for one composer (for example after its new
   /// conversation was created).
   void remove(String key) {
     _text.remove(key);
+    _textRevision.remove(key);
     _attachments.remove(key);
     _extra.removeWhere((slot, _) => slot.startsWith('$key\u0000'));
+    _extraRevision.removeWhere((slot, _) => slot.startsWith('$key\u0000'));
   }
 
   void clearAll() {
     _epoch++;
     _text.clear();
+    _textRevision.clear();
     _attachments.clear();
     _extra.clear();
+    _extraRevision.clear();
     notifyListeners();
   }
 }
