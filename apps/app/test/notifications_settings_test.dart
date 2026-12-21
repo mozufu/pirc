@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/platform/notifications.dart';
@@ -9,6 +12,48 @@ import 'package:pirc_ui/pirc_ui.dart';
 import 'support/harness.dart';
 
 final _now = DateTime(2026, 11, 25, 9);
+
+List<MethodCall> _recordHaptics(WidgetTester tester) {
+  final calls = <MethodCall>[];
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+    if (call.method == 'HapticFeedback.vibrate') calls.add(call);
+    return null;
+  });
+  addTearDown(
+    () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+  );
+  return calls;
+}
+
+/// A push platform whose enable request never resolves until its test does.
+class _PendingPush extends FakePush {
+  _PendingPush()
+    : super(current: const PushStatus(PushState.off, timeZone: 'UTC'));
+
+  final pending = Completer<PushStatus>();
+  int enables = 0;
+
+  @override
+  Future<PushStatus> enable(String distributor) {
+    enables++;
+    return pending.future;
+  }
+}
+
+/// A push platform that loses the response when enabling.
+class _LosingPush extends FakePush {
+  _LosingPush()
+    : super(current: const PushStatus(PushState.off, timeZone: 'UTC'));
+
+  int enables = 0;
+
+  @override
+  Future<PushStatus> enable(String distributor) async {
+    enables++;
+    throw const TransportException('response lost');
+  }
+}
 
 Map<String, Object?> _phone({
   int revision = 4,
@@ -423,6 +468,384 @@ void main() {
     expect(find.text('Send a test'), findsOneWidget);
     expect(find.byKey(const Key('push-switch')), findsNothing);
     expect(find.text('Needs you'), findsNothing);
+  });
+
+  appTest(
+    'an unknown notification setting keeps its notice while a delayed or failed check resolves',
+    (tester) async {
+      Completer<ApiResponse?>? heldRead;
+      final g = _gateway(
+        patch: (_) => throw const TransportException('response lost'),
+      );
+      g.json.remove('GET /api/push');
+      g.routes.insert(0, (request) {
+        if (request.method == 'GET' && request.path == '/api/push') {
+          final held = heldRead;
+          return held != null
+              ? held.future
+              : reply(200, {
+                  'publicKey': 'KEY',
+                  'subscriptions': [_phone()],
+                });
+        }
+        return null;
+      });
+      await _open(tester, gateway: g);
+      await _pick(tester, 'level-done', 'Off');
+      expect(find.byKey(const ValueKey('notifications-error')), findsOneWidget);
+      final patches = g
+          .sent('PATCH', '/api/push/subscriptions/push-phone')
+          .length;
+      expect(patches, 1);
+      final reads = g.sent('GET', '/api/push').length;
+
+      final pending = Completer<ApiResponse?>();
+      heldRead = pending;
+      await tester.tap(
+        find.byKey(const ValueKey('notifications-error-action')),
+      );
+      await tester.pump();
+      expect(g.sent('GET', '/api/push').length, reads + 1);
+      expect(find.byKey(const ValueKey('notifications-error')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('notifications-error-action')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<PircSelectField<String>>(
+              find.byKey(const Key('level-done')),
+            )
+            .enabled,
+        isFalse,
+      );
+      expect(
+        tester
+            .widget<SwitchListTile>(find.byKey(const Key('quiet-hours')))
+            .onChanged,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<SwitchListTile>(find.byKey(const Key('push-switch')))
+            .onChanged,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('send-test')))
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Remove'))
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('notifications-error-action')),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(g.sent('GET', '/api/push').length, reads + 1);
+      expect(
+        g.sent('PATCH', '/api/push/subscriptions/push-phone').length,
+        patches,
+      );
+
+      final failed = pending;
+      heldRead = null;
+      failed.completeError(const TransportException('still lost'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('notifications-error')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('notifications-error-action')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<PircSelectField<String>>(
+              find.byKey(const Key('level-done')),
+            )
+            .enabled,
+        isFalse,
+      );
+      expect(
+        g.sent('PATCH', '/api/push/subscriptions/push-phone').length,
+        patches,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('notifications-error-action')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('notifications-error')), findsNothing);
+      expect(
+        tester
+            .widget<PircSelectField<String>>(
+              find.byKey(const Key('level-done')),
+            )
+            .enabled,
+        isTrue,
+      );
+      expect(
+        g.sent('PATCH', '/api/push/subscriptions/push-phone').length,
+        patches,
+      );
+      expect(g.sent('GET', '/api/push').length, greaterThan(reads));
+    },
+  );
+
+  appTest(
+    'an unknown test push keeps its warning when a check fails and never claims delivery',
+    (tester) async {
+      final g = await _open(tester);
+      g.json['POST /api/push/test'] = (_) =>
+          throw const TransportException('response lost');
+      await tester.tap(find.byKey(const Key('send-test')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('notifications-error')), findsOneWidget);
+      expect(
+        find.text(
+          'Not sure the test notification was sent. Check this phone\'s '
+          'notifications.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(PircToast), findsNothing);
+      expect(find.textContaining('Sent to'), findsNothing);
+      final posts = g.sent('POST', '/api/push/test').length;
+      expect(posts, 1);
+      final reads = g.sent('GET', '/api/push').length;
+
+      final originalRead = g.json.remove('GET /api/push')!;
+      final pending = Completer<ApiResponse?>();
+      g.routes.insert(0, (request) {
+        if (request.method == 'GET' && request.path == '/api/push') {
+          return pending.future;
+        }
+        return null;
+      });
+      await tester.tap(
+        find.byKey(const ValueKey('notifications-error-action')),
+      );
+      await tester.pump();
+      expect(g.sent('GET', '/api/push').length, reads + 1);
+      expect(find.byKey(const ValueKey('notifications-error')), findsOneWidget);
+      pending.completeError(const TransportException('still lost'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('notifications-error')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('notifications-error-action')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(find.byType(PircToast), findsNothing);
+      expect(g.sent('POST', '/api/push/test').length, posts);
+
+      g.routes.clear();
+      g.routes.insert(
+        0,
+        (request) => request.method == 'GET' && request.path == '/api/push'
+            ? reply(200, originalRead(request))
+            : null,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('notifications-error-action')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('notifications-error')), findsNothing);
+      expect(find.byType(PircToast), findsNothing);
+      expect(find.textContaining('Sent to'), findsNothing);
+      expect(g.sent('POST', '/api/push/test').length, posts);
+    },
+  );
+
+  for (final fails in [false, true]) {
+    appTest('a test push disposed while pending ignores the '
+        '${fails ? 'failure' : 'success'} safely', (tester) async {
+      final g = await _open(tester);
+      final pending = Completer<ApiResponse?>();
+      g.json.remove('POST /api/push/test');
+      g.routes.insert(0, (request) {
+        if (request.method == 'POST' && request.path == '/api/push/test') {
+          return pending.future;
+        }
+        return null;
+      });
+      await tester.tap(find.byKey(const Key('send-test')));
+      await tester.pump();
+      expect(g.sent('POST', '/api/push/test'), hasLength(1));
+      await disposeApp(tester);
+      if (fails) {
+        pending.completeError(const TransportException('response lost'));
+      } else {
+        pending.complete(reply(200, {'delivered': 1}));
+      }
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(PircToast), findsNothing);
+      expect(g.sent('POST', '/api/push/test'), hasLength(1));
+    });
+
+    appTest('a notification setting disposed while pending ignores the '
+        '${fails ? 'failure' : 'success'} safely', (tester) async {
+      final pending = Completer<ApiResponse?>();
+      final g = await _open(
+        tester,
+        gateway: _gateway(patch: (_) => throw const TransportException('x')),
+      );
+      g.json.remove('PATCH /api/push/subscriptions/push-phone');
+      g.routes.insert(0, (request) {
+        if (request.method == 'PATCH' &&
+            request.path == '/api/push/subscriptions/push-phone') {
+          return pending.future;
+        }
+        return null;
+      });
+      await _pick(tester, 'level-done', 'Off');
+      expect(
+        g.sent('PATCH', '/api/push/subscriptions/push-phone'),
+        hasLength(1),
+      );
+      await disposeApp(tester);
+      if (fails) {
+        pending.completeError(const TransportException('response lost'));
+      } else {
+        pending.complete(
+          reply(200, {
+            'subscription': {..._phone(), 'revision': 5},
+          }),
+        );
+      }
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(
+        g.sent('PATCH', '/api/push/subscriptions/push-phone'),
+        hasLength(1),
+      );
+    });
+
+    appTest('a push switch disposed while pending ignores the '
+        '${fails ? 'failure' : 'success'} safely', (tester) async {
+      final push = _PendingPush();
+      final g = await _open(
+        tester,
+        gateway: _gateway(targets: const []),
+        push: push,
+      );
+      await tester.tap(find.byKey(const Key('push-switch')));
+      await tester.pump();
+      expect(push.enables, 1);
+      await disposeApp(tester);
+      if (fails) {
+        push.pending.completeError(const TransportException('response lost'));
+      } else {
+        push.pending.complete(
+          const PushStatus(
+            PushState.on,
+            distributor: 'io.heckel.ntfy',
+            subscriptionId: 'push-phone',
+            timeZone: 'Asia/Taipei',
+          ),
+        );
+      }
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(push.enables, 1);
+      expect(
+        g.sent('GET', '/api/push'),
+        hasLength(1),
+        reason: 'only the page load',
+      );
+    });
+  }
+
+  appTest('a notification save only buzzes on success or explicit refusal', (
+    tester,
+  ) async {
+    final calls = _recordHaptics(tester);
+    var mode = 'unknown';
+    final g = _gateway();
+    g.json['PATCH /api/push/subscriptions/push-phone'] = (request) {
+      switch (mode) {
+        case 'unknown':
+          throw const TransportException('response lost');
+        case 'refusal':
+          return apiError(500, 'internal', 'secret raw');
+        default:
+          return {
+            'subscription': {
+              ..._phone(),
+              'quietHours': {'start': '22:00', 'end': '07:00'},
+              'revision': 5,
+            },
+          };
+      }
+    };
+    await _open(tester, gateway: g);
+    await tester.tap(find.byKey(const Key('quiet-hours')));
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty);
+    expect(find.byKey(const ValueKey('notifications-error')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('notifications-error-action')));
+    await tester.pumpAndSettle();
+    mode = 'refusal';
+    await tester.tap(find.byKey(const Key('quiet-hours')));
+    await tester.pumpAndSettle();
+    expect(calls, hasLength(1));
+    mode = 'success';
+    await tester.tap(find.byKey(const Key('quiet-hours')));
+    await tester.pumpAndSettle();
+    expect(calls, hasLength(2));
+    expect(find.byKey(const ValueKey('notifications-error')), findsNothing);
+  });
+
+  appTest('an unknown push switch outcome does not buzz or enable retry', (
+    tester,
+  ) async {
+    final calls = _recordHaptics(tester);
+    final push = _LosingPush();
+    await _open(
+      tester,
+      gateway: _gateway(targets: const []),
+      push: push,
+    );
+    await tester.tap(find.byKey(const Key('push-switch')));
+    await tester.pumpAndSettle();
+    expect(push.enables, 1);
+    expect(calls, isEmpty);
+    expect(
+      find.text(
+        'Not sure the notification setting reached the Gateway. The current '
+        'values were read again.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Check status'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+    expect(
+      tester
+          .widget<SwitchListTile>(find.byKey(const Key('push-switch')))
+          .onChanged,
+      isNull,
+    );
+    await tester.tap(find.byKey(const ValueKey('notifications-error-action')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('notifications-error')), findsNothing);
+    expect(push.enables, 1);
   });
 }
 

@@ -58,6 +58,11 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
   String? _failure;
   bool _failureUnknown = false;
   VoidCallback? _failureRetry;
+  bool _checking = false;
+  bool _testing = false;
+  final _removing = <String>{};
+
+  bool get _blocked => _checking || _failureUnknown;
 
   /// This phone's target as the last save or conflict gave it.
   Map<String, Object?>? _saved;
@@ -98,18 +103,24 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     super.dispose();
   }
 
-  Future<void> _loadPush() async {
+  Future<void> _refreshPushState() async {
+    if (!mounted) return;
     final push = _platform;
     if (push == null) return;
+    final status = await push.status();
+    final distributors = await push.distributors();
+    if (!mounted) return;
+    setState(() {
+      _push = status;
+      _distributors = distributors;
+      _chosen = status.distributor ?? _chosen;
+    });
+  }
+
+  Future<void> _loadPush() async {
+    if (_platform == null) return;
     try {
-      final status = await push.status();
-      final distributors = await push.distributors();
-      if (!mounted) return;
-      setState(() {
-        _push = status;
-        _distributors = distributors;
-        _chosen = status.distributor ?? _chosen;
-      });
+      await _refreshPushState();
     } on Exception {
       // No channel (another platform build): the page shows no push.
     }
@@ -140,20 +151,34 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     });
   }
 
-  void _clearFailure() {
-    if (!mounted || _failure == null) return;
-    setState(() {
-      _failure = null;
-      _failureUnknown = false;
-      _failureRetry = null;
-    });
-  }
-
-  /// Only reads the push state again; never repeats the failed request.
-  void _checkPush() {
-    _clearFailure();
+  /// Only reads the push state again; never repeats the failed request. The
+  /// warning and disabled actions stay until both reads succeed.
+  Future<void> _checkPush() async {
+    if (!mounted ||
+        _checking ||
+        _switching ||
+        _saving ||
+        _testing ||
+        _removing.isNotEmpty) {
+      return;
+    }
+    setState(() => _checking = true);
     ref.invalidate(pushTargetsProvider);
-    unawaited(_loadPush());
+    try {
+      await ref.read(pushTargetsProvider.future);
+      if (!mounted) return;
+      await _refreshPushState();
+      if (!mounted) return;
+      setState(() {
+        _failure = null;
+        _failureUnknown = false;
+        _failureRetry = null;
+      });
+    } catch (_) {
+      // Keep the unknown outcome and Check status available for another read.
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   /// The distributor push would use: the chosen one, or the only one.
@@ -166,12 +191,17 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
   }
 
   Future<void> _setPush(bool on) async {
+    if (!mounted || _switching || _blocked) return;
     final push = _platform;
     if (push == null) return;
     final distributor = _distributor;
     if (on && distributor == null) return;
-    _clearFailure();
-    setState(() => _switching = true);
+    setState(() {
+      _switching = true;
+      _failure = null;
+      _failureUnknown = false;
+      _failureRetry = null;
+    });
     try {
       if (on) {
         // The permission is asked from this page (or at the first question).
@@ -182,23 +212,35 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
             !permission.granted &&
             permission.canAsk) {
           final answer = await system.requestPermission();
-          if (mounted) setState(() => _permission = answer);
+          if (!mounted) return;
+          setState(() => _permission = answer);
         }
         final status = await push.enable(distributor!);
-        if (mounted) setState(() => _push = status);
+        if (!mounted) return;
+        setState(() => _push = status);
       } else {
         final status = await push.disable();
-        if (mounted) setState(() => _push = status);
+        if (!mounted) return;
+        setState(() => _push = status);
       }
+      PircHaptics.light(context);
       ref.invalidate(pushTargetsProvider);
     } on Exception catch (error) {
+      if (!mounted) return;
       if (error is PircException &&
           ref.read(connectionProvider.notifier).report(error)) {
         return;
       }
       if (!mounted) return;
       final l10n = AppLocalizations.of(context);
-      _fail(l10n.pushSettingFailed, retry: () => unawaited(_setPush(on)));
+      final unknown = error is TransportException;
+      _fail(
+        unknown ? l10n.pushSettingUnknown : l10n.pushSettingFailed,
+        unknown: unknown,
+        retry: unknown ? null : () => unawaited(_setPush(on)),
+      );
+      if (!unknown) PircHaptics.light(context);
+      ref.invalidate(pushTargetsProvider);
       unawaited(_loadPush());
     } finally {
       if (mounted) setState(() => _switching = false);
@@ -206,6 +248,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
   }
 
   Future<void> _chooseDistributor(String id) async {
+    if (!mounted || _blocked) return;
     setState(() => _chosen = id);
     // A running registration moves to the new distributor.
     if (_push?.state != PushState.off) await _setPush(true);
@@ -222,26 +265,41 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     final system = _system;
     if (system == null) return;
     final overlay = await system.setOverlay(on);
-    if (mounted) setState(() => _overlay = overlay);
+    if (!mounted) return;
+    setState(() => _overlay = overlay);
+    PircHaptics.light(context);
   }
 
   Future<void> _sendTest() async {
+    if (!mounted || _testing || _blocked) return;
     final l10n = AppLocalizations.of(context);
-    _clearFailure();
+    setState(() {
+      _testing = true;
+      _failure = null;
+      _failureUnknown = false;
+      _failureRetry = null;
+    });
     try {
       final count = await PushApi(ref.read(apiProvider)!).sendTest();
-      if (mounted) {
-        showPircToast(context, l10n.pushSent(count));
-      }
+      if (!mounted) return;
+      showPircToast(context, l10n.pushSent(count));
+      PircHaptics.light(context);
     } on PircException catch (error) {
+      if (!mounted) return;
       if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
       final unknown = error is TransportException;
+      // There is no receipt route for a test push; the warning asks the
+      // person to check this phone rather than claiming it arrived.
       _fail(
         unknown ? l10n.pushTestUnknown : l10n.pushTestFailed,
         unknown: unknown,
         retry: unknown ? null : _sendTest,
       );
+      if (!unknown) PircHaptics.light(context);
       if (unknown) ref.invalidate(pushTargetsProvider);
+    } finally {
+      if (mounted) setState(() => _testing = false);
     }
   }
 
@@ -254,9 +312,13 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     String? lockScreen,
     String? digestAt,
   }) async {
-    if (_saving) return;
-    _clearFailure();
-    setState(() => _saving = true);
+    if (!mounted || _saving || _blocked) return;
+    setState(() {
+      _saving = true;
+      _failure = null;
+      _failureUnknown = false;
+      _failureRetry = null;
+    });
     try {
       final saved = await PushApi(ref.read(apiProvider)!).update(
         '${target['id']}',
@@ -267,25 +329,25 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
         lockScreen: lockScreen,
         digestAt: digestAt,
       );
-      if (mounted) {
-        setState(() {
-          _saved = saved;
-          _conflict = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _saved = saved;
+        _conflict = false;
+      });
+      PircHaptics.light(context);
     } on PircException catch (error) {
+      if (!mounted) return;
       if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!mounted) return;
       final l10n = AppLocalizations.of(context);
       final details = error is ApiError ? error.details : null;
       final current = details is Map ? details['subscription'] : null;
       if (error is ApiError && error.status == 409 && current is Map) {
-        if (mounted) {
-          setState(() {
-            _saved = current.cast<String, Object?>();
-            _conflict = true;
-          });
-        }
+        setState(() {
+          _saved = current.cast<String, Object?>();
+          _conflict = true;
+        });
+        PircHaptics.light(context);
         return;
       }
       final unknown = error is TransportException;
@@ -305,10 +367,43 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                 ),
               ),
       );
+      if (!unknown) PircHaptics.light(context);
       ref.invalidate(pushTargetsProvider);
       if (unknown) unawaited(_loadPush());
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// Removes one target; the page reads the list again after success or
+  /// failure. An unknown removal blocks the next removal until a check reads.
+  Future<void> _removeTarget(String id) async {
+    if (!mounted || _removing.contains(id) || _blocked) return;
+    final l10n = AppLocalizations.of(context);
+    setState(() {
+      _removing.add(id);
+      _failure = null;
+      _failureUnknown = false;
+      _failureRetry = null;
+    });
+    try {
+      await PushApi(ref.read(apiProvider)!).remove(id);
+      if (!mounted) return;
+      PircHaptics.light(context);
+      ref.invalidate(pushTargetsProvider);
+    } on PircException catch (error) {
+      if (!mounted) return;
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final unknown = error is TransportException;
+      _fail(
+        unknown ? l10n.pushTargetRemoveUnknown : l10n.pushTargetRemoveFailed,
+        unknown: unknown,
+      );
+      if (!unknown) PircHaptics.light(context);
+      ref.invalidate(pushTargetsProvider);
+    } finally {
+      if (mounted) setState(() => _removing.remove(id));
     }
   }
 
@@ -330,40 +425,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     final l10n = AppLocalizations.of(context);
     final value = ref.watch(pushTargetsProvider);
     final android = ref.watch(pushPlatformProvider) != null;
-    final List<Widget> children = switch (value) {
-      AsyncValue(:final value?) => _page(context, value, android),
-      AsyncValue(:final error?) when error is! NotConnected => [
-        ListTile(
-          leading: const Icon(LucideIcons.circleAlert),
-          title: Text(l10n.listFailed),
-          trailing: TextButton(
-            onPressed: () => ref.invalidate(pushTargetsProvider),
-            child: Text(l10n.retry),
-          ),
-        ),
-      ],
-      _ => [
-        const Padding(
-          padding: EdgeInsets.all(24),
-          child: Center(child: PircProgress(size: PircProgressSize.block)),
-        ),
-      ],
-    };
-    return SettingsPage(title: l10n.settingsNotifications, children: children);
-  }
-
-  List<Widget> _page(
-    BuildContext context,
-    Map<String, Object?> data,
-    bool android,
-  ) {
-    final l10n = AppLocalizations.of(context);
-    final targets = [
-      for (final t in (data['subscriptions'] as List? ?? const []))
-        if (t is Map) t.cast<String, Object?>(),
-    ];
-    final target = _target(targets);
-    return [
+    final List<Widget> children = [
       if (_failure != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -379,9 +441,47 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                 ? l10n.retry
                 : null,
             actionKey: const ValueKey('notifications-error-action'),
-            onAction: _failureUnknown ? _checkPush : _failureRetry,
+            onAction: _failureUnknown
+                ? (_checking ? null : _checkPush)
+                : _failureRetry,
           ),
         ),
+      ...switch (value) {
+        AsyncValue(:final value?) => _page(context, value, android),
+        AsyncValue(:final error?) when error is! NotConnected => [
+          ListTile(
+            leading: const Icon(LucideIcons.circleAlert),
+            title: Text(l10n.listFailed),
+            trailing: TextButton(
+              onPressed: () => ref.invalidate(pushTargetsProvider),
+              child: Text(l10n.retry),
+            ),
+          ),
+        ],
+        _ => [
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: PircProgress(size: PircProgressSize.block)),
+          ),
+        ],
+      },
+    ];
+    return SettingsPage(title: l10n.settingsNotifications, children: children);
+  }
+
+  List<Widget> _page(
+    BuildContext context,
+    Map<String, Object?> data,
+    bool android,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    final targets = [
+      for (final t in (data['subscriptions'] as List? ?? const []))
+        if (t is Map) t.cast<String, Object?>(),
+    ];
+    final target = _target(targets);
+    final blocked = _blocked;
+    return [
       if (android) ...[
         KeyedSubtree(
           key: const ValueKey('push-status'),
@@ -392,7 +492,9 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                 ?.where((d) => d.id == _push?.distributor)
                 .firstOrNull
                 ?.name,
-            onSendTest: targets.isEmpty ? null : _sendTest,
+            onSendTest: targets.isEmpty || _testing || blocked
+                ? null
+                : _sendTest,
           ),
         ),
         KeyedSubtree(
@@ -446,27 +548,9 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                       : '${t['kind']}',
                 ),
                 trailing: TextButton(
-                  onPressed: () async {
-                    _clearFailure();
-                    try {
-                      await PushApi(
-                        ref.read(apiProvider)!,
-                      ).remove('${t['id']}');
-                      ref.invalidate(pushTargetsProvider);
-                    } on PircException catch (error) {
-                      if (ref.read(connectionProvider.notifier).report(error)) {
-                        return;
-                      }
-                      final unknown = error is TransportException;
-                      _fail(
-                        unknown
-                            ? l10n.pushTargetRemoveUnknown
-                            : l10n.pushTargetRemoveFailed,
-                        unknown: unknown,
-                      );
-                      ref.invalidate(pushTargetsProvider);
-                    }
-                  },
+                  onPressed: blocked || _removing.contains('${t['id']}')
+                      ? null
+                      : () => _removeTarget('${t['id']}'),
                   child: Text(l10n.deviceRevoke),
                 ),
               ),
@@ -481,7 +565,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
               ListTile(
                 leading: const Icon(LucideIcons.send, size: 20),
                 title: Text(l10n.pushSendTest),
-                onTap: _sendTest,
+                onTap: _testing || blocked ? null : _sendTest,
               ),
             ],
           ),
@@ -500,11 +584,10 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
           key: const Key('push-switch'),
           title: Text(l10n.pushOn),
           value: on && !none,
-          onChanged: _switching || none || installed == null
+          onChanged: _switching || _blocked || none || installed == null
               ? null
               : (value) {
                   if (value && _distributor == null) return;
-                  PircHaptics.light(context);
                   _setPush(value);
                 },
         ),
@@ -528,7 +611,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
               hint: l10n.pushChooseDistributor,
               title: l10n.pushDistributor,
               closeLabel: l10n.close,
-              enabled: !_switching,
+              enabled: !_switching && !_blocked,
               onChanged: (id) {
                 if (id != null) _chooseDistributor(id);
               },
@@ -554,7 +637,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     final quietEnd = quiet is Map ? '${quiet['end']}' : null;
     final digestAt = '${target['digestAt'] ?? '18:00'}';
     final lock = '${target['lockScreen'] ?? 'title'}';
-    final enabled = !_saving;
+    final enabled = !_saving && !_blocked;
     Widget time(String key, String value, ValueChanged<String> onPicked) =>
         TextButton(
           key: Key(key),
@@ -623,7 +706,6 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
               value: quiet is Map,
               onChanged: enabled
                   ? (on) {
-                      PircHaptics.light(context);
                       _save(
                         target,
                         setQuietHours: true,
@@ -806,7 +888,6 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
           onChanged: overlay == null
               ? null
               : (on) {
-                  PircHaptics.light(context);
                   _setOverlay(on);
                 },
         ),
