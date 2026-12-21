@@ -860,7 +860,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(ChatListScreen),
-          matching: find.byType(PircProgress),
+          matching: find.byKey(const ValueKey('list-skeleton-chat')),
         ),
         findsOneWidget,
       );
@@ -883,6 +883,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 10));
       }
       expect(gateway.sent('GET', '/api/pots').length, before + 1);
+      // The first-pot state fades out with `fast` before it unmounts.
+      await tester.pump(const Duration(milliseconds: 200));
       expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
 
       final refresh = gateway.holdPots!;
@@ -934,6 +936,8 @@ void main() {
         container.read(appConnectionStateProvider),
         AppConnectionState.reconnecting,
       );
+      // The first-pot state fades out with `fast` before it unmounts.
+      await tester.pump(const Duration(milliseconds: 200));
       expect(find.byKey(const ValueKey('first-pot-empty')), findsNothing);
       expect(find.text('Reconnecting…'), findsWidgets);
       await tester.pump(const Duration(seconds: 2));

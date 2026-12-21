@@ -260,6 +260,12 @@ abstract class AppLocalizations {
   /// **'Search pots, groups and messages'**
   String get searchChat;
 
+  /// No description provided for @searchClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get searchClear;
+
   /// No description provided for @chatFilterUnread.
   ///
   /// In en, this message translates to:
@@ -835,6 +841,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Lists and conversations are kept in memory only and are gone when you close the tab.'**
   String get sharedComputerNote;
+
+  /// No description provided for @listLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading'**
+  String get listLoading;
 
   /// No description provided for @loadingTitle.
   ///

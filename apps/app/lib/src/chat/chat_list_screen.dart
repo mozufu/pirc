@@ -14,6 +14,8 @@ import '../platform/network_hint.dart';
 import '../format.dart';
 import '../shell/app_drawer.dart';
 import '../work/work_data.dart';
+import '../list_ui.dart';
+import '../search_scaffold.dart';
 import 'chat_data.dart';
 import '../updates/update_banner.dart';
 import '../updates/update_sheet.dart';
@@ -21,14 +23,62 @@ import 'pot_avatar_adapter.dart';
 
 /// The Chat tab's list (E1): pots and groups, newest first, with search
 /// and filters; ＋ opens New (E6).
-class ChatListScreen extends ConsumerWidget {
+class ChatListScreen extends ConsumerStatefulWidget {
   const ChatListScreen({super.key, this.openId});
 
   /// The open thread, highlighted where the list stays visible.
   final String? openId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ChatListScreen> createState() => _ChatListScreenState();
+}
+
+class _ChatListScreenState extends ConsumerState<ChatListScreen> {
+  final _scroll = ScrollController(debugLabel: 'chat list');
+  ChatFilter? _savedFilter;
+  double? _savedOffset;
+  bool _suppressNewRows = true;
+  bool _hasLoadedOnce = false;
+  ChatList? _lastList;
+  AppConnectionState? _lastConnection;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onSearchStart() {
+    if (_savedFilter != null || _savedOffset != null) return;
+    _savedFilter = ref.read(chatFilterProvider);
+    _savedOffset = _scroll.hasClients ? _scroll.offset : 0;
+  }
+
+  void _onSearchReset() {
+    final filter = _savedFilter;
+    final offset = _savedOffset;
+    _savedFilter = null;
+    _savedOffset = null;
+    if (filter != null) {
+      ref.read(chatFilterProvider.notifier).select(filter);
+    }
+    if (offset != null) _restoreScroll(offset, 0);
+  }
+
+  void _restoreScroll(double offset, int attempt) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!_scroll.hasClients) {
+        if (attempt < 2) _restoreScroll(offset, attempt + 1);
+        return;
+      }
+      final max = _scroll.position.maxScrollExtent;
+      _scroll.jumpTo(offset.clamp(0.0, max));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
     final colors = PircColorTokens.of(context);
@@ -50,135 +100,131 @@ class ChatListScreen extends ConsumerWidget {
         reasonText(l10n, ref.watch(offlineReasonProvider)),
       ),
     };
-    return Scaffold(
-      appBar: AppBar(
-        leading: const DrawerButton(),
-        centerTitle: true,
-        title: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(l10n.tabChat, style: text.titleSmall),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 5,
-              children: [
-                Container(
-                  width: PircSize.stateDot,
-                  height: PircSize.stateDot,
-                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-                ),
-                Flexible(
-                  child: Text(
-                    status,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: PircType.captionSmall.size,
-                      height: 16 / PircType.captionSmall.size,
-                      color: colors['text.muted'],
-                    ),
+    if (_lastConnection != connection) {
+      if (connection != AppConnectionState.online) _suppressNewRows = true;
+      _lastConnection = connection;
+    }
+    final value = list.value;
+    final loading = list.isLoading || refreshing;
+    final error = list.hasError ? list.error : null;
+    final suppressNewRows =
+        _suppressNewRows || connection != AppConnectionState.online;
+    if (!identical(value, _lastList)) {
+      _lastList = value;
+      if (connection == AppConnectionState.online) _suppressNewRows = false;
+    }
+    if (value != null || (error != null && error is! NotConnected)) {
+      _hasLoadedOnce = true;
+    }
+
+    final searching = query.trim().isNotEmpty;
+    final rows = value?.shown(filter, query) ?? const <ChatEntry>[];
+    final hasFilterAdd =
+        filter == ChatFilter.pots || filter == ChatFilter.groups;
+
+    String stateKey;
+    Widget content;
+    if (value != null &&
+        connection == AppConnectionState.online &&
+        !refreshing &&
+        value.all.isEmpty &&
+        value.pots.isEmpty &&
+        filter == ChatFilter.all &&
+        !searching) {
+      stateKey = 'first-pot';
+      content = _FirstPotEmpty(
+        key: const ValueKey('first-pot-empty'),
+        onCreate: () => context.go(chatLocation(newPotKey)),
+      );
+    } else if (value != null) {
+      if (value.all.isEmpty && filter == ChatFilter.all && !searching) {
+        stateKey = 'empty-chat';
+      } else if (rows.isEmpty && !hasFilterAdd) {
+        stateKey = 'empty-filter';
+      } else {
+        stateKey = 'content';
+      }
+      content = _Rows(
+        list: value,
+        rows: rows,
+        filter: filter,
+        searching: searching,
+        openId: widget.openId,
+        scroll: _scroll,
+        animateNewItems: !suppressNewRows,
+        filterSignature: '${filter.name}|$query',
+      );
+    } else if (!loading && error != null && error is! NotConnected) {
+      stateKey = 'error';
+      content = PircListError(
+        onRetry: () {
+          ref.invalidate(threadsProvider);
+          ref.invalidate(potsProvider);
+        },
+      );
+    } else if (!_hasLoadedOnce) {
+      stateKey = 'skeleton';
+      content = const PircListSkeleton(kind: PircListSkeletonKind.chat);
+    } else {
+      stateKey = 'loading';
+      content = const Center(child: PircDelayedProgress());
+    }
+
+    return PircSearchScaffold(
+      leading: const DrawerButton(),
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(l10n.tabChat, style: text.titleSmall),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 5,
+            children: [
+              Container(
+                width: PircSize.stateDot,
+                height: PircSize.stateDot,
+                decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+              ),
+              Flexible(
+                child: Text(
+                  status,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: PircType.captionSmall.size,
+                    height: 16 / PircType.captionSmall.size,
+                    color: colors['text.muted'],
                   ),
                 ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: l10n.chatNewTooltip,
-            icon: const Icon(LucideIcons.userPlus),
-            onPressed: () => showNewSheet(context, ref),
-          ),
-        ],
-      ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const UpdateBanner(),
-          const UpdateDrainingBanner(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              PircSpacing.gutterPhone,
-              PircSpacing.stackXs,
-              PircSpacing.gutterPhone,
-              PircSpacing.stackSm,
-            ),
-            child: _Search(hint: l10n.searchChat),
-          ),
-          FilterChips<ChatFilter>(
-            selected: filter,
-            onSelected: ref.read(chatFilterProvider.notifier).select,
-            items: [
-              FilterChipItem(ChatFilter.all, l10n.filterAll),
-              FilterChipItem(ChatFilter.unread, l10n.chatFilterUnread),
-              FilterChipItem(ChatFilter.pots, l10n.chatFilterPots),
-              FilterChipItem(ChatFilter.groups, l10n.chatFilterGroups),
+              ),
             ],
           ),
-          Expanded(
-            child: switch (list) {
-              AsyncData(:final value)
-                  when connection == AppConnectionState.online &&
-                      !refreshing &&
-                      value.all.isEmpty &&
-                      value.pots.isEmpty &&
-                      filter == ChatFilter.all &&
-                      query.trim().isEmpty =>
-                _FirstPotEmpty(
-                  key: const ValueKey('first-pot-empty'),
-                  onCreate: () => context.go(chatLocation(newPotKey)),
-                ),
-              AsyncValue(:final value?) => _Rows(
-                list: value,
-                rows: value.shown(filter, query),
-                filter: filter,
-                searching: query.trim().isNotEmpty,
-                openId: openId,
-              ),
-              AsyncValue(:final error?) when error is! NotConnected => _Failed(
-                onRetry: () {
-                  ref.invalidate(threadsProvider);
-                  ref.invalidate(potsProvider);
-                },
-              ),
-              _ => const Center(
-                child: PircProgress(size: PircProgressSize.block),
-              ),
-            },
-          ),
         ],
       ),
-    );
-  }
-}
-
-class _Search extends ConsumerStatefulWidget {
-  const _Search({required this.hint});
-  final String hint;
-
-  @override
-  ConsumerState<_Search> createState() => _SearchState();
-}
-
-class _SearchState extends ConsumerState<_Search> {
-  late final _controller = TextEditingController(
-    text: ref.read(chatQueryProvider),
-  );
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: _controller,
-      onChanged: ref.read(chatQueryProvider.notifier).set,
-      textInputAction: TextInputAction.search,
-      style: pircSearchTextStyle,
-      decoration: pircCompactSearchDecoration(context, hint: widget.hint),
+      actions: [
+        IconButton(
+          tooltip: l10n.chatNewTooltip,
+          icon: const Icon(LucideIcons.userPlus),
+          onPressed: () => showNewSheet(context, ref),
+        ),
+      ],
+      hint: l10n.searchChat,
+      query: query,
+      onQueryChanged: ref.read(chatQueryProvider.notifier).set,
+      onSearchStart: _onSearchStart,
+      onSearchReset: _onSearchReset,
+      top: const [UpdateBanner(), UpdateDrainingBanner()],
+      filters: FilterChips<ChatFilter>(
+        selected: filter,
+        onSelected: ref.read(chatFilterProvider.notifier).select,
+        items: [
+          FilterChipItem(ChatFilter.all, l10n.filterAll),
+          FilterChipItem(ChatFilter.unread, l10n.chatFilterUnread),
+          FilterChipItem(ChatFilter.pots, l10n.chatFilterPots),
+          FilterChipItem(ChatFilter.groups, l10n.chatFilterGroups),
+        ],
+      ),
+      content: PircListStateSwitcher(stateKey: stateKey, child: content),
     );
   }
 }
@@ -189,6 +235,9 @@ class _Rows extends ConsumerWidget {
     required this.rows,
     required this.filter,
     required this.searching,
+    required this.scroll,
+    required this.animateNewItems,
+    required this.filterSignature,
     this.openId,
   });
 
@@ -196,6 +245,9 @@ class _Rows extends ConsumerWidget {
   final List<ChatEntry> rows;
   final ChatFilter filter;
   final bool searching;
+  final ScrollController scroll;
+  final bool animateNewItems;
+  final String filterSignature;
   final String? openId;
 
   @override
@@ -224,43 +276,50 @@ class _Rows extends ConsumerWidget {
         ),
       );
     }
-    final add = switch (filter) {
-      ChatFilter.pots => _AddRow(
-        title: l10n.chatNewPot,
-        onTap: () => context.go(chatLocation(newPotKey)),
-      ),
-      ChatFilter.groups => _AddRow(
-        title: l10n.chatNewGroup,
-        onTap: list.activePots >= 2
-            ? () => context.go(chatLocation(newGroupKey))
-            : null,
-      ),
+    final addTitle = switch (filter) {
+      ChatFilter.pots => l10n.chatNewPot,
+      ChatFilter.groups => l10n.chatNewGroup,
       _ => null,
     };
-    if (rows.isEmpty && add == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(PircSpacing.stackXl),
-          child: Text(
-            l10n.chatEmptyFilter,
-            textAlign: TextAlign.center,
-            style: text.bodySmall,
-          ),
-        ),
-      );
+    final canAdd = switch (filter) {
+      ChatFilter.pots => true,
+      ChatFilter.groups => list.activePots >= 2,
+      _ => false,
+    };
+    if (rows.isEmpty && addTitle == null) {
+      return PircListEmpty(l10n.chatEmptyFilter);
     }
-    return ListView(
-      padding: const EdgeInsets.only(bottom: PircSpacing.stackXl),
-      children: [
-        for (final entry in rows)
-          ChatEntryRow(
+    final listRows = <PircListRow>[
+      for (final entry in rows)
+        PircListRow(
+          entry.key,
+          (context) => ChatEntryRow(
             key: ValueKey(entry.key),
             entry: entry,
             list: list,
             selected: entry.key == openId,
           ),
-        ?add,
-      ],
+        ),
+      if (addTitle != null)
+        PircListRow(
+          'add-row',
+          (context) => _AddRow(
+            title: addTitle,
+            onTap: filter == ChatFilter.pots
+                ? () => context.go(chatLocation(newPotKey))
+                : canAdd
+                ? () => context.go(chatLocation(newGroupKey))
+                : null,
+          ),
+        ),
+    ];
+    return PircAnimatedList(
+      key: const ValueKey('chat-list'),
+      controller: scroll,
+      rows: listRows,
+      filterSignature: filterSignature,
+      animateNewItems: animateNewItems,
+      padding: const EdgeInsets.only(bottom: PircSpacing.stackXl),
     );
   }
 }
@@ -626,26 +685,6 @@ class _FirstPotEmpty extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _Failed extends StatelessWidget {
-  const _Failed({required this.onRetry});
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(l10n.listFailed, style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: PircSpacing.stackSm),
-          OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),
-        ],
-      ),
     );
   }
 }

@@ -90,6 +90,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get searchChat => '搜尋 pots、群組與訊息';
 
   @override
+  String get searchClear => '清除搜尋';
+
+  @override
   String get chatFilterUnread => '未讀';
 
   @override
@@ -412,6 +415,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sharedComputerNote => '清單與對話只留在記憶體，關閉分頁後就會消失。';
+
+  @override
+  String get listLoading => '載入中';
 
   @override
   String get loadingTitle => '正在重新連線並取得最新狀態…';

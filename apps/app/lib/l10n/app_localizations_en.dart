@@ -91,6 +91,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchChat => 'Search pots, groups and messages';
 
   @override
+  String get searchClear => 'Clear search';
+
+  @override
   String get chatFilterUnread => 'Unread';
 
   @override
@@ -424,6 +427,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sharedComputerNote =>
       'Lists and conversations are kept in memory only and are gone when you close the tab.';
+
+  @override
+  String get listLoading => 'Loading';
 
   @override
   String get loadingTitle => 'Reconnecting and fetching the latest state…';

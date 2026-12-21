@@ -11,7 +11,10 @@ import '../known_text.dart';
 import '../cache/snapshot_reads.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../connection/hints.dart';
 import '../format.dart';
+import '../list_ui.dart';
+import '../search_scaffold.dart';
 import '../chat/decision_sheet.dart';
 import '../chat/effect_sheet.dart';
 import '../shell/app_drawer.dart';
@@ -22,7 +25,7 @@ import '../updates/update_banner.dart';
 import '../updates/update_sheet.dart';
 
 /// The Work tab's list (E2–E4): filters, search, rows grouped by project.
-class WorkListScreen extends ConsumerWidget {
+class WorkListScreen extends ConsumerStatefulWidget {
   const WorkListScreen({super.key, this.openId, this.onNew});
 
   /// The open session, highlighted where the list stays visible.
@@ -32,11 +35,61 @@ class WorkListScreen extends ConsumerWidget {
   final VoidCallback? onNew;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WorkListScreen> createState() => _WorkListScreenState();
+}
+
+class _WorkListScreenState extends ConsumerState<WorkListScreen> {
+  final _scroll = ScrollController(debugLabel: 'work list');
+  WorkFilter? _savedFilter;
+  double? _savedOffset;
+  bool _suppressNewRows = true;
+  bool _hasLoadedOnce = false;
+  WorkList? _lastList;
+  AppConnectionState? _lastConnection;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onSearchStart() {
+    if (_savedFilter != null || _savedOffset != null) return;
+    _savedFilter = ref.read(workFilterProvider);
+    _savedOffset = _scroll.hasClients ? _scroll.offset : 0;
+  }
+
+  void _onSearchReset() {
+    final filter = _savedFilter;
+    final offset = _savedOffset;
+    _savedFilter = null;
+    _savedOffset = null;
+    if (filter != null) {
+      ref.read(workFilterProvider.notifier).select(filter);
+    }
+    if (offset != null) _restoreScroll(offset, 0);
+  }
+
+  void _restoreScroll(double offset, int attempt) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!_scroll.hasClients) {
+        if (attempt < 2) _restoreScroll(offset, attempt + 1);
+        return;
+      }
+      final max = _scroll.position.maxScrollExtent;
+      _scroll.jumpTo(offset.clamp(0.0, max));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
     final filter = ref.watch(workFilterProvider);
+    final query = ref.watch(workQueryProvider);
     final list = ref.watch(workListProvider);
+    final connection = ref.watch(appConnectionStateProvider);
     final needsYou = list.value?.needsYou ?? 0;
     final note = switch (filter) {
       WorkFilter.needsYou => l10n.noteNeedsYou,
@@ -44,45 +97,77 @@ class WorkListScreen extends ConsumerWidget {
       WorkFilter.pots => l10n.notePots,
       _ => null,
     };
-    return Scaffold(
-      appBar: AppBar(
-        leading: const DrawerButton(),
-        centerTitle: true,
-        title: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(l10n.tabWork, style: text.titleSmall),
-            Text(l10n.workSubtitle, style: text.labelSmall),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: l10n.projectNew,
-            icon: const Icon(LucideIcons.folderPlus),
-            onPressed: () => newProject(context, ref),
-          ),
-          if (onNew != null)
-            IconButton(
-              tooltip: l10n.newConversation,
-              icon: const Icon(LucideIcons.squarePen),
-              onPressed: onNew,
-            ),
+    if (_lastConnection != connection) {
+      if (connection != AppConnectionState.online) _suppressNewRows = true;
+      _lastConnection = connection;
+    }
+    final value = list.value;
+    final error = list.hasError ? list.error : null;
+    final suppressNewRows =
+        _suppressNewRows || connection != AppConnectionState.online;
+    if (!identical(value, _lastList)) {
+      _lastList = value;
+      if (connection == AppConnectionState.online) _suppressNewRows = false;
+    }
+    if (value != null || (error != null && error is! NotConnected)) {
+      _hasLoadedOnce = true;
+    }
+
+    final String stateKey;
+    final Widget content;
+    if (value != null) {
+      final empty = value.isEmpty;
+      stateKey = empty ? 'empty' : 'content';
+      content = _Groups(
+        list: value,
+        openId: widget.openId,
+        empty: filter == WorkFilter.all ? l10n.emptyWork : l10n.emptyFilter,
+        scroll: _scroll,
+        animateNewItems: !suppressNewRows,
+        filterSignature: '${filter.name}|$query',
+      );
+    } else if (!list.isLoading && error != null && error is! NotConnected) {
+      stateKey = 'error';
+      content = PircListError(onRetry: () => ref.invalidate(sessionsProvider));
+    } else if (!_hasLoadedOnce) {
+      stateKey = 'skeleton';
+      content = const PircListSkeleton(kind: PircListSkeletonKind.work);
+    } else {
+      stateKey = 'loading';
+      content = const Center(child: PircDelayedProgress());
+    }
+
+    return PircSearchScaffold(
+      leading: const DrawerButton(),
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(l10n.tabWork, style: text.titleSmall),
+          Text(l10n.workSubtitle, style: text.labelSmall),
         ],
       ),
-      body: Column(
+      actions: [
+        IconButton(
+          tooltip: l10n.projectNew,
+          icon: const Icon(LucideIcons.folderPlus),
+          onPressed: () => newProject(context, ref),
+        ),
+        if (widget.onNew != null)
+          IconButton(
+            tooltip: l10n.newConversation,
+            icon: const Icon(LucideIcons.squarePen),
+            onPressed: widget.onNew,
+          ),
+      ],
+      hint: l10n.searchWork,
+      query: query,
+      onQueryChanged: ref.read(workQueryProvider.notifier).set,
+      onSearchStart: _onSearchStart,
+      onSearchReset: _onSearchReset,
+      top: const [UpdateBanner(), UpdateDrainingBanner()],
+      filters: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const UpdateBanner(),
-          const UpdateDrainingBanner(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              PircSpacing.gutterPhone,
-              PircSpacing.stackXs,
-              PircSpacing.gutterPhone,
-              PircSpacing.stackSm,
-            ),
-            child: _Search(hint: l10n.searchWork),
-          ),
           FilterChips<WorkFilter>(
             selected: filter,
             onSelected: ref.read(workFilterProvider.notifier).select,
@@ -108,94 +193,57 @@ class WorkListScreen extends ConsumerWidget {
               ),
               child: Text(note, style: text.bodySmall),
             ),
-          Expanded(
-            child: switch (list) {
-              AsyncValue(:final value?) => _Groups(
-                list: value,
-                openId: openId,
-                empty: filter == WorkFilter.all
-                    ? l10n.emptyWork
-                    : l10n.emptyFilter,
-              ),
-              AsyncValue(:final error?) when error is! NotConnected => _Failed(
-                onRetry: () => ref.invalidate(sessionsProvider),
-              ),
-              _ => const Center(
-                child: PircProgress(size: PircProgressSize.block),
-              ),
-            },
-          ),
         ],
       ),
-    );
-  }
-}
-
-class _Search extends ConsumerStatefulWidget {
-  const _Search({required this.hint});
-  final String hint;
-
-  @override
-  ConsumerState<_Search> createState() => _SearchState();
-}
-
-class _SearchState extends ConsumerState<_Search> {
-  late final _controller = TextEditingController(
-    text: ref.read(workQueryProvider),
-  );
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: _controller,
-      onChanged: ref.read(workQueryProvider.notifier).set,
-      textInputAction: TextInputAction.search,
-      style: pircSearchTextStyle,
-      decoration: pircCompactSearchDecoration(context, hint: widget.hint),
+      content: PircListStateSwitcher(stateKey: stateKey, child: content),
     );
   }
 }
 
 class _Groups extends StatelessWidget {
-  const _Groups({required this.list, required this.empty, this.openId});
+  const _Groups({
+    required this.list,
+    required this.empty,
+    required this.scroll,
+    required this.animateNewItems,
+    required this.filterSignature,
+    this.openId,
+  });
 
   final WorkList list;
   final String empty;
+  final ScrollController scroll;
+  final bool animateNewItems;
+  final String filterSignature;
   final String? openId;
 
   @override
   Widget build(BuildContext context) {
-    if (list.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(PircSpacing.stackXl),
-          child: Text(
-            empty,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+    if (list.isEmpty) return PircListEmpty(empty);
+    final rows = <PircListRow>[
+      for (final group in list.groups) ...[
+        PircListRow(
+          'group:${group.workspaceId ?? ''}',
+          (context) => _GroupHeader(group: group),
         ),
-      );
-    }
-    return ListView(
-      padding: const EdgeInsets.only(bottom: PircSpacing.stackXl),
-      children: [
-        for (final group in list.groups) ...[
-          _GroupHeader(group: group),
-          for (final item in group.items)
-            WorkRow(
+        for (final item in group.items)
+          PircListRow(
+            item.key,
+            (context) => WorkRow(
               key: ValueKey(item.key),
               item: item,
               selected: item is SessionItem && item.session.id == openId,
             ),
-        ],
+          ),
       ],
+    ];
+    return PircAnimatedList(
+      key: const ValueKey('work-list'),
+      controller: scroll,
+      rows: rows,
+      filterSignature: filterSignature,
+      animateNewItems: animateNewItems,
+      padding: const EdgeInsets.only(bottom: PircSpacing.stackXl),
     );
   }
 }
@@ -695,26 +743,6 @@ class _RenameDialogState extends State<_RenameDialog> {
           child: Text(l10n.save),
         ),
       ],
-    );
-  }
-}
-
-class _Failed extends StatelessWidget {
-  const _Failed({required this.onRetry});
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(l10n.listFailed, style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: PircSpacing.stackSm),
-          OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),
-        ],
-      ),
     );
   }
 }
