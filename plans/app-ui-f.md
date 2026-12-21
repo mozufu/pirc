@@ -318,7 +318,7 @@ Gateway and account; the existing on-device draft storage follows P80.
 
 - [ ] When search starts, the same field moves up, the title makes way, and cancel is linked with the keyboard. Results update locally, and an old request does not overwrite a new result. Clear / cancel restores the original filter and the visible items. Filtering keeps the common rows and keys, and animates only the items entering and leaving. Empty, loading and error states reuse the shared styles. Reconnecting and backfilling history do not play a float-in for new rows.
 - [x] **Stage 7:** Switching between Chat, Work, Activity and Calendar fades the content and shifts it 16 logical pixels in the direction of travel over 250ms. Keep the navigation stationary and preserve each tab's route, scroll position and draft. A fast reversal finishes toward the latest target. Do not rebuild hidden tabs or stack route transitions.
-- [ ] **Stage 9:** Bottom tabs and the rail show selection through icon and label color only, without a filled background or extra marker. The bottom bar keeps its press feedback, gives the selected label a heavier weight, and keeps the icon centered over the label regardless of the badge count. The icon transition takes 420ms, the text 250ms. A new badge pops lightly over 400ms, and a number change rolls up over 320ms. They follow the real count and do not replay for every progress event.
+- [x] **Stage 9:** Bottom tabs and the rail show selection through icon and label color only, without a filled background or extra marker. The bottom bar keeps its press feedback, gives the selected label a heavier weight, and keeps the icon centered over the label regardless of the badge count. The icon transition takes 420ms, the text 250ms. A new badge pops lightly over 400ms, and a number change rolls up over 320ms. They follow the real count and do not replay for every progress event.
 
 | Available width | Navigation and profile                                                                                                | Interaction                                                                       |
 | --------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -398,6 +398,24 @@ shapes, outcomes, limits) is in
 Test: completing at half a lap, switching page while the check is closing, retrying the same work in a new round, two works interleaved, reconnecting after a failure, unknown turning into success, and a late event after a cancel. Different works and different rounds use independent identities. The result text, the control state and the screen-reader report must not lag.
 
 ## 10. Acceptance matrix and stop points
+
+**Stages 9–11, local evidence (macOS, Flutter 3.44.4).** The automated checks
+below supplement the device and recording checks. G4 is still open.
+
+| Area             | Evidence                                                                                                        | Scope                                                                                                                                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Navigation       | `navigation_controls_test.dart`, `tab_content_transition_test.dart`                                             | Badge count changes, press, focus, direction changes and motion policy.                                                                                            |
+| Width boundaries | `g4_cross_layout_acceptance_test.dart`                                                                          | Round trips across 599/600, 899/900 and 1199/1200 with a profile, Work files and a settings page open. Check drafts, selection, routes, focus and scroll position. |
+| Open controls    | `g4_overlays_acceptance_test.dart`, `notifications_select_test.dart`                                            | Dropdown, nested menu and time picker; English and Traditional Chinese, including 375 at system scale 2.0. Test focus return, cancellation and single submission.  |
+| Narrow text      | `typography_wrapping_fonts_test.dart`, `settings_pots_test.dart`, `pot_profile_test.dart`, `activity_test.dart` | Run the `fonts` tag separately on macOS for 320 logical pixels at scale 1.3 with real Latin and CJK fonts.                                                         |
+| Work streaming   | `work_timeline_motion_test.dart`, `work_markdown_reparse_test.dart`, `timeline_rows_test.dart`                  | Initial and backfilled rows stay still. Same-ID deltas do not replay entrances or reparse completed messages.                                                      |
+
+An instrumented widget run with 1,000 Work messages and 12 updates to the
+same tail message compared the initial entrance implementation (`df43a683`)
+with the optimized path (`92813665`). Message ID reads fell from 48,384 to
+396 across the run. Full ID sets allocated per delta fell from two to zero.
+The fast path still checks object identity along the list to detect a changed
+middle row. These are operation counts, not device frame times or power data.
 
 Follow [3.1 §7 command and test rules](app-ui-consistency.md) and run only the quick checks affected by each step. New tests ship with the feature. Update a golden only after comparing it with the design and reviewing the image. Every stop point records the version, device / OS, available width, mode, recording or image file, result and unverified items. Something not yet verified must not be marked as passed.
 
