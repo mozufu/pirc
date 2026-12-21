@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart' hide DrawerButton;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -249,7 +248,21 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: _CalendarViewSwitch(
+            child: Segmented<CalendarView>(
+              key: const ValueKey('calendar-view-switch'),
+              items: [
+                for (final (view, label) in [
+                  (CalendarView.month, l10n.viewMonth),
+                  (CalendarView.week, l10n.viewWeek),
+                  (CalendarView.day, l10n.viewDay),
+                  (CalendarView.list, l10n.viewList),
+                ])
+                  SegmentedItem(
+                    view,
+                    label,
+                    key: ValueKey('calendar-view-${view.name}'),
+                  ),
+              ],
               selected: position.view,
               onSelected: moves.show,
             ),
@@ -323,148 +336,6 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       for (var d = from; d.isBefore(to); d = d.add(const Duration(days: 1)))
         DateUtils.dateOnly(d),
     ];
-  }
-}
-
-/// Month, week, day and list in one track: no dividers, and the selected
-/// segment is a small rounded fill in the shared segmented-control style.
-class _CalendarViewSwitch extends StatelessWidget {
-  const _CalendarViewSwitch({required this.selected, required this.onSelected});
-
-  final CalendarView selected;
-  final ValueChanged<CalendarView> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
-    return Container(
-      key: const ValueKey('calendar-view-switch'),
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: colors['fill.hover'],
-        borderRadius: BorderRadius.circular(PircRadius.md),
-      ),
-      child: Row(
-        spacing: 2,
-        children: [
-          for (final (view, label) in [
-            (CalendarView.month, l10n.viewMonth),
-            (CalendarView.week, l10n.viewWeek),
-            (CalendarView.day, l10n.viewDay),
-            (CalendarView.list, l10n.viewList),
-          ])
-            Expanded(
-              child: _CalendarViewSegment(
-                key: ValueKey('calendar-view-${view.name}'),
-                label: label,
-                selected: view == selected,
-                onTap: () => onSelected(view),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CalendarViewSegment extends StatefulWidget {
-  const _CalendarViewSegment({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  State<_CalendarViewSegment> createState() => _CalendarViewSegmentState();
-}
-
-class _CalendarViewSegmentState extends State<_CalendarViewSegment> {
-  bool _focused = false;
-
-  void _activate() => widget.onTap();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
-    final text = Theme.of(context).textTheme;
-    final policy = PircMotionPolicy.of(context);
-    final selected = widget.selected;
-    final fill = AnimatedContainer(
-      duration: policy.transition(PircMotion.standard),
-      curve: policy.transitionCurve(PircMotion.ease),
-      height: PircSize.segmentHeight,
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: PircSpacing.stackXs),
-      decoration: BoxDecoration(
-        color: selected ? colors['surface.layer'] : Colors.transparent,
-        borderRadius: BorderRadius.circular(PircRadius.md - 2),
-        border: Border.all(
-          color: _focused ? colors['accent.default'] : Colors.transparent,
-          width: PircSize.strokeFocus,
-        ),
-        boxShadow: selected
-            ? const [
-                BoxShadow(
-                  color: Color(0x14000000),
-                  blurRadius: 2,
-                  offset: Offset(0, 1),
-                ),
-              ]
-            : null,
-      ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(
-          widget.label,
-          maxLines: 1,
-          softWrap: false,
-          style: text.labelLarge?.copyWith(
-            fontSize: PircType.segment.size,
-            color: colors[selected ? 'text.primary' : 'text.muted'],
-          ),
-        ),
-      ),
-    );
-    return Semantics(
-      button: true,
-      enabled: true,
-      selected: selected,
-      inMutuallyExclusiveGroup: true,
-      label: widget.label,
-      onTap: _activate,
-      excludeSemantics: true,
-      child: FocusableActionDetector(
-        enabled: true,
-        mouseCursor: SystemMouseCursors.click,
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              _activate();
-              return null;
-            },
-          ),
-        },
-        onShowFocusHighlight: (value) {
-          if (_focused != value) setState(() => _focused = value);
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _activate,
-          child: fill,
-        ),
-      ),
-    );
   }
 }
 

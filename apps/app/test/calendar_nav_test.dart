@@ -226,8 +226,9 @@ void main() {
     final colors = PircColorTokens.of(
       tester.element(find.byType(CalendarScreen)),
     );
+    final switchRoot = find.byKey(const ValueKey('calendar-view-switch'));
     final track = tester.widget<Container>(
-      find.byKey(const ValueKey('calendar-view-switch')),
+      find.descendant(of: switchRoot, matching: find.byType(Container)).first,
     );
     final trackDecoration = track.decoration! as BoxDecoration;
     expect(trackDecoration.color, colors['fill.hover']);
@@ -241,6 +242,7 @@ void main() {
       ),
       findsNothing,
     );
+    expect(find.byType(Segmented<CalendarView>), findsOneWidget);
     expect(
       find.descendant(of: screen, matching: find.byType(Divider)),
       findsNothing,
@@ -251,21 +253,39 @@ void main() {
     );
     expect(find.byIcon(LucideIcons.check), findsNothing);
 
+    final indicator = find.byKey(const ValueKey('segmented-indicator'));
+    final indicatorDecoration =
+        tester
+                .widget<DecoratedBox>(
+                  find
+                      .descendant(
+                        of: indicator,
+                        matching: find.byType(DecoratedBox),
+                      )
+                      .first,
+                )
+                .decoration
+            as BoxDecoration;
+    expect(indicatorDecoration.color, colors['surface.layer']);
+    expect(
+      indicatorDecoration.borderRadius,
+      BorderRadius.circular(PircRadius.md - 2),
+    );
+    expect(indicatorDecoration.boxShadow, hasLength(1));
+
     BoxDecoration segmentDecoration(String view) =>
         tester
                 .widget<AnimatedContainer>(
-                  find.descendant(
-                    of: find.byKey(ValueKey('calendar-view-$view')),
-                    matching: find.byType(AnimatedContainer),
-                  ),
+                  find
+                      .descendant(
+                        of: find.byKey(ValueKey('calendar-view-$view')),
+                        matching: find.byType(AnimatedContainer),
+                      )
+                      .first,
                 )
                 .decoration!
             as BoxDecoration;
 
-    final selected = segmentDecoration('month');
-    expect(selected.color, colors['surface.layer']);
-    expect(selected.borderRadius, BorderRadius.circular(PircRadius.md - 2));
-    expect(selected.boxShadow, hasLength(1));
     final unselected = segmentDecoration('week');
     expect(unselected.color, Colors.transparent);
     expect(unselected.boxShadow, isNull);
@@ -277,7 +297,7 @@ void main() {
         label: 'Month',
         isButton: true,
         isEnabled: true,
-        isSelected: true,
+        isChecked: true,
         isInMutuallyExclusiveGroup: true,
         hasTapAction: true,
       ),
@@ -288,29 +308,32 @@ void main() {
         label: 'Week',
         isButton: true,
         isEnabled: true,
+        isChecked: false,
         isInMutuallyExclusiveGroup: true,
         hasTapAction: true,
       ),
     );
 
-    final fullBox = tester.widget<AnimatedContainer>(
-      find.descendant(
-        of: find.byKey(const ValueKey('calendar-view-month')),
-        matching: find.byType(AnimatedContainer),
-      ),
-    );
-    expect(fullBox.duration, PircMotion.standard);
-    expect(fullBox.curve, PircMotion.ease);
+    final slider = tester.widget<AnimatedPositioned>(indicator);
+    expect(slider.duration, PircMotion.standard);
+    expect(slider.curve, PircMotion.ease);
 
     Focus.of(tester.element(find.text('Week'))).requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump();
     expect(Focus.of(tester.element(find.text('Day'))).hasPrimaryFocus, isTrue);
-    expect(
-      segmentDecoration('day').border!.top.color,
-      colors['accent.default'],
+    final dayBox = tester.widget<AnimatedContainer>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('calendar-view-day')),
+            matching: find.byType(AnimatedContainer),
+          )
+          .first,
     );
+    final focusBorder =
+        (dayBox.foregroundDecoration! as BoxDecoration).border! as Border;
+    expect(focusBorder.top.color, colors['accent.default']);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(container.read(calendarPositionProvider).view, CalendarView.day);
@@ -320,7 +343,7 @@ void main() {
         label: 'Day',
         isButton: true,
         isEnabled: true,
-        isSelected: true,
+        isChecked: true,
         isInMutuallyExclusiveGroup: true,
         hasTapAction: true,
       ),
@@ -348,14 +371,11 @@ void main() {
     container.read(textScaleProvider.notifier).select(1.3);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    AnimatedContainer reducedBox() => tester.widget<AnimatedContainer>(
-      find.descendant(
-        of: find.byKey(const ValueKey('calendar-view-month')),
-        matching: find.byType(AnimatedContainer),
-      ),
+    AnimatedPositioned indicator() => tester.widget<AnimatedPositioned>(
+      find.byKey(const ValueKey('segmented-indicator')),
     );
-    expect(reducedBox().duration, PircMotion.fast);
-    expect(reducedBox().curve, Curves.linear);
+    expect(indicator().duration, Duration.zero);
+    expect(indicator().curve, Curves.linear);
     for (final label in ['Month', 'Week', 'Day', 'List']) {
       final segment = find.byKey(
         ValueKey('calendar-view-${label.toLowerCase()}'),
@@ -370,8 +390,8 @@ void main() {
         .read(motionPreferenceProvider.notifier)
         .select(PircMotionPreference.off);
     await tester.pumpAndSettle();
-    expect(reducedBox().duration, Duration.zero);
-    expect(reducedBox().curve, Curves.linear);
+    expect(indicator().duration, Duration.zero);
+    expect(indicator().curve, Curves.linear);
     expect(tester.takeException(), isNull);
   });
 
