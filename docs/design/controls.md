@@ -101,11 +101,13 @@ via `Brightness`/`ThemeMode`. Theme tests are split across `theme_test.dart`,
   selected tab), icon 22, type tokens. `PircProgress` defaults `inline`; sizes `PircSize.progressCompact/Inline/Block` (12/16/20), stroke
   `PircSize.progressStrokeWidth` (2), color `accent.default`, one-second lap `PircMotion.ringLap`.
 - **Behavior/difference:** `PircProgress` draws a complete static circle when `PircMotionPolicy.allowsLoops` is false (reduced/off), exposes
-  `semanticLabel`, uses `RepaintBoundary`, and respects outer constraints. C `c-switch`/`c-seg`/`c-loading` and E22 use token colors; `PircProgress` is
-  the shared spinner and stays static under reduced/off (not the separate F completion `ProgressRing`). Remaining framework spinner call sites are
-  migrated later in P3-2; `progressIndicatorTheme` covers them meanwhile.
+  `semanticLabel` and the `loadingSpinner` semantics role, uses `RepaintBoundary`, and respects outer constraints. C `c-switch`/`c-seg`/`c-loading` and E22
+  use token colors; `PircProgress` is the shared spinner and stays static under reduced/off (not the separate F completion `ProgressRing`). P3-2 migrated
+  the app's spinner call sites to the 12/16/20 tokens, with contextual labels where existing copy provides one; the app download percentage stays linear
+  progress with its real value and `progressIndicatorTheme` covers it.
 - **Code/tests:** `lib/src/theme.dart`, `lib/src/components/progress.dart`, `test/controls_test.dart`, `test/progress_test.dart`,
-  `test/connection_states_test.dart`; gallery `Progress`/`FormControls` and `goldens/{progress,form_controls}_{light,dark}.png`.
+  `test/progress_golden_test.dart`, `test/connection_states_test.dart`; gallery `Progress`/`FormControls` and
+  `goldens/{progress,progress_motion,form_controls}_{light,dark}.png`.
 
 ## Shared expansion tile (PircExpansionTile)
 

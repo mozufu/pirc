@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -120,6 +121,42 @@ void main() {
         tester.getSize(find.byKey(const Key('limited'))),
         const Size(12, 12),
       );
+    });
+
+    testWidgets('exposes the loading spinner role with an optional label', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await pumpTheme(
+          tester,
+          const PircMotionScope(
+            preference: PircMotionPreference.reduced,
+            child: Column(
+              children: [
+                PircProgress(
+                  key: Key('labelled'),
+                  semanticLabel: 'Loading list',
+                ),
+                PircProgress(key: Key('plain')),
+              ],
+            ),
+          ),
+        );
+        await tester.pump();
+        final labelled = tester
+            .getSemantics(find.byKey(const Key('labelled')))
+            .getSemanticsData();
+        expect(labelled.role, SemanticsRole.loadingSpinner);
+        expect(labelled.label, 'Loading list');
+        final plain = tester
+            .getSemantics(find.byKey(const Key('plain')))
+            .getSemanticsData();
+        expect(plain.role, SemanticsRole.loadingSpinner);
+        expect(plain.label, isEmpty);
+      } finally {
+        handle.dispose();
+      }
     });
 
     testWidgets('loops only while the motion policy allows loops', (

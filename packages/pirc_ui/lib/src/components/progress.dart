@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
 
@@ -23,8 +24,9 @@ enum PircProgressSize {
 ///
 /// While the unified motion policy allows loops it draws a rotating
 /// 270-degree arc. Under reduced motion and when motion is off it is a
-/// complete static circle (no rotation). The outer [SizedBox] or constraints
-/// can still limit the drawn size.
+/// complete static circle (no rotation). Screen readers get the loading
+/// spinner role and [semanticLabel] when the context has one. The outer
+/// [SizedBox] or constraints can still limit the drawn size.
 class PircProgress extends StatefulWidget {
   const PircProgress({
     super.key,
@@ -73,6 +75,7 @@ class _PircProgressState extends State<PircProgress>
     final dimension = widget.size.dimension;
     return Semantics(
       label: widget.semanticLabel,
+      role: SemanticsRole.loadingSpinner,
       child: RepaintBoundary(
         child: SizedBox.square(
           dimension: dimension,
