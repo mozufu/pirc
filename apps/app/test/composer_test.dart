@@ -11,6 +11,7 @@ import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/platform/files.dart';
 import 'package:pirc_app/src/platform/notifications.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/work/composer/attachments.dart';
@@ -805,10 +806,190 @@ void main() {
     await tester.pumpAndSettle();
     await _type(tester, 'See this');
     await _send(tester);
-    expect(find.text('Upload exceeds configured limit'), findsOneWidget);
+    expect(
+      find.text('big.png: Upload exceeds configured limit'),
+      findsOneWidget,
+    );
     expect(_fieldText(tester), 'See this');
     expect(find.text('big.png'), findsOneWidget);
     expect(c.payloads, isEmpty);
+  });
+
+  appTest('a failed upload names that file and keeps every pending file', (
+    tester,
+  ) async {
+    final c = _Composer();
+    final uploads = <String>[];
+    c.gateway.json['POST /api/sessions/s2/uploads'] = (request) {
+      final name = request.query['filename']!;
+      uploads.add(name);
+      if (name == 'second.bin') {
+        return apiError(
+          413,
+          'payload_too_large',
+          'Upload exceeds configured limit',
+        );
+      }
+      return {
+        'upload': {'id': 'upload-$name'},
+      };
+    };
+    var pick = 0;
+    await pumpApp(
+      tester,
+      gateway: c.gateway,
+      location: '/work?open=s2',
+      overrides: [
+        filePickerProvider.overrideWithValue(() async {
+          pick++;
+          if (pick == 1) {
+            return AttachmentPick([
+              PendingAttachment(
+                id: 'a1',
+                name: 'first.png',
+                mimeType: 'image/png',
+                bytes: Uint8List(2),
+              ),
+              PendingAttachment(
+                id: 'a2',
+                name: 'second.bin',
+                mimeType: 'application/octet-stream',
+                bytes: Uint8List(2),
+              ),
+            ]);
+          }
+          return AttachmentPick([
+            PendingAttachment(
+              id: 'a3',
+              name: 'third.png',
+              mimeType: 'image/png',
+              bytes: Uint8List(2),
+            ),
+          ]);
+        }),
+      ],
+    );
+    await tester.tap(find.byTooltip('Attach files'));
+    await tester.pumpAndSettle();
+    expect(find.text('first.png'), findsOneWidget);
+    expect(find.text('second.bin'), findsOneWidget);
+    await _type(tester, 'See these');
+    await _send(tester);
+    expect(uploads, ['first.png', 'second.bin']);
+    expect(
+      find.text('second.bin: Upload exceeds configured limit'),
+      findsOneWidget,
+    );
+    expect(_fieldText(tester), 'See these');
+    expect(find.text('first.png'), findsOneWidget);
+    expect(find.text('second.bin'), findsOneWidget);
+    expect(c.payloads, isEmpty);
+    final state = _containerFor(tester).read(composerProvider('s2'));
+    expect(state.attachments.map((a) => a.id), ['a1', 'a2']);
+
+    // The failed send left the composer usable for another pick.
+    await tester.tap(find.byTooltip('Attach files'));
+    await tester.pumpAndSettle();
+    expect(find.text('first.png'), findsOneWidget);
+    expect(find.text('second.bin'), findsOneWidget);
+    expect(find.text('third.png'), findsOneWidget);
+    expect(
+      _containerFor(
+        tester,
+      ).read(composerProvider('s2')).attachments.map((a) => a.id),
+      ['a1', 'a2', 'a3'],
+    );
+    expect(uploads, ['first.png', 'second.bin']);
+  });
+
+  appTest('picker refusals name every refused file in the work composer', (
+    tester,
+  ) async {
+    final c = _Composer();
+    await pumpApp(
+      tester,
+      gateway: c.gateway,
+      location: '/work?open=s2',
+      overrides: [
+        filePickerProvider.overrideWithValue(
+          () async => AttachmentPick(
+            [
+              PendingAttachment(
+                id: 'ok',
+                name: 'ok.png',
+                mimeType: 'image/png',
+                bytes: Uint8List(2),
+              ),
+            ],
+            refused: const [
+              RefusedFile('big.mov', RefusedFile.tooLarge),
+              RefusedFile('huge.mov', RefusedFile.tooLarge),
+              RefusedFile('many.txt', RefusedFile.tooMany),
+              RefusedFile('bad.bin', RefusedFile.unreadable),
+              RefusedFile('empty.bin', RefusedFile.unreadable),
+            ],
+          ),
+        ),
+      ],
+    );
+    await tester.tap(find.byTooltip('Attach files'));
+    await tester.pumpAndSettle();
+    expect(find.text('ok.png'), findsOneWidget);
+    expect(
+      find.text(
+        'Not added, too large: big.mov, huge.mov.\n'
+        'Not added, more than 16 files or 64 MiB at once: many.txt.\n'
+        'Not added, could not be read: bad.bin, empty.bin.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  appTest('picker refusals name every refused file for a new conversation', (
+    tester,
+  ) async {
+    final gateway = WorkFixture().install();
+    gateway.json['GET /api/models'] = (_) => {'models': _models};
+    await pumpApp(
+      tester,
+      gateway: gateway,
+      width: 375,
+      height: 812,
+      location: '/work?open=new',
+      overrides: [
+        filePickerProvider.overrideWithValue(
+          () async => AttachmentPick(
+            [
+              PendingAttachment(
+                id: 'ok',
+                name: 'ok.png',
+                mimeType: 'image/png',
+                bytes: Uint8List(2),
+              ),
+            ],
+            refused: const [
+              RefusedFile('big.mov', RefusedFile.tooLarge),
+              RefusedFile('huge.mov', RefusedFile.tooLarge),
+              RefusedFile('many.txt', RefusedFile.tooMany),
+              RefusedFile('bad.bin', RefusedFile.unreadable),
+              RefusedFile('empty.bin', RefusedFile.unreadable),
+            ],
+          ),
+        ),
+      ],
+      reduceMotion: true,
+    );
+    await tester.tap(find.byTooltip('Attach files'));
+    await tester.pumpAndSettle();
+    expect(find.text('ok.png'), findsOneWidget);
+    expect(
+      find.text(
+        'Not added, too large: big.mov, huge.mov.\n'
+        'Not added, more than 16 files or 64 MiB at once: many.txt.\n'
+        'Not added, could not be read: bad.bin, empty.bin.',
+      ),
+      findsOneWidget,
+    );
   });
 
   appTest('a stale binding keeps the draft and loads a new snapshot', (

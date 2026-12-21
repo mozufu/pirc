@@ -348,8 +348,10 @@ class ComposerController extends Notifier<ComposerState> {
       final uploads = <String>[];
       final submitted = [...state.attachments];
       final submittedIds = {for (final attachment in submitted) attachment.id};
+      PendingAttachment? uploading;
       try {
         for (final attachment in submitted) {
+          uploading = attachment;
           final id = await SessionsApi(connection.api).upload(
             sessionId,
             attachment.bytes,
@@ -363,7 +365,12 @@ class ComposerController extends Notifier<ComposerState> {
         if (!_isCurrent(generation, connection)) return;
         // Nothing was sent: the draft and the attachments stay.
         if (!ref.read(connectionProvider.notifier).report(error)) {
-          state = state.copyWith(error: error.message);
+          final name = uploading?.name;
+          state = state.copyWith(
+            error: name == null || name.isEmpty
+                ? error.message
+                : '$name: ${error.message}',
+          );
         }
         return;
       }
