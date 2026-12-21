@@ -1361,7 +1361,10 @@ void main() {
           )
           .last;
       final before = tester.state<ScrollableState>(scrollable).position.pixels;
-      await tester.drag(find.byKey(const Key('hour-10')), const Offset(0, -260));
+      await tester.drag(
+        find.byKey(const Key('hour-10')),
+        const Offset(0, -260),
+      );
       await tester.pumpAndSettle();
       final after = tester.state<ScrollableState>(scrollable).position.pixels;
       expect(after, greaterThan(before));
@@ -1407,10 +1410,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('New event'), findsOneWidget);
       await _tap(tester, find.byKey(const Key('event-title')));
-      await tester.enterText(
-        find.byKey(const Key('event-title')),
-        'Standup',
-      );
+      await tester.enterText(find.byKey(const Key('event-title')), 'Standup');
       await _tap(tester, find.text('Save'));
       final create = g.sent('POST', '/api/calendar/events').single.json! as Map;
       final event = create['event']! as Map;

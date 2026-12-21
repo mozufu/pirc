@@ -16,9 +16,7 @@ Widget _app({
   theme: PircTheme.of(Brightness.light),
   home: Builder(
     builder: (context) => MediaQuery(
-      data: MediaQuery.of(context).copyWith(
-        disableAnimations: systemReduced,
-      ),
+      data: MediaQuery.of(context).copyWith(disableAnimations: systemReduced),
       child: PircMotionScope(
         preference: preference,
         child: Scaffold(
@@ -264,9 +262,7 @@ void main() {
     tester,
   ) async {
     var opened = 0;
-    await tester.pumpWidget(
-      _app(expanded: false, onExpand: () => opened++),
-    );
+    await tester.pumpWidget(_app(expanded: false, onExpand: () => opened++));
     // The whole header is the shared InkWell; keyboard users reach it with
     // Tab and toggle once.
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);

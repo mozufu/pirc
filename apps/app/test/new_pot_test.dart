@@ -990,11 +990,9 @@ void main() {
     });
   });
 
-
   group('step motion', () {
-    double dx(WidgetTester tester, String step) => tester
-        .getTopLeft(find.byKey(ValueKey('pot-step-$step')))
-        .dx;
+    double dx(WidgetTester tester, String step) =>
+        tester.getTopLeft(find.byKey(ValueKey('pot-step-$step'))).dx;
     double opacity(WidgetTester tester, String step) => tester
         .widgetList<Opacity>(
           find.ancestor(
@@ -1154,11 +1152,7 @@ void main() {
       tester,
     ) async {
       final n = _NewPot()
-        ..refuse = apiError(
-          400,
-          'invalid_input',
-          'Unknown thinking level',
-        );
+        ..refuse = apiError(400, 'invalid_input', 'Unknown thinking level');
       await _pump(tester, newPot: n, reduceMotion: false);
       await _type(tester, 'pot-name', 'Researcher');
       for (var i = 0; i < 3; i++) {
@@ -1175,7 +1169,6 @@ void main() {
       expect(find.byKey(const ValueKey('pot-error')), findsOneWidget);
     });
   });
-
 
   group('scroll motion', () {
     ScrollPosition scroll(WidgetTester tester) => tester
@@ -1215,7 +1208,10 @@ void main() {
       for (
         var i = 0;
         i < 20 &&
-            find.byKey(const ValueKey('combination-warning')).evaluate().isEmpty;
+            find
+                .byKey(const ValueKey('combination-warning'))
+                .evaluate()
+                .isEmpty;
         i++
       ) {
         await tester.pump(const Duration(milliseconds: 16));
@@ -1262,10 +1258,7 @@ void main() {
       expect(position.pixels, greaterThan(half));
       await tester.pumpAndSettle();
 
-      position = await toWarning(
-        tester,
-        motion: PircMotionPreference.off,
-      );
+      position = await toWarning(tester, motion: PircMotionPreference.off);
       await tester.pump();
       await tester.pump();
       final jumped = position.pixels;

@@ -120,10 +120,7 @@ void main() {
     expect(find.byType(PircTopBar), findsOneWidget);
     final bar = tester.getRect(find.byType(PircTopBar));
     final title = tester.getRect(
-      find.descendant(
-        of: find.byType(PircTopBar),
-        matching: find.text('Chat'),
-      ),
+      find.descendant(of: find.byType(PircTopBar), matching: find.text('Chat')),
     );
     expect(title.center.dx, closeTo(bar.center.dx, 0.6));
     expect(find.byType(IconButton), findsWidgets);

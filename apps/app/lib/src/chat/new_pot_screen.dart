@@ -337,9 +337,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
                 key: const ValueKey('pot-scroll'),
                 controller: _scroll,
                 padding: const EdgeInsets.only(bottom: 16),
-                child: narrow(
-                  _StepSwitcher(step: _step, child: stepContent),
-                ),
+                child: narrow(_StepSwitcher(step: _step, child: stepContent)),
               ),
             ),
             narrow(
@@ -367,7 +365,6 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
     );
   }
 }
-
 
 /// Slides the New pot steps in the direction of travel with the shared
 /// `standard` motion, or only fades over `fast` under reduced motion.
@@ -493,10 +490,7 @@ class _StepSwitcherState extends State<_StepSwitcher>
               excluding: exiting,
               child: Opacity(
                 opacity: opacity,
-                child: Transform.translate(
-                  offset: Offset(dx, 0),
-                  child: child,
-                ),
+                child: Transform.translate(offset: Offset(dx, 0), child: child),
               ),
             ),
           ),
