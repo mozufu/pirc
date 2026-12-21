@@ -28,6 +28,7 @@ class ThisDevicePage extends ConsumerStatefulWidget {
 
 class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
   final _name = TextEditingController();
+  final _nameShake = PircInvalidShakeController();
   String? _error;
   bool _saving = false;
   bool _edited = false;
@@ -42,6 +43,7 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
 
   @override
   void dispose() {
+    _nameShake.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -53,6 +55,8 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
     final length = name.runes.length;
     if ((!web && length == 0) || length > 60) {
       setState(() => _error = l10n.thisDeviceNameRule);
+      _nameShake.shake();
+      PircHaptics.light(context);
       return;
     }
     final api = ref.read(apiProvider);
@@ -93,17 +97,20 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          key: const Key('this-device-name'),
-          controller: _name,
-          autofocus: false,
-          decoration: InputDecoration(
-            labelText: l10n.deviceName,
-            hintText: web ? l10n.thisDeviceWebHint : null,
-            errorText: _error,
+        PircInvalidShake(
+          controller: _nameShake,
+          child: TextField(
+            key: const Key('this-device-name'),
+            controller: _name,
+            autofocus: false,
+            decoration: InputDecoration(
+              labelText: l10n.deviceName,
+              hintText: web ? l10n.thisDeviceWebHint : null,
+              errorText: _error,
+            ),
+            onChanged: (_) => setState(() => _edited = true),
+            onSubmitted: (_) => _save(),
           ),
-          onChanged: (_) => setState(() => _edited = true),
-          onSubmitted: (_) => _save(),
         ),
         if (web)
           Text(
