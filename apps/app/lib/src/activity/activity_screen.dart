@@ -48,7 +48,7 @@ class ActivityListScreen extends ConsumerStatefulWidget {
 
 class _ActivityListState extends ConsumerState<ActivityListScreen> {
   final _scroll = ScrollController(debugLabel: 'activity list');
-  final _noticeKey = GlobalKey(debugLabel: 'pushed notification');
+  final _noticeAnchors = <String, GlobalKey>{};
   String? _shownNotification;
   String? _revealingId;
   late PircMotionPolicy _policy;
@@ -87,10 +87,23 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant ActivityListScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final previous = oldWidget.location.queryParameters['notification'];
+    if (_notification != previous) {
+      _revealingId = null;
+      _shownNotification = null;
+    }
+  }
+
+  @override
   void dispose() {
     _scroll.dispose();
     super.dispose();
   }
+
+  GlobalKey _noticeAnchor(String id) =>
+      _noticeAnchors.putIfAbsent(id, () => GlobalKey(debugLabel: 'notice $id'));
 
   void _check() {
     if (!_scroll.hasClients) return;
@@ -130,10 +143,12 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
   /// [Scrollable.ensureVisible] aligns the mounted row.
   void _reveal() {
     final id = _notification;
+    if (_revealingId != null && _revealingId != id) _revealingId = null;
     if (id == null || id == _shownNotification) return;
     if (_revealingId != null) return;
     final index = _rowIndex('notice:$id');
     if (index < 0) return;
+    _noticeAnchor(id);
     _revealingId = id;
     _revealLow = 0;
     _revealHigh = 0;
@@ -155,9 +170,14 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
 
   void _revealStep(String id, int attempt) {
     if (!mounted) return;
+    if (_notification != id) {
+      if (_revealingId == id) _revealingId = null;
+      return;
+    }
     if (_shownNotification == id || _revealingId != id) return;
-    final target = _noticeKey.currentContext;
-    if (target != null) {
+    final target = _noticeAnchors[id]?.currentContext;
+    final box = target?.findRenderObject();
+    if (target != null && box is RenderBox && box.attached && box.hasSize) {
       _revealingId = null;
       _shownNotification = id;
       Scrollable.ensureVisible(
@@ -352,9 +372,8 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
             PircListRow(
               'notice:${n.id}',
               (context) => _NoticeRow(
-                key: n.id == _notification
-                    ? _noticeKey
-                    : ValueKey('notice-${n.id}'),
+                key: ValueKey('notice-${n.id}'),
+                anchorKey: n.id == _notification ? _noticeAnchor(n.id) : null,
                 notification: n,
                 selected: n.id == _notification,
               ),
@@ -622,20 +641,30 @@ class _NoticeRow extends ConsumerStatefulWidget {
     super.key,
     required this.notification,
     this.selected = false,
+    this.anchorKey,
   });
 
   final ObservationNotification notification;
   final bool selected;
 
+  /// The target the list scrolls to; it sits inside the row so the row's
+  /// state keeps its stable per-notification key.
+  final GlobalKey? anchorKey;
+
   @override
   ConsumerState<_NoticeRow> createState() => _NoticeRowState();
 }
 
-class _NoticeRowState extends ConsumerState<_NoticeRow> {
+class _NoticeRowState extends ConsumerState<_NoticeRow>
+    with AutomaticKeepAliveClientMixin<_NoticeRow> {
   bool _marking = false;
   bool _checking = false;
   bool _unknown = false;
   String? _failure;
+
+  @override
+  bool get wantKeepAlive =>
+      _marking || _checking || _unknown || _failure != null;
 
   Future<void> _markRead() async {
     if (!mounted) return;
@@ -696,6 +725,7 @@ class _NoticeRowState extends ConsumerState<_NoticeRow> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final n = widget.notification;
@@ -722,7 +752,7 @@ class _NoticeRowState extends ConsumerState<_NoticeRow> {
       height: 20 / PircType.bodySmall.size,
       color: colors['text.primary'],
     );
-    return Material(
+    final row = Material(
       color: widget.selected ? colors['fill.active'] : Colors.transparent,
       child: InkWell(
         onTap: source == null ? null : () => context.go(source),
@@ -880,6 +910,8 @@ class _NoticeRowState extends ConsumerState<_NoticeRow> {
         ),
       ),
     );
+    final anchor = widget.anchorKey;
+    return anchor == null ? row : KeyedSubtree(key: anchor, child: row);
   }
 }
 

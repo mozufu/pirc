@@ -55,6 +55,20 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 
 Finder _row(String id) => find.byKey(ValueKey('activity-$id'));
 
+Map<String, Object?> _noticeJson(String id, String note) => {
+  'id': id,
+  'eventId': 'ev-$id',
+  'sourceKind': 'schedules',
+  'condition': 'starting_soon',
+  'issuerPotId': 'p-butler',
+  'observations': [
+    {'potId': 'p-butler', 'potName': 'Butler', 'note': note},
+  ],
+  'state': 'open',
+  'createdAt': at(10, 55),
+  'updatedAt': at(10, 55),
+};
+
 /// Scrolls [finder] into the built part of the list it is in, then taps it.
 Future<void> _scrollTap(
   WidgetTester tester,
@@ -559,6 +573,265 @@ void main() {
         );
       },
     );
+
+    appTest(
+      'changing the notification target keeps a pending or unknown mark-read on its own notice',
+      (tester) async {
+        final fixture = ActivityFixture();
+        fixture.notifications.insert(0, _noticeJson('n3', 'Another notice'));
+        final (gateway, container) = await _pump(
+          tester,
+          fixture,
+          location: '/activity?notification=n1',
+          height: 1600,
+        );
+        final pending = Completer<ApiResponse?>();
+        gateway.routes.insert(0, (request) {
+          if (request.method == 'POST' &&
+              request.path == '/api/observation-notifications/n1/read') {
+            return pending.future;
+          }
+          return null;
+        });
+        await tester.ensureVisible(find.byKey(const ValueKey('mark-read-n1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('mark-read-n1')));
+        await tester.pump();
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read'),
+          hasLength(1),
+        );
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const ValueKey('mark-read-n1')))
+              .onPressed,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const ValueKey('mark-read-n3')))
+              .onPressed,
+          isNotNull,
+        );
+
+        // Selecting another notification moves the reveal target while n1's
+        // mark-read is still pending; its state stays on n1.
+        container.read(routerProvider).go('/activity?notification=n3');
+        await tester.pumpAndSettle();
+        expect(_location(container).queryParameters['notification'], 'n3');
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const ValueKey('mark-read-n1')))
+              .onPressed,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const ValueKey('mark-read-n3')))
+              .onPressed,
+          isNotNull,
+        );
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read'),
+          hasLength(1),
+        );
+
+        // The pending write fails as unknown on n1, not on the new target.
+        pending.completeError(const TransportException('response lost'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('mark-read-error-n1')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('mark-read-error-n3')), findsNothing);
+        expect(
+          find.text(
+            'Not sure this was marked read. Check the notifications; it was '
+            'not marked again.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const ValueKey('mark-read-n1')))
+              .onPressed,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const ValueKey('mark-read-n3')))
+              .onPressed,
+          isNotNull,
+        );
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read'),
+          hasLength(1),
+        );
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n3/read'),
+          isEmpty,
+        );
+
+        // The disabled Mark read neither resends nor follows the row.
+        await tester.tap(
+          find.byKey(const ValueKey('mark-read-n1')),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        expect(_location(container).queryParameters['notification'], 'n3');
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read'),
+          hasLength(1),
+        );
+
+        // Check status resolves n1's warning after a successful live read.
+        await _tap(tester, find.byKey(const ValueKey('mark-read-action-n1')));
+        expect(find.byKey(const ValueKey('mark-read-error-n1')), findsNothing);
+        expect(_location(container).queryParameters['notification'], 'n3');
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read'),
+          hasLength(1),
+        );
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n3/read'),
+          isEmpty,
+        );
+      },
+    );
+
+    appTest(
+      'an unknown mark read survives a target change scrolling it offscreen',
+      (tester) async {
+        final fixture = ActivityFixture();
+        fixture.notifications.insertAll(0, [
+          for (var i = 0; i < 12; i++) _noticeJson('x$i', 'Newer notice $i'),
+        ]);
+        final (gateway, container) = await _pump(
+          tester,
+          fixture,
+          location: '/activity?notification=n1',
+          height: 700,
+        );
+        final pending = Completer<ApiResponse?>();
+        gateway.routes.insert(0, (request) {
+          if (request.method == 'POST' &&
+              request.path == '/api/observation-notifications/n1/read') {
+            return pending.future;
+          }
+          return null;
+        });
+        await tester.ensureVisible(find.byKey(const ValueKey('mark-read-n1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('mark-read-n1')));
+        await tester.pump();
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read'),
+          hasLength(1),
+        );
+
+        // Retarget to the top notice while n1's request is pending; n1 is
+        // scrolled far offscreen and must keep its pending state.
+        container.read(routerProvider).go('/activity?notification=x0');
+        await tester.pumpAndSettle();
+        expect(_location(container).queryParameters['notification'], 'x0');
+        pending.completeError(const TransportException('response lost'));
+        await tester.pumpAndSettle();
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read'),
+          hasLength(1),
+        );
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/x0/read'),
+          isEmpty,
+        );
+
+        // Returning to n1 shows its unknown notice; no resend happened.
+        container.read(routerProvider).go('/activity?notification=n1');
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('mark-read-error-n1')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Not sure this was marked read. Check the notifications; it was '
+            'not marked again.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const ValueKey('mark-read-n1')))
+              .onPressed,
+          isNull,
+        );
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read'),
+          hasLength(1),
+        );
+        await _tap(tester, find.byKey(const ValueKey('mark-read-action-n1')));
+        expect(find.byKey(const ValueKey('mark-read-error-n1')), findsNothing);
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read'),
+          hasLength(1),
+        );
+      },
+    );
+
+    appTest('rapid target changes reveal the last offscreen notification', (
+      tester,
+    ) async {
+      final fixture = ActivityFixture();
+      fixture.notifications = [
+        for (var i = 0; i < 24; i++) _noticeJson('x$i', 'Top notice $i'),
+        _noticeJson('deepA', 'Deep target A'),
+        for (var i = 0; i < 24; i++) _noticeJson('y$i', 'Middle notice $i'),
+        _noticeJson('deepB', 'Deep target B'),
+      ];
+      final gateway = fixture.install();
+      final container = await pumpApp(
+        tester,
+        gateway: gateway,
+        width: 375,
+        height: 700,
+        location: '/activity?notification=deepA',
+        overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        reduceMotion: true,
+        settle: false,
+      );
+      final list = find.byKey(const ValueKey('activity-list'));
+      double pixels() => tester
+          .state<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)),
+          )
+          .position
+          .pixels;
+      var moved = false;
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (list.evaluate().isNotEmpty && pixels() > 0) {
+          moved = true;
+          break;
+        }
+      }
+      expect(moved, isTrue, reason: 'the first reveal started');
+
+      // Change the target while the first offscreen reveal is in flight.
+      container.read(routerProvider).go('/activity?notification=deepB');
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(_location(container).queryParameters['notification'], 'deepB');
+      final target = find.text('Deep target B');
+      expect(target, findsOneWidget);
+      final rect = tester.getRect(target);
+      expect(rect.top, greaterThan(0));
+      expect(rect.bottom, lessThan(700 - 56));
+      final marked = tester.widget<Material>(
+        find.ancestor(of: target, matching: find.byType(Material)).first,
+      );
+      expect(marked.color, isNot(Colors.transparent));
+      expect(find.text('Deep target A'), findsNothing);
+    });
 
     appTest('the badge follows notifications_changed', (tester) async {
       final fixture = ActivityFixture();
