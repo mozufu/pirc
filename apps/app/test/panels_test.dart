@@ -1071,6 +1071,122 @@ void main() {
     },
   );
 
+  appTest(
+    'terminal: a delayed or failed status check keeps the unknown start and never posts again',
+    (tester) async {
+      Completer<ApiResponse?>? heldRead;
+      final s = await _open(
+        tester,
+        PanelSection.terminal,
+        route: (r) {
+          if (r.method == 'POST' && r.path == '$_base/terminals') {
+            return reply(202, {
+              'workRequest': {'state': 'outcome_unknown'},
+              'terminal': null,
+            });
+          }
+          if (r.method == 'GET' &&
+              r.path == '$_base/terminals' &&
+              r.query.containsKey('workRequestId')) {
+            final held = heldRead;
+            return held != null
+                ? held.future
+                : reply(200, {
+                    'workRequest': {'state': 'outcome_unknown'},
+                    'terminal': null,
+                  });
+          }
+          return null;
+        },
+      );
+      await tester.tap(find.text('New terminal'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('terminal-error')), findsOneWidget);
+      final posts = s.gateway!.sent('POST', '$_base/terminals').length;
+      expect(posts, 1);
+      Finder createButton() => find.descendant(
+        of: find.byType(TerminalsPanel),
+        matching: find.byType(FilledButton),
+      );
+      expect(tester.widget<FilledButton>(createButton()).onPressed, isNull);
+
+      final pending = Completer<ApiResponse?>();
+      heldRead = pending;
+      final reads = s.gateway!.sent('GET', '$_base/terminals').length;
+      await tester.tap(find.byKey(const ValueKey('terminal-error-action')));
+      await tester.pump();
+      expect(s.gateway!.sent('GET', '$_base/terminals').length, reads + 1);
+      expect(find.byKey(const ValueKey('terminal-error')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('terminal-error-action')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(tester.widget<FilledButton>(createButton()).onPressed, isNull);
+
+      pending.completeError(const TransportException('still lost'));
+      heldRead = null;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('terminal-error')), findsOneWidget);
+      expect(
+        find.text(
+          'Not sure the terminal started. Check its status; no new terminal '
+          'was requested.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('terminal-error-action')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(tester.widget<FilledButton>(createButton()).onPressed, isNull);
+      expect(s.gateway!.sent('POST', '$_base/terminals').length, posts);
+
+      await tester.tap(find.byKey(const ValueKey('terminal-error-action')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('terminal-error')), findsOneWidget);
+      expect(s.gateway!.sent('POST', '$_base/terminals').length, posts);
+    },
+  );
+
+  appTest('terminal: a pending start ignores another tap and disposal', (
+    tester,
+  ) async {
+    final pending = Completer<ApiResponse?>();
+    final s = await _open(
+      tester,
+      PanelSection.terminal,
+      route: (r) {
+        if (r.method == 'POST' && r.path == '$_base/terminals') {
+          return pending.future;
+        }
+        return null;
+      },
+    );
+    final create = find.descendant(
+      of: find.byType(TerminalsPanel),
+      matching: find.byType(FilledButton),
+    );
+    await tester.tap(find.text('New terminal'));
+    await tester.pump();
+    expect(s.gateway!.sent('POST', '$_base/terminals'), hasLength(1));
+    await tester.tap(create, warnIfMissed: false);
+    await tester.pump();
+    expect(s.gateway!.sent('POST', '$_base/terminals'), hasLength(1));
+    await disposeApp(tester);
+    pending.completeError(const TransportException('response lost'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(s.gateway!.sent('POST', '$_base/terminals'), hasLength(1));
+  });
+
   appTest('git: a staged file asks for the staged diff', (tester) async {
     final s = await _open(
       tester,

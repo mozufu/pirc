@@ -42,9 +42,11 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
       : l10n.terminalNotStarted('${code ?? state ?? '-'}');
 
   Future<void> _create() async {
+    if (!mounted || _creating || (_failure?.unknown ?? false)) return;
     final body = leaseBody(ref, widget.sessionId);
     final api = ref.read(apiProvider);
     if (body == null || api == null) return;
+    final poll = ref.read(terminalPollProvider);
     setState(() {
       _creating = true;
       _failure = null;
@@ -64,13 +66,13 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
         final request = reply is Map ? reply['workRequest'] : null;
         final state = request is Map ? request['state'] : null;
         if (state == 'not_started' || state == 'outcome_unknown') break;
-        await Future<void>.delayed(ref.read(terminalPollProvider));
+        await Future<void>.delayed(poll);
         if (!mounted) return;
         reply = await api.get(path, query: {'workRequestId': requestId});
       }
+      if (!mounted) return;
       ref.invalidate(panelReadProvider(_key));
       final terminal = (reply as Map?)?['terminal'];
-      if (!mounted) return;
       if (terminal is Map) {
         _open(terminal);
         return;
@@ -106,8 +108,10 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
         });
       }
     } on PircException catch (error) {
-      if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!mounted) return;
+      final routed = ref.read(connectionProvider.notifier).report(error);
+      if (!mounted) return;
+      if (routed) return;
       final l10n = AppLocalizations.of(context);
       final unknown = error is TransportException;
       setState(() {
@@ -124,21 +128,21 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
     }
   }
 
-  /// Only reads this request's state; never creates another terminal.
+  /// Only reads this request's state; never creates another terminal. The
+  /// unknown start and its notice stay until the read resolves it.
   Future<void> _check(String requestId) async {
+    if (!mounted || _creating || _failure?.unknown != true) return;
     final api = ref.read(apiProvider);
     if (api == null) return;
-    setState(() {
-      _creating = true;
-      _failure = null;
-    });
+    setState(() => _creating = true);
     final path = sessionPath(widget.sessionId, 'terminals');
     try {
       final reply = await api.get(path, query: {'workRequestId': requestId});
-      ref.invalidate(panelReadProvider(_key));
       if (!mounted) return;
+      ref.invalidate(panelReadProvider(_key));
       final terminal = (reply as Map?)?['terminal'];
       if (terminal is Map) {
+        setState(() => _failure = null);
         _open(terminal);
         return;
       }
@@ -172,8 +176,10 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
         });
       }
     } on PircException catch (error) {
-      if (ref.read(connectionProvider.notifier).report(error)) return;
       if (!mounted) return;
+      final routed = ref.read(connectionProvider.notifier).report(error);
+      if (!mounted) return;
+      if (routed) return;
       final l10n = AppLocalizations.of(context);
       setState(() {
         _failure = (
@@ -210,7 +216,9 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
           child: Align(
             alignment: Alignment.centerLeft,
             child: FilledButton.tonalIcon(
-              onPressed: control && !_creating ? _create : null,
+              onPressed: control && !_creating && !(_failure?.unknown ?? false)
+                  ? _create
+                  : null,
               icon: const Icon(LucideIcons.plus, size: 16),
               label: Text(_creating ? l10n.terminalStarting : l10n.terminalNew),
             ),
@@ -231,7 +239,7 @@ class _TerminalsPanelState extends ConsumerState<TerminalsPanel> {
                   ? l10n.checkStatus
                   : l10n.retry,
               actionKey: const ValueKey('terminal-error-action'),
-              onAction: _failure!.action,
+              onAction: _creating ? null : _failure!.action,
             ),
           ),
         Expanded(
