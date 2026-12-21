@@ -70,13 +70,16 @@ class _PauseSheet extends ConsumerStatefulWidget {
 
 class _PauseSheetState extends ConsumerState<_PauseSheet> {
   bool _busy = false;
+  bool _unknown = false;
   String? _error;
 
   Future<void> _pause() async {
     final api = ref.read(apiProvider);
-    if (api == null || _busy) return;
+    if (api == null || _busy || _unknown) return;
+    final l10n = AppLocalizations.of(context);
     setState(() {
       _busy = true;
+      _unknown = false;
       _error = null;
     });
     try {
@@ -87,16 +90,39 @@ class _PauseSheetState extends ConsumerState<_PauseSheet> {
         Navigator.pop(context);
       }
     } on PircException catch (error) {
+      if (ref.read(connectionProvider.notifier).report(error)) {
+        if (mounted) setState(() => _busy = false);
+        return;
+      }
       if (mounted) {
+        final unknown = error is TransportException;
         setState(() {
           _busy = false;
-          _error = error.message;
+          _unknown = unknown;
+          _error = unknown ? l10n.potPauseUnknown : error.message;
         });
         PircHaptics.light(context);
       }
     } finally {
       ref.invalidate(potProvider(widget.potId));
       ref.invalidate(potsProvider);
+    }
+  }
+
+  /// Only reads the pot's current state; never pauses it again.
+  Future<void> _checkStatus() async {
+    if (!mounted) return;
+    setState(() {
+      _error = null;
+      _unknown = false;
+    });
+    ref.invalidate(potProvider(widget.potId));
+    ref.invalidate(potsProvider);
+    try {
+      final fresh = await ref.read(potProvider(widget.potId).future);
+      if (mounted && fresh.state == 'paused') Navigator.pop(context);
+    } on PircException {
+      // The sheet stays open; the error stays cleared after the check.
     }
   }
 
@@ -143,15 +169,16 @@ class _PauseSheetState extends ConsumerState<_PauseSheet> {
         ),
         if (_error != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Text(
-              _error!,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: PircInlineNotice(
               key: const ValueKey('pause-error'),
-              style: TextStyle(
-                fontSize: PircType.secondary.size,
-                height: 18 / PircType.secondary.size,
-                color: colors['status.danger'],
-              ),
+              tone: _unknown
+                  ? PircInlineNoticeTone.warning
+                  : PircInlineNoticeTone.danger,
+              text: _error!,
+              actionLabel: _unknown ? l10n.checkStatus : null,
+              actionKey: const ValueKey('pause-error-check'),
+              onAction: _unknown ? _checkStatus : null,
             ),
           ),
         Padding(
@@ -170,7 +197,7 @@ class _PauseSheetState extends ConsumerState<_PauseSheet> {
                 child: FilledButton(
                   key: const ValueKey('pause-confirm'),
                   style: inkButtonStyle(context),
-                  onPressed: _busy || pot == null ? null : _pause,
+                  onPressed: _busy || _unknown || pot == null ? null : _pause,
                   child: Text(l10n.potActionPause),
                 ),
               ),

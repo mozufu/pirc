@@ -651,6 +651,53 @@ void main() {
       expect(find.byKey(const ValueKey('pause-sheet')), findsOneWidget);
     });
 
+    appTest(
+      'an unknown pause stays in the sheet, checks status and never pauses twice',
+      (tester) async {
+        final fixture = PotProfileFixture();
+        final gateway = fixture.install();
+        gateway.json['POST /api/pots/p-butler/pause'] = (_) =>
+            throw const TransportException('response lost');
+        await pumpApp(
+          tester,
+          gateway: gateway,
+          width: 375,
+          height: 2400,
+          location: _profile,
+          reduceMotion: true,
+          overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+        );
+        await _tap(tester, _action('Pause'));
+        await _tapKey(tester, 'pause-confirm');
+        expect(find.byKey(const ValueKey('pause-error')), findsOneWidget);
+        expect(
+          find.text(
+            'Not sure the pot paused. Check its current state; it was not '
+            'paused again.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Check status'), findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const ValueKey('pause-confirm')))
+              .onPressed,
+          isNull,
+          reason: 'an unknown pause is not sent again',
+        );
+        final posts = gateway.sent('POST', '/api/pots/p-butler/pause').length;
+        expect(posts, 1);
+        final reads = gateway.sent('GET', '/api/pots/p-butler').length;
+        await _tapKey(tester, 'pause-error-check');
+        expect(
+          gateway.sent('GET', '/api/pots/p-butler').length,
+          greaterThan(reads),
+        );
+        expect(gateway.sent('POST', '/api/pots/p-butler/pause').length, posts);
+      },
+    );
+
     appTest('Resume resumes a paused pot with the revision', (tester) async {
       final fixture = PotProfileFixture();
       fixture.pot = {...fixture.pot, 'state': 'paused'};
