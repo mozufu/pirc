@@ -651,6 +651,152 @@ void main() {
       },
     );
 
+    appTest(
+      'tasks: a delayed or failed check keeps the unknown stop and never stops again',
+      (tester) async {
+        Completer<ApiResponse?>? heldRead;
+        final s = await _open(
+          tester,
+          PanelSection.tasks,
+          route: (r) {
+            if (r.path == '$_base/panel/background/t1') {
+              final held = heldRead;
+              return held != null
+                  ? held.future
+                  : reply(200, {
+                      'task': {'id': 't1', 'status': 'running'},
+                      'output': 'listening on :5173',
+                    });
+            }
+            if (r.method == 'POST' &&
+                r.path == '$_base/panel/background/t1/stop') {
+              throw const TransportException('response lost');
+            }
+            return null;
+          },
+        );
+        await tester.tap(find.text('npm run dev'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Stop'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('task-stop-error')), findsOneWidget);
+        final posts = s.gateway!
+            .sent('POST', '$_base/panel/background/t1/stop')
+            .length;
+        expect(posts, 1);
+        Finder stop() => find.ancestor(
+          of: find.text('Stop'),
+          matching: find.byType(TextButton),
+        );
+        expect(tester.widget<TextButton>(stop()).onPressed, isNull);
+
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        final reads = s.gateway!
+            .sent('GET', '$_base/panel/background/t1')
+            .length;
+        await tester.tap(find.byKey(const ValueKey('task-stop-action')));
+        await tester.pump();
+        expect(
+          s.gateway!.sent('GET', '$_base/panel/background/t1').length,
+          reads + 1,
+        );
+        expect(find.byKey(const ValueKey('task-stop-error')), findsOneWidget);
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('task-stop-action')),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(tester.widget<TextButton>(stop()).onPressed, isNull);
+
+        pending.completeError(const TransportException('still lost'));
+        heldRead = null;
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('task-stop-error')), findsOneWidget);
+        expect(
+          find.text(
+            'Not sure the stop reached the host. Check the task\'s current '
+            'state; it was not stopped again.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('task-stop-action')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(tester.widget<TextButton>(stop()).onPressed, isNull);
+        expect(
+          s.gateway!.sent('POST', '$_base/panel/background/t1/stop').length,
+          posts,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('task-stop-action')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('task-stop-error')), findsNothing);
+        expect(tester.widget<TextButton>(stop()).onPressed, isNotNull);
+        expect(
+          s.gateway!.sent('POST', '$_base/panel/background/t1/stop').length,
+          posts,
+        );
+      },
+    );
+
+    appTest('tasks: a pending stop ignores another tap and disposal', (
+      tester,
+    ) async {
+      final pending = Completer<ApiResponse?>();
+      final s = await _open(
+        tester,
+        PanelSection.tasks,
+        route: (r) {
+          if (r.path == '$_base/panel/background/t1') {
+            return reply(200, {
+              'task': {'id': 't1', 'status': 'running'},
+              'output': 'listening on :5173',
+            });
+          }
+          if (r.method == 'POST' &&
+              r.path == '$_base/panel/background/t1/stop') {
+            return pending.future;
+          }
+          return null;
+        },
+      );
+      await tester.tap(find.text('npm run dev'));
+      await tester.pumpAndSettle();
+      final stop = find.ancestor(
+        of: find.text('Stop'),
+        matching: find.byType(TextButton),
+      );
+      await tester.tap(stop);
+      await tester.pump();
+      expect(
+        s.gateway!.sent('POST', '$_base/panel/background/t1/stop'),
+        hasLength(1),
+      );
+      await tester.tap(stop, warnIfMissed: false);
+      await tester.pump();
+      expect(
+        s.gateway!.sent('POST', '$_base/panel/background/t1/stop'),
+        hasLength(1),
+      );
+      await disposeApp(tester);
+      pending.completeError(const TransportException('response lost'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(
+        s.gateway!.sent('POST', '$_base/panel/background/t1/stop'),
+        hasLength(1),
+      );
+    });
+
     appTest('checkpoints: read-only without the lease; Recover is disabled', (
       tester,
     ) async {

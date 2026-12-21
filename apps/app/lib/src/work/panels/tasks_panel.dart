@@ -128,6 +128,8 @@ class _TaskDetail extends ConsumerStatefulWidget {
 
 class _TaskDetailState extends ConsumerState<_TaskDetail> {
   ({String text, bool unknown})? _failure;
+  bool _stopping = false;
+  bool _checking = false;
 
   PanelKey get _key => panelKey(
     widget.sessionId,
@@ -136,9 +138,15 @@ class _TaskDetailState extends ConsumerState<_TaskDetail> {
   );
 
   Future<void> _stop() async {
+    if (!mounted || _stopping || _checking || (_failure?.unknown ?? false)) {
+      return;
+    }
     final body = leaseBody(ref, widget.sessionId);
     if (body == null) return;
-    if (mounted) setState(() => _failure = null);
+    setState(() {
+      _stopping = true;
+      _failure = null;
+    });
     try {
       await ref
           .read(apiProvider)!
@@ -150,11 +158,10 @@ class _TaskDetailState extends ConsumerState<_TaskDetail> {
             body,
           );
     } on PircException catch (error) {
-      if (ref.read(connectionProvider.notifier).report(error)) {
-        if (mounted) ref.invalidate(panelReadProvider(_key));
-        return;
-      }
       if (!mounted) return;
+      final routed = ref.read(connectionProvider.notifier).report(error);
+      if (!mounted) return;
+      if (routed) return;
       final l10n = AppLocalizations.of(context);
       final unknown = error is TransportException;
       setState(() {
@@ -166,15 +173,29 @@ class _TaskDetailState extends ConsumerState<_TaskDetail> {
         );
       });
     } finally {
-      if (mounted) ref.invalidate(panelReadProvider(_key));
+      if (mounted) {
+        ref.invalidate(panelReadProvider(_key));
+        setState(() => _stopping = false);
+      }
     }
   }
 
-  /// Only reads the task's current state; never repeats the stop.
-  void _check() {
-    if (!mounted) return;
-    setState(() => _failure = null);
+  /// Only reads the task's current state; never repeats the stop. The
+  /// unknown stop and its notice stay until the read succeeds.
+  Future<void> _check() async {
+    if (!mounted || _checking || _stopping) return;
+    setState(() => _checking = true);
     ref.invalidate(panelReadProvider(_key));
+    try {
+      await ref.read(panelReadProvider(_key).future);
+      if (!mounted) return;
+      setState(() {
+        _checking = false;
+        _failure = null;
+      });
+    } on Object {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
@@ -186,6 +207,8 @@ class _TaskDetailState extends ConsumerState<_TaskDetail> {
     final value = ref.watch(panelReadProvider(key));
     final control = canControl(ref, sessionId);
     final status = field(field(value.value, 'task'), 'status');
+    final pendingWrite = _stopping || _checking;
+    final locked = pendingWrite || (_failure?.unknown ?? false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -199,7 +222,7 @@ class _TaskDetailState extends ConsumerState<_TaskDetail> {
             const Spacer(),
             if (status == 'running')
               TextButton.icon(
-                onPressed: control ? _stop : null,
+                onPressed: control && !locked ? _stop : null,
                 icon: const Icon(LucideIcons.square, size: 14),
                 label: Text(l10n.tasksStop),
               ),
@@ -216,7 +239,11 @@ class _TaskDetailState extends ConsumerState<_TaskDetail> {
               text: _failure!.text,
               actionLabel: _failure!.unknown ? l10n.checkStatus : l10n.retry,
               actionKey: const ValueKey('task-stop-action'),
-              onAction: _failure!.unknown ? _check : _stop,
+              onAction: pendingWrite
+                  ? null
+                  : _failure!.unknown
+                  ? _check
+                  : _stop,
             ),
           ),
         if (!control) ReadOnlyNote(sessionId: sessionId),
