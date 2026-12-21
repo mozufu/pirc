@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -808,6 +810,132 @@ void main() {
         expect(gateway.sent('DELETE', '/api/threads/t-mobile').length, deletes);
         expect(find.byKey(const ValueKey('group-delete-error')), findsNothing);
         expect(_location(container).toString(), _info);
+      },
+    );
+
+    appTest(
+      'an unknown group delete keeps its notice while a delayed or failed check resolves',
+      (tester) async {
+        final fixture = GroupFixture();
+        final (gateway, container) = await _pump(
+          tester,
+          fixture,
+          location: _info,
+        );
+        final originalRead = gateway.json.remove('GET /api/threads/t-mobile')!;
+        Completer<ApiResponse?>? heldRead;
+        gateway.routes.insert(0, (request) {
+          if (request.method == 'GET' &&
+              request.path == '/api/threads/t-mobile') {
+            final held = heldRead;
+            return held != null
+                ? held.future
+                : reply(200, originalRead(request));
+          }
+          return null;
+        });
+        gateway.json['DELETE /api/threads/t-mobile'] = (_) =>
+            throw const TransportException('response lost');
+        await _key(tester, 'group-delete');
+        await _key(tester, 'confirm-delete-group');
+        expect(
+          find.byKey(const ValueKey('group-delete-error')),
+          findsOneWidget,
+        );
+        final deletes = gateway.sent('DELETE', '/api/threads/t-mobile').length;
+        expect(deletes, 1);
+        final reads = gateway.sent('GET', '/api/threads/t-mobile').length;
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        await tester.tap(find.byKey(const ValueKey('group-delete-action')));
+        await tester.pump();
+        expect(gateway.sent('GET', '/api/threads/t-mobile').length, reads + 1);
+        expect(
+          find.byKey(const ValueKey('group-delete-error')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('group-delete-action')),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const ValueKey('group-delete')))
+              .onPressed,
+          isNull,
+          reason: 'an unknown delete is not sent again',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('group-delete-action')),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        expect(gateway.sent('GET', '/api/threads/t-mobile').length, reads + 1);
+        expect(gateway.sent('DELETE', '/api/threads/t-mobile').length, deletes);
+
+        pending.completeError(const TransportException('still lost'));
+        heldRead = null;
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('group-delete-error')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('group-delete-action')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const ValueKey('group-delete')))
+              .onPressed,
+          isNull,
+        );
+        expect(gateway.sent('DELETE', '/api/threads/t-mobile').length, deletes);
+
+        await _tap(tester, find.byKey(const ValueKey('group-delete-action')));
+        expect(find.byKey(const ValueKey('group-delete-error')), findsNothing);
+        expect(gateway.sent('DELETE', '/api/threads/t-mobile').length, deletes);
+        expect(_location(container).toString(), _info);
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const ValueKey('group-delete')))
+              .onPressed,
+          isNotNull,
+        );
+      },
+    );
+
+    appTest(
+      'a group delete disposed while its request is pending ignores the failure',
+      (tester) async {
+        final fixture = GroupFixture();
+        final (gateway, _) = await _pump(tester, fixture, location: _info);
+        gateway.json.remove('DELETE /api/threads/t-mobile');
+        final pending = Completer<ApiResponse?>();
+        gateway.routes.insert(0, (request) {
+          if (request.method == 'DELETE' &&
+              request.path == '/api/threads/t-mobile') {
+            return pending.future;
+          }
+          return null;
+        });
+        await _key(tester, 'group-delete');
+        await tester.tap(find.byKey(const ValueKey('confirm-delete-group')));
+        await tester.pump();
+        expect(gateway.sent('DELETE', '/api/threads/t-mobile'), hasLength(1));
+        await disposeApp(tester);
+        pending.completeError(const TransportException('response lost'));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(gateway.sent('DELETE', '/api/threads/t-mobile'), hasLength(1));
       },
     );
 

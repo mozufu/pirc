@@ -109,10 +109,15 @@ class _InfoBody extends ConsumerStatefulWidget {
 
 class _InfoBodyState extends ConsumerState<_InfoBody> {
   PotThread get thread => widget.thread;
+  bool _deleting = false;
+  bool _deleteChecking = false;
   bool _deleteUnknown = false;
   String? _deleteError;
 
+  bool get _deleteBlocked => _deleting || _deleteChecking || _deleteUnknown;
+
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    if (!mounted || _deleteBlocked) return;
     final l10n = AppLocalizations.of(context);
     final sure = await showPircConfirmSheet(
       context,
@@ -123,16 +128,25 @@ class _InfoBodyState extends ConsumerState<_InfoBody> {
       confirmKey: const ValueKey('confirm-delete-group'),
       danger: true,
     );
+    if (sure != true || !mounted || !context.mounted || _deleteBlocked) return;
     final api = ref.read(apiProvider);
-    if (sure != true || api == null || !context.mounted) return;
-    if (mounted) setState(() => _deleteError = null);
+    if (api == null) return;
+    setState(() {
+      _deleting = true;
+      _deleteUnknown = false;
+      _deleteError = null;
+    });
     try {
       await ThreadsApi(api).delete(thread.id);
+      if (!mounted) return;
       ref.invalidate(threadsProvider);
       if (context.mounted) context.go('/chat');
     } on PircException catch (error) {
-      if (ref.read(connectionProvider.notifier).report(error)) return;
-      if (!mounted || !context.mounted) return;
+      if (!mounted) return;
+      final routed = ref.read(connectionProvider.notifier).report(error);
+      if (!mounted) return;
+      if (routed) return;
+      if (!context.mounted) return;
       final strings = AppLocalizations.of(context);
       final unknown = error is TransportException;
       setState(() {
@@ -143,15 +157,30 @@ class _InfoBodyState extends ConsumerState<_InfoBody> {
       });
       ref.invalidate(groupThreadProvider(thread.id));
       ref.invalidate(threadsProvider);
+    } finally {
+      if (mounted) setState(() => _deleting = false);
     }
   }
 
-  /// Only reads the group's current state; never deletes it again.
-  void _checkDelete() {
-    if (!mounted) return;
-    setState(() => _deleteError = null);
+  /// Only reads the group's current state; never deletes it again. The
+  /// unknown delete and its notice stay until a read succeeds.
+  Future<void> _checkDelete() async {
+    if (!mounted || _deleteChecking) return;
+    setState(() => _deleteChecking = true);
     ref.invalidate(groupThreadProvider(thread.id));
     ref.invalidate(threadsProvider);
+    try {
+      await ref.read(groupThreadProvider(thread.id).future);
+      if (!mounted) return;
+      setState(() {
+        _deleteUnknown = false;
+        _deleteError = null;
+      });
+    } on PircException {
+      // Keep the unknown delete and Check status available for another read.
+    } finally {
+      if (mounted) setState(() => _deleteChecking = false);
+    }
   }
 
   @override
@@ -335,15 +364,15 @@ class _InfoBodyState extends ConsumerState<_InfoBody> {
               actionLabel: _deleteUnknown ? l10n.checkStatus : l10n.retry,
               actionKey: const ValueKey('group-delete-action'),
               onAction: _deleteUnknown
-                  ? _checkDelete
-                  : () => _delete(context, ref),
+                  ? (_deleteChecking ? null : _checkDelete)
+                  : (_deleting ? null : () => _delete(context, ref)),
             ),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
           child: FilledButton(
             key: const ValueKey('group-delete'),
-            onPressed: () => _delete(context, ref),
+            onPressed: _deleteBlocked ? null : () => _delete(context, ref),
             style: FilledButton.styleFrom(
               backgroundColor: colors['status.dangerSoft'],
               foregroundColor: colors['status.danger'],
@@ -401,6 +430,7 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
   Future<PotThread> patch(ThreadsApi threads, int revision);
 
   Future<void> save() async {
+    if (!mounted) return;
     final api = ref.read(apiProvider);
     if (api == null) return;
     setState(() {
@@ -410,36 +440,36 @@ abstract class _EditState<T extends ConsumerStatefulWidget>
     final threads = ThreadsApi(api);
     try {
       await patch(threads, _revision);
+      if (!mounted) return;
       ref.invalidate(groupThreadProvider(start.id));
       ref.invalidate(threadsProvider);
-      if (mounted) Navigator.pop(context);
+      Navigator.pop(context);
     } on PircException catch (error) {
+      if (!mounted) return;
       if (error is ApiError && error.status == 409) {
         // Another device changed the group: keep the edit, take the new
         // revision, and say so.
         try {
           final now = await threads.read(start.id);
+          if (!mounted) return;
           _revision = now.revision;
         } on PircException {
+          if (!mounted) return;
           // The next save answers 409 again and reads once more.
         }
         ref.invalidate(groupThreadProvider(start.id));
         ref.invalidate(threadsProvider);
-        if (mounted) {
-          setState(() {
-            _busy = false;
-            _conflict = true;
-          });
-        }
-        return;
-      }
-      if (mounted) {
         setState(() {
           _busy = false;
-          _conflict = false;
-          _error = error.message;
+          _conflict = true;
         });
+        return;
       }
+      setState(() {
+        _busy = false;
+        _conflict = false;
+        _error = error.message;
+      });
     }
   }
 
