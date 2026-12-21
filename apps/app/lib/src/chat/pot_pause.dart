@@ -5,6 +5,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../work/work_data.dart';
 import 'thread_data.dart';
@@ -19,28 +20,44 @@ Future<void> showPotPauseSheet(BuildContext context, String potId) =>
       builder: (_) => _PauseSheet(potId: potId),
     );
 
-/// Resumes [potId] with its current revision; a refusal shows its message.
-Future<void> resumePot(
+/// Resumes [potId] with its current revision. Returns the failure to show
+/// on the still-mounted page; null when it succeeded or fatal routing took
+/// over.
+Future<PotResumeFailure?> resumePot(
   BuildContext context,
   WidgetRef ref,
   String potId,
 ) async {
   final api = ref.read(apiProvider);
-  if (api == null) return;
-  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (api == null) return null;
+  final l10n = AppLocalizations.of(context);
   try {
     final pot = await ref.read(potProvider(potId).future);
     await PotsApi(api).resume(potId, revision: pot.revision);
     if (context.mounted) PircHaptics.light(context);
+    return null;
   } on PircException catch (error) {
-    if (context.mounted) {
-      PircHaptics.light(context);
-      messenger?.showSnackBar(SnackBar(content: Text(error.message)));
-    }
+    if (context.mounted) PircHaptics.light(context);
+    if (ref.read(connectionProvider.notifier).report(error)) return null;
+    final unknown = error is TransportException;
+    return PotResumeFailure(
+      message: unknown
+          ? l10n.potResumeUnknown
+          : l10n.actionFailed(error.message),
+      unknown: unknown,
+    );
   } finally {
     ref.invalidate(potProvider(potId));
     ref.invalidate(potsProvider);
   }
+}
+
+/// Why a resume did not finish, and whether its outcome is unknown.
+@immutable
+class PotResumeFailure {
+  const PotResumeFailure({required this.message, required this.unknown});
+  final String message;
+  final bool unknown;
 }
 
 class _PauseSheet extends ConsumerStatefulWidget {

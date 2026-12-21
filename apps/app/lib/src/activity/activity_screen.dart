@@ -12,6 +12,7 @@ import '../chat/chat_data.dart';
 import '../chat/chat_list_screen.dart';
 import '../chat/decision_sheet.dart';
 import '../chat/thread_cards.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../format.dart';
 import '../shell/app_drawer.dart';
@@ -528,20 +529,44 @@ class _NoticeRow extends ConsumerStatefulWidget {
 
 class _NoticeRowState extends ConsumerState<_NoticeRow> {
   bool _marking = false;
+  bool _unknown = false;
+  String? _failure;
 
   Future<void> _markRead() async {
     final api = ref.read(apiProvider);
     if (api == null) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    setState(() => _marking = true);
+    if (mounted) {
+      setState(() {
+        _marking = true;
+        _failure = null;
+      });
+    }
     try {
       await ActivityApi(api).markNotificationRead(widget.notification.id);
       ref.invalidate(notificationsProvider);
     } on PircException catch (error) {
-      messenger?.showSnackBar(SnackBar(content: Text(error.message)));
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      final unknown = error is TransportException;
+      setState(() {
+        _unknown = unknown;
+        _failure = unknown
+            ? l10n.activityMarkReadUnknown
+            : l10n.actionFailed(error.message);
+      });
+      // A refusal or an unknown outcome reads the item's current state.
+      ref.invalidate(notificationsProvider);
     } finally {
       if (mounted) setState(() => _marking = false);
     }
+  }
+
+  /// Only checks the notification's current state; never marks it again.
+  void _checkStatus() {
+    if (!mounted) return;
+    setState(() => _failure = null);
+    ref.invalidate(notificationsProvider);
   }
 
   @override
@@ -688,6 +713,20 @@ class _NoticeRowState extends ConsumerState<_NoticeRow> {
                                 ),
                           ),
                           child: Text(l10n.activityMarkRead),
+                        ),
+                      ),
+                    if (_failure != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: PircInlineNotice(
+                          key: ValueKey('mark-read-error-${n.id}'),
+                          tone: _unknown
+                              ? PircInlineNoticeTone.warning
+                              : PircInlineNoticeTone.danger,
+                          text: _failure!,
+                          actionLabel: _unknown ? l10n.checkStatus : l10n.retry,
+                          actionKey: ValueKey('mark-read-action-${n.id}'),
+                          onAction: _unknown ? _checkStatus : _markRead,
                         ),
                       ),
                   ],

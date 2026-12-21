@@ -7,6 +7,7 @@ import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../work/work_data.dart';
 import 'chat_data.dart';
@@ -98,9 +99,18 @@ class GroupInfoScreen extends ConsumerWidget {
   }
 }
 
-class _InfoBody extends ConsumerWidget {
+class _InfoBody extends ConsumerStatefulWidget {
   const _InfoBody({required this.thread});
   final PotThread thread;
+
+  @override
+  ConsumerState<_InfoBody> createState() => _InfoBodyState();
+}
+
+class _InfoBodyState extends ConsumerState<_InfoBody> {
+  PotThread get thread => widget.thread;
+  bool _deleteUnknown = false;
+  String? _deleteError;
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context);
@@ -114,19 +124,38 @@ class _InfoBody extends ConsumerWidget {
       danger: true,
     );
     final api = ref.read(apiProvider);
-    if (!sure || api == null || !context.mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (sure != true || api == null || !context.mounted) return;
+    if (mounted) setState(() => _deleteError = null);
     try {
       await ThreadsApi(api).delete(thread.id);
       ref.invalidate(threadsProvider);
       if (context.mounted) context.go('/chat');
     } on PircException catch (error) {
-      messenger?.showSnackBar(SnackBar(content: Text(error.message)));
+      if (ref.read(connectionProvider.notifier).report(error)) return;
+      if (!mounted || !context.mounted) return;
+      final strings = AppLocalizations.of(context);
+      final unknown = error is TransportException;
+      setState(() {
+        _deleteUnknown = unknown;
+        _deleteError = unknown
+            ? strings.groupDeleteUnknown
+            : strings.actionFailed(error.message);
+      });
+      ref.invalidate(groupThreadProvider(thread.id));
+      ref.invalidate(threadsProvider);
     }
   }
 
+  /// Only reads the group's current state; never deletes it again.
+  void _checkDelete() {
+    if (!mounted) return;
+    setState(() => _deleteError = null);
+    ref.invalidate(groupThreadProvider(thread.id));
+    ref.invalidate(threadsProvider);
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final pots = ref.watch(potsProvider).value ?? const <PotSummary>[];
@@ -294,6 +323,22 @@ class _InfoBody extends ConsumerWidget {
             ),
           ],
         ),
+        if (_deleteError != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: PircInlineNotice(
+              key: const ValueKey('group-delete-error'),
+              tone: _deleteUnknown
+                  ? PircInlineNoticeTone.warning
+                  : PircInlineNoticeTone.danger,
+              text: _deleteError!,
+              actionLabel: _deleteUnknown ? l10n.checkStatus : l10n.retry,
+              actionKey: const ValueKey('group-delete-action'),
+              onAction: _deleteUnknown
+                  ? _checkDelete
+                  : () => _delete(context, ref),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
           child: FilledButton(

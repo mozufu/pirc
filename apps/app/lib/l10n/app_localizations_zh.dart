@@ -5303,4 +5303,25 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get potLookRandomPairingTitle => '隨機配對';
+
+  @override
+  String get activityMarkReadUnknown => '不確定是否已標示為已讀。請確認通知；沒有再次標示。';
+
+  @override
+  String get groupDeleteUnknown => '不確定群組是否已刪除。請確認目前的群組；沒有再次刪除。';
+
+  @override
+  String get potNoteUpdateUnknown => '不確定筆記變更是否送達 Gateway。已重新讀取筆記。';
+
+  @override
+  String get potResetTrustUnknown => '不確定信任是否已重設。已重新讀取 pot；請確認目前的信任狀態。';
+
+  @override
+  String get potResumeUnknown => '不確定 pot 是否已恢復。請確認目前狀態；沒有再次恢復。';
+
+  @override
+  String get calendarChanged => '行事曆已在其他地方變更。已顯示最新行事曆；請再試一次。';
+
+  @override
+  String get calendarActionUnknown => '不確定變更是否送達 Gateway。請確認行事曆；沒有再次送出。';
 }

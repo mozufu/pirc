@@ -6,6 +6,7 @@ import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/web_cjk_fonts.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/activity_fixtures.dart';
@@ -335,6 +336,82 @@ void main() {
       expect(find.byKey(const ValueKey('mark-read-n1')), findsNothing);
       expect(_activityBadge(tester), 0);
     });
+
+    appTest('a refused mark read stays on the row and can be retried', (
+      tester,
+    ) async {
+      final fixture = ActivityFixture();
+      final (gateway, _) = await _pump(tester, fixture);
+      gateway.json['POST /api/observation-notifications/n1/read'] = (_) =>
+          apiError(400, 'invalid', 'Cannot mark this one');
+      await _tap(tester, find.byKey(const ValueKey('mark-read-n1')));
+      expect(find.byKey(const ValueKey('mark-read-error-n1')), findsOneWidget);
+      expect(
+        find.text('That did not work: Cannot mark this one'),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      expect(
+        gateway.sent('POST', '/api/observation-notifications/n1/read'),
+        hasLength(1),
+      );
+      expect(
+        gateway.sent('GET', '/api/observation-notifications').length,
+        greaterThan(1),
+      );
+      gateway.json['POST /api/observation-notifications/n1/read'] = (_) {
+        fixture.notifications.last['state'] = 'read';
+        return reply(200, {'notification': fixture.notifications.last});
+      };
+      await _tap(tester, find.byKey(const ValueKey('mark-read-action-n1')));
+      expect(
+        gateway.sent('POST', '/api/observation-notifications/n1/read'),
+        hasLength(2),
+      );
+      expect(find.byKey(const ValueKey('mark-read-error-n1')), findsNothing);
+    });
+
+    appTest(
+      'an unknown mark read says so, checks again and never posts twice',
+      (tester) async {
+        final fixture = ActivityFixture();
+        final (gateway, _) = await _pump(tester, fixture);
+        gateway.json['POST /api/observation-notifications/n1/read'] = (_) =>
+            throw const TransportException('response lost');
+        await _tap(tester, find.byKey(const ValueKey('mark-read-n1')));
+        expect(
+          find.byKey(const ValueKey('mark-read-error-n1')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Not sure this was marked read. Check the notifications; it was '
+            'not marked again.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Check status'), findsOneWidget);
+        expect(find.text('Try again'), findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+        final posts = gateway
+            .sent('POST', '/api/observation-notifications/n1/read')
+            .length;
+        expect(posts, 1);
+        final reads = gateway
+            .sent('GET', '/api/observation-notifications')
+            .length;
+        await _tap(tester, find.byKey(const ValueKey('mark-read-action-n1')));
+        expect(
+          gateway.sent('GET', '/api/observation-notifications').length,
+          greaterThan(reads),
+        );
+        expect(
+          gateway.sent('POST', '/api/observation-notifications/n1/read').length,
+          posts,
+        );
+        expect(find.byKey(const ValueKey('mark-read-error-n1')), findsNothing);
+      },
+    );
 
     appTest('the badge follows notifications_changed', (tester) async {
       final fixture = ActivityFixture();

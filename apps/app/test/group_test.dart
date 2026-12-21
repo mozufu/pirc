@@ -741,6 +741,76 @@ void main() {
       expect(find.text('Mobile team'), findsNothing);
     });
 
+    appTest('a refused group delete stays on the page and can be retried', (
+      tester,
+    ) async {
+      final fixture = GroupFixture();
+      final (gateway, container) = await _pump(
+        tester,
+        fixture,
+        location: _info,
+      );
+      gateway.json['DELETE /api/threads/t-mobile'] = (_) =>
+          apiError(400, 'invalid', 'Cannot delete this group');
+      await _key(tester, 'group-delete');
+      await _key(tester, 'confirm-delete-group');
+      expect(find.byKey(const ValueKey('group-delete-error')), findsOneWidget);
+      expect(
+        find.text('That did not work: Cannot delete this group'),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      expect(gateway.sent('DELETE', '/api/threads/t-mobile'), hasLength(1));
+      expect(_location(container).toString(), _info);
+      gateway.json['DELETE /api/threads/t-mobile'] = (_) {
+        fixture.threads.remove(fixture.group);
+        return <String, Object?>{};
+      };
+      await _tap(tester, find.byKey(const ValueKey('group-delete-action')));
+      expect(find.text('Delete Mobile team?'), findsOneWidget);
+      await _key(tester, 'confirm-delete-group');
+      expect(gateway.sent('DELETE', '/api/threads/t-mobile'), hasLength(2));
+      expect(_location(container).toString(), '/chat');
+    });
+
+    appTest(
+      'an unknown group delete only checks the group and never deletes twice',
+      (tester) async {
+        final fixture = GroupFixture();
+        final (gateway, container) = await _pump(
+          tester,
+          fixture,
+          location: _info,
+        );
+        gateway.json['DELETE /api/threads/t-mobile'] = (_) =>
+            throw const TransportException('response lost');
+        await _key(tester, 'group-delete');
+        await _key(tester, 'confirm-delete-group');
+        expect(
+          find.byKey(const ValueKey('group-delete-error')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Not sure the group was deleted. Check the current groups; it was '
+            'not deleted again.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Check status'), findsOneWidget);
+        expect(find.text('Try again'), findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+        final deletes = gateway.sent('DELETE', '/api/threads/t-mobile').length;
+        expect(deletes, 1);
+        final reads = gateway.sent('GET', '/api/threads').length;
+        await _tap(tester, find.byKey(const ValueKey('group-delete-action')));
+        expect(gateway.sent('GET', '/api/threads').length, greaterThan(reads));
+        expect(gateway.sent('DELETE', '/api/threads/t-mobile').length, deletes);
+        expect(find.byKey(const ValueKey('group-delete-error')), findsNothing);
+        expect(_location(container).toString(), _info);
+      },
+    );
+
     appTest('at 1200 and wider it is the right column beside the '
         'conversation', (tester) async {
       final (_, container) = await _pump(

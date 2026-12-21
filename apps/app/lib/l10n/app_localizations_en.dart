@@ -5572,4 +5572,32 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get potLookRandomPairingTitle => 'Random pairing';
+
+  @override
+  String get activityMarkReadUnknown =>
+      'Not sure this was marked read. Check the notifications; it was not marked again.';
+
+  @override
+  String get groupDeleteUnknown =>
+      'Not sure the group was deleted. Check the current groups; it was not deleted again.';
+
+  @override
+  String get potNoteUpdateUnknown =>
+      'Not sure the note change reached the Gateway. The notes were read again.';
+
+  @override
+  String get potResetTrustUnknown =>
+      'Not sure trust was reset. The pot was read again; check its current trust.';
+
+  @override
+  String get potResumeUnknown =>
+      'Not sure the pot resumed. Check its current state; it was not resumed again.';
+
+  @override
+  String get calendarChanged =>
+      'The calendar changed elsewhere. The latest calendar is shown; try again.';
+
+  @override
+  String get calendarActionUnknown =>
+      'Not sure the change reached the Gateway. Check the calendar; it was not sent again.';
 }

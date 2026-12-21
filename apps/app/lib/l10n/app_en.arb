@@ -3643,5 +3643,12 @@
   "potLookShapeCat": "Cat ears",
   "potLookImageSection": "Image",
   "potLookShapeRandomTitle": "Random shape",
-  "potLookRandomPairingTitle": "Random pairing"
+  "potLookRandomPairingTitle": "Random pairing",
+  "activityMarkReadUnknown": "Not sure this was marked read. Check the notifications; it was not marked again.",
+  "groupDeleteUnknown": "Not sure the group was deleted. Check the current groups; it was not deleted again.",
+  "potNoteUpdateUnknown": "Not sure the note change reached the Gateway. The notes were read again.",
+  "potResetTrustUnknown": "Not sure trust was reset. The pot was read again; check its current trust.",
+  "potResumeUnknown": "Not sure the pot resumed. Check its current state; it was not resumed again.",
+  "calendarChanged": "The calendar changed elsewhere. The latest calendar is shown; try again.",
+  "calendarActionUnknown": "Not sure the change reached the Gateway. Check the calendar; it was not sent again."
 }

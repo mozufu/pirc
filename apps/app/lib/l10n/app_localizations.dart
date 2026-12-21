@@ -9505,6 +9505,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Random pairing'**
   String get potLookRandomPairingTitle;
+
+  /// No description provided for @activityMarkReadUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure this was marked read. Check the notifications; it was not marked again.'**
+  String get activityMarkReadUnknown;
+
+  /// No description provided for @groupDeleteUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the group was deleted. Check the current groups; it was not deleted again.'**
+  String get groupDeleteUnknown;
+
+  /// No description provided for @potNoteUpdateUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the note change reached the Gateway. The notes were read again.'**
+  String get potNoteUpdateUnknown;
+
+  /// No description provided for @potResetTrustUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure trust was reset. The pot was read again; check its current trust.'**
+  String get potResetTrustUnknown;
+
+  /// No description provided for @potResumeUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the pot resumed. Check its current state; it was not resumed again.'**
+  String get potResumeUnknown;
+
+  /// No description provided for @calendarChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The calendar changed elsewhere. The latest calendar is shown; try again.'**
+  String get calendarChanged;
+
+  /// No description provided for @calendarActionUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure the change reached the Gateway. Check the calendar; it was not sent again.'**
+  String get calendarActionUnknown;
 }
 
 class _AppLocalizationsDelegate

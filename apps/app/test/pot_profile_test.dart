@@ -9,6 +9,7 @@ import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
 import 'package:pirc_app/src/web_cjk_fonts.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/chat_fixtures.dart';
@@ -514,6 +515,71 @@ void main() {
       );
       expect(find.byKey(const ValueKey('note-n0')), findsNothing);
     });
+
+    appTest(
+      'an unknown note change stays on the note, checks again and never resends',
+      (tester) async {
+        final fixture = PotProfileFixture();
+        final (gateway, _) = await _pump(tester, fixture);
+        gateway.json['POST /api/pots/p-butler/memory/n0/promote'] = (_) =>
+            throw const TransportException('response lost');
+        await _tapKey(tester, 'promote-n0');
+        expect(find.byKey(const ValueKey('note-error-n0')), findsOneWidget);
+        expect(
+          find.text(
+            'Not sure the note change reached the Gateway. The notes were read '
+            'again.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Check status'), findsOneWidget);
+        expect(find.text('Try again'), findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+        final posts = gateway
+            .sent('POST', '/api/pots/p-butler/memory/n0/promote')
+            .length;
+        expect(posts, 1);
+        final reads = gateway.sent('GET', '/api/pots/p-butler/memory').length;
+        await _tapKey(tester, 'note-check-n0');
+        expect(
+          gateway.sent('GET', '/api/pots/p-butler/memory').length,
+          greaterThan(reads),
+        );
+        expect(
+          gateway.sent('POST', '/api/pots/p-butler/memory/n0/promote').length,
+          posts,
+        );
+        expect(find.byKey(const ValueKey('note-error-n0')), findsNothing);
+      },
+    );
+
+    appTest('a refused note change stays on the note with its reason', (
+      tester,
+    ) async {
+      final fixture = PotProfileFixture();
+      final (gateway, _) = await _pump(tester, fixture);
+      gateway.json['POST /api/pots/p-butler/memory/n0/promote'] = (_) =>
+          apiError(409, 'revision_conflict', 'The note changed');
+      await _tapKey(tester, 'promote-n0');
+      expect(
+        _in(
+          'note-error-n0',
+          find.text(
+            'This note changed elsewhere and was read again. Try again.',
+          ),
+        ),
+        findsOne,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      expect(
+        gateway.sent('POST', '/api/pots/p-butler/memory/n0/promote'),
+        hasLength(1),
+      );
+      expect(
+        gateway.sent('GET', '/api/pots/p-butler/memory').length,
+        greaterThan(1),
+      );
+    });
   });
 
   group('pause and resume', () {
@@ -613,6 +679,43 @@ void main() {
       expect(find.byKey(const ValueKey('profile-paused')), findsNothing);
     });
   });
+
+  appTest(
+    'an unknown resume stays on the profile, checks again and never resumes twice',
+    (tester) async {
+      final fixture = PotProfileFixture();
+      fixture.pot = {...fixture.pot, 'state': 'paused'};
+      fixture.pots[0]['state'] = 'paused';
+      final (gateway, _) = await _pump(tester, fixture);
+      gateway.json['POST /api/pots/p-butler/resume'] = (_) =>
+          throw const TransportException('response lost');
+      await _tap(tester, _action('Resume'));
+      expect(
+        find.byKey(const ValueKey('profile-resume-error')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Not sure the pot resumed. Check its current state; it was not '
+          'resumed again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Check status'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      final posts = gateway.sent('POST', '/api/pots/p-butler/resume').length;
+      expect(posts, 1);
+      final reads = gateway.sent('GET', '/api/pots/p-butler').length;
+      await _tap(tester, find.byKey(const ValueKey('profile-resume-action')));
+      expect(
+        gateway.sent('GET', '/api/pots/p-butler').length,
+        greaterThan(reads),
+      );
+      expect(gateway.sent('POST', '/api/pots/p-butler/resume').length, posts);
+      expect(find.byKey(const ValueKey('profile-resume-error')), findsNothing);
+    },
+  );
 
   group('settings', () {
     appTest('each section saves on its own with the revision (exact '
@@ -959,6 +1062,52 @@ void main() {
       );
       expect(top.dy, lessThan(120));
     });
+
+    appTest(
+      'an unknown reset trust stays on settings, checks again and never resends',
+      (tester) async {
+        final fixture = PotProfileFixture();
+        fixture.pot['contextTrust'] = 'external';
+        fixture.pot['contextExternalSince'] = at(9, 30);
+        final (gateway, _) = await _pump(tester, fixture, location: _settings);
+        gateway.json['POST /api/pots/p-butler/reset-trust'] = (_) =>
+            throw const TransportException('response lost');
+        await _tapKey(tester, 'settings-reset-trust');
+        await _tapKey(tester, 'confirm-reset-trust');
+        expect(
+          find.byKey(const ValueKey('settings-reset-trust-error')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Not sure trust was reset. The pot was read again; check its '
+            'current trust.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Check status'), findsOneWidget);
+        expect(find.text('Try again'), findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+        final posts = gateway
+            .sent('POST', '/api/pots/p-butler/reset-trust')
+            .length;
+        expect(posts, 1);
+        final reads = gateway.sent('GET', '/api/pots/p-butler').length;
+        await _tapKey(tester, 'settings-reset-trust-action');
+        expect(
+          gateway.sent('GET', '/api/pots/p-butler').length,
+          greaterThan(reads),
+        );
+        expect(
+          gateway.sent('POST', '/api/pots/p-butler/reset-trust').length,
+          posts,
+        );
+        expect(
+          find.byKey(const ValueKey('settings-reset-trust-error')),
+          findsNothing,
+        );
+      },
+    );
 
     appTest('desktop keeps the settings 720 wide, centred', (tester) async {
       await _pump(

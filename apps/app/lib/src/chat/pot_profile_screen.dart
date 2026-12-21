@@ -9,6 +9,7 @@ import '../../l10n/app_localizations.dart';
 import '../activity/activity_data.dart';
 import '../activity/activity_kinds.dart';
 import '../activity/activity_screen.dart';
+import '../connection/connection.dart';
 import '../connection/data.dart';
 import '../connection/hints.dart';
 import '../format.dart';
@@ -134,12 +135,37 @@ class PotProfileScreen extends ConsumerWidget {
   }
 }
 
-class _ProfileBody extends ConsumerWidget {
+class _ProfileBody extends ConsumerStatefulWidget {
   const _ProfileBody({required this.pot});
   final Pot pot;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ProfileBody> createState() => _ProfileBodyState();
+}
+
+class _ProfileBodyState extends ConsumerState<_ProfileBody> {
+  PotResumeFailure? _resumeFailure;
+
+  Future<void> _resume() async {
+    if (!mounted) return;
+    setState(() => _resumeFailure = null);
+    final failure = await resumePot(context, ref, widget.pot.id);
+    if (mounted && failure != null) {
+      setState(() => _resumeFailure = failure);
+    }
+  }
+
+  /// Only checks the pot's current state; never resumes it again.
+  void _checkResume() {
+    if (!mounted) return;
+    setState(() => _resumeFailure = null);
+    ref.invalidate(potProvider(widget.pot.id));
+    ref.invalidate(potsProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pot = widget.pot;
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final summary = potById(ref, pot.id);
@@ -185,9 +211,7 @@ class _ProfileBody extends ConsumerWidget {
         ProfileAction(
           icon: paused ? LucideIcons.play : LucideIcons.pause,
           label: paused ? l10n.potActionResume : l10n.potActionPause,
-          onTap: () => paused
-              ? resumePot(context, ref, pot.id)
-              : showPotPauseSheet(context, pot.id),
+          onTap: paused ? _resume : () => showPotPauseSheet(context, pot.id),
         ),
       if (!archived)
         ProfileAction(
@@ -230,6 +254,22 @@ class _ProfileBody extends ConsumerWidget {
           chips: chips,
           actions: actions,
         ),
+        if (_resumeFailure != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: PircInlineNotice(
+              key: const ValueKey('profile-resume-error'),
+              tone: _resumeFailure!.unknown
+                  ? PircInlineNoticeTone.warning
+                  : PircInlineNoticeTone.danger,
+              text: _resumeFailure!.message,
+              actionLabel: _resumeFailure!.unknown
+                  ? l10n.checkStatus
+                  : l10n.retry,
+              actionKey: const ValueKey('profile-resume-action'),
+              onAction: _resumeFailure!.unknown ? _checkResume : _resume,
+            ),
+          ),
         if (paused)
           Container(
             key: const ValueKey('profile-paused'),
@@ -533,6 +573,10 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
   /// Notes with a change in flight; their buttons wait.
   final _busy = <String>{};
 
+  /// The last failure on a note, shown on that note; [unknown] is a sent
+  /// change whose result is not known yet.
+  final _failures = <String, ({String text, bool unknown})>{};
+
   Future<void> _change(
     PotNote note,
     Future<void> Function(PotsApi pots) send,
@@ -540,26 +584,42 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
     final api = ref.read(apiProvider);
     if (api == null) return;
     final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    setState(() => _busy.add(note.id));
+    setState(() {
+      _busy.add(note.id);
+      _failures.remove(note.id);
+    });
     try {
       await send(PotsApi(api));
     } on PircException catch (error) {
+      if (ref.read(connectionProvider.notifier).report(error)) return;
       final conflict =
           error is ApiError &&
           error.status == 409 &&
           error.code == 'revision_conflict';
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(conflict ? l10n.potNoteConflict : error.message),
-        ),
-      );
+      final unknown = error is TransportException;
+      final text = conflict
+          ? l10n.potNoteConflict
+          : unknown
+          ? l10n.potNoteUpdateUnknown
+          : l10n.actionFailed(error.message);
+      if (mounted) {
+        setState(() => _failures[note.id] = (text: text, unknown: unknown));
+      }
+      // The note's current state is read again after a refusal or an
+      // unknown outcome; the failed change is never sent again here.
     } finally {
       if (mounted) {
         setState(() => _busy.remove(note.id));
         ref.invalidate(potMemoryProvider(widget.pot.id));
       }
     }
+  }
+
+  /// Only reads the notes again; never changes them.
+  void _checkNote(String id) {
+    if (!mounted) return;
+    setState(() => _failures.remove(id));
+    ref.invalidate(potMemoryProvider(widget.pot.id));
   }
 
   Future<void> _forget(PotNote note) => _change(
@@ -707,6 +767,20 @@ class _MemorySectionState extends ConsumerState<_MemorySection> {
               ],
             ),
           ),
+          if (_failures[note.id] case final failure?)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: PircInlineNotice(
+                key: ValueKey('note-error-${note.id}'),
+                tone: failure.unknown
+                    ? PircInlineNoticeTone.warning
+                    : PircInlineNoticeTone.danger,
+                text: failure.text,
+                actionLabel: failure.unknown ? l10n.checkStatus : null,
+                actionKey: ValueKey('note-check-${note.id}'),
+                onAction: failure.unknown ? () => _checkNote(note.id) : null,
+              ),
+            ),
         ],
       ),
     );
