@@ -127,6 +127,7 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
   String _entranceScope = '';
   final _knownIds = <String>{};
   final _entranceIds = <String>{};
+  int _entranceMaxCreatedAt = 0;
   final _messageIndex = <String, int>{};
   List<Message>? _indexedMessages;
   final _rowKeys = <String, GlobalKey>{};
@@ -150,7 +151,7 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
       animationBehavior: AnimationBehavior.preserve,
     );
     _entranceScope = widget.sessionId ?? '';
-    _knownIds.addAll(widget.messages.map((message) => message.id));
+    _resetEntrances(widget.messages);
   }
 
   @override
@@ -247,34 +248,128 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
   /// Records the first entrance of each message by session + message.id.
   /// Initial history and backfilled older pages are remembered silently;
   /// streaming updates with the same id never take part.
+  void _resetEntrances(List<Message> messages) {
+    _knownIds
+      ..clear()
+      ..addAll(messages.map((message) => message.id));
+    _entranceIds.clear();
+    _entranceMaxCreatedAt = _maxCreatedAt(messages);
+  }
+
+  static int _maxCreatedAt(Iterable<Message> messages) {
+    var max = 0;
+    for (final message in messages) {
+      if (message.createdAt > max) {
+        max = message.createdAt;
+      }
+    }
+    return max;
+  }
+
   void _syncEntrances(WorkTimeline old) {
     final scope = widget.sessionId ?? '';
     final messages = widget.messages;
     if (scope != _entranceScope) {
       _entranceScope = scope;
-      _knownIds
-        ..clear()
-        ..addAll(messages.map((message) => message.id));
-      _entranceIds.clear();
+      _resetEntrances(messages);
       return;
     }
-    if (identical(old.messages, messages)) return;
-    final oldIds = {for (final message in old.messages) message.id};
+    final previous = old.messages;
+    if (identical(previous, messages)) return;
+    if (messages.isEmpty) {
+      if (previous.isNotEmpty) {
+        _resetEntrances(messages);
+      } else {
+        _entranceIds.clear();
+      }
+      return;
+    }
+    if (previous.isEmpty) {
+      // The first loaded batch after an empty snapshot is history; show it
+      // without replaying every row as a new entrance.
+      _resetEntrances(messages);
+      return;
+    }
+
+    final oldLength = previous.length;
+    final newLength = messages.length;
+    if (oldLength == newLength) {
+      // Ordinary same-length update (streaming tokens): unchanged message
+      // instances keep their ids, so only inspect the changed instances.
+      // A different id at any index still takes the full replacement path.
+      var replacement = false;
+      for (var i = 0; i < newLength; i++) {
+        final before = previous[i];
+        final after = messages[i];
+        if (identical(before, after)) continue;
+        if (before.id != after.id) {
+          replacement = true;
+          break;
+        }
+        final createdAt = after.createdAt;
+        if (createdAt > _entranceMaxCreatedAt) {
+          _entranceMaxCreatedAt = createdAt;
+        }
+      }
+      if (!replacement) return;
+    } else if (newLength > oldLength) {
+      // Ordinary append: the previous list is an unchanged prefix.
+      var prefix = true;
+      for (var i = 0; i < oldLength; i++) {
+        if (!identical(previous[i], messages[i])) {
+          prefix = false;
+          break;
+        }
+      }
+      if (prefix) {
+        var max = _entranceMaxCreatedAt;
+        for (var i = oldLength; i < newLength; i++) {
+          final message = messages[i];
+          if (_knownIds.add(message.id)) {
+            _entranceIds.add(message.id);
+          }
+          if (message.createdAt > max) max = message.createdAt;
+        }
+        _entranceMaxCreatedAt = max;
+        return;
+      }
+      // Backfilled history: the previous list is an unchanged suffix. Older
+      // pages stay silent; a newer notice inserted above a streaming partial
+      // is still a new entrance.
+      final offset = newLength - oldLength;
+      var suffix = true;
+      for (var i = 0; i < oldLength; i++) {
+        if (!identical(previous[i], messages[offset + i])) {
+          suffix = false;
+          break;
+        }
+      }
+      if (suffix) {
+        final previousMax = _entranceMaxCreatedAt;
+        var max = previousMax;
+        for (var i = 0; i < offset; i++) {
+          final message = messages[i];
+          if (_knownIds.add(message.id) && message.createdAt > previousMax) {
+            _entranceIds.add(message.id);
+          }
+          if (message.createdAt > max) max = message.createdAt;
+        }
+        _entranceMaxCreatedAt = max;
+        return;
+      }
+    }
+
+    // Slower path for replacements, reorders and mixed changes.
+    final oldIds = {for (final message in previous) message.id};
     final currentIds = {for (final message in messages) message.id};
     // A full replacement (snapshot reload or another route's history) is
     // shown directly, not replayed as an entrance.
     if (oldIds.isNotEmpty && !messages.any((m) => oldIds.contains(m.id))) {
-      _knownIds
-        ..clear()
-        ..addAll(currentIds);
-      _entranceIds.clear();
+      _resetEntrances(messages);
       return;
     }
     _entranceIds.removeWhere((id) => !currentIds.contains(id));
-    var previousMax = 0;
-    for (final message in old.messages) {
-      if (message.createdAt > previousMax) previousMax = message.createdAt;
-    }
+    final previousMax = _maxCreatedAt(previous);
     var lastKnownIndex = -1;
     for (var i = 0; i < messages.length; i++) {
       if (oldIds.contains(messages[i].id)) lastKnownIndex = i;
@@ -286,6 +381,7 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
       final newer = message.createdAt > previousMax;
       if (appended || newer) _entranceIds.add(message.id);
     }
+    _entranceMaxCreatedAt = _maxCreatedAt(messages);
   }
 
   @override

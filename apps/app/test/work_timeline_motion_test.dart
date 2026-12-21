@@ -172,6 +172,174 @@ void main() {
       expect(_entryRise(tester, 'm2'), closeTo(0, 0.001));
     });
 
+    testWidgets('an empty initial timeline loads its history batch static', (
+      tester,
+    ) async {
+      final preference = ValueNotifier(PircMotionPreference.full);
+      addTearDown(preference.dispose);
+      await _pumpTimeline(
+        tester,
+        timeline: _timeline(const []),
+        preference: preference,
+      );
+      await tester.pump();
+
+      final history = [for (var i = 0; i < 20; i++) _message(i)];
+      await _pumpTimeline(
+        tester,
+        timeline: _timeline(history),
+        preference: preference,
+      );
+      await tester.pump();
+      expect(find.text('row m19: Row 19'), findsOneWidget);
+      expect(_entryOpacity(tester, 'm19'), isNull);
+      expect(_entryRise(tester, 'm19'), isNull);
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(_entryOpacity(tester, 'm19'), isNull);
+      expect(_entryRise(tester, 'm19'), isNull);
+
+      // A real message after the loaded history still enters once.
+      await _pumpTimeline(
+        tester,
+        timeline: _timeline([...history, _message(20)]),
+        preference: preference,
+      );
+      expect(_entryOpacity(tester, 'm20'), closeTo(0, 0.001));
+      expect(
+        _entryRise(tester, 'm20'),
+        closeTo(PircSize.messageRiseSmall, 0.001),
+      );
+      final mid = PircMotion.ease.transform(0.5);
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(_entryOpacity(tester, 'm20'), closeTo(mid, 0.02));
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(_entryOpacity(tester, 'm20'), 1);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('same-length replacements and middle id changes still take '
+        'the replacement path', (tester) async {
+      final preference = ValueNotifier(PircMotionPreference.full);
+      addTearDown(preference.dispose);
+      var messages = [_message(0), _message(1), _message(2)];
+      await _pumpTimeline(
+        tester,
+        timeline: _timeline(messages),
+        preference: preference,
+      );
+      await tester.pump();
+
+      // A same-length replacement with no shared ids is history and resets
+      // the known ids (an old id reused afterwards is new again).
+      messages = [_message(10), _message(11), _message(12)];
+      await _pumpTimeline(
+        tester,
+        timeline: _timeline(messages),
+        preference: preference,
+      );
+      await tester.pump();
+      expect(_entryOpacity(tester, 'm10'), isNull);
+      expect(_entryOpacity(tester, 'm12'), isNull);
+
+      messages = [
+        ...messages,
+        Message(
+          id: 'm0',
+          role: 'assistant',
+          content: 'Reused old id',
+          createdAt: 50,
+        ),
+      ];
+      await _pumpTimeline(
+        tester,
+        timeline: _timeline(messages),
+        preference: preference,
+      );
+      expect(_entryOpacity(tester, 'm0'), closeTo(0, 0.001));
+      expect(
+        _entryRise(tester, 'm0'),
+        closeTo(PircSize.messageRiseSmall, 0.001),
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(_entryOpacity(tester, 'm0'), 1);
+      await tester.pumpAndSettle();
+
+      // Replacing only the middle message instance with a different id,
+      // while the first and last instances stay identical, is still real.
+      messages = [_message(20), _message(21), _message(22)];
+      await _pumpTimeline(
+        tester,
+        timeline: _timeline(messages),
+        preference: preference,
+      );
+      await tester.pump();
+      messages = [
+        messages[0],
+        Message(
+          id: 'mx',
+          role: 'assistant',
+          content: 'Changed middle',
+          createdAt: 100,
+        ),
+        messages[2],
+      ];
+      await _pumpTimeline(
+        tester,
+        timeline: _timeline(messages),
+        preference: preference,
+      );
+      expect(_entryOpacity(tester, 'mx'), closeTo(0, 0.001));
+      expect(
+        _entryRise(tester, 'mx'),
+        closeTo(PircSize.messageRiseSmall, 0.001),
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(_entryOpacity(tester, 'mx'), 1);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a newer notice inserted above a streaming partial is still a '
+        'new entrance', (tester) async {
+      final preference = ValueNotifier(PircMotionPreference.full);
+      addTearDown(preference.dispose);
+      final partial = _message(0, createdAt: 10);
+      var messages = [partial];
+      await _pumpTimeline(
+        tester,
+        timeline: _timeline(messages),
+        preference: preference,
+      );
+      await tester.pump();
+      messages = [
+        Message(
+          id: 'notice',
+          role: 'system',
+          content: 'Notice while streaming',
+          createdAt: 20,
+        ),
+        partial,
+      ];
+      await _pumpTimeline(
+        tester,
+        timeline: _timeline(messages),
+        preference: preference,
+      );
+      expect(_entryOpacity(tester, 'notice'), closeTo(0, 0.001));
+      expect(
+        _entryRise(tester, 'notice'),
+        closeTo(PircSize.messageRiseSmall, 0.001),
+      );
+      expect(_entryOpacity(tester, 'm0'), isNull);
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(
+        _entryOpacity(tester, 'notice'),
+        closeTo(PircMotion.ease.transform(0.5), 0.02),
+      );
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(_entryOpacity(tester, 'notice'), 1);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('backfilled older pages, replacements and a new session do not '
         'animate', (tester) async {
       final preference = ValueNotifier(PircMotionPreference.full);
