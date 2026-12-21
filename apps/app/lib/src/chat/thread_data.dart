@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -136,19 +137,20 @@ class ThreadController extends Notifier<ThreadView> {
     final marks = ref.read(snapshotMarksProvider.notifier);
     // A closed conversation no longer shows a saved page.
     ref.onDispose(() => Future.microtask(() => marks.dropAll([_snapshotKey])));
-    Future.microtask(() async {
-      await _showSaved();
-      await refresh();
+    // The saved page shows while the Gateway's is read, also on a start that
+    // is already connected; the Gateway's replaces it in place.
+    Future.microtask(() {
+      unawaited(_showSaved());
+      return refresh();
     });
     return const ThreadView();
   }
 
   String get _snapshotKey => SnapshotKeys.thread(chatKey);
 
-  /// The newest page the last read saved, shown until the Gateway answers
-  /// (the connection is not there yet when the app has just started).
+  /// The newest page the last read saved, shown until the Gateway answers.
   Future<void> _showSaved() async {
-    if (state.loaded || ref.read(apiProvider) != null) return;
+    if (state.loaded) return;
     final saved = await readSaved(ref, _snapshotKey, _readNewest);
     if (saved == null || !ref.mounted || state.loaded) return;
     state = state.copyWith(

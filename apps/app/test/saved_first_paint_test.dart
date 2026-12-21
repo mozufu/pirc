@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,7 @@ import 'package:pirc_app/src/connection/connection.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/settings/settings_widgets.dart' show appVersion;
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -172,6 +175,32 @@ void main() {
     });
   });
 
+  group('a conversation while connected', () {
+    appTest('shows its saved page while the Gateway\'s is still being read', (
+      tester,
+    ) async {
+      final fixture = ConversationFixture();
+      final last = await firstVisit(
+        tester,
+        fixture.install(),
+        '/chat?open=pot:p-butler',
+      );
+
+      final hold = Completer<void>();
+      final gateway = _Slow('/api/threads/t-butler/messages', hold);
+      fixture.install(gateway);
+      await nextVisit(tester, last, gateway, '/chat?open=pot:p-butler');
+      await tester.pump(const Duration(milliseconds: 300));
+      // The connection is up, the messages are still on their way.
+      expect(find.byType(Bubble), findsWidgets);
+      expect(_banner('showing'), findsNothing);
+
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(Bubble), findsWidgets);
+    });
+  });
+
   group('what is kept, and for whom', () {
     const first = SnapshotScope(gateway: 'https://g.test/', account: 'ana');
     const other = SnapshotScope(gateway: 'https://g.test/', account: 'bo');
@@ -271,4 +300,18 @@ void main() {
       expect(c.read(sharedComputerProvider), isFalse);
     });
   });
+}
+
+/// A Gateway that holds the reads of one path until told to answer.
+class _Slow extends FakeGateway {
+  _Slow(this.path, this.hold);
+
+  final String path;
+  final Completer<void> hold;
+
+  @override
+  Future<ApiResponse> answer(ApiRequest request) async {
+    if (request.method == 'GET' && request.path == path) await hold.future;
+    return super.answer(request);
+  }
 }
