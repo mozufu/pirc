@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/chat/chat_data.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/work/work_data.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/activity_fixtures.dart';
@@ -288,5 +290,95 @@ void main() {
     );
     expect(find.byType(FilterChips<String?>), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  appTest('a clipped active filter chip is revealed at 375, after resize and '
+      'with large text', (tester) async {
+    // Work at 375: the selected last chip starts clipped on the right.
+    final work = await pumpApp(
+      tester,
+      gateway: WorkFixture().install(),
+      width: 375,
+      height: 720,
+      location: '/work',
+      saved: _prefs(),
+      reduceMotion: true,
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+    );
+    work.read(workFilterProvider.notifier).select(WorkFilter.pots);
+    await tester.pumpAndSettle();
+    final workPots = find.descendant(
+      of: find.byType(FilterChips<WorkFilter>),
+      matching: find.text('Opened by pots'),
+    );
+    await _expectInside(tester, workPots, 375);
+    final workScroll = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(FilterChips<WorkFilter>),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(workScroll.position.pixels, greaterThan(0));
+    await disposeApp(tester);
+
+    // Work after resizing: the selected chip fits at 899 at small text, then
+    // becomes clipped when the window narrows to 375.
+    final resized = await pumpApp(
+      tester,
+      gateway: WorkFixture().install(),
+      width: 899,
+      height: 720,
+      location: '/work',
+      saved: _prefs(textScale: 0.9),
+      reduceMotion: true,
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+    );
+    resized.read(workFilterProvider.notifier).select(WorkFilter.pots);
+    await tester.pumpAndSettle();
+    final resizePots = find.descendant(
+      of: find.byType(FilterChips<WorkFilter>),
+      matching: find.text('Opened by pots'),
+    );
+    await _expectInside(tester, resizePots, 899);
+    final resizeScroll = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(FilterChips<WorkFilter>),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(resizeScroll.position.pixels, 0);
+    tester.view.physicalSize = const Size(375, 720);
+    await tester.pumpAndSettle();
+    await _expectInside(tester, resizePots, 375);
+    expect(resizeScroll.position.pixels, greaterThan(0));
+    await disposeApp(tester);
+
+    // Chat at 375 with large text: the last chip needs a minimal reveal.
+    final chat = await pumpApp(
+      tester,
+      gateway: _quietChat().install(),
+      width: 375,
+      height: 720,
+      location: '/chat',
+      saved: _prefs(textScale: 1.3),
+      reduceMotion: true,
+      overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+    );
+    chat.read(chatFilterProvider.notifier).select(ChatFilter.groups);
+    await tester.pumpAndSettle();
+    final groups = find.descendant(
+      of: find.byType(FilterChips<ChatFilter>),
+      matching: find.text('Groups'),
+    );
+    await _expectInside(tester, groups, 375);
+    final chatScroll = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(FilterChips<ChatFilter>),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(chatScroll.position.pixels, greaterThan(0));
+    expect(tester.takeException(), isNull);
+    await disposeApp(tester);
   });
 }

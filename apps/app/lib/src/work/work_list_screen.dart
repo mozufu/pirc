@@ -183,6 +183,7 @@ class _WorkListScreenState extends ConsumerState<WorkListScreen> {
         children: [
           FilterChips<WorkFilter>(
             selected: filter,
+            revealSelected: true,
             onSelected: ref.read(workFilterProvider.notifier).select,
             items: [
               FilterChipItem(WorkFilter.all, l10n.filterAll),

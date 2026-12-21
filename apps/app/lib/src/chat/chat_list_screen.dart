@@ -216,6 +216,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
       top: const [UpdateBanner(), UpdateDrainingBanner()],
       filters: FilterChips<ChatFilter>(
         selected: filter,
+        revealSelected: true,
         onSelected: ref.read(chatFilterProvider.notifier).select,
         items: [
           FilterChipItem(ChatFilter.all, l10n.filterAll),
