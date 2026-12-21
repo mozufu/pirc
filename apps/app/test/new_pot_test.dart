@@ -1177,6 +1177,105 @@ void main() {
   });
 
 
+  group('scroll motion', () {
+    ScrollPosition scroll(WidgetTester tester) => tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byKey(const ValueKey('pot-scroll')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position;
+
+    Future<ScrollPosition> toWarning(
+      WidgetTester tester, {
+      PircMotionPreference? motion,
+    }) async {
+      final n = _NewPot()..refuse = combinationRefusal();
+      await _pump(
+        tester,
+        newPot: n,
+        height: 420,
+        reduceMotion: false,
+        motion: motion,
+      );
+      await _type(tester, 'pot-name', 'Researcher');
+      for (var i = 0; i < 3; i++) {
+        await _next(tester);
+      }
+      expect(_step(4), findsOneWidget);
+      expect(find.byKey(const ValueKey('combination-warning')), findsNothing);
+      scroll(tester).jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(scroll(tester).pixels, 0);
+      await tester.tap(find.byKey(const ValueKey('pot-next')));
+      await tester.pump();
+      for (
+        var i = 0;
+        i < 20 &&
+            find.byKey(const ValueKey('combination-warning')).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(find.byKey(const ValueKey('combination-warning')), findsOneWidget);
+      return scroll(tester);
+    }
+
+    appTest('the combination warning scrolls into view with standard ease', (
+      tester,
+    ) async {
+      final position = await toWarning(tester);
+      await tester.pump();
+      await tester.pump();
+      expect(position.pixels, lessThan(200));
+      final start = position.pixels;
+      await tester.pump(PircMotion.standard ~/ 2);
+      final half = position.pixels;
+      expect(half, greaterThan(start));
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(half));
+      final target = tester.getRect(
+        find.byKey(const ValueKey('combination-warning')),
+      );
+      expect(target.top, greaterThanOrEqualTo(0));
+      expect(target.top, lessThan(420));
+      expect(position.pixels, lessThanOrEqualTo(position.maxScrollExtent));
+    });
+
+    appTest('reduced motion scrolls over fast linear and off jumps', (
+      tester,
+    ) async {
+      var position = await toWarning(
+        tester,
+        motion: PircMotionPreference.reduced,
+      );
+      await tester.pump();
+      await tester.pump();
+      final start = position.pixels;
+      await tester.pump(PircMotion.fast ~/ 2);
+      final half = position.pixels;
+      expect(half, greaterThan(start));
+      await tester.pump(PircMotion.fast ~/ 2);
+      expect(position.pixels, greaterThan(half));
+      await tester.pumpAndSettle();
+
+      position = await toWarning(
+        tester,
+        motion: PircMotionPreference.off,
+      );
+      await tester.pump();
+      await tester.pump();
+      final jumped = position.pixels;
+      expect(jumped, greaterThan(0));
+      await tester.pump(PircMotion.standard);
+      expect(position.pixels, jumped);
+      expect(position.maxScrollExtent, greaterThan(0));
+    });
+  });
+
   group('wide layouts', () {
     appTest('desktop keeps the steps 720 wide beside the list', (tester) async {
       await _pump(tester, width: 1300);

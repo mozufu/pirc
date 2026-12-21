@@ -8,6 +8,7 @@ import 'package:pirc_app/src/chat/pot_conversation_screen.dart';
 import 'package:pirc_app/src/chat/pot_form.dart';
 import 'package:pirc_app/src/chat/pot_profile_screen.dart';
 import 'package:pirc_app/src/chat/pot_settings_screen.dart';
+import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/router.dart';
@@ -34,6 +35,9 @@ Future<(FakeGateway, ProviderContainer)> _pump(
   String location = _profile,
   double width = 375,
   double height = 2400,
+  bool settle = true,
+  bool reduceMotion = true,
+  PircMotionPreference? motion,
 }) async {
   final gateway = fixture.install();
   final container = await pumpApp(
@@ -42,8 +46,17 @@ Future<(FakeGateway, ProviderContainer)> _pump(
     width: width,
     height: height,
     location: location,
+    settle: settle,
+    saved: motion == null
+        ? null
+        : Saved(
+            prefs: {
+              PrefKeys.gatewayUrl: 'https://gateway.test/',
+              PrefKeys.motion: motion.name,
+            },
+          ),
     overrides: [clockProvider.overrideWithValue(() => fixedNow)],
-    reduceMotion: true,
+    reduceMotion: reduceMotion,
   );
   return (gateway, container);
 }
@@ -1600,6 +1613,90 @@ void main() {
         );
       },
     );
+    Future<ScrollPosition> settingsScroll(
+      WidgetTester tester, {
+      required PircMotionPreference motion,
+      required bool off,
+    }) async {
+      await _pump(
+        tester,
+        PotProfileFixture(),
+        location: '$_settings&section=reach',
+        height: 600,
+        settle: false,
+        reduceMotion: false,
+        motion: motion,
+      );
+      for (
+        var i = 0;
+        i < 40 &&
+            find.byKey(const ValueKey('section-reach')).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.pump();
+      }
+      expect(find.byKey(const ValueKey('section-reach')), findsOneWidget);
+      await tester.pump();
+      await tester.pump();
+      return tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byKey(const ValueKey('settings-scroll')),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+    }
+
+    appTest('section=reach scrolls into view with standard ease', (
+      tester,
+    ) async {
+      final position = await settingsScroll(
+        tester,
+        motion: PircMotionPreference.system,
+        off: false,
+      );
+      expect(position.pixels, lessThan(50));
+      await tester.pump(PircMotion.standard ~/ 2);
+      final half = position.pixels;
+      expect(half, greaterThan(0));
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(half));
+      final top = tester.getTopLeft(
+        find.byKey(const ValueKey('section-reach')),
+      );
+      expect(top.dy, greaterThanOrEqualTo(0));
+      expect(top.dy, lessThan(120));
+    });
+
+    appTest('section=reach uses fast linear under reduced motion', (
+      tester,
+    ) async {
+      final position = await settingsScroll(
+        tester,
+        motion: PircMotionPreference.reduced,
+        off: false,
+      );
+      await tester.pump(PircMotion.fast ~/ 2);
+      final half = position.pixels;
+      expect(half, greaterThan(0));
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(half));
+    });
+
+    appTest('section=reach jumps directly when motion is off', (tester) async {
+      final position = await settingsScroll(
+        tester,
+        motion: PircMotionPreference.off,
+        off: true,
+      );
+      expect(position.pixels, greaterThan(0));
+      final jumped = position.pixels;
+      await tester.pump(PircMotion.standard);
+      expect(position.pixels, jumped);
+    });
 
     appTest(
       'an unknown reset trust keeps its notice while a delayed or failed check resolves',

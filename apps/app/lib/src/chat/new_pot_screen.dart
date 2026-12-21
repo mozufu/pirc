@@ -57,6 +57,9 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
   bool _confirmed = false;
   final _warningKey = GlobalKey();
 
+  /// The motion policy of the current build, for post-frame scrolls.
+  PircMotionPolicy _motion = const PircMotionPolicy(PircMotionLevel.full);
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -163,10 +166,15 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
         _confirmed = false;
       });
       if (_step != PotStep.models) _go(PotStep.models);
+      final motion = _motion;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final warning = _warningKey.currentContext;
         if (warning != null && warning.mounted) {
-          Scrollable.ensureVisible(warning);
+          Scrollable.ensureVisible(
+            warning,
+            duration: motion.transition(PircMotion.standard),
+            curve: motion.transitionCurve(PircMotion.ease),
+          );
         }
       });
     } on PircException catch (error) {
@@ -187,6 +195,7 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _motion = PircMotionPolicy.of(context);
     final l10n = AppLocalizations.of(context);
     final colors = PircColorTokens.of(context);
     final appearanceEnabled = ref.watch(potAppearanceEnabledProvider);

@@ -399,7 +399,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
     }
   }
 
-  void _scrollToSection() {
+  void _scrollToSection(PircMotionPolicy policy) {
     if (_scrolled) return;
     _scrolled = true;
     final index = potSettingsSections.indexOf(widget.section ?? '');
@@ -407,7 +407,11 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final target = _sectionKeys[index].currentContext;
       if (target != null && target.mounted) {
-        Scrollable.ensureVisible(target);
+        Scrollable.ensureVisible(
+          target,
+          duration: policy.transition(PircMotion.standard),
+          curve: policy.transitionCurve(PircMotion.ease),
+        );
       }
     });
   }
@@ -452,7 +456,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
             )
           : const Center(child: PircProgress(size: PircProgressSize.block));
     } else {
-      _scrollToSection();
+      _scrollToSection(PircMotionPolicy.of(context));
       final paused = pot.state == 'paused';
       Set<PotIssue> issues(int step) =>
           _shown.contains(step) ? draft.issues(step) : const {};
