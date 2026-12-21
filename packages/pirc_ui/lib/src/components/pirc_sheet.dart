@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../motion.dart';
 import '../theme.dart';
 import '../tokens.g.dart';
+import 'buttons.dart';
 import 'select_menu_overlay.dart';
 
 /// The shared pirc sheet surface: a `surface.layer` panel with a top
@@ -45,45 +46,57 @@ class PircSheet extends StatelessWidget {
     final radius = BorderRadius.vertical(
       top: Radius.circular(PircRadius.panel),
     );
-    final header = title != null || onClose != null
-        ? Padding(
-            padding: const EdgeInsets.fromLTRB(
-              PircSpacing.gutterPhone,
-              PircSpacing.stackXs,
-              PircSpacing.stackSm,
-              PircSpacing.stackXs,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              spacing: PircSpacing.stackSm,
-              children: [
-                Expanded(
-                  child: title == null
-                      ? const SizedBox.shrink()
-                      : Semantics(
-                          header: true,
-                          child: Text(
-                            title!,
-                            softWrap: true,
-                            style: text.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                ),
-                if (onClose != null)
-                  PircSheetCloseButton(
-                    tooltip: resolvedCloseLabel,
-                    onTap: onClose,
-                  ),
-              ],
-            ),
-          )
-        : null;
 
     Widget body = LayoutBuilder(
       builder: (context, constraints) {
         final bounded = constraints.hasBoundedHeight;
+        final titleWidget = title == null
+            ? const SizedBox.shrink()
+            : Semantics(
+                header: true,
+                child: Text(
+                  title!,
+                  softWrap: true,
+                  style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              );
+        final header = title != null || onClose != null
+            ? Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  PircSpacing.gutterPhone,
+                  PircSpacing.stackXs,
+                  PircSpacing.stackSm,
+                  PircSpacing.stackXs,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  spacing: PircSpacing.stackSm,
+                  children: [
+                    Expanded(
+                      child: title == null
+                          ? const SizedBox.shrink()
+                          : bounded
+                          ? ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: math.max(
+                                  0,
+                                  constraints.maxHeight *
+                                      _sheetMaxHeaderHeightRatio,
+                                ),
+                              ),
+                              child: SingleChildScrollView(child: titleWidget),
+                            )
+                          : titleWidget,
+                    ),
+                    if (onClose != null)
+                      PircSheetCloseButton(
+                        tooltip: resolvedCloseLabel,
+                        onTap: onClose,
+                      ),
+                  ],
+                ),
+              )
+            : null;
         final content = Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -146,7 +159,10 @@ class PircSheet extends StatelessWidget {
         borderRadius: radius,
         boxShadow: elevation.overlayPop,
       ),
-      child: ClipRRect(borderRadius: radius, child: body),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Material(type: MaterialType.transparency, child: body),
+      ),
     );
     if (semanticLabel != null) {
       surface = Semantics(
@@ -161,7 +177,164 @@ class PircSheet extends StatelessWidget {
   }
 }
 
-/// The round 44 px sheet close button shared by pirc sheets, with hover,
+/// The shared confirmation body: a wrapping message and/or custom content,
+/// then a secondary Cancel and a primary confirm action in that order. A
+/// dangerous confirmation uses the soft danger button for its confirm
+/// action. Callers that need to change the confirm action while open (a
+/// typed name, a preview that loads or confirms over the network) build
+/// their own state around this widget inside [showPircSheet].
+class PircConfirmSheet extends StatelessWidget {
+  const PircConfirmSheet({
+    super.key,
+    this.message,
+    this.child,
+    required this.cancelLabel,
+    required this.confirmLabel,
+    required this.onCancel,
+    required this.onConfirm,
+    this.cancelKey,
+    this.confirmKey,
+    this.danger = false,
+  });
+
+  final String? message;
+  final Widget? child;
+  final String cancelLabel;
+  final String confirmLabel;
+  final VoidCallback? onCancel;
+  final VoidCallback? onConfirm;
+  final Key? cancelKey;
+  final Key? confirmKey;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final colors = PircColorTokens.of(context);
+    final body = message != null || child != null
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: PircSpacing.stackMd,
+            children: [
+              if (message != null)
+                Text(
+                  message!,
+                  style: text.bodyMedium?.copyWith(
+                    color: colors['text.primary'],
+                  ),
+                ),
+              ?child,
+            ],
+          )
+        : null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        PircSpacing.gutterPhone,
+        PircSpacing.stackXs,
+        PircSpacing.gutterPhone,
+        PircSpacing.stackXl,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: PircSpacing.stackLg,
+        children: [
+          ?body,
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: PircSpacing.stackSm,
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    key: cancelKey,
+                    style: plainButtonStyle(context),
+                    onPressed: onCancel,
+                    child: Text(cancelLabel),
+                  ),
+                ),
+                Expanded(
+                  child: FilledButton(
+                    key: confirmKey,
+                    style: danger
+                        ? dangerButtonStyle(context)
+                        : inkButtonStyle(context),
+                    onPressed: onConfirm,
+                    child: Text(confirmLabel),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shows a shared confirmation sheet. Resolves to true only when the confirm
+/// action is chosen; Cancel, close, Escape, Back and the scrim resolve false.
+///
+/// It uses [showPircSheet] with [PircConfirmSheet], so handle, surface,
+/// padding, button order, keyboard inset, safe areas and reduced motion match
+/// every pirc sheet. [useRootNavigator] defaults to true as the replaced
+/// dialogs did. Pass [danger] for destructive actions; custom content and
+/// stateful actions can use [PircConfirmSheet] directly inside [showPircSheet].
+Future<bool> showPircConfirmSheet(
+  BuildContext context, {
+  Key? key,
+  required String title,
+  String? message,
+  Widget? child,
+  required String confirmLabel,
+  required String cancelLabel,
+  bool danger = false,
+  Key? confirmKey,
+  Key? cancelKey,
+  bool showCloseButton = true,
+  bool isDismissible = true,
+  bool useRootNavigator = true,
+  bool useSafeArea = true,
+  bool grouped = false,
+  String? closeLabel,
+  String? barrierLabel,
+  String? semanticLabel,
+  double maxHeightRatio = _sheetMaxHeightRatio,
+  EdgeInsetsGeometry? contentPadding,
+  RouteSettings? routeSettings,
+}) async {
+  final result = await showPircSheet<bool>(
+    context,
+    title: title,
+    closeLabel: closeLabel,
+    barrierLabel: barrierLabel,
+    semanticLabel: semanticLabel,
+    grouped: grouped,
+    showCloseButton: showCloseButton,
+    isDismissible: isDismissible,
+    useRootNavigator: useRootNavigator,
+    useSafeArea: useSafeArea,
+    maxHeightRatio: maxHeightRatio,
+    contentPadding: contentPadding,
+    routeSettings: routeSettings,
+    builder: (sheetContext) => PircConfirmSheet(
+      key: key,
+      message: message,
+      cancelLabel: cancelLabel,
+      confirmLabel: confirmLabel,
+      cancelKey: cancelKey,
+      confirmKey: confirmKey,
+      danger: danger,
+      onCancel: () => Navigator.of(sheetContext).pop(false),
+      onConfirm: () => Navigator.of(sheetContext).pop(true),
+      child: child,
+    ),
+  );
+  return result == true;
+}
+
+/// Round 44 px sheet close button shared by pirc sheets, with hover,
 /// press, focus-ring and keyboard activation states.
 class PircSheetCloseButton extends StatefulWidget {
   const PircSheetCloseButton({
@@ -345,6 +518,11 @@ const double _sheetMaxHeightRatio = 0.86;
 
 /// Matches the themed Material modal sheet's wide-window cap.
 const double _sheetMaxWidth = 640;
+
+/// A sheet title on a narrow window with large text can wrap taller than the
+/// sheet itself. Keep the header visible but cap its share so the body and
+/// its actions stay reachable; a taller title scrolls in place.
+const double _sheetMaxHeaderHeightRatio = 0.4;
 
 class _PircSheetRoute<T> extends PopupRoute<T> {
   _PircSheetRoute({

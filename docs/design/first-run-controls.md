@@ -13,7 +13,20 @@ UI-gate reference, not an acceptance record or device result; see
   top `PircRadius.panel` radius, `PircElevationTokens.overlayPop` shadow,
   36×5 `line.strong` handle, optional title/close header, optional grouped
   `surface.grouped` body, safe-area/keyboard inset, 640 wide-window cap, 86%
-  height cap and scrollable body.
+  height cap and scrollable body. The body is under a transparent `Material`
+  so fields and rows keep their themed inks. A bounded header caps its share
+  at 40% of the sheet height; a longer title scrolls in place instead of
+  pushing the scrollable body and actions out.
+- **Confirmations:** `PircConfirmSheet` and `showPircConfirmSheet` use the same
+  route and surface. `PircConfirmSheet` lays out a wrapping message and/or
+  custom content above a 16 px inset row with the secondary Cancel action
+  (`plainButtonStyle`) first and the primary action (`inkButtonStyle`, or
+  `dangerButtonStyle` when `danger` is true) second; the bottom padding is
+  24. `showPircConfirmSheet` resolves `true` only from the confirm action and
+  `false` from Cancel, the close button, Escape, Back and the scrim. It
+  defaults `useRootNavigator` to true to match the dialogs it replaces.
+  Stateful confirmations (typed name, asynchronously loaded preview) build
+  `PircConfirmSheet` directly inside `showPircSheet`.
 - **Motion/platform:** full open uses `enter` slide+fade and `exit` close;
   reduced motion is a 150 ms linear fade with no displacement; off jumps
   instantly; live preference changes finish mid-flight; platform
@@ -22,15 +35,20 @@ UI-gate reference, not an acceptance record or device result; see
   to the trigger. The route does not capture `InheritedTheme` and reads the
   scrim token from the live theme, so theme, locale and motion changes update
   an open sheet, its title, scrim and closing duration immediately.
-- **Nearest references and differences:** E22 grouped sheet language and the
-  existing themed `showModalBottomSheet` goldens, restyled as a pirc route with
-  explicit `PircMotionPolicy` handling instead of framework defaults. No
-  dedicated design mock exists for the first-run sheets.
+- **Nearest references and differences:** E22 grouped sheet language, E25/E26
+  confirmation language and the existing themed `showModalBottomSheet`
+  goldens, restyled as a pirc route with explicit `PircMotionPolicy` handling
+  instead of framework defaults. No dedicated design mock exists for the
+  first-run sheets. Confirm sheet states are recorded in
+  `packages/pirc_ui/test/goldens/pirc_confirm_sheet_{narrow,desktop_focus}_{light,dark}.png`.
 - **AST gate:** `pirc_sheet.dart` is the registered wrapper in
   `apps/app/test/ui_gate_test.dart` with one `PopupRoute` call; evidence is
-  this legend, `packages/pirc_ui/test/support/pirc_sheet_gallery.dart` and
-  `packages/pirc_ui/test/pirc_sheet_test.dart`. App call sites use
-  `showPircSheet` directly and add no framework overlay entry points.
+  this legend, `packages/pirc_ui/test/support/pirc_sheet_gallery.dart`,
+  `packages/pirc_ui/test/pirc_sheet_test.dart` and
+  `packages/pirc_ui/test/pirc_confirm_sheet_golden_test.dart`. App call sites
+  use `showPircSheet` / `showPircConfirmSheet` directly and add no framework
+  overlay entry points. Kept dialogs and their reasons are listed in
+  [controls.md](controls.md#p2-1d-sheet-and-confirmation-migration).
 
 ## Static brand mark (PircBrandMark)
 

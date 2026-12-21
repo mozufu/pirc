@@ -422,6 +422,60 @@ void main() {
   });
 
   group('PircSheet layout and motion', () {
+    testWidgets('useRootNavigator pushes above a nested navigator', (
+      tester,
+    ) async {
+      final rootKey = GlobalKey<NavigatorState>();
+      final nestedKey = GlobalKey<NavigatorState>();
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 812);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          navigatorKey: rootKey,
+          theme: PircTheme.of(Brightness.light),
+          builder: (context, child) => PircMotionScope(
+            preference: PircMotionPreference.reduced,
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Navigator(
+              key: nestedKey,
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (context) => Center(
+                  child: Builder(
+                    builder: (context) => FilledButton(
+                      key: const Key('open-sheet'),
+                      onPressed: () => showPircSheet<void>(
+                        context,
+                        useRootNavigator: true,
+                        title: 'Root sheet',
+                        builder: (_) => const Text('Sheet body'),
+                      ),
+                      child: const Text('Open'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('open-sheet')));
+      await tester.pumpAndSettle();
+      final route = ModalRoute.of(tester.element(find.byKey(_sheetKey)))!;
+      expect(
+        route.navigator,
+        same(tester.state<NavigatorState>(find.byKey(rootKey))),
+      );
+      expect(
+        route.navigator,
+        isNot(same(tester.state<NavigatorState>(find.byKey(nestedKey)))),
+      );
+      expect(find.text('Root sheet'), findsOneWidget);
+    });
+
     testWidgets('narrow keyboard inset lifts and caps the sheet while content '
         'scrolls', (tester) async {
       await pumpPirc(
@@ -686,6 +740,304 @@ void main() {
       await tester.pump(const Duration(milliseconds: 90));
       await tester.pump();
       expect(find.byKey(_sheetKey), findsNothing);
+    });
+  });
+
+  group('PircConfirmSheet and showPircConfirmSheet', () {
+    for (final brightness in Brightness.values) {
+      testWidgets('shared surface, button order and styles '
+          '(${brightness.name})', (tester) async {
+        bool? result;
+        await pumpPirc(
+          tester,
+          Center(
+            child: Builder(
+              builder: (context) => FilledButton(
+                key: const Key('open-confirm'),
+                onPressed: () async {
+                  result = await showPircConfirmSheet(
+                    context,
+                    title: 'Delete Mobile team?',
+                    message: 'This removes the group and returns its members.',
+                    cancelLabel: 'Cancel',
+                    confirmLabel: 'Delete',
+                    cancelKey: const Key('confirm-cancel'),
+                    confirmKey: const Key('confirm-delete'),
+                    danger: true,
+                  );
+                },
+                child: const Text('Open confirm'),
+              ),
+            ),
+          ),
+          brightness: brightness,
+          preference: PircMotionPreference.reduced,
+          disableAnimations: true,
+        );
+        await tester.tap(find.byKey(const Key('open-confirm')));
+        await tester.pumpAndSettle();
+        final colors = PircTheme.colors(brightness);
+        expect(find.byKey(_sheetKey), findsOneWidget);
+        expect(find.byKey(_handleKey), findsOneWidget);
+        expect(find.text('Delete Mobile team?'), findsOneWidget);
+        expect(
+          find.text('This removes the group and returns its members.'),
+          findsOneWidget,
+        );
+        final cancel = tester.widget<FilledButton>(
+          find.byKey(const Key('confirm-cancel')),
+        );
+        final confirm = tester.widget<FilledButton>(
+          find.byKey(const Key('confirm-delete')),
+        );
+        expect(
+          cancel.style!.backgroundColor!.resolve({}),
+          colors['fill.hover'],
+        );
+        expect(
+          confirm.style!.backgroundColor!.resolve({}),
+          colors['status.dangerSoft'],
+        );
+        expect(
+          confirm.style!.foregroundColor!.resolve({}),
+          colors['status.danger'],
+        );
+        expect(
+          tester.getTopLeft(find.byKey(const Key('confirm-cancel'))).dx,
+          lessThan(
+            tester.getTopLeft(find.byKey(const Key('confirm-delete'))).dx,
+          ),
+        );
+        await tester.tap(find.byKey(const Key('confirm-delete')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(_sheetKey), findsNothing);
+        expect(result, isTrue);
+      });
+    }
+
+    testWidgets('Cancel, close, Escape, Back and scrim resolve false without '
+        'confirming', (tester) async {
+      var results = <bool?>[];
+      var confirms = 0;
+      await pumpPirc(
+        tester,
+        Center(
+          child: Builder(
+            builder: (context) => FilledButton(
+              key: const Key('open-confirm'),
+              onPressed: () async {
+                results.add(
+                  await showPircConfirmSheet(
+                    context,
+                    title: 'Reset trust?',
+                    message: 'This cannot be undone.',
+                    cancelLabel: 'Cancel',
+                    confirmLabel: 'Reset',
+                    cancelKey: const Key('confirm-cancel'),
+                    confirmKey: const Key('confirm-reset'),
+                  ),
+                );
+                if (results.last == true) confirms++;
+              },
+              child: const Text('Open confirm'),
+            ),
+          ),
+        ),
+        preference: PircMotionPreference.reduced,
+        disableAnimations: true,
+      );
+
+      Future<void> open() async {
+        await tester.tap(find.byKey(const Key('open-confirm')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(_sheetKey), findsOneWidget);
+      }
+
+      await open();
+      await tester.tap(find.byKey(const Key('confirm-cancel')));
+      await tester.pumpAndSettle();
+      expect(results.last, isFalse);
+
+      await open();
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(results.last, isFalse);
+
+      await open();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(results.last, isFalse);
+
+      await open();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(results.last, isFalse);
+
+      await open();
+      await tester.tapAt(const Offset(180, 100));
+      await tester.pumpAndSettle();
+      expect(results.last, isFalse);
+
+      expect(confirms, 0);
+
+      await open();
+      await tester.tap(find.byKey(const Key('confirm-reset')));
+      await tester.pumpAndSettle();
+      expect(results.last, isTrue);
+      expect(find.byKey(_sheetKey), findsNothing);
+      expect(confirms, 1);
+    });
+
+    testWidgets('danger false uses the ink primary action and custom content '
+        'is kept inside the sheet', (tester) async {
+      await pumpPirc(
+        tester,
+        Center(
+          child: Builder(
+            builder: (context) => FilledButton(
+              key: const Key('open-confirm'),
+              onPressed: () => showPircConfirmSheet(
+                context,
+                title: 'Delete this pot?',
+                cancelLabel: 'Cancel',
+                confirmLabel: 'Delete pot',
+                confirmKey: const Key('confirm-delete'),
+                child: const TextField(
+                  key: Key('typed-name'),
+                  decoration: InputDecoration(hintText: 'Type the name'),
+                ),
+              ),
+              child: const Text('Open confirm'),
+            ),
+          ),
+        ),
+        preference: PircMotionPreference.reduced,
+        disableAnimations: true,
+      );
+      await tester.tap(find.byKey(const Key('open-confirm')));
+      await tester.pumpAndSettle();
+      final confirm = tester.widget<FilledButton>(
+        find.byKey(const Key('confirm-delete')),
+      );
+      final colors = PircTheme.colors(Brightness.light);
+      expect(
+        confirm.style!.backgroundColor!.resolve({}),
+        colors['action.primary'],
+      );
+      expect(find.byKey(const Key('typed-name')), findsOneWidget);
+      expect(find.byKey(_scrollKey), findsOneWidget);
+    });
+
+    testWidgets('uses the root navigator by default from a nested navigator', (
+      tester,
+    ) async {
+      final rootKey = GlobalKey<NavigatorState>();
+      final nestedKey = GlobalKey<NavigatorState>();
+      bool? result;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 812);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          navigatorKey: rootKey,
+          theme: PircTheme.of(Brightness.light),
+          builder: (context, child) => PircMotionScope(
+            preference: PircMotionPreference.reduced,
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Navigator(
+              key: nestedKey,
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (context) => Center(
+                  child: Builder(
+                    builder: (context) => FilledButton(
+                      key: const Key('open-confirm'),
+                      onPressed: () async {
+                        result = await showPircConfirmSheet(
+                          context,
+                          title: 'Root sheet?',
+                          message: 'Opened above the nested navigator.',
+                          cancelLabel: 'Cancel',
+                          confirmLabel: 'Confirm',
+                        );
+                      },
+                      child: const Text('Open'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('open-confirm')));
+      await tester.pumpAndSettle();
+      final route = ModalRoute.of(tester.element(find.byKey(_sheetKey)))!;
+      expect(
+        route.navigator,
+        same(tester.state<NavigatorState>(find.byKey(rootKey))),
+      );
+      expect(
+        route.navigator,
+        isNot(same(tester.state<NavigatorState>(find.byKey(nestedKey)))),
+      );
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(result, isTrue);
+    });
+
+    testWidgets('a very long title at 200% text keeps actions reachable', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final longTitle =
+          'Remove ${'非常長的供應商名稱 ' * 8}'
+          '(provider-${'x' * 48})?';
+      bool? result;
+      await pumpPirc(
+        tester,
+        Center(
+          child: Builder(
+            builder: (context) => FilledButton(
+              key: const Key('open-confirm'),
+              onPressed: () async {
+                result = await showPircConfirmSheet(
+                  context,
+                  title: longTitle,
+                  message: 'Its saved key and models are removed.',
+                  cancelLabel: 'Cancel',
+                  confirmLabel: 'Remove',
+                  confirmKey: const Key('confirm-remove'),
+                  danger: true,
+                );
+              },
+              child: const Text('Open confirm'),
+            ),
+          ),
+        ),
+        size: const Size(320, 568),
+        preference: PircMotionPreference.reduced,
+        disableAnimations: true,
+      );
+      await tester.tap(find.byKey(const Key('open-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_sheetKey), findsOneWidget);
+      expect(find.byTooltip('Close'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final yes = find.byKey(const Key('confirm-remove'));
+      await tester.ensureVisible(yes);
+      await tester.pumpAndSettle();
+      final sheet = tester.getRect(find.byKey(_sheetKey));
+      final confirm = tester.getRect(yes);
+      expect(confirm.top, greaterThanOrEqualTo(sheet.top));
+      expect(confirm.bottom, lessThanOrEqualTo(sheet.bottom));
+      expect(tester.takeException(), isNull);
+      await tester.tap(yes);
+      await tester.pumpAndSettle();
+      expect(result, isTrue);
     });
   });
 }
