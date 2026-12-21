@@ -85,6 +85,11 @@ Future<void> showDecisionSheet(BuildContext context, Widget sheet) {
     // Above the tabs, so a change of location under it keeps it open.
     useRootNavigator: true,
     showCloseButton: false,
+    // A decision sheet can carry facts, a long instruction and several
+    // actions. Use the full usable height above the bottom inset so it fits
+    // instead of clipping the last action at the shared 86% sheet cap; it
+    // still scrolls when its content is taller than the screen.
+    maxHeightRatio: 1,
     builder: (_) => sheet,
   );
 }
