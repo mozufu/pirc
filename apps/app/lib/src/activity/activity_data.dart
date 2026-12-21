@@ -187,6 +187,7 @@ class ActivityFeedController extends Notifier<ActivityFeed> {
     final api = ref.read(apiProvider);
     if (api == null) return;
     _reading = true;
+    if (state.error != null) state = state.copyWith(clearError: true);
     try {
       final page = await readAndSave(
         ref,

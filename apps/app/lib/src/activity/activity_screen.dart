@@ -14,7 +14,9 @@ import '../chat/decision_sheet.dart';
 import '../chat/thread_cards.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../connection/hints.dart';
 import '../format.dart';
+import '../list_ui.dart';
 import '../shell/app_drawer.dart';
 import '../work/work_data.dart';
 import '../work/work_side.dart';
@@ -45,9 +47,22 @@ class ActivityListScreen extends ConsumerStatefulWidget {
 }
 
 class _ActivityListState extends ConsumerState<ActivityListScreen> {
-  final _scroll = ScrollController();
+  final _scroll = ScrollController(debugLabel: 'activity list');
   final _noticeKey = GlobalKey(debugLabel: 'pushed notification');
   String? _shownNotification;
+  String? _revealingId;
+  late PircMotionPolicy _policy;
+  List<String> _rowKeys = const [];
+  List<ActivityEntry>? _lastEntries;
+  bool _suppressNewRows = false;
+  AppConnectionState? _lastConnection;
+  bool _hasLoadedOnce = false;
+  int _builtFirst = 0;
+  int _builtLast = 0;
+  int? _builtAtPixels;
+  int _revealLow = 0;
+  int _revealHigh = 0;
+  bool _revealBoundsReady = false;
 
   /// The last notifications read, kept while a read fails so a row's failure
   /// notice does not disappear with it.
@@ -66,6 +81,12 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _policy = PircMotionPolicy.of(context);
+  }
+
+  @override
   void dispose() {
     _scroll.dispose();
     super.dispose();
@@ -74,9 +95,11 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
   void _check() {
     if (!_scroll.hasClients) return;
     final position = _scroll.position;
-    if (position.pixels >= position.maxScrollExtent - 300) {
-      ref.read(activityFeedProvider(_query).notifier).loadOlder();
-    }
+    if (position.pixels < position.maxScrollExtent - 300) return;
+    final feed = ref.read(activityFeedProvider(_query));
+    if (!feed.loaded || feed.nextBefore == null || feed.loadingOlder) return;
+    _suppressNewRows = true;
+    ref.read(activityFeedProvider(_query).notifier).loadOlder();
   }
 
   /// The list with [pot] and [kind] as its filters (the open item stays).
@@ -92,16 +115,114 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
     );
   }
 
-  /// Scrolls the pushed notification into view once it is built.
+  void _onBuiltRange(int first, int last) {
+    _builtFirst = first;
+    _builtLast = last;
+    _builtAtPixels = _scroll.hasClients
+        ? _scroll.position.pixels.round()
+        : null;
+  }
+
+  /// Scrolls the pushed notification into view once it is built/laid out,
+  /// using `standard` / `ease` (`jumpTo` under reduced motion and when motion
+  /// is off). A deep off-screen row is located by its index first: the
+  /// built-row range at each position narrows the offset, then
+  /// [Scrollable.ensureVisible] aligns the mounted row.
   void _reveal() {
     final id = _notification;
     if (id == null || id == _shownNotification) return;
+    if (_revealingId != null) return;
+    final index = _rowIndex('notice:$id');
+    if (index < 0) return;
+    _revealingId = id;
+    _revealLow = 0;
+    _revealHigh = 0;
+    _revealBoundsReady = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final target = _noticeKey.currentContext;
-      if (!mounted || target == null) return;
-      _shownNotification = id;
-      Scrollable.ensureVisible(target, alignment: 0.1);
+      if (mounted) _revealStep(id, 0);
     });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  int _rowIndex(String key) => _rowKeys.indexOf(key);
+
+  void _scheduleRevealStep(String id, int attempt) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _revealStep(id, attempt);
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  void _revealStep(String id, int attempt) {
+    if (!mounted) return;
+    if (_shownNotification == id || _revealingId != id) return;
+    final target = _noticeKey.currentContext;
+    if (target != null) {
+      _revealingId = null;
+      _shownNotification = id;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.1,
+        duration: _policy.moves ? PircMotion.standard : Duration.zero,
+        curve: _policy.moves ? PircMotion.ease : Curves.linear,
+      );
+      return;
+    }
+    if (attempt >= 32) {
+      _revealingId = null;
+      return;
+    }
+    final index = _rowIndex('notice:$id');
+    if (index < 0) {
+      _revealingId = null;
+      return;
+    }
+    if (!_scroll.hasClients) {
+      _scheduleRevealStep(id, attempt + 1);
+      return;
+    }
+    final position = _scroll.position;
+    final pixels = position.pixels.round();
+    final max = position.maxScrollExtent.ceil();
+    if (!_revealBoundsReady) {
+      _revealBoundsReady = true;
+      _revealLow = 0;
+      _revealHigh = max;
+      final total = _rowKeys.length;
+      final guess = total <= 1
+          ? 0
+          : (max * index / (total - 1)).round().clamp(0, max);
+      if (guess != pixels) {
+        _scroll.jumpTo(guess.toDouble());
+      }
+      _scheduleRevealStep(id, attempt + 1);
+      return;
+    }
+    if (_builtAtPixels != pixels || max != _revealHigh) {
+      _revealHigh = max;
+      _scheduleRevealStep(id, attempt + 1);
+      return;
+    }
+    if (index > _builtLast) {
+      _revealLow = _revealLow > pixels ? _revealLow : pixels;
+    } else if (index < _builtFirst) {
+      _revealHigh = _revealHigh < pixels ? _revealHigh : pixels;
+    }
+    if (_revealLow >= _revealHigh) {
+      _scheduleRevealStep(id, attempt + 1);
+      return;
+    }
+    var next = ((_revealLow + _revealHigh) / 2).round();
+    if (next == pixels) {
+      next = pixels == _revealLow ? pixels + 1 : pixels - 1;
+    }
+    next = next.clamp(0, max);
+    if (next == pixels) {
+      _scheduleRevealStep(id, attempt + 1);
+      return;
+    }
+    _scroll.jumpTo(next.toDouble());
+    _scheduleRevealStep(id, attempt + 1);
   }
 
   Future<void> _pickKind() async {
@@ -146,6 +267,7 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
     final savedFeed = ref.watch(
       snapshotStaleProvider(activitySnapshotKey(_query)),
     );
+    final connection = ref.watch(appConnectionStateProvider);
     final noticed = ref.watch(notificationsProvider).value;
     if (noticed != null) _lastNotices = noticed;
     final notices =
@@ -158,6 +280,20 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
     final pot = potById(ref, potId);
     final locale = Localizations.localeOf(context).toLanguageTag();
 
+    if (_lastConnection != connection) {
+      if (connection != AppConnectionState.online) _suppressNewRows = true;
+      _lastConnection = connection;
+    }
+    final suppress =
+        _suppressNewRows || connection != AppConnectionState.online;
+    if (!identical(feed.entries, _lastEntries)) {
+      _lastEntries = feed.entries;
+      if (connection == AppConnectionState.online) _suppressNewRows = false;
+    }
+    if (feed.loaded || (feed.error != null && feed.error is! NotConnected)) {
+      _hasLoadedOnce = true;
+    }
+
     final shownNotices = _kind != null
         ? const <ObservationNotification>[]
         : [
@@ -168,167 +304,229 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
                 n,
           ];
 
-    // The point-of-view entry and the notices are one child, always
-    // built, so a pushed notification can be scrolled to.
-    final top = <Widget>[
-      if (pot != null && pot.external)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: TrustLabel(
-              key: const ValueKey('activity-trust-label'),
-              since: pot.contextExternalSince,
+    final rows = <PircListRow>[];
+    if (feed.loaded) {
+      if (pot != null && pot.external) {
+        rows.add(
+          PircListRow(
+            'trust',
+            (context) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TrustLabel(
+                  key: const ValueKey('activity-trust-label'),
+                  since: pot.contextExternalSince,
+                ),
+              ),
             ),
           ),
-        ),
-      if (pot != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: PovBar(
-            key: const ValueKey('see-pov'),
-            avatar: PotAvatar(pot: pot, size: AvatarSize.md),
-            title: l10n.activitySeePov(pot.name),
-            subtitle: l10n.activitySeePovDetail,
-            onTap: () => context.go(povLocation(pot.id)),
+        );
+      }
+      if (pot != null) {
+        rows.add(
+          PircListRow(
+            'pov',
+            (context) => Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: PovBar(
+                key: const ValueKey('see-pov'),
+                avatar: PotAvatar(pot: pot, size: AvatarSize.md),
+                title: l10n.activitySeePov(pot.name),
+                subtitle: l10n.activitySeePovDetail,
+                onTap: () => context.go(povLocation(pot.id)),
+              ),
+            ),
           ),
-        ),
-      if (shownNotices.isNotEmpty) ...[
-        _SectionLabel(l10n.activityNoticed),
-        for (final n in shownNotices)
-          _NoticeRow(
-            key: n.id == _notification
-                ? _noticeKey
-                : ValueKey('notice-${n.id}'),
-            notification: n,
-            selected: n.id == _notification,
+        );
+      }
+      if (shownNotices.isNotEmpty) {
+        rows.add(
+          PircListRow(
+            'section:notices',
+            (context) => _SectionLabel(l10n.activityNoticed),
           ),
-      ],
-    ];
-    final children = <Widget>[
-      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: top),
-    ];
-    DateTime? day;
-    for (final entry in feed.entries) {
-      final time = DateTime.fromMillisecondsSinceEpoch(entry.at);
-      final date = DateUtils.dateOnly(time);
-      if (date != day) {
-        day = date;
-        final days = DateUtils.dateOnly(now).difference(date).inDays;
-        children.add(
-          _SectionLabel(switch (days) {
+        );
+        for (final n in shownNotices) {
+          rows.add(
+            PircListRow(
+              'notice:${n.id}',
+              (context) => _NoticeRow(
+                key: n.id == _notification
+                    ? _noticeKey
+                    : ValueKey('notice-${n.id}'),
+                notification: n,
+                selected: n.id == _notification,
+              ),
+            ),
+          );
+        }
+      }
+      DateTime? day;
+      for (final entry in feed.entries) {
+        final time = DateTime.fromMillisecondsSinceEpoch(entry.at);
+        final date = DateUtils.dateOnly(time);
+        if (date != day) {
+          day = date;
+          final days = DateUtils.dateOnly(now).difference(date).inDays;
+          final label = switch (days) {
             0 => l10n.calendarToday,
             1 => l10n.yesterday,
             _ => DateFormat.MMMEd(locale).format(time),
-          }),
+          };
+          rows.add(
+            PircListRow(
+              'day:${date.millisecondsSinceEpoch}',
+              (context) => _SectionLabel(label),
+            ),
+          );
+        }
+        final summary = potById(ref, entry.potId);
+        final open = activityOpenOf(entry, threads, pots: pots);
+        // A saved feed may point at a decision that was answered or ran out
+        // since: those rows open only once the Gateway's own list is here.
+        final waiting =
+            savedFeed &&
+            (open is OpenApproval ||
+                open is OpenBudgetRequest ||
+                open is OpenEffectApproval);
+        final target = activityTarget(
+          l10n,
+          entry,
+          pots: pots,
+          works: works,
+          threads: threads,
+        );
+        final kindLabel = activityKindLabel(l10n, entry.kind);
+        final tone = activityKindTone(entry.kind);
+        final note = waiting
+            ? l10n.savedStateWaiting
+            : activityProvenance(l10n, entry);
+        final timeLabel = DateFormat.Hm(locale).format(time);
+        final quote = entry.summary.isEmpty ? null : entry.summary;
+        rows.add(
+          PircListRow(
+            'activity:${entry.id}',
+            (context) => LogRow(
+              key: ValueKey('activity-${entry.id}'),
+              avatar: summary != null
+                  ? PotAvatar(pot: summary, size: AvatarSize.sm)
+                  : Avatar(
+                      name: entry.potName,
+                      color: entry.potAvatarColor,
+                      size: AvatarSize.sm,
+                    ),
+              who: summary?.name ?? entry.potName,
+              target: target,
+              time: timeLabel,
+              tag: LogTag(kindLabel, tone: tone),
+              quote: quote,
+              note: note,
+              onTap: open == null || waiting
+                  ? null
+                  : () => openActivity(context, open),
+            ),
+          ),
         );
       }
-      final summary = potById(ref, entry.potId);
-      final open = activityOpenOf(entry, threads, pots: pots);
-      // A saved feed may point at a decision that was answered or ran out
-      // since: those rows open only once the Gateway's own list is here.
-      final waiting =
-          savedFeed &&
-          (open is OpenApproval ||
-              open is OpenBudgetRequest ||
-              open is OpenEffectApproval);
-      children.add(
-        LogRow(
-          key: ValueKey('activity-${entry.id}'),
-          avatar: summary != null
-              ? PotAvatar(pot: summary, size: AvatarSize.sm)
-              : Avatar(
-                  name: entry.potName,
-                  color: entry.potAvatarColor,
-                  size: AvatarSize.sm,
+      if (feed.nextBefore != null) {
+        rows.add(
+          PircListRow(
+            'more',
+            (context) => Center(
+              key: const ValueKey('activity-more'),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: SizedBox.square(
+                  dimension: 20,
+                  child: feed.loadingOlder
+                      ? const PircDelayedProgress(
+                          size: PircProgressSize.compact,
+                        )
+                      : null,
                 ),
-          who: summary?.name ?? entry.potName,
-          target: activityTarget(
-            l10n,
-            entry,
-            pots: pots,
-            works: works,
-            threads: threads,
+              ),
+            ),
           ),
-          time: DateFormat.Hm(locale).format(time),
-          tag: LogTag(
-            activityKindLabel(l10n, entry.kind),
-            tone: activityKindTone(entry.kind),
+        );
+      }
+      if (feed.entries.isEmpty) {
+        rows.add(
+          PircListRow(
+            'empty',
+            (context) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 32, 16, 8),
+              child: Text(
+                potId == null && _kind == null
+                    ? l10n.emptyActivity
+                    : l10n.activityEmptyFilter,
+                textAlign: TextAlign.center,
+                style: text.bodySmall,
+              ),
+            ),
           ),
-          quote: entry.summary.isEmpty ? null : entry.summary,
-          note: waiting
-              ? l10n.savedStateWaiting
-              : activityProvenance(l10n, entry),
-          onTap: open == null || waiting
-              ? null
-              : () => openActivity(context, open),
-        ),
-      );
-    }
-    if (feed.nextBefore != null) {
-      children.add(
-        Center(
-          key: const ValueKey('activity-more'),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: SizedBox.square(
-              dimension: 20,
-              child: feed.loadingOlder
-                  ? const PircProgress(size: PircProgressSize.block)
-                  : null,
+        );
+      }
+      rows.add(
+        PircListRow(
+          'footnote',
+          (context) => Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              l10n.activityFootnote,
+              style: TextStyle(
+                fontSize: PircType.caption.size,
+                height: 18 / PircType.caption.size,
+                color: colors['text.muted'],
+              ),
             ),
           ),
         ),
       );
+    }
+    _rowKeys = [for (final row in rows) row.key];
+    if (_revealingId != null && !_rowKeys.contains('notice:$_revealingId')) {
+      _revealingId = null;
     }
 
-    final Widget body;
-    if (!feed.loaded && feed.error != null && feed.error is! NotConnected) {
-      body = _Failed(
-        onRetry: ref.read(activityFeedProvider(_query).notifier).refresh,
-      );
-    } else if (!feed.loaded) {
-      body = const Center(child: PircProgress(size: PircProgressSize.block));
-    } else {
-      if (feed.entries.isEmpty) {
-        children.add(
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 32, 16, 8),
-            child: Text(
-              potId == null && _kind == null
-                  ? l10n.emptyActivity
-                  : l10n.activityEmptyFilter,
-              textAlign: TextAlign.center,
-              style: text.bodySmall,
-            ),
-          ),
-        );
-      }
-      children.add(
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text(
-            l10n.activityFootnote,
-            style: TextStyle(
-              fontSize: PircType.caption.size,
-              height: 18 / PircType.caption.size,
-              color: colors['text.muted'],
-            ),
-          ),
-        ),
-      );
+    final String stateKey;
+    final Widget content;
+    if (feed.loaded) {
+      stateKey = 'content';
       _reveal();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _check();
       });
-      body = ListView(
+      content = PircAnimatedList(
         key: const ValueKey('activity-list'),
         controller: _scroll,
+        rows: rows,
+        filterSignature: '${potId ?? ''}|${_kind ?? ''}',
+        animateNewItems: !suppress,
+        onBuiltRange: _onBuiltRange,
         padding: const EdgeInsets.only(bottom: PircSpacing.stackLg),
-        children: children,
+      );
+    } else if (feed.error != null && feed.error is! NotConnected) {
+      stateKey = 'error';
+      content = PircListError(
+        onRetry: ref.read(activityFeedProvider(_query).notifier).refresh,
+      );
+    } else if (!_hasLoadedOnce) {
+      stateKey = 'skeleton';
+      content = const PircListSkeleton(kind: PircListSkeletonKind.activity);
+    } else {
+      stateKey = 'loading';
+      content = Center(
+        child: PircDelayedProgress(
+          key: ValueKey('activity-loading:${potId ?? ''}:${_kind ?? ''}'),
+        ),
       );
     }
 
+    final potFilters = [
+      for (final p in pots)
+        if (p.state != 'archived' || p.id == potId) p,
+    ];
     return Scaffold(
       appBar: AppBar(
         leading: const DrawerButton(),
@@ -365,137 +563,36 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _PotChips(
-            pots: [
-              for (final p in pots)
-                if (p.state != 'archived' || p.id == potId) p,
-            ],
-            selected: potId,
-            onSelected: (id) => _filter(pot: id, kind: _kind),
-          ),
-          Expanded(child: body),
-        ],
-      ),
-    );
-  }
-}
-
-/// `e-favs`: "All" and one chip per pot with its avatar (36 high, the
-/// avatar 28), the chosen one in ink; they scroll sideways.
-class _PotChips extends StatefulWidget {
-  const _PotChips({
-    required this.pots,
-    required this.selected,
-    required this.onSelected,
-  });
-
-  final List<PotSummary> pots;
-  final String? selected;
-  final ValueChanged<String?> onSelected;
-
-  @override
-  State<_PotChips> createState() => _PotChipsState();
-}
-
-class _PotChipsState extends State<_PotChips> {
-  final _selectedKey = GlobalKey(debugLabel: 'chosen pot');
-
-  @override
-  void initState() {
-    super.initState();
-    _reveal();
-  }
-
-  @override
-  void didUpdateWidget(_PotChips old) {
-    super.didUpdateWidget(old);
-    if (old.selected != widget.selected ||
-        old.pots.length != widget.pots.length) {
-      _reveal();
-    }
-  }
-
-  /// Scrolls the chosen pot's chip into view (from the profile's "See
-  /// all", or after the pots load).
-  void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    final chip = _selectedKey.currentContext;
-    if (mounted && chip != null) {
-      Scrollable.ensureVisible(
-        chip,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-      );
-    }
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final pots = widget.pots, selected = widget.selected;
-    final onSelected = widget.onSelected;
-    final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
-    Widget chip(String? id, String label, Widget? avatar) {
-      final on = id == selected;
-      return Semantics(
-        key: on && id != null ? _selectedKey : null,
-        selected: on,
-        button: true,
-        child: Material(
-          key: ValueKey('pot-filter-${id ?? 'all'}'),
-          color: on ? colors['action.primary'] : colors['fill.hover'],
-          shape: const StadiumBorder(),
-          child: InkWell(
-            customBorder: const StadiumBorder(),
-            onTap: () => onSelected(id),
-            child: Container(
-              height: 36,
-              padding: avatar == null
-                  ? const EdgeInsets.symmetric(horizontal: 14)
-                  : const EdgeInsets.fromLTRB(4, 0, 12, 0),
-              alignment: Alignment.center,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
-                children: [
-                  ?avatar,
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: PircType.bodySmall.size,
-                      height: 20 / PircType.bodySmall.size,
-                      fontWeight: on ? FontWeight.w500 : FontWeight.w400,
-                      color: on
-                          ? colors['action.onPrimary']
-                          : colors['text.secondary'],
-                    ),
+          Semantics(
+            label: l10n.activityFilterPots,
+            child: FilterChips<String?>(
+              key: const ValueKey('pot-filters'),
+              selected: potId,
+              onSelected: (id) => _filter(pot: id, kind: _kind),
+              revealSelected: true,
+              height: 44,
+              chipHeight: 36,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              items: [
+                FilterChipItem<String?>(
+                  null,
+                  l10n.filterAll,
+                  key: const ValueKey('pot-filter-all'),
+                ),
+                for (final pot in potFilters)
+                  FilterChipItem<String?>(
+                    pot.id,
+                    pot.name,
+                    key: ValueKey('pot-filter-${pot.id}'),
+                    leading: PotAvatar(pot: pot, size: AvatarSize.sm),
                   ),
-                ],
-              ),
+              ],
             ),
           ),
-        ),
-      );
-    }
-
-    return Semantics(
-      label: l10n.activityFilterPots,
-      child: SizedBox(
-        height: 44,
-        child: ListView(
-          key: const ValueKey('pot-filters'),
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          children: [
-            for (final (i, w) in [
-              chip(null, l10n.filterAll, null),
-              for (final pot in pots)
-                chip(
-                  pot.id,
-                  pot.name,
-                  PotAvatar(pot: pot, size: AvatarSize.sm),
-                ),
-            ].indexed) ...[if (i > 0) const SizedBox(width: 6), w],
-          ],
-        ),
+          Expanded(
+            child: PircListStateSwitcher(stateKey: stateKey, child: content),
+          ),
+        ],
       ),
     );
   }
@@ -795,23 +892,3 @@ String conditionLabel(AppLocalizations l10n, String condition) =>
       'run_failed' => l10n.activityConditionRunFailed,
       _ => condition.replaceAll('_', ' '),
     };
-
-class _Failed extends StatelessWidget {
-  const _Failed({required this.onRetry});
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(l10n.listFailed, style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: PircSpacing.stackSm),
-          OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),
-        ],
-      ),
-    );
-  }
-}
