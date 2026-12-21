@@ -308,4 +308,66 @@ void main() {
     expect(subtitle.style?.height, 16 / 12);
     expect(tester.getTopLeft(find.text('Settings')).dx, 16);
   });
+
+  testWidgets('a wide leading row is constrained to its leadingWidth', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 600);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _app(
+        child: Scaffold(
+          appBar: PircTopBar.appBar(
+            centerTitle: true,
+            leadingWidth: 96,
+            leading: Row(
+              children: [
+                IconButton(
+                  tooltip: 'Back',
+                  icon: const Icon(LucideIcons.chevronLeft),
+                  onPressed: () {},
+                ),
+                IconButton(
+                  tooltip: 'Search',
+                  icon: const Icon(LucideIcons.search),
+                  onPressed: () {},
+                ),
+              ],
+            ),
+            title: 'New session',
+            actions: [
+              IconButton(
+                tooltip: 'Panels',
+                icon: const Icon(LucideIcons.panelLeft),
+                onPressed: () {},
+              ),
+              IconButton(
+                tooltip: 'Access',
+                icon: const Icon(LucideIcons.shield),
+                onPressed: () {},
+              ),
+            ],
+          ),
+          body: const SizedBox(),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(
+      tester
+          .getRect(find.widgetWithIcon(IconButton, LucideIcons.chevronLeft))
+          .left,
+      0,
+    );
+    expect(
+      tester.getRect(find.widgetWithIcon(IconButton, LucideIcons.search)).left,
+      48,
+    );
+    final title = tester.getRect(find.text('New session'));
+    expect(title.width, greaterThan(40));
+    expect(title.center.dx, closeTo(375 / 2, 0.6));
+    expect(title.left, greaterThanOrEqualTo(96 + 16));
+    expect(title.right, lessThanOrEqualTo(375 - 96 - 16));
+  });
 }

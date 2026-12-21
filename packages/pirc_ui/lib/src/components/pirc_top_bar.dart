@@ -21,6 +21,7 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.subtitle = '',
     this.titleWidget,
     this.leading,
+    this.leadingWidth,
     this.actions = const [],
     this.bottom,
     this.bottomHeight = kTextTabBarHeight,
@@ -40,6 +41,7 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.subtitle = '',
     this.titleWidget,
     this.leading,
+    this.leadingWidth,
     this.actions = const [],
     this.bottom,
     this.bottomHeight = kTextTabBarHeight,
@@ -57,6 +59,11 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
   final Widget? titleWidget;
 
   final Widget? leading;
+
+  /// The width reserved for [leading] with the appBar geometry; defaults to
+  /// the 56 bar slot. Wide leading controls, such as a back and search row,
+  /// set their own width.
+  final double? leadingWidth;
   final List<Widget> actions;
   final Widget? bottom;
   final double bottomHeight;
@@ -93,8 +100,11 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
     final centered = centerTitle ?? appBarTheme.centerTitle ?? false;
     final topInset = MediaQuery.paddingOf(context).top;
     final scaler = MediaQuery.textScalerOf(context);
-    final titleStyle = (appBarTheme.titleTextStyle ?? text.titleSmall)
-        ?.copyWith(color: foreground);
+    final titleStyle =
+        (_appBarGeometry
+                ? (appBarTheme.titleTextStyle ?? text.titleSmall)
+                : text.titleSmall)
+            ?.copyWith(color: foreground);
     final subtitleStyle = PircType.captionSmall.style(
       color: colors['text.muted'],
     );
@@ -161,6 +171,7 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
               centered: centered,
               appBarGeometry: _appBarGeometry,
               trailingCount: actions.length,
+              leadingWidth: leadingWidth,
             ),
             children: [
               if (leading != null)
@@ -232,11 +243,13 @@ class _PircTopBarLayout extends MultiChildLayoutDelegate {
     required this.centered,
     required this.appBarGeometry,
     required this.trailingCount,
+    required this.leadingWidth,
   });
 
   final bool centered;
   final bool appBarGeometry;
   final int trailingCount;
+  final double? leadingWidth;
 
   @override
   void performLayout(Size size) {
@@ -247,20 +260,25 @@ class _PircTopBarLayout extends MultiChildLayoutDelegate {
     var trailingReserve = appBarGeometry ? appBarTitleSpacing : edge + gap;
 
     if (hasChild(_PircTopBarSlot.leading)) {
+      final slot = appBarGeometry
+          ? (leadingWidth ?? PircSize.topBar)
+          : double.infinity;
       final child = layoutChild(
         _PircTopBarSlot.leading,
-        BoxConstraints(maxWidth: size.width, maxHeight: size.height),
+        BoxConstraints(
+          maxWidth: appBarGeometry ? slot : size.width,
+          maxHeight: size.height,
+        ),
       );
-      final x = appBarGeometry
-          ? (math.max(PircSize.topBar, child.width) - child.width) / 2
-          : edge;
+      final reserved = appBarGeometry
+          ? math.max(slot, child.width)
+          : child.width;
+      final x = appBarGeometry ? (reserved - child.width) / 2 : edge;
       positionChild(
         _PircTopBarSlot.leading,
         Offset(x, (size.height - child.height) / 2),
       );
-      leadingReserve += appBarGeometry
-          ? math.max(PircSize.topBar, child.width)
-          : child.width + gap;
+      leadingReserve += appBarGeometry ? reserved : child.width + gap;
     }
     if (hasChild(_PircTopBarSlot.trailing)) {
       final child = layoutChild(
@@ -303,5 +321,6 @@ class _PircTopBarLayout extends MultiChildLayoutDelegate {
   bool shouldRelayout(covariant _PircTopBarLayout oldDelegate) =>
       oldDelegate.centered != centered ||
       oldDelegate.appBarGeometry != appBarGeometry ||
-      oldDelegate.trailingCount != trailingCount;
+      oldDelegate.trailingCount != trailingCount ||
+      oldDelegate.leadingWidth != leadingWidth;
 }

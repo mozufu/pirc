@@ -114,6 +114,7 @@ class ConversationScreen extends ConsumerWidget {
     );
     return Scaffold(
       appBar: PircTopBar.appBar(
+        leadingWidth: searchAtStart ? 96 : null,
         leading: searchAtStart
             ? Row(
                 children: [
