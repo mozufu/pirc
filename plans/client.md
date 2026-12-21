@@ -98,9 +98,107 @@ them only in Kotlin added no real boundary inside one process.
   (design rules).
 - Layout changes keep the current conversation, scroll position, draft and right-pane
   content (design decision).
-- **Startup and switching speed** (N3): measure first on the new client (time to first
-  list, to first timeline, to switch). Then decide on cached first paint, paged
-  history, incremental sync and on-demand panel loading.
+- **Startup and switching speed** (N3): measured first, then built (P80). The app times
+  the first chat list, the first conversation's messages and the work list from the
+  process start (cold) and from returning to the foreground (warm), by source (saved or
+  from the Gateway); the numbers are in Settings → About and the debug log
+  (`pirc.startup`), in memory only, with no request. The cached first paint below is
+  done; paged history, incremental sync and on-demand panel loading stay later,
+  separate decisions.
+
+## Cached first paint and the app shell
+
+Owner decision P80. Done on branch `startup-cache`.
+
+- **Store.** `lib/src/cache/snapshot_store.dart`: JSON saved per (Gateway, account,
+  request key), hand-written (no database package: the keys are few and the values are
+  already JSON, so a package would add size and a version risk on three platforms for
+  no query we need). Backends: files in the app cache directory on Android and macOS
+  (written to a temporary file and renamed), IndexedDB on the Web, memory (shared
+  computer, tests). Bounded: 20 MB in total, 4 MB per entry, the least recently used go
+  first, a group (the threads, the activity feeds, the calendar ranges) keeps its newest
+  N. Versioned: a marker of the format and the app version is stored with the data and
+  everything is dropped on a mismatch, so an app update starts clean. Failing storage
+  never reaches a screen: a read finds nothing, a write is lost.
+- **What is saved.** The chat and group list, the pot directory with appearance and
+  avatar images, the newest 50 messages of the 20 conversations opened last, the work
+  list (sessions, workspaces, pot works, pending approvals), the activity feeds (the
+  six last filters), the calendar range on screen (the month grid holds about two
+  weeks either side of today; six ranges) and the capabilities. No full history.
+  Answers are recorded and replayed at the transport level (`RecordingTransport`,
+  `ReplayTransport`), so every existing parser reads a saved list as it reads the
+  Gateway's and no model needs a `toJson`. Hints and refreshes that read a list again
+  also save the answer.
+- **Paint and update.** The identity (Gateway and account) is kept in the preferences
+  so a start can read its saved answers before the first connection. The connection
+  frame no longer blocks the screens while it connects when saved answers exist; a
+  list shows the saved answer, then the Gateway's replaces it in place (scroll position
+  and drafts stay, the router tree is never replaced).
+- **Stale rules.** Saved answers are display-only. The connection status says why and
+  from when in words ("No internet connection" or "Not connected to the Gateway",
+  "· showing 10:42", "Updating…"); the chat list header and the drawer use the same
+  wording. The sheets and forms read their item again and the Gateway checks versions,
+  so no action runs from a saved answer. Gated while the list is a saved answer, with
+  the reason "Waiting for the latest state": a pending model approval or effect
+  approval in the Work list, and an approval, budget request or effect approval row in
+  an Activity feed. A reply cannot be stopped while not connected. The saved answers of
+  an account are deleted on sign-out, unpair, a refused token, a changed Gateway and an
+  account switch.
+- **Offline send.** No queue. The conversation composers stay open offline; a send
+  that cannot reach the Gateway keeps the draft and shows "Not sent" with Retry and the
+  reason: "No internet connection" when the device reports no network (connectivity_plus
+  on Android and macOS, `navigator.onLine` on the Web), else "Not connected to the
+  Gateway". The report only chooses the words; Retry is never held back by it.
+- **Web.** Saved answers are kept in IndexedDB by default. The sign-in page and
+  Settings → Account offer "This is a shared computer, do not keep data on this
+  device": saved answers then live in memory only, what the browser already held is
+  deleted and the identity is not remembered. Native builds always keep.
+- **Service worker.** `apps/app/web/sw.js` is a template; `tool/generate_web_sw.py`
+  (run by `tool/build_web.sh`, so CI, the release and `nix/web.nix` all get it) lists
+  the build's static files, derives a build id from their bytes and the worker, and
+  writes `build/web/sw.js`. Scope: the whole app (the file is at the root). It stores
+  54 files in the cache `pirc-shell-<id>` when it installs (the page, the bootstrap,
+  the app, the two CanvasKit builds browsers use, `assets/`, `icons/`; about 30 MB
+  uncompressed) and the 143 font slices the first time they are asked for. It answers
+  only a `GET` of this origin for such a file, from the cache, and a page navigation:
+  network first for three seconds, then the cached page; a redirect or an error page is
+  never stored. It never sees `/api/`, `/node/`, the auth endpoint, sockets, other
+  origins or range requests, and caches no API answer. It does not call `skipWaiting`
+  or `clients.claim`: a new build installs next to the old and takes over when the old
+  build's pages are closed, so a page never mixes two builds' files. Headers: `sw.js`
+  is in the nginx module's no-validators, `no-cache` entry-file group, like
+  `index.html`; the page's CSP already has `worker-src 'self'`. Without the generated
+  ids (`flutter run`) the worker unregisters itself. Registered by
+  `web/flutter_bootstrap.js` after the first frame. Tested by `scripts/test/web-sw.test.ts`
+  (the worker in a small stand-in scope: install, redirect refusal, what it never
+  touches, navigation, cache cleanup) and `test/web_shell_test.dart`; checked by hand in
+  Chrome: after two visits, reload with DevTools offline opens the app and paints the
+  chat list from IndexedDB.
+- **Measured** (Chrome 1000 x 700, headless, a real Gateway with 12 pots of 55
+  messages; ms from the start of `main`; "300 ms" is a delay of 300 ms per request in
+  front of the Gateway and the static server):
+
+| Time to first                       | Before (ms) | After, 3rd visit (ms) | Source                                                 |
+| ----------------------------------- | ----------- | --------------------- | ------------------------------------------------------ |
+| chat list, no delay                 | 484-606     | 556-636               | fresh (answers beat the saved read)                    |
+| conversation messages, no delay     | 1023-1513   | 1080-1294             | fresh                                                  |
+| work list, no delay                 | 949-971     | 1032-1095             | fresh                                                  |
+| chat list, 300 ms delay             | 2361-2902   | 816-1003              | saved, Gateway's follows at 1.25-1.35 s                |
+| conversation messages, 300 ms delay | 3488-3522   | 1425                  | saved, Gateway's follows at 1.96 s                     |
+| work list, 300 ms delay             | 2844-3382   | 1390-1488             | Gateway's (a faster shell; the saved read did not win) |
+
+Reading it. On a fast link the Gateway answers before a saved read finishes, so
+nothing changes (the worker adds about 50-100 ms of cache lookups to a start: within the
+noise of the run, not a gain). On a slow link the saved answer and the cached shell
+(service worker, from the third visit: the first visit has no cache, the second installs
+the worker, the third is the first to be controlled) cut the first chat list from about
+2.4-2.9 s to about 0.9 s and the first conversation from about 3.5 s to about 1.4 s, and
+the Gateway's answer replaces it about 0.4-0.5 s later. The runs before the third are
+the cold ones (no saved answer or no controlling worker) and show no gain. Method: the
+app's `pirc.startup` marks read through a Chrome DevTools driver against a real
+Gateway and node (not a stub); a proxy in front adds the delay per request; each run
+starts a new page in the same profile. macOS and Android were not measured; the Web
+numbers are headless Chrome on one laptop, so read the ratios, not the milliseconds.
 
 ## Rendering
 
@@ -216,13 +314,10 @@ Marked **done** below; the rest stays for M11.
   `test/web_shell_test.dart` guards both. Checked in Chrome: boots with no violation
   and no request to another host. `frame-ancestors` and the other headers stay in the
   web server (nginx module, deploy docs).
-- **Not needed yet.** Flutter's generated service worker is disabled and the app
-  registers none. The hand-written `sw.js` (build ID, Web Push handlers, shell caching
-  that refuses login redirects, click routing) is only needed once the app implements
-  Web Push, which it does not (push is UnifiedPush on Android). When Web Push is added
-  in M11, port the old `apps/web/public/sw.js` (deleted 2026-12-10; see `065e3560`) with its cache rules rewritten for
-  Flutter's output; until then a browser that still holds the old client's worker only
-  gets network passthrough.
+- **Done.** Service worker: Flutter's generated one stays disabled; the app's own
+  `sw.js` keeps the app shell (see "Cached first paint and the app shell"). It has no
+  Web Push handlers: those are still to be ported from the old `apps/web/public/sw.js`
+  (deleted 2026-12-10; see `065e3560`) if Web Push is added in M11.
 - **Done.** nginx: `Cache-Control: no-cache` for every file (Flutter's output has no
   content-hashed names, so there is no long-cache class), and no validators for
   `index.html`, `flutter_bootstrap.js`, `flutter.js`, `version.json`, `manifest.json`

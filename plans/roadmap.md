@@ -1650,8 +1650,10 @@ pairing screen with one flow; whether 2b waits for it is owner answer 8.
 2. **Service worker.** Write `apps/app/web/sw.js` by hand. Port the push, interaction
    and click logic of the old worker (`git show 4df09fe2^:apps/web/public/sw.js`),
    with these differences:
-   - No `fetch` handler and no shell cache: nothing is cached offline (the bundle
-     has no hashed file names and the proxy sends `no-cache`; owner answer 4).
+   - Superseded by P80: the worker has a `fetch` handler and keeps the app shell,
+     built by `apps/app/web/sw.js` and `tool/generate_web_sw.py` (plans/client.md,
+     "Cached first paint and the app shell"); it still never caches an API answer.
+     The Web Push parts below are unchanged.
    - On `activate`, delete every cache whose name starts with `relay-`, so a
      browser that kept the old client's worker holds no dead data.
    - A build ID that `tool/build_web.sh` writes into the file in place of
@@ -2209,7 +2211,7 @@ list.
 3. **Language of Web notifications.** The worker carries a small Traditional
    Chinese table for the `text: {key, args}` words, and the page tells the worker
    the app's language; English stays the fallback for a key the table lacks.
-4. **Offline start on Web.** None: nothing is cached.
+4. **Offline start on Web.** The app shell and the saved answers of the last visit (P80; plans/client.md, "Cached first paint and the app shell").
 5. **Notifications on macOS.** Needs-you items and missed schedule runs, with a
    local on/off per category in Settings → Notifications on macOS.
 6. **macOS distribution.** A zip, arm64 only, the app named `pirc.app`.
