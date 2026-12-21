@@ -152,7 +152,7 @@ class _ThisDevicePageState extends ConsumerState<ThisDevicePage> {
         ),
         _ => const Padding(
           padding: EdgeInsets.all(PircSpacing.stackXl),
-          child: Center(child: CircularProgressIndicator()),
+          child: Center(child: PircProgress(size: PircProgressSize.block)),
         ),
       };
     }

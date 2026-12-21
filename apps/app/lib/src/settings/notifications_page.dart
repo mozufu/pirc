@@ -294,7 +294,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       _ => [
         const Padding(
           padding: EdgeInsets.all(24),
-          child: Center(child: CircularProgressIndicator()),
+          child: Center(child: PircProgress(size: PircProgressSize.block)),
         ),
       ],
     };

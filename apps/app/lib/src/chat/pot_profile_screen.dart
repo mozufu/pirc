@@ -86,7 +86,7 @@ class PotProfileScreen extends ConsumerWidget {
                 ],
               ),
             )
-          : const Center(child: CircularProgressIndicator());
+          : const Center(child: PircProgress(size: PircProgressSize.block));
     } else {
       body = SingleChildScrollView(
         key: const ValueKey('profile-scroll'),

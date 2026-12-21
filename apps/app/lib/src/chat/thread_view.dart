@@ -861,8 +861,8 @@ class _ThreadMessageListState extends ConsumerState<ThreadMessageList> {
                               child: SizedBox.square(
                                 dimension: 20,
                                 child: widget.view.loadingOlder
-                                    ? const CircularProgressIndicator(
-                                        strokeWidth: 2,
+                                    ? const PircProgress(
+                                        size: PircProgressSize.block,
                                       )
                                     : null,
                               ),
@@ -1327,10 +1327,7 @@ class _ThreadComposerState extends State<ThreadComposer>
       animation: _icons,
       builder: (context, _) {
         if (sendMode && sending && _stop.value == 0) {
-          return const SizedBox.square(
-            dimension: 16,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          );
+          return const PircProgress(size: PircProgressSize.inline);
         }
         final arrow = _arrowCurve.transform(_arrow.value);
         final stop = _stopCurve.transform(_stop.value);

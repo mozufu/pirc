@@ -262,13 +262,10 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
                   style: inkButtonStyle(context),
                   onPressed: _busy ? null : () => _create(members),
                   child: _busy
-                      ? SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: colors['action.onPrimary'],
-                          ),
+                      ? PircProgress(
+                          size: PircProgressSize.inline,
+                          color: colors['action.onPrimary'],
+                          semanticLabel: l10n.groupCreate,
                         )
                       : Text(l10n.groupCreate),
                 ),

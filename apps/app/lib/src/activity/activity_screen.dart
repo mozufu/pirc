@@ -295,7 +295,7 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
             child: SizedBox.square(
               dimension: 20,
               child: feed.loadingOlder
-                  ? const CircularProgressIndicator(strokeWidth: 2)
+                  ? const PircProgress(size: PircProgressSize.block)
                   : null,
             ),
           ),
@@ -309,7 +309,7 @@ class _ActivityListState extends ConsumerState<ActivityListScreen> {
         onRetry: ref.read(activityFeedProvider(_query).notifier).refresh,
       );
     } else if (!feed.loaded) {
-      body = const Center(child: CircularProgressIndicator());
+      body = const Center(child: PircProgress(size: PircProgressSize.block));
     } else {
       if (feed.entries.isEmpty) {
         children.add(

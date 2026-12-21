@@ -498,9 +498,9 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
               ? () => _send(answer!, summary)
               : null,
           child: sending
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+              ? PircProgress(
+                  size: PircProgressSize.inline,
+                  semanticLabel: l10n.send,
                 )
               : Text(l10n.send),
         ),

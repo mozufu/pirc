@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_render/pirc_render.dart';
 // ignore: implementation_imports
 import 'package:pirc_render/src/html_media_spec.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import 'platform/media.dart';
@@ -222,10 +223,7 @@ class _MessageMediaState extends State<MessageMedia> {
           child: Row(
             children: [
               if (_phase == _Phase.loading)
-                const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+                const PircProgress(size: PircProgressSize.inline)
               else
                 Icon(
                   widget.spec.kind == NativeHtmlMediaKind.video

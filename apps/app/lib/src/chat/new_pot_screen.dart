@@ -244,6 +244,11 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
     final last = _step == PotStep.models;
     final warn = last && _combination;
     final name = draft.name.trim();
+    final submitLabel = !last
+        ? l10n.newPotNext
+        : name.isEmpty
+        ? l10n.newPotCreatePlain
+        : l10n.newPotCreate(name);
     Widget narrow(Widget child) => Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720),
@@ -343,21 +348,12 @@ class _NewPotScreenState extends ConsumerState<NewPotScreen> {
                       ? null
                       : () => _next(draft),
                   child: _busy
-                      ? SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: colors['action.onPrimary'],
-                          ),
+                      ? PircProgress(
+                          size: PircProgressSize.inline,
+                          color: colors['action.onPrimary'],
+                          semanticLabel: submitLabel,
                         )
-                      : Text(
-                          !last
-                              ? l10n.newPotNext
-                              : name.isEmpty
-                              ? l10n.newPotCreatePlain
-                              : l10n.newPotCreate(name),
-                        ),
+                      : Text(submitLabel),
                 ),
               ),
             ),

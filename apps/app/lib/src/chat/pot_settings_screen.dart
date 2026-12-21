@@ -372,7 +372,7 @@ class _PotSettingsScreenState extends ConsumerState<PotSettingsScreen> {
                 ],
               ),
             )
-          : const Center(child: CircularProgressIndicator());
+          : const Center(child: PircProgress(size: PircProgressSize.block));
     } else {
       _scrollToSection();
       final paused = pot.state == 'paused';
@@ -645,13 +645,10 @@ class _Section extends StatelessWidget {
                 style: inkButtonStyle(context),
                 onPressed: ready && !busy ? onSave : null,
                 child: busy
-                    ? SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: colors['action.onPrimary'],
-                        ),
+                    ? PircProgress(
+                        size: PircProgressSize.inline,
+                        color: colors['action.onPrimary'],
+                        semanticLabel: l10n.potSettingsSave,
                       )
                     : Text(l10n.potSettingsSave),
               ),

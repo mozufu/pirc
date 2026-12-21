@@ -256,7 +256,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
           ? _failed(() => ref.invalidate(heldProvider(potId)))
           : const Padding(
               padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
+              child: Center(child: PircProgress(size: PircProgressSize.block)),
             );
     } else if (held.isEmpty) {
       items = GroupNote(l10n.handoverEmpty(fromName));
@@ -321,7 +321,9 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
           onPressed: _busy || to == null || count == 0 || held == null
               ? null
               : () => _create(held),
-          child: _busy ? const ButtonSpinner() : Text(l10n.handoverNext),
+          child: _busy
+              ? ButtonSpinner(semanticLabel: l10n.handoverNext)
+              : Text(l10n.handoverNext),
         ),
       ),
     );
@@ -341,7 +343,7 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
         ),
         body: value.hasError
             ? _failed(() => ref.invalidate(handoverProvider(id)))
-            : const Center(child: CircularProgressIndicator()),
+            : const Center(child: PircProgress(size: PircProgressSize.block)),
       );
     }
     final pots = _pots;
@@ -437,7 +439,9 @@ class _HandoverScreenState extends ConsumerState<HandoverScreen> {
                     ? null
                     : () => _decide(handover, confirm: true),
                 child: _busy
-                    ? const ButtonSpinner()
+                    ? ButtonSpinner(
+                        semanticLabel: l10n.handoverConfirm(movable, toName),
+                      )
                     : Text(
                         l10n.handoverConfirm(movable, toName),
                         maxLines: 1,

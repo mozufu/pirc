@@ -613,12 +613,9 @@ class _PotLookEditorState extends State<PotLookEditor> {
     final colors = PircColorTokens.of(context);
     final textTheme = Theme.of(context).textTheme;
     final hasImage = _look.image != null || _look.edit != null;
-    final busyIcon = SizedBox.square(
-      dimension: 16,
-      child: CircularProgressIndicator(
-        strokeWidth: 2,
-        color: colors['text.primary'],
-      ),
+    final busyIcon = PircProgress(
+      size: PircProgressSize.inline,
+      color: colors['text.primary'],
     );
     return _Section(
       title: l10n.potLookImageSection,

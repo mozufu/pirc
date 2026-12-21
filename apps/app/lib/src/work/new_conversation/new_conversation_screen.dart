@@ -473,7 +473,7 @@ class _Status extends ConsumerWidget {
         if (state.phase == FirstSendPhase.sending)
           const Padding(
             padding: EdgeInsets.only(bottom: 12),
-            child: CircularProgressIndicator(),
+            child: PircProgress(size: PircProgressSize.block),
           ),
         Text(title, style: text.titleSmall, textAlign: TextAlign.center),
         if (state.message.isNotEmpty)
@@ -561,7 +561,7 @@ class _WorkspaceSheet extends ConsumerWidget {
             ),
             _ => const Padding(
               padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
+              child: Center(child: PircProgress(size: PircProgressSize.block)),
             ),
           },
         ),

@@ -251,7 +251,7 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
                 ],
               ),
             )
-          : const Center(child: CircularProgressIndicator());
+          : const Center(child: PircProgress(size: PircProgressSize.block));
     } else {
       final active = [
         for (final pot in list)

@@ -309,7 +309,7 @@ class _GroupConversationScreenState
     final Widget list;
     if (!view.loaded) {
       list = view.error == null || view.error is NotConnected
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: PircProgress(size: PircProgressSize.block))
           : Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

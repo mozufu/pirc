@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -140,7 +141,9 @@ class _BrowserPanelState extends ConsumerState<BrowserPanel> {
     final state = _state;
     final mine = state?['mode'] == 'user';
     final recording = state?['recording'] is Map;
-    if (_connecting) return const Center(child: CircularProgressIndicator());
+    if (_connecting) {
+      return const Center(child: PircProgress(size: PircProgressSize.block));
+    }
     if (state == null) {
       return PanelNote(
         text: _error ?? (_closed ? l10n.browserUnavailable : l10n.browserEmpty),
@@ -393,10 +396,7 @@ class _RecordingsState extends ConsumerState<_Recordings> {
                     ),
                   ),
             trailing: _loading.contains(path)
-                ? const SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const PircProgress(size: PircProgressSize.inline)
                 : _loaded[path] == null
                 ? TextButton(
                     onPressed: () => _load(path),

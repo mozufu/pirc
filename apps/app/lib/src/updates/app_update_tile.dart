@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../format.dart';
@@ -153,10 +154,7 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
       case AppUpdatePhase.installing:
         return ListTile(
           key: const Key('app-update-installing'),
-          leading: const SizedBox.square(
-            dimension: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
+          leading: const PircProgress(size: PircProgressSize.block),
           title: Text(l10n.appUpdateInstalling),
           subtitle: Text(l10n.appUpdateInstallingBody),
         );

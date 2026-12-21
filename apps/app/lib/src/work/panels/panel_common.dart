@@ -87,7 +87,7 @@ class PanelBody<T> extends ConsumerWidget {
         action: OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),
       );
     }
-    return const Center(child: CircularProgressIndicator());
+    return const Center(child: PircProgress(size: PircProgressSize.block));
   }
 }
 

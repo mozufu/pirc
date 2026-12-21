@@ -266,7 +266,7 @@ class _NotificationCheckScreenState
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (icon == null)
-                  const CircularProgressIndicator()
+                  const PircProgress(size: PircProgressSize.block)
                 else
                   Icon(icon, size: 40, color: colors['text.muted']),
                 const SizedBox(height: PircSpacing.stackLg),
@@ -570,9 +570,9 @@ class _NotificationAnswerSheetState
                     key: const Key('send-answer'),
                     onPressed: canSend ? () => _send(interaction) : null,
                     child: sending
-                        ? const SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                        ? PircProgress(
+                            size: PircProgressSize.inline,
+                            semanticLabel: l10n.answerSheetSend,
                           )
                         : Text(l10n.answerSheetSend),
                   ),

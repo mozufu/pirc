@@ -180,7 +180,11 @@ class DevicesPage extends ConsumerWidget {
                       subtitle: Text('$error'),
                     ),
                   ],
-                  _ => [const Center(child: CircularProgressIndicator())],
+                  _ => [
+                    const Center(
+                      child: PircProgress(size: PircProgressSize.block),
+                    ),
+                  ],
                 },
                 if (!access.covers('devices:revoke'))
                   ListTile(
@@ -541,7 +545,7 @@ class _ManagementApprovalScreenState
       AsyncValue(:final error?) when error is! NotConnected => Text(
         l10n.approvalMissing,
       ),
-      _ => const Center(child: CircularProgressIndicator()),
+      _ => const Center(child: PircProgress(size: PircProgressSize.block)),
     };
     return Scaffold(
       body: SafeArea(

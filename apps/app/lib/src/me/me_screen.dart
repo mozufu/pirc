@@ -205,7 +205,7 @@ class _MeScreenState extends ConsumerState<MeScreen> {
                 ],
               ),
             )
-          : const Center(child: CircularProgressIndicator());
+          : const Center(child: PircProgress(size: PircProgressSize.block));
     } else {
       final now = ref.watch(clockProvider)();
       final days = rangeDays(range, now, weeks);

@@ -180,7 +180,9 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
             ? _Failed(onRetry: () => ref.invalidate(heldProvider(potId)))
             : const Padding(
                 padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(
+                  child: PircProgress(size: PircProgressSize.block),
+                ),
               ),
       );
     } else {
@@ -325,7 +327,11 @@ class _RetireScreenState extends ConsumerState<RetireScreen> {
                     ? null
                     : () => _retire(mode, plan, current, name),
                 child: _busy
-                    ? const ButtonSpinner()
+                    ? ButtonSpinner(
+                        semanticLabel: mode == 'archive'
+                            ? l10n.retireArchiveButton(name)
+                            : l10n.retireDeleteButton(name),
+                      )
                     : Text(
                         mode == 'archive'
                             ? l10n.retireArchiveButton(name)

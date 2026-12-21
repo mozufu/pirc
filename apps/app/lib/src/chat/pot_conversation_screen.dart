@@ -205,7 +205,7 @@ class _PotConversationScreenState extends ConsumerState<PotConversationScreen> {
     final Widget body;
     if (!view.loaded) {
       body = view.error == null || view.error is NotConnected
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: PircProgress(size: PircProgressSize.block))
           : _Failed(onRetry: _controller.refresh);
     } else {
       body = ThreadMessageList(
@@ -540,17 +540,8 @@ class ThreadHeader extends StatelessWidget {
                             Row(
                               children: [
                                 if (activity != null) ...[
-                                  SizedBox.square(
-                                    dimension: 12,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 1.5,
-                                      value:
-                                          PircMotionPolicy.of(
-                                            context,
-                                          ).allowsLoops
-                                          ? null
-                                          : .65,
-                                    ),
+                                  const PircProgress(
+                                    size: PircProgressSize.compact,
                                   ),
                                   const SizedBox(width: 4),
                                 ],

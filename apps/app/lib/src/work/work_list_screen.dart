@@ -119,7 +119,9 @@ class WorkListScreen extends ConsumerWidget {
               AsyncValue(:final error?) when error is! NotConnected => _Failed(
                 onRetry: () => ref.invalidate(sessionsProvider),
               ),
-              _ => const Center(child: CircularProgressIndicator()),
+              _ => const Center(
+                child: PircProgress(size: PircProgressSize.block),
+              ),
             },
           ),
         ],

@@ -141,7 +141,9 @@ class ChatListScreen extends ConsumerWidget {
                   ref.invalidate(potsProvider);
                 },
               ),
-              _ => const Center(child: CircularProgressIndicator()),
+              _ => const Center(
+                child: PircProgress(size: PircProgressSize.block),
+              ),
             },
           ),
         ],

@@ -48,7 +48,7 @@ List<Widget> _states<T>(
     _ => [
       const Padding(
         padding: EdgeInsets.all(24),
-        child: Center(child: CircularProgressIndicator()),
+        child: Center(child: PircProgress(size: PircProgressSize.block)),
       ),
     ],
   };

@@ -18,6 +18,7 @@ import 'package:pirc_app/src/updates/apk_store.dart';
 import 'package:pirc_app/src/updates/app_update.dart';
 import 'package:pirc_app/src/updates/updates.dart' show appReleaseVersion;
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/apk_fixture.dart';
 import 'support/harness.dart';
@@ -733,6 +734,14 @@ void main() {
         expect(installer.installed, ['/cache/updates/pirc-0.12.2-beta.apk']);
         expect(key('app-update-installing'), findsOneWidget);
         expect(find.text('Installing…'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: key('app-update-installing'),
+            matching: find.byType(PircProgress),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byType(CircularProgressIndicator), findsNothing);
         // The user turns the system dialog down: the offer is back.
         installer.answer(InstallOutcome.cancelled);
         await tester.pump();

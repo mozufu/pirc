@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/settings/management_access.dart';
 import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
 
 import 'support/harness.dart';
 
@@ -24,6 +26,7 @@ Future<FakeGateway> _page(
   List<String> granted = const [],
   bool settle = true,
   bool web = false,
+  bool reduceMotion = false,
 }) async {
   final gateway = FakeGateway();
   routes(gateway);
@@ -33,6 +36,7 @@ Future<FakeGateway> _page(
     location: '/settings/$path',
     settle: settle,
     web: web,
+    reduceMotion: reduceMotion,
     overrides: [
       if (granted.isNotEmpty)
         managementAccessProvider.overrideWith(() => _Granted(granted)),
@@ -93,13 +97,59 @@ void main() {
           granted: granted,
           settle: false,
         );
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        final handle = tester.ensureSemantics();
+        final data = tester
+            .getSemantics(find.byType(PircProgress))
+            .getSemanticsData();
+        expect(data.role, SemanticsRole.loadingSpinner);
+        expect(data.label, isEmpty);
+        handle.dispose();
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(
+          tester.widget<PircProgress>(find.byType(PircProgress)).size,
+          PircProgressSize.block,
+        );
         expect(find.text('The list could not be loaded.'), findsNothing);
         never.complete(apiError(500, 'internal'));
         await tester.pumpAndSettle();
         expect(find.text('The list could not be loaded.'), findsOneWidget);
       });
     }
+
+    appTest('loading progress stays static with reduced motion', (
+      tester,
+    ) async {
+      final never = Completer<ApiResponse?>();
+      await _page(
+        tester,
+        'providers',
+        (g) {
+          g.routes.add((r) => r.path == '/api/providers' ? never.future : null);
+        },
+        granted: ['providers'],
+        settle: false,
+        reduceMotion: true,
+      );
+      final progress = find.byType(PircProgress);
+      expect(progress, findsOneWidget);
+      PircProgressPainter painter() =>
+          tester
+                  .widget<CustomPaint>(
+                    find.descendant(
+                      of: progress,
+                      matching: find.byType(CustomPaint),
+                    ),
+                  )
+                  .painter!
+              as PircProgressPainter;
+      expect(painter().turn, 0);
+      expect(painter().fullCircle, isTrue);
+      await tester.pump(PircMotion.ringLap);
+      expect(painter().turn, 0);
+      expect(painter().fullCircle, isTrue);
+      never.complete(apiError(500, 'internal'));
+      await tester.pumpAndSettle();
+    });
   });
 
   group('providers', () {
@@ -176,7 +226,11 @@ void main() {
       await _page(tester, 'memory', (g) {
         g.routes.add((r) => r.path == '/api/memory' ? never.future : null);
       }, settle: false);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        tester.widget<PircProgress>(find.byType(PircProgress)).size,
+        PircProgressSize.block,
+      );
       never.complete(reply(200, view));
       await tester.pumpAndSettle();
     });

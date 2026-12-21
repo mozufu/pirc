@@ -446,11 +446,8 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                                     )
                                   : null,
                               icon: sending
-                                  ? const SizedBox.square(
-                                      dimension: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
+                                  ? const PircProgress(
+                                      size: PircProgressSize.inline,
                                     )
                                   : const Icon(LucideIcons.arrowUp),
                             );

@@ -860,10 +860,11 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(ChatListScreen),
-          matching: find.byType(CircularProgressIndicator),
+          matching: find.byType(PircProgress),
         ),
         findsOneWidget,
       );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
 
       final initial = gateway.holdPots!;
       gateway.holdPots = null;

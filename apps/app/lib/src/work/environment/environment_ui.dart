@@ -209,7 +209,9 @@ class _WorkspaceSheet extends ConsumerWidget {
             AsyncValue(:final error?) when error is! NotConnected => [
               ListTile(title: Text(l10n.listFailed)),
             ],
-            _ => [const Center(child: CircularProgressIndicator())],
+            _ => [
+              const Center(child: PircProgress(size: PircProgressSize.block)),
+            ],
           },
           const Divider(),
           ListTile(
@@ -358,7 +360,10 @@ class _PreviewDialogState extends ConsumerState<_PreviewDialog> {
       content: SizedBox(
         width: 420,
         child: preview == null && _error == null
-            ? const Center(heightFactor: 2, child: CircularProgressIndicator())
+            ? const Center(
+                heightFactor: 2,
+                child: PircProgress(size: PircProgressSize.block),
+              )
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,

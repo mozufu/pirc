@@ -238,7 +238,9 @@ class CalendarScreen extends ConsumerWidget {
                         child: Text('${l10n.listFailed} ${l10n.retry}'),
                       ),
                     ),
-                  _ => const Center(child: CircularProgressIndicator()),
+                  _ => const Center(
+                    child: PircProgress(size: PircProgressSize.block),
+                  ),
                 },
               ),
             ),

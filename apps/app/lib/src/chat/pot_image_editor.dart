@@ -762,12 +762,10 @@ class _PotImageEditorScreenState extends State<_PotImageEditorScreen>
                   ),
                 ),
                 child: _saving
-                    ? SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: colors['action.onPrimary'],
-                        ),
+                    ? PircProgress(
+                        size: PircProgressSize.inline,
+                        color: colors['action.onPrimary'],
+                        semanticLabel: l10n.done,
                       )
                     : Text(l10n.done),
               ),

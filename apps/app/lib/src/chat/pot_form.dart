@@ -680,7 +680,9 @@ class _AvatarPickerState extends ConsumerState<AvatarPicker> {
                 _UploadSwatch(
                   picture: picture,
                   uploading: _uploading,
-                  label: l10n.potAvatarUpload,
+                  label: _uploading
+                      ? l10n.potAvatarUploading
+                      : l10n.potAvatarUpload,
                   onTap: _uploading ? null : _pickPicture,
                 ),
               ],
@@ -796,11 +798,7 @@ class _UploadSwatch extends StatelessWidget {
       image: picture,
       onTap: onTap,
       child: uploading
-          ? const SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
+          ? const PircProgress(size: PircProgressSize.inline)
           : picture == null
           ? Icon(LucideIcons.image, size: 16, color: colors['text.secondary'])
           : null,

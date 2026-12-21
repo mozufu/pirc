@@ -192,12 +192,7 @@ class _RecordingPlayerState extends State<RecordingPlayer> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: _failed
             ? Text(l10n.recordingPlaybackFailed, style: text.bodySmall)
-            : const Center(
-                child: SizedBox.square(
-                  dimension: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
+            : const Center(child: PircProgress(size: PircProgressSize.block)),
       );
     }
     final ratio = status.width > 0 && status.height > 0

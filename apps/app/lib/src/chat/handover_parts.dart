@@ -387,16 +387,15 @@ class BottomActions extends StatelessWidget {
 
 /// A spinner the size of a button label.
 class ButtonSpinner extends StatelessWidget {
-  const ButtonSpinner({super.key});
+  const ButtonSpinner({super.key, this.semanticLabel});
+
+  final String? semanticLabel;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 18,
-    height: 18,
-    child: CircularProgressIndicator(
-      strokeWidth: 2,
-      color: PircColorTokens.of(context)['action.onPrimary'],
-    ),
+  Widget build(BuildContext context) => PircProgress(
+    size: PircProgressSize.inline,
+    color: PircColorTokens.of(context)['action.onPrimary'],
+    semanticLabel: semanticLabel,
   );
 }
 

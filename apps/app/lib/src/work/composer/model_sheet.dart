@@ -153,7 +153,12 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
             ),
             if (_open == 'model')
               if (models.isLoading && list.isEmpty)
-                const Center(child: CircularProgressIndicator())
+                Center(
+                  child: PircProgress(
+                    size: PircProgressSize.block,
+                    semanticLabel: l10n.potModelsLoading,
+                  ),
+                )
               else
                 for (final model in list)
                   ListTile(

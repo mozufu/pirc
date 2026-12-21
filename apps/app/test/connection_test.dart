@@ -1037,6 +1037,18 @@ void main() {
       await tester.pump();
       expect(find.byType(LoadingOverlay), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(PircProgress), findsOneWidget);
+      final painter =
+          tester
+                  .widget<CustomPaint>(
+                    find.descendant(
+                      of: find.byType(PircProgress),
+                      matching: find.byType(CustomPaint),
+                    ),
+                  )
+                  .painter!
+              as PircProgressPainter;
+      expect(painter.fullCircle, isTrue);
       expect(find.byIcon(Icons.sync), findsNothing);
       fixture.gateway.holdCapabilities = null;
       hold.complete();

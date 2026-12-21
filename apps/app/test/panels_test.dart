@@ -489,9 +489,13 @@ void main() {
         expect(
           find.descendant(
             of: find.byType(PanelContainer),
-            matching: find.byType(CircularProgressIndicator),
+            matching: find.byType(PircProgress),
           ),
           findsOneWidget,
+        );
+        expect(
+          tester.widget<PircProgress>(find.byType(PircProgress)).size,
+          PircProgressSize.block,
         );
         never.complete(reply(200, _full[rest]));
         await tester.pumpAndSettle();

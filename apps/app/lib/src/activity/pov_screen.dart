@@ -88,7 +88,7 @@ class _PovScreenState extends ConsumerState<PovScreen> {
     if (value == null) {
       body = view.hasError
           ? _Failed(onRetry: () => ref.invalidate(potViewProvider(potId)))
-          : const Center(child: CircularProgressIndicator());
+          : const Center(child: PircProgress(size: PircProgressSize.block));
     } else {
       final threads = [...value.threads]
         ..sort((a, b) => _threadTime(b).compareTo(_threadTime(a)));
@@ -381,7 +381,7 @@ class PovThreadScreen extends ConsumerWidget {
     final Widget body;
     if (!view.loaded) {
       body = view.error == null || view.error is NotConnected
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: PircProgress(size: PircProgressSize.block))
           : _Failed(onRetry: controller.refresh);
     } else {
       body = ThreadMessageList(
@@ -512,7 +512,7 @@ class PovWorkScreen extends ConsumerWidget {
     if (value == null) {
       body = view.hasError
           ? _Failed(onRetry: () => ref.invalidate(potViewProvider(potId)))
-          : const Center(child: CircularProgressIndicator());
+          : const Center(child: PircProgress(size: PircProgressSize.block));
     } else if (work == null || work.instructions.isEmpty) {
       body = Center(
         child: Padding(

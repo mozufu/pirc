@@ -802,7 +802,7 @@ class SheetStatus extends StatelessWidget {
                   OutlinedButton(onPressed: onRetry, child: Text(l10n.retry)),
                 ],
               )
-            : const CircularProgressIndicator(),
+            : const PircProgress(size: PircProgressSize.block),
       ),
     );
   }

@@ -341,6 +341,7 @@ void main() {
       await tester.tap(find.text('Work'));
       await _pumpFrames(tester, 30);
       expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(PircProgress), findsNothing);
       expect(
         find.byType(PircPotAvatar, skipOffstage: false).evaluate().length,
         greaterThan(0),

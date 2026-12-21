@@ -94,7 +94,7 @@ class ProvidersPage extends ConsumerWidget {
         AsyncValue(:final error?) => [
           ListTile(title: Text(l10n.listFailed), subtitle: Text('$error')),
         ],
-        _ => [const Center(child: CircularProgressIndicator())],
+        _ => [const Center(child: PircProgress(size: PircProgressSize.block))],
       },
     );
   }
@@ -468,7 +468,7 @@ class _AddProviderState extends ConsumerState<_AddProvider> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (presets == null && _error == null)
-              const Center(child: CircularProgressIndicator())
+              const Center(child: PircProgress(size: PircProgressSize.block))
             else if (presets != null)
               PircSelectField<Map<String, Object?>>(
                 key: const Key('provider-preset'),

@@ -75,7 +75,7 @@ class ConversationScreen extends ConsumerWidget {
       body = _Note(text: l10n.sessionDeleted);
     } else if (state == null) {
       body = view.error == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: PircProgress(size: PircProgressSize.block))
           : _Note(
               text: l10n.sessionFailed,
               action: OutlinedButton(

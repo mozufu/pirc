@@ -130,13 +130,14 @@ void main() {
     await tester.tap(find.byKey(const Key('send-answer-q1')));
     await tester.pump();
     final send = find.byKey(const Key('send-answer-q1'));
-    expect(
-      find.descendant(
-        of: send,
-        matching: find.byType(CircularProgressIndicator),
-      ),
-      findsOneWidget,
+    final spinner = find.descendant(
+      of: send,
+      matching: find.byType(PircProgress),
     );
+    expect(spinner, findsOneWidget);
+    expect(tester.widget<PircProgress>(spinner).size, PircProgressSize.inline);
+    expect(tester.widget<PircProgress>(spinner).semanticLabel, 'Send');
+    expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(tester.widget<FilledButton>(send).onPressed, isNull);
     // The options are locked too.
     await tester.tap(find.text('All of them'));

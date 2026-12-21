@@ -1548,13 +1548,7 @@ class _MessageSearchBarState extends State<_MessageSearchBar> {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox.square(
-              dimension: 12,
-              child: CircularProgressIndicator(
-                strokeWidth: 1.5,
-                value: PircMotionPolicy.of(context).allowsLoops ? null : 0.65,
-              ),
-            ),
+            const PircProgress(size: PircProgressSize.compact),
             const SizedBox(width: 6),
             Flexible(child: Text(l10n.searchHistoryLoading, style: style)),
           ],
