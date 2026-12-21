@@ -70,16 +70,92 @@ class UpdatePlanSection extends ConsumerStatefulWidget {
 
 class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
   UpdateActionFailure? _failure;
+  bool _busy = false;
+  bool _checking = false;
 
-  void _setFailure(UpdateActionFailure? failure) {
-    if (mounted) setState(() => _failure = failure);
+  bool get _locked => _busy || _checking || (_failure?.unknown ?? false);
+
+  /// Only reads the plan again; retains an unknown outcome until the read
+  /// succeeds so the failed action cannot be sent again meanwhile.
+  Future<void> _checkPlan() async {
+    if (!mounted || _busy || _checking) return;
+    setState(() => _checking = true);
+    ref.invalidate(updatePlanProvider);
+    try {
+      await ref.read(updatePlanProvider.future);
+      if (!mounted) return;
+      setState(() {
+        _checking = false;
+        _failure = null;
+      });
+    } on Object {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
-  /// Only reads the plan again; never repeats the failed action.
-  void _checkPlan() {
+  Future<void> _prepare(String version) async {
+    if (!mounted || _locked) return;
+    final api = ref.read(connectionProvider).connection?.api;
+    if (api == null) return;
+    setState(() {
+      _busy = true;
+      _failure = null;
+    });
+    final result = await _guard(
+      context,
+      ref,
+      () => UpdatePlanApi(api).prepare(version),
+    );
     if (!mounted) return;
-    setState(() => _failure = null);
     ref.invalidate(updatePlanProvider);
+    setState(() {
+      _busy = false;
+      _failure = result.failure;
+    });
+    if (result.ok) await showUpdateSheet(context);
+  }
+
+  Future<void> _renew(UpdatePlanView view) async {
+    if (!mounted || _locked) return;
+    final api = ref.read(connectionProvider).connection?.api;
+    if (api == null) return;
+    setState(() {
+      _busy = true;
+      _failure = null;
+    });
+    final result = await _guard(
+      context,
+      ref,
+      () => UpdatePlanApi(api).renew(planId: view.plan.id, digest: view.digest),
+    );
+    if (!mounted) return;
+    ref.invalidate(updatePlanProvider);
+    setState(() {
+      _busy = false;
+      _failure = result.failure;
+    });
+    if (result.ok) await showUpdateSheet(context);
+  }
+
+  Future<void> _cancel(UpdatePlanView view) async {
+    if (!mounted || _locked) return;
+    final api = ref.read(connectionProvider).connection?.api;
+    if (api == null) return;
+    setState(() {
+      _busy = true;
+      _failure = null;
+    });
+    final result = await _guard(
+      context,
+      ref,
+      () => UpdatePlanApi(api).cancel(view.plan.id),
+    );
+    if (!mounted) return;
+    ref.invalidate(updatePlanProvider);
+    setState(() {
+      _busy = false;
+      _failure = result.failure;
+    });
   }
 
   @override
@@ -90,6 +166,7 @@ class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
     final active = status.active;
     final last = status.last;
     final offer = widget.report?.offers.firstOrNull;
+    final locked = _locked;
     final group = SettingsGroup(
       key: const Key('update-plan'),
       title: l10n.updatePlanTitle,
@@ -117,7 +194,7 @@ class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
               key: const Key('update-plan-cancel'),
               leading: const Icon(Icons.close),
               title: Text(l10n.updatePlanCancel),
-              onTap: () => unawaited(_cancel(active)),
+              onTap: locked ? null : () => unawaited(_cancel(active)),
             ),
         ] else ...[
           if (last != null)
@@ -130,14 +207,16 @@ class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
               key: const Key('update-plan-renew'),
               leading: const Icon(Icons.refresh),
               title: Text(l10n.updatePlanRenew(last.plan.toVersion)),
-              onTap: () => unawaited(_renew(last)),
+              onTap: locked ? null : () => unawaited(_renew(last)),
             ),
           if (offer != null)
             ListTile(
               key: const Key('update-plan-prepare'),
               leading: const Icon(Icons.system_update_alt),
               title: Text(l10n.updatePlanPrepare(offer.version.text)),
-              onTap: () => unawaited(_prepare(offer.version.text)),
+              onTap: locked
+                  ? null
+                  : () => unawaited(_prepare(offer.version.text)),
             ),
         ],
       ],
@@ -156,57 +235,14 @@ class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
             text: _failure!.message,
             actionLabel: _failure!.unknown ? l10n.checkStatus : null,
             actionKey: const ValueKey('update-plan-check'),
-            onAction: _failure!.unknown ? _checkPlan : null,
+            onAction: _failure!.unknown && !_busy && !_checking
+                ? _checkPlan
+                : null,
           ),
         ),
         group,
       ],
     );
-  }
-
-  Future<void> _prepare(String version) async {
-    final api = ref.read(connectionProvider).connection?.api;
-    if (api == null) return;
-    _setFailure(null);
-    final result = await _guard(
-      context,
-      ref,
-      () => UpdatePlanApi(api).prepare(version),
-    );
-    ref.invalidate(updatePlanProvider);
-    _setFailure(result.failure);
-    if (result.ok && mounted) {
-      await showUpdateSheet(context);
-    }
-  }
-
-  Future<void> _renew(UpdatePlanView view) async {
-    final api = ref.read(connectionProvider).connection?.api;
-    if (api == null) return;
-    _setFailure(null);
-    final result = await _guard(
-      context,
-      ref,
-      () => UpdatePlanApi(api).renew(planId: view.plan.id, digest: view.digest),
-    );
-    ref.invalidate(updatePlanProvider);
-    _setFailure(result.failure);
-    if (result.ok && mounted) {
-      await showUpdateSheet(context);
-    }
-  }
-
-  Future<void> _cancel(UpdatePlanView view) async {
-    final api = ref.read(connectionProvider).connection?.api;
-    if (api == null) return;
-    _setFailure(null);
-    final result = await _guard(
-      context,
-      ref,
-      () => UpdatePlanApi(api).cancel(view.plan.id),
-    );
-    ref.invalidate(updatePlanProvider);
-    _setFailure(result.failure);
   }
 }
 
@@ -241,6 +277,7 @@ Future<UpdateGuardResult> _guard(
     await action();
     return const UpdateGuardResult.ok();
   } on PircException catch (error) {
+    if (!context.mounted) return const UpdateGuardResult.routed();
     if (ref.read(connectionProvider.notifier).report(error)) {
       return const UpdateGuardResult.routed();
     }
@@ -285,11 +322,53 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
   _OverrunKind _overrun = _OverrunKind.cancel;
   int _extra = 30;
   UpdateActionFailure? _failure;
+  bool _busy = false;
+  bool _checkingPlan = false;
+  bool _checkingApproval = false;
 
-  void _checkPlan() {
-    if (!mounted) return;
-    setState(() => _failure = null);
+  bool get _approvalUnknown {
+    final approval = ref.read(updateApprovalProvider);
+    return approval.phase == ApprovalPhase.failed &&
+        approval.error == updateOutcomeUnknownError;
+  }
+
+  bool get _approvalBusy {
+    final approval = ref.read(updateApprovalProvider);
+    return approval.phase == ApprovalPhase.requesting ||
+        approval.phase == ApprovalPhase.waiting ||
+        approval.phase == ApprovalPhase.consenting;
+  }
+
+  Future<void> _checkPlan() async {
+    if (!mounted || _busy || _checkingPlan) return;
+    setState(() => _checkingPlan = true);
     ref.invalidate(updatePlanProvider);
+    try {
+      await ref.read(updatePlanProvider.future);
+      if (!mounted) return;
+      setState(() {
+        _checkingPlan = false;
+        _failure = null;
+      });
+    } on Object {
+      if (mounted) setState(() => _checkingPlan = false);
+    }
+  }
+
+  /// Only reads the plan again; resets the failed approval only after the
+  /// read succeeds, so an unknown approval cannot be sent again meanwhile.
+  Future<void> _checkApprovalStatus() async {
+    if (!mounted || _busy || _checkingApproval) return;
+    setState(() => _checkingApproval = true);
+    ref.invalidate(updatePlanProvider);
+    try {
+      await ref.read(updatePlanProvider.future);
+      if (!mounted) return;
+      ref.read(updateApprovalProvider.notifier).reset();
+      setState(() => _checkingApproval = false);
+    } on Object {
+      if (mounted) setState(() => _checkingApproval = false);
+    }
   }
 
   UpdateOverrun get _overrunValue => switch (_overrun) {
@@ -316,111 +395,162 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
   }
 
   Future<void> _approve(UpdatePlanView view, bool waiting) async {
-    final l10n = AppLocalizations.of(context);
-    if (waiting) {
-      final hours = _hoursSince(view);
-      final sure = await showPircConfirmSheet(
-        context,
-        key: const Key('update-confirm'),
-        title: l10n.updateSheetConfirmTitle,
-        message: l10n.updateSheetConfirmBody(hours, _waitingHours),
-        cancelLabel: l10n.cancel,
-        confirmLabel: l10n.updateSheetNow,
-        confirmKey: const Key('update-confirm-yes'),
-      );
-      if (!sure) return;
+    if (!mounted ||
+        _busy ||
+        _checkingPlan ||
+        _checkingApproval ||
+        _approvalUnknown ||
+        _approvalBusy) {
+      return;
     }
-    final deadline = _choice == UpdateChoice.whenIdle
-        ? ref.read(clockProvider)().add(Duration(hours: _deadline))
-        : null;
-    await ref
-        .read(updateApprovalProvider.notifier)
-        .approve(
-          view,
-          UpdateConsentChoice(
-            choice: _choice,
-            overrun: _overrunValue,
-            deadline: deadline,
-          ),
+    final l10n = AppLocalizations.of(context);
+    setState(() => _busy = true);
+    try {
+      if (waiting) {
+        final hours = _hoursSince(view);
+        final sure = await showPircConfirmSheet(
+          context,
+          key: const Key('update-confirm'),
+          title: l10n.updateSheetConfirmTitle,
+          message: l10n.updateSheetConfirmBody(hours, _waitingHours),
+          cancelLabel: l10n.cancel,
+          confirmLabel: l10n.updateSheetNow,
+          confirmKey: const Key('update-confirm-yes'),
         );
+        if (!sure || !mounted) return;
+      }
+      final deadline = _choice == UpdateChoice.whenIdle
+          ? ref.read(clockProvider)().add(Duration(hours: _deadline))
+          : null;
+      await ref
+          .read(updateApprovalProvider.notifier)
+          .approve(
+            view,
+            UpdateConsentChoice(
+              choice: _choice,
+              overrun: _overrunValue,
+              deadline: deadline,
+            ),
+          );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   /// The Web app: the owner approves in this browser (P37), after the
   /// waiting-period confirmation and one naming the version.
   Future<void> _approveHere(UpdatePlanView view, bool waiting) async {
+    if (!mounted ||
+        _busy ||
+        _checkingPlan ||
+        _checkingApproval ||
+        _approvalUnknown ||
+        _approvalBusy) {
+      return;
+    }
     final l10n = AppLocalizations.of(context);
     final api = ref.read(connectionProvider).connection?.api;
     if (api == null) return;
-    Future<bool> confirm(Key key, String title, String body, String yes) async {
-      final value = (key as ValueKey<String>).value;
-      return showPircConfirmSheet(
-        context,
-        key: key,
-        title: title,
-        message: body,
-        cancelLabel: l10n.cancel,
-        confirmLabel: yes,
-        confirmKey: Key('$value-yes'),
-      );
-    }
+    setState(() => _busy = true);
+    try {
+      Future<bool> confirm(
+        Key key,
+        String title,
+        String body,
+        String yes,
+      ) async {
+        final value = (key as ValueKey<String>).value;
+        return showPircConfirmSheet(
+          context,
+          key: key,
+          title: title,
+          message: body,
+          cancelLabel: l10n.cancel,
+          confirmLabel: yes,
+          confirmKey: Key('$value-yes'),
+        );
+      }
 
-    if (waiting &&
-        !await confirm(
-          const Key('update-confirm'),
-          l10n.updateSheetConfirmTitle,
-          l10n.updateSheetConfirmBody(_hoursSince(view), _waitingHours),
-          l10n.updateSheetNow,
-        )) {
-      return;
-    }
-    if (!mounted) return;
-    if (!await confirm(
-      const Key('update-confirm-web'),
-      l10n.updateSheetWebConfirmTitle(view.plan.toVersion),
-      l10n.updateSheetWebConfirmBody,
-      l10n.updateSheetApproveHere,
-    )) {
-      return;
-    }
-    if (!mounted) return;
-    final navigator = Navigator.of(context);
-    final deadline = _choice == UpdateChoice.whenIdle
-        ? ref.read(clockProvider)().add(Duration(hours: _deadline))
-        : null;
-    if (mounted) setState(() => _failure = null);
-    final result = await _guard(
-      context,
-      ref,
-      () => UpdatePlanApi(api).browserConsent(
-        planId: view.plan.id,
-        digest: view.digest,
-        confirmVersion: view.plan.toVersion,
-        choice: _choice,
-        overrun: _overrunValue,
-        deadline: deadline,
-      ),
-    );
-    ref.invalidate(updatePlanProvider);
-    if (mounted) setState(() => _failure = result.failure);
-    if (result.ok && navigator.mounted) navigator.pop();
-  }
-
-  Future<void> _notNow(UpdatePlanView view) async {
-    final api = ref.read(connectionProvider).connection?.api;
-    final navigator = Navigator.of(context);
-    await ref.read(updateApprovalProvider.notifier).cancel();
-    if (api != null && mounted) {
+      if (waiting &&
+          !await confirm(
+            const Key('update-confirm'),
+            l10n.updateSheetConfirmTitle,
+            l10n.updateSheetConfirmBody(_hoursSince(view), _waitingHours),
+            l10n.updateSheetNow,
+          )) {
+        return;
+      }
+      if (!mounted) return;
+      if (!await confirm(
+        const Key('update-confirm-web'),
+        l10n.updateSheetWebConfirmTitle(view.plan.toVersion),
+        l10n.updateSheetWebConfirmBody,
+        l10n.updateSheetApproveHere,
+      )) {
+        return;
+      }
+      if (!mounted) return;
+      final navigator = Navigator.of(context);
+      final deadline = _choice == UpdateChoice.whenIdle
+          ? ref.read(clockProvider)().add(Duration(hours: _deadline))
+          : null;
       setState(() => _failure = null);
       final result = await _guard(
         context,
         ref,
-        () => UpdatePlanApi(api).cancel(view.plan.id),
+        () => UpdatePlanApi(api).browserConsent(
+          planId: view.plan.id,
+          digest: view.digest,
+          confirmVersion: view.plan.toVersion,
+          choice: _choice,
+          overrun: _overrunValue,
+          deadline: deadline,
+        ),
       );
+      if (!mounted) return;
       ref.invalidate(updatePlanProvider);
-      if (mounted) setState(() => _failure = result.failure);
-      if (!result.ok) return;
+      setState(() => _failure = result.failure);
+      if (result.ok && navigator.mounted) navigator.pop();
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    if (navigator.mounted) navigator.pop();
+  }
+
+  Future<void> _notNow(UpdatePlanView view) async {
+    if (!mounted ||
+        _busy ||
+        _checkingPlan ||
+        _checkingApproval ||
+        _approvalUnknown) {
+      return;
+    }
+    final api = ref.read(connectionProvider).connection?.api;
+    final navigator = Navigator.of(context);
+    final approval = ref.read(updateApprovalProvider);
+    if (approval.planId == view.plan.id &&
+        approval.phase == ApprovalPhase.consenting) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await ref.read(updateApprovalProvider.notifier).cancel();
+      if (!mounted) return;
+      if (api != null) {
+        setState(() => _failure = null);
+        final result = await _guard(
+          context,
+          ref,
+          () => UpdatePlanApi(api).cancel(view.plan.id),
+        );
+        if (!mounted) return;
+        ref.invalidate(updatePlanProvider);
+        setState(() => _failure = result.failure);
+        if (!result.ok) return;
+      }
+      if (navigator.mounted) navigator.pop();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -453,11 +583,22 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
       if (waiting && _choice == UpdateChoice.whenIdle) {
         _choice = UpdateChoice.now;
       }
-      final busy =
+      final approvalUnknown =
           approval.planId == view.plan.id &&
-          (approval.phase == ApprovalPhase.requesting ||
-              approval.phase == ApprovalPhase.waiting ||
-              approval.phase == ApprovalPhase.consenting);
+          approval.phase == ApprovalPhase.failed &&
+          approval.error == updateOutcomeUnknownError;
+      final writeLocked =
+          _busy ||
+          _checkingPlan ||
+          _checkingApproval ||
+          (_failure?.unknown ?? false) ||
+          approvalUnknown;
+      final busy =
+          writeLocked ||
+          (approval.planId == view.plan.id &&
+              (approval.phase == ApprovalPhase.requesting ||
+                  approval.phase == ApprovalPhase.waiting ||
+                  approval.phase == ApprovalPhase.consenting));
       children.addAll([
         Text(l10n.updateSheetApproves, style: text.labelMedium),
         Container(
@@ -584,14 +725,19 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
             children: [
               FilledButton(
                 key: const Key('update-approve-here'),
-                onPressed: () => unawaited(
-                  _approveHere(view, waiting && _choice == UpdateChoice.now),
-                ),
+                onPressed: busy
+                    ? null
+                    : () => unawaited(
+                        _approveHere(
+                          view,
+                          waiting && _choice == UpdateChoice.now,
+                        ),
+                      ),
                 child: Text(l10n.updateSheetApproveHere),
               ),
               OutlinedButton(
                 key: const Key('update-not-now'),
-                onPressed: () => unawaited(_notNow(view)),
+                onPressed: busy ? null : () => unawaited(_notNow(view)),
                 child: Text(l10n.updateSheetNotNow),
               ),
             ],
@@ -623,7 +769,8 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
                 ),
               OutlinedButton(
                 key: const Key('update-not-now'),
-                onPressed: approval.phase == ApprovalPhase.consenting
+                onPressed:
+                    approval.phase == ApprovalPhase.consenting || writeLocked
                     ? null
                     : () => unawaited(_notNow(view)),
                 child: Text(l10n.updateSheetNotNow),
@@ -654,7 +801,9 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
               text: _failure!.message,
               actionLabel: _failure!.unknown ? l10n.checkStatus : null,
               actionKey: const ValueKey('update-sheet-check'),
-              onAction: _failure!.unknown ? _checkPlan : null,
+              onAction: _failure!.unknown && !_busy && !_checkingPlan
+                  ? _checkPlan
+                  : null,
             ),
           ...children,
           if (view == null || view.state != 'ready')
@@ -782,11 +931,12 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
           actionLabel: approval.error == updateOutcomeUnknownError
               ? l10n.checkStatus
               : null,
-          onAction: approval.error == updateOutcomeUnknownError
-              ? () {
-                  ref.read(updateApprovalProvider.notifier).reset();
-                  ref.invalidate(updatePlanProvider);
-                }
+          actionKey: const ValueKey('update-approval-check'),
+          onAction:
+              approval.error == updateOutcomeUnknownError &&
+                  !_checkingApproval &&
+                  !_busy
+              ? _checkApprovalStatus
               : null,
         ),
       ],

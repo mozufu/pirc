@@ -138,6 +138,7 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
   UpdateConsentChoice? _choice;
   Timer? _poll;
   bool _checking = false;
+  bool _approving = false;
 
   @override
   UpdateApprovalState build() {
@@ -149,9 +150,21 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
       ref.read(clockProvider)().add(Duration(milliseconds: at - serverNow));
 
   Future<void> approve(UpdatePlanView plan, UpdateConsentChoice choice) async {
+    final samePlan = state.planId == plan.plan.id;
+    final busy =
+        samePlan &&
+        (state.phase == ApprovalPhase.requesting ||
+            state.phase == ApprovalPhase.waiting ||
+            state.phase == ApprovalPhase.consenting);
+    final unknown =
+        samePlan &&
+        state.phase == ApprovalPhase.failed &&
+        state.error == updateOutcomeUnknownError;
+    if (_approving || busy || unknown) return;
     final api = ref.read(apiProvider);
     final gateway = ref.read(connectionProvider).connection?.gateway;
     if (api == null || gateway == null) return;
+    _approving = true;
     _poll?.cancel();
     final verifier = ManagementAccess.newVerifier();
     _plan = plan;
@@ -167,6 +180,7 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
         challenge: ManagementAccess.challengeFor(verifier),
         replace: true,
       );
+      if (!ref.mounted) return;
       if (created.binding?.digest != plan.digest) {
         // Never approve something other than the plan the owner reviewed.
         unawaited(
@@ -191,7 +205,9 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
         unawaited(_check());
       });
     } on PircException catch (error) {
-      _fail(error);
+      if (ref.mounted) _fail(error);
+    } finally {
+      _approving = false;
     }
   }
 
@@ -228,6 +244,7 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
     _checking = true;
     try {
       final current = await ManagementApi(api).view(id);
+      if (!ref.mounted) return;
       switch (current.status) {
         case 'approved':
           _poll?.cancel();
@@ -239,6 +256,7 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
           final grant = await ManagementApi(
             api,
           ).claim(id, verifier, digest: plan.digest);
+          if (!ref.mounted) return;
           await UpdatePlanApi(api).consent(
             planId: plan.plan.id,
             digest: plan.digest,
@@ -249,6 +267,7 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
                 : null,
             overrun: choice.overrun,
           );
+          if (!ref.mounted) return;
           state = UpdateApprovalState(
             phase: ApprovalPhase.consented,
             planId: plan.plan.id,
@@ -260,6 +279,7 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
           _end(ApprovalPhase.expired);
       }
     } on ApiError catch (error) {
+      if (!ref.mounted) return;
       if (state.phase == ApprovalPhase.consenting) {
         _fail(error);
       } else if (error.status == 404) {
@@ -268,7 +288,9 @@ class UpdateApproval extends Notifier<UpdateApprovalState> {
     } on PircException catch (error) {
       // A claim or consent that failed is not tried again: the grant may be
       // spent. While waiting, the next tick reads again.
-      if (state.phase == ApprovalPhase.consenting) _fail(error);
+      if (ref.mounted && state.phase == ApprovalPhase.consenting) {
+        _fail(error);
+      }
     } finally {
       _checking = false;
     }

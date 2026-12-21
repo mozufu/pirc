@@ -1,6 +1,8 @@
 // plans/updates.md step 6a: the update plan in About and updates, the
 // consent sheet with its browser approval bound to the plan's digest, and
 // the banner while the Gateway drains.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -231,6 +233,233 @@ void main() {
         expect(find.byKey(const ValueKey('update-plan-error')), findsNothing);
       },
     );
+
+    appTest(
+      'a delayed or failed plan check keeps the unknown prepare and never resends',
+      (tester) async {
+        final plan = _gateway();
+        final originalRead = plan.gateway.json.remove('GET /api/updates/plan')!;
+        Completer<ApiResponse?>? heldRead;
+        plan.gateway.routes.insert(0, (request) {
+          if (request.method == 'GET' && request.path == '/api/updates/plan') {
+            final held = heldRead;
+            return held != null
+                ? held.future
+                : reply(200, originalRead(request));
+          }
+          return null;
+        });
+        plan.gateway.json['POST /api/updates/plan'] = (_) =>
+            throw const TransportException('response lost');
+        await pumpApp(
+          tester,
+          gateway: plan.gateway,
+          location: '/settings/about',
+          overrides: [_clock],
+        );
+        final prepare = find.byKey(const Key('update-plan-prepare'));
+        await tester.ensureVisible(prepare);
+        await tester.pumpAndSettle();
+        await tester.tap(prepare);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('update-plan-error')), findsOneWidget);
+        final posts = plan.gateway.sent('POST', '/api/updates/plan').length;
+        expect(posts, 1);
+        expect(tester.widget<ListTile>(prepare).onTap, isNull);
+
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        final reads = plan.gateway.sent('GET', '/api/updates/plan').length;
+        await tester.tap(find.byKey(const ValueKey('update-plan-check')));
+        await tester.pump();
+        expect(plan.gateway.sent('GET', '/api/updates/plan').length, reads + 1);
+        expect(find.byKey(const ValueKey('update-plan-error')), findsOneWidget);
+        expect(tester.widget<ListTile>(prepare).onTap, isNull);
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('update-plan-check')),
+              )
+              .onPressed,
+          isNull,
+        );
+
+        pending.completeError(const TransportException('still lost'));
+        heldRead = null;
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('update-plan-error')), findsOneWidget);
+        expect(
+          find.text(
+            'Not sure this reached the Gateway. The update state was read '
+            'again.',
+          ),
+          findsOneWidget,
+        );
+        expect(tester.widget<ListTile>(prepare).onTap, isNull);
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('update-plan-check')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(plan.gateway.sent('POST', '/api/updates/plan').length, posts);
+
+        await tester.tap(find.byKey(const ValueKey('update-plan-check')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('update-plan-error')), findsNothing);
+        expect(tester.widget<ListTile>(prepare).onTap, isNotNull);
+        expect(plan.gateway.sent('POST', '/api/updates/plan').length, posts);
+      },
+    );
+
+    appTest(
+      'an unknown approval checks the plan, retains its warning and never resends',
+      (tester) async {
+        final plan = _gateway(
+          active: _view('ready', waitingUntil: '2026-12-20T07:40:00Z'),
+        );
+        final originalRead = plan.gateway.json.remove('GET /api/updates/plan')!;
+        Completer<ApiResponse?>? heldRead;
+        plan.gateway.routes.insert(0, (request) {
+          if (request.method == 'GET' && request.path == '/api/updates/plan') {
+            final held = heldRead;
+            return held != null
+                ? held.future
+                : reply(200, originalRead(request));
+          }
+          return null;
+        });
+        plan.gateway.json['POST /api/updates/plan/approval'] = (_) =>
+            throw const TransportException('response lost');
+        await pumpApp(
+          tester,
+          gateway: plan.gateway,
+          location: '/settings/about',
+          overrides: [_clock, _poll],
+        );
+        await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+        await _tapVisible(tester, find.byKey(const Key('update-approve')));
+        expect(find.byKey(const Key('update-sheet-failed')), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const Key('update-approve')))
+              .onPressed,
+          isNull,
+        );
+        final posts = plan.gateway
+            .sent('POST', '/api/updates/plan/approval')
+            .length;
+        expect(posts, 1);
+
+        final pending = Completer<ApiResponse?>();
+        heldRead = pending;
+        final reads = plan.gateway.sent('GET', '/api/updates/plan').length;
+        await tester.tap(find.byKey(const ValueKey('update-approval-check')));
+        await tester.pump();
+        expect(plan.gateway.sent('GET', '/api/updates/plan').length, reads + 1);
+        expect(find.byKey(const Key('update-sheet-failed')), findsOneWidget);
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('update-approval-check')),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const Key('update-approve')))
+              .onPressed,
+          isNull,
+        );
+
+        pending.completeError(const TransportException('still lost'));
+        heldRead = null;
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('update-sheet-failed')), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const Key('update-approve')))
+              .onPressed,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<TextButton>(
+                find.byKey(const ValueKey('update-approval-check')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(
+          plan.gateway.sent('POST', '/api/updates/plan/approval').length,
+          posts,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('update-approval-check')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('update-sheet-failed')), findsNothing);
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const Key('update-approve')))
+              .onPressed,
+          isNotNull,
+        );
+        expect(
+          plan.gateway.sent('POST', '/api/updates/plan/approval').length,
+          posts,
+        );
+      },
+    );
+
+    appTest('an approval already in flight is not sent again', (tester) async {
+      final plan = _gateway(
+        active: _view('ready', waitingUntil: '2026-12-20T07:40:00Z'),
+      );
+      plan.gateway.json.remove('POST /api/updates/plan/approval');
+      final pending = Completer<ApiResponse?>();
+      plan.gateway.routes.insert(0, (request) {
+        if (request.method == 'POST' &&
+            request.path == '/api/updates/plan/approval') {
+          return pending.future;
+        }
+        return null;
+      });
+      await pumpApp(
+        tester,
+        gateway: plan.gateway,
+        location: '/settings/about',
+        overrides: [_clock, _poll],
+      );
+      await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+      final approve = find.byKey(const Key('update-approve'));
+      await tester.ensureVisible(approve);
+      await tester.pumpAndSettle();
+      await tester.tap(approve);
+      await tester.pump();
+      expect(
+        plan.gateway.sent('POST', '/api/updates/plan/approval'),
+        hasLength(1),
+      );
+      await tester.tap(
+        find.byKey(const Key('update-approve')),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(
+        plan.gateway.sent('POST', '/api/updates/plan/approval'),
+        hasLength(1),
+      );
+      pending.completeError(const TransportException('response lost'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('update-sheet-failed')), findsOneWidget);
+      expect(
+        plan.gateway.sent('POST', '/api/updates/plan/approval'),
+        hasLength(1),
+      );
+    });
 
     appTest('without an updater answering, it says updates are manual', (
       tester,
@@ -803,6 +1032,44 @@ void main() {
           isEmpty,
         );
         expect(plan.gateway.sent('POST', '/api/updates/plan/consent'), isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    appTest(
+      'leaving the update sheet while browser consent is pending ignores the failure',
+      (tester) async {
+        final plan = _gateway(
+          active: _view('ready', waitingUntil: '2026-12-20T07:40:00Z'),
+        );
+        plan.gateway.json.remove('POST /api/updates/plan/browser-consent');
+        final pending = Completer<ApiResponse?>();
+        plan.gateway.routes.insert(0, (request) {
+          if (request.method == 'POST' &&
+              request.path == '/api/updates/plan/browser-consent') {
+            return pending.future;
+          }
+          return null;
+        });
+        await pumpApp(
+          tester,
+          gateway: plan.gateway,
+          location: '/settings/about',
+          overrides: [_clock],
+          web: true,
+        );
+        await _tapVisible(tester, find.byKey(const Key('update-plan-review')));
+        await _tapVisible(tester, find.byKey(const Key('update-approve-here')));
+        expect(find.byKey(const Key('update-confirm-web')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('update-confirm-web-yes')));
+        await tester.pump();
+        expect(
+          plan.gateway.sent('POST', '/api/updates/plan/browser-consent'),
+          hasLength(1),
+        );
+        await disposeApp(tester);
+        pending.completeError(const TransportException('response lost'));
+        await tester.pump();
         expect(tester.takeException(), isNull);
       },
     );
