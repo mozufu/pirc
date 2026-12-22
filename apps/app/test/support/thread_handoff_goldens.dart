@@ -10,11 +10,30 @@ import 'handoff_fixture.dart';
 import 'harness.dart';
 import 'work_fixtures.dart';
 
-enum _Scene { running, received, deleted }
+enum _Scene {
+  running,
+  received,
+  deleted,
+  checking,
+  verified,
+  checksFailed,
+  checksUnknown,
+}
 
 FakeGateway _gateway(_Scene scene, bool chinese) {
+  final checks = switch (scene) {
+    _Scene.checking ||
+    _Scene.verified ||
+    _Scene.checksFailed ||
+    _Scene.checksUnknown => true,
+    _ => false,
+  };
   final fixture = HandoffFixture(
-    sessionStatus: scene == _Scene.running ? 'running' : 'idle',
+    sessionStatus: scene == _Scene.running
+        ? 'running'
+        : checks
+        ? null
+        : 'idle',
   );
   final names = chinese
       ? {'p-butler': '管家', 'p-research': '研究員', 'p-tester': '測試員'}
@@ -70,7 +89,51 @@ FakeGateway _gateway(_Scene scene, bool chinese) {
     ..['lastMessage'] = lastJson(answer, at(10, 21), authorId: 'p-research')
     ..['updatedAt'] = at(10, 21)
     ..['unread'] = 0;
-  return fixture.install();
+  if (checks) {
+    final verification = switch (scene) {
+      _Scene.checking => verificationRoundJson(
+        id: 'round-checking',
+        runId: 'r1',
+        outcome: 'checking',
+        checks: [checkSpecJson()],
+      ),
+      _Scene.verified => verifiedRoundJson(
+        id: 'round-verified',
+        runId: 'r1',
+        passed: 32,
+      ),
+      _Scene.checksFailed => verificationRoundJson(
+        id: 'round-failed',
+        runId: 'r1',
+        outcome: 'checksFailed',
+        checks: [checkSpecJson()],
+        results: [
+          checkResultJson(
+            state: 'failed',
+            exitCode: 1,
+            counts: {'passed': 32, 'failed': 3, 'skipped': 0},
+          ),
+        ],
+        counts: {'passed': 32, 'failed': 3, 'skipped': 0},
+      ),
+      _ => verificationRoundJson(
+        id: '',
+        runId: 'r1',
+        seq: 0,
+        outcome: 'unknown',
+        reason: 'host_unsupported',
+        checks: [],
+        results: [],
+      ),
+    };
+    fixture.snapshots['s-rerun'] = {
+      'run': {'id': 'r1', 'status': 'succeeded', 'verification': verification},
+      'interactions': <Object?>[],
+    };
+  }
+  final gateway = fixture.install();
+  if (checks) setRunChecksCapability(gateway);
+  return gateway;
 }
 
 void runHandoffGoldens({bool chinese = false}) {
