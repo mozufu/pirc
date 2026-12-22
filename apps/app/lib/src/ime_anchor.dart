@@ -9,8 +9,6 @@ import 'package:flutter/widgets.dart';
 /// so keyboard animation frames do not rebuild the rows. [initialize] records
 /// the inset and size before the first layout; [compensate] returns the
 /// anchored offset when this layout is an IME-driven viewport change.
-/// [compensated] accumulates the offsets applied so a list's content-growth
-/// adjustment can avoid counting the same viewport delta twice.
 class ImeAnchorTracker {
   ImeAnchorTracker({this.onAdjusted});
 
@@ -20,9 +18,6 @@ class ImeAnchorTracker {
   FlutterView? _view;
   double? _inset;
   Size? _size;
-  double _compensated = 0;
-
-  double get compensated => _compensated;
 
   void initialize(FlutterView view) {
     _view = view;
@@ -89,7 +84,6 @@ class ImeAnchorTracker {
 
   void recordCompensation(double delta) {
     if (delta == 0) return;
-    _compensated += delta;
     onAdjusted?.call();
   }
 
@@ -169,6 +163,17 @@ class ImeAnchorScrollController extends ScrollController {
 
   final ImeAnchorTracker tracker;
 
+  /// Shifts the offset by content that grew below a reader without canceling
+  /// an active drag. Uses the list's own anchor correction, not a jump.
+  void adjustForContentGrowth(double delta) {
+    if (delta == 0) return;
+    for (final position in positions) {
+      if (position is _ImeAnchorScrollPosition) {
+        position.adjustForContentGrowth(delta);
+      }
+    }
+  }
+
   @override
   ScrollPosition createScrollPosition(
     ScrollPhysics physics,
@@ -198,6 +203,21 @@ class _ImeAnchorScrollPosition extends ScrollPositionWithSingleContext {
 
   final ImeAnchorTracker tracker;
   double? _priorViewportDimension;
+
+  void adjustForContentGrowth(double delta) {
+    if (delta == 0 || !hasPixels) return;
+    final target = (pixels + delta)
+        .clamp(minScrollExtent, maxScrollExtent)
+        .toDouble();
+    if ((target - pixels).abs() <= 0.01) return;
+    if (activity is DragScrollActivity) {
+      final oldPixels = pixels;
+      forcePixels(target);
+      didUpdateScrollPositionBy(pixels - oldPixels);
+      return;
+    }
+    jumpTo(target);
+  }
 
   @override
   bool applyViewportDimension(double viewportDimension) {

@@ -262,6 +262,73 @@ void main() {
       );
     });
     testWidgets(
+      'streaming growth while dragging does not jump on lazy extent changes',
+      (tester) async {
+        await _size(tester);
+        var messages = [
+          for (var i = 0; i < 119; i++) _message(i, content: 'History $i'),
+          _message(119, role: 'assistant', content: 'tail'),
+        ];
+        Widget builder(BuildContext context, Message message) {
+          final index = int.parse(message.id.substring(1));
+          final height = index == 119
+              ? 20.0 + (message.content.length ~/ 10) * 10.0
+              : index >= 110
+              ? 32.0
+              : 120.0;
+          return SizedBox(height: height, child: Text('row ${message.id}'));
+        }
+
+        late StateSetter update;
+        await tester.pumpWidget(
+          _app(
+            StatefulBuilder(
+              builder: (context, setState) {
+                update = setState;
+                return WorkTimeline(
+                  messages: messages,
+                  messageBuilder: builder,
+                );
+              },
+            ),
+          ),
+        );
+        final scrollable = find.byType(Scrollable);
+        final position = tester.state<ScrollableState>(scrollable).position;
+        expect(position.pixels, 0);
+        final gesture = await tester.startGesture(tester.getCenter(scrollable));
+        var maxStep = 0.0;
+        try {
+          for (var i = 0; i < 45; i++) {
+            final before = position.pixels;
+            update(() {
+              final tail = messages.last;
+              messages = [
+                ...messages.sublist(0, messages.length - 1),
+                tail.copyWith(content: '${tail.content}12345'),
+              ];
+            });
+            await gesture.moveBy(const Offset(0, 12));
+            await tester.pump(const Duration(milliseconds: 16));
+            final step = (position.pixels - before).abs();
+            if (step > maxStep) maxStep = step;
+          }
+        } finally {
+          await gesture.up();
+        }
+        expect(
+          maxStep,
+          lessThan(80),
+          reason: 'a drag step must not jump through the history',
+        );
+        // The drag survives every streaming update; lazy extent estimates
+        // changing as older tall rows are built must not move the offset.
+        expect(position.pixels, greaterThan(500));
+        expect(position.pixels, lessThan(1000));
+      },
+    );
+
+    testWidgets(
       'replacing a message rebuilds that row and removals dispose rows',
       (tester) async {
         await _size(tester);

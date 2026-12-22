@@ -115,8 +115,8 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
   late final AnimationController _jump;
   bool _atBottom = true;
   bool _unseen = false;
-  double? _extent;
-  double? _extentCompensated;
+  _ScrollAnchor? _pendingScrollAnchor;
+  bool _anchorCheckScheduled = false;
   bool _imeCheckScheduled = false;
   bool _motionMoves = true;
   PircMotionPolicy _policy = const PircMotionPolicy(PircMotionLevel.full);
@@ -392,25 +392,66 @@ class _WorkTimelineState extends ConsumerState<WorkTimeline>
         !identical(old.messages, widget.messages) ||
         old.footer.length != widget.footer.length;
     if (grew && _controller.hasClients && !_atBottom) {
-      // Keep what the reader sees: content grew below them. The physics has
-      // already shifted for any concurrent IME viewport change, so subtract
-      // that compensation from the extent delta.
-      _extent = _controller.position.maxScrollExtent;
-      _extentCompensated = _imeAnchor.compensated;
+      // Keep what the reader sees: content grew below them. Anchor on a
+      // visible row's laid-out scroll position rather than the list's
+      // maxScrollExtent, whose lazy extent estimate shifts while scrolling.
       _unseen = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_controller.hasClients || _extent == null) return;
-        final compensated =
-            _imeAnchor.compensated -
-            (_extentCompensated ?? _imeAnchor.compensated);
-        final delta =
-            _controller.position.maxScrollExtent - _extent! - compensated;
-        _extent = null;
-        _extentCompensated = null;
-        if (delta > 0) _controller.jumpTo(_controller.offset + delta);
-      });
+      _pendingScrollAnchor ??= _captureScrollAnchor();
+      if (_pendingScrollAnchor != null && !_anchorCheckScheduled) {
+        _anchorCheckScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _anchorCheckScheduled = false;
+          final anchor = _pendingScrollAnchor;
+          _pendingScrollAnchor = null;
+          if (!mounted || !_controller.hasClients || anchor == null) return;
+          _applyScrollAnchor(anchor);
+        });
+      }
     }
     _syncJumpTarget();
+  }
+
+  _ScrollAnchor? _captureScrollAnchor() {
+    final self = context.findRenderObject();
+    if (self is! RenderBox || !self.attached || !self.hasSize) return null;
+    final height = self.size.height;
+    String? id;
+    var bestDistance = double.infinity;
+    double? offset;
+    for (final entry in _rowKeys.entries) {
+      final rowBox = entry.value.currentContext?.findRenderObject();
+      if (rowBox is! RenderBox || !rowBox.attached || !rowBox.hasSize) {
+        continue;
+      }
+      final top = rowBox.localToGlobal(Offset.zero, ancestor: self).dy;
+      final bottom = top + rowBox.size.height;
+      if (bottom <= 0 || top >= height) continue;
+      final rowOffset = _rowScrollOffset(rowBox);
+      if (rowOffset == null) continue;
+      final distance = ((top + bottom) * 0.5 - height * 0.5).abs();
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        id = entry.key;
+        offset = rowOffset;
+      }
+    }
+    if (id == null || offset == null) return null;
+    return _ScrollAnchor(id: id, offset: offset);
+  }
+
+  double? _rowScrollOffset(RenderBox rowBox) {
+    final viewport = RenderAbstractViewport.maybeOf(rowBox);
+    if (viewport == null) return null;
+    return viewport.getOffsetToReveal(rowBox, 0.0).offset;
+  }
+
+  void _applyScrollAnchor(_ScrollAnchor anchor) {
+    final rowBox = _rowKeys[anchor.id]?.currentContext?.findRenderObject();
+    if (rowBox is! RenderBox || !rowBox.attached || !rowBox.hasSize) return;
+    final offset = _rowScrollOffset(rowBox);
+    if (offset == null) return;
+    final delta = offset - anchor.offset;
+    if (delta > 0.01) _controller.adjustForContentGrowth(delta);
   }
 
   void _toBottom() {
@@ -911,6 +952,13 @@ class _JumpPill extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ScrollAnchor {
+  const _ScrollAnchor({required this.id, required this.offset});
+
+  final String id;
+  final double offset;
 }
 
 class _FoldAnchor {
