@@ -509,7 +509,7 @@ void main() {
         );
         expect(badge.height, closeTo(14, 0.01), reason: reason);
         expect(badge.width, greaterThanOrEqualTo(14), reason: reason);
-        expect(badge.right, closeTo(icon.right + 3, 0.6), reason: reason);
+        expect(badge.center.dx, closeTo(icon.right - 4, 0.6), reason: reason);
         expect(badge.top, closeTo(icon.top - 3, 0.6), reason: reason);
         expect(badge.right, greaterThan(icon.right), reason: reason);
         expect(badge.top, lessThan(icon.top), reason: reason);
@@ -534,7 +534,9 @@ void main() {
         find.descendant(of: _badgeOf(_icons[0]), matching: find.text('99+')),
         findsOneWidget,
       );
-      expect(badge.right, lessThanOrEqualTo(320));
+      final icon = tester.getRect(find.byIcon(_icons[0]));
+      expect(badge.center.dx, closeTo(icon.right - 4, 0.5));
+      expect(badge.right, lessThanOrEqualTo(320 / _icons.length));
     });
   });
 

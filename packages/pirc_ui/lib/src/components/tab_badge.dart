@@ -179,10 +179,7 @@ class _PircTabBadgeState extends State<PircTabBadge>
         widget.child,
         Positioned.fill(
           child: CustomSingleChildLayout(
-            delegate: _BadgePlacement(
-              trailing: size / 2 - 4,
-              top: 4 - size / 2,
-            ),
+            delegate: const _BadgePlacement(),
             child: AnimatedBuilder(
               animation: _pop,
               child: pill,
@@ -216,23 +213,18 @@ class _PircTabBadgeState extends State<PircTabBadge>
 }
 
 class _BadgePlacement extends SingleChildLayoutDelegate {
-  const _BadgePlacement({required this.trailing, required this.top});
-
-  /// How far the pill extends past the icon's trailing edge.
-  final double trailing;
-
-  /// How far the pill's top sits above the icon's top edge.
-  final double top;
+  const _BadgePlacement();
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
       const BoxConstraints();
 
   @override
+  // Grow in both directions around the corner, so a 99+ badge does not
+  // cover the full width of the icon.
   Offset getPositionForChild(Size size, Size childSize) =>
-      Offset(size.width + trailing - childSize.width, top);
+      Offset(size.width - 4 - childSize.width / 2, 4 - childSize.height / 2);
 
   @override
-  bool shouldRelayout(_BadgePlacement oldDelegate) =>
-      oldDelegate.trailing != trailing || oldDelegate.top != top;
+  bool shouldRelayout(_BadgePlacement oldDelegate) => false;
 }
