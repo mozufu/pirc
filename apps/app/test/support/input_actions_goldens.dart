@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_app/l10n/app_localizations.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/platform/files.dart';
@@ -24,10 +25,19 @@ import 'work_fixtures.dart';
 ///   a document picked through the files platform.
 /// - [bubbleMenu]: a bubble's action menu, opened by long press on narrow
 ///   touch layouts and by right-click on the desktop layout.
+/// - [chatLargeEditor]: the shared large editor opened from a long Chat draft.
+/// - [workFocused]: the editable Work composer with a draft, model and shield.
+/// - [workFullAccess]: the collapsed Work composer warning for full access.
+/// - [workQueueChoice]: compact active Work with the long-press queue choice
+///   overlay held open from Send.
 enum _Scene {
   directComposer('direct_composer'),
   workAttachments('work_attachments'),
-  bubbleMenu('bubble_menu');
+  bubbleMenu('bubble_menu'),
+  chatLargeEditor('chat_large_editor'),
+  workFocused('work_focused'),
+  workFullAccess('work_full_access'),
+  workQueueChoice('work_queue_choice');
 
   const _Scene(this.fileName);
   final String fileName;
@@ -100,6 +110,44 @@ FakeGateway _conversationGateway({
   return fixture.install();
 }
 
+List<Map<String, Object?>> _nightlyThreadMessages(bool chinese) => [
+  messageJson(
+    1,
+    chinese ? '可以幫我檢查夜間測試嗎？' : 'Can you check the nightly tests?',
+    authorKind: 'user',
+    createdAt: at(10, 48),
+  ),
+  messageJson(
+    2,
+    chinese
+        ? '昨晚有三個測試失敗，第一個是登入逾時。'
+        : 'Three tests failed last night. The first is a login timeout.',
+    authorId: 'p-butler',
+    createdAt: at(10, 49),
+  ),
+];
+
+Future<void> _openChat(
+  WidgetTester tester, {
+  required bool chinese,
+  required double width,
+  required ThemeMode mode,
+  required List<Map<String, Object?>> messages,
+  FilesPlatform? files,
+}) async {
+  final container = await pumpApp(
+    tester,
+    gateway: _conversationGateway(chinese: chinese, messages: messages),
+    width: width,
+    height: goldenHeight(width),
+    location: '/chat?open=pot:p-butler',
+    files: files,
+    overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+    reduceMotion: true,
+  );
+  await _selectAppearance(tester, container, mode: mode, chinese: chinese);
+}
+
 Future<void> _directComposerGolden(
   WidgetTester tester, {
   required String name,
@@ -126,36 +174,14 @@ Future<void> _directComposerGolden(
 6. This line pushes the composer past six lines
 7. The send row must stay above the keyboard
 8. The final line confirms the height is capped''';
-  final gateway = _conversationGateway(
+  await _openChat(
+    tester,
     chinese: chinese,
-    messages: [
-      messageJson(
-        1,
-        chinese ? '可以幫我檢查夜間測試嗎？' : 'Can you check the nightly tests?',
-        authorKind: 'user',
-        createdAt: at(10, 48),
-      ),
-      messageJson(
-        2,
-        chinese
-            ? '昨晚有三個測試失敗，第一個是登入逾時。'
-            : 'Three tests failed last night. The first is a login timeout.',
-        authorId: 'p-butler',
-        createdAt: at(10, 49),
-      ),
-    ],
+    width: width,
+    mode: mode,
+    messages: _nightlyThreadMessages(chinese),
   );
   final height = goldenHeight(width);
-  final container = await pumpApp(
-    tester,
-    gateway: gateway,
-    width: width,
-    height: height,
-    location: '/chat?open=pot:p-butler',
-    overrides: [clockProvider.overrideWithValue(() => fixedNow)],
-    reduceMotion: true,
-  );
-  await _selectAppearance(tester, container, mode: mode, chinese: chinese);
 
   final field = find.byKey(const ValueKey('thread-composer-field'));
   expect(field, findsOneWidget);
@@ -220,16 +246,23 @@ Future<void> _directComposerGolden(
   );
 }
 
-FakeGateway _workGateway({required bool chinese}) {
+FakeGateway _workGateway({
+  required bool chinese,
+  String? title,
+  String? approvalMode,
+  bool running = false,
+}) {
   final session = FixtureSession('joined-mid-stream.json');
   final sessionJson = session.snapshot['session']! as Map;
-  sessionJson['name'] = chinese ? '附件列' : 'Attachment row';
+  sessionJson['name'] = title ?? (chinese ? '附件列' : 'Attachment row');
   sessionJson['binding'] = _binding;
   sessionJson['updatedAt'] = at(10, 41);
   session.snapshot['agent'] = {
     'model': {'provider': 'anthropic', 'id': 'opus'},
     'thinkingLevel': 'medium',
+    'approvalMode': ?approvalMode,
   };
+  if (running) session.snapshot['run'] = {'id': 'r1', 'status': 'running'};
   final history = session.snapshot['history']! as List;
   history
     ..clear()
@@ -257,6 +290,13 @@ FakeGateway _workGateway({required bool chinese}) {
     ]);
   final gateway = session.install();
   gateway.json['GET /api/models'] = (_) => {'models': _models};
+  gateway.json['POST /api/sessions/s2/commands'] = (request) => reply(202, {
+    'command': {
+      'id': (request.json! as Map)['commandId'],
+      'sessionId': 's2',
+      'status': 'accepted',
+    },
+  });
   gateway.json['GET /api/workspaces'] = (_) => {
     'workspaces': [
       {
@@ -284,6 +324,38 @@ FakeGateway _workGateway({required bool chinese}) {
   gateway.json['GET /api/effect-approvals'] = (_) => {
     'effectApprovals': <Object?>[],
   };
+  return gateway;
+}
+
+String _workTitle(bool chinese) => chinese ? '夜間測試' : 'Nightly tests';
+
+Future<FakeGateway> _openWork(
+  WidgetTester tester, {
+  required bool chinese,
+  required double width,
+  required ThemeMode mode,
+  String? title,
+  String? approvalMode,
+  bool running = false,
+  FilesPlatform? files,
+}) async {
+  final gateway = _workGateway(
+    chinese: chinese,
+    title: title,
+    approvalMode: approvalMode,
+    running: running,
+  );
+  final container = await pumpApp(
+    tester,
+    gateway: gateway,
+    width: width,
+    height: goldenHeight(width),
+    location: '/work?open=s2',
+    files: files,
+    overrides: [clockProvider.overrideWithValue(() => fixedNow)],
+    reduceMotion: true,
+  );
+  await _selectAppearance(tester, container, mode: mode, chinese: chinese);
   return gateway;
 }
 
@@ -317,22 +389,32 @@ Future<void> _workAttachmentsGolden(
       ),
     ],
   );
-  final container = await pumpApp(
+  await _openWork(
     tester,
-    gateway: _workGateway(chinese: chinese),
+    chinese: chinese,
     width: width,
-    height: goldenHeight(width),
-    location: '/work?open=s2',
+    mode: mode,
     files: files,
-    overrides: [clockProvider.overrideWithValue(() => fixedNow)],
-    reduceMotion: true,
   );
-  await _selectAppearance(tester, container, mode: mode, chinese: chinese);
 
   final field = find.byKey(const Key('composer-field'));
   expect(field, findsOneWidget);
   final l10n = _l10nAt(tester, field);
-  await tester.tap(find.byTooltip(l10n.attach));
+  // The Work composer must be focused before its toolbar controls respond.
+  await tester.tap(field);
+  await tester.pumpAndSettle();
+  expect(
+    tester
+        .widget<EditableText>(
+          find.descendant(of: field, matching: find.byType(EditableText)),
+        )
+        .focusNode
+        .hasFocus,
+    isTrue,
+  );
+  final attach = find.byTooltip(l10n.attach);
+  expect(attach.hitTestable(), findsOneWidget);
+  await tester.tap(attach);
   await tester.pumpAndSettle();
   expect(files.pickCalls, hasLength(1));
   expect(files.pickCalls.single.$1, isTrue);
@@ -390,8 +472,12 @@ Future<void> _bubbleMenuGolden(
   final targetBody = chinese
       ? '夜間測試失敗，因為登入畫面在重試之後仍然逾時。其他測試都通過了。'
       : 'The nightly test failed because the login screen timed out after the retry. Everything else passed.';
-  final gateway = _conversationGateway(
+  await _openChat(
+    tester,
     chinese: chinese,
+    width: width,
+    mode: mode,
+    files: FakeFilesPlatform(),
     messages: [
       messageJson(
         1,
@@ -416,18 +502,6 @@ Future<void> _bubbleMenuGolden(
       ),
     ],
   );
-  final files = FakeFilesPlatform();
-  final container = await pumpApp(
-    tester,
-    gateway: gateway,
-    width: width,
-    height: goldenHeight(width),
-    location: '/chat?open=pot:p-butler',
-    files: files,
-    overrides: [clockProvider.overrideWithValue(() => fixedNow)],
-    reduceMotion: true,
-  );
-  await _selectAppearance(tester, container, mode: mode, chinese: chinese);
 
   final threadList = find.byKey(const ValueKey('thread-list'));
   final target = find.descendant(
@@ -520,41 +594,299 @@ Future<void> _bubbleMenuGolden(
   expect(find.byKey(sheetKey), findsNothing);
 }
 
+Future<void> _chatLargeEditorGolden(
+  WidgetTester tester, {
+  required String name,
+  required double width,
+  required ThemeMode mode,
+  required bool chinese,
+}) async {
+  final draft = chinese
+      ? '''先確認夜間測試失敗的原因：
+一、登入逾時後沒有重試
+二、平板鍵盤開啟時按鈕被遮住
+三、深色模式的對比不足
+四、附件列換行後的間距不一致
+五、切換分頁後草稿仍然保留
+六、這段文字已超過四行，應該提供展開草稿
+七、展開後仍然看得到完整草稿
+八、編輯完成後返回輸入框'''
+      : '''Check the nightly failures first:
+1. The login retry timed out
+2. The send button hides behind the keyboard
+3. The dark theme contrast is too low
+4. The attachment row wraps unevenly
+5. The draft survives a tab change
+6. This line offers the expanded draft editor
+7. The expanded editor keeps the whole draft
+8. Closing returns to the same composer''';
+  await _openChat(
+    tester,
+    chinese: chinese,
+    width: width,
+    mode: mode,
+    messages: _nightlyThreadMessages(chinese),
+  );
+
+  final field = find.byKey(const ValueKey('thread-composer-field'));
+  expect(field, findsOneWidget);
+  final l10n = _l10nAt(tester, field);
+  await tester.tap(field);
+  await tester.pump();
+  await tester.enterText(field, draft);
+  await tester.pumpAndSettle();
+  expect(tester.widget<TextField>(field).controller!.text, draft);
+
+  final expand = find.byTooltip(l10n.expandDraft);
+  expect(expand, findsOneWidget);
+  expect(expand.hitTestable(), findsOneWidget);
+  final collapsedRect = tester.getRect(field);
+  await tester.tap(expand);
+  await tester.pumpAndSettle();
+
+  expect(tester.takeException(), isNull);
+  expect(find.byKey(const ValueKey('expanded-draft')), findsOneWidget);
+  expect(find.text(l10n.expandDraft).hitTestable(), findsOneWidget);
+  final expandedField = find.byKey(const ValueKey('expanded-draft-field'));
+  expect(expandedField.hitTestable(), findsOneWidget);
+  final editor = tester.widget<TextField>(expandedField);
+  expect(editor.controller!.text, draft);
+  expect(editor.expands, isTrue);
+  expect(
+    tester.getRect(expandedField).height,
+    greaterThan(collapsedRect.height),
+  );
+  final done = find.text(l10n.done);
+  expect(done.hitTestable(), findsOneWidget);
+  await expectLater(
+    find.byType(MaterialApp),
+    matchesGoldenFile('goldens/$name.png'),
+  );
+
+  // Closing the shared editor returns the same draft to the Chat composer.
+  await tester.tap(done);
+  await tester.pumpAndSettle();
+  expect(field, findsOneWidget);
+  expect(tester.widget<TextField>(field).controller!.text, draft);
+}
+
+Future<void> _workFocusedGolden(
+  WidgetTester tester, {
+  required String name,
+  required double width,
+  required ThemeMode mode,
+  required bool chinese,
+}) async {
+  final draft = chinese
+      ? '再檢查平板版面。\n保留這份草稿。'
+      : 'Check the tablet layout again.\nKeep this draft.';
+  await _openWork(
+    tester,
+    chinese: chinese,
+    width: width,
+    mode: mode,
+    title: _workTitle(chinese),
+    approvalMode: 'auto',
+  );
+
+  final field = find.byKey(const Key('composer-field'));
+  expect(field, findsOneWidget);
+  final l10n = _l10nAt(tester, field);
+  await tester.tap(field);
+  await tester.pump();
+  await tester.enterText(field, draft);
+  await tester.pumpAndSettle();
+  final controller = tester.widget<TextField>(field).controller!;
+  expect(controller.text, draft);
+  expect(
+    tester
+        .widget<EditableText>(
+          find.descendant(of: field, matching: find.byType(EditableText)),
+        )
+        .focusNode
+        .hasFocus,
+    isTrue,
+  );
+
+  final model = find.byKey(const Key('model-button'));
+  expect(model.hitTestable(), findsOneWidget);
+  expect(
+    find.descendant(of: model, matching: find.textContaining('Opus')),
+    findsOneWidget,
+  );
+  final shield = find.byTooltip(l10n.approvalMode);
+  expect(shield.hitTestable(), findsOneWidget);
+  expect(
+    find.descendant(of: shield, matching: find.byIcon(LucideIcons.shield)),
+    findsOneWidget,
+  );
+  expect(tester.takeException(), isNull);
+  await expectLater(
+    find.byType(MaterialApp),
+    matchesGoldenFile('goldens/$name.png'),
+  );
+}
+
+Future<void> _workFullAccessGolden(
+  WidgetTester tester, {
+  required String name,
+  required double width,
+  required ThemeMode mode,
+  required bool chinese,
+}) async {
+  await _openWork(
+    tester,
+    chinese: chinese,
+    width: width,
+    mode: mode,
+    title: _workTitle(chinese),
+    approvalMode: 'full-access',
+  );
+
+  final field = find.byKey(const Key('composer-field'));
+  expect(field, findsOneWidget);
+  final l10n = _l10nAt(tester, field);
+  expect(
+    tester
+        .widget<EditableText>(
+          find.descendant(of: field, matching: find.byType(EditableText)),
+        )
+        .focusNode
+        .hasFocus,
+    isFalse,
+  );
+  // The collapsed composer keeps its attach action and full-access warning
+  // shield in reach while writable.
+  expect(find.byKey(const Key('model-button')), findsNothing);
+  final attach = find.byTooltip(l10n.attach);
+  expect(attach.hitTestable(), findsOneWidget);
+  final attachButton = find.ancestor(
+    of: attach,
+    matching: find.byType(IconButton),
+  );
+  expect(attachButton, findsOneWidget);
+  expect(tester.widget<IconButton>(attachButton).onPressed, isNotNull);
+  final shield = find.byTooltip(l10n.approvalMode);
+  expect(shield.hitTestable(), findsOneWidget);
+  expect(
+    find.descendant(of: shield, matching: find.byIcon(LucideIcons.shieldOff)),
+    findsOneWidget,
+  );
+  expect(tester.takeException(), isNull);
+  await expectLater(
+    find.byType(MaterialApp),
+    matchesGoldenFile('goldens/$name.png'),
+  );
+}
+
+Future<void> _workQueueChoiceGolden(
+  WidgetTester tester, {
+  required String name,
+  required double width,
+  required ThemeMode mode,
+  required bool chinese,
+}) async {
+  final draft = chinese ? '再跑一次失敗的測試。' : 'Run the failed tests again.';
+  final gateway = await _openWork(
+    tester,
+    chinese: chinese,
+    width: width,
+    mode: mode,
+    title: _workTitle(chinese),
+    approvalMode: 'auto',
+    running: true,
+  );
+
+  final field = find.byKey(const Key('composer-field'));
+  expect(field, findsOneWidget);
+  final l10n = _l10nAt(tester, field);
+  await tester.tap(field);
+  await tester.pump();
+  await tester.enterText(field, draft);
+  await tester.pumpAndSettle();
+  // Drop the caret while the draft keeps the composer expanded.
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pumpAndSettle();
+  expect(tester.widget<TextField>(field).controller!.text, draft);
+
+  final sendButton = find.byKey(const Key('send-button'));
+  expect(sendButton.hitTestable(), findsOneWidget);
+  expect(tester.widget<IconButton>(sendButton).onPressed, isNotNull);
+  // On compact active Work the explicit toggle is replaced by Send gestures.
+  expect(find.text(l10n.whenSteer), findsNothing);
+  expect(find.text(l10n.whenQueue), findsNothing);
+
+  // Hold Send past the long-press timeout to open the queue choice overlay.
+  final gesture = await tester.startGesture(tester.getCenter(sendButton));
+  await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+  await tester.pumpAndSettle();
+  expect(tester.takeException(), isNull);
+  final overlay = find.byKey(const ValueKey('send-choice-overlay'));
+  expect(overlay, findsOneWidget);
+  expect(find.text(l10n.whenSteer).hitTestable(), findsOneWidget);
+  expect(find.text(l10n.whenQueue).hitTestable(), findsOneWidget);
+  final steerChoice = find.ancestor(
+    of: find.text(l10n.whenSteer),
+    matching: find.byType(PircPressable),
+  );
+  final queueChoice = find.ancestor(
+    of: find.text(l10n.whenQueue),
+    matching: find.byType(PircPressable),
+  );
+  expect(tester.widget<PircPressable>(steerChoice).selected, isFalse);
+  expect(tester.widget<PircPressable>(queueChoice).selected, isFalse);
+  expect(gateway.sent('POST', '/api/sessions/s2/commands'), isEmpty);
+
+  // Drag onto Queue while the pointer is still held for the screenshot.
+  await gesture.moveTo(tester.getCenter(queueChoice));
+  await tester.pumpAndSettle();
+  expect(tester.widget<PircPressable>(queueChoice).selected, isTrue);
+  expect(tester.widget<PircPressable>(steerChoice).selected, isFalse);
+  await expectLater(
+    find.byType(MaterialApp),
+    matchesGoldenFile('goldens/$name.png'),
+  );
+
+  // Move away before releasing: the highlight clears and releasing cancels.
+  await gesture.moveTo(tester.getCenter(sendButton));
+  await tester.pumpAndSettle();
+  expect(tester.widget<PircPressable>(queueChoice).selected, isFalse);
+  expect(tester.widget<PircPressable>(steerChoice).selected, isFalse);
+  await gesture.up();
+  await tester.pumpAndSettle();
+  expect(overlay, findsNothing);
+  expect(gateway.sent('POST', '/api/sessions/s2/commands'), isEmpty);
+  expect(tester.widget<TextField>(field).controller!.text, draft);
+}
+
 void runInputActionsGoldens({bool chinese = false}) {
   for (final scene in _Scene.values) {
-    for (final width in goldenWidths) {
+    final widths = scene == _Scene.workQueueChoice
+        ? const [375.0]
+        : goldenWidths;
+    for (final width in widths) {
       for (final mode in [ThemeMode.light, ThemeMode.dark]) {
         final name =
             'input_actions_${scene.fileName}${chinese ? '_zh' : ''}_'
             '${width.toInt()}_${mode.name}';
         appTest(name, (tester) async {
           await _prepare(tester, chinese: chinese);
-          switch (scene) {
-            case _Scene.directComposer:
-              await _directComposerGolden(
-                tester,
-                name: name,
-                width: width,
-                mode: mode,
-                chinese: chinese,
-              );
-            case _Scene.workAttachments:
-              await _workAttachmentsGolden(
-                tester,
-                name: name,
-                width: width,
-                mode: mode,
-                chinese: chinese,
-              );
-            case _Scene.bubbleMenu:
-              await _bubbleMenuGolden(
-                tester,
-                name: name,
-                width: width,
-                mode: mode,
-                chinese: chinese,
-              );
-          }
+          final capture = switch (scene) {
+            _Scene.directComposer => _directComposerGolden,
+            _Scene.workAttachments => _workAttachmentsGolden,
+            _Scene.bubbleMenu => _bubbleMenuGolden,
+            _Scene.chatLargeEditor => _chatLargeEditorGolden,
+            _Scene.workFocused => _workFocusedGolden,
+            _Scene.workFullAccess => _workFullAccessGolden,
+            _Scene.workQueueChoice => _workQueueChoiceGolden,
+          };
+          await capture(
+            tester,
+            name: name,
+            width: width,
+            mode: mode,
+            chinese: chinese,
+          );
         });
       }
     }
