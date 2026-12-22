@@ -1733,7 +1733,7 @@ styled components, open menus and sheets in tests, both ARB files.
    - `_forgetPush` in `connection/connection.dart` reaches the Android platform only.
      Where P80 clears a browser's saved answers (sign-out, another account), Web Push
      ends too: a browser must not keep notifying the account that left.
-   - "This is a shared computer" (P80) and Web Push: open question 14.
+   - "This is a shared computer" (P80) and Web Push: owner answer 14.
    - Settings → Notifications on Web shows a Web Push group in place of the
      UnifiedPush group, with the existing per-target categories, quiet hours and
      digest (`PushApi.update`, `pushTargetsProvider`) and Send test
@@ -2265,13 +2265,11 @@ portrait-primary` is dropped from `manifest.json`.
     - M1 to M5 run on macOS 15 and repeat M1 (opening the unsigned app) on macOS 26.
     - W3 covers Chrome (Windows 11, macOS, Android) and Safari (macOS, iOS 18).
 
-### Open question (2026-12-22)
-
-14. **Web Push on a shared computer.** Notifications show names and message text and
-    arrive after the tab is closed, which is what "do not keep data on this device"
-    is meant to prevent. Proposal: while that option is on, Web Push cannot be turned
-    on (the page says why), and turning the option on ends this browser's
-    subscription. Needed before step 3.
+14. **Web Push on a shared computer** (2026-12-22). Notifications show names and
+    message text and arrive after the tab is closed, which is what "do not keep data on
+    this device" is meant to prevent. While that option is on, Web Push cannot be
+    turned on (the page says why), and turning the option on ends this browser's
+    subscription.
 
 ## M12 Embedded Tailscale
 
