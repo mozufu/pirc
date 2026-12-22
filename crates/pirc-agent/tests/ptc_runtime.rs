@@ -863,6 +863,19 @@ async fn the_guest_tears_down_cleanly_after_any_outcome() {
         ),
         // A call the script never awaited is still pending at the end.
         ("void tools.never({}); return 1;", "\"ok\":true"),
+        // A queued job that throws ends the script.
+        (
+            "queueMicrotask(() => { throw new Error(\"in a job\"); }); \
+             await 0; await 0; return 1;",
+            "Script runtime failed: in a job",
+        ),
+        (
+            "await 0; const a = []; for (;;) a.push(\"x\".repeat(1 << 20) + a.length);",
+            "out of memory",
+        ),
+        ("throw new InternalError(\"x\");", "\"ok\":false"),
+        // A raw NUL byte, which the preflight keeps in a template literal.
+        ("return `a\0b`;", "evaluation failed"),
     ] {
         let (lines, stderr, status) = guest_alone(code, 1);
         let done = lines

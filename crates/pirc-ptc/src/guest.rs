@@ -396,6 +396,35 @@ mod oom_allocator {
 
 use oom_allocator::BudgetedAllocator;
 
+// rquickjs has no safe call that runs a single job (`Ctx::drain_jobs` empties
+// the whole queue), and the guest looks at its OOM latch after every job.
+#[allow(unsafe_code)]
+mod job_queue {
+    use std::mem::MaybeUninit;
+
+    use rquickjs::{Ctx, qjs};
+
+    /// The oldest queued job threw; the exception is pending on the context.
+    pub(super) struct Threw;
+
+    /// Run the oldest queued job. `Ok(false)` when none was queued.
+    pub(super) fn run_one(ctx: &Ctx<'_>) -> Result<bool, Threw> {
+        let mut job_ctx = MaybeUninit::<*mut qjs::JSContext>::uninit();
+        // SAFETY: a `Ctx` exists only while its runtime is locked and alive,
+        // and `job_ctx` is valid for the write. The context it receives is
+        // never read: the guest's runtime has only this one.
+        let status = unsafe {
+            let runtime = qjs::JS_GetRuntime(ctx.as_raw().as_ptr());
+            qjs::JS_ExecutePendingJob(runtime, job_ctx.as_mut_ptr())
+        };
+        match status {
+            0 => Ok(false),
+            1.. => Ok(true),
+            _ => Err(Threw),
+        }
+    }
+}
+
 /// `stringArg(handle)`: the text of a string argument, else ''. A string
 /// with a lone surrogate (no UTF-8 form) is made well-formed first, with
 /// the realm's own `toWellFormed` as it was before the script ran.
@@ -603,6 +632,12 @@ fn execute(start: &Json, input: &mut impl BufRead) -> Result<(), String> {
                     exception_message(&ctx, "the SDK did not load")
                 });
             }
+            // A source with a NUL byte is refused: rquickjs would hand it to
+            // QuickJS, and the preflight keeps a raw NUL in template and
+            // regular expression literals.
+            if code.contains('\0') {
+                return Ok(Err("evaluation failed".to_owned()));
+            }
             let evaluated = ctx.eval_with_options::<Promise, _>(
                 format!("{code}\n;__ptc_finish(__ptc_main());"),
                 eval_options("ptc.js"),
@@ -640,15 +675,15 @@ fn execute(start: &Json, input: &mut impl BufRead) -> Result<(), String> {
             return finish(failure("out of memory"));
         }
         loop {
-            let job = runtime.execute_pending_job();
+            let job = context.with(|ctx| job_queue::run_one(&ctx));
             if oom.load(Ordering::Acquire) {
                 return finish(failure("out of memory"));
             }
             match job {
                 Ok(true) => {}
                 Ok(false) => break,
-                Err(job) => {
-                    let message = job.0.with(|ctx| exception_message(&ctx, "unknown error"));
+                Err(job_queue::Threw) => {
+                    let message = context.with(|ctx| exception_message(&ctx, "unknown error"));
                     return finish(failure(&message));
                 }
             }
