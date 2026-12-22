@@ -93,8 +93,9 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    final text = Theme.of(context).textTheme;
-    final appBarTheme = Theme.of(context).appBarTheme;
+    final theme = Theme.of(context);
+    final text = theme.textTheme;
+    final appBarTheme = theme.appBarTheme;
     final background =
         backgroundColor ??
         (_appBarGeometry
@@ -104,6 +105,25 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
         foregroundColor ??
         appBarTheme.foregroundColor ??
         colors['text.primary'];
+    final barIconTheme = IconThemeData(
+      color: foreground,
+      size: PircSize.iconBar,
+    );
+    final barIconButtonStyle = IconButton.styleFrom(
+      foregroundColor: foreground,
+      iconSize: barIconTheme.size,
+    );
+    final barIconButtonTheme = IconButtonThemeData(
+      style: theme.iconButtonTheme.style?.copyWith(
+        foregroundColor: barIconButtonStyle.foregroundColor,
+        overlayColor: barIconButtonStyle.overlayColor,
+        iconSize: barIconButtonStyle.iconSize,
+      ),
+    );
+    Widget barControls(Widget child) => IconButtonTheme(
+      data: barIconButtonTheme,
+      child: IconTheme.merge(data: barIconTheme, child: child),
+    );
     final centered = centerTitle ?? appBarTheme.centerTitle ?? false;
     final topInset = MediaQuery.paddingOf(context).top;
     final scaler = MediaQuery.textScalerOf(context);
@@ -194,11 +214,16 @@ class PircTopBar extends StatelessWidget implements PreferredSizeWidget {
             ),
             children: [
               if (effectiveLeading != null)
-                LayoutId(id: _PircTopBarSlot.leading, child: effectiveLeading),
+                LayoutId(
+                  id: _PircTopBarSlot.leading,
+                  child: barControls(effectiveLeading),
+                ),
               if (actions.isNotEmpty)
                 LayoutId(
                   id: _PircTopBarSlot.trailing,
-                  child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+                  child: barControls(
+                    Row(mainAxisSize: MainAxisSize.min, children: actions),
+                  ),
                 ),
               LayoutId(
                 id: _PircTopBarSlot.title,

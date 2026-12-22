@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -78,6 +79,79 @@ void main() {
     await tester.tap(find.byTooltip('Save'));
     expect(taps, 2);
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('$brightness app bar controls use bar ink', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 600);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _app(
+          brightness: brightness,
+          child: Builder(
+            builder: (context) {
+              final colors = PircColorTokens.of(context);
+              return Scaffold(
+                appBar: PircTopBar.appBar(
+                  leading: IconButton(
+                    key: const Key('top-leading'),
+                    onPressed: () {},
+                    icon: const Icon(LucideIcons.chevronLeft),
+                  ),
+                  title: 'Work',
+                  actions: [
+                    IconButton(
+                      key: const Key('top-action'),
+                      onPressed: () {},
+                      icon: const Icon(LucideIcons.search),
+                    ),
+                    IconButton(
+                      key: const Key('top-disabled'),
+                      onPressed: null,
+                      icon: const Icon(LucideIcons.moreHorizontal),
+                    ),
+                    IconButton(
+                      key: const Key('top-explicit'),
+                      style: IconButton.styleFrom(
+                        foregroundColor: colors['status.danger'],
+                      ),
+                      onPressed: () {},
+                      icon: const Icon(LucideIcons.x),
+                    ),
+                  ],
+                ),
+                body: Center(
+                  child: IconButton(
+                    key: const Key('standalone'),
+                    onPressed: () {},
+                    icon: const Icon(LucideIcons.edit),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      final colors = PircColorTokens.of(tester.element(find.byType(Scaffold)));
+      Color? iconColor(Key key) {
+        final icon = find.descendant(
+          of: find.byKey(key),
+          matching: find.byType(Icon),
+        );
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: icon, matching: find.byType(RichText)),
+        );
+        return paragraph.text.style?.color;
+      }
+
+      expect(iconColor(const Key('top-leading')), colors['text.primary']);
+      expect(iconColor(const Key('top-action')), colors['text.primary']);
+      expect(iconColor(const Key('top-disabled')), colors['text.faint']);
+      expect(iconColor(const Key('top-explicit')), colors['status.danger']);
+      expect(iconColor(const Key('standalone')), colors['text.secondary']);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'long title and large text ellipsize without overlapping actions',
