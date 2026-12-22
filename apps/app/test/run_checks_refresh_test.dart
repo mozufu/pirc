@@ -201,6 +201,27 @@ CheckOutcome? _outcome(ProviderContainer container) =>
 CheckRound? _verification(ProviderContainer container) =>
     container.read(sessionControllerProvider('s2')).state?.run?.verification;
 
+// A checking round animates continuously. Wait for the live streams, not
+// for the progress ring to stop scheduling frames.
+Future<ProviderContainer> _openChecking(
+  WidgetTester tester,
+  _RunChecksWork work,
+) async {
+  final container = await pumpApp(
+    tester,
+    gateway: work.gateway,
+    location: '/work?open=s2',
+    settle: false,
+  );
+  await _pumpUntil(
+    tester,
+    () => work.activeEventSockets() == 1 && work.hintSocketOrNull() != null,
+  );
+  await tester.pump();
+  expect(_outcome(container), CheckOutcome.checking);
+  return container;
+}
+
 void main() {
   appTest('an immediate reload shares the scheduled first open', (
     tester,
@@ -412,7 +433,7 @@ void main() {
 
       final beforeIdle = work.snapshots();
       await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(work.snapshots(), beforeIdle, reason: 'no polling');
       expect(work.checkWrites(), 0);
       expect(work.commandWrites(), 0);
@@ -425,12 +446,7 @@ void main() {
     (tester) async {
       final work = _RunChecksWork();
       work.setVerification(_round(roundId: 'round-1'));
-      final container = await pumpApp(
-        tester,
-        gateway: work.gateway,
-        location: '/work?open=s2',
-      );
-      expect(_outcome(container), CheckOutcome.checking);
+      final container = await _openChecking(tester, work);
 
       final reads = work.snapshots();
       work.setVerification(
@@ -487,11 +503,7 @@ void main() {
       'instead of keeping the stale round', (tester) async {
     final work = _RunChecksWork();
     work.setVerification(_round(roundId: 'round-checking'));
-    final container = await pumpApp(
-      tester,
-      gateway: work.gateway,
-      location: '/work?open=s2',
-    );
+    final container = await _openChecking(tester, work);
     final stale = _copy(work.session.snapshot);
     final first = Completer<ApiResponse>();
     work.gateway.snapshotReplies.add(() => first.future);
@@ -525,11 +537,7 @@ void main() {
       'snapshot', (tester) async {
     final work = _RunChecksWork();
     work.setVerification(_round(roundId: 'round-checking'));
-    final container = await pumpApp(
-      tester,
-      gateway: work.gateway,
-      location: '/work?open=s2',
-    );
+    final container = await _openChecking(tester, work);
     final stale = _copy(work.session.snapshot);
     final first = Completer<ApiResponse>();
     work.gateway.snapshotReplies.add(() => first.future);
@@ -567,7 +575,7 @@ void main() {
         tester,
         () => _outcome(container) == CheckOutcome.checking,
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
       final reads = work.snapshots();
 
       work.setVerification(
