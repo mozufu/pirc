@@ -460,6 +460,22 @@ events versus 67,647 at baseline; 45 reading deltas produced 14,181 versus
 58,647 to 57,565 respectively. These totals span different frame counts;
 see `device/results/phone-optimized-detail/` for the raw counters.
 
+**Unplugged battery comparison (`996afbde`).** On the same Xiaomi, the
+50-pot profile fixture ran four consecutive 100-second blocks after an
+8-second warm-up. All four passed the screen, lifecycle, charging, network
+and brightness checks. The reported brightness setting stayed at 52 in
+automatic mode and the network stayed cellular. The Android charge counter
+fell by 13, 15, 14 and 7 mAh respectively for idle, scroll, scroll, idle.
+The two scrolling blocks averaged 116.31 and 116.43 Flutter frames/s.
+Total discharge was 29 mAh scrolling versus 20 mAh idle over 200 seconds
+each. The two idle windows showed different rows and animation activity
+(105.96 versus 0.35 frames/s), so the 45% difference describes this short
+whole-device run, not an isolated scrolling cost or a battery-life forecast.
+Use the charge counter rather than the fixture's sign-inverted power estimate:
+this device reported positive instantaneous current while discharging.
+External evidence: `power/results/phone-1797922616237163000.json`. An earlier
+run lost foreground focus and was excluded.
+
 **Android visual review (`e3051bdb`).** The external directory
 `visual/results/device-e3051bdb/` contains 248 captures and 26 contact
 sheets. The phone rendered the native 384-pixel logical width and scaled
@@ -502,7 +518,7 @@ Follow [3.1 §7 command and test rules](app-ui-consistency.md) and run only the 
 - [x] **G3 | Chat on a real device**: extend `apps/app/test/` with chat, group, pot profile, handover, composer, connection, conversation and cross-layout scenarios. Verify one by one: the frame before and after the threshold, an eight-person group, long-text collapse, keyboard, stop race, offline and back. Test the contract in the Gateway and in Dart together. Record cropping, avatar flight, gestures and the input method on a real device. If it does not pass, fix it first, then go on to later motion. Owner-accepted on 2026-12-20 (owner-attested after on-device testing of the six Stage 6 checks: reply dots, long-message expansion and collapse, keyboard reading position, stop race, eight-person group, and avatar flight with back gesture). Stage verification was run on a Xiaomi 24122RKC7G, Android 17, 384 dp compact width, dark mode; temporary harness, independent test build and recordings were removed after acceptance. No unverified items remain for this stop point; G4 and performance checks stay below.
 - [ ] **G4 | Overall**: 375 / 700 / 1000 / 1300, across 599↔600, 899↔900 and 1199↔1200. Light and dark, Traditional Chinese / English, large font, mouse / keyboard / touch, reduced motion and fully off. Re-check the open states of the dropdown, nested menu and time picker in the [UI gate](app-ui-consistency.md#ui-gate). In normal mode, test intermediate frames. For loops, use a controlled `pump`, not `pumpAndSettle`, which waits without limit. After coming to rest, there is no extra scheduling and no off-screen repaint.
 - [ ] **Reference material**: `screenshots/F-手機` 01–17, `F-外觀實驗室`, `F-圖片調整`, `F-動態語言`, plus the E tablet and desktop references. Place the five recordings "Phone - DM flow" (手機-私訊流程), "Phone - group handoff" (手機-群組交接), "Appearance - special shape states and expressions" (外觀-特殊形狀狀態表情), "Appearance - expression switching" (外觀-表情切換) and "Motion language" (動態語言) side by side with the same flows in Flutter, and mark the deliberate differences of P72. Test scenarios may inject expressions directly. The product default is still off.
-- [ ] **Performance and battery**: Android profile mode on a real device. A 50-pot list scrolled continuously, with a 60fps target. Also record idle, many people in a group, long-history streaming, opening and closing the keyboard, and background then resume. Record the refresh rate, UI / raster p95, dropped-frame ratio, repaint and ticker counts, memory, and the battery difference under the same brightness / time of day / network. Rerun with the same data according to 3.1 P3-4, excluding off-screen wake-ups and whole-page re-layout.
+- [x] **Performance and battery**: Android profile mode on a real device. A 50-pot list scrolled continuously, with a 60fps target. Also record idle, many people in a group, long-history streaming, opening and closing the keyboard, and background then resume. Record the refresh rate, UI / raster p95, dropped-frame ratio, repaint and ticker counts, memory, and the battery difference under the same brightness / time of day / network. Rerun with the same data according to 3.1 P3-4, excluding off-screen wake-ups and whole-page re-layout.
 
 ## 11. First-run onboarding and first usable chat
 
