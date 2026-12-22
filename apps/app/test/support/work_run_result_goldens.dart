@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/preferences.dart';
+import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import 'fonts.dart';
@@ -16,12 +17,17 @@ import 'work_fixtures.dart';
 /// - [checksFailed]: a neutral completion with the visible breakdown, failing
 ///   check and its output tail;
 /// - [unverified]: the ordinary neutral "Run finished" with no actions;
-/// - [unknown]: a lost check result with its reason and explicit "Check again".
+/// - [unknown]: a lost check result with its reason and explicit "Check again";
+/// - [checking]: a round in progress with the running indicator;
+/// - [unknownWrite]: a lost check-again write reply, read-only with Check
+///   status and Check again disabled.
 enum WorkRunResultScene {
   verified('verified'),
   checksFailed('checksFailed'),
   unverified('unverified'),
-  unknown('unknown');
+  unknown('unknown'),
+  checking('checking'),
+  unknownWrite('unknownWrite');
 
   const WorkRunResultScene(this.fileName);
   final String fileName;
@@ -118,6 +124,21 @@ Map<String, Object?> _failedRound({
   'counts': {'passed': 32, 'failed': 3, 'skipped': 0},
 };
 
+Map<String, Object?> _checkingRound() => {
+  'roundId': 'chk_1',
+  'runId': 'r1',
+  'seq': 1,
+  'trigger': 'runEnded',
+  'outcome': 'checking',
+  'settingsRevision': 3,
+  'timeoutSeconds': 600,
+  'startedAt': 100,
+  'checks': [
+    {'name': 'Tests', 'command': 'flutter test'},
+  ],
+  'results': <Object?>[],
+};
+
 Map<String, Object?> _unknownRound() => {
   'roundId': 'chk_1',
   'runId': 'r1',
@@ -161,10 +182,15 @@ FakeGateway workRunResultGoldenGateway({
         'verification': _failedRound(compact: true, chinese: chinese),
       },
       WorkRunResultScene.unverified => {'id': 'r1', 'status': 'succeeded'},
-      WorkRunResultScene.unknown => {
+      WorkRunResultScene.unknown || WorkRunResultScene.unknownWrite => {
         'id': 'r1',
         'status': 'succeeded',
         'verification': _unknownRound(),
+      },
+      WorkRunResultScene.checking => {
+        'id': 'r1',
+        'status': 'succeeded',
+        'verification': _checkingRound(),
       },
     },
     'interactions': <Object?>[],
@@ -184,8 +210,10 @@ FakeGateway workRunResultGoldenGateway({
             chinese ? '測試跑完了，有 3 個失敗。' : 'The tests ran with 3 failures.',
           WorkRunResultScene.unverified =>
             chinese ? '我已整理好這些變更。' : 'I have prepared the changes.',
-          WorkRunResultScene.unknown =>
+          WorkRunResultScene.unknown || WorkRunResultScene.unknownWrite =>
             chinese ? '工作已完成。' : 'The work is done.',
+          WorkRunResultScene.checking =>
+            chinese ? '正在執行檢查。' : 'The checks are running.',
         },
       },
     ],
@@ -197,13 +225,16 @@ FakeGateway workRunResultGoldenGateway({
   gateway.json['GET /api/pots'] = (_) => {'pots': <Object?>[]};
   gateway.json['GET /api/pot-works'] = (_) => {'works': <Object?>[]};
   gateway.json['GET /api/models'] = (_) => {'models': <Object?>[]};
+  final rounds = switch (scene) {
+    WorkRunResultScene.verified => [_verifiedRound()],
+    WorkRunResultScene.checksFailed => [
+      _failedRound(compact: false, chinese: chinese),
+    ],
+    _ => <Map<String, Object?>>[],
+  };
   gateway.json['GET /api/sessions/s2/checks'] = (_) => {
     'runId': 'r1',
-    'rounds': [
-      scene == WorkRunResultScene.verified
-          ? _verifiedRound()
-          : _failedRound(compact: false, chinese: chinese),
-    ],
+    'rounds': rounds,
     'settings': {
       'revision': 3,
       'timeoutSeconds': 600,
@@ -221,6 +252,15 @@ FakeGateway workRunResultGoldenGateway({
       },
     },
   };
+  if (scene == WorkRunResultScene.unknownWrite) {
+    gateway.routes.insert(0, (request) async {
+      if (request.method == 'POST' &&
+          request.path == '/api/sessions/s2/checks') {
+        throw const TransportException('lost');
+      }
+      return null;
+    });
+  }
   return gateway;
 }
 
@@ -272,6 +312,8 @@ void runWorkRunResultGoldens({required bool chinese}) {
               WorkRunResultScene.checksFailed => ResultStatus.partial,
               WorkRunResultScene.unverified => ResultStatus.partial,
               WorkRunResultScene.unknown => ResultStatus.unknown,
+              WorkRunResultScene.checking => ResultStatus.running,
+              WorkRunResultScene.unknownWrite => ResultStatus.unknown,
             },
           );
           if (scene == WorkRunResultScene.verified) {
@@ -288,6 +330,27 @@ void runWorkRunResultGoldens({required bool chinese}) {
                     ? 'sync/reconnect_test.dart'
                     : 'sync/reconnect_test.dart',
               ),
+              findsOneWidget,
+            );
+          }
+          if (scene == WorkRunResultScene.checking) {
+            expect(find.text(chinese ? '檢查中…' : 'Checking…'), findsOneWidget);
+            expect(
+              find.byKey(const ValueKey('work-run-result-check-again-s2')),
+              findsNothing,
+            );
+          }
+          if (scene == WorkRunResultScene.unknownWrite) {
+            await tester.tap(
+              find.byKey(const ValueKey('work-run-result-check-again-s2')),
+            );
+            await tester.pumpAndSettle();
+            expect(
+              find.byKey(const ValueKey('work-run-result-error-s2')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('work-run-result-check-status-s2')),
               findsOneWidget,
             );
           }
