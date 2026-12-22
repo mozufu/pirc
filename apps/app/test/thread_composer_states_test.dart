@@ -11,26 +11,29 @@ const _shell = ValueKey('thread-composer-shell');
 const _field = ValueKey('thread-composer-field');
 const _send = ValueKey('thread-send');
 
-Widget _host(Widget child, {Size size = const Size(375, 812)}) =>
-    PircMotionScope(
-      preference: PircMotionPreference.off,
-      child: MaterialApp(
-        theme: appTheme(Brightness.light),
-        locale: const Locale('en'),
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        builder: (context, child) {
-          final media = MediaQuery.of(context);
-          return MediaQuery(
-            data: media.copyWith(size: size),
-            child: child!,
-          );
-        },
-        home: Scaffold(
-          body: Align(alignment: Alignment.bottomCenter, child: child),
-        ),
-      ),
-    );
+Widget _host(
+  Widget child, {
+  Size size = const Size(375, 812),
+  PircMotionPreference motion = PircMotionPreference.off,
+}) => PircMotionScope(
+  preference: motion,
+  child: MaterialApp(
+    theme: appTheme(Brightness.light),
+    locale: const Locale('en'),
+    supportedLocales: AppLocalizations.supportedLocales,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    builder: (context, child) {
+      final media = MediaQuery.of(context);
+      return MediaQuery(
+        data: media.copyWith(size: size),
+        child: child!,
+      );
+    },
+    home: Scaffold(
+      body: Align(alignment: Alignment.bottomCenter, child: child),
+    ),
+  ),
+);
 
 Future<void> _setView(WidgetTester tester, Size size) async {
   tester.view.devicePixelRatio = 1;
@@ -39,6 +42,36 @@ Future<void> _setView(WidgetTester tester, Size size) async {
 }
 
 void main() {
+  testWidgets('expansion keeps Stop fixed and live between frames', (
+    tester,
+  ) async {
+    await _setView(tester, const Size(375, 812));
+    var stops = 0;
+    await tester.pumpWidget(
+      _host(
+        ThreadComposer(
+          hint: 'Message',
+          onSend: (_) async => true,
+          onStop: () => stops++,
+        ),
+        motion: PircMotionPreference.full,
+      ),
+    );
+    final button = find.byKey(_send);
+    final start = tester.getRect(button);
+    await tester.tap(find.byKey(_field));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(
+      tester.getSize(find.byKey(_shell)).height,
+      inExclusiveRange(52, 100),
+    );
+    expect(tester.getRect(button), start);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(stops, 1);
+  });
+
   testWidgets(
     'chat composer collapses to a single row and expands on focus or content',
     (tester) async {

@@ -1509,7 +1509,8 @@ class _ThreadComposerState extends State<ThreadComposer>
             final compactHeight = composerAvailableHeight(context) < 320;
             final singleRow = !expanded || compactHeight;
             final toolsWidth = widget.tools.length * PircSize.composerButton;
-            final singleRowRightPadding = 96.0 + toolsWidth;
+            final singleRowRightPadding =
+                56.0 + toolsWidth + (_hasContent ? PircSize.composerButton : 0);
             final fieldTextWidth = singleRow
                 ? math.max(
                     0.0,
@@ -1533,6 +1534,7 @@ class _ThreadComposerState extends State<ThreadComposer>
               style: fieldStyle,
               decoration: InputDecoration(
                 hintText: widget.hint,
+                hintMaxLines: 1,
                 hintStyle: TextStyle(
                   fontSize: PircType.composer.size,
                   height: 24 / PircType.composer.size,
@@ -1564,42 +1566,34 @@ class _ThreadComposerState extends State<ThreadComposer>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   ?widget.above,
-                  KeyedSubtree(
+                  Stack(
                     key: const ValueKey('thread-composer-main'),
-                    child: Stack(
-                      alignment: Alignment.centerRight,
-                      children: [
-                        SizedBox(width: double.infinity, child: field),
-                        if (singleRow)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ...widget.tools,
-                                expandButton,
-                                sendButton,
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (!singleRow)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 0, 8, 0),
-                      child: SizedBox(
-                        height: 44,
+                    alignment: Alignment.bottomRight,
+                    children: [
+                      AnimatedPadding(
+                        duration: compactHeight
+                            ? Duration.zero
+                            : _policy.snap(PircMotion.exit),
+                        curve: PircMotion.ease,
+                        padding: EdgeInsets.only(bottom: singleRow ? 0 : 48),
+                        child: field,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
                         child: Row(
+                          mainAxisSize: singleRow
+                              ? MainAxisSize.min
+                              : MainAxisSize.max,
                           children: [
                             ...widget.tools,
-                            const Spacer(),
+                            if (!singleRow) const Spacer(),
                             expandButton,
                             sendButton,
                           ],
                         ),
                       ),
-                    ),
+                    ],
+                  ),
                 ],
               ),
             );
