@@ -412,6 +412,28 @@ These captures do not measure frame times. The separate Android profile
 fixture passed its host checks and built successfully. Device input,
 performance and battery measurements were pending at that revision.
 
+**Final recording comparison (`9af80c08`).** All five flows and 12 capture
+checks passed. See `recordings-final-9af80c08/review/index.html` and
+`EVIDENCE.md` outside Git for the comparisons and intentional P72 differences.
+Of 2,171 Flutter frames compared with `71e52edb`, 215 changed only in the
+top bar (194 DM, 21 group). The other 91 changed frames differ only in the
+14 × 14 group handoff indicator: verified 3/0 now shows a green check.
+The separate 32/3 case still has no success check. The appearance, special
+state and motion sequences are byte-identical. The special-state comparison
+uses 599 of 600 frames to match the reference; at 11.6 s the DM comparison
+already shows Activity on the Flutter side. These are controlled widget
+captures, not device recordings.
+
+**Native macOS (`9af80c08`).** Six debug integration tests passed, with
+26 app-only captures in `mac-native/results/20261222T080008Z/`. The real
+window crossed all three boundaries from 1300 down to 375 and returned
+to 1300. Work retained the draft, caret and focus. App-local AppKit events
+exercised dropdown hover and selection, right-click message actions, text
+selection, Tab and Shift+Tab, Space, Escape, multiline input and single
+submission. Escape dismissed the time picker without saving. The tests
+used an in-memory Gateway, English, light mode, normal text and reduced
+motion. They did not use physical input devices or test IME composition.
+
 **Android profile baseline (`996afbde`).** Xiaomi 24122RKC7G, Android 17,
 384 × 853 logical pixels, 120 Hz. The isolated profile build used production
 screens and fixture data. All seven timing windows contained engine samples.
@@ -542,7 +564,7 @@ Follow [3.1 §7 command and test rules](app-ui-consistency.md) and run only the 
 - [x] **G2 | Appearance** (owner-accepted 2026-12-18, owner-attested): Geometry, motion, state and legend checks are implemented in `packages/pirc_ui/test/pot_geometry_test.dart`, `pot_eyes_test.dart`, `pot_paths_test.dart`, `pot_pose_test.dart`, `pot_state_test.dart`, `pot_painter_test.dart`, `pot_avatar_lifecycle_test.dart` and `pot_legend_golden_test.dart`. Check the three seed groups in `flutter-F.md` §2.4 and the eye vectors in §3.3. Cover shape × size × light/dark, the nine states, the 13 expressions, badges, stacking, special parts, and changing the target midway through a morph. Capture at fixed times: received 270ms, the morph midpoint, and the end. Look at the real list, conversation and editing screens, not only the lab. Review commands are in [3.1 §7](app-ui-consistency.md#7-commands-for-running-and-acceptance). Full review screenshots stay external per owner; only compact essential baselines are committed.
 - [x] **G3 | Chat on a real device**: extend `apps/app/test/` with chat, group, pot profile, handover, composer, connection, conversation and cross-layout scenarios. Verify one by one: the frame before and after the threshold, an eight-person group, long-text collapse, keyboard, stop race, offline and back. Test the contract in the Gateway and in Dart together. Record cropping, avatar flight, gestures and the input method on a real device. If it does not pass, fix it first, then go on to later motion. Owner-accepted on 2026-12-20 (owner-attested after on-device testing of the six Stage 6 checks: reply dots, long-message expansion and collapse, keyboard reading position, stop race, eight-person group, and avatar flight with back gesture). Stage verification was run on a Xiaomi 24122RKC7G, Android 17, 384 dp compact width, dark mode; temporary harness, independent test build and recordings were removed after acceptance. No unverified items remain for this stop point; G4 and performance checks stay below.
 - [ ] **G4 | Overall**: 375 / 700 / 1000 / 1300, across 599↔600, 899↔900 and 1199↔1200. Light and dark, Traditional Chinese / English, large font, mouse / keyboard / touch, reduced motion and fully off. Re-check the open states of the dropdown, nested menu and time picker in the [UI gate](app-ui-consistency.md#ui-gate). In normal mode, test intermediate frames. For loops, use a controlled `pump`, not `pumpAndSettle`, which waits without limit. After coming to rest, there is no extra scheduling and no off-screen repaint.
-- [ ] **Reference material**: `screenshots/F-手機` 01–17, `F-外觀實驗室`, `F-圖片調整`, `F-動態語言`, plus the E tablet and desktop references. Place the five recordings "Phone - DM flow" (手機-私訊流程), "Phone - group handoff" (手機-群組交接), "Appearance - special shape states and expressions" (外觀-特殊形狀狀態表情), "Appearance - expression switching" (外觀-表情切換) and "Motion language" (動態語言) side by side with the same flows in Flutter, and mark the deliberate differences of P72. Test scenarios may inject expressions directly. The product default is still off.
+- [x] **Reference material**: `screenshots/F-手機` 01–17, `F-外觀實驗室`, `F-圖片調整`, `F-動態語言`, plus the E tablet and desktop references. Place the five recordings "Phone - DM flow" (手機-私訊流程), "Phone - group handoff" (手機-群組交接), "Appearance - special shape states and expressions" (外觀-特殊形狀狀態表情), "Appearance - expression switching" (外觀-表情切換) and "Motion language" (動態語言) side by side with the same flows in Flutter, and mark the deliberate differences of P72. Test scenarios may inject expressions directly. The product default is still off.
 - [x] **Performance and battery**: Android profile mode on a real device. A 50-pot list scrolled continuously, with a 60fps target. Also record idle, many people in a group, long-history streaming, opening and closing the keyboard, and background then resume. Record the refresh rate, UI / raster p95, dropped-frame ratio, repaint and ticker counts, memory, and the battery difference under the same brightness / time of day / network. Rerun with the same data according to 3.1 P3-4, excluding off-screen wake-ups and whole-page re-layout.
 
 ## 11. First-run onboarding and first usable chat
