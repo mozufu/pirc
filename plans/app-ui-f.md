@@ -402,6 +402,16 @@ Test: completing at half a lap, switching page while the check is closing, retry
 **Stages 9–11, local evidence (macOS, Flutter 3.44.4).** The automated checks
 below supplement the device and recording checks. G4 is still open.
 
+At `71e52edb`, five reference comparisons were captured from the integrated
+branch without a validation overlay. The external `recordings-integrated/`
+directory contains `review/index.html`, the side-by-side videos and the
+P72/P79 differences in `EVIDENCE.md`. The 2,171 Flutter frames use 40 ms
+widget-test steps in light mode at normal text size. The appearance boards
+inject states, and the motion board uses a test driver for the bubble rise.
+These captures do not measure frame times. The separate Android profile
+fixture passed its host checks and built successfully. Device input,
+performance and battery measurements are still pending.
+
 | Area             | Evidence                                                                                                        | Scope                                                                                                                                                              |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Navigation       | `navigation_controls_test.dart`, `tab_content_transition_test.dart`                                             | Badge count changes, press, focus, direction changes and motion policy.                                                                                            |
