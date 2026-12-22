@@ -160,6 +160,7 @@ jobs:
     # pirc-node and compares them with the Linux snapshots, then against
     # their size budget.
     # Together with the check job this is all of `bun run check`.
+    # The same Gateway and Node then serve the Web bundle smoke test.
     name: Release executables (size budget, conformance)
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -186,6 +187,31 @@ jobs:
       # crates/size-budget.json (fails when one is over its budget).
       - run: cargo build --locked --release -p pirc-updater
       - run: bun scripts/binary-size.ts --no-build
+
+      # The production Web bundle in a real browser (scripts/e2e/README.md), in
+      # front of the release Gateway and Node built above. The Flutter SDK is
+      # the one client.yml pins.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: flutter/flutter
+          ref: ad70ec4617166f1c38e5d2bfd388af71fda14f06
+          path: .flutter-sdk
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Add pinned Flutter SDK to PATH
+        run: echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
+      - name: Build the Web bundle
+        run: |
+          flutter pub get
+          apps/app/tool/build_web.sh --no-pub
+      - name: Web bundle smoke test
+        run: |
+          node --version
+          node scripts/e2e/web-bundle.mjs
+        env:
+          PIRC_E2E_BIN_DIR: target/release
+          PIRC_E2E_CHROME: ${{ steps.browser.outputs.chrome-path }}
+          PIRC_E2E_REQUIRE_BROWSER: '1'
 
   sandbox-podman:
     # The native Linux sandbox for real (crates/pirc-node/tests/sandbox_native.rs,
