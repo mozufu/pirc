@@ -211,16 +211,21 @@ The isolated app used persistent snapshots, a local Gateway and node, and
 a test-only initial route for the conversation. Offline means the fixture
 proxy was unavailable.
 
-| Platform             | Empty, fresh     | Saved, first | Saved, fresh     | Offline, saved |
-| -------------------- | ---------------- | ------------ | ---------------- | -------------- |
-| macOS 15.7.7 profile | 727 / 1029 / 716 | 83 / 90 / 80 | 715 / 1022 / 723 | 81 / 68 / 51   |
-| macOS 15.7.7 release | 729 / 1029 / 723 | 86 / 91 / 81 | 727 / 1006 / 725 | 87 / 83 / 82   |
+| Platform             | Empty, fresh     | Saved, first    | Saved, fresh     | Offline, saved  |
+| -------------------- | ---------------- | --------------- | ---------------- | --------------- |
+| macOS 15.7.7 profile | 727 / 1029 / 716 | 83 / 90 / 80    | 715 / 1022 / 723 | 81 / 68 / 51    |
+| macOS 15.7.7 release | 729 / 1029 / 723 | 86 / 91 / 81    | 727 / 1006 / 725 | 87 / 83 / 82    |
+| Android 17 profile   | 746 / 1047 / 759 | 126 / 123 / 120 | 744 / 1035 / 747 | 134 / 140 / 120 |
 
 Without added latency the Gateway sometimes beat the disk read. Offline
 launches showed saved content only. The macOS fixture used an isolated login
 keychain entry because no development signing identity was available; these
 timings do not measure the production data-protection keychain. Raw results
-are outside Git in `startup/evidence/macos-996afbde/`.
+are outside Git in `startup/evidence/macos-996afbde/` and
+`startup/evidence/android-996afbde-d/measurement/`. The Xiaomi 24122RKC7G
+used an isolated profile APK and a loopback proxy via USB. With no added
+latency, saved content appeared before the fresh response in three of five
+chat list launches, all five conversations and four of five Work lists.
 
 ## Rendering
 
