@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -8,6 +9,7 @@ import '../../l10n/app_localizations.dart';
 import '../cache/snapshot_reads.dart';
 import '../known_text.dart';
 import '../connection/data.dart';
+import '../conversation_card_layout.dart';
 import '../format.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
@@ -128,7 +130,12 @@ class _Button extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final child = Text(label, maxLines: 1, overflow: TextOverflow.ellipsis);
+    final child = Text(
+      label,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
+    );
     return switch (kind) {
       'ghost' => OutlinedButton(
         style: _small(context, ghostButtonStyle(context)),
@@ -150,7 +157,8 @@ class _Button extends StatelessWidget {
 }
 
 /// A card's buttons: the [secondary] one and the [main] one side by side,
-/// then the [extra] one across (its label is long).
+/// then the [extra] one across (its label is long). On a narrow card or at a
+/// large text scale they stack so every label stays readable.
 class _Actions extends StatelessWidget {
   const _Actions({required this.secondary, required this.main, this.extra});
 
@@ -159,30 +167,52 @@ class _Actions extends StatelessWidget {
   final Widget? extra;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 8,
-    children: [
-      Row(
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scaled = MediaQuery.textScalerOf(
+        context,
+      ).scale(PircType.buttonSmall.size);
+      final stacked = constraints.maxWidth < 240 || scaled > 18;
+      if (stacked) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [secondary, main, ?extra],
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
         children: [
-          Expanded(child: secondary),
-          Expanded(child: main),
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(child: secondary),
+              Expanded(child: main),
+            ],
+          ),
+          ?extra,
         ],
-      ),
-      ?extra,
-    ],
+      );
+    },
   );
 }
 
 /// `c-int`: a decision waiting on the user, in the conversation: the title
 /// (17/24, 600), the text (13.5 secondary), a meta line and the buttons.
+/// The card stays anchored to the message leading edge and capped on wide
+/// windows. When [inlineMeta] and [inlineActionLabel] are given, the action
+/// sits at the trailing end of the meta line while both fit; a narrow card or
+/// a large text scale wraps the meta above the trailing action instead.
 class DecisionCard extends StatelessWidget {
   const DecisionCard({
     super.key,
     required this.title,
     this.body,
     this.meta,
+    this.inlineMeta,
+    this.inlineActionLabel,
+    this.onInlineAction,
     this.actions,
     this.error,
     this.note,
@@ -192,6 +222,12 @@ class DecisionCard extends StatelessWidget {
   final String title;
   final String? body;
   final String? meta;
+
+  /// Short meta text (such as the cost estimate) that may share a row with
+  /// the single trailing action.
+  final String? inlineMeta;
+  final String? inlineActionLabel;
+  final VoidCallback? onInlineAction;
   final Widget? actions;
   final String? error;
 
@@ -204,26 +240,32 @@ class DecisionCard extends StatelessWidget {
     final colors = PircColorTokens.of(context);
     final elevation = Theme.of(context).extension<PircElevationTokens>();
     final radius = BorderRadius.circular(PircRadius.lg);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors['surface.layer'],
-        borderRadius: radius,
-        boxShadow: elevation?.card,
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
+    final metaStyle = TextStyle(
+      fontSize: PircType.caption.size,
+      height: 18 / PircType.caption.size,
+      color: colors['text.muted'],
+    );
+    return ConversationCardFrame(
+      child: DecoratedBox(
+        key: const ValueKey('decision-card-surface'),
+        decoration: BoxDecoration(
+          color: colors['surface.layer'],
           borderRadius: radius,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Column(
+          boxShadow: elevation?.card,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 10,
+                children: [
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 2,
                     children: [
@@ -247,38 +289,36 @@ class DecisionCard extends StatelessWidget {
                         ),
                     ],
                   ),
-                ),
-                if (meta != null && meta!.isNotEmpty)
-                  Text(
-                    meta!,
-                    style: TextStyle(
-                      fontSize: PircType.caption.size,
-                      height: 18 / PircType.caption.size,
-                      color: colors['text.muted'],
+                  if (inlineMeta != null && inlineActionLabel != null)
+                    _InlineMetaAction(
+                      meta: inlineMeta!,
+                      label: inlineActionLabel!,
+                      onPressed: onInlineAction,
+                      metaStyle: metaStyle,
+                    )
+                  else if (inlineMeta != null && inlineMeta!.isNotEmpty)
+                    Text(inlineMeta!, style: metaStyle),
+                  if (meta != null && meta!.isNotEmpty)
+                    Text(meta!, style: metaStyle),
+                  ?actions,
+                  if (note != null)
+                    Text(
+                      note!,
+                      key: const ValueKey('card-waiting'),
+                      textAlign: TextAlign.end,
+                      style: metaStyle,
                     ),
-                  ),
-                ?actions,
-                if (note != null)
-                  Text(
-                    note!,
-                    key: const ValueKey('card-waiting'),
-                    textAlign: TextAlign.end,
-                    style: TextStyle(
-                      fontSize: PircType.caption.size,
-                      height: 18 / PircType.caption.size,
-                      color: colors['text.muted'],
+                  if (error != null)
+                    Text(
+                      error!,
+                      style: TextStyle(
+                        fontSize: PircType.caption.size,
+                        height: 18 / PircType.caption.size,
+                        color: colors['status.danger'],
+                      ),
                     ),
-                  ),
-                if (error != null)
-                  Text(
-                    error!,
-                    style: TextStyle(
-                      fontSize: PircType.caption.size,
-                      height: 18 / PircType.caption.size,
-                      color: colors['status.danger'],
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -287,7 +327,69 @@ class DecisionCard extends StatelessWidget {
   }
 }
 
-/// `d-act`: a decided card in one line, with ✓ when it went ahead.
+/// Meta text with one trailing button: side by side while they fit, otherwise
+/// the meta wraps above the button, which stays at the bottom trailing edge.
+class _InlineMetaAction extends StatelessWidget {
+  const _InlineMetaAction({
+    required this.meta,
+    required this.label,
+    required this.onPressed,
+    required this.metaStyle,
+  });
+
+  final String meta;
+  final String label;
+  final VoidCallback? onPressed;
+  final TextStyle metaStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final labelStyle = Theme.of(context).textTheme.labelLarge?.copyWith(
+      fontSize: PircType.buttonSmall.size,
+      fontWeight: FontWeight.w500,
+    );
+    final direction = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    double measure(String text, TextStyle? style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: direction,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      return painter.width;
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final buttonWidth = measure(label, labelStyle) + 29;
+        final fits =
+            measure(meta, metaStyle) + 12 + buttonWidth <= constraints.maxWidth;
+        final button = _Button(label, 'primary', onPressed);
+        if (fits) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: Text(meta, style: metaStyle)),
+              const SizedBox(width: 12),
+              button,
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            Text(meta, style: metaStyle),
+            Align(alignment: Alignment.centerRight, child: button),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// `d-act`: a decided card in one line, with a check when it went ahead.
 class DecidedLine extends StatelessWidget {
   const DecidedLine({
     super.key,
@@ -304,41 +406,57 @@ class DecidedLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
     final radius = BorderRadius.circular(PircRadius.md);
-    return Material(
-      color: colors['surface.subtle'],
-      borderRadius: radius,
-      child: InkWell(
-        borderRadius: radius,
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 40),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Row(
-              spacing: 8,
-              children: [
-                Text(
-                  ok ? '✓' : '✕',
-                  style: TextStyle(
-                    fontSize: PircType.caption.size,
-                    height: 18 / PircType.caption.size,
-                    fontWeight: FontWeight.w500,
-                    color: ok ? colors['text.success'] : colors['text.muted'],
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    text,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: PircType.meta.size,
-                      height: 19 / PircType.meta.size,
-                      color: colors['text.secondary'],
+    return ConversationCardFrame(
+      child: Material(
+        key: const ValueKey('decided-line-surface'),
+        color: colors['surface.subtle'],
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(
+            color: colors['line.default'],
+            width: PircSize.strokeBorder,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                spacing: 8,
+                children: [
+                  SizedBox(
+                    width: 16,
+                    height: 19,
+                    child: Center(
+                      child: ExcludeSemantics(
+                        child: Icon(
+                          ok ? LucideIcons.check : LucideIcons.x,
+                          size: 14,
+                          color: ok
+                              ? colors['text.success']
+                              : colors['text.muted'],
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                  Expanded(
+                    child: Text(
+                      text,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: PircType.meta.size,
+                        height: 19 / PircType.meta.size,
+                        color: colors['text.secondary'],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -442,22 +560,18 @@ class ApprovalCardView extends ConsumerWidget {
         approval.workTitle,
         if (approval.reason.isNotEmpty) approval.reason,
       ].join(' · '),
-      meta: [
-        approval.remainingMicros == null
-            ? l10n.approvalEstimateNoLimit(usd(approval.estimateMicros))
-            : l10n.approvalEstimate(
-                usd(approval.estimateMicros),
-                potName,
-                usd(approval.remainingMicros!),
-              ),
-        if (approval.contextTrust == 'external') l10n.trustExternalNote,
-      ].join('\n'),
+      meta: approval.contextTrust == 'external' ? l10n.trustExternalNote : null,
+      inlineMeta: approval.remainingMicros == null
+          ? l10n.approvalEstimateNoLimit(usd(approval.estimateMicros))
+          : l10n.approvalEstimate(
+              usd(approval.estimateMicros),
+              potName,
+              usd(approval.remainingMicros!),
+            ),
+      inlineActionLabel: l10n.cardReview,
+      onInlineAction: waiting ? null : open,
       onTap: waiting ? null : open,
       note: waiting ? l10n.savedStateWaiting : null,
-      actions: Align(
-        alignment: Alignment.centerRight,
-        child: _Button(l10n.cardReview, 'primary', waiting ? null : open),
-      ),
     );
   }
 }
