@@ -203,7 +203,7 @@ class _WorkListScreenState extends ConsumerState<WorkListScreen> {
                 PircSpacing.gutterPhone,
                 PircSpacing.stackXs,
                 PircSpacing.gutterPhone,
-                0,
+                PircSpacing.stackXs,
               ),
               child: Text(note, style: text.bodySmall),
             ),
@@ -287,29 +287,46 @@ class _GroupHeader extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             PircSpacing.gutterPhone,
-            PircSpacing.stackXl,
-            PircSpacing.gutterPhone,
             PircSpacing.stackSm,
+            PircSpacing.gutterPhone,
+            PircSpacing.stackXs,
           ),
-          child: Row(
-            children: [
-              Icon(
-                LucideIcons.folder,
-                size: PircSize.iconRow,
-                color: colors['text.secondary'],
-              ),
-              const SizedBox(width: PircSpacing.stackSm),
-              Expanded(
-                child: Text(
-                  group.name ?? l10n.noProject,
-                  style: text.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
-                  overflow: TextOverflow.ellipsis,
+          child: LayoutBuilder(
+            builder: (context, constraints) => Row(
+              children: [
+                Icon(
+                  LucideIcons.folder,
+                  size: PircSize.iconInline,
+                  color: colors['text.muted'],
                 ),
-              ),
-              Text(l10n.groupCount(group.items.length), style: text.bodyMedium),
-            ],
+                const SizedBox(width: PircSpacing.stackSm),
+                Expanded(
+                  child: Text(
+                    group.name ?? l10n.noProject,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.labelMedium,
+                  ),
+                ),
+                const SizedBox(width: PircSpacing.stackSm),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.4,
+                  ),
+                  child: Text(
+                    l10n.groupCount(group.items.length),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: text.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w400,
+                      letterSpacing: 0,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -382,7 +399,6 @@ class _WorkRowState extends ConsumerState<WorkRow> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final text = Theme.of(context).textTheme;
     final colors = PircColorTokens.of(context);
     final warning = colors['text.warning'];
     final secondary = colors['text.secondary'];
@@ -438,20 +454,24 @@ class _WorkRowState extends ConsumerState<WorkRow> {
     final settled = item is SessionItem && item.session.settled;
     final pinned = item is SessionItem && item.session.pinned;
     final content = Container(
+      constraints: const BoxConstraints(minHeight: 64),
       padding: const EdgeInsets.symmetric(
         horizontal: PircSpacing.gutterPhone,
-        vertical: PircSpacing.stackMd,
+        vertical: PircSpacing.stackSm,
       ),
       child: Opacity(
         opacity: settled ? 0.6 : 1,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text.rich(
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(
+                  child: Text.rich(
                     TextSpan(
                       children: [
                         if (pinned)
@@ -471,15 +491,24 @@ class _WorkRowState extends ConsumerState<WorkRow> {
                           text: item is SessionItem
                               ? sessionTitle(l10n, item.title)
                               : item.title,
-                          style: text.bodyLarge?.copyWith(
+                          style: TextStyle(
+                            fontSize: PircType.titleList.size,
+                            height:
+                                PircType.titleList.lineHeight! /
+                                PircType.titleList.size,
                             fontWeight: unread
                                 ? FontWeight.w600
                                 : FontWeight.w500,
+                            color: colors['text.primary'],
                           ),
                         ),
                         TextSpan(
                           text: '  $source',
-                          style: text.bodySmall?.copyWith(
+                          style: TextStyle(
+                            fontSize: PircType.caption.size,
+                            height:
+                                PircType.caption.lineHeight! /
+                                PircType.caption.size,
                             color: colors['text.muted'],
                           ),
                         ),
@@ -488,30 +517,44 @@ class _WorkRowState extends ConsumerState<WorkRow> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 2),
-                  Text.rich(
+                ),
+                const SizedBox(width: PircSpacing.stackSm),
+                Text(
+                  listTime(context, item.time, now: ref.read(clockProvider)()),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                    fontSize: PircType.captionSmall.size,
+                    height:
+                        PircType.captionSmall.lineHeight! /
+                        PircType.captionSmall.size,
+                    color: colors['text.muted'],
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Row(
+              spacing: PircSpacing.stackSm,
+              children: [
+                Expanded(
+                  child: Text.rich(
                     TextSpan(
                       children: state,
-                      style: text.bodyMedium?.copyWith(color: secondary),
+                      style: TextStyle(
+                        fontSize: PircType.bodySmall.size,
+                        height:
+                            PircType.bodySmall.lineHeight! /
+                            PircType.bodySmall.size,
+                        color: secondary,
+                      ),
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(width: PircSpacing.stackSm),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  listTime(context, item.time, now: ref.read(clockProvider)()),
-                  style: text.bodySmall?.copyWith(color: colors['text.muted']),
                 ),
-                if (item.needsYou) ...[
-                  const SizedBox(height: 4),
-                  NeedsYouIcon(l10n.needsYouPill),
-                ],
+                if (item.needsYou) NeedsYouIcon(l10n.needsYouPill),
               ],
             ),
           ],

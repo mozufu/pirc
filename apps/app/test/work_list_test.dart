@@ -38,12 +38,14 @@ Future<FakeGateway> _pumpWork(
   WidgetTester tester, {
   WorkFixture? fixture,
   double width = 375,
+  double height = 812,
 }) async {
   final gateway = (fixture ?? WorkFixture()).install();
   await pumpApp(
     tester,
     gateway: gateway,
     width: width,
+    height: height,
     location: '/work',
     overrides: [clockProvider.overrideWithValue(() => fixedNow)],
   );
@@ -265,6 +267,93 @@ void main() {
       find.byType(AdaptiveScaffold),
     );
     expect(scaffold.destinations[1].badge, 2);
+  });
+
+  testWidgets('work rows use compact 64 rows and quiet project headers', (
+    tester,
+  ) async {
+    await _pumpWork(tester);
+    final rows = find.byType(WorkRow);
+    expect(rows, findsWidgets);
+    for (final element in rows.evaluate()) {
+      final rect = tester.getRect(
+        find.byElementPredicate((candidate) => candidate == element),
+      );
+      expect(rect.height, closeTo(64, 0.01));
+    }
+
+    final colors = PircTheme.colors(Brightness.light);
+    final project = find.text('pirc mobile').first;
+    final title = tester.widget<Text>(project);
+    expect(title.style?.fontSize, PircType.labelSection.size);
+    expect(title.style?.fontWeight, FontWeight.w600);
+    expect(title.style?.color, colors['text.muted']);
+    final header = find
+        .ancestor(of: project, matching: find.byType(InkWell))
+        .first;
+    final folder = find.descendant(
+      of: header,
+      matching: find.byIcon(LucideIcons.folder),
+    );
+    final icon = tester.widget<Icon>(folder);
+    expect(icon.size, PircSize.iconInline);
+    expect(icon.color, colors['text.muted']);
+    final count = tester.widget<Text>(
+      find.descendant(of: header, matching: find.text('3')).first,
+    );
+    expect(count.style?.fontSize, PircType.labelSection.size);
+    expect(count.style?.fontWeight, FontWeight.w400);
+  });
+
+  testWidgets('work rows and project headers stay in bounds at 320 with 200% '
+      'text', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pumpWork(tester, width: 320, height: 1800);
+    expect(tester.takeException(), isNull);
+    final rows = find.byType(WorkRow);
+    expect(rows, findsWidgets);
+    for (final element in rows.evaluate()) {
+      final row = find.byElementPredicate((candidate) => candidate == element);
+      final rect = tester.getRect(row);
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(320));
+      expect(rect.height, greaterThanOrEqualTo(64));
+      for (final child in tester.widgetList<Text>(
+        find.descendant(of: row, matching: find.byType(Text)),
+      )) {
+        final textFinder = find.byWidget(child);
+        if (textFinder.evaluate().isEmpty) continue;
+        final textRect = tester.getRect(textFinder.first);
+        expect(textRect.left, greaterThanOrEqualTo(rect.left));
+        expect(textRect.right, lessThanOrEqualTo(rect.right));
+      }
+      final marks = find.descendant(
+        of: row,
+        matching: find.byType(NeedsYouIcon),
+      );
+      if (marks.evaluate().isNotEmpty) {
+        final markRect = tester.getRect(marks.first);
+        expect(markRect.right, lessThanOrEqualTo(rect.right - 16));
+        expect(markRect.bottom, lessThanOrEqualTo(rect.bottom));
+      }
+    }
+    for (final project in find.text('pirc mobile').evaluate()) {
+      final header = find
+          .ancestor(
+            of: find.byElementPredicate((candidate) => candidate == project),
+            matching: find.byType(InkWell),
+          )
+          .first;
+      final rect = tester.getRect(header);
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(320));
+      final titleRect = tester.getRect(
+        find.byElementPredicate((candidate) => candidate == project),
+      );
+      expect(titleRect.left, greaterThanOrEqualTo(rect.left));
+      expect(titleRect.right, lessThanOrEqualTo(rect.right));
+    }
   });
 
   testWidgets('effect approvals keep gold text without a diamond', (
