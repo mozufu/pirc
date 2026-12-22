@@ -13,6 +13,7 @@ on:
       - pubspec.lock
       - docs/design/tokens.json
       - fixtures/timeline/**
+      - fixtures/push-targets/**
       - .github/workflows/client.yml
   pull_request:
     paths:
@@ -22,6 +23,7 @@ on:
       - pubspec.lock
       - docs/design/tokens.json
       - fixtures/timeline/**
+      - fixtures/push-targets/**
       - .github/workflows/client.yml
   workflow_dispatch:
 

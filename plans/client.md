@@ -351,9 +351,20 @@ Marked **done** below; the rest stays for M11.
   and no request to another host. `frame-ancestors` and the other headers stay in the
   web server (nginx module, deploy docs).
 - **Done.** Service worker: Flutter's generated one stays disabled; the app's own
-  `sw.js` keeps the app shell (see "Cached first paint and the app shell"). It has no
-  Web Push handlers: those are still to be ported from the old `apps/web/public/sw.js`
-  (deleted 2026-12-10; see `065e3560`) if Web Push is added in M11.
+  `sw.js` keeps the app shell (see "Cached first paint and the app shell") and
+  handles Web Push (next bullet).
+- **Done.** Web Push in the worker (M11; the subscription and its settings are still
+  to come, so no browser receives a push yet). A push shows the Gateway's title and
+  body, or their Traditional Chinese wording once the page has told the worker that
+  the app is in Chinese; an answer elsewhere closes the question's notification; a
+  push about the session on screen is not shown. A click opens the hash route that
+  the Android app would open (`fixtures/push-targets/targets.json`), in an open
+  window if there is one. The worker does not see hash routes, so it asks the focused
+  window which page it shows. It keeps the language and the IDs of answered
+  questions in a cache of its own (`pirc-push-v1`: 500 answers, two days), never
+  message text. A push with nothing to show, with no window visible and no
+  notification on screen, shows a silent one that closes itself, so that the browser
+  does not put up its own.
 - **Done.** nginx: `Cache-Control: no-cache` for every file (Flutter's output has no
   content-hashed names, so there is no long-cache class), and no validators for
   `index.html`, `flutter_bootstrap.js`, `flutter.js`, `version.json`, `manifest.json`

@@ -1,0 +1,295 @@
+{
+  "comment": "What a push opens, shared by the Web service worker (scripts/test/web-sw.test.ts), the app (apps/app/test/push_targets_test.dart) and the Android app (PushNoteTest.kt). `push` is a payload as the Gateway writes it, `open` the target a click names (the Android app's OpenTarget), `location` the page it opens (NotificationOpen.location), null when the app just opens.",
+  "cases": [
+    {
+      "name": "a question of an agent",
+      "push": {
+        "title": "Fix the build is waiting for you",
+        "body": "",
+        "tag": "interaction:7331:3:7131",
+        "target": {
+          "sessionId": "s1"
+        },
+        "at": 1766400000000,
+        "category": "needs_you",
+        "kind": "interaction_created",
+        "sessionId": "s1",
+        "interactionId": "q1",
+        "interactionEpoch": "3"
+      },
+      "open": {
+        "type": "question",
+        "sessionId": "s1",
+        "interactionId": "q1",
+        "epoch": "3"
+      },
+      "location": "/notification?session=s1&interaction=q1&epoch=3"
+    },
+    {
+      "name": "a scheduled run that has a session",
+      "push": {
+        "title": "Nightly failed",
+        "body": "",
+        "tag": "session:s2",
+        "target": {
+          "sessionId": "s2"
+        },
+        "at": 1766400000000,
+        "category": "needs_you"
+      },
+      "open": {
+        "type": "session",
+        "sessionId": "s2"
+      },
+      "location": "/work?open=s2"
+    },
+    {
+      "name": "a missed scheduled run",
+      "push": {
+        "title": "Nightly was missed",
+        "body": "",
+        "tag": "run:r1",
+        "target": {
+          "schedules": true,
+          "scheduleId": "c1",
+          "runId": "r1"
+        },
+        "at": 1766400000000,
+        "category": "needs_you"
+      },
+      "open": {
+        "type": "run",
+        "scheduleId": "c1",
+        "runId": "r1",
+        "action": "view"
+      },
+      "location": "/calendar?open=run%3Ar1"
+    },
+    {
+      "name": "a schedule without a run",
+      "push": {
+        "title": "A schedule",
+        "body": "",
+        "tag": "schedule:c1",
+        "target": {
+          "schedules": true,
+          "scheduleId": "c1"
+        },
+        "at": 1766400000000
+      },
+      "open": {
+        "type": "schedules"
+      },
+      "location": "/calendar"
+    },
+    {
+      "name": "the test notification",
+      "push": {
+        "title": "pirc notifications work",
+        "body": "",
+        "tag": "test",
+        "target": {
+          "schedules": true
+        },
+        "at": 1766400000000
+      },
+      "open": {
+        "type": "settings"
+      },
+      "location": "/settings/notifications"
+    },
+    {
+      "name": "a calendar reminder",
+      "push": {
+        "title": "Event reminder: Review",
+        "body": "",
+        "tag": "calendar:e1:2026-12-22T09:00",
+        "target": {
+          "calendar": true,
+          "eventId": "e1",
+          "occurrenceStart": "2026-12-22T09:00",
+          "date": "2026-12-22",
+          "startAt": 1766394000000
+        },
+        "at": 1766400000000,
+        "category": "calendar"
+      },
+      "open": {
+        "type": "calendar",
+        "eventId": "e1",
+        "occurrenceStart": "2026-12-22T09:00"
+      },
+      "location": "/calendar?open=event%3Ae1%3A2026-12-22T09%3A00"
+    },
+    {
+      "name": "a calendar target without an occurrence",
+      "push": {
+        "title": "Event reminder: Review",
+        "body": "",
+        "tag": "calendar:e1",
+        "target": {
+          "calendar": true,
+          "eventId": "e1"
+        },
+        "at": 1766400000000,
+        "category": "calendar"
+      },
+      "open": {
+        "type": "calendar",
+        "eventId": "e1"
+      },
+      "location": "/calendar"
+    },
+    {
+      "name": "a pot's request to use a model",
+      "push": {
+        "title": "Butler asks to use a model",
+        "body": "",
+        "tag": "approval:a1",
+        "target": {
+          "approvalId": "a1"
+        },
+        "at": 1766400000000,
+        "category": "needs_you"
+      },
+      "open": {
+        "type": "approval",
+        "approvalId": "a1"
+      },
+      "location": "/work?approval=a1"
+    },
+    {
+      "name": "a pot's request for more budget",
+      "push": {
+        "title": "Butler asks for more budget",
+        "body": "",
+        "tag": "budget-request:b1",
+        "target": {
+          "budgetRequestId": "b1"
+        },
+        "at": 1766400000000,
+        "category": "needs_you"
+      },
+      "open": {
+        "type": "budget",
+        "budgetRequestId": "b1"
+      },
+      "location": "/chat?budget=b1"
+    },
+    {
+      "name": "an effect approval, which also names its pot",
+      "push": {
+        "title": "Butler needs your approval",
+        "body": "",
+        "tag": "effect-approval:x1",
+        "target": {
+          "effectApprovalId": "x1",
+          "potId": "p1"
+        },
+        "at": 1766400000000,
+        "category": "needs_you"
+      },
+      "open": {
+        "type": "effectApproval",
+        "effectApprovalId": "x1"
+      },
+      "location": "/chat?effectApproval=x1"
+    },
+    {
+      "name": "a pot's reply in a thread",
+      "push": {
+        "title": "Butler replied",
+        "body": "",
+        "tag": "thread:t1",
+        "target": {
+          "potId": "p1",
+          "threadId": "t1"
+        },
+        "at": 1766400000000,
+        "category": "done"
+      },
+      "open": {
+        "type": "thread",
+        "potId": "p1",
+        "threadId": "t1"
+      },
+      "location": "/chat?open=t1"
+    },
+    {
+      "name": "an ID with characters an address must encode",
+      "push": {
+        "title": "Butler replied",
+        "body": "",
+        "tag": "thread:odd",
+        "target": {
+          "potId": "p1",
+          "threadId": "t 1&x=2#/?é%+中"
+        },
+        "at": 1766400000000,
+        "category": "done"
+      },
+      "open": {
+        "type": "thread",
+        "potId": "p1",
+        "threadId": "t 1&x=2#/?é%+中"
+      },
+      "location": "/chat?open=t+1%26x%3D2%23%2F%3F%C3%A9%25%2B%E4%B8%AD"
+    },
+    {
+      "name": "an observation a pot noticed",
+      "push": {
+        "title": "Butler noticed something",
+        "body": "",
+        "tag": "pot-notification:n1",
+        "target": {
+          "activityNotificationId": "n1"
+        },
+        "at": 1766400000000,
+        "category": "done"
+      },
+      "open": {
+        "type": "activityNotification",
+        "activityNotificationId": "n1"
+      },
+      "location": "/activity?notification=n1"
+    },
+    {
+      "name": "the summary",
+      "push": {
+        "title": "2 new updates",
+        "body": "",
+        "tag": "summary",
+        "target": {
+          "activity": true,
+          "summary": {
+            "count": 2,
+            "categories": {
+              "done": 2
+            }
+          }
+        },
+        "at": 1766400000000
+      },
+      "open": {
+        "type": "activity"
+      },
+      "location": "/activity"
+    },
+    {
+      "name": "a target this app does not know",
+      "push": {
+        "title": "Something new",
+        "body": "",
+        "tag": "new:1",
+        "target": {
+          "somethingId": "z"
+        },
+        "at": 1766400000000
+      },
+      "open": {
+        "type": "app"
+      },
+      "location": null
+    }
+  ]
+}

@@ -1,8 +1,9 @@
-// The Web app shell's service worker (apps/app/web/sw.js, filled in for a build by
-// apps/app/tool/generate_web_sw.py): what it stores, what it never touches, and when
-// a new build takes over. The worker runs here in a small stand-in for the browser's
-// worker scope (a cache store, a fetch that is told what to answer, timers that are
-// fired by hand).
+// The Web app's service worker (apps/app/web/sw.js, filled in for a build by
+// apps/app/tool/generate_web_sw.py): what it stores, what it never touches, when a
+// new build takes over, and its Web Push part (what a push shows, what a click
+// opens). The worker runs here in a small stand-in for the browser's worker scope (a
+// cache store, a fetch that is told what to answer, timers that are fired by hand,
+// windows and notifications).
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -121,9 +122,56 @@ class FakeCache {
   async match(key: string | { url: string }, options: { ignoreSearch?: boolean } = {}) {
     const url = typeof key === 'string' ? key : key.url;
     const strip = (value: string) => (options.ignoreSearch ? value.split('?')[0]! : value);
-    for (const [stored, response] of this.items) if (strip(stored) === strip(url)) return response;
+    // A fresh copy each time, as a browser's cache gives one.
+    for (const [stored, response] of this.items)
+      if (strip(stored) === strip(url)) return response.clone();
     return undefined;
   }
+  async keys() {
+    return [...this.items.keys()].map((url) => ({ url }));
+  }
+  async delete(key: string | { url: string }) {
+    return this.items.delete(typeof key === 'string' ? key : key.url);
+  }
+}
+
+type Shown = { title: string; body?: string; tag?: string; data?: any; [key: string]: any };
+
+/** A window of the origin, as the worker sees it, answering like the app. */
+type FakeWindow = {
+  url: string;
+  focused: boolean;
+  visibilityState: 'visible' | 'hidden';
+  frameType: 'top-level' | 'nested';
+  posted: any[];
+  focus: () => Promise<void>;
+  postMessage: (message: any, ports?: any[]) => void;
+};
+
+function appWindow(
+  route: string | null,
+  over: Partial<FakeWindow> & { focusFails?: boolean } = {},
+): FakeWindow & { focusCalls: number } {
+  const window = {
+    // The address it was opened at: it does not follow the app's hash routes.
+    url: `${ORIGIN}/`,
+    focused: true,
+    visibilityState: 'visible' as const,
+    frameType: 'top-level' as const,
+    posted: [] as any[],
+    focusCalls: 0,
+    focus: async () => {
+      window.focusCalls++;
+      if (over.focusFails) throw new Error('not allowed');
+    },
+    postMessage: (message: any, ports: any[] = []) => {
+      if (message.type === 'pirc:where') {
+        if (route !== null) ports[0].postMessage({ location: route });
+      } else window.posted.push(message);
+    },
+    ...over,
+  };
+  return window;
 }
 
 /** A browser-like worker scope with the worker's code loaded into it. */
@@ -133,14 +181,39 @@ function scope(code: string, answers: (url: string, request: any) => Reply | Err
   const timers: { fn: (...a: unknown[]) => void; ms: number; args: unknown[] }[] = [];
   const listeners = new Map<string, (event: any) => void>();
   const calls: string[] = [];
+  const notifications: Shown[] = [];
+  /** Every showNotification call, closed ones included. */
+  const shown: Shown[] = [];
+  const windows: FakeWindow[] = [];
+  const opened: string[] = [];
   const self: any = {
     location: { origin: ORIGIN },
     registration: {
       scope: `${ORIGIN}/`,
       unregister: async () => void calls.push('unregister'),
+      showNotification: async (title: string, options: Record<string, unknown> = {}) => {
+        const notification: Shown = {
+          ...options,
+          title,
+          close: () => {
+            const at = notifications.indexOf(notification);
+            if (at >= 0) notifications.splice(at, 1);
+          },
+        };
+        const same = notifications.findIndex((n) => options.tag && n.tag === options.tag);
+        if (same >= 0) notifications.splice(same, 1);
+        notifications.push(notification);
+        shown.push(notification);
+      },
+      getNotifications: async ({ tag }: { tag?: string } = {}) =>
+        notifications.filter((n) => tag === undefined || n.tag === tag),
     },
     skipWaiting: () => void calls.push('skipWaiting'),
-    clients: { claim: () => void calls.push('claim') },
+    clients: {
+      claim: () => void calls.push('claim'),
+      matchAll: async () => [...windows],
+      openWindow: async (url: string) => void opened.push(url),
+    },
     addEventListener: (type: string, fn: (event: any) => void) => void listeners.set(type, fn),
   };
   const caches = {
@@ -164,7 +237,10 @@ function scope(code: string, answers: (url: string, request: any) => Reply | Err
     fetch: fetchImpl,
     URL,
     Request,
+    Response,
     Headers,
+    TextEncoder,
+    MessageChannel,
     Promise,
     Error,
     setTimeout: (fn: (...a: unknown[]) => void, ms: number, ...args: unknown[]) => {
@@ -196,7 +272,46 @@ function scope(code: string, answers: (url: string, request: any) => Reply | Err
     ...over,
   });
 
-  return { stores, fetched, timers, calls, dispatch, request };
+  /** A push with [payload] as its JSON; a string is sent as it is. */
+  const push = (payload: unknown) =>
+    dispatch('push', {
+      data:
+        payload === null
+          ? null
+          : {
+              json: () =>
+                typeof payload === 'string' ? JSON.parse(payload) : structuredClone(payload),
+            },
+    });
+
+  const click = (notification: Shown) => dispatch('notificationclick', { notification });
+
+  /** Fires (once) every timer set for `ms`. */
+  async function fire(ms: number) {
+    for (const timer of timers.filter((t) => t.ms === ms)) {
+      timers[timers.indexOf(timer)] = { fn: () => {}, ms: 0, args: [] };
+      await timer.fn(...timer.args);
+    }
+  }
+
+  const evaluate = (expression: string) => vm.runInContext(expression, context);
+
+  return {
+    stores,
+    fetched,
+    timers,
+    calls,
+    notifications,
+    shown,
+    windows,
+    opened,
+    dispatch,
+    request,
+    push,
+    click,
+    fire,
+    evaluate,
+  };
 }
 
 const files = (url: string) => reply(`network ${new URL(url).pathname}`);
@@ -273,7 +388,9 @@ describe('the worker file of a plain development run', () => {
     const s = scope(template, server());
     await s.dispatch('install');
     await s.dispatch('message', { data: { type: 'pirc:take-over' } });
+    await s.push({ title: 'x', tag: 'test', target: {} });
     expect(s.fetched).toEqual([]);
+    expect(s.shown).toEqual([]);
     await s.dispatch('activate');
     expect(s.calls).toEqual(['unregister']);
     expect((await s.dispatch('fetch', { request: s.request('/main.dart.js') })).handled).toBe(
@@ -454,5 +571,501 @@ describe('what it answers', () => {
       request: s.request('/chat', { mode: 'navigate' }),
     });
     expect(await refusal(answered)).toContain('Failed to fetch');
+  });
+});
+
+// ---- Web Push ---------------------------------------------------------------
+
+const hex = (text: string) => Buffer.from(text).toString('hex');
+const questionTag = (session: string, epoch: string, interaction: string) =>
+  `interaction:${hex(session)}:${epoch}:${hex(interaction)}`;
+
+/** A question as the Gateway pushes it. */
+function question(over: Record<string, unknown> = {}) {
+  return {
+    title: 'Fix the build is waiting for you',
+    body: 'It needs your answer to go on.',
+    tag: questionTag('s1', '3', 'q1'),
+    target: { sessionId: 's1' },
+    at: 1766400000000,
+    category: 'needs_you',
+    lockScreen: 'title',
+    kind: 'interaction_created',
+    sessionId: 's1',
+    interactionId: 'q1',
+    interactionEpoch: '3',
+    sessionName: 'Fix the build',
+    ...over,
+  };
+}
+const answered = (over: Record<string, unknown> = {}) =>
+  question({ title: '', body: '', kind: 'interaction_answered', ...over });
+const refresh = () => ({
+  title: '',
+  body: '',
+  tag: 'session:s1',
+  target: { sessionId: 's1' },
+  at: 1,
+  kind: 'interaction_refresh',
+  sessionId: 's1',
+});
+const potReply = (over: Record<string, unknown> = {}) => ({
+  title: 'Butler replied',
+  body: 'Open the thread to read it.',
+  tag: 'thread:t1',
+  target: { potId: 'p1', threadId: 't1' },
+  at: 2,
+  category: 'done',
+  text: { key: 'potReplied', args: { pot: 'Butler' } },
+  ...over,
+});
+
+const chinese = { data: { type: 'pirc:language', language: 'zh-TW' } };
+/** A window that is visible and shows nothing about any session. */
+const elsewhere = () => appWindow('/chat', { focused: false });
+
+describe('a push', () => {
+  it('shows a question under its exact tag, in English as sent', async () => {
+    const s = scope(source, server());
+    await s.push(question());
+    expect(s.notifications).toHaveLength(1);
+    const [shown] = s.notifications;
+    expect(shown!.title).toBe('Fix the build is waiting for you');
+    expect(shown!.body).toBe('It needs your answer to go on.');
+    expect(shown!.tag).toBe(questionTag('s1', '3', 'q1'));
+    expect(shown!.silent).toBe(false);
+    expect(shown!.renotify).toBe(true);
+    expect(shown!.timestamp).toBe(1766400000000);
+    expect(shown!.icon).toBe(`${ORIGIN}/icons/Icon-192.png`);
+    expect(shown!.data).toEqual({
+      open: { type: 'question', sessionId: 's1', interactionId: 'q1', epoch: '3' },
+    });
+    expect(s.fetched).toEqual([]);
+  });
+
+  it('shows a pot target and a schedule target', async () => {
+    const s = scope(source, server());
+    await s.push(potReply());
+    await s.push({
+      title: 'Nightly was missed',
+      body: 'Allow it to run it now, or dismiss it.',
+      tag: 'run:r1',
+      target: { schedules: true, scheduleId: 'c1', runId: 'r1' },
+      at: 3,
+    });
+    expect(s.notifications.map((n) => [n.title, n.data.open])).toEqual([
+      ['Butler replied', { type: 'thread', potId: 'p1', threadId: 't1' }],
+      ['Nightly was missed', { type: 'run', scheduleId: 'c1', runId: 'r1', action: 'view' }],
+    ]);
+  });
+
+  it('is shown without sound during quiet hours', async () => {
+    const s = scope(source, server());
+    await s.push(potReply({ silent: true, lockScreen: 'hidden' }));
+    expect(s.notifications[0]!.silent).toBe(true);
+    expect(s.notifications[0]!.renotify).toBe(false);
+  });
+
+  it('is worded in Traditional Chinese once the page said so, and remembers it', async () => {
+    const s = scope(source, server());
+    await s.dispatch('message', chinese);
+    await s.push(question({ sessionName: 'New session' }));
+    await s.push(potReply());
+    await s.push({
+      title: 'Event reminder: Review',
+      body: 'This event starts at 2026-12-22 09:00 (Asia/Taipei).',
+      tag: 'calendar:e1',
+      target: { calendar: true, eventId: 'e1' },
+      text: {
+        key: 'calendarStarts',
+        args: { event: 'Review', when: '2026-12-22 09:00', timezone: 'Asia/Taipei' },
+      },
+    });
+    await s.push({
+      title: '2 new updates',
+      body: 'a, b',
+      tag: 'summary',
+      target: { activity: true, summary: { count: 2 } },
+    });
+    await s.push({
+      title: 'pirc notifications work',
+      body: 'Scheduled runs and anything waiting for you will show up here.',
+      tag: 'test',
+      target: { schedules: true },
+    });
+    expect(s.notifications.map((n) => [n.title, n.body])).toEqual([
+      ['新對話 正在等你回覆', '需要你的回答才能繼續。'],
+      ['Butler 回覆了', '開啟對話閱讀。'],
+      ['事件提醒：Review', '這個事件將於 2026-12-22 09:00 開始（Asia/Taipei）。'],
+      ['2 則新動態', 'a, b'],
+      ['pirc 通知正常運作', '排程執行和等你處理的事都會顯示在這裡。'],
+    ]);
+
+    // The browser stopped the worker and started it again: only the caches stay.
+    const later = scope(source, server());
+    for (const [name, cache] of s.stores) later.stores.set(name, cache);
+    await later.push(potReply());
+    expect(later.notifications[0]!.title).toBe('Butler 回覆了');
+    await later.dispatch('message', { data: { type: 'pirc:language', language: 'en' } });
+    await later.push(potReply({ tag: 'thread:t2' }));
+    expect(later.notifications[1]!.title).toBe('Butler replied');
+  });
+
+  it('keeps the English words for a key or an argument it does not have', async () => {
+    const s = scope(source, server());
+    await s.dispatch('message', chinese);
+    for (const [tag, text] of [
+      ['1', { key: 'potDidSomethingNew', args: { pot: 'Butler' } }],
+      ['2', { key: 'potReplied', args: {} }],
+      ['3', { key: 'toString', args: {} }],
+      ['4', { key: 'potReplied', args: { pot: { nested: true } } }],
+    ] as const)
+      await s.push({ title: 'As sent', body: 'Also as sent', tag, target: {}, text });
+    expect(s.notifications.map((n) => `${n.title}/${n.body}`)).toEqual(
+      Array(4).fill('As sent/Also as sent'),
+    );
+  });
+
+  it('keeps its language when a message holds another value', async () => {
+    const s = scope(source, server());
+    await s.dispatch('message', chinese);
+    for (const language of [undefined, 'fr', 7, { zh: true }])
+      await s.dispatch('message', { data: { type: 'pirc:language', language } });
+    await s.push(potReply());
+    expect(s.notifications[0]!.title).toBe('Butler 回覆了');
+  });
+});
+
+describe('an answer and a refresh', () => {
+  it('closes the question that was answered elsewhere, and no other', async () => {
+    const s = scope(source, server());
+    s.windows.push(elsewhere());
+    await s.push(question());
+    await s.push(
+      question({ tag: questionTag('s1', '3', 'q2'), interactionId: 'q2', title: 'Another' }),
+    );
+    await s.push(answered());
+    expect(s.notifications.map((n) => n.title)).toEqual(['Another']);
+  });
+
+  it('does not ask a question that was answered before its push arrived', async () => {
+    const s = scope(source, server());
+    s.windows.push(elsewhere());
+    await s.push(answered());
+    await s.push(question());
+    expect(s.shown).toEqual([]);
+    // Another epoch of the same question is another question.
+    await s.push(question({ tag: questionTag('s1', '4', 'q1'), interactionEpoch: '4' }));
+    expect(s.notifications).toHaveLength(1);
+  });
+
+  it('handles an answer that arrives while its question is being shown', async () => {
+    const s = scope(source, server());
+    s.windows.push(elsewhere());
+    await Promise.all([s.push(question()), s.push(answered())]);
+    expect(s.notifications).toEqual([]);
+  });
+
+  it('shows nothing for a refresh, and leaves the questions on screen', async () => {
+    const s = scope(source, server());
+    await s.push(question());
+    await s.push(refresh());
+    expect(s.shown).toHaveLength(1);
+    expect(s.notifications).toHaveLength(1);
+  });
+
+  it('remembers IDs and times only, at most 500 answers of the last two days', async () => {
+    const s = scope(source, server());
+    s.windows.push(elsewhere());
+    await s.dispatch('message', chinese);
+    await s.push(question());
+    await s.push(answered());
+    const memory = s.stores.get('pirc-push-v1')!;
+    for (const [url, response] of memory.items)
+      expect(`${url} ${await (response as unknown as Response).clone().text()}`).toMatch(
+        /^https:\/\/app\.test\/__pirc_push__\/(language zh-TW|answered\/interaction\/[0-9a-f]+\/\d+\/[0-9a-f]+ \d+)$/,
+      );
+
+    const prefix = `${ORIGIN}/__pirc_push__/answered/`;
+    const old = `${prefix}interaction/00/0/00`;
+    const stored = (body: string) => new Response(body) as unknown as Reply;
+    memory.items.set(old, stored('1'));
+    for (let i = 0; i < 520; i++)
+      memory.items.set(`${prefix}fill/${i}`, stored(String(Date.now() - 1000 - i)));
+    await s.push(answered({ interactionId: 'q9', tag: questionTag('s1', '3', 'q9') }));
+    expect([...memory.items.keys()].filter((key) => key.startsWith(prefix))).toHaveLength(500);
+    expect(memory.items.has(old)).toBe(false);
+    // The answer just given is among those kept, and so is the language.
+    expect(memory.items.has(`${prefix}interaction/${hex('s1')}/3/${hex('q9')}`)).toBe(true);
+    expect(memory.items.has(`${ORIGIN}/__pirc_push__/language`)).toBe(true);
+  });
+
+  it('keeps what it remembers across a new build', async () => {
+    const s = scope(source, server());
+    await s.dispatch('message', chinese);
+    await s.dispatch('activate');
+    expect(s.stores.has('pirc-push-v1')).toBe(true);
+  });
+});
+
+describe('a push that shows nothing', () => {
+  it('leaves a silent notification for a moment when no window is visible', async () => {
+    for (const payload of [answered(), refresh(), null, 'not JSON']) {
+      const s = scope(source, server());
+      s.windows.push(appWindow('/chat', { visibilityState: 'hidden', focused: false }));
+      await s.push(payload);
+      expect(s.notifications.map((n) => [n.title, n.tag, n.silent])).toEqual([
+        ['pirc', 'pirc:background', true],
+      ]);
+      // It is still there when the push is handled, which is when Chrome looks.
+      await s.fire(2000);
+      expect(s.notifications).toEqual([]);
+    }
+  });
+
+  it('does not while a window is visible, or a notification is on screen', async () => {
+    const visible = scope(source, server());
+    visible.windows.push(elsewhere());
+    await visible.push(answered());
+    expect(visible.shown).toEqual([]);
+
+    const busy = scope(source, server());
+    await busy.push(potReply());
+    await busy.push(refresh());
+    expect(busy.shown).toHaveLength(1);
+  });
+});
+
+describe('the session on screen', () => {
+  /** Whether a push for session s1 is held back while `window` is open. */
+  async function heldBack(window: FakeWindow, payload: unknown = question()) {
+    const s = scope(source, server());
+    s.windows.push(window);
+    await s.push(payload);
+    return s.shown.every((n) => n.tag === 'pirc:background');
+  }
+
+  it('is not notified about, by the page the window says it shows', async () => {
+    expect(await heldBack(appWindow('/work?open=s1'))).toBe(true);
+    expect(await heldBack(appWindow('/work?open=s1&side=panel%3Afiles'))).toBe(true);
+    expect(await heldBack(appWindow('/notification?session=s1&interaction=q0&epoch=1'))).toBe(true);
+    // A run of a schedule that waits for an answer names its session too.
+    const run = {
+      title: 'Nightly is waiting for you',
+      tag: 'session:s1',
+      target: { sessionId: 's1' },
+    };
+    expect(await heldBack(appWindow('/work?open=s1'), run)).toBe(true);
+  });
+
+  it('is notified about when the user is not looking at it', async () => {
+    for (const window of [
+      appWindow('/work?open=s2'),
+      appWindow('/work'),
+      appWindow('/chat?open=s1'),
+      appWindow('/work?open=s1', { focused: false }),
+      appWindow('/work?open=s1', { visibilityState: 'hidden' }),
+      // The window's address alone says nothing about the app's page.
+      appWindow('', { url: `${ORIGIN}/#/work?open=s1` }),
+    ])
+      expect(await heldBack(window)).toBe(false);
+  });
+
+  it('is notified about when the window does not answer', async () => {
+    const s = scope(source, server());
+    s.windows.push(appWindow(null));
+    const pushed = s.push(question());
+    while (!s.timers.some((t) => t.ms === 1000))
+      await new Promise((resolve) => setImmediate(resolve));
+    await s.fire(1000);
+    await pushed;
+    expect(s.notifications).toHaveLength(1);
+  });
+});
+
+describe('a click', () => {
+  async function clicked(windows: FakeWindow[], payload: unknown = question()) {
+    const s = scope(source, server());
+    await s.push(payload);
+    s.windows.push(...windows);
+    await s.click(s.notifications[0]!);
+    expect(s.notifications).toEqual([]);
+    return s;
+  }
+  const target = { type: 'question', sessionId: 's1', interactionId: 'q1', epoch: '3' };
+
+  it('focuses an open window and posts it the target', async () => {
+    const hidden = appWindow('/chat', { focused: false, visibilityState: 'hidden' });
+    const front = appWindow('/chat');
+    const s = await clicked([hidden, front]);
+    expect(front.focusCalls).toBe(1);
+    expect(front.posted).toEqual([{ type: 'pirc:open', target: JSON.stringify(target) }]);
+    expect(hidden.posted).toEqual([]);
+    expect(s.opened).toEqual([]);
+  });
+
+  it('posts the target even when the browser does not let it focus', async () => {
+    const window = appWindow('/chat', { focused: false, focusFails: true });
+    await clicked([window]);
+    expect(window.posted).toHaveLength(1);
+  });
+
+  it('opens a window at the location when there is none to use', async () => {
+    const others = [
+      // The two approval pages, a frame and an address the worker never handles.
+      appWindow('/', { url: `${ORIGIN}/?pair=abc` }),
+      appWindow('/', { url: `${ORIGIN}/?nativeManagement=abc` }),
+      appWindow('/', { frameType: 'nested' }),
+      appWindow(null, { url: `${ORIGIN}/api/export` }),
+    ];
+    for (const windows of [[], others]) {
+      const s = await clicked(windows);
+      expect(s.opened).toEqual([`${ORIGIN}/#/notification?session=s1&interaction=q1&epoch=3`]);
+    }
+    expect(others.flatMap((w) => w.posted)).toEqual([]);
+  });
+
+  it('only opens the app for a target it does not know', async () => {
+    const unknown = { title: 'Something', tag: 'new', target: { url: 'https://elsewhere.test/' } };
+    const window = appWindow('/chat', { focused: false });
+    const s = await clicked([window], unknown);
+    expect(window.focusCalls).toBe(1);
+    expect(window.posted).toEqual([]);
+    expect(s.opened).toEqual([]);
+    expect((await clicked([], unknown)).opened).toEqual([`${ORIGIN}/`]);
+  });
+
+  it("only ever opens the app's own pages, whatever a notification holds", async () => {
+    for (const data of [
+      undefined,
+      null,
+      'https://elsewhere.test/',
+      { open: 'https://elsewhere.test/' },
+      { open: { type: 'session', sessionId: '//elsewhere.test/?a=1#b' } },
+      { open: { type: '../..', location: 'https://elsewhere.test/' } },
+      { open: { type: 'session', sessionId: '\ud800' } },
+    ]) {
+      const s = scope(source, server());
+      await s.click({ title: 'x', data, close: () => {} });
+      expect(s.opened).toHaveLength(1);
+      const opened = new URL(s.opened[0]!);
+      expect(`${opened.origin}${opened.pathname}${opened.search}`).toBe(`${ORIGIN}/`);
+    }
+  });
+});
+
+describe('a malformed payload', () => {
+  it('does not throw', async () => {
+    for (const payload of [
+      null,
+      'not JSON',
+      '7',
+      '"text"',
+      '[1,2]',
+      {},
+      { title: 7, tag: 3, target: 'x', at: 'now' },
+      { title: 'x', tag: 'x', target: null, text: { key: { toString: 1 }, args: 'no' } },
+      { title: 'x', tag: 'x', at: 1e300, target: { sessionId: ['s1'] } },
+      { title: 'x', target: { summary: null }, tag: 'summary' },
+      question({ sessionId: { toString: 1 } }),
+      question({ interactionEpoch: { toString: 1 } }),
+      question({ sessionId: 'x'.repeat(600) }),
+      { ...answered(), tag: 'thread:t1' },
+    ]) {
+      const s = scope(source, server());
+      await s.dispatch('message', chinese);
+      await s.push(payload);
+      for (const shown of s.notifications)
+        expect(shown.data?.open?.type === 'question').toBe(false);
+    }
+  });
+
+  it('does not show a question whose tag disagrees with its IDs', async () => {
+    const s = scope(source, server());
+    await s.push(question({ tag: 'interaction:00:3:00' }));
+    expect(s.notifications.map((n) => n.tag)).toEqual(['pirc:background']);
+  });
+});
+
+describe('the table shared with the app and the Android app', () => {
+  const table = JSON.parse(
+    readFileSync(path.join(repo, 'fixtures/push-targets/targets.json'), 'utf8'),
+  ) as { cases: { name: string; push: unknown; open: unknown; location: string | null }[] };
+
+  it('is not empty', () => expect(table.cases.length).toBeGreaterThan(10));
+
+  for (const entry of table.cases)
+    it(`opens ${entry.name}`, async () => {
+      const s = scope(source, server());
+      await s.push(entry.push);
+      const [notification] = s.notifications;
+      expect(notification!.data.open).toEqual(entry.open);
+      await s.click(notification!);
+      expect(s.opened).toEqual([
+        entry.location === null ? `${ORIGIN}/` : `${ORIGIN}/#${entry.location}`,
+      ]);
+    });
+});
+
+describe('the Traditional Chinese words', () => {
+  const read = (file: string) => readFileSync(path.join(repo, file), 'utf8');
+  // Every `pub const` of the Gateway's push words: the keys of `text` (one
+  // word) and the fixed titles and bodies (sentences).
+  const gateway = read('crates/pirc-gateway/src/push/text.rs');
+  const constants = [...gateway.matchAll(/pub const \w+: &str =\s*"([^"]*)";/g)].map((m) => m[1]!);
+  const keys = constants.filter((value) => /^\w+$/.test(value));
+  const fixed = constants.filter((value) => !/^\w+$/.test(value));
+  const strings = (folder: string) =>
+    new Map(
+      [
+        ...read(`apps/app/android/app/src/main/res/${folder}/strings.xml`).matchAll(
+          /<string name="(\w+)">([^<]*)<\/string>/g,
+        ),
+      ].map((m) => [m[1]!, m[2]!.replaceAll("\\'", "'")]),
+    );
+  const english = strings('values');
+  const android = strings('values-zh-rTW');
+  const table = <T>(name: string) => scope(source, server()).evaluate(name) as T;
+
+  it('has every key of the Gateway, and no other', () => {
+    expect(constants.length).toBe(gateway.match(/pub const /g)!.length);
+    expect(keys.length).toBeGreaterThan(10);
+    expect(Object.keys(table<object>('ZH_WORDS')).sort()).toEqual([...keys].sort());
+  });
+
+  it('words each key as the Android app does', () => {
+    const resource = (template: string) =>
+      template.replace(/\{(pot|schedule|event|when)\}/g, '%1$$s').replace('{timezone}', '%2$$s');
+    const words = table<Record<string, { title: string; body?: string }>>('ZH_WORDS');
+    for (const [key, entry] of Object.entries(words)) {
+      const name = key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+      const calendar = key.startsWith('calendar');
+      expect(resource(entry.title)).toBe(
+        android.get(calendar ? 'push_calendar_title' : `push_${name}_title`)!,
+      );
+      if (calendar) expect(resource(entry.body!)).toBe(android.get(`push_${name}_body`)!);
+      else expect(entry.body).toBeUndefined();
+    }
+  });
+
+  it('words each fixed sentence of the Gateway and the agent as the Android app does', () => {
+    const protocol = read('crates/pirc-protocol/src/lib.rs');
+    const approvals = ['AUTO_MODE_APPROVAL_TITLE', 'READ_ONLY_APPROVAL_TITLE'].map(
+      (name) => new RegExp(`${name}: &str =\\s*"([^"]*)"`).exec(protocol)![1]!,
+    );
+    const words = table<Record<string, string>>('ZH_FIXED');
+    expect(Object.keys(words).sort()).toEqual([...fixed, ...approvals].sort());
+    for (const [sentence, translation] of Object.entries(words)) {
+      const name = [...english].find(([, value]) => value === sentence)?.[0];
+      expect(name).toBeDefined();
+      expect(translation).toBe(android.get(name!)!);
+    }
+    expect(table<string>('ZH_WAITING')).toBe(
+      android.get('notification_waiting_title')!.replace('%1$s', '{name}'),
+    );
+    expect(table<string>("ZH_UNTITLED['New session']")).toBe(android.get('session_untitled')!);
+    expect(read('apps/app/android/app/src/main/res/values-zh-rTW/strings.xml')).toContain(
+      `<item quantity="other">${table<string>('ZH_SUMMARY').replace('{count}', '%d')}</item>`,
+    );
   });
 });

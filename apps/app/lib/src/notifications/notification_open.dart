@@ -9,6 +9,7 @@ import '../chat/chat_data.dart';
 import '../connection/connection.dart';
 import '../platform/notifications.dart';
 import '../platform/push.dart';
+import '../platform/shell_worker.dart';
 import '../router.dart';
 import '../work/session_controller.dart';
 import '../work/work_side.dart';
@@ -169,16 +170,21 @@ class LocationOpen extends NotificationOpen {
   final String location;
 }
 
-/// Follows notification taps (Android): the one that opened the app and
-/// those that arrive while it runs. Kept alive by the app.
+/// Follows notification taps: on Android the one that opened the app and
+/// those that arrive while it runs, on the Web those the service worker sends
+/// to this window (a click that opens a window opens the location itself).
+/// Kept alive by the app.
 final notificationTapsProvider = Provider<void>((ref) {
-  final platform = ref.watch(notificationsPlatformProvider);
-  if (platform == null) return;
   void go(String json) {
     final open = NotificationOpen.parse(json);
     if (open != null) ref.read(routerProvider).go(open.location);
   }
 
+  final clicks = ref.watch(shellWorkerProvider)?.opens.listen(go);
+  if (clicks != null) ref.onDispose(clicks.cancel);
+
+  final platform = ref.watch(notificationsPlatformProvider);
+  if (platform == null) return;
   final subscription = platform.opens.listen(go);
   ref.onDispose(subscription.cancel);
   unawaited(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +18,7 @@ import 'first_run/first_run.dart';
 import 'first_run/onboarding_avatar.dart';
 import 'notifications/notification_open.dart';
 import 'platform/app_icon.dart';
+import 'platform/shell_worker.dart';
 import 'preferences.dart';
 import 'render_bridge.dart';
 import 'router.dart';
@@ -95,7 +98,8 @@ class PircApp extends ConsumerWidget {
       ],
       builder: (context, child) {
         // The renderer's own strings follow the resolved locale.
-        RenderL10n.language = languageOf(Localizations.localeOf(context));
+        final language = languageOf(Localizations.localeOf(context));
+        RenderL10n.language = language;
         final width = MediaQuery.widthOf(context);
         return _TextScaleMediaQuery(
           textScale: textScale,
@@ -107,8 +111,11 @@ class PircApp extends ConsumerWidget {
                 data: withResponsiveAppBar(Theme.of(context), width),
                 child: WebCjkFontsScope(
                   child: AppIconSync(
-                    child: PairingSuccessFeedback(
-                      child: ConnectionFrame(child: child!),
+                    child: _WorkerLanguage(
+                      language: language,
+                      child: PairingSuccessFeedback(
+                        child: ConnectionFrame(child: child!),
+                      ),
                     ),
                   ),
                 ),
@@ -119,6 +126,42 @@ class PircApp extends ConsumerWidget {
       },
     );
   }
+}
+
+/// Tells the Web build's service worker the language the app shows, for the
+/// words of notifications, at start and when it changes.
+class _WorkerLanguage extends ConsumerStatefulWidget {
+  const _WorkerLanguage({required this.language, required this.child});
+
+  final String language;
+  final Widget child;
+
+  @override
+  ConsumerState<_WorkerLanguage> createState() => _WorkerLanguageState();
+}
+
+class _WorkerLanguageState extends ConsumerState<_WorkerLanguage> {
+  @override
+  void initState() {
+    super.initState();
+    _tell();
+  }
+
+  @override
+  void didUpdateWidget(_WorkerLanguage old) {
+    super.didUpdateWidget(old);
+    if (old.language != widget.language) _tell();
+  }
+
+  void _tell() {
+    final worker = ref.read(shellWorkerProvider);
+    if (worker == null) return;
+    // Without it the notifications stay in English.
+    unawaited(worker.tellLanguage(widget.language).catchError((Object _) {}));
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Applies the app's text-scale setting while keeping the rest of the

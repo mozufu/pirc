@@ -13,6 +13,42 @@ ShellWorker? browserShellWorker() =>
     : null;
 
 class _BrowserShellWorker implements ShellWorker {
+  _BrowserShellWorker() {
+    final container = web.window.navigator.serviceWorker;
+    container.addEventListener('message', _receive.toJS);
+    // A listener added this way gets nothing before this.
+    container.startMessages();
+  }
+
+  final _opens = StreamController<String>.broadcast();
+
+  /// The messages of web/sw.js.
+  void _receive(web.MessageEvent event) {
+    final data = event.data?.dartify();
+    if (data is! Map) return;
+    if (data['type'] case 'pirc:open') {
+      if (data['target'] case final String target) _opens.add(target);
+    } else if (data['type'] case 'pirc:where') {
+      // The router's location: the worker cannot see hash routes by itself.
+      final hash = web.window.location.hash;
+      event.ports.toDart.firstOrNull?.postMessage(
+        {'location': hash.startsWith('#') ? hash.substring(1) : hash}.jsify(),
+      );
+    }
+  }
+
+  @override
+  Stream<String> get opens => _opens.stream;
+
+  @override
+  Future<void> tellLanguage(String language) async {
+    // Waits for a worker on a first visit; never ends without one.
+    final registration = await web.window.navigator.serviceWorker.ready.toDart;
+    registration.active?.postMessage(
+      {'type': 'pirc:language', 'language': language}.jsify(),
+    );
+  }
+
   @override
   bool get online => web.window.navigator.onLine;
 

@@ -1,11 +1,15 @@
 package org.mozufu.pirc.notifications
 
+import java.io.File
+import java.io.IOException
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mozufu.pirc.background.BackgroundResult
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
@@ -78,6 +82,35 @@ class PushNoteTest {
         assertNull(
             parse("""{"tag":"x","kind":"interaction_created","sessionId":"s1","interactionId":"q1"}"""),
         )
+    }
+
+    /**
+     * What a tap opens, from the table the Web service worker and the app share
+     * (fixtures/push-targets/targets.json). The compact reads are unreachable: the
+     * target comes from the push alone.
+     */
+    @Test fun opensTheTargetsOfTheSharedTable() {
+        val folder = generateSequence(File(System.getProperty("user.dir")!!).absoluteFile) { it.parentFile }
+            .first { File(it, "fixtures/push-targets").isDirectory }
+        val cases = JSONObject(File(folder, "fixtures/push-targets/targets.json").readText()).getJSONArray("cases")
+        assertTrue(cases.length() > 0)
+        val unreachable = object : CompactReads {
+            override fun interaction(sessionId: String, interactionId: String) =
+                BackgroundResult.Unreachable(IOException("offline"))
+
+            override fun scheduleRun(scheduleId: String, runId: String) =
+                BackgroundResult.Unreachable(IOException("offline"))
+        }
+        val receipt = PushReceipt(unreachable, shown = { emptySet() })
+        for (i in 0 until cases.length()) {
+            val entry = cases.getJSONObject(i)
+            val name = entry.getString("name")
+            val note = parse(entry.getJSONObject("push").toString())!!
+            val show = receipt.plan(note).single() as ReceiptStep.Show
+            val open = entry.getJSONObject("open")
+            val expected = open.keys().asSequence().associateWith { open.getString(it) }
+            assertEquals(name, expected, show.spec.open.fields)
+        }
     }
 
     @Test fun eachTargetHasItsKind() {

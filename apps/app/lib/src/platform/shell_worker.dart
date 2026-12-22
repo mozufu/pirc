@@ -49,6 +49,14 @@ abstract interface class ShellWorker {
 
   /// False when the browser knows it has no network.
   bool get online;
+
+  /// The targets of notifications clicked while this window is open, as the
+  /// JSON `NotificationOpen.parse` reads.
+  Stream<String> get opens;
+
+  /// Tells the worker the language the app shows (`en` or `zh-TW`); it keeps
+  /// it and words notifications in it.
+  Future<void> tellLanguage(String language);
 }
 
 final shellWorkerProvider = Provider<ShellWorker?>(
@@ -67,6 +75,20 @@ class FakeShellWorker implements ShellWorker {
 
   @override
   Future<ShellRegistration?> registration() async => found;
+
+  final _opens = StreamController<String>.broadcast();
+
+  /// What the app told the worker, in order.
+  final languages = <String>[];
+
+  /// A click on a notification, as the worker posts it.
+  void open(String target) => _opens.add(target);
+
+  @override
+  Stream<String> get opens => _opens.stream;
+
+  @override
+  Future<void> tellLanguage(String language) async => languages.add(language);
 }
 
 class FakeShellRegistration implements ShellRegistration {
