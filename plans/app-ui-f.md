@@ -496,6 +496,20 @@ motion. The 424 usable captures across the two passes are phone renders;
 wide viewports are scaled, and the keyboard images show the app surface
 above the inset rather than the keyboard's own window.
 
+**Tablet review (`9af80c08`).** On a Samsung SM-X510 running Android 16,
+`visual/results/tablet-9af80c08/` contains 248 profile captures. Of these,
+72 used the unscaled landscape display (2304 × 1440 physical pixels,
+1316.6 × 822.9 logical); 176 used constrained layouts. The native set covers
+Work and Chat lists and conversations, settings, dropdown and nested menus,
+the time picker, light and dark themes, English and Traditional Chinese,
+1.3 text, reduced motion and motion off. The four keyboard cases each
+reported a 683-physical-pixel system inset. Both Home trips returned to
+the running app without the simulated lifecycle fallback.
+The 180 supplemental captures in `visual/results/tablet-supplement-9af80c08/`
+include four more native keyboard checks (683 pixels each), 32 wide 1.3-text
+cases, 48 motion-off cases and 96 post-transition views of the three layout
+boundaries. The boundary views are constrained layouts, not physical rotations.
+
 | Area             | Evidence                                                                                                        | Scope                                                                                                                                                              |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Navigation       | `navigation_controls_test.dart`, `tab_content_transition_test.dart`                                             | Badge count changes, press, focus, direction changes and motion policy.                                                                                            |
