@@ -38,6 +38,9 @@ Map<String, Object?> capabilitiesJson({
   /// The Gateway lists the nodes that went offline (`features.offlineNodes`).
   bool offlineNodes = false,
 
+  /// The Gateway runs verification checks (`features.runChecks`, version 1).
+  bool runChecks = false,
+
   /// `null` leaves the field out, as a Gateway older than it does.
   Set<String>? hintKinds = appHintKinds,
 }) => {
@@ -60,6 +63,8 @@ Map<String, Object?> capabilitiesJson({
     },
     if (offlineNodes)
       'offlineNodes': {'supported': true, 'enabled': true, 'version': 1},
+    if (runChecks)
+      'runChecks': {'supported': true, 'enabled': true, 'version': 1},
   },
 };
 

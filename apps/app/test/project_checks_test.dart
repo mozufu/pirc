@@ -1,0 +1,735 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirc_app/src/connection/connection.dart';
+import 'package:pirc_app/src/connection/hints.dart';
+import 'package:pirc_app/src/format.dart';
+import 'package:pirc_client/pirc_client.dart';
+import 'package:pirc_ui/pirc_ui.dart';
+
+import 'support/harness.dart';
+import 'support/work_fixtures.dart';
+
+const _checksPath = '/api/workspaces/laptop%3Apirc/checks';
+
+Map<String, Object?> _check(String name, String command) => {
+  'name': name,
+  'command': command,
+};
+
+Map<String, Object?> _settingsJson({
+  int revision = 2,
+  int timeoutSeconds = 600,
+  List<Map<String, Object?>> checks = const [],
+  Map<String, Object?>? limits,
+  int? updatedAt = 1764000000000,
+}) => {
+  'revision': revision,
+  'timeoutSeconds': timeoutSeconds,
+  'checks': checks,
+  'limits':
+      limits ??
+      {
+        'maxChecks': 10,
+        'nameMaxChars': 60,
+        'commandMaxChars': 2000,
+        'defaultTimeoutSeconds': 600,
+        'minTimeoutSeconds': 10,
+        'maxTimeoutSeconds': 3600,
+        'outputTailBytes': 8192,
+      },
+  'updatedAt': ?updatedAt,
+};
+
+FakeGateway _projectGateway({
+  Map<String, Object?>? settings,
+  bool runChecks = true,
+  bool rules = true,
+}) {
+  final g = WorkFixture().install();
+  g.capabilities = capabilitiesJson(runChecks: runChecks);
+  var current = settings ?? _settingsJson();
+  g.json['GET /api/workspaces'] = (_) => {
+    'workspaces': [
+      {
+        'id': 'laptop:pirc',
+        'hostId': 'h',
+        'displayName': 'pirc mobile',
+        'mode': 'default',
+        'kind': 'directory',
+      },
+    ],
+  };
+  g.json['GET /api/modes'] = (_) => {
+    'modes': [
+      {'id': 'default', 'label': 'Coding', 'project_config': rules},
+    ],
+  };
+  g.json['GET /api/workspaces/laptop%3Apirc/capabilities'] = (_) => {
+    'capabilities': {
+      'version': 1,
+      'memory_search': true,
+      'remote_recall': true,
+      'schedules': true,
+      'web_search': false,
+    },
+  };
+  g.json['GET /api/workspaces/laptop%3Apirc/project-config'] = (_) => {
+    'project': {
+      'hooks': <Object?>[],
+      'env': <String, Object?>{},
+      'allowedPaths': <Object?>[],
+      'hash': 'a' * 64,
+      'trusted': false,
+      'empty': true,
+    },
+  };
+  g.json['GET $_checksPath'] = (_) => current;
+  g.json['PUT $_checksPath'] = (r) {
+    final body = (r.json! as Map).cast<String, Object?>();
+    final checks = [
+      for (final item in (body['checks'] as List).cast<Map>())
+        _check('${item['name']}', '${item['command']}'),
+    ];
+    current = _settingsJson(
+      revision: ((current['revision'] as int?) ?? 0) + 1,
+      timeoutSeconds: (body['timeoutSeconds'] as int?) ?? 600,
+      checks: checks,
+      limits: (current['limits'] as Map?)?.cast<String, Object?>(),
+    );
+    return current;
+  };
+  return g;
+}
+
+Future<ProviderContainer> _openProject(
+  WidgetTester tester,
+  FakeGateway gateway, {
+  List<Object> overrides = const [],
+  double width = 1300,
+  bool settle = true,
+}) => pumpApp(
+  tester,
+  gateway: gateway,
+  location: '/work?open=project:laptop%3Apirc',
+  width: width,
+  overrides: [clockProvider.overrideWithValue(() => fixedNow), ...overrides],
+  settle: settle,
+);
+
+Future<ProviderContainer> _openChecks(
+  WidgetTester tester,
+  FakeGateway gateway, {
+  List<Object> overrides = const [],
+  double width = 1300,
+}) async {
+  final container = await _openProject(
+    tester,
+    gateway,
+    overrides: overrides,
+    width: width,
+  );
+  await tester.tap(
+    find.descendant(of: find.byType(TabBar), matching: find.text('Checks')),
+  );
+  await tester.pumpAndSettle();
+  return container;
+}
+
+TextField _timeoutField(WidgetTester tester) => tester.widget<TextField>(
+  find.byKey(const ValueKey('project-checks-timeout')),
+);
+
+GroupedRow _row(WidgetTester tester, String key) =>
+    tester.widget<GroupedRow>(find.byKey(ValueKey(key)));
+
+Future<void> _openCheckRow(WidgetTester tester, int index) async {
+  await tester.tap(find.byKey(ValueKey('project-check-$index')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _fillCheck(
+  WidgetTester tester, {
+  String? name,
+  String? command,
+}) async {
+  if (name != null) {
+    await tester.enterText(
+      find.byKey(const ValueKey('project-check-name')),
+      name,
+    );
+  }
+  if (command != null) {
+    await tester.enterText(
+      find.byKey(const ValueKey('project-check-command')),
+      command,
+    );
+  }
+  await tester.pump();
+}
+
+class _ConnectionControl extends Notifier<AppConnectionState> {
+  @override
+  AppConnectionState build() => AppConnectionState.online;
+
+  void set(AppConnectionState value) => state = value;
+}
+
+final _connectionControlProvider =
+    NotifierProvider<_ConnectionControl, AppConnectionState>(
+      _ConnectionControl.new,
+    );
+
+void main() {
+  appTest('an older Gateway hides checks and never reads them', (tester) async {
+    final g = _projectGateway(runChecks: false);
+    await _openProject(tester, g);
+    expect(
+      find.descendant(of: find.byType(TabBar), matching: find.text('Checks')),
+      findsNothing,
+    );
+    expect(g.sent('GET', _checksPath), isEmpty);
+  });
+
+  appTest(
+    'a project with no checks shows the empty state and default timeout',
+    (tester) async {
+      final g = _projectGateway();
+      await _openChecks(tester, g);
+      expect(g.sent('GET', _checksPath), hasLength(1));
+      expect(
+        find.text(
+          'No checks yet. Runs are not marked verified until you add one.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Add check'), findsOneWidget);
+      expect(find.text('Clear all checks'), findsNothing);
+      expect(_timeoutField(tester).controller!.text, '600');
+      expect(
+        find.text('10 to 3600 seconds. Default: 600 seconds.'),
+        findsOneWidget,
+      );
+      expect(find.text('Up to 10 checks, run in this order.'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const ValueKey('project-checks-save')),
+            )
+            .onPressed,
+        isNull,
+      );
+    },
+  );
+
+  appTest('checks add, edit, reorder and remove stay a draft until Save', (
+    tester,
+  ) async {
+    final g = _projectGateway(
+      settings: _settingsJson(
+        revision: 2,
+        checks: [
+          _check('Unit tests', 'cargo test'),
+          _check('Lint', 'cargo fmt --check'),
+        ],
+      ),
+    );
+    await _openChecks(tester, g);
+    expect(g.sent('GET', _checksPath), hasLength(1));
+
+    // Add.
+    await tester.tap(find.byKey(const ValueKey('project-checks-add')));
+    await tester.pumpAndSettle();
+    expect(find.text('Add check'), findsNWidgets(2));
+    expect(find.textContaining('go test with -v or -json'), findsOneWidget);
+    await _fillCheck(tester, name: 'Flutter tests', command: 'flutter test');
+    await tester.tap(find.byKey(const ValueKey('project-check-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Flutter tests'), findsOneWidget);
+    expect(g.sent('PUT', _checksPath), isEmpty);
+    expect(_row(tester, 'project-check-2').title, 'Flutter tests');
+
+    // Edit.
+    await _openCheckRow(tester, 0);
+    expect(find.text('Edit check'), findsOneWidget);
+    await _fillCheck(tester, command: 'cargo test --workspace');
+    await tester.tap(find.byKey(const ValueKey('project-check-save')));
+    await tester.pumpAndSettle();
+    expect(_row(tester, 'project-check-0').subtitle, 'cargo test --workspace');
+    expect(g.sent('PUT', _checksPath), isEmpty);
+
+    // Move up, then move down.
+    await _openCheckRow(tester, 2);
+    await tester.tap(find.byKey(const ValueKey('project-check-move-up')));
+    await tester.pumpAndSettle();
+    expect(_row(tester, 'project-check-1').title, 'Flutter tests');
+    expect(_row(tester, 'project-check-2').title, 'Lint');
+    await _openCheckRow(tester, 1);
+    await tester.tap(find.byKey(const ValueKey('project-check-move-down')));
+    await tester.pumpAndSettle();
+    expect(_row(tester, 'project-check-1').title, 'Lint');
+    expect(_row(tester, 'project-check-2').title, 'Flutter tests');
+
+    // Remove.
+    await _openCheckRow(tester, 1);
+    await tester.tap(find.byKey(const ValueKey('project-check-remove')));
+    await tester.pumpAndSettle();
+    expect(find.text('Lint'), findsNothing);
+    expect(_row(tester, 'project-check-1').title, 'Flutter tests');
+    expect(g.sent('PUT', _checksPath), isEmpty);
+
+    // Timeout and the one explicit save send order, timeout and revision.
+    await tester.enterText(
+      find.byKey(const ValueKey('project-checks-timeout')),
+      '900',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pumpAndSettle();
+    expect(g.sent('PUT', _checksPath).single.json, {
+      'checks': [
+        {'name': 'Unit tests', 'command': 'cargo test --workspace'},
+        {'name': 'Flutter tests', 'command': 'flutter test'},
+      ],
+      'timeoutSeconds': 900,
+      'revision': 2,
+    });
+    expect(find.byKey(const ValueKey('project-checks-saved')), findsOneWidget);
+    expect(find.text('Checks saved.'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('project-checks-save')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(_timeoutField(tester).controller!.text, '900');
+  });
+
+  appTest('clearing all checks is an explicit save of an empty list', (
+    tester,
+  ) async {
+    final g = _projectGateway(
+      settings: _settingsJson(
+        revision: 4,
+        timeoutSeconds: 300,
+        checks: [_check('Unit tests', 'cargo test')],
+      ),
+    );
+    await _openChecks(tester, g);
+    await tester.tap(find.byKey(const ValueKey('project-checks-clear')));
+    await tester.pumpAndSettle();
+    expect(find.text('Unit tests'), findsNothing);
+    expect(
+      find.text(
+        'No checks yet. Runs are not marked verified until you add one.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Clear all checks'), findsNothing);
+    expect(g.sent('PUT', _checksPath), isEmpty);
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pumpAndSettle();
+    expect(g.sent('PUT', _checksPath).single.json, {
+      'checks': <Object?>[],
+      'timeoutSeconds': 300,
+      'revision': 4,
+    });
+    expect(find.byKey(const ValueKey('project-checks-saved')), findsOneWidget);
+  });
+
+  appTest('limits bound names, commands, count and timeout before saving', (
+    tester,
+  ) async {
+    final g = _projectGateway(
+      settings: _settingsJson(
+        revision: 1,
+        timeoutSeconds: 20,
+        checks: [_check('A', 'true'), _check('B', 'false')],
+        limits: {
+          'maxChecks': 2,
+          'nameMaxChars': 10,
+          'commandMaxChars': 20,
+          'defaultTimeoutSeconds': 20,
+          'minTimeoutSeconds': 15,
+          'maxTimeoutSeconds': 30,
+          'outputTailBytes': 8192,
+        },
+      ),
+    );
+    await _openChecks(tester, g);
+    expect(find.text('15 to 30 seconds. Default: 20 seconds.'), findsOneWidget);
+    expect(_row(tester, 'project-checks-add').onTap, isNull);
+
+    await _openCheckRow(tester, 0);
+    await _fillCheck(tester, name: '12345678901', command: 'true');
+    expect(
+      find.text('Enter a name of 1 to 10 characters on one line.'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('project-check-save')),
+          )
+          .onPressed,
+      isNull,
+    );
+    await _fillCheck(tester, name: 'Tests', command: '123456789012345678901');
+    expect(find.text('Enter a command of 1 to 20 characters.'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('project-check-save')),
+          )
+          .onPressed,
+      isNull,
+    );
+    await _fillCheck(tester, command: 'flutter test');
+    await tester.tap(find.byKey(const ValueKey('project-check-save')));
+    await tester.pumpAndSettle();
+    expect(_row(tester, 'project-check-0').title, 'Tests');
+
+    await tester.enterText(
+      find.byKey(const ValueKey('project-checks-timeout')),
+      '14',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pump();
+    expect(
+      find.text('Enter a whole number from 15 to 30 seconds.'),
+      findsOneWidget,
+    );
+    expect(g.sent('PUT', _checksPath), isEmpty);
+    await tester.enterText(
+      find.byKey(const ValueKey('project-checks-timeout')),
+      '31',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pump();
+    expect(g.sent('PUT', _checksPath), isEmpty);
+    await tester.enterText(
+      find.byKey(const ValueKey('project-checks-timeout')),
+      '30',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pumpAndSettle();
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+    expect(g.sent('PUT', _checksPath).single.json, {
+      'checks': [
+        {'name': 'Tests', 'command': 'flutter test'},
+        {'name': 'B', 'command': 'false'},
+      ],
+      'timeoutSeconds': 30,
+      'revision': 1,
+    });
+  });
+
+  appTest('a revision conflict rereads, keeps the edit and saves with the '
+      'fresh revision', (tester) async {
+    final g = _projectGateway();
+    var server = _settingsJson(
+      revision: 2,
+      checks: [_check('Unit tests', 'cargo test')],
+    );
+    var writes = 0;
+    g.json['GET $_checksPath'] = (_) => server;
+    g.json['PUT $_checksPath'] = (r) {
+      writes++;
+      final body = (r.json! as Map).cast<String, Object?>();
+      if (writes == 1) {
+        server = _settingsJson(
+          revision: 5,
+          timeoutSeconds: 300,
+          checks: [_check('Other', 'true')],
+        );
+        return apiError(
+          409,
+          'stale_checks',
+          'The checks changed since they were read',
+        );
+      }
+      server = _settingsJson(
+        revision: 6,
+        timeoutSeconds: body['timeoutSeconds'] as int,
+        checks: [
+          for (final item in (body['checks'] as List).cast<Map>())
+            _check('${item['name']}', '${item['command']}'),
+        ],
+      );
+      return server;
+    };
+    await _openChecks(tester, g);
+    await _openCheckRow(tester, 0);
+    await _fillCheck(tester, command: 'cargo test --workspace');
+    await tester.tap(find.byKey(const ValueKey('project-check-save')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('project-checks-timeout')),
+      '900',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pumpAndSettle();
+
+    expect(g.sent('GET', _checksPath), hasLength(2));
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+    expect((g.sent('PUT', _checksPath).first.json! as Map)['revision'], 2);
+    expect(
+      find.text(
+        'The checks changed on another device and are read again. Your edit '
+        'is kept; save again to use it.',
+      ),
+      findsOneWidget,
+    );
+    expect(_row(tester, 'project-check-0').subtitle, 'cargo test --workspace');
+    expect(_timeoutField(tester).controller!.text, '900');
+
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pumpAndSettle();
+    expect(g.sent('PUT', _checksPath), hasLength(2));
+    expect(g.sent('PUT', _checksPath).last.json, {
+      'checks': [
+        {'name': 'Unit tests', 'command': 'cargo test --workspace'},
+      ],
+      'timeoutSeconds': 900,
+      'revision': 5,
+    });
+    expect(
+      find.textContaining('The checks changed on another device'),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('project-checks-saved')), findsOneWidget);
+  });
+
+  appTest('a lost save answer stays read-only and only Check status rereads', (
+    tester,
+  ) async {
+    final g = _projectGateway();
+    var server = _settingsJson(
+      revision: 2,
+      checks: [_check('Unit tests', 'cargo test')],
+    );
+    var writes = 0;
+    g.json['GET $_checksPath'] = (_) => server;
+    g.json['PUT $_checksPath'] = (r) {
+      writes++;
+      server = _settingsJson(
+        revision: 3,
+        timeoutSeconds: 900,
+        checks: [_check('Unit tests', 'cargo test')],
+      );
+      throw const TransportException('response lost');
+    };
+    await _openChecks(tester, g);
+    await tester.enterText(
+      find.byKey(const ValueKey('project-checks-timeout')),
+      '900',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pumpAndSettle();
+
+    expect(writes, 1);
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+    expect(g.sent('GET', _checksPath), hasLength(2));
+    expect(find.byType(SnackBar), findsNothing);
+    final notice = tester.widget<PircInlineNotice>(
+      find.byKey(const ValueKey('project-checks-notice')),
+    );
+    expect(notice.tone, PircInlineNoticeTone.warning);
+    expect(
+      find.text(
+        'Not sure the checks reached the Gateway. Check status to read the '
+        'current checks again; they were not saved twice.',
+      ),
+      findsOneWidget,
+    );
+    expect(_timeoutField(tester).enabled, isFalse);
+    expect(_row(tester, 'project-checks-add').onTap, isNull);
+    expect(_row(tester, 'project-checks-clear').onTap, isNull);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('project-checks-save')),
+          )
+          .onPressed,
+      isNull,
+    );
+    // The fresh answer from the Gateway is shown read-only.
+    expect(_timeoutField(tester).controller!.text, '900');
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('project-checks-save')),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    // A delayed status read keeps the notice and the lock, and never saves.
+    final pending = Completer<ApiResponse?>();
+    g.json.remove('GET $_checksPath');
+    g.routes.insert(0, (r) {
+      if (r.method == 'GET' && r.path == _checksPath) return pending.future;
+      return null;
+    });
+    await tester.tap(find.byKey(const ValueKey('project-checks-check-status')));
+    await tester.pump();
+    expect(g.sent('GET', _checksPath), hasLength(3));
+    expect(find.byKey(const ValueKey('project-checks-notice')), findsOneWidget);
+    expect(
+      tester
+          .widget<TextButton>(
+            find.byKey(const ValueKey('project-checks-check-status')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(_timeoutField(tester).enabled, isFalse);
+    pending.completeError(const TransportException('still lost'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('project-checks-notice')), findsOneWidget);
+    expect(
+      tester
+          .widget<TextButton>(
+            find.byKey(const ValueKey('project-checks-check-status')),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    expect(_timeoutField(tester).enabled, isFalse);
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+
+    // A successful Check status clears the notice and unlocks editing.
+    g.routes.removeAt(0);
+    g.json['GET $_checksPath'] = (_) => server;
+    await tester.tap(find.byKey(const ValueKey('project-checks-check-status')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('project-checks-notice')), findsNothing);
+    expect(_timeoutField(tester).enabled, isTrue);
+    expect(_timeoutField(tester).controller!.text, '900');
+    expect(_row(tester, 'project-checks-add').onTap, isNotNull);
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+  });
+
+  appTest('permission refusals show no editor or save action', (tester) async {
+    final g = _projectGateway();
+    g.json['GET $_checksPath'] = (_) =>
+        apiError(404, 'not_found', 'Workspace not found');
+    await _openChecks(tester, g);
+    expect(find.byKey(const ValueKey('project-checks-denied')), findsOneWidget);
+    expect(
+      find.text("You don't have access to this project's checks."),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('project-checks-add')), findsNothing);
+    expect(find.byKey(const ValueKey('project-checks-save')), findsNothing);
+  });
+
+  appTest('a refused save says so and locks further changes', (tester) async {
+    final g = _projectGateway();
+    g.json['PUT $_checksPath'] = (_) =>
+        apiError(403, 'forbidden', 'Not allowed');
+    await _openChecks(tester, g);
+    await tester.enterText(
+      find.byKey(const ValueKey('project-checks-timeout')),
+      '900',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pumpAndSettle();
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+    expect(
+      find.text("You can't change this project's checks."),
+      findsOneWidget,
+    );
+    expect(_timeoutField(tester).enabled, isFalse);
+    expect(_row(tester, 'project-checks-add').onTap, isNull);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  appTest('offline keeps checks read-only, keeps the draft and saves later', (
+    tester,
+  ) async {
+    final g = _projectGateway();
+    final container = await _openChecks(
+      tester,
+      g,
+      overrides: [
+        appConnectionStateProvider.overrideWith(
+          (ref) => ref.watch(_connectionControlProvider),
+        ),
+      ],
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('project-checks-timeout')),
+      '900',
+    );
+    await tester.pump();
+    container
+        .read(_connectionControlProvider.notifier)
+        .set(AppConnectionState.offline);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('project-checks-offline')),
+      findsOneWidget,
+    );
+    expect(_timeoutField(tester).enabled, isFalse);
+    expect(_row(tester, 'project-checks-add').onTap, isNull);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('project-checks-save')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(g.sent('PUT', _checksPath), isEmpty);
+
+    container
+        .read(_connectionControlProvider.notifier)
+        .set(AppConnectionState.online);
+    await tester.pumpAndSettle();
+    expect(_timeoutField(tester).enabled, isTrue);
+    expect(_timeoutField(tester).controller!.text, '900');
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pumpAndSettle();
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+    expect(
+      (g.sent('PUT', _checksPath).single.json! as Map)['timeoutSeconds'],
+      900,
+    );
+  });
+
+  appTest('offline before loading never asks for the declaration', (
+    tester,
+  ) async {
+    final g = _projectGateway();
+    await _openProject(
+      tester,
+      g,
+      overrides: [
+        appConnectionStateProvider.overrideWith(
+          (ref) => AppConnectionState.offline,
+        ),
+      ],
+    );
+    await tester.tap(
+      find.descendant(of: find.byType(TabBar), matching: find.text('Checks')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('project-checks-offline')),
+      findsOneWidget,
+    );
+    expect(g.sent('GET', _checksPath), isEmpty);
+    expect(find.byKey(const ValueKey('project-checks-add')), findsNothing);
+  });
+}

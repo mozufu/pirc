@@ -13,6 +13,7 @@ import '../connection/connection.dart';
 import '../connection/data.dart';
 import 'work_data.dart';
 import 'work_list_screen.dart';
+import 'project_checks.dart';
 
 /// The `open` value of the Work tab for a project page.
 String projectOpen(String workspaceId) => 'project:$workspaceId';
@@ -98,8 +99,19 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
         ?.where((m) => m['id'] == workspace?.mode)
         .firstOrNull;
     final rules = mode?['project_config'] == true;
+    final checks = ref.watch(
+      knownCapabilitiesProvider.select(
+        (capabilities) => capabilities?.supportsRunChecks ?? false,
+      ),
+    );
+    final tabs = [
+      Tab(text: l10n.projectConversations),
+      Tab(text: l10n.projectResources),
+      if (rules) Tab(text: l10n.projectRules),
+      if (checks) Tab(text: l10n.projectChecksTab),
+    ];
     return DefaultTabController(
-      length: rules ? 3 : 2,
+      length: tabs.length,
       child: Scaffold(
         appBar: PircTopBar.appBar(
           leading: widget.showBack
@@ -126,11 +138,9 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
             ),
           ],
           bottom: TabBar(
-            tabs: [
-              Tab(text: l10n.projectConversations),
-              Tab(text: l10n.projectResources),
-              if (rules) Tab(text: l10n.projectRules),
-            ],
+            isScrollable: tabs.length > 3,
+            tabAlignment: tabs.length > 3 ? TabAlignment.start : null,
+            tabs: tabs,
           ),
         ),
         body: Column(
@@ -162,6 +172,11 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
                   _Conversations(workspaceId: widget.workspaceId),
                   _Resources(workspaceId: widget.workspaceId),
                   if (rules) _Rules(workspaceId: widget.workspaceId),
+                  if (checks)
+                    ProjectChecksTab(
+                      workspaceId: widget.workspaceId,
+                      editCheck: _editProjectCheck,
+                    ),
                 ],
               ),
             ),
@@ -551,12 +566,25 @@ class _RulesState extends ConsumerState<_Rules> {
   }
 }
 
+/// Opens a project-side form dialog. The one route keeps both the new-project
+/// form and the check editor in the shared [PircFormDialog].
+Future<T?> _projectForm<T>(BuildContext context, WidgetBuilder builder) =>
+    showDialog<T>(context: context, builder: builder);
+
+Future<ProjectCheckEditResult?> _editProjectCheck(
+  BuildContext context,
+  ProjectCheckEditorRequest request,
+) => _projectForm<ProjectCheckEditResult>(
+  context,
+  (_) => ProjectCheckEditorDialog(request: request),
+);
+
 /// "New project": a folder on a connected host.
 Future<void> newProject(BuildContext context, WidgetRef ref) async {
   final l10n = AppLocalizations.of(context);
-  final created = await showDialog<WorkspaceInfo>(
-    context: context,
-    builder: (_) => const _NewProjectDialog(),
+  final created = await _projectForm<WorkspaceInfo>(
+    context,
+    (_) => const _NewProjectDialog(),
   );
   if (created == null || !context.mounted) return;
   ref.invalidate(workspacesProvider);
