@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,22 +23,6 @@ import 'reply_presentation.dart';
 import 'thread_cards.dart';
 import 'thread_data.dart';
 import 'thread_view.dart';
-
-/// The window height left above the live IME inset. The composer's own cap
-/// reads the view metrics directly as well, because an ancestor may remove
-/// the inset from the [MediaQuery] while the keyboard is still open.
-double _availableHeight(BuildContext context) {
-  final media = MediaQuery.of(context);
-  final view = View.of(context);
-  final ratio = view.devicePixelRatio;
-  final rawHeight = ratio > 0
-      ? view.physicalSize.height / ratio
-      : media.size.height;
-  final rawKeyboard = ratio > 0
-      ? view.viewInsets.bottom / ratio
-      : media.viewInsets.bottom;
-  return rawHeight - math.max(rawKeyboard, media.viewInsets.bottom);
-}
 
 /// A group's conversation (E33): the header (the group's avatar, name and
 /// members with the host; it opens the group's info), each pot's bubble
@@ -390,15 +372,10 @@ class _GroupConversationScreenState
       ],
     );
 
-    // A wrapping target row grows with every long member name. Keep it to
-    // one compact scrolling line when the keyboard leaves little height or a
-    // larger group would push the field off screen.
     final names = [
       if (targets.all) l10n.groupMentionAll,
       for (final id in targets.mentions) nameOf(id),
     ];
-    final usableHeight = _availableHeight(context);
-    final compactTargets = names.length > 3 || usableHeight < 480;
     final hint = names.isNotEmpty
         ? l10n.groupComposerTo(names.join(l10n.potListSeparator))
         : host != null
@@ -447,7 +424,6 @@ class _GroupConversationScreenState
                     for (final id in targets.mentions) (id, nameOf(id)),
                   ],
                   onRemove: _removeTarget,
-                  compact: compactTargets,
                 ),
           tools: [
             Semantics(
@@ -584,19 +560,13 @@ class _EveryoneAvatar extends StatelessWidget {
 }
 
 /// `d-targetrow`: "To" and a pill (`d-target`) per target; tapping one
-/// takes it out. When [compact] is true the pills scroll on one line so the
-/// row keeps a single pill's height instead of wrapping.
+/// takes it out. On short windows the pills scroll on one line.
 class _TargetRow extends StatelessWidget {
-  const _TargetRow({
-    required this.targets,
-    required this.onRemove,
-    this.compact = false,
-  });
+  const _TargetRow({required this.targets, required this.onRemove});
 
   /// (pot ID or null for everyone, name).
   final List<(String?, String)> targets;
   final ValueChanged<String?> onRemove;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -614,7 +584,7 @@ class _TargetRow extends StatelessWidget {
       for (final (id, name) in targets)
         _TargetPill(id: id, name: name, onRemove: onRemove),
     ];
-    if (compact) {
+    if (targets.length > 3 || composerAvailableHeight(context) < 480) {
       return Padding(
         key: const ValueKey('group-targets'),
         padding: const EdgeInsets.symmetric(

@@ -1496,14 +1496,17 @@ class _ThreadComposerState extends State<ThreadComposer>
     );
     return TextFieldTapRegion(
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: PircSpacing.composerSideInset,
+        padding: const EdgeInsets.fromLTRB(
+          PircSpacing.composerSideInset,
+          0,
+          PircSpacing.composerSideInset,
+          PircSpacing.stackMd,
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final expanded =
                 _focus.hasFocus || _hasContent || widget.above != null;
-            final compactHeight = _threadComposerAvailableHeight(context) < 320;
+            final compactHeight = composerAvailableHeight(context) < 320;
             final singleRow = !expanded || compactHeight;
             final toolsWidth = widget.tools.length * PircSize.composerButton;
             final singleRowRightPadding = 96.0 + toolsWidth;
@@ -1605,23 +1608,6 @@ class _ThreadComposerState extends State<ThreadComposer>
       ),
     );
   }
-}
-
-double _threadComposerAvailableHeight(BuildContext context) {
-  final media = MediaQuery.of(context);
-  final view = View.of(context);
-  final ratio = view.devicePixelRatio;
-  final rawHeight = ratio > 0
-      ? view.physicalSize.height / ratio
-      : media.size.height;
-  final rawKeyboard = ratio > 0
-      ? view.viewInsets.bottom / ratio
-      : media.viewInsets.bottom;
-  final keyboard = math.max(rawKeyboard, media.viewInsets.bottom);
-  return math.max(
-    0.0,
-    rawHeight - keyboard - media.padding.top - media.padding.bottom,
-  );
 }
 
 /// The filled stop square of the chat composer (F §6.2: 12 of 24 units in

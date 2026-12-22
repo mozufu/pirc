@@ -26,7 +26,8 @@ bool get composerDesktopKeyboard => switch (defaultTargetPlatform) {
 bool _isComposing(TextEditingValue value) =>
     value.composing.isValid && !value.composing.isCollapsed;
 
-double _composerAvailableHeight(BuildContext context) {
+/// Window space above the IME, even if a scaffold consumed the inset.
+double composerAvailableHeight(BuildContext context) {
   final media = MediaQuery.of(context);
   final view = View.of(context);
   final ratio = view.devicePixelRatio;
@@ -189,7 +190,7 @@ class _ComposerFieldState extends State<ComposerField> {
     final verticalPadding = padding == null
         ? 0.0
         : padding.resolve(Directionality.of(context)).vertical;
-    final available = _composerAvailableHeight(context);
+    final available = composerAvailableHeight(context);
     final lineCap = lineHeight * composerMaxLines + verticalPadding;
     // A short landscape window shares the remaining height with the
     // app bar, a single attachment strip and the Work action row.
@@ -211,7 +212,7 @@ class _ComposerFieldState extends State<ComposerField> {
     final policy = PircMotionPolicy.of(context);
     final decoration =
         widget.hasAttachments &&
-            _composerAvailableHeight(context) < _compactAttachmentHeight
+            composerAvailableHeight(context) < _compactAttachmentHeight
         ? widget.decoration.copyWith(
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 20,
@@ -266,13 +267,15 @@ class _ComposerFieldState extends State<ComposerField> {
     // can exceed the space above the keyboard even for a single frame.
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: _maxHeight(context, decoration)),
-      child: AnimatedSize(
-        duration: policy.transition(PircMotion.standard),
-        curve: policy.transitionCurve(PircMotion.ease),
-        alignment: Alignment.topCenter,
-        clipBehavior: Clip.hardEdge,
-        child: child,
-      ),
+      child: policy.isOff
+          ? child
+          : AnimatedSize(
+              duration: policy.transition(PircMotion.standard),
+              curve: policy.transitionCurve(PircMotion.ease),
+              alignment: Alignment.topCenter,
+              clipBehavior: Clip.hardEdge,
+              child: child,
+            ),
     );
   }
 }
@@ -297,7 +300,7 @@ class ComposerAttachmentRow extends StatelessWidget {
   final EdgeInsetsGeometry padding;
 
   double _maxHeight(BuildContext context) {
-    final available = _composerAvailableHeight(context);
+    final available = composerAvailableHeight(context);
     // Leave room for the field, toolbar and composer margins.
     return math.max(0.0, math.min(available / 3, available - 126));
   }
@@ -317,7 +320,7 @@ class ComposerAttachmentRow extends StatelessWidget {
     // In a short window even two chips can wrap and displace the field.
     // Use one scrollable strip instead of clipping the delete targets.
     if (attachments.isNotEmpty &&
-        _composerAvailableHeight(context) < _compactAttachmentHeight) {
+        composerAvailableHeight(context) < _compactAttachmentHeight) {
       return LayoutBuilder(
         builder: (context, bounds) => SingleChildScrollView(
           key: const ValueKey('composer-attachment-strip'),
