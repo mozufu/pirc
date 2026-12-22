@@ -4819,6 +4819,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updatesReload => '重新載入';
 
   @override
+  String get reloadWorking => '正在取得新版本…';
+
+  @override
+  String get reloadOffline => '目前沒有網路連線。連上網路後再試一次。';
+
+  @override
+  String get reloadDownloadFailed => '新版本下載失敗，請再試一次。';
+
+  @override
+  String get reloadTimedOut => '新版本還沒下載完成。再試一次可以繼續等待。';
+
+  @override
+  String get reloadTakeOverFailed => '新版本無法啟動。請關閉這個 App 的所有分頁，再重新開啟。';
+
+  @override
   String get updatesOpenAddress => '請在瀏覽器開啟這個網址：';
 
   @override

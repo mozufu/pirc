@@ -272,6 +272,7 @@ describe('the worker file of a plain development run', () => {
     const template = readFileSync(path.join(repo, 'apps/app/web/sw.js'), 'utf8');
     const s = scope(template, server());
     await s.dispatch('install');
+    await s.dispatch('message', { data: { type: 'pirc:take-over' } });
     expect(s.fetched).toEqual([]);
     await s.dispatch('activate');
     expect(s.calls).toEqual(['unregister']);
@@ -320,14 +321,22 @@ describe('install and activate', () => {
     expect([...s.stores.keys()].sort()).toEqual([`pirc-shell-${build}`, 'unrelated']);
   });
 
-  it('never takes over a page that is already running', async () => {
+  it('never takes over by itself, and claims no page', async () => {
     const s = scope(source, server());
     await s.dispatch('install');
     await s.dispatch('activate');
     expect(s.calls).toEqual([]);
-    const code = source.replace(/\/\/.*/g, '');
-    expect(code).not.toContain('skipWaiting');
-    expect(code).not.toContain('clients.claim');
+    expect(source.replace(/\/\/.*/g, '')).not.toContain('clients.claim');
+  });
+
+  it('takes over when Reload asks it to, and on no other message', async () => {
+    const s = scope(source, server());
+    await s.dispatch('install');
+    for (const data of [undefined, null, 'pirc:take-over', 7, {}, { type: 'skipWaiting' }])
+      await s.dispatch('message', { data });
+    expect(s.calls).toEqual([]);
+    await s.dispatch('message', { data: { type: 'pirc:take-over' } });
+    expect(s.calls).toEqual(['skipWaiting']);
   });
 });
 

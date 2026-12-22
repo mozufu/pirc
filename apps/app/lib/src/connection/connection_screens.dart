@@ -19,6 +19,7 @@ import '../platform/web_page.dart';
 import '../settings/settings_widgets.dart';
 import '../settings/shared_computer.dart';
 import '../updates/updates.dart';
+import '../updates/web_reload.dart';
 import 'connection.dart';
 import 'hints.dart';
 import 'pairing.dart';
@@ -1027,14 +1028,23 @@ class UpgradeScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final page = ref.watch(isWebProvider) ? ref.watch(webPageProvider) : null;
     if (page != null) {
+      final failure = ref.watch(webReloadProvider).failure;
       return BlockingPage(
         icon: LucideIcons.circleArrowUp,
         title: l10n.upgradeTitle,
         body: l10n.upgradeWebBody,
-        action: FilledButton(
-          key: const Key('upgrade-reload'),
-          onPressed: page.reload,
-          child: Text(l10n.updatesReload),
+        action: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: PircSpacing.stackMd,
+          children: [
+            ReloadButton(
+              key: const Key('upgrade-reload'),
+              builder: (onPressed, child) =>
+                  FilledButton(onPressed: onPressed, child: child),
+            ),
+            if (failure != null)
+              PircInlineNotice(text: reloadFailureText(l10n, failure)),
+          ],
         ),
       );
     }

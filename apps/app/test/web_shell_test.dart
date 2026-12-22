@@ -94,10 +94,26 @@ void main() {
     expect(worker, contains("request.method !== 'GET'"));
     expect(worker, contains('url.origin !== self.location.origin'));
     expect(worker, contains("'api/', 'node/', '_pirc_auth'"));
-    // It sets no worker to take over a page that is already running.
+    // A new build never takes over by itself: only the message Reload sends
+    // makes the waiting worker do it, and no page is claimed.
     final code = worker.replaceAll(RegExp(r'//.*'), '');
-    expect(code, isNot(contains('skipWaiting')));
+    expect('skipWaiting'.allMatches(code), hasLength(1));
+    expect(
+      code,
+      matches(
+        RegExp(
+          r"addEventListener\('message', \(event\) => \{\s*"
+          r"if \(configured && event\.data\?\.type === 'pirc:take-over'\) "
+          r'event\.waitUntil\(self\.skipWaiting\(\)\);',
+        ),
+      ),
+    );
     expect(code, isNot(contains('clients.claim')));
+    // The page sends exactly that message.
+    expect(
+      File('lib/src/platform/shell_worker_web.dart').readAsStringSync(),
+      contains("{'type': 'pirc:take-over'}"),
+    );
     // A cached answer is never an API answer or a redirect.
     expect(code, contains('response.redirected'));
   });

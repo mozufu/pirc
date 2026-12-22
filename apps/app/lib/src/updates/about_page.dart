@@ -17,6 +17,7 @@ import '../settings/settings_widgets.dart';
 import 'app_update_tile.dart';
 import 'update_sheet.dart';
 import 'updates.dart';
+import 'web_reload.dart';
 
 /// Settings → About and updates (plans/updates.md step 2): the versions this
 /// installation runs, what the Gateway's checks found, the advisories that
@@ -342,6 +343,7 @@ class _AdvisoryTile extends ConsumerWidget {
         ref.watch(isWebProvider) &&
         match.subjects.contains(const Subject.app()) &&
         ref.watch(webPageProvider) != null;
+    final failure = reload ? ref.watch(webReloadProvider).failure : null;
     return Padding(
       key: ValueKey('advisory-${advisory.id}'),
       padding: const EdgeInsets.all(PircSpacing.stackLg),
@@ -384,12 +386,15 @@ class _AdvisoryTile extends ConsumerWidget {
                   child: Text(l10n.updatesViewRelease),
                 ),
               if (reload)
-                OutlinedButton(
-                  onPressed: () => ref.read(webPageProvider)!.reload(),
-                  child: Text(l10n.updatesReload),
+                ReloadButton(
+                  key: ValueKey('advisory-reload-${advisory.id}'),
+                  builder: (onPressed, child) =>
+                      OutlinedButton(onPressed: onPressed, child: child),
                 ),
             ],
           ),
+          if (failure != null)
+            PircInlineNotice(text: reloadFailureText(l10n, failure)),
         ],
       ),
     );

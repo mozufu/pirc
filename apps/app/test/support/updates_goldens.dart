@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/platform/shell_worker.dart';
+import 'package:pirc_app/src/platform/web_page.dart';
 import 'package:pirc_app/src/settings/settings_widgets.dart' show appVersion;
 
 import 'chat_fixtures.dart';
@@ -66,5 +68,80 @@ void updatesGoldens(String language, {String? textFont}) {
         );
       });
     }
+  }
+}
+
+/// Reload of the Web build at phone width: the "too old" page while the new
+/// build comes and after it failed, and the banner after it failed.
+void reloadGoldens(String language, {required bool dark, String? textFont}) {
+  const width = 375.0;
+  for (final (name, banner, fails) in [
+    ('reload_upgrade_working', false, false),
+    ('reload_upgrade_failed', false, true),
+    ('reload_banner_failed', true, true),
+  ]) {
+    appTest('$name $language', (tester) async {
+      await tester.runAsync(
+        () => textFont == null
+            ? loadGoldenFonts()
+            : loadGoldenFonts(textFont: textFont),
+      );
+      tester.platformDispatcher.platformBrightnessTestValue = dark
+          ? Brightness.dark
+          : Brightness.light;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      final worker = FakeBuildWorker();
+      final registration = FakeShellRegistration()..installing = worker;
+      final gateway = banner
+          ? (ChatFixture().install()
+              ..json['GET /api/updates'] = (_) => updatesJson(
+                gatewayVersion: appVersion,
+                advisories: [
+                  advisoryJson('PIRC-1', components: ['app-web']),
+                ],
+              ))
+          : (_withUpdates(FakeGateway(), gatewayVersion: '0.12.2')
+              ..capabilities = capabilitiesJson(apiVersion: 3));
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        saved: Saved(
+          prefs: {
+            PrefKeys.gatewayUrl: 'https://gateway.test/',
+            PrefKeys.language: language,
+          },
+        ),
+        width: width,
+        height: goldenHeight(width),
+        location: banner ? '/chat' : null,
+        web: true,
+        overrides: [
+          clockProvider.overrideWithValue(() => updatesNow),
+          webPageProvider.overrideWithValue(FakeWebPage()),
+          shellWorkerProvider.overrideWithValue(
+            FakeShellWorker(found: registration),
+          ),
+        ],
+        reduceMotion: true,
+      );
+      await tester.tap(
+        find.byKey(Key(banner ? 'update-banner-reload' : 'upgrade-reload')),
+      );
+      await tester.pump();
+      if (fails) {
+        registration.installing = null;
+        worker.state = BuildWorkerState.redundant;
+      }
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          'goldens/updates_${name}_${width.toInt()}_$language'
+          '${dark ? '_dark' : ''}.png',
+        ),
+      );
+      // Let the abandoned wait and its timer end.
+      await tester.pump(const Duration(minutes: 7));
+    });
   }
 }

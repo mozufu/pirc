@@ -7,4 +7,7 @@ import 'support/fonts.dart';
 import 'support/updates_goldens.dart';
 
 // A file of its own: its default font has the Chinese glyphs.
-void main() => updatesGoldens('zh-TW', textFont: cjkGoldenFont);
+void main() {
+  updatesGoldens('zh-TW', textFont: cjkGoldenFont);
+  reloadGoldens('zh-TW', dark: true, textFont: cjkGoldenFont);
+}

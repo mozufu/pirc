@@ -8660,6 +8660,36 @@ abstract class AppLocalizations {
   /// **'Reload'**
   String get updatesReload;
 
+  /// No description provided for @reloadWorking.
+  ///
+  /// In en, this message translates to:
+  /// **'Getting the new version…'**
+  String get reloadWorking;
+
+  /// No description provided for @reloadOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'No internet connection. Connect, then try again.'**
+  String get reloadOffline;
+
+  /// No description provided for @reloadDownloadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The new version did not download. Try again.'**
+  String get reloadDownloadFailed;
+
+  /// No description provided for @reloadTimedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'The new version has not finished downloading. Try again to keep waiting.'**
+  String get reloadTimedOut;
+
+  /// No description provided for @reloadTakeOverFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The new version could not start. Close every tab of this app, then open it again.'**
+  String get reloadTakeOverFailed;
+
   /// No description provided for @updatesOpenAddress.
   ///
   /// In en, this message translates to:

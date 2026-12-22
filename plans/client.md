@@ -166,9 +166,18 @@ Owner decision P80. Done on branch `startup-cache`.
   only a `GET` of this origin for such a file, from the cache, and a page navigation:
   network first for three seconds, then the cached page; a redirect or an error page is
   never stored. It never sees `/api/`, `/node/`, the auth endpoint, sockets, other
-  origins or range requests, and caches no API answer. It does not call `skipWaiting`
-  or `clients.claim`: a new build installs next to the old and takes over when the old
-  build's pages are closed, so a page never mixes two builds' files. Headers: `sw.js`
+  origins or range requests, and caches no API answer. A new build installs next to
+  the old and never takes over by itself (no `clients.claim`, and `skipWaiting` only
+  on a message): it waits until the old build's pages are closed or until the user
+  presses **Reload** (`lib/src/updates/web_reload.dart`: the update banner, About and
+  the "too old" page). Reload checks for the new worker, waits until it has its files
+  (up to 6 minutes, with progress on the button), sends the message and reloads once
+  the worker has activated; a failed download, a time limit, no network or a worker
+  that does not take over is said beside the button, which tries again. With no worker
+  or none waiting it reloads at once. Activation deletes the old build's cache: other
+  open tabs keep the code they have loaded, and an image, font or shader they ask for
+  later comes from the new build (or the network, for a file the new build no longer
+  lists). Headers: `sw.js`
   is in the nginx module's no-validators, `no-cache` entry-file group, like
   `index.html`; the page's CSP already has `worker-src 'self'`. Without the generated
   ids (`flutter run`) the worker unregisters itself. Registered by

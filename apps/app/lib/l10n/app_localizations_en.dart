@@ -5071,6 +5071,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updatesReload => 'Reload';
 
   @override
+  String get reloadWorking => 'Getting the new version…';
+
+  @override
+  String get reloadOffline =>
+      'No internet connection. Connect, then try again.';
+
+  @override
+  String get reloadDownloadFailed =>
+      'The new version did not download. Try again.';
+
+  @override
+  String get reloadTimedOut =>
+      'The new version has not finished downloading. Try again to keep waiting.';
+
+  @override
+  String get reloadTakeOverFailed =>
+      'The new version could not start. Close every tab of this app, then open it again.';
+
+  @override
   String get updatesOpenAddress => 'Open this address in a browser:';
 
   @override

@@ -5,4 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/updates_goldens.dart';
 
-void main() => updatesGoldens('en');
+void main() {
+  updatesGoldens('en');
+  reloadGoldens('en', dark: false);
+}

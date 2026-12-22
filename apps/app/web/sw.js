@@ -13,9 +13,10 @@
 //     Gateway can still send a signed-out user to its login page); only when
 //     the network fails or is too slow is the cached page served. A redirect or
 //     an error page is never stored.
-//   - A new build installs next to the old one and takes over when the old
-//     build's pages are closed (no skipWaiting, no clients.claim): a page never
-//     gets files of two builds.
+//   - A new build installs next to the old one and never takes over by itself:
+//     it waits until the old build's pages are closed, or until the user presses
+//     Reload, which sends the message below and then reloads the page (no
+//     clients.claim). So a page starts from the files of one build.
 //
 // tool/generate_web_sw.py replaces the two placeholders below when the bundle
 // is built; the build id differs for every build, so the browser sees a new
@@ -93,6 +94,13 @@ self.addEventListener('activate', (event) => {
       ),
     ),
   );
+});
+
+// Reload (lib/src/updates/web_reload.dart) asks the build that waits to take
+// over. Other open pages keep the code they have loaded; what they still ask for
+// (an image, a font, a shader) comes from the new build.
+self.addEventListener('message', (event) => {
+  if (configured && event.data?.type === 'pirc:take-over') event.waitUntil(self.skipWaiting());
 });
 
 /** The cached page, for a start with no network. */

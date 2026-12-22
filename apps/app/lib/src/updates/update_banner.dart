@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../platform/web_page.dart';
 import 'updates.dart';
+import 'web_reload.dart';
 
 /// The banner on the Chat and Work tabs for an advisory that asks to update
 /// now or is high or critical (plans/updates.md step 2). It offers only
@@ -28,6 +29,7 @@ class UpdateBanner extends ConsumerWidget {
         ref.watch(isWebProvider) &&
         match.subjects.contains(const Subject.app()) &&
         ref.watch(webPageProvider) != null;
+    final failure = reload ? ref.watch(webReloadProvider).failure : null;
     return PircStatusBannerSlot(
       child: PircStatusBanner(
         key: const Key('update-banner'),
@@ -43,16 +45,22 @@ class UpdateBanner extends ConsumerWidget {
               child: Text(l10n.updatesViewRelease),
             ),
           if (reload)
-            TextButton(
+            ReloadButton(
               key: const Key('update-banner-reload'),
-              onPressed: () => ref.read(webPageProvider)!.reload(),
-              child: Text(l10n.updatesReload),
+              builder: (onPressed, child) =>
+                  TextButton(onPressed: onPressed, child: child),
             ),
         ],
         onDismiss: () =>
             ref.read(hiddenAdvisoriesProvider.notifier).hide(advisory.id),
         dismissTooltip: l10n.advisoryHide,
         dismissKey: const Key('update-banner-hide'),
+        child: failure == null
+            ? null
+            : Text(
+                reloadFailureText(l10n, failure),
+                key: const Key('update-banner-reload-failed'),
+              ),
       ),
     );
   }

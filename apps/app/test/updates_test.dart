@@ -10,9 +10,11 @@ import 'package:pirc_app/src/connection/hints.dart';
 import 'package:pirc_app/src/connection/storage.dart';
 import 'package:pirc_app/src/format.dart';
 import 'package:pirc_app/src/platform/links.dart';
+import 'package:pirc_app/src/platform/shell_worker.dart';
 import 'package:pirc_app/src/platform/web_page.dart';
 import 'package:pirc_app/src/settings/settings_widgets.dart' show appVersion;
 import 'package:pirc_app/src/updates/updates.dart';
+import 'package:pirc_app/src/updates/web_reload.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -891,6 +893,57 @@ void main() {
       expect(page.opened.single.path, '/mozufu/pirc/releases/tag/v0.12.2');
       expect(page.reloads, 1);
     });
+
+    for (final location in ['/chat', '/settings/about']) {
+      appTest('Reload on $location shows progress and then a failure', (
+        tester,
+      ) async {
+        final page = FakeWebPage();
+        final worker = FakeBuildWorker();
+        final registration = FakeShellRegistration()..installing = worker;
+        await pumpApp(
+          tester,
+          gateway: _gateway(
+            updatesJson(
+              advisories: [
+                advisoryJson('PIRC-1', components: ['app-web']),
+              ],
+            ),
+          ),
+          location: location,
+          web: true,
+          overrides: [
+            _clock,
+            webPageProvider.overrideWithValue(page),
+            shellWorkerProvider.overrideWithValue(
+              FakeShellWorker(found: registration),
+            ),
+          ],
+        );
+        final button = location == '/chat'
+            ? find.byKey(const Key('update-banner-reload'))
+            : find.byKey(const ValueKey('advisory-reload-PIRC-1'));
+        await _tapVisible(tester, button);
+        await tester.pump();
+        expect(find.text('Getting the new version\u2026'), findsWidgets);
+        await tester.tap(button);
+        await tester.pump();
+        expect(registration.updates, 1);
+
+        registration.installing = null;
+        worker.state = BuildWorkerState.redundant;
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('The new version did not download.'),
+          findsWidgets,
+        );
+        expect(
+          find.descendant(of: button, matching: find.text('Try again')),
+          findsOneWidget,
+        );
+        expect(page.reloads, 0);
+      });
+    }
   });
 
   group('426', () {
@@ -1046,6 +1099,47 @@ void main() {
         overrides: [_clock, webPageProvider.overrideWithValue(page)],
       );
       await tester.tap(find.byKey(const Key('upgrade-reload')));
+      expect(page.reloads, 1);
+    });
+
+    appTest('the Web build waits for the new build before it reloads', (
+      tester,
+    ) async {
+      final page = FakeWebPage();
+      final worker = FakeBuildWorker(BuildWorkerState.installed);
+      final gateway = _gateway(updatesJson())
+        ..capabilities = capabilitiesJson(apiVersion: 3);
+      await pumpApp(
+        tester,
+        gateway: gateway,
+        web: true,
+        overrides: [
+          _clock,
+          webPageProvider.overrideWithValue(page),
+          shellWorkerProvider.overrideWithValue(
+            FakeShellWorker(found: FakeShellRegistration()..waiting = worker),
+          ),
+        ],
+      );
+      final button = find.byKey(const Key('upgrade-reload'));
+      await tester.tap(button);
+      await tester.pump();
+      expect(find.text('Getting the new version\u2026'), findsOneWidget);
+      expect(page.reloads, 0);
+      await tester.tap(button);
+      await tester.pump();
+      expect(worker.takeOvers, 1);
+
+      await tester.pump(takeOverTimeLimit);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Close every tab of this app'),
+        findsOneWidget,
+      );
+      await tester.tap(button);
+      await tester.pump();
+      worker.state = BuildWorkerState.activated;
+      await tester.pump();
       expect(page.reloads, 1);
     });
   });

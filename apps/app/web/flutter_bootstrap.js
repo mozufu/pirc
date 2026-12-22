@@ -18,7 +18,8 @@ _flutter.loader.load({
 // so the app opens with no network, and nothing else. It is registered once the
 // first frame is drawn, so it never competes with the start, and a browser that
 // cannot run it (plain HTTP, private mode) just goes without. A new build's
-// worker waits until the pages of the old one are closed.
+// worker waits until the pages of the old one are closed, or until Reload asks
+// it to take over (lib/src/updates/web_reload.dart).
 window.addEventListener(
   'flutter-first-frame',
   () => {
