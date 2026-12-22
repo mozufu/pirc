@@ -306,6 +306,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                       onPick: _take,
                     ),
                     child: ComposerField(
+                      hasAttachments: attachments.isNotEmpty,
                       fieldKey: const Key('composer-field'),
                       controller: _text,
                       enabled: canWrite,
@@ -341,7 +342,7 @@ class _SessionComposerState extends ConsumerState<SessionComposer> {
                     ),
                   ),
                   SizedBox(
-                    height: 52,
+                    height: composerToolbarHeight,
                     child: Row(
                       children: [
                         const SizedBox(width: 6),

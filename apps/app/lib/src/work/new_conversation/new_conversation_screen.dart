@@ -350,6 +350,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                             onPick: _take,
                           ),
                           child: ComposerField(
+                            hasAttachments: attachments.isNotEmpty,
                             fieldKey: const Key('new-conversation-field'),
                             controller: _text,
                             enabled: !busy && !open,
@@ -387,7 +388,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                           ),
                         ),
                         SizedBox(
-                          height: 52,
+                          height: composerToolbarHeight,
                           child: Row(
                             children: [
                               const SizedBox(width: 6),

@@ -10,6 +10,9 @@ import '../work/composer/attachments.dart';
 /// The most lines a composer field grows to before scrolling internally.
 const composerMaxLines = 6;
 
+const _compactAttachmentHeight = 360.0;
+const composerToolbarHeight = 52.0;
+
 /// Whether this platform has a desktop hardware keyboard: Enter sends and
 /// Shift+Enter inserts a newline. Touch keyboards keep Enter as a newline and
 /// send with the button.
@@ -132,6 +135,7 @@ class ComposerField extends StatefulWidget {
     required this.fieldKey,
     required this.controller,
     required this.decoration,
+    this.hasAttachments = false,
     this.enabled = true,
     this.style,
     this.onChanged,
@@ -147,6 +151,7 @@ class ComposerField extends StatefulWidget {
   final Key fieldKey;
   final TextEditingController controller;
   final InputDecoration decoration;
+  final bool hasAttachments;
   final bool enabled;
   final TextStyle? style;
   final ValueChanged<String>? onChanged;
@@ -172,25 +177,47 @@ class _ComposerFieldState extends State<ComposerField> {
     super.dispose();
   }
 
-  double _maxHeight(BuildContext context) {
+  double _maxHeight(BuildContext context, InputDecoration decoration) {
     final media = MediaQuery.of(context);
     final textStyle = widget.style ?? Theme.of(context).textTheme.bodyLarge;
     final fontSize = textStyle?.fontSize ?? PircType.composer.size;
     final heightFactor = textStyle?.height ?? 1.2;
     final lineHeight = media.textScaler.scale(fontSize) * heightFactor;
-    final padding = widget.decoration.contentPadding;
+    final padding = decoration.contentPadding;
     final verticalPadding = padding == null
         ? 0.0
         : padding.resolve(Directionality.of(context)).vertical;
     final available = _composerAvailableHeight(context);
     final lineCap = lineHeight * composerMaxLines + verticalPadding;
-    final heightCap = available / 3;
+    // A short landscape window shares the remaining height with the
+    // app bar, a single attachment strip and the Work action row.
+    final heightCap = widget.hasAttachments
+        ? math.min(
+            available / 3,
+            available -
+                PircSize.topBar -
+                kMinInteractiveDimension -
+                composerToolbarHeight -
+                PircSpacing.stackMd,
+          )
+        : available / 3;
     return math.max(lineHeight + verticalPadding, math.min(lineCap, heightCap));
   }
 
   @override
   Widget build(BuildContext context) {
     final policy = PircMotionPolicy.of(context);
+    final decoration =
+        widget.hasAttachments &&
+            _composerAvailableHeight(context) < _compactAttachmentHeight
+        ? widget.decoration.copyWith(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 20,
+              vertical: 4,
+            ),
+            isDense: true,
+          )
+        : widget.decoration;
     final field = TextField(
       key: widget.fieldKey,
       controller: widget.controller,
@@ -204,7 +231,7 @@ class _ComposerFieldState extends State<ComposerField> {
       contentInsertionConfiguration: widget.contentInsertionConfiguration,
       textInputAction: widget.textInputAction,
       style: widget.style,
-      decoration: widget.decoration,
+      decoration: decoration,
     );
     // Keep the same Shortcuts/Actions ancestry around the field at all times.
     // Toggling it when composition starts or ends would remount EditableText
@@ -235,7 +262,7 @@ class _ComposerFieldState extends State<ComposerField> {
     // Constrain the transition too: after rotation the previous field height
     // can exceed the space above the keyboard even for a single frame.
     return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: _maxHeight(context)),
+      constraints: BoxConstraints(maxHeight: _maxHeight(context, decoration)),
       child: AnimatedSize(
         duration: policy.transition(PircMotion.standard),
         curve: policy.transitionCurve(PircMotion.ease),
@@ -275,23 +302,44 @@ class ComposerAttachmentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final policy = PircMotionPolicy.of(context);
+    Widget chip(PendingAttachment attachment) => InputChip(
+      key: ValueKey('attachment-${attachment.id}'),
+      label: Text(
+        attachment.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      onDeleted: () => onDeleted(attachment.id),
+    );
+    // In a short window even two chips can wrap and displace the field.
+    // Use one scrollable strip instead of clipping the delete targets.
+    if (attachments.isNotEmpty &&
+        _composerAvailableHeight(context) < _compactAttachmentHeight) {
+      return LayoutBuilder(
+        builder: (context, bounds) => SingleChildScrollView(
+          key: const ValueKey('composer-attachment-strip'),
+          scrollDirection: Axis.horizontal,
+          primary: false,
+          padding: const EdgeInsets.symmetric(horizontal: PircSpacing.stackMd),
+          child: Row(
+            spacing: 6,
+            children: [
+              for (final attachment in attachments)
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: bounds.maxWidth * .8),
+                  child: chip(attachment),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     final wrap = Padding(
       padding: padding,
       child: Wrap(
         spacing: 6,
         runSpacing: 6,
-        children: [
-          for (final attachment in attachments)
-            InputChip(
-              key: ValueKey('attachment-${attachment.id}'),
-              label: Text(
-                attachment.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              onDeleted: () => onDeleted(attachment.id),
-            ),
-        ],
+        children: [for (final attachment in attachments) chip(attachment)],
       ),
     );
     final content = attachments.isEmpty
