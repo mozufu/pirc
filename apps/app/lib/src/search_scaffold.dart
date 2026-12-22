@@ -277,12 +277,24 @@ class _PircSearchScaffoldState extends State<PircSearchScaffold>
     final policy = PircMotionPolicy.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
     final cancelWidth = _cancelWidth(context);
+    final activeFieldTop = math.max(0.0, (PircSize.topBar - _fieldHeight) / 2);
+    // The field keeps an even optical gap above the filter row: 8 below the
+    // top bar when collapsed, and 8 between the raised field and the filters
+    // while searching. The filters then leave 8 more below their own strip.
     final collapsedTop =
-        topInset + PircSize.topBar + _topHeight + PircSpacing.stackXs;
-    final activeTop =
-        topInset + math.max(0.0, (PircSize.topBar - _fieldHeight) / 2);
+        topInset + PircSize.topBar + _topHeight + PircSpacing.stackSm;
+    final activeTop = topInset + activeFieldTop;
     final cancelTop =
         topInset + (PircSize.topBar - PircSize.touchTargetMin) / 2;
+    final collapsedSlot = _fieldHeight + PircSpacing.stackSm * 2;
+    final activeSlot = math.max(
+      0.0,
+      activeFieldTop +
+          _fieldHeight +
+          PircSpacing.stackSm -
+          PircSize.topBar -
+          _topHeight,
+    );
     final clearStyle = _cancelStyle(context);
     _scheduleMeasure();
 
@@ -390,17 +402,19 @@ class _PircSearchScaffoldState extends State<PircSearchScaffold>
               AnimatedBuilder(
                 animation: _move,
                 builder: (context, _) {
-                  final height = math.max(
-                    0.0,
-                    _fieldHeight + 12 - PircSize.topBar * _move.value,
-                  );
+                  final t = _move.value.clamp(0.0, 1.0);
+                  final height =
+                      collapsedSlot + (activeSlot - collapsedSlot) * t;
                   return SizedBox(
                     key: const ValueKey('search-slot'),
-                    height: height,
+                    height: math.max(0.0, height),
                   );
                 },
               ),
-              widget.filters,
+              Padding(
+                padding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
+                child: widget.filters,
+              ),
               Expanded(child: widget.content),
             ],
           ),

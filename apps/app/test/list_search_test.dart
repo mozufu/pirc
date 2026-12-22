@@ -90,8 +90,8 @@ void main() {
       final chips = find.byType(FilterChips<ChatFilter>);
       final topBefore = tester.getRect(field).top;
       final chipsBefore = tester.getRect(chips).top;
-      expect(topBefore, 60);
-      expect(chipsBefore, 112);
+      expect(topBefore, 64);
+      expect(chipsBefore, 116);
       final titleOpacity = find.byKey(const ValueKey('search-title-opacity'));
       expect(tester.widget<Opacity>(titleOpacity).opacity, 1);
       expect(find.byKey(const ValueKey('search-cancel')), findsNothing);
@@ -115,7 +115,7 @@ void main() {
       expect(tester.getRect(field).top, closeTo(6, 0.5));
       expect(tester.element(field), same(fieldElement));
       expect(tester.widget<Opacity>(titleOpacity).opacity, 0);
-      expect(tester.getRect(chips).top, closeTo(chipsBefore - 56, 0.5));
+      expect(tester.getRect(chips).top, closeTo(chipsBefore - 58, 0.5));
 
       await tester.enterText(field, 'hotel');
       await tester.pumpAndSettle();
@@ -155,6 +155,63 @@ void main() {
       expect(_chatRow('Trip plan'), findsOneWidget);
       expect(_chatRow('Butler'), findsOneWidget);
       expect(container.read(chatQueryProvider), isEmpty);
+    });
+
+    appTest('search and filter rhythm keeps 8 px around the field and 12-16 '
+        'px before the first list item', (tester) async {
+      for (final work in [false, true]) {
+        await (work
+            ? _pumpWork(tester, WorkFixture())
+            : _pumpChat(tester, _quietChat()));
+        final field = find.byKey(const ValueKey('list-search-field'));
+        final chips = find.byWidgetPredicate((w) => w is FilterChips);
+        final chipPill = find
+            .descendant(
+              of: chips,
+              matching: find.byWidgetPredicate(
+                (w) => w is Material && w.shape is StadiumBorder,
+              ),
+            )
+            .first;
+        final firstItem = work
+            ? find
+                  .ancestor(
+                    of: find.text('pirc mobile').first,
+                    matching: find.byType(InkWell),
+                  )
+                  .first
+            : _chatRow('Tester');
+
+        void expectRhythm(bool active) {
+          final reason = 'work=$work active=$active';
+          final fieldRect = tester.getRect(field);
+          final pillRect = tester.getRect(chipPill);
+          final itemRect = tester.getRect(firstItem);
+          expect(
+            fieldRect.height,
+            greaterThanOrEqualTo(PircSize.touchTargetMin),
+            reason: reason,
+          );
+          expect(
+            pillRect.top - fieldRect.bottom,
+            closeTo(8, 0.6),
+            reason: reason,
+          );
+          expect(
+            itemRect.top - pillRect.bottom,
+            inInclusiveRange(12, 16),
+            reason: reason,
+          );
+        }
+
+        expectRhythm(false);
+        await tester.tap(field);
+        await tester.pumpAndSettle();
+        expectRhythm(true);
+        await tester.tap(find.byKey(const ValueKey('search-cancel')));
+        await tester.pumpAndSettle();
+        expectRhythm(false);
+      }
     });
 
     appTest('Work uses the same motion and cancel restores its filter and '
