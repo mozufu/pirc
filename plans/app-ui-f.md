@@ -435,6 +435,19 @@ Process peak RSS reached 360 MiB. Both streaming windows exceeded the
 discharge. See external `device/results/phone-normal/profile_results.json`
 and `frame_windows.csv` for the timing windows and display counts.
 
+The separate instrumented run (`device/results/phone-detail/`) switched
+to Android Home and returned to the same process. Android reported a 50 ms
+hot return. During pause the app had zero transient callbacks and no frame
+scheduled. With visible working avatars the idle list had eight transient
+callbacks per frame, no widget builds and 23,667 render-object paint events
+in four seconds. These instrumented counts are separate from frame timing.
+
+The streaming read exposed a scroll jump: a 540-pixel drag moved the scroll
+position 10,058 pixels as the lazy list revised its extent estimate. At
+`0468655c` a visible row anchors content growth. The same drag moved the
+position 528 pixels in both device repeats (`device/results/phone-anchor/`).
+Following the reply still cost 8.97 and 9.18 ms UI p95 at 120 Hz.
+
 | Area             | Evidence                                                                                                        | Scope                                                                                                                                                              |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Navigation       | `navigation_controls_test.dart`, `tab_content_transition_test.dart`                                             | Badge count changes, press, focus, direction changes and motion policy.                                                                                            |
