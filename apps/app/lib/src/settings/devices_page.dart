@@ -13,6 +13,7 @@ import '../connection/hints.dart';
 import '../format.dart';
 import '../plain_text.dart';
 import 'management_access.dart';
+import 'settings_widgets.dart';
 
 /// Paired devices and the revocations a node has not applied yet, read with
 /// the `devices:read` grant and again on `devices_changed`.
@@ -23,20 +24,26 @@ final devicesProvider = FutureProvider.autoDispose<DevicesOverview>((ref) {
   return DevicesApi(requireApi(ref)).overview();
 });
 
-/// Asks for management access and shows where to approve it.
+/// Asks for management access and shows where to approve it, on the grouped
+/// settings surface used by the rest of Settings.
 class AccessCard extends ConsumerWidget {
   const AccessCard({
     super.key,
     required this.capabilities,
     required this.reason,
+    this.title,
+    this.icon,
   });
 
   final List<String> capabilities;
   final String reason;
+  final String? title;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final colors = PircColorTokens.of(context);
     final text = Theme.of(context).textTheme;
     final access = ref.watch(managementAccessProvider);
     final actions = ref.read(managementAccessProvider.notifier);
@@ -45,69 +52,106 @@ class AccessCard extends ConsumerWidget {
         access.capabilities.length == capabilities.length &&
         access.capabilities.every(capabilities.contains);
     final waiting = mine && access.phase == AccessPhase.waiting;
-    return Card(
-      margin: const EdgeInsets.all(16),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(l10n.accessNeeded, style: text.titleMedium),
-            const SizedBox(height: 4),
-            Text(reason, style: text.bodySmall),
-            if (waiting && access.address != null) ...[
-              const SizedBox(height: 12),
-              Text(l10n.accessOpenInBrowser, style: text.bodySmall),
-              const SizedBox(height: 4),
-              SelectableText(
-                access.address.toString(),
-                key: const Key('access-address'),
-                style: text.bodyMedium,
+    final iconData = icon;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        PircSpacing.gutterPhone,
+        PircSpacing.stackLg,
+        PircSpacing.gutterPhone,
+        0,
+      ),
+      child: Material(
+        color: colors['surface.layer'],
+        borderRadius: BorderRadius.circular(PircRadius.lg),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.all(PircSpacing.stackLg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: PircSpacing.stackMd,
+                children: [
+                  if (iconData != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(
+                        iconData,
+                        size: PircSize.iconRow,
+                        color: colors['text.secondary'],
+                      ),
+                    ),
+                  Expanded(
+                    child: Text(
+                      title ?? l10n.accessNeeded,
+                      style: text.titleMedium,
+                    ),
+                  ),
+                ],
               ),
-              if (access.expiresAt != null)
-                Text(
-                  l10n.accessRequestExpires(
-                    clockTime(
-                      context,
-                      access.expiresAt!.millisecondsSinceEpoch,
-                      now: ref.read(clockProvider)(),
-                    ),
-                  ),
-                  style: text.bodySmall,
+              const SizedBox(height: PircSpacing.stackXs),
+              Text(reason, style: text.bodySmall),
+              if (waiting && access.address != null) ...[
+                const SizedBox(height: PircSpacing.stackMd),
+                Text(l10n.accessOpenInBrowser, style: text.bodySmall),
+                const SizedBox(height: PircSpacing.stackXs),
+                SelectableText(
+                  access.address.toString(),
+                  key: const Key('access-address'),
+                  style: text.bodyMedium,
                 ),
-            ],
-            if (mine && access.phase == AccessPhase.denied)
-              Text(l10n.accessDenied, style: text.bodySmall),
-            if (mine && access.phase == AccessPhase.expired)
-              Text(l10n.accessExpired, style: text.bodySmall),
-            if (mine && access.error != null)
-              Text(access.error!, style: text.bodySmall),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                if (waiting) ...[
-                  OutlinedButton.icon(
-                    onPressed: () => Clipboard.setData(
-                      ClipboardData(text: access.address.toString()),
+                if (access.expiresAt != null)
+                  Text(
+                    l10n.accessRequestExpires(
+                      clockTime(
+                        context,
+                        access.expiresAt!.millisecondsSinceEpoch,
+                        now: ref.read(clockProvider)(),
+                      ),
                     ),
-                    icon: const Icon(LucideIcons.copy, size: 16),
-                    label: Text(l10n.copy),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: actions.cancel,
-                    child: Text(l10n.cancel),
-                  ),
-                ] else
-                  FilledButton(
-                    onPressed: access.phase == AccessPhase.requesting
-                        ? null
-                        : () => actions.request(capabilities),
-                    child: Text(l10n.accessAsk),
+                    style: text.bodySmall,
                   ),
               ],
-            ),
-          ],
+              if (mine && access.phase == AccessPhase.denied)
+                Text(l10n.accessDenied, style: text.bodySmall),
+              if (mine && access.phase == AccessPhase.expired)
+                Text(l10n.accessExpired, style: text.bodySmall),
+              if (mine && access.error != null)
+                Text(access.error!, style: text.bodySmall),
+              const SizedBox(height: PircSpacing.stackMd),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: PircSpacing.stackSm,
+                  runSpacing: PircSpacing.stackSm,
+                  children: [
+                    if (waiting) ...[
+                      OutlinedButton.icon(
+                        onPressed: () => Clipboard.setData(
+                          ClipboardData(text: access.address.toString()),
+                        ),
+                        icon: const Icon(LucideIcons.copy, size: 16),
+                        label: Text(l10n.copy),
+                      ),
+                      TextButton(
+                        onPressed: actions.cancel,
+                        child: Text(l10n.cancel),
+                      ),
+                    ] else
+                      FilledButton(
+                        onPressed: access.phase == AccessPhase.requesting
+                            ? null
+                            : () => actions.request(capabilities),
+                        child: Text(l10n.accessAsk),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -181,108 +225,116 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
     final l10n = AppLocalizations.of(context);
     final access = ref.watch(managementAccessProvider);
     final devices = ref.watch(devicesProvider);
-    return Scaffold(
-      appBar: PircTopBar.appBar(title: l10n.settingsDevices),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: ListView(
-            children: [
-              if (_failure != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: PircInlineNotice(
-                    key: const ValueKey('devices-error'),
-                    tone: _failureUnknown
-                        ? PircInlineNoticeTone.warning
-                        : PircInlineNoticeTone.danger,
-                    text: _failure!,
-                    actionLabel: _failureUnknown
-                        ? l10n.checkStatus
-                        : _failureRetry != null
-                        ? l10n.retry
-                        : null,
-                    actionKey: const ValueKey('devices-error-action'),
-                    onAction: _failureUnknown
-                        ? (_checking || _busy ? null : _checkDevices)
-                        : (_blocked ? null : _failureRetry),
-                  ),
-                ),
-              if (!access.covers('devices:read'))
-                AccessCard(
-                  capabilities: const ['devices:read', 'devices:revoke'],
-                  reason: l10n.accessDevicesReason,
-                )
-              else ...[
-                ...switch (devices) {
-                  AsyncValue(:final value?) => [
-                    for (final device in value.devices)
-                      ListTile(
-                        leading: const Icon(LucideIcons.smartphone),
-                        title: Text(device.name),
-                        subtitle: Text(
-                          l10n.deviceLastUsed(
-                            listTime(
-                              context,
-                              device.lastUsedAt,
-                              now: ref.read(clockProvider)(),
-                            ),
-                          ),
-                        ),
-                        trailing: access.covers('devices:revoke')
-                            ? TextButton(
-                                onPressed: _blocked
-                                    ? null
-                                    : () => _revoke(device),
-                                child: Text(l10n.deviceRevoke),
-                              )
-                            : null,
-                      ),
-                    for (final pending in value.pendingRevocations)
-                      ListTile(
-                        key: ValueKey(
-                          'pending-${pending.deviceId}-${pending.nodeId}',
-                        ),
-                        leading: const Icon(LucideIcons.clock),
-                        title: Text(_pendingText(context, ref, pending)),
-                        subtitle: Text(l10n.devicePendingRevocationHint),
-                      ),
-                  ],
-                  AsyncValue(:final error?) => [
-                    ListTile(
-                      title: Text(l10n.listFailed),
-                      subtitle: Text('$error'),
-                    ),
-                  ],
-                  _ => [
-                    const Center(
-                      child: PircProgress(size: PircProgressSize.block),
-                    ),
-                  ],
-                },
-                if (!access.covers('devices:revoke'))
-                  ListTile(
-                    leading: const Icon(LucideIcons.lock),
-                    title: Text(l10n.deviceRevokeNeedsAccess),
-                  ),
-              ],
-              const Divider(),
-              if (access.covers('devices:pair'))
-                ListTile(
-                  leading: const Icon(LucideIcons.qrCode),
-                  title: Text(l10n.devicePair),
-                  onTap: _blocked ? null : _pair,
-                )
-              else
-                AccessCard(
-                  capabilities: const ['devices:pair', 'devices:read'],
-                  reason: l10n.accessPairReason,
-                ),
-            ],
+    final children = <Widget>[];
+    void gap() => children.add(const SizedBox(height: PircSpacing.stackLg));
+    if (_failure != null) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: PircInlineNotice(
+            key: const ValueKey('devices-error'),
+            tone: _failureUnknown
+                ? PircInlineNoticeTone.warning
+                : PircInlineNoticeTone.danger,
+            text: _failure!,
+            actionLabel: _failureUnknown
+                ? l10n.checkStatus
+                : _failureRetry != null
+                ? l10n.retry
+                : null,
+            actionKey: const ValueKey('devices-error-action'),
+            onAction: _failureUnknown
+                ? (_checking || _busy ? null : _checkDevices)
+                : (_blocked ? null : _failureRetry),
           ),
         ),
-      ),
-    );
+      );
+    }
+    if (!access.covers('devices:read')) {
+      children.add(
+        AccessCard(
+          capabilities: const ['devices:read', 'devices:revoke'],
+          reason: l10n.accessDevicesReason,
+          title: l10n.capabilityDevicesRead,
+          icon: LucideIcons.smartphone,
+        ),
+      );
+    } else {
+      switch (devices) {
+        case AsyncValue(:final value?):
+          final rows = <Widget>[
+            for (final device in value.devices)
+              SettingsControlRow(
+                leading: const SettingsLeadingIcon(LucideIcons.smartphone),
+                title: device.name,
+                subtitle: l10n.deviceLastUsed(
+                  listTime(
+                    context,
+                    device.lastUsedAt,
+                    now: ref.read(clockProvider)(),
+                  ),
+                ),
+                wrapSubtitle: true,
+                control: access.covers('devices:revoke')
+                    ? TextButton(
+                        onPressed: _blocked ? null : () => _revoke(device),
+                        child: Text(l10n.deviceRevoke),
+                      )
+                    : null,
+              ),
+            for (final pending in value.pendingRevocations)
+              GroupedRow(
+                key: ValueKey('pending-${pending.deviceId}-${pending.nodeId}'),
+                leading: const SettingsLeadingIcon(LucideIcons.clock),
+                title: _pendingText(context, ref, pending),
+                subtitle: l10n.devicePendingRevocationHint,
+                wrapTitle: true,
+                wrapSubtitle: true,
+              ),
+            if (!access.covers('devices:revoke'))
+              GroupedRow(
+                leading: const SettingsLeadingIcon(LucideIcons.lock),
+                title: l10n.deviceRevokeNeedsAccess,
+                wrapTitle: true,
+              ),
+          ];
+          if (rows.isNotEmpty) {
+            gap();
+            children.add(GroupedList(children: rows));
+          }
+        case AsyncValue(:final error?):
+          children.add(
+            SettingsErrorState(message: l10n.listFailed, detail: '$error'),
+          );
+        default:
+          children.add(const SettingsLoading());
+      }
+    }
+    if (access.covers('devices:pair')) {
+      gap();
+      children.add(
+        GroupedList(
+          children: [
+            GroupedRow(
+              leading: const SettingsLeadingIcon(LucideIcons.qrCode),
+              title: l10n.devicePair,
+              wrapTitle: true,
+              onTap: _blocked ? null : _pair,
+            ),
+          ],
+        ),
+      );
+    } else {
+      children.add(
+        AccessCard(
+          capabilities: const ['devices:pair', 'devices:read'],
+          reason: l10n.accessPairReason,
+          title: l10n.capabilityDevicesPair,
+          icon: LucideIcons.qrCode,
+        ),
+      );
+    }
+    return SettingsPage(title: l10n.settingsDevices, children: children);
   }
 
   /// One line naming the removed device, the node that has not ended its
