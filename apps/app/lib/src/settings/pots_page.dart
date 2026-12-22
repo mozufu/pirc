@@ -18,6 +18,7 @@ import '../connection/hints.dart';
 import '../format.dart';
 import '../work/composer/model_sheet.dart';
 import '../work/work_data.dart';
+import 'settings_widgets.dart';
 
 /// The owner's limits for all pots; read again on `pots_changed` (the
 /// Gateway sends it when they change).
@@ -355,7 +356,7 @@ class _PotsSettingsPageState extends ConsumerState<PotsSettingsPage> {
                       intro: pot.work.intro,
                     ),
                     subtitle: _potLine(context, ref, pot),
-                    trailing: const _Chevron(),
+                    trailing: const SettingsChevron(),
                     onTap: () => context.go(potSettingsLocation(pot.id)),
                   ),
               ],
@@ -677,7 +678,9 @@ class _NameLine extends StatelessWidget {
   }
 }
 
-/// A row with its value at the end (`c-row-s` at 15) and a chevron.
+/// A row with its value at the end (`c-row-s` at 15) and a chevron. At a
+/// narrow card or large text the value moves below the title instead of
+/// being cut off.
 class _ValueRow extends StatelessWidget {
   const _ValueRow({
     super.key,
@@ -693,65 +696,74 @@ class _ValueRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    return Semantics(
-      button: true,
-      child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
+    final text = Theme.of(context).textTheme;
+    final enabled = onTap != null;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked = settingsRowStacks(context, constraints);
+        final titleText = Text(
+          title,
+          maxLines: stacked ? null : 2,
+          overflow: stacked ? null : TextOverflow.ellipsis,
+          style: text.bodyMedium,
+        );
+        final valueText = Text(
+          value,
+          maxLines: stacked ? null : 1,
+          overflow: stacked ? null : TextOverflow.ellipsis,
+          textAlign: stacked ? TextAlign.start : TextAlign.end,
+          style: text.bodyMedium?.copyWith(color: colors['text.muted']),
+        );
+        final content = ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 56),
           child: Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: PircSpacing.gutterPhone,
-              vertical: 8,
+              vertical: PircSpacing.stackSm,
             ),
-            child: LayoutBuilder(
-              builder: (context, constraints) => Row(
-                spacing: 12,
-                children: [
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: constraints.maxWidth * 0.45,
-                    ),
-                    child: Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.end,
-                      style: TextStyle(
-                        fontSize: PircType.row.size,
-                        height: 18 / PircType.row.size,
-                        color: colors['text.muted'],
+            child: stacked
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: PircSpacing.stackXs,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: PircSpacing.stackMd,
+                        children: [
+                          Expanded(child: titleText),
+                          const SettingsChevron(),
+                        ],
                       ),
-                    ),
+                      valueText,
+                    ],
+                  )
+                : Row(
+                    spacing: PircSpacing.stackMd,
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: constraints.maxWidth * 0.45,
+                        ),
+                        child: titleText,
+                      ),
+                      Expanded(child: valueText),
+                      const SettingsChevron(),
+                    ],
                   ),
-                  const _Chevron(),
-                ],
-              ),
-            ),
           ),
-        ),
-      ),
+        );
+        final pressable = PircPressable(
+          onTap: onTap,
+          shrinkOnPress: false,
+          borderRadius: BorderRadius.zero,
+          semanticLabel: '$title, $value',
+          excludeSemantics: true,
+          child: content,
+        );
+        return enabled ? pressable : Opacity(opacity: 0.45, child: pressable);
+      },
     );
   }
-}
-
-class _Chevron extends StatelessWidget {
-  const _Chevron();
-
-  @override
-  Widget build(BuildContext context) => Icon(
-    LucideIcons.chevronRight,
-    size: PircSize.iconInline,
-    color: PircColorTokens.of(context)['text.faint'],
-  );
 }
 
 Future<void> _showLimitsSheet(

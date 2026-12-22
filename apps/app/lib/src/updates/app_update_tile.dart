@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../format.dart';
+import '../settings/settings_widgets.dart';
 import 'app_update.dart';
 import 'updates.dart';
 
@@ -83,7 +85,6 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
     final offered = ref.watch(appUpdateProvider);
     // Without an offer there is nothing to show unless a run is going on.
     if (offered == null && !ref.watch(appUpdateControllerProvider.exists)) {
@@ -101,7 +102,7 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
       case AppUpdatePhase.downloading:
         return GroupedRow(
           key: const Key('app-update-downloading'),
-          leading: Icon(Icons.downloading, color: colors['text.secondary']),
+          leading: const SettingsLeadingIcon(LucideIcons.download),
           title: l10n.appUpdateDownloading(version),
           subtitleWidget: Padding(
             padding: const EdgeInsets.only(top: 6),
@@ -127,7 +128,7 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
       case AppUpdatePhase.needsPermission:
         return GroupedRow(
           key: const Key('app-update-allow'),
-          leading: Icon(Icons.shield_outlined, color: colors['text.secondary']),
+          leading: const SettingsLeadingIcon(LucideIcons.shield),
           title: l10n.appUpdateAllowTitle,
           subtitleWidget: Column(
             mainAxisSize: MainAxisSize.min,
@@ -154,7 +155,7 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
       case AppUpdatePhase.failed:
         return GroupedRow(
           key: const Key('app-update-failed'),
-          leading: Icon(Icons.error_outline, color: colors['text.secondary']),
+          leading: const SettingsLeadingIcon(LucideIcons.circleAlert),
           title: _problem(l10n, run.problem ?? AppUpdateProblem.failed),
           subtitleWidget: Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -181,7 +182,7 @@ class _AppUpdateTileState extends ConsumerState<AppUpdateTile> {
         return GroupedRow(
           key: const Key('app-update'),
           enabled: installAllowed,
-          leading: Icon(Icons.system_update, color: colors['text.secondary']),
+          leading: const SettingsLeadingIcon(LucideIcons.download),
           title: l10n.appUpdateDetail(version, _size(update.asset.size)),
           subtitle: installAllowed ? null : l10n.appUpdateCheckFirst,
           wrapSubtitle: true,

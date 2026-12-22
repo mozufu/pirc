@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -42,18 +41,13 @@ List<Widget> _states<T>(
   return switch (value) {
     AsyncValue(:final value?) => builder(value),
     AsyncValue(:final error?) when error is! NotConnected => [
-      ListTile(
-        leading: const Icon(LucideIcons.circleAlert),
-        title: Text(l10n.listFailed),
-        trailing: TextButton(onPressed: onRetry, child: Text(l10n.retry)),
+      SettingsErrorState(
+        message: l10n.listFailed,
+        retryLabel: l10n.retry,
+        onRetry: onRetry,
       ),
     ],
-    _ => [
-      const Padding(
-        padding: EdgeInsets.all(24),
-        child: Center(child: PircProgress(size: PircProgressSize.block)),
-      ),
-    ],
+    _ => [const SettingsLoading()],
   };
 }
 
@@ -131,10 +125,9 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
     );
     void act(Future<Object?> Function() action) => unawaited(_run(action));
     final blocked = _blocked;
-    Widget entry(Map e, {bool removed = false}) => GroupedRow(
+    Widget entry(Map e, {bool removed = false}) => SettingsControlRow(
       title: '${e['content']}',
-      wrapSubtitle: true,
-      trailing: removed
+      control: removed
           ? TextButton(
               onPressed: blocked
                   ? null
@@ -179,11 +172,14 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
               GroupedList(
                 children: [
                   for (final p in proposals)
-                    GroupedRow(
+                    SettingsControlRow(
                       title: '${p['content'] ?? p['action']}',
                       subtitle: '${p['action']}',
                       wrapSubtitle: true,
-                      trailing: Wrap(
+                      control: Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: PircSpacing.stackSm,
+                        runSpacing: PircSpacing.stackSm,
                         children: [
                           TextButton(
                             onPressed: blocked
@@ -388,13 +384,7 @@ class ModesPage extends ConsumerWidget {
                 ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              l10n.modesNoWarnings,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
+          GroupNote(l10n.modesNoWarnings),
         ];
       }),
     );

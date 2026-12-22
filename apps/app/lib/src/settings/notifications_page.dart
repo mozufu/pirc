@@ -449,21 +449,13 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       ...switch (value) {
         AsyncValue(:final value?) => _page(context, value, android),
         AsyncValue(:final error?) when error is! NotConnected => [
-          ListTile(
-            leading: const Icon(LucideIcons.circleAlert),
-            title: Text(l10n.listFailed),
-            trailing: TextButton(
-              onPressed: () => ref.invalidate(pushTargetsProvider),
-              child: Text(l10n.retry),
-            ),
+          SettingsErrorState(
+            message: l10n.listFailed,
+            retryLabel: l10n.retry,
+            onRetry: () => ref.invalidate(pushTargetsProvider),
           ),
         ],
-        _ => [
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(child: PircProgress(size: PircProgressSize.block)),
-          ),
-        ],
+        _ => [const SettingsLoading()],
       },
     ];
     return SettingsPage(title: l10n.settingsNotifications, children: children);
@@ -475,7 +467,6 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     bool android,
   ) {
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
     final targets = [
       for (final t in (data['subscriptions'] as List? ?? const []))
         if (t is Map) t.cast<String, Object?>(),
@@ -505,16 +496,16 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
         if (_conflict)
           KeyedSubtree(
             key: const ValueKey('push-conflict'),
-            child: _Note(
-              text: l10n.pushConflict,
+            child: SettingsNote(
+              l10n.pushConflict,
               icon: LucideIcons.circleAlert,
             ),
           ),
         if (_push?.state == PushState.on && target == null)
           KeyedSubtree(
             key: const ValueKey('push-target-gone'),
-            child: _Note(
-              text: l10n.pushTargetGone,
+            child: SettingsNote(
+              l10n.pushTargetGone,
               icon: LucideIcons.circleAlert,
             ),
           ),
@@ -538,13 +529,11 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
               children: [
                 if (targets.isEmpty) GroupedRow(title: l10n.pushNone),
                 for (final t in targets)
-                  GroupedRow(
-                    leading: Icon(
+                  SettingsControlRow(
+                    leading: SettingsLeadingIcon(
                       t['failing'] == true
                           ? LucideIcons.bellOff
                           : LucideIcons.bell,
-                      size: 20,
-                      color: colors['text.secondary'],
                     ),
                     title: '${t['name']}',
                     subtitle: t['failing'] == true
@@ -553,7 +542,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                         ? l10n.pushThisDevice
                         : '${t['kind']}',
                     wrapSubtitle: true,
-                    trailing: TextButton(
+                    control: TextButton(
                       onPressed: blocked || _removing.contains('${t['id']}')
                           ? null
                           : () => _removeTarget('${t['id']}'),
@@ -575,11 +564,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
               GroupedList(
                 children: [
                   GroupedRow(
-                    leading: Icon(
-                      LucideIcons.send,
-                      size: 20,
-                      color: colors['text.secondary'],
-                    ),
+                    leading: const SettingsLeadingIcon(LucideIcons.send),
                     title: l10n.pushSendTest,
                     onTap: _testing || blocked ? null : _sendTest,
                   ),
@@ -593,7 +578,6 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
 
   Widget _pushGroup(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
     final installed = _distributors;
     final on = _push != null && _push!.state != PushState.off;
     final none = installed != null && installed.isEmpty;
@@ -617,22 +601,18 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
             ),
             if (none)
               GroupedRow(
-                leading: Icon(
-                  LucideIcons.download,
-                  size: 20,
-                  color: colors['text.secondary'],
-                ),
+                leading: const SettingsLeadingIcon(LucideIcons.download),
                 title: l10n.pushNoDistributor,
               )
             else if (installed != null && installed.length == 1)
-              GroupedRow(
+              SettingsControlRow(
                 title: l10n.pushDistributor,
-                trailing: Text(installed.single.name),
+                control: Text(installed.single.name),
               )
             else if (installed != null)
-              GroupedRow(
+              SettingsControlRow(
                 title: l10n.pushDistributor,
-                trailing: PircSelectField<String?>(
+                control: PircSelectField<String?>(
                   key: const Key('push-distributor'),
                   variant: PircSelectFieldVariant.settings,
                   value: _distributor,
@@ -689,11 +669,11 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
             GroupedList(
               children: [
                 for (final category in pushCategories)
-                  GroupedRow(
+                  SettingsControlRow(
                     title: _categoryName(l10n, category),
                     subtitle: _categoryNote(l10n, category),
                     wrapSubtitle: true,
-                    trailing: PircSelectField<String>(
+                    control: PircSelectField<String>(
                       key: Key('level-$category'),
                       variant: PircSelectFieldVariant.settings,
                       value: levels[category],
@@ -716,11 +696,11 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                       ],
                     ),
                   ),
-                GroupedRow(
+                SettingsControlRow(
                   title: l10n.pushDigestAt,
                   subtitle: l10n.pushDigestAtNote,
                   wrapSubtitle: true,
-                  trailing: time(
+                  control: time(
                     'digest-at',
                     digestAt,
                     (picked) => _save(target, digestAt: picked),
@@ -757,9 +737,9 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                       : null,
                 ),
                 if (quietStart != null && quietEnd != null) ...[
-                  GroupedRow(
+                  SettingsControlRow(
                     title: l10n.pushQuietStart,
-                    trailing: time(
+                    control: time(
                       'quiet-start',
                       quietStart,
                       (picked) => picked == quietEnd
@@ -771,9 +751,9 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                             ),
                     ),
                   ),
-                  GroupedRow(
+                  SettingsControlRow(
                     title: l10n.pushQuietEnd,
-                    trailing: time(
+                    control: time(
                       'quiet-end',
                       quietEnd,
                       (picked) => picked == quietStart
@@ -799,54 +779,28 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
             GroupLabel(l10n.pushLockScreen),
             GroupedList(
               children: [
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final select = PircSelectField<String>(
-                      key: const Key('lock-screen'),
-                      variant: PircSelectFieldVariant.settings,
-                      value: lock,
-                      hint: l10n.pushChooseDistributor,
-                      title: l10n.pushLockScreen,
-                      closeLabel: l10n.close,
-                      enabled: enabled,
-                      onChanged: (value) {
-                        if (value != lock) _save(target, lockScreen: value);
-                      },
-                      options: [
-                        for (final (value, label) in [
-                          ('hidden', l10n.pushLockHidden),
-                          ('title', l10n.pushLockTitle),
-                          ('full', l10n.pushLockFull),
-                        ])
-                          PircSelectOption<String>(value: value, label: label),
-                      ],
-                    );
-                    // Keep the title readable and the control whole when
-                    // narrow or at large text sizes instead of squeezing the
-                    // trailing select into the row.
-                    final stacked =
-                        constraints.maxWidth < 320 ||
-                        MediaQuery.textScalerOf(context).scale(1) >= 1.5;
-                    if (stacked) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          GroupedRow(title: l10n.pushLockScreenShows),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                            child: Align(
-                              alignment: AlignmentDirectional.centerEnd,
-                              child: select,
-                            ),
-                          ),
-                        ],
-                      );
-                    }
-                    return GroupedRow(
-                      title: l10n.pushLockScreenShows,
-                      trailing: select,
-                    );
-                  },
+                SettingsControlRow(
+                  title: l10n.pushLockScreenShows,
+                  control: PircSelectField<String>(
+                    key: const Key('lock-screen'),
+                    variant: PircSelectFieldVariant.settings,
+                    value: lock,
+                    hint: l10n.pushChooseDistributor,
+                    title: l10n.pushLockScreen,
+                    closeLabel: l10n.close,
+                    enabled: enabled,
+                    onChanged: (value) {
+                      if (value != lock) _save(target, lockScreen: value);
+                    },
+                    options: [
+                      for (final (value, label) in [
+                        ('hidden', l10n.pushLockHidden),
+                        ('title', l10n.pushLockTitle),
+                        ('full', l10n.pushLockFull),
+                      ])
+                        PircSelectOption<String>(value: value, label: label),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -857,19 +811,18 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       // setting hides sensitive content.
       KeyedSubtree(
         key: const ValueKey('pref-lock-note'),
-        child: _Note(text: l10n.pushLockScreenNote),
+        child: SettingsNote(l10n.pushLockScreenNote),
       ),
       if ('${target['timeZone'] ?? ''}'.isNotEmpty)
         KeyedSubtree(
           key: const ValueKey('pref-timezone'),
-          child: _Note(text: l10n.pushTimeZone('${target['timeZone']}')),
+          child: SettingsNote(l10n.pushTimeZone('${target['timeZone']}')),
         ),
     ];
   }
 
   Widget _permissionGroup(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colors = PircColorTokens.of(context);
     final permission = _permission;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -878,19 +831,16 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
           GroupLabel(l10n.pushPermissionTitle),
           GroupedList(
             children: [
-              GroupedRow(
-                leading: Icon(
+              SettingsControlRow(
+                leading: SettingsLeadingIcon(
                   permission.granted
                       ? LucideIcons.bellRing
                       : LucideIcons.bellOff,
-                  size: 20,
-                  color: colors['text.secondary'],
                 ),
                 title: permission.granted
                     ? l10n.pushPermissionGranted
                     : l10n.pushPermissionDenied,
-                wrapSubtitle: true,
-                trailing: permission.granted
+                control: permission.granted
                     ? null
                     : permission.canAsk
                     ? TextButton(
@@ -903,13 +853,16 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
             ],
           ),
         ],
-        _Note(text: l10n.pushChannelsNote),
+        SettingsNote(l10n.pushChannelsNote),
         Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: PircSpacing.gutterGroupedText,
+          padding: const EdgeInsets.fromLTRB(
+            PircSpacing.gutterGroupedText,
+            PircSpacing.stackSm,
+            PircSpacing.gutterGroupedText,
+            0,
           ),
           child: Align(
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: OutlinedButton(
               onPressed: () => _system?.openSettings(),
               child: Text(l10n.pushOpenSystemSettings),
@@ -1020,6 +973,37 @@ class _StatusCard extends ConsumerWidget {
           ),
       ],
     ].join(' · ');
+    final dotAndText = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 5),
+          child: Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          ),
+        ),
+        const SizedBox(width: PircSpacing.stackMd),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: text.titleMedium),
+              Text(detail, style: text.bodySmall),
+            ],
+          ),
+        ),
+      ],
+    );
+    final action = FilledButton.tonal(
+      key: const Key('send-test'),
+      onPressed: onSendTest,
+      child: Text(l10n.pushSendTest),
+    );
+    // Larger text keeps the action whole on its own line rather than
+    // squeezing the status text or pushing the button out.
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         PircSpacing.gutterPhone,
@@ -1030,45 +1014,11 @@ class _StatusCard extends ConsumerWidget {
       child: Material(
         color: colors['surface.layer'],
         borderRadius: BorderRadius.circular(PircRadius.lg),
+        clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: const EdgeInsets.all(PircSpacing.stackLg),
-          child: Builder(
-            builder: (context) {
-              final dotAndText = Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 5),
-                    child: Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: dot,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: PircSpacing.stackMd),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(title, style: text.titleMedium),
-                        Text(detail, style: text.bodySmall),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-              final action = FilledButton.tonal(
-                key: const Key('send-test'),
-                onPressed: onSendTest,
-                child: Text(l10n.pushSendTest),
-              );
-              // Larger text keeps the action whole on its own line rather
-              // than squeezing the status text or pushing the button out.
-              if (MediaQuery.textScalerOf(context).scale(1) > 1) {
-                return Column(
+          child: stacked
+              ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     dotAndText,
@@ -1078,66 +1028,15 @@ class _StatusCard extends ConsumerWidget {
                       child: action,
                     ),
                   ],
-                );
-              }
-              return Row(
-                children: [
-                  Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: dot,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: PircSpacing.stackMd),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(title, style: text.titleMedium),
-                        Text(detail, style: text.bodySmall),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: PircSpacing.stackSm),
-                  action,
-                ],
-              );
-            },
-          ),
+                )
+              : Row(
+                  children: [
+                    Expanded(child: dotAndText),
+                    const SizedBox(width: PircSpacing.stackSm),
+                    action,
+                  ],
+                ),
         ),
-      ),
-    );
-  }
-}
-
-/// A line of explanation between groups.
-class _Note extends StatelessWidget {
-  const _Note({required this.text, this.icon});
-
-  final String text;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.bodySmall;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        PircSpacing.gutterGroupedText,
-        PircSpacing.stackMd,
-        PircSpacing.gutterGroupedText,
-        PircSpacing.stackSm,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 16, color: style?.color),
-            const SizedBox(width: PircSpacing.stackSm),
-          ],
-          Expanded(child: Text(text, style: style)),
-        ],
       ),
     );
   }

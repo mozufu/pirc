@@ -187,7 +187,7 @@ class _GeneralPageState extends ConsumerState<GeneralPage> {
               key: const Key('time-zone'),
               title: _zoneLabel(l10n, ref, ref.watch(timeZoneProvider)),
               subtitle: l10n.timeZoneNote,
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const SettingsChevron(),
               onTap: () => _pickTimeZone(context, ref),
             ),
           ],
@@ -365,9 +365,9 @@ class AccountPage extends ConsumerWidget {
         const SizedBox(height: PircSpacing.stackLg),
         GroupedList(
           children: [
-            GroupedRow(
+            SettingsControlRow(
               title: l10n.accountName,
-              trailing: Text(connection?.account ?? '—'),
+              control: Text(connection?.account ?? '—'),
             ),
             GroupedRow(
               title: l10n.accountGateway,
@@ -386,7 +386,7 @@ class AccountPage extends ConsumerWidget {
             children: [
               GroupedRow(
                 title: l10n.unpair,
-                titleColor: Theme.of(context).colorScheme.error,
+                titleColor: PircColorTokens.of(context)['status.danger'],
                 onTap: () async {
                   final sure = await showPircConfirmSheet(
                     context,
@@ -426,13 +426,12 @@ class SettingsLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = PircColorTokens.of(context);
     return GroupedRow(
-      leading: Icon(icon, size: 20, color: colors['text.secondary']),
+      leading: SettingsLeadingIcon(icon),
       title: label,
       subtitle: subtitle,
       wrapSubtitle: true,
-      trailing: Icon(Icons.chevron_right, color: colors['text.secondary']),
+      trailing: const SettingsChevron(),
       onTap: () => context.push(path),
     );
   }

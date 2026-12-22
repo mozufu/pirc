@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -38,29 +39,32 @@ class AboutPage extends ConsumerWidget {
         GroupLabel(l10n.aboutInstallation),
         GroupedList(
           children: [
-            GroupedRow(title: l10n.aboutApp, trailing: const Text(appVersion)),
-            GroupedRow(
+            SettingsControlRow(
+              title: l10n.aboutApp,
+              control: const Text(appVersion),
+            ),
+            SettingsControlRow(
               title: l10n.aboutGateway,
               subtitle: report == null ? null : _host(report.gateway.host),
               wrapSubtitle: true,
-              trailing: Text(
+              control: Text(
                 report?.gateway.host.version?.text ?? server ?? '—',
               ),
             ),
             for (final node in report?.nodes ?? const <UpdatesNode>[])
-              GroupedRow(
+              SettingsControlRow(
                 key: ValueKey('about-node-${node.id}'),
                 title: node.role == 'chat'
                     ? l10n.aboutChatNode(node.id)
                     : l10n.aboutNode(node.id),
                 subtitle: _host(node.host),
                 wrapSubtitle: true,
-                trailing: Text(
+                control: Text(
                   node.host.version?.text ?? l10n.aboutVersionUnknown,
                 ),
               ),
             for (final node in report?.nodes ?? const <UpdatesNode>[])
-              ?_chromiumTile(l10n, node),
+              ?_chromiumTile(context, l10n, node),
             for (final node in report?.nodes ?? const <UpdatesNode>[])
               if (node.manualUpdate)
                 _ManualUpdate(node: node, url: report?.offers.firstOrNull?.url),
@@ -73,7 +77,7 @@ class AboutPage extends ConsumerWidget {
             if (report != null && !sameVersions(report))
               GroupedRow(
                 key: const Key('updates-mixed'),
-                leading: const Icon(Icons.info_outline),
+                leading: const SettingsLeadingIcon(LucideIcons.info),
                 titleWidget: Text(
                   l10n.updatesMixedVersions,
                   style: Theme.of(context).textTheme.bodyMedium,
@@ -82,7 +86,7 @@ class AboutPage extends ConsumerWidget {
             if (report?.needsNewerVersion ?? false)
               GroupedRow(
                 key: const Key('updates-needs-newer'),
-                leading: const Icon(Icons.info_outline),
+                leading: const SettingsLeadingIcon(LucideIcons.info),
                 titleWidget: Text(
                   l10n.updatesNeedsNewer,
                   style: Theme.of(context).textTheme.bodyMedium,
@@ -110,6 +114,7 @@ class AboutPage extends ConsumerWidget {
           children: [
             GroupedRow(
               title: l10n.aboutLicences,
+              trailing: const SettingsChevron(),
               onTap: () => showLicensePage(
                 context: context,
                 applicationName: l10n.appTitle,
@@ -125,15 +130,25 @@ class AboutPage extends ConsumerWidget {
   /// The node's host Chromium against its release's minimum (P53); shown
   /// when the node reported one that is there, and in warning colours when
   /// the node's browser tools are off for it.
-  static Widget? _chromiumTile(AppLocalizations l10n, UpdatesNode node) {
+  static Widget? _chromiumTile(
+    BuildContext context,
+    AppLocalizations l10n,
+    UpdatesNode node,
+  ) {
     final chromium = node.chromium;
     if (chromium == null || chromium.status == ChromiumStatus.unavailable) {
       return null;
     }
     final minimum = chromium.minimum ?? '';
-    return GroupedRow(
+    return SettingsControlRow(
       key: ValueKey('about-chromium-${node.id}'),
-      leading: chromium.blocked ? const Icon(Icons.warning_amber) : null,
+      leading: chromium.blocked
+          ? Icon(
+              LucideIcons.triangleAlert,
+              size: PircSize.iconRow,
+              color: PircColorTokens.of(context)['status.warning'],
+            )
+          : null,
       title: l10n.aboutNodeChromium(node.id),
       subtitle: switch (chromium.status) {
         ChromiumStatus.tooOld => l10n.aboutChromiumTooOld(minimum),
@@ -141,7 +156,7 @@ class AboutPage extends ConsumerWidget {
         _ => null,
       },
       wrapSubtitle: true,
-      trailing: Text(chromium.version ?? l10n.aboutVersionUnknown),
+      control: Text(chromium.version ?? l10n.aboutVersionUnknown),
     );
   }
 
@@ -167,7 +182,7 @@ class _ManualUpdate extends ConsumerWidget {
     final url = this.url;
     return GroupedRow(
       key: ValueKey('about-node-manual-${node.id}'),
-      leading: const Icon(Icons.info_outline),
+      leading: const SettingsLeadingIcon(LucideIcons.info),
       title: l10n.aboutNodeManualUpdate(node.id),
       subtitle: l10n.aboutNodeManualUpdateHint,
       wrapSubtitle: true,
@@ -176,7 +191,7 @@ class _ManualUpdate extends ConsumerWidget {
           : IconButton(
               key: ValueKey('about-node-release-${node.id}'),
               tooltip: l10n.updatesViewRelease,
-              icon: const Icon(Icons.open_in_new),
+              icon: const Icon(LucideIcons.externalLink),
               onPressed: () => openRelease(context, ref, url),
             ),
     );
@@ -269,10 +284,10 @@ class _Newest extends ConsumerWidget {
     final muted = text.bodySmall?.copyWith(color: colors['text.muted']);
     return Padding(
       key: const Key('updates-newest'),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(PircSpacing.stackLg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 6,
+        spacing: PircSpacing.stackSm,
         children: [
           Text(l10n.updatesNewest(offer.version.text), style: text.titleSmall),
           Text(
@@ -287,14 +302,14 @@ class _Newest extends ConsumerWidget {
             Text(summary, style: text.bodyMedium),
           if (file != null && file.apiVersion != apiVersion)
             Text(l10n.updatesNeedsNewApp, style: text.bodyMedium),
-          const SizedBox(height: 4),
+          const SizedBox(height: PircSpacing.stackXs),
           Text(l10n.updatesHowTo, style: text.labelMedium),
           Text(howToUpdate(l10n, report.gateway.host), style: text.bodyMedium),
-          const SizedBox(height: 4),
+          const SizedBox(height: PircSpacing.stackXs),
           OutlinedButton.icon(
             key: const Key('updates-view-release'),
             onPressed: () => openRelease(context, ref, offer.url),
-            icon: const Icon(Icons.open_in_new),
+            icon: const Icon(LucideIcons.externalLink),
             label: Text(l10n.updatesViewRelease),
           ),
         ],
@@ -325,17 +340,17 @@ class _AdvisoryTile extends ConsumerWidget {
         ref.watch(webPageProvider) != null;
     return Padding(
       key: ValueKey('advisory-${advisory.id}'),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(PircSpacing.stackLg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 6,
+        spacing: PircSpacing.stackSm,
         children: [
           Row(
-            spacing: 8,
+            spacing: PircSpacing.stackSm,
             children: [
               Icon(
-                Icons.warning_amber_rounded,
-                size: 18,
+                LucideIcons.triangleAlert,
+                size: PircSize.iconRow,
                 color: match.urgent
                     ? colors['status.danger']
                     : colors['status.warning'],
@@ -356,7 +371,8 @@ class _AdvisoryTile extends ConsumerWidget {
             style: text.bodySmall?.copyWith(color: colors['text.muted']),
           ),
           Wrap(
-            spacing: 8,
+            spacing: PircSpacing.stackSm,
+            runSpacing: PircSpacing.stackSm,
             children: [
               if (url != null)
                 OutlinedButton(
@@ -514,7 +530,7 @@ class _SettingsState extends ConsumerState<_Settings> {
             GroupedRow(
               key: const Key('updates-check-now'),
               enabled: !locked,
-              leading: const Icon(Icons.refresh),
+              leading: const SettingsLeadingIcon(LucideIcons.refreshCw),
               title: l10n.updatesCheckNow,
               onTap: () => unawaited(_run((api) => api.checkNow())),
             ),

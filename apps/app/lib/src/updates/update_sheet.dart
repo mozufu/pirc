@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
 
@@ -10,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
 import '../format.dart';
 import '../plain_text.dart';
+import '../settings/settings_widgets.dart';
 import 'update_plan.dart';
 import 'updates.dart';
 
@@ -177,7 +179,7 @@ class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
             if (!status.available)
               GroupedRow(
                 key: const Key('update-plan-unavailable'),
-                leading: const Icon(Icons.info_outline),
+                leading: const SettingsLeadingIcon(LucideIcons.info),
                 titleWidget: Text(
                   l10n.updatePlanUnavailable,
                   style: titleStyle,
@@ -194,14 +196,14 @@ class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
               if (active.state == 'ready' && active.plan.boundGrant)
                 GroupedRow(
                   key: const Key('update-plan-review'),
-                  leading: const Icon(Icons.system_update_alt),
+                  leading: const SettingsLeadingIcon(LucideIcons.download),
                   title: l10n.updatePlanReview,
                   onTap: () => unawaited(showUpdateSheet(context)),
                 ),
               if (active.cancellable && active.state != 'ready')
                 GroupedRow(
                   key: const Key('update-plan-cancel'),
-                  leading: const Icon(Icons.close),
+                  leading: const SettingsLeadingIcon(LucideIcons.x),
                   title: l10n.updatePlanCancel,
                   onTap: locked ? null : () => unawaited(_cancel(active)),
                 ),
@@ -217,14 +219,14 @@ class _UpdatePlanSectionState extends ConsumerState<UpdatePlanSection> {
               if (last != null && last.renewable)
                 GroupedRow(
                   key: const Key('update-plan-renew'),
-                  leading: const Icon(Icons.refresh),
+                  leading: const SettingsLeadingIcon(LucideIcons.refreshCw),
                   title: l10n.updatePlanRenew(last.plan.toVersion),
                   onTap: locked ? null : () => unawaited(_renew(last)),
                 ),
               if (offer != null)
                 GroupedRow(
                   key: const Key('update-plan-prepare'),
-                  leading: const Icon(Icons.system_update_alt),
+                  leading: const SettingsLeadingIcon(LucideIcons.download),
                   title: l10n.updatePlanPrepare(offer.version.text),
                   onTap: locked
                       ? null

@@ -101,7 +101,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     final snapshot = ref.watch(providersProvider);
     final children = switch (snapshot) {
       AsyncValue(:final error?) when error is! NotConnected => [
-        ListTile(title: Text(l10n.listFailed), subtitle: Text('$error')),
+        SettingsErrorState(message: l10n.listFailed, detail: '$error'),
       ],
       AsyncValue(:final value) when value == null && !snapshot.isLoading => [
         AccessCard(
@@ -123,11 +123,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
                 in (value['providers'] as List? ?? const []).cast<Map>())
               _providerTile(context, ref, p, l10n, _run),
             GroupedRow(
-              leading: Icon(
-                LucideIcons.plus,
-                size: 20,
-                color: PircColorTokens.of(context)['text.secondary'],
-              ),
+              leading: const SettingsLeadingIcon(LucideIcons.plus),
               title: l10n.providersAdd,
               onTap: _blocked
                   ? null
@@ -151,9 +147,9 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
         ),
       ],
       AsyncValue(:final error?) => [
-        ListTile(title: Text(l10n.listFailed), subtitle: Text('$error')),
+        SettingsErrorState(message: l10n.listFailed, detail: '$error'),
       ],
-      _ => [const Center(child: PircProgress(size: PircProgressSize.block))],
+      _ => [const SettingsLoading()],
     };
     return SettingsPage(
       title: l10n.settingsProviders,
@@ -190,11 +186,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     final name = '${p['name'] ?? id}';
     return GroupedRow(
       key: ValueKey('provider-$id'),
-      leading: Icon(
-        LucideIcons.server,
-        size: 20,
-        color: PircColorTokens.of(context)['text.secondary'],
-      ),
+      leading: const SettingsLeadingIcon(LucideIcons.server),
       title: name,
       subtitle: l10n.providersRow(
         '${p['api']}',
@@ -301,45 +293,13 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
                   },
             child: Text(l10n.providersSignIn),
           );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final scale = MediaQuery.textScalerOf(context).scale(1);
-        final stacked = constraints.maxWidth < 320 || scale >= 1.5;
-        if (stacked) {
-          return Column(
-            key: ValueKey('account-$id'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              GroupedRow(
-                leading: Icon(
-                  LucideIcons.keyRound,
-                  size: 20,
-                  color: PircColorTokens.of(context)['text.secondary'],
-                ),
-                title: name,
-                subtitle: subtitle,
-                wrapSubtitle: true,
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: Align(alignment: Alignment.centerRight, child: action),
-              ),
-            ],
-          );
-        }
-        return GroupedRow(
-          key: ValueKey('account-$id'),
-          leading: Icon(
-            LucideIcons.keyRound,
-            size: 20,
-            color: PircColorTokens.of(context)['text.secondary'],
-          ),
-          title: name,
-          subtitle: subtitle,
-          wrapSubtitle: true,
-          trailing: action,
-        );
-      },
+    return SettingsControlRow(
+      key: ValueKey('account-$id'),
+      leading: const SettingsLeadingIcon(LucideIcons.keyRound),
+      title: name,
+      subtitle: subtitle,
+      wrapSubtitle: true,
+      control: action,
     );
   }
 
@@ -419,36 +379,12 @@ class _DefaultModel extends StatelessWidget {
         );
       },
     );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final scale = MediaQuery.textScalerOf(context).scale(1);
-        final stacked = constraints.maxWidth < 320 || scale >= 1.5;
-        if (stacked) {
-          return Column(
-            key: const ValueKey('default-model-row'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              GroupedRow(title: l10n.providersDefaultModel),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: Align(alignment: Alignment.centerRight, child: select),
-              ),
-            ],
-          );
-        }
-        final fraction = scale >= 1.3 ? 0.42 : 0.48;
-        final maxWidth = constraints.maxWidth * fraction;
-        return GroupedRow(
-          key: const ValueKey('default-model-row'),
-          title: l10n.providersDefaultModel,
-          trailing: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: maxWidth > 280 ? 280 : maxWidth,
-            ),
-            child: select,
-          ),
-        );
-      },
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    return SettingsControlRow(
+      key: const ValueKey('default-model-row'),
+      title: l10n.providersDefaultModel,
+      control: select,
+      controlFraction: scale >= 1.3 ? 0.42 : 0.48,
     );
   }
 }

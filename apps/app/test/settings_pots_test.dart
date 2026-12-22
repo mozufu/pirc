@@ -792,6 +792,16 @@ void main() {
       expect(row.right, lessThanOrEqualTo(320), reason: key);
       expect(row.bottom, lessThanOrEqualTo(3200), reason: key);
     }
+    final caps = find.byKey(const ValueKey('pots-caps'));
+    final titleRect = tester.getRect(
+      find.descendant(of: caps, matching: find.text('Total limits')),
+    );
+    final valueRect = tester.getRect(
+      find.descendant(of: caps, matching: find.text(r'$50/month · 5M/day')),
+    );
+    expect(valueRect.top, greaterThanOrEqualTo(titleRect.bottom - 0.5));
+    expect(valueRect.left, greaterThanOrEqualTo(32));
+    expect(valueRect.right, lessThanOrEqualTo(288));
   });
 
   for (final language in ['en', 'zh-TW']) {
