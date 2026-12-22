@@ -536,5 +536,51 @@ void main() {
       });
       expect(message, isA<SessionEvent>());
     });
+
+    test(
+      'the session stream delivers run_checks_round and asks for a snapshot',
+      () {
+        fakeAsync((async) {
+          final socket = FakeEventSocket();
+          final transport = FakeTransport(onConnect: (_) async => socket);
+          final stream = SessionEventStream(
+            transport: transport,
+            sessionId: 's1',
+            cursor: const Cursor(1, 3),
+            random: FixedRandom(0),
+          );
+          final signals = <EventStreamSignal>[];
+          stream.signals.listen(signals.add);
+          stream.start();
+          async.flushMicrotasks();
+          socket.push({
+            'sessionId': 's1',
+            'epoch': 1,
+            'sequence': 4,
+            'type': 'run_checks_round',
+            'data': {
+              'sessionId': 's1',
+              'runId': 'run-1',
+              'roundId': 'chk_1',
+              'outcome': 'verified',
+            },
+          });
+          async.flushMicrotasks();
+          final received = signals.whereType<EventReceived>().single;
+          expect(received.event.type, 'run_checks_round');
+          expect(received.event.sequence, 4);
+          expect(stream.cursor, const Cursor(1, 4));
+          final envelope = normalizeEvent(received.event.raw);
+          expect(envelope.event, isA<Reset>());
+          final state = snapshotState({
+            'session': {'id': 's1'},
+            'history': <Object?>[],
+            'watermark': {'epoch': 1, 'sequence': 4},
+          });
+          expect(reduceEvent(state, envelope).needsSnapshot, isTrue);
+          unawaited(stream.close());
+        });
+      },
+    );
   });
 }
