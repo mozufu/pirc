@@ -1,6 +1,8 @@
 /** Run the cross-layer checks (V1, V2): `node scripts/e2e/run-all.mjs`.
  *
  *   --only v1,v2        run a subset (v1 needs a local Chrome or Chromium)
+ *   --only web          the Web bundle smoke test: needs Chrome or Chromium and
+ *                       a built apps/app/build/web, so it is not run by default
  *
  * Builds the current Gateway and Node once (cargo build --locked), runs each
  * script as a child process, prints a summary and exits non-zero if any failed.
@@ -20,6 +22,7 @@ const steps = [
   ['v1', 'v1-hostile-forms.mjs', { browser: true }],
   ['v2', 'v2-proxy.mjs'],
   ['v2', 'v2-proxy-config.mjs'],
+  ['web', 'web-bundle.mjs', { browser: true }],
 ].filter(([group]) => only.includes(group));
 
 console.log('coverage:', JSON.stringify(coverage(), null, 1));

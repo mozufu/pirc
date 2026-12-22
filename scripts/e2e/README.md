@@ -7,10 +7,13 @@ themselves.
 ```sh
 node scripts/e2e/run-all.mjs                    # V1 and V2 (builds the current Gateway and Node first)
 node scripts/e2e/run-all.mjs --only v2          # a subset (v1 needs a local Chrome or Chromium)
+apps/app/tool/build_web.sh                      # the bundle the next line tests
+node scripts/e2e/run-all.mjs --only web         # the Web bundle (Chrome or Chromium); not in the default set
 ```
 
 Each script can also run alone (`node scripts/e2e/v2-proxy.mjs`) and exits non-zero on a failure. Set
-`PIRC_E2E_SKIP_BUILD=1` to reuse `target/debug`. Run directories are short paths under `/tmp` (`PIRC_E2E_TMP`
+`PIRC_E2E_SKIP_BUILD=1` to reuse `target/debug`, or `PIRC_E2E_BIN_DIR` to the directory of already built
+`pirc-gateway` and `pirc-node` (CI passes `target/release`; nothing is built then). Run directories are short paths under `/tmp` (`PIRC_E2E_TMP`
 overrides): the nodes bind a Unix socket below them and macOS limits that path to about 100 characters.
 
 ## What is real, and what is not
@@ -18,7 +21,7 @@ overrides): the nodes bind a Unix socket below them and macOS limits that path t
 - Real: the Gateway and Node executables, and their SQLite and file state (fresh per run).
 - A local Node adapter (`startAdapter` in `lib.mjs`) plays the trusted proxy: it strips client-supplied identity and
   proxy-secret headers, adds the fixture identity, Host/Origin and the proxy secret, and forwards everything else.
-- Real, for V1 only: a headless Chrome or Chromium (see below).
+- Real, for V1 and the Web bundle test: a headless Chrome or Chromium (see below).
 - Not real: a nginx, Caddy or Traefik (none is installed; installing one needs the owner's approval), an APK, an
   emulator or a device.
 
@@ -70,6 +73,33 @@ make that a failure (for a CI job that is meant to have one). `node scripts/e2e/
 - `v2-proxy-config.mjs`: a static reading of `nix/module.nix` (Nix is not evaluated) and
   `docs/deploy/reverse-proxy.md` for anything that would drop, overwrite or limit `X-Pirc-*` request headers.
   Informational lines (never failures) list what the docs do not say.
+
+## Web bundle `web-bundle.mjs`: the production Web build in a real browser
+
+It serves an already built `apps/app/build/web` (build it with `apps/app/tool/build_web.sh`) behind the proxy
+adapter, in front of a real Gateway and Node with a pot and a session, and checks in headless Chrome:
+
+- The app boots and shows the signed-in app. It paints on a canvas, so the check reads Flutter's semantics tree
+  (turned on by clicking the engine's placeholder): the four tabs and the pot read from the Gateway.
+- The `/api/hints` and `/api/events` sockets connect (101) with `client=pirc-app/<API_VERSION>`.
+- The app-shell service worker installs and activates; after a reload it controls the page, and Cache Storage holds
+  the shell and nothing under `/api/` or `/node/`.
+- With the network off the app still opens. "Off" is the adapter stopped and the browser's HTTP cache emptied: the
+  page and its worker have no other way to the origin, so only the worker's cache can supply the files. (The
+  DevTools network emulation of a page need not reach a worker's own requests.)
+- No CSP violation, no uncaught error, and no request or socket to another origin from any target: the page and
+  every worker are attached before their first script (`browser.watch()`). Chrome is also told to resolve no
+  other host, so nothing leaves the machine.
+
+Negative controls always run afterwards, each on a temporary copy of the bundle (`build/web` is never changed) with
+one planted fault, and pass only when the matching check catches it: an inline script in `index.html` (CSP check),
+a worker that stores an `/api/` answer (cache check) and a worker that calls another origin (origin check).
+
+The server of `web-static.mjs` sends the static headers of `nix/module.nix` (read from the module), no validators,
+and `index.html` for a path that names no file. `staticApp().serve(dir)` puts another build in its place.
+
+A missing bundle is a failure. A missing browser is a skip unless `PIRC_E2E_REQUIRE_BROWSER=1`, which CI sets (the
+release job of `.github/workflows/check.yml`).
 
 ## Retired checks
 

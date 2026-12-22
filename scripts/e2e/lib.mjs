@@ -97,17 +97,23 @@ export function removeDir(dir) {
   if (dir && existsSync(dir)) rmSync(dir, { recursive: true, force: true });
 }
 
-/** The directories of the compiled executables: `{gateway, node}` for the
- * current tree (target/debug) or an alternative CARGO_TARGET_DIR. */
+/** The compiled executables, `{gateway, node, dir}`: those of the directory
+ * `PIRC_E2E_BIN_DIR` names (a CI job that built them already), else the
+ * current tree's (target/debug) or an alternative CARGO_TARGET_DIR. */
 export function binaries(targetDir = path.join(repoRoot, 'target')) {
-  const dir = path.join(targetDir, 'debug');
+  const dir = process.env.PIRC_E2E_BIN_DIR
+    ? path.resolve(process.env.PIRC_E2E_BIN_DIR)
+    : path.join(targetDir, 'debug');
   return { gateway: path.join(dir, 'pirc-gateway'), node: path.join(dir, 'pirc-node'), dir };
 }
+/** Build the current Gateway and Node, unless `PIRC_E2E_BIN_DIR` names built ones. */
 export function buildCurrent() {
-  execFileSync('cargo', ['build', '--locked', '-p', 'pirc-gateway', '-p', 'pirc-node'], {
-    cwd: repoRoot,
-    stdio: 'inherit',
-  });
+  if (!process.env.PIRC_E2E_BIN_DIR) {
+    execFileSync('cargo', ['build', '--locked', '-p', 'pirc-gateway', '-p', 'pirc-node'], {
+      cwd: repoRoot,
+      stdio: 'inherit',
+    });
+  }
   return binaries();
 }
 

@@ -137,6 +137,24 @@ class Page {
       }),
     ]);
   }
+  /** Reload the page and wait for its load event. */
+  async reload({ timeout = 30000 } = {}) {
+    const loaded = new Promise((resolve) => {
+      const stop = this.cdp.on((message) => {
+        if (message.sessionId === this.sessionId && message.method === 'Page.loadEventFired') {
+          stop();
+          resolve();
+        }
+      });
+    });
+    await this.send('Page.reload');
+    await Promise.race([
+      loaded,
+      sleep(timeout).then(() => {
+        throw new Error('timed out reloading the page');
+      }),
+    ]);
+  }
   /** Wait for a request matching `predicate` (among those since `mark`) to finish. */
   async finished(mark, predicate, { timeout = 15000 } = {}) {
     const deadline = Date.now() + timeout;
@@ -168,8 +186,98 @@ class Page {
   }
 }
 
-/** Start the browser headless with a fresh profile under `profileDir`. */
-export async function launchChrome(executablePath, profileDir) {
+/** Everything the browser loads, from every target: pages, dedicated, shared
+ * and service workers. Each target is attached before it runs its first script,
+ * so no early request is missed. */
+class Watch {
+  constructor(cdp) {
+    /** `{target, url}` of every HTTP request; `target` is an entry of `targets`. */
+    this.requests = [];
+    /** `{target, url, status, closed}` of every WebSocket. */
+    this.sockets = [];
+    /** `{target, text}` of every Content-Security-Policy violation. */
+    this.violations = [];
+    /** `{target, text}` of every uncaught exception. */
+    this.errors = [];
+    /** `{type, url, watched}` of every target seen. */
+    this.targets = [];
+    this.ready = new Map();
+    const sessions = new Map();
+    const sockets = new Map();
+    const settled = (targetId) => {
+      let entry = this.ready.get(targetId);
+      if (!entry) {
+        entry = {};
+        entry.promise = new Promise((resolve) => (entry.resolve = resolve));
+        this.ready.set(targetId, entry);
+      }
+      return entry;
+    };
+    this.settled = settled;
+    cdp.on((message) => {
+      const { method, params, sessionId } = message;
+      if (method === 'Target.attachedToTarget') {
+        const { sessionId: child, targetInfo, waitingForDebugger } = params;
+        // A second session on a target the watch already has (`newPage`'s own).
+        if (!waitingForDebugger && this.ready.has(targetInfo.targetId)) return;
+        const target = { type: targetInfo.type, url: targetInfo.url, watched: false };
+        sessions.set(child, target);
+        this.targets.push(target);
+        const entry = settled(targetInfo.targetId);
+        const send = (name, args) => cdp.send(name, args, child);
+        const optional = (name, args) => send(name, args).catch(() => undefined);
+        // Sent together: a paused worker may answer only once it is resumed.
+        void Promise.all([
+          send('Network.enable').then(
+            () => (target.watched = true),
+            () => undefined,
+          ),
+          optional('Runtime.enable'),
+          optional('Log.enable'),
+          optional('Audits.enable'),
+          optional('Target.setAutoAttach', {
+            autoAttach: true,
+            waitForDebuggerOnStart: true,
+            flatten: true,
+          }),
+          optional('Runtime.runIfWaitingForDebugger'),
+        ]).then(entry.resolve);
+        return;
+      }
+      const target = sessions.get(sessionId);
+      if (!target) return;
+      if (method === 'Network.requestWillBeSent') {
+        this.requests.push({ target, url: params.request.url });
+      } else if (method === 'Network.webSocketCreated') {
+        const socket = { target, url: params.url, status: undefined, closed: false };
+        sockets.set(params.requestId, socket);
+        this.sockets.push(socket);
+      } else if (method === 'Network.webSocketHandshakeResponseReceived') {
+        const socket = sockets.get(params.requestId);
+        if (socket) socket.status = params.response.status;
+      } else if (method === 'Network.webSocketClosed') {
+        const socket = sockets.get(params.requestId);
+        if (socket) socket.closed = true;
+      } else if (method === 'Audits.issueAdded') {
+        if (params.issue.code !== 'ContentSecurityPolicyIssue') return;
+        const issue = params.issue.details.contentSecurityPolicyIssueDetails ?? {};
+        const what = issue.blockedURL ?? issue.contentSecurityPolicyViolationType;
+        this.violations.push({ target, text: `${issue.violatedDirective} blocked ${what}` });
+      } else if (method === 'Log.entryAdded') {
+        if (/Content Security Policy/i.test(params.entry.text))
+          this.violations.push({ target, text: params.entry.text.slice(0, 200) });
+      } else if (method === 'Runtime.exceptionThrown') {
+        const details = params.exceptionDetails;
+        const text = (details.exception?.description ?? details.text).slice(0, 300);
+        this.errors.push({ target, text });
+      }
+    });
+  }
+}
+
+/** Start the browser headless with a fresh profile under `profileDir`; `args`
+ * are extra command line switches. */
+export async function launchChrome(executablePath, profileDir, { args: extra = [] } = {}) {
   mkdirSync(profileDir, { recursive: true });
   const args = [
     '--headless=new',
@@ -184,12 +292,17 @@ export async function launchChrome(executablePath, profileDir) {
     '--password-store=basic',
     '--use-mock-keychain',
     ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+    ...extra,
     'about:blank',
   ];
   const child = spawn(executablePath, args, { stdio: 'ignore' });
   let exited = false;
+  // A run that ends without `close` (a time limit, a signal) takes it along.
+  const kill = () => child.kill('SIGKILL');
+  process.once('exit', kill);
   child.on('exit', () => {
     exited = true;
+    process.removeListener('exit', kill);
   });
   const portFile = path.join(profileDir, 'DevToolsActivePort');
   const deadline = Date.now() + 30000;
@@ -211,12 +324,31 @@ export async function launchChrome(executablePath, profileDir) {
   });
   const cdp = new Cdp(socket);
   const { product } = await cdp.send('Browser.getVersion');
+  let watch;
   return {
     executablePath,
     version: product,
+    /** Watch every target from now on; call it before the first `newPage`. */
+    async watch() {
+      watch = new Watch(cdp);
+      await cdp.send('Target.setAutoAttach', {
+        autoAttach: true,
+        waitForDebuggerOnStart: true,
+        flatten: true,
+      });
+      return watch;
+    },
     /** A new tab with the network log on. */
     async newPage() {
       const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+      if (watch) {
+        await Promise.race([
+          watch.settled(targetId).promise,
+          sleep(10000).then(() => {
+            throw new Error('the new tab was not attached to the watch');
+          }),
+        ]);
+      }
       const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
       const page = new Page(cdp, sessionId);
       await page.send('Page.enable');
