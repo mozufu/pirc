@@ -299,6 +299,22 @@ no node protocol change; the features are announced as `features.threadReplies`
 
 ### Keyboard and composer
 
+**Visual balance follow-up (2026-12-22).** Keep an empty, unfocused
+conversation input to one row. Focus, a draft or an attachment opens the
+editing tools. A long draft offers a larger editor; returning must preserve
+the draft and selection. Stop stays reachable during a run. Place the
+Work access control beside the model, keeping full access visible even
+when collapsed. Changing its location does not change the confirmation
+or control requirements.
+
+When the Work toolbar cannot fit both choices, a normal send during a
+run steers immediately. Holding Send and dragging to Queue schedules that
+message after the turn. Releasing outside the choices cancels. Keep a
+non-drag alternative, and never apply a previous compact queue gesture to
+a subsequent tap. Wide layouts retain explicit steer and queue controls.
+Keep approval cards anchored to the message column and their action at
+the trailing edge as the available width changes.
+
 **Stage 8:** Widget tests simulate keyboard insets, key events and editing values.
 Device acceptance still needs a real Chinese input method, a hardware keyboard
 and a check of system haptic settings. In-memory drafts are scoped to the current
@@ -311,7 +327,7 @@ Gateway and account; the existing on-device draft storage follows P80.
 ### Haptics and message actions
 
 - [x] A shared light haptic entry. Give feedback only when a segmented value changes, a switch is toggled, a long press opens a menu, a drag threshold is crossed (once), an important confirmation succeeds, or there is an explicit invalid / refusal. Do not stack it when the system already gives feedback. Swiping back and forth does not buzz continuously. A cancel does not report success. A message arriving, background completion, character-by-character display and ordinary typing do not buzz. Test off, unsupported, and the count per valid action.
-- [x] A long press, right-click or keyboard menu opens near the bubble. The selected item lifts slightly and the scrim is restrained. Tapping outside or Esc closes it in place and restores focus. Provide copy whole message, select text, code block copy, and share where available. Coordinate with native selection, links, horizontal scrolling and swipe-back. On mobile with too little space, use the pirc sheet. On desktop, use an anchored menu. Do not show the default toolbar skin.
+- [x] A long press, right-click or keyboard menu opens near the bubble. Keep the selected message at its original scale and position, with a restrained scrim. Tapping outside or Esc closes it in place and restores focus. Provide copy whole message, select text, code block copy, and share where available. Coordinate with native selection, links, horizontal scrolling and swipe-back. On mobile with too little space, use the pirc sheet. On desktop, use an anchored menu. Do not show the default toolbar skin.
 - [ ] Quoting a specific message is evaluated separately for data association, deletion and permissions. Until it is supported, do not place a fake button.
 
 ### Search, tabs and four widths
