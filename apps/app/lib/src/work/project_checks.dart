@@ -133,6 +133,9 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
   bool _writeDenied = false;
   bool _editing = false;
   int _connectionEpoch = 0;
+
+  /// The revision the save with an unknown outcome was sent with.
+  int _sentRevision = 0;
   _LoadFailure? _loadFailure;
   _Notice? _notice;
   String? _timeoutError;
@@ -272,10 +275,16 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
     return value == null || value != base.timeoutSeconds;
   }
 
-  void _applyServer(ChecksSettings result) {
+  /// Takes [result] as the server's copy without touching the draft.
+  void _applyBase(ChecksSettings result) {
     _settings = result;
     _revision = result.revision;
     _limits = result.limits;
+  }
+
+  /// Takes [result] as the server's copy and replaces the draft with it.
+  void _applyServer(ChecksSettings result) {
+    _applyBase(result);
     _checks = [...result.checks];
     final next = '${result.timeoutSeconds}';
     if (_timeout.text != next) _timeout.text = next;
@@ -509,6 +518,7 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       setState(() {
         _saving = false;
         _unknown = true;
+        _sentRevision = revision;
         _needsRead = false;
         _writeDenied = false;
         _notice = _Notice(
@@ -607,8 +617,8 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
     }
   }
 
-  /// After a lost save answer, read the current declaration without clearing
-  /// the unknown notice and without repeating the write.
+  /// After a lost save answer, read the server's copy behind the locked draft,
+  /// without clearing the unknown notice and without repeating the write.
   Future<void> _readAfterUnknown() async {
     if (!mounted || !_isOnline) return;
     final api = ref.read(apiProvider);
@@ -620,7 +630,7 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
         return;
       }
       setState(() {
-        if (_unknown) _applyServer(result);
+        if (_unknown) _applyBase(result);
       });
     } on PircException catch (error) {
       if (!mounted || !_identityMatches(stamp) || !_stillCurrent(stamp)) return;
@@ -630,12 +640,14 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
   }
 
   /// Explicitly checks the current declaration after an unknown save. This is
-  /// a read only; it never repeats the save.
+  /// a read only; it never repeats the save, and a draft the server does not
+  /// hold stays on screen.
   Future<void> _checkStatus() async {
     if (!mounted || _checking || _saving || !_isOnline) return;
     final api = ref.read(apiProvider);
     final stamp = _stamp(api);
     if (api == null || stamp == null) return;
+    final l10n = AppLocalizations.of(context);
     setState(() => _checking = true);
     try {
       final result = await RunChecksApi(api).settings(widget.workspaceId);
@@ -650,12 +662,19 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       }
       setState(() {
         _checking = false;
-        _applyServer(result);
+        _applyBase(result);
         _unknown = false;
         _needsRead = false;
         _writeDenied = false;
         _notice = null;
         _saved = false;
+        if (!_dirty) {
+          // The server holds the draft: the save landed.
+          _applyServer(result);
+        } else if (result.revision != _sentRevision) {
+          // Saving the draft would overwrite newer content.
+          _notice = _Notice(l10n.projectChecksConflict, info: true);
+        }
       });
     } on PircException catch (error) {
       if (!mounted) return;
@@ -706,9 +725,7 @@ class _ProjectChecksTabState extends ConsumerState<ProjectChecksTab>
       setState(() {
         _reading = false;
         _needsRead = false;
-        _settings = result;
-        _revision = result.revision;
-        _limits = result.limits;
+        _applyBase(result);
         _notice = _Notice(l10n.projectChecksConflict, info: true);
       });
     } on PircException catch (error) {

@@ -174,6 +174,39 @@ Future<void> _fillCheck(
   await tester.pump();
 }
 
+FilledButton _saveButton(WidgetTester tester) => tester.widget<FilledButton>(
+  find.byKey(const ValueKey('project-checks-save')),
+);
+
+/// Edits the first check's command and the timeout without saving.
+Future<void> _editDraft(WidgetTester tester) async {
+  await _openCheckRow(tester, 0);
+  await _fillCheck(tester, command: 'cargo test --workspace');
+  await tester.tap(find.byKey(const ValueKey('project-check-save')));
+  await tester.pumpAndSettle();
+  await tester.enterText(
+    find.byKey(const ValueKey('project-checks-timeout')),
+    '900',
+  );
+  await tester.pump();
+}
+
+void _expectDraft(WidgetTester tester) {
+  expect(_row(tester, 'project-check-0').subtitle, 'cargo test --workspace');
+  expect(_timeoutField(tester).controller!.text, '900');
+}
+
+void _expectUnknownLock(WidgetTester tester) {
+  final notice = tester.widget<PircInlineNotice>(
+    find.byKey(const ValueKey('project-checks-notice')),
+  );
+  expect(notice.tone, PircInlineNoticeTone.warning);
+  expect(_timeoutField(tester).enabled, isFalse);
+  expect(_row(tester, 'project-check-0').onTap, isNull);
+  expect(_row(tester, 'project-checks-add').onTap, isNull);
+  expect(_saveButton(tester).onPressed, isNull);
+}
+
 class _ConnectionControl extends Notifier<AppConnectionState> {
   @override
   AppConnectionState build() => AppConnectionState.online;
@@ -621,7 +654,7 @@ void main() {
           .onPressed,
       isNull,
     );
-    // The fresh answer from the Gateway is shown read-only.
+    // The draft stays on screen, read-only.
     expect(_timeoutField(tester).controller!.text, '900');
     expect(
       tester
@@ -676,6 +709,147 @@ void main() {
     expect(_timeoutField(tester).controller!.text, '900');
     expect(_row(tester, 'project-checks-add').onTap, isNotNull);
     expect(g.sent('PUT', _checksPath), hasLength(1));
+  });
+
+  appTest(
+    'a save that never reached the Gateway keeps the draft to send again',
+    (tester) async {
+      final g = _projectGateway(
+        settings: _settingsJson(
+          revision: 2,
+          checks: [_check('Unit tests', 'cargo test')],
+        ),
+      );
+      final accept = g.json['PUT $_checksPath']!;
+      g.json['PUT $_checksPath'] = (_) =>
+          throw const TransportException('never sent');
+      await _openChecks(tester, g);
+      await _editDraft(tester);
+      await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+      await tester.pumpAndSettle();
+
+      expect(g.sent('GET', _checksPath), hasLength(2));
+      expect(g.sent('PUT', _checksPath), hasLength(1));
+      _expectDraft(tester);
+      _expectUnknownLock(tester);
+
+      await tester.tap(
+        find.byKey(const ValueKey('project-checks-check-status')),
+      );
+      await tester.pumpAndSettle();
+      expect(g.sent('GET', _checksPath), hasLength(3));
+      expect(g.sent('PUT', _checksPath), hasLength(1));
+      _expectDraft(tester);
+      expect(find.byKey(const ValueKey('project-checks-notice')), findsNothing);
+      expect(_timeoutField(tester).enabled, isTrue);
+      expect(_saveButton(tester).onPressed, isNotNull);
+
+      g.json['PUT $_checksPath'] = accept;
+      await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+      await tester.pumpAndSettle();
+      expect(g.sent('PUT', _checksPath), hasLength(2));
+      expect(g.sent('PUT', _checksPath).last.json, {
+        'checks': [
+          {'name': 'Unit tests', 'command': 'cargo test --workspace'},
+        ],
+        'timeoutSeconds': 900,
+        'revision': 2,
+      });
+      expect(
+        find.byKey(const ValueKey('project-checks-saved')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  appTest('a save that landed with a lost reply is clean after Check status', (
+    tester,
+  ) async {
+    final g = _projectGateway(
+      settings: _settingsJson(
+        revision: 2,
+        checks: [_check('Unit tests', 'cargo test')],
+      ),
+    );
+    final accept = g.json['PUT $_checksPath']!;
+    g.json['PUT $_checksPath'] = (r) {
+      accept(r);
+      throw const TransportException('response lost');
+    };
+    await _openChecks(tester, g);
+    await _editDraft(tester);
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pumpAndSettle();
+
+    // Reading the saved copy does not unlock anything by itself.
+    expect(g.sent('GET', _checksPath), hasLength(2));
+    _expectDraft(tester);
+    _expectUnknownLock(tester);
+
+    await tester.tap(find.byKey(const ValueKey('project-checks-check-status')));
+    await tester.pumpAndSettle();
+    _expectDraft(tester);
+    expect(find.byKey(const ValueKey('project-checks-notice')), findsNothing);
+    expect(_timeoutField(tester).enabled, isTrue);
+    expect(_saveButton(tester).onPressed, isNull);
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+  });
+
+  appTest('a change from another device keeps the draft and says so', (
+    tester,
+  ) async {
+    final g = _projectGateway();
+    var server = _settingsJson(
+      revision: 2,
+      checks: [_check('Unit tests', 'cargo test')],
+    );
+    g.json['GET $_checksPath'] = (_) => server;
+    g.json['PUT $_checksPath'] = (_) {
+      server = _settingsJson(
+        revision: 5,
+        timeoutSeconds: 120,
+        checks: [_check('Lint', 'cargo fmt --check')],
+      );
+      throw const TransportException('never sent');
+    };
+    await _openChecks(tester, g);
+    await _editDraft(tester);
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pumpAndSettle();
+    _expectDraft(tester);
+    _expectUnknownLock(tester);
+
+    await tester.tap(find.byKey(const ValueKey('project-checks-check-status')));
+    await tester.pumpAndSettle();
+    _expectDraft(tester);
+    expect(find.text('Lint'), findsNothing);
+    final notice = tester.widget<PircInlineNotice>(
+      find.byKey(const ValueKey('project-checks-notice')),
+    );
+    expect(notice.tone, PircInlineNoticeTone.info);
+    expect(
+      find.textContaining('The checks changed on another device'),
+      findsOneWidget,
+    );
+    expect(_saveButton(tester).onPressed, isNotNull);
+    expect(g.sent('PUT', _checksPath), hasLength(1));
+
+    g.json['PUT $_checksPath'] = (_) => _settingsJson(
+      revision: 6,
+      timeoutSeconds: 900,
+      checks: [_check('Unit tests', 'cargo test --workspace')],
+    );
+    await tester.tap(find.byKey(const ValueKey('project-checks-save')));
+    await tester.pumpAndSettle();
+    expect(g.sent('PUT', _checksPath), hasLength(2));
+    expect(g.sent('PUT', _checksPath).last.json, {
+      'checks': [
+        {'name': 'Unit tests', 'command': 'cargo test --workspace'},
+      ],
+      'timeoutSeconds': 900,
+      'revision': 5,
+    });
+    expect(find.byKey(const ValueKey('project-checks-notice')), findsNothing);
   });
 
   appTest('permission refusals show no editor or save action', (tester) async {
@@ -1020,6 +1194,7 @@ void main() {
       isNull,
     );
     expect(find.text('Applied elsewhere'), findsNothing);
+    expect(_timeoutField(tester).controller!.text, '900');
 
     // Another reconnect must not clear the unknown lock.
     control.set(AppConnectionState.offline);
@@ -1037,9 +1212,15 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('project-checks-check-status')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('project-checks-notice')), findsNothing);
-    expect(find.text('Applied elsewhere'), findsOneWidget);
+    // The server holds another list: the draft stays, with the conflict notice.
+    expect(
+      find.textContaining('The checks changed on another device'),
+      findsOneWidget,
+    );
+    expect(find.text('Applied elsewhere'), findsNothing);
+    expect(find.byKey(const ValueKey('project-checks-empty')), findsOneWidget);
     expect(_timeoutField(tester).enabled, isTrue);
+    expect(_saveButton(tester).onPressed, isNotNull);
     expect(_timeoutField(tester).controller!.text, '900');
     expect(g.sent('PUT', _checksPath), hasLength(1));
   });
