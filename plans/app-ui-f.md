@@ -510,6 +510,17 @@ include four more native keyboard checks (683 pixels each), 32 wide 1.3-text
 cases, 48 motion-off cases and 96 post-transition views of the three layout
 boundaries. The boundary views are constrained layouts, not physical rotations.
 
+**Tablet rotation (`9af80c08`).** On the same SM-X510, the debug integration
+test passed 28 checks across 12 captures in
+`tablet-rotation/results/tablet-9af80c08-native/`. Android changed the actual
+Flutter view from 1440 × 2304 to 2304 × 1440 and back. The test APK alone
+enabled Android 16 orientation requests, then restored the default orientation.
+Both selected conversations, unsent drafts and the visible Work reading row
+survived the round trip. The test drove touch gestures and framework Back,
+entered fixture text through the test input channel, observed the system IME,
+and dismissed menus by outside tap and Back. This was not a sensor-driven
+turn: the earlier manual attempt timed out waiting for landscape.
+
 | Area             | Evidence                                                                                                        | Scope                                                                                                                                                              |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Navigation       | `navigation_controls_test.dart`, `tab_content_transition_test.dart`                                             | Badge count changes, press, focus, direction changes and motion policy.                                                                                            |
