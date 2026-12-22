@@ -11,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../known_text.dart';
 import '../connection/connection.dart';
 import '../connection/data.dart';
+import '../conversation_card_layout.dart';
 import '../format.dart';
 import 'client_names.dart';
 import 'session_controller.dart';
@@ -399,6 +400,7 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
     switch (_q.kind) {
       case 'select':
         body = Column(
+          spacing: PircSpacing.stackSm,
           children: [
             for (final option in _q.options)
               _Option(
@@ -463,39 +465,47 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
         }
     }
 
-    final actions = <Widget>[
-      if (expired)
-        Text(l10n.questionExpired, style: text.bodySmall)
-      else if (_q.expiresAt != null)
-        Text(
-          l10n.expiresAt(
-            clockTime(context, _q.expiresAt!, now: ref.read(clockProvider)()),
-          ),
-          style: text.bodySmall?.copyWith(color: colors['text.warning']),
-        ),
-      const Spacer(),
-      if (!expired && _q.kind == 'confirm') ...[
+    final String? notice;
+    TextStyle? noticeStyle;
+    if (expired) {
+      notice = l10n.questionExpired;
+      noticeStyle = text.bodySmall;
+    } else if (_q.expiresAt != null) {
+      notice = l10n.expiresAt(
+        clockTime(context, _q.expiresAt!, now: ref.read(clockProvider)()),
+      );
+      noticeStyle = text.bodySmall?.copyWith(color: colors['text.warning']);
+    } else {
+      notice = null;
+    }
+    final actions = <Widget>[];
+    final labels = <String>[];
+    if (!expired && _q.kind == 'confirm') {
+      final cancelLabel = _q.cancelLabel ?? l10n.no;
+      final confirmLabel = _q.confirmLabel ?? l10n.yes;
+      actions.addAll([
         OutlinedButton(
           onPressed: enabled
-              ? () => _send({'confirmed': false}, _q.cancelLabel ?? l10n.no)
+              ? () => _send({'confirmed': false}, cancelLabel)
               : null,
-          child: Text(_q.cancelLabel ?? l10n.no),
+          child: Text(cancelLabel),
         ),
-        const SizedBox(width: PircSpacing.stackSm),
         FilledButton(
           onPressed: enabled
-              ? () => _send({'confirmed': true}, _q.confirmLabel ?? l10n.yes)
+              ? () => _send({'confirmed': true}, confirmLabel)
               : null,
-          child: Text(_q.confirmLabel ?? l10n.yes),
+          child: Text(confirmLabel),
         ),
-      ] else if (!expired) ...[
+      ]);
+      labels.addAll([cancelLabel, confirmLabel]);
+    } else if (!expired) {
+      actions.addAll([
         TextButton(
           onPressed: enabled
               ? () => _send({'cancelled': true}, l10n.questionSkipped)
               : null,
           child: Text(l10n.skip),
         ),
-        const SizedBox(width: PircSpacing.stackSm),
         FilledButton(
           key: Key('send-answer-${_q.id}'),
           onPressed: enabled && answer != null
@@ -508,82 +518,182 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
                 )
               : Text(l10n.send),
         ),
-      ],
-    ];
+      ]);
+      labels.addAll([l10n.skip, l10n.send]);
+    }
 
-    return Opacity(
-      opacity: expired ? 0.6 : 1,
-      child: Container(
-        padding: const EdgeInsets.all(PircSpacing.stackLg),
-        decoration: BoxDecoration(
-          color: colors['surface.layer'],
-          borderRadius: BorderRadius.circular(PircRadius.lg),
-          boxShadow: Theme.of(context).extension<PircElevationTokens>()?.card,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CircleAvatar(
-                  radius: 16,
-                  backgroundColor: colors['accent.soft'],
-                  child: Icon(
-                    LucideIcons.circleHelp,
-                    size: 18,
-                    color: colors['accent.default'],
+    final hasBody = _q.kind != 'confirm';
+    return ConversationCardFrame(
+      child: Opacity(
+        opacity: expired ? 0.6 : 1,
+        child: Container(
+          key: ValueKey('question-card-surface-${_q.id}'),
+          padding: const EdgeInsets.all(PircSpacing.stackLg),
+          decoration: BoxDecoration(
+            color: colors['surface.layer'],
+            borderRadius: BorderRadius.circular(PircRadius.lg),
+            boxShadow: Theme.of(context).extension<PircElevationTokens>()?.card,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CircleAvatar(
+                    radius: 16,
+                    backgroundColor: colors['accent.soft'],
+                    child: Icon(
+                      LucideIcons.circleHelp,
+                      size: 18,
+                      color: colors['accent.default'],
+                    ),
                   ),
-                ),
-                const SizedBox(width: PircSpacing.stackMd),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        questionTitle(l10n, _q.title),
-                        style: text.titleMedium,
-                      ),
-                      if (_q.description?.isNotEmpty ?? false)
+                  const SizedBox(width: PircSpacing.stackMd),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          questionMessage(l10n, _q.title, _q.description!),
-                          style: text.bodySmall,
+                          questionTitle(l10n, _q.title),
+                          style: text.titleMedium,
                         ),
-                      // A pot's proposal from a context that has read
-                      // outside content (P42): a neutral note.
-                      if (_q.contextTrust == 'external')
-                        Padding(
-                          key: const ValueKey('question-external'),
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            l10n.trustExternalNote,
-                            style: text.bodySmall?.copyWith(
-                              color: colors['text.secondary'],
+                        if (_q.description?.isNotEmpty ?? false)
+                          Text(
+                            questionMessage(l10n, _q.title, _q.description!),
+                            style: text.bodySmall,
+                          ),
+                        // A pot's proposal from a context that has read
+                        // outside content (P42): a neutral note.
+                        if (_q.contextTrust == 'external')
+                          Padding(
+                            key: const ValueKey('question-external'),
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              l10n.trustExternalNote,
+                              style: text.bodySmall?.copyWith(
+                                color: colors['text.secondary'],
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: PircSpacing.stackMd),
-            body,
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: PircSpacing.stackXs),
-                child: Text(
-                  error,
-                  style: text.bodySmall?.copyWith(
-                    color: colors['status.danger'],
-                  ),
-                ),
+                ],
               ),
-            const SizedBox(height: PircSpacing.stackSm),
-            Row(children: actions),
-          ],
+              if (hasBody) ...[
+                const SizedBox(height: PircSpacing.stackMd),
+                body,
+              ],
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: PircSpacing.stackXs),
+                  child: Text(
+                    error,
+                    style: text.bodySmall?.copyWith(
+                      color: colors['status.danger'],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: PircSpacing.stackSm),
+              _QuestionFooter(
+                notice: notice,
+                noticeStyle: noticeStyle,
+                actions: actions,
+                actionLabels: labels,
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+/// The question footer: the expiry notice and the actions on one row while
+/// they fit, otherwise the notice above a trailing action group. The action
+/// group always stays at the bottom trailing edge.
+class _QuestionFooter extends StatelessWidget {
+  const _QuestionFooter({
+    required this.notice,
+    required this.noticeStyle,
+    required this.actions,
+    required this.actionLabels,
+  });
+
+  final String? notice;
+  final TextStyle? noticeStyle;
+  final List<Widget> actions;
+  final List<String> actionLabels;
+
+  @override
+  Widget build(BuildContext context) {
+    final direction = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    double measure(String text, TextStyle? style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: direction,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      return painter.width;
+    }
+
+    final labelStyle = Theme.of(context).textTheme.labelLarge;
+    var actionWidth = 0.0;
+    for (final label in actionLabels) {
+      final textWidth = measure(label, labelStyle);
+      final buttonWidth = (textWidth + 36) > PircSize.touchTargetMin
+          ? textWidth + 36
+          : PircSize.touchTargetMin;
+      actionWidth += buttonWidth;
+    }
+    if (actionLabels.length > 1) {
+      actionWidth += PircSpacing.stackSm * (actionLabels.length - 1);
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final noticeWidth = notice == null
+            ? 0.0
+            : measure(notice!, noticeStyle);
+        final fits =
+            actionWidth <= constraints.maxWidth &&
+            (notice == null ||
+                noticeWidth + PircSpacing.stackMd + actionWidth <=
+                    constraints.maxWidth);
+        if (fits) {
+          return Row(
+            children: [
+              if (notice != null) ...[
+                Expanded(child: Text(notice!, style: noticeStyle)),
+                const SizedBox(width: PircSpacing.stackMd),
+              ] else
+                const Spacer(),
+              for (final (index, action) in actions.indexed) ...[
+                if (index > 0) const SizedBox(width: PircSpacing.stackSm),
+                action,
+              ],
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: PircSpacing.stackSm,
+          children: [
+            if (notice != null) Text(notice!, style: noticeStyle),
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: PircSpacing.stackSm,
+              runSpacing: PircSpacing.stackSm,
+              children: actions,
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -608,54 +718,49 @@ class _Option extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PircColorTokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: PircSpacing.stackSm),
-      child: Material(
-        color: selected ? colors['accent.soft'] : colors['fill.hover'],
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(PircRadius.md),
-          side: selected
-              ? BorderSide(color: colors['accent.default'])
-              : BorderSide.none,
-        ),
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          borderRadius: BorderRadius.circular(PircRadius.md),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                children: [
-                  Icon(
-                    multiple
-                        ? (selected
-                              ? LucideIcons.squareCheck
-                              : LucideIcons.square)
-                        : (selected
-                              ? LucideIcons.circleDot
-                              : LucideIcons.circle),
-                    size: 18,
-                    color: selected
-                        ? colors['accent.default']
-                        : colors['text.faint'],
+    return Material(
+      color: selected ? colors['accent.soft'] : colors['fill.hover'],
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PircRadius.md),
+        side: selected
+            ? BorderSide(color: colors['accent.default'])
+            : BorderSide.none,
+      ),
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(PircRadius.md),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                Icon(
+                  multiple
+                      ? (selected
+                            ? LucideIcons.squareCheck
+                            : LucideIcons.square)
+                      : (selected ? LucideIcons.circleDot : LucideIcons.circle),
+                  size: 18,
+                  color: selected
+                      ? colors['accent.default']
+                      : colors['text.faint'],
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label),
+                      if (description != null)
+                        Text(
+                          description!,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(label),
-                        if (description != null)
-                          Text(
-                            description!,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

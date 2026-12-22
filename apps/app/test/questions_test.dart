@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirc_app/src/connection/storage.dart';
+import 'package:pirc_app/src/conversation_card_layout.dart';
 import 'package:pirc_app/src/format.dart';
+import 'package:pirc_app/src/preferences.dart';
 import 'package:pirc_app/src/work/questions.dart';
 import 'package:pirc_client/pirc_client.dart';
 import 'package:pirc_ui/pirc_ui.dart';
@@ -43,6 +45,8 @@ Future<FixtureSession> _open(
   Map<String, Object?>? agent,
   List<Map<String, Object?>>? clients,
   String? language,
+  double width = 1300,
+  double? textScale,
 }) async {
   final session = FixtureSession('joined-mid-stream.json')
     ..lease = lease
@@ -60,9 +64,10 @@ Future<FixtureSession> _open(
     }
     return null;
   });
-  await pumpApp(
+  final container = await pumpApp(
     tester,
     gateway: gateway,
+    width: width,
     location: '/work?open=s2',
     saved: Saved(
       prefs: {
@@ -73,6 +78,10 @@ Future<FixtureSession> _open(
     ),
     overrides: [clockProvider.overrideWithValue(() => _now)],
   );
+  if (textScale != null) {
+    container.read(textScaleProvider.notifier).select(textScale);
+    await tester.pumpAndSettle();
+  }
   return session;
 }
 
@@ -85,6 +94,74 @@ Map _answer(FixtureSession s, String id) =>
         as Map;
 
 void main() {
+  appTest('a wide question card is capped, anchored to the message column '
+      'and outlined by a subtle shadow with its action bottom trailing', (
+    tester,
+  ) async {
+    await _open(tester, [
+      _question(
+        'q1',
+        'select',
+        request: {
+          'options': ['Only the 3 failures', 'All of them'],
+        },
+      ),
+    ], width: 1300);
+    final surface = find.byKey(const ValueKey('question-card-surface-q1'));
+    final rect = tester.getRect(surface);
+    expect(rect.width, closeTo(conversationCardMaxWidth, 0.1));
+    final row = tester.getRect(find.byKey(const ValueKey('work-footer-0')));
+    expect(rect.left, closeTo(row.left, 0.6));
+    final decoration = tester.widget<Container>(surface).decoration!;
+    expect(decoration, isA<BoxDecoration>());
+    final box = decoration as BoxDecoration;
+    expect(box.boxShadow, isNotEmpty);
+    expect(box.border, isNull);
+
+    final send = tester.getRect(find.byKey(const Key('send-answer-q1')));
+    final skip = tester.getRect(find.text('Skip'));
+    final expiry = tester.getRect(find.textContaining('Expires at'));
+    expect(send.right, closeTo(rect.right - PircSpacing.stackLg, 0.6));
+    expect(send.bottom, closeTo(rect.bottom - PircSpacing.stackLg, 0.6));
+    expect(skip.right, lessThanOrEqualTo(send.left));
+    expect(expiry.right, lessThan(skip.left));
+    expect(expiry.bottom, greaterThan(send.top));
+  });
+
+  appTest('a small width and large text keep the question footer inside '
+      'the card and trailing', (tester) async {
+    await _open(
+      tester,
+      [
+        _question(
+          'q1',
+          'select',
+          request: {
+            'options': [
+              'Only the 3 failures, with a long label that wraps on a small card',
+              'All of them',
+            ],
+          },
+        ),
+      ],
+      width: 320,
+      textScale: 1.3,
+    );
+    expect(tester.takeException(), isNull);
+    final surface = find.byKey(const ValueKey('question-card-surface-q1'));
+    final rect = tester.getRect(surface);
+    expect(rect.left, greaterThan(0));
+    expect(rect.right, lessThanOrEqualTo(320));
+    final send = tester.getRect(find.byKey(const Key('send-answer-q1')));
+    final skip = tester.getRect(find.text('Skip'));
+    final expiry = tester.getRect(find.textContaining('Expires at'));
+    expect(send.right, closeTo(rect.right - PircSpacing.stackLg, 0.6));
+    expect(send.bottom, closeTo(rect.bottom - PircSpacing.stackLg, 0.6));
+    expect(skip.right, lessThanOrEqualTo(send.left));
+    expect(expiry.bottom, lessThanOrEqualTo(send.top));
+    expect(expiry.left, closeTo(rect.left + PircSpacing.stackLg, 0.6));
+  });
+
   appTest('select: one option', (tester) async {
     final s = await _open(tester, [
       _question(
