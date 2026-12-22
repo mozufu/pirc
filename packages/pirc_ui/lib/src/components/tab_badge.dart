@@ -20,6 +20,7 @@ class PircTabBadge extends StatefulWidget {
     required this.count,
     required this.child,
     this.iconSize = PircSize.iconBar,
+    this.badgeSize,
   });
 
   /// Unread count shown on the tab; null or 0 hides the badge.
@@ -30,6 +31,10 @@ class PircTabBadge extends StatefulWidget {
 
   /// Logical size of [child], used to anchor the pill at its top-right.
   final double iconSize;
+
+  /// Optional optical size override for the pill; defaults to the theme's
+  /// badge size.
+  final double? badgeSize;
 
   @override
   State<PircTabBadge> createState() => _PircTabBadgeState();
@@ -121,6 +126,7 @@ class _PircTabBadgeState extends State<PircTabBadge>
     final foreground = badgeTheme.textColor ?? theme.colorScheme.onError;
     final textStyle = badgeTheme.textStyle ?? theme.textTheme.labelSmall!;
     final largeSize = badgeTheme.largeSize ?? PircSize.badgeHeight;
+    final size = widget.badgeSize ?? largeSize;
     final basePadding = badgeTheme.padding;
     final padding = basePadding ?? const EdgeInsets.symmetric(horizontal: 3);
 
@@ -132,7 +138,7 @@ class _PircTabBadgeState extends State<PircTabBadge>
       label: label,
       excludeSemantics: true,
       child: Container(
-        constraints: BoxConstraints(minWidth: largeSize, minHeight: largeSize),
+        constraints: BoxConstraints(minWidth: size, minHeight: size),
         padding: padding,
         alignment: Alignment.center,
         clipBehavior: Clip.antiAlias,
@@ -173,7 +179,10 @@ class _PircTabBadgeState extends State<PircTabBadge>
         widget.child,
         Positioned.fill(
           child: CustomSingleChildLayout(
-            delegate: _BadgePlacement(Offset(widget.iconSize - 12, -4)),
+            delegate: _BadgePlacement(
+              trailing: size / 2 - 4,
+              top: 4 - size / 2,
+            ),
             child: AnimatedBuilder(
               animation: _pop,
               child: pill,
@@ -207,18 +216,23 @@ class _PircTabBadgeState extends State<PircTabBadge>
 }
 
 class _BadgePlacement extends SingleChildLayoutDelegate {
-  const _BadgePlacement(this.offset);
+  const _BadgePlacement({required this.trailing, required this.top});
 
-  final Offset offset;
+  /// How far the pill extends past the icon's trailing edge.
+  final double trailing;
+
+  /// How far the pill's top sits above the icon's top edge.
+  final double top;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
       const BoxConstraints();
 
   @override
-  Offset getPositionForChild(Size size, Size childSize) => offset;
+  Offset getPositionForChild(Size size, Size childSize) =>
+      Offset(size.width + trailing - childSize.width, top);
 
   @override
   bool shouldRelayout(_BadgePlacement oldDelegate) =>
-      oldDelegate.offset != offset;
+      oldDelegate.trailing != trailing || oldDelegate.top != top;
 }

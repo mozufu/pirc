@@ -1285,7 +1285,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
                       selected: index == widget.selectedIndex,
                       onTap: () => widget.onDestinationSelected(index),
                       iconSlotWidth: 60,
-                      iconSlotHeight: 32,
+                      iconSlotHeight: PircSize.iconBar,
                       bottomBar: true,
                     ),
                 ],

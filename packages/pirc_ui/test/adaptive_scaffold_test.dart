@@ -671,8 +671,12 @@ void main() {
       final viewport = tester.getRect(scroll);
       expect(viewport.height, closeTo(255, 0.01));
       expect(position.maxScrollExtent, closeTo(9, 0.01));
+      final lastTab = find.ancestor(
+        of: find.text('Calendar'),
+        matching: find.byType(InkWell),
+      );
       expect(
-        tester.getRect(find.text('Calendar')).bottom,
+        tester.getRect(lastTab).bottom,
         greaterThan(viewport.bottom),
         reason: 'the last tab starts clipped in the reduced rail',
       );

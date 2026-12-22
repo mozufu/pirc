@@ -26,6 +26,14 @@ class _NavigationTabItem extends StatefulWidget {
   State<_NavigationTabItem> createState() => _NavigationTabItemState();
 }
 
+/// The tab count pill is a little smaller than the 16 px unread pill in rows,
+/// so it tucks into the icon's upper trailing corner without covering it.
+const double _tabBadgeSize = 14;
+
+/// Visible space between the icon and its label. The icon slot is the icon's
+/// own square, so this gap is the optical distance in the bottom bar and rail.
+const double _tabIconLabelGap = 3;
+
 class _NavigationTabItemState extends State<_NavigationTabItem>
     with TickerProviderStateMixin {
   final _iconKey = GlobalKey(debugLabel: 'tab icon ink');
@@ -190,6 +198,7 @@ class _NavigationTabItemState extends State<_NavigationTabItem>
                 child: PircTabBadge(
                   count: count,
                   iconSize: PircSize.iconBar,
+                  badgeSize: _tabBadgeSize,
                   child: Transform.scale(
                     key: ValueKey('tab-icon-bounce-$label'),
                     scale: bounce,
@@ -205,7 +214,7 @@ class _NavigationTabItemState extends State<_NavigationTabItem>
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             iconSlot,
-            const SizedBox(height: 4),
+            const SizedBox(height: _tabIconLabelGap),
             MediaQuery.withClampedTextScaling(
               maxScaleFactor: _maxTabLabelScale,
               child: Text(
@@ -320,7 +329,7 @@ class _Rail extends StatelessWidget {
                               selected: index == selectedIndex,
                               onTap: () => onSelected(index),
                               iconSlotWidth: 48,
-                              iconSlotHeight: 32,
+                              iconSlotHeight: PircSize.iconBar,
                               bottomBar: false,
                             ),
                           ),

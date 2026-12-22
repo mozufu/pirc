@@ -469,6 +469,75 @@ void main() {
     });
   });
 
+  group('optical rhythm', () {
+    testWidgets('bottom bar and rail center the icon and label evenly with a '
+        'tight gap and a smaller upper trailing badge', (tester) async {
+      for (final width in [320.0, 375.0, 700.0, 1300.0]) {
+        await _pumpHarness(tester, width: width, chatBadge: 3);
+        final item = tester.getRect(
+          find
+              .ancestor(
+                of: find.text('Chat'),
+                matching: find.byWidgetPredicate((w) => w is InkResponse),
+              )
+              .first,
+        );
+        final icon = tester.getRect(find.byIcon(_icons[0]));
+        final label = tester.getRect(find.text('Chat'));
+        final reason = 'w=$width';
+        expect(
+          item.height,
+          greaterThanOrEqualTo(PircSize.touchTargetMin),
+          reason: reason,
+        );
+        expect(
+          item.width,
+          greaterThanOrEqualTo(PircSize.touchTargetMin),
+          reason: reason,
+        );
+        expect(icon.center.dx, closeTo(label.center.dx, 0.01), reason: reason);
+        expect(label.top - icon.bottom, closeTo(3, 0.6), reason: reason);
+        final topGap = icon.top - item.top;
+        final bottomGap = item.bottom - label.bottom;
+        expect(topGap, closeTo(bottomGap, 0.6), reason: reason);
+
+        final badge = tester.getRect(
+          find.descendant(
+            of: _badgeOf(_icons[0]),
+            matching: find.byType(Container),
+          ),
+        );
+        expect(badge.height, closeTo(14, 0.01), reason: reason);
+        expect(badge.width, greaterThanOrEqualTo(14), reason: reason);
+        expect(badge.right, closeTo(icon.right + 3, 0.6), reason: reason);
+        expect(badge.top, closeTo(icon.top - 3, 0.6), reason: reason);
+        expect(badge.right, greaterThan(icon.right), reason: reason);
+        expect(badge.top, lessThan(icon.top), reason: reason);
+        expect(badge.bottom, lessThan(label.top), reason: reason);
+        expect(badge.left, greaterThanOrEqualTo(item.left), reason: reason);
+        expect(badge.right, lessThanOrEqualTo(item.right), reason: reason);
+      }
+    });
+
+    testWidgets('three-digit tab badges stay inside the smaller pill', (
+      tester,
+    ) async {
+      await _pumpHarness(tester, width: 320, chatBadge: 100);
+      final badge = tester.getRect(
+        find.descendant(
+          of: _badgeOf(_icons[0]),
+          matching: find.byType(Container),
+        ),
+      );
+      expect(badge.height, closeTo(14, 0.01));
+      expect(
+        find.descendant(of: _badgeOf(_icons[0]), matching: find.text('99+')),
+        findsOneWidget,
+      );
+      expect(badge.right, lessThanOrEqualTo(320));
+    });
+  });
+
   group('navigation accessibility', () {
     testWidgets('tabs expose tab roles, selection, counts, focus and keyboard '
         'activation in the bottom bar and rail', (tester) async {
